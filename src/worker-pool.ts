@@ -10,9 +10,10 @@ import {
   parseParseTimeoutMsOverride,
 } from "./application/parse-timeout";
 import { CODEMAP_BUILD_OUTPUT_DIR } from "./build-output";
+import type { ResolvedCodemapConfig } from "./config";
 import type { ParsedFile, WorkerInput, WorkerOutput } from "./parse-worker";
 import { parseWorkerInput } from "./parse-worker-core";
-import { getFts5Enabled, getProjectRoot } from "./runtime";
+import { getCodemapConfig } from "./runtime";
 
 const fromDist =
   basename(dirname(fileURLToPath(import.meta.url))) ===
@@ -369,11 +370,13 @@ function splitWorkerChunks(filePaths: readonly string[]): string[][] {
   return chunks;
 }
 
-export function parseFilesParallel(filePaths: string[]): Promise<ParsedFile[]> {
+export function parseFilesParallel(
+  filePaths: string[],
+  config?: Pick<ResolvedCodemapConfig, "root" | "fts5">,
+): Promise<ParsedFile[]> {
   if (filePaths.length === 0) return Promise.resolve([]);
 
-  const projectRoot = getProjectRoot();
-  const fts5Enabled = getFts5Enabled();
+  const { root: projectRoot, fts5: fts5Enabled } = config ?? getCodemapConfig();
   const timeoutEnv = process.env.CODEMAP_PARSE_TIMEOUT_MS;
   if (
     timeoutEnv !== undefined &&

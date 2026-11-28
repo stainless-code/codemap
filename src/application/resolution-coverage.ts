@@ -92,8 +92,11 @@ export function computeResolutionCoverage(
   db: CodemapDatabase,
   opts: ResolutionCoverageContext = {},
 ): ResolutionCoverage {
-  const root = opts.root ?? optionalRuntimeRoot();
-  const tsconfigPath = opts.tsconfigPath ?? optionalRuntimeTsconfig();
+  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
+  const tsconfigPath =
+    opts.tsconfigPath === undefined
+      ? optionalRuntimeTsconfig()
+      : opts.tsconfigPath;
   const classifier = {
     packageName: root === null ? null : readPackageName(root),
     pathAliases: readTsconfigPathAliases(tsconfigPath),

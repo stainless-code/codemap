@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,8 +12,9 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, getMeta, openDb, setMeta } from "../db";
 import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
-import { initCodemap } from "../runtime";
+import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import { computeIndexFreshness } from "./index-freshness";
 import { runCodemapIndex } from "./run-index";
@@ -200,24 +201,55 @@ describe("runCodemapIndex", () => {
       },
     );
 
-    test("audit --base indexes Git archives under the parent's ignored cache", async () => {
+    test("cold audit --base keeps the live runtime while indexing the ignored cache", async () => {
       writeFileSync(join(projectRoot, ".gitignore"), ".codemap/audit-cache/\n");
       writeFileSync(join(projectRoot, "base.ts"), "export const x = 1;");
+      writeFileSync(
+        join(projectRoot, "consumer.ts"),
+        'import { x } from "./base"; export const result = x;',
+      );
       const base = commitAll("add base source");
-      git(["rm", "base.ts"]);
+      git(["rm", "base.ts", "consumer.ts"]);
       commitAll("delete base source");
 
       const db = openDb();
       try {
         await runCodemapIndex(db, { mode: "full", quiet: true });
-        const audit = await runAuditFromRef({
+        const liveConfig = getCodemapConfig();
+        const parsing = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        const parseFiles = workerPool.parseFilesParallel;
+        const spy = spyOn(workerPool, "parseFilesParallel").mockImplementation(
+          async (...args) => {
+            parsing.resolve();
+            await resume.promise;
+            return parseFiles(...args);
+          },
+        );
+        const pendingAudit = runAuditFromRef({
           db,
           ref: base,
           projectRoot,
           reindex: makeWorktreeReindex(),
         });
+        try {
+          await Promise.race([parsing.promise, pendingAudit]);
+          expect(spy).toHaveBeenCalled();
+          expect(getProjectRoot()).toBe(liveConfig.root);
+          expect(getCodemapConfig()).toBe(liveConfig);
+        } finally {
+          resume.resolve();
+          spy.mockRestore();
+          await pendingAudit.catch(() => {});
+        }
+        const audit = await pendingAudit;
         expect(audit).toMatchObject({
-          deltas: { files: { removed: [{ path: "base.ts" }] } },
+          deltas: {
+            files: { removed: [{ path: "base.ts" }, { path: "consumer.ts" }] },
+            dependencies: {
+              removed: [{ from_path: "consumer.ts", to_path: "base.ts" }],
+            },
+          },
         });
       } finally {
         closeDb(db);

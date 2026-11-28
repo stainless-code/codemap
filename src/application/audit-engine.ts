@@ -2,14 +2,7 @@ import { loadUserConfig, resolveCodemapConfig } from "../config";
 import { getQueryBaseline } from "../db";
 import type { CodemapDatabase } from "../db";
 import { diffRows } from "../diff-rows";
-import { configureResolver } from "../resolver";
-import {
-  getCodemapConfig,
-  getProjectRoot,
-  getTsconfigPath,
-  initCodemap,
-} from "../runtime";
-import { enterRuntimeSwap, exitRuntimeSwap } from "../runtime-swap";
+import { createModuleResolver } from "../resolver";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   isGitRepo,
@@ -405,8 +398,7 @@ function tryGetGitRef(): string | null {
 
 /**
  * Reindex callback contract — `runAuditFromRef` injects this. Production:
- * `makeWorktreeReindex` re-inits runtime singletons against the worktree
- * path then calls `runCodemapIndex`. Tests inject stubs via the same hook.
+ * `makeWorktreeReindex` runs the index pipeline with the extracted project’s config.
  * `commit` is the resolved sha; production passes it through so the cache
  * DB's `meta.last_indexed_commit` is stamped without shelling out to
  * `git rev-parse HEAD` in the (`.git`-less) cache dir.
@@ -416,62 +408,31 @@ export type ReindexFn = (
   commit?: string,
 ) => Promise<void>;
 
-/**
- * Process-level serialiser for the runtime-singleton swap inside
- * `makeWorktreeReindex`. `initCodemap` / `configureResolver` mutate global
- * state (`getProjectRoot`, the resolver instance). Two HTTP / MCP audits
- * starting in parallel would otherwise interleave save/swap/restore and
- * route one request's index work at the other's project root. The mutex
- * guarantees one reindex critical section at a time per process.
- *
- * Long-term cleanup tracked in `docs/roadmap.md` § Backlog (`runCodemapIndex`
- * accepts an explicit context — would let us drop the mutex). Cost today
- * is small: only `--base` audits pay the lock; cache hits skip it.
- */
-let _reindexChain: Promise<void> = Promise.resolve();
-
-/**
- * Standard production reindex callback for `runAuditFromRef`. Save → swap
- * runtime singletons against the worktree → run `runCodemapIndex` → restore.
- * Both `cmd-audit.ts` and `application/tool-handlers.ts` (MCP / HTTP) call
- * this — single source of truth. Critical section is serialised
- * process-wide via `_reindexChain` so concurrent audits don't interleave.
- */
+/** Build the cached snapshot with its own config and resolver. */
 export function makeWorktreeReindex({
   pinDatabaseToCache = false,
 }: { pinDatabaseToCache?: boolean } = {}): ReindexFn {
-  return (worktreePath: string, commit?: string) => {
-    const next = _reindexChain.then(async () => {
-      // Cached worktree is a self-contained codemap project; DB resolves
-      // to <worktree>/.codemap/index.db via the default state-dir.
-      const savedConfig = getCodemapConfig();
-      let wtDb;
-      enterRuntimeSwap();
-      try {
-        try {
-          const wtUser = await loadUserConfig(worktreePath, undefined);
-          const config = resolveCodemapConfig(worktreePath, wtUser);
-          initCodemap(
-            pinDatabaseToCache
-              ? { ...config, databasePath: worktreeDatabasePath(worktreePath) }
-              : config,
-          );
-          configureResolver(getProjectRoot(), getTsconfigPath());
-          wtDb = openCodemapDatabase();
-          await runCodemapIndex(wtDb, { mode: "full", quiet: true, commit });
-        } finally {
-          wtDb?.close();
-          initCodemap(savedConfig);
-          configureResolver(getProjectRoot(), getTsconfigPath());
-        }
-      } finally {
-        exitRuntimeSwap();
-      }
-    });
-    // Catch on the chain itself so one failed reindex doesn't poison the
-    // serializer; surface the error to THIS caller via `next`.
-    _reindexChain = next.catch(() => {});
-    return next;
+  return async (worktreePath, commit) => {
+    const userConfig = await loadUserConfig(worktreePath, undefined);
+    const config = resolveCodemapConfig(worktreePath, userConfig);
+    const db = openCodemapDatabase(
+      pinDatabaseToCache
+        ? worktreeDatabasePath(worktreePath)
+        : config.databasePath,
+    );
+    try {
+      await runCodemapIndex(
+        db,
+        { mode: "full", quiet: true, commit },
+        {
+          config,
+          resolver: createModuleResolver(config.root, config.tsconfigPath),
+          fromArchive: true,
+        },
+      );
+    } finally {
+      db.close();
+    }
   };
 }
 

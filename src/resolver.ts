@@ -7,14 +7,13 @@ import {
   canonicalFsPath,
   projectRelativePathFromResolved,
 } from "./path-containment";
-import { isRuntimeSwapActive } from "./runtime-swap";
 
 let _projectRoot: string | null = null;
-let _tsconfigPath: string | null = null;
 type ImporterKind = "typescript" | "javascript";
-let _resolvers: Partial<
+type ResolverCache = Partial<
   Record<`${ImporterKind}:${ImportKind}`, ResolverFactory>
-> = {};
+>;
+let runtimeResolver: ModuleResolver | null = null;
 
 /**
  * TypeScript sources import siblings by their emitted name (`./a.js` for
@@ -51,7 +50,7 @@ export function configureResolver(
   projectRoot: string,
   tsconfigPath: string | null,
 ): void {
-  if (_projectRoot !== null && !isRuntimeSwapActive()) {
+  if (_projectRoot !== null) {
     const current = _projectRoot;
     const next = canonicalFsPath(projectRoot);
     if (current !== next) {
@@ -61,34 +60,46 @@ export function configureResolver(
     }
   }
   _projectRoot = canonicalFsPath(projectRoot);
-  _tsconfigPath = tsconfigPath;
-  _resolvers = {};
+  runtimeResolver = createModuleResolver(_projectRoot, tsconfigPath);
 }
 
 /** Maintainer test helper — clears resolver singleton between test cases. */
 export function resetResolverForTest(): void {
   _projectRoot = null;
-  _tsconfigPath = null;
-  _resolvers = {};
+  runtimeResolver = null;
 }
 
-function getResolver(
-  kind: ImporterKind,
-  importKind: ImportKind = "import",
-): ResolverFactory {
-  if (!_projectRoot) {
-    throw new Error(
-      "Codemap: configureResolver() must run before resolving imports",
-    );
-  }
-  return (_resolvers[`${kind}:${importKind}`] ??= new ResolverFactory(
-    resolverOptions(kind, importKind),
-  ));
+function unconfiguredResolver(): never {
+  throw new Error(
+    "Codemap: configureResolver() must run before resolving imports",
+  );
+}
+
+const unconfiguredModuleResolver: ModuleResolver = {
+  resolveImports: unconfiguredResolver,
+  resolveModuleSpecifier: unconfiguredResolver,
+  createLocalModuleResolver: unconfiguredResolver,
+  refreshModuleResolution: () => {},
+};
+
+export function getRuntimeModuleResolver(): ModuleResolver {
+  return runtimeResolver ?? unconfiguredModuleResolver;
+}
+
+export function resolveModuleSpecifier(
+  absoluteFilePath: string,
+  source: string,
+): string | null {
+  return getRuntimeModuleResolver().resolveModuleSpecifier(
+    absoluteFilePath,
+    source,
+  );
 }
 
 function resolverOptions(
   kind: ImporterKind,
-  importKind: ImportKind = "import",
+  importKind: ImportKind,
+  tsconfigPath: string | null,
 ): NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> {
   const options: NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> =
     {
@@ -108,66 +119,18 @@ function resolverOptions(
       extensionAlias: EXTENSION_ALIAS[kind],
       mainFields: importKind === "require" ? ["main"] : ["module", "main"],
     };
-  if (_tsconfigPath) {
-    options.tsconfig = { configFile: _tsconfigPath };
+  if (tsconfigPath) {
+    options.tsconfig = { configFile: tsconfigPath };
   }
   return options;
 }
 
-/**
- * Resolve static imports, mutating each row's `resolved_path`, and collect `dependencies`
- * edges only when the target path is in `indexedPaths` (project files).
- */
-export function resolveImports(
-  absoluteFilePath: string,
-  imports: ImportRow[],
-  indexedPaths: Set<string>,
-): DependencyRow[] {
-  const root = _projectRoot!;
-  const kind = importerKind(absoluteFilePath);
-  const deps: DependencyRow[] = [];
-
-  for (const imp of imports) {
-    const resolver = getResolver(kind, imp.kind ?? "import");
-    try {
-      const result = resolver.resolveFileSync(absoluteFilePath, imp.source);
-      if (result.path) {
-        const relResolved = projectRelativePathFromResolved(root, result.path);
-        if (relResolved === null) continue;
-
-        imp.resolved_path = relResolved;
-
-        // Only track dependencies to files within our indexed set
-        if (indexedPaths.has(relResolved)) {
-          deps.push({ from_path: imp.file_path, to_path: relResolved });
-        }
-      }
-    } catch {
-      // External package or unresolvable — leave resolved_path as null
-    }
-  }
-
-  return deps;
-}
-
-/** Resolve a string module specifier from `absoluteFilePath`; null when external/unresolvable. */
-export function resolveModuleSpecifier(
-  absoluteFilePath: string,
-  source: string,
-): string | null {
-  return resolveSpecifier(
-    getResolver(importerKind(absoluteFilePath)),
-    absoluteFilePath,
-    source,
-  );
-}
-
 function resolveSpecifier(
+  root: string,
   resolver: ResolverFactory,
   absoluteFilePath: string,
   source: string,
 ): string | null {
-  const root = _projectRoot!;
   try {
     const result = resolver.resolveFileSync(absoluteFilePath, source);
     if (!result.path) return null;
@@ -177,20 +140,102 @@ function resolveSpecifier(
   }
 }
 
-/** Refresh filesystem lookups before resolving imports after a file-set change. */
-export function refreshModuleResolution(): void {
-  for (const resolver of Object.values(_resolvers)) resolver?.clearCache();
-}
+export type ModuleResolver = ReturnType<typeof createModuleResolver>;
 
-/** Resolve local imports without searching node_modules. */
-export function createLocalModuleResolver() {
-  const local: typeof _resolvers = {};
-  return (absoluteFilePath: string, source: string, importKind: ImportKind) => {
+/** A resolver and its filesystem caches for one project. */
+export function createModuleResolver(
+  projectRoot: string,
+  tsconfigPath: string | null,
+) {
+  const root = canonicalFsPath(projectRoot);
+  const resolvers: ResolverCache = {};
+
+  function getResolver(
+    kind: ImporterKind,
+    importKind: ImportKind = "import",
+  ): ResolverFactory {
+    return (resolvers[`${kind}:${importKind}`] ??= new ResolverFactory(
+      resolverOptions(kind, importKind, tsconfigPath),
+    ));
+  }
+
+  /**
+   * Resolve static imports, mutating each row's `resolved_path`, and collect `dependencies`
+   * edges only when the target path is in `indexedPaths` (project files).
+   */
+  function resolveImports(
+    absoluteFilePath: string,
+    imports: ImportRow[],
+    indexedPaths: Set<string>,
+  ): DependencyRow[] {
     const kind = importerKind(absoluteFilePath);
-    const resolver = (local[`${kind}:${importKind}`] ??= new ResolverFactory({
-      ...resolverOptions(kind, importKind),
-      modules: [],
-    }));
-    return resolveSpecifier(resolver, absoluteFilePath, source);
+    const deps: DependencyRow[] = [];
+
+    for (const imp of imports) {
+      const resolver = getResolver(kind, imp.kind ?? "import");
+      try {
+        const result = resolver.resolveFileSync(absoluteFilePath, imp.source);
+        if (result.path) {
+          const relResolved = projectRelativePathFromResolved(
+            root,
+            result.path,
+          );
+          if (relResolved === null) continue;
+
+          imp.resolved_path = relResolved;
+
+          // Only track dependencies to files within our indexed set
+          if (indexedPaths.has(relResolved)) {
+            deps.push({ from_path: imp.file_path, to_path: relResolved });
+          }
+        }
+      } catch {
+        // External package or unresolvable — leave resolved_path as null
+      }
+    }
+
+    return deps;
+  }
+
+  /** Resolve a string module specifier from `absoluteFilePath`; null when external/unresolvable. */
+  function resolveModuleSpecifier(
+    absoluteFilePath: string,
+    source: string,
+  ): string | null {
+    return resolveSpecifier(
+      root,
+      getResolver(importerKind(absoluteFilePath)),
+      absoluteFilePath,
+      source,
+    );
+  }
+
+  /** Refresh filesystem lookups before resolving imports after a file-set change. */
+  function refreshModuleResolution(): void {
+    for (const resolver of Object.values(resolvers)) resolver?.clearCache();
+  }
+
+  /** Resolve local imports without searching node_modules. */
+  function createLocalModuleResolver() {
+    const local: ResolverCache = {};
+    return (
+      absoluteFilePath: string,
+      source: string,
+      importKind: ImportKind,
+    ) => {
+      const kind = importerKind(absoluteFilePath);
+      const resolver = (local[`${kind}:${importKind}`] ??= new ResolverFactory({
+        ...resolverOptions(kind, importKind, tsconfigPath),
+        modules: [],
+      }));
+      return resolveSpecifier(root, resolver, absoluteFilePath, source);
+    };
+  }
+
+  return {
+    resolveImports,
+    resolveModuleSpecifier,
+    refreshModuleResolution,
+    createLocalModuleResolver,
   };
 }
