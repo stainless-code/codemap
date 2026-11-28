@@ -26,7 +26,7 @@ params:
     description: Limit to files under this path prefix (e.g. src/lib/)
 ---
 
-# churn-complexity-hotspots
+Files or symbols ranked by churn times complexity when prioritizing frequently changed code for refactoring.
 
 Files or symbols ranked by **git churn × cyclomatic complexity**. Distinct from the outcome alias `codemap hotspots` (import **fan-in** via `fan-in` recipe).
 

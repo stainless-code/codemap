@@ -12,7 +12,7 @@ actions:
     command: codemap apply migrate-import-source --params old_source=OLD_SOURCE,new_source=NEW_SOURCE --dry-run
 ---
 
-# find-import-sites
+Named import binding positions when preparing precise import edits.
 
 List every import site of a named binding — across every file that imports it, with column-precise position of the local-binding token. Foundation for specifier-precise import rewrites (rename, dedupe, type-only migration). Complements `find-symbol-definitions` (definition side), `find-export-sites` (export side), `find-call-sites` (use side).
 

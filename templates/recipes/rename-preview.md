@@ -37,7 +37,7 @@ actions:
     command: codemap apply rename-preview --params old={{old}},new={{new}},define_in={{define_in}} --yes
 ---
 
-# Rename preview
+Symbol rename edit rows across definitions and consumers when reviewing a rename before applying it.
 
 Read-only diff preview for symbol renames (definitions, imports, call sites, binding references, barrel consumer imports, optional re-exports).
 

@@ -13,7 +13,7 @@ actions:
     description: Review matching symbols and narrow with kind / name_pattern if needed.
 ---
 
-# Find symbols by kind
+Symbols matching a kind and name pattern when narrowing structural symbol discovery.
 
 Example parametrised recipe for agents and scripts.
 

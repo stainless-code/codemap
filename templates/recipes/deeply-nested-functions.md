@@ -5,7 +5,7 @@ actions:
     description: "Functions with nesting depth ≥ 4 ranked by depth then complexity. Deep nesting is a stronger refactor signal than raw line count — the linear-scan reader has to keep more state in mind. Common fixes: early returns, extracted helpers, guard clauses."
 ---
 
-# deeply-nested-functions
+Functions ranked by nesting depth when looking for control flow to flatten.
 
 Functions with cyclomatic nesting depth ≥ 4, ranked by depth then complexity. Counts if/for/while/do/try/catch/ternary as nesting levels; switch arms and `&&` / `||` chains don't count (they're flat decision points, not depth).
 

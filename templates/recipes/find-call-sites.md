@@ -9,7 +9,7 @@ actions:
     description: "Each row carries `file_path:line_start:column_start` for IDE / agent navigation; column-precise per R.6 (callee identifier token, not the surrounding CallExpression)."
 ---
 
-# find-call-sites
+Parse-resolved call sites with precise positions when locating calls to a function.
 
 List every parse-resolved call site of a named function with column-precise position (excludes `provenance = 'heuristic'` — same Moat-A filter as `call-path`). Foundation for app-wide rename and replace-deprecated-call recipes (Tier 6 extension of `rename-preview`). For callback-synthesis edges, use `calls-including-heuristic`.
 

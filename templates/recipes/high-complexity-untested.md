@@ -5,7 +5,7 @@ actions:
     description: "High-complexity function with low coverage — many decision points (if / loops / case / && / || / ?:) AND nobody's exercising them. Add tests before refactoring; bugs on edit are likely."
 ---
 
-Functions with cyclomatic complexity `≥ 10` AND measured coverage `< 50%`. Combines two evidence axes — structural (complexity) and runtime (coverage) — to surface refactor-priority candidates that the single-axis recipes (`untested-and-dead`, `worst-covered-exports`) miss because they're "called but undertested."
+Complex functions with low measured coverage when prioritizing tests before refactoring.
 
 ## Cyclomatic complexity (per `symbols.complexity`)
 

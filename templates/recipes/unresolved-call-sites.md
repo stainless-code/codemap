@@ -1,1 +1,1 @@
-Call sites that did not resolve to a symbol after the index-time call-resolution pass.
+Calls with unresolved targets when investigating gaps in the indexed call graph.

@@ -24,7 +24,7 @@ actions:
     command: codemap apply migrate-deprecated --params symbol={{symbol}},replacement={{replacement}} --dry-run --force
 ---
 
-# migrate-deprecated
+Usage replacement edit rows when migrating callers away from a deprecated identifier.
 
 Diff-shape rows to **migrate usages** of a deprecated symbol to a replacement identifier. Pairs with read-only [`deprecated-symbols`](./deprecated-symbols.sql) for discovery.
 

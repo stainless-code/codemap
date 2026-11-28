@@ -4,7 +4,7 @@ actions:
     description: "Every test block flagged as `.skip`, `.only`, or `.todo`. `.only` rows are red-flag (would silently skip everything else in CI). `.skip` and `.todo` accumulate as tech debt — track over time."
 ---
 
-# find-skipped-tests
+Skipped, focused, and todo test declarations when checking which tests will run.
 
 Every `describe.skip` / `it.skip` / `test.skip` / `.only` / `.todo` across the codebase, grouped by status.
 

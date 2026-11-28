@@ -4,7 +4,7 @@ actions:
     description: "Either move the import to satisfy the rule, broaden the rule, or document the exception. Codemap never auto-fixes."
 ---
 
-# Boundary violations
+Imports matching declared deny rules when checking architectural boundaries.
 
 Surfaces resolved import edges from `dependencies` that match a `deny` rule declared under `boundaries:` in `.codemap/config.ts`. Each row is one violation: a `from_path` file (matching `rule_from_glob`) imports a `to_path` file (matching `rule_to_glob`).
 

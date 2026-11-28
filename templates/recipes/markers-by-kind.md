@@ -7,6 +7,6 @@ actions:
     command: codemap apply replace-marker-kind --params from_kind=FROM_KIND,to_kind=TO_KIND --dry-run
 ---
 
-# markers-by-kind
+Marker counts grouped by kind when sizing a TODO or FIXME cleanup.
 
 Marker counts by kind (TODO, FIXME, …). For disk apply after scoping kinds, use [`replace-marker-kind`](./replace-marker-kind.md).

@@ -9,7 +9,7 @@ actions:
     description: "Every assignment, mutation, or declaration of `name` per R.13. Use for tracking state mutations, finding hidden reassignments, or auditing variable lifecycles. `(file_path, line_start, column_start, column_end)` is column-precise."
 ---
 
-# find-write-sites
+Identifier write positions with enclosing scopes when tracing where state changes.
 
 Every write to an identifier — assignments, mutations, declarations, compound updates. Joins `references.is_write = 1` with `scopes` for enclosing context.
 

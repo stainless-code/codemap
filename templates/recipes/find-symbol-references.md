@@ -16,7 +16,7 @@ actions:
     command: codemap apply rename-preview --params old={{name}},new=NEW,define_in={{file_path}} --dry-run
 ---
 
-# find-symbol-references
+References bound to a specific definition when distinguishing uses from same-name shadows.
 
 Every reference that resolves to a specific symbol — name + definition file. Unlike `find-references` (which is name-keyed), this is **bindings-precise**: same-name shadows and different-source imports are filtered out.
 

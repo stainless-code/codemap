@@ -22,7 +22,7 @@ actions:
     description: "Heritage rows — pair with `codemap show` on `ancestor_name` + `ancestor_file_path`."
 ---
 
-# type-ancestors
+Base types and direct implemented interfaces when tracing a type's inheritance contracts.
 
 Transitive **`extends`** chain plus direct **`implements`** interfaces for a class or interface.
 

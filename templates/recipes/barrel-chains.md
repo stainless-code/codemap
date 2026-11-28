@@ -4,7 +4,7 @@ actions:
     description: "Each row resolves one re-export to its terminal definition site. `hops > 1` means the export travels through multiple barrel files before landing — common in monorepos, sometimes a sign of over-aggregated index.ts files. `truncated = 1` indicates the chain hit the depth cap or an unindexed file mid-walk."
 ---
 
-# barrel-chains
+Re-export paths to terminal definitions when tracing where a barrel binding originates.
 
 Resolved re-export chains — every `export { X } from './bar'` in any indexed file followed to its terminal definition. Powers barrel-file auditing and "where is X really defined" agent queries.
 

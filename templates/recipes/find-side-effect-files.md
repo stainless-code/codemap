@@ -5,7 +5,7 @@ actions:
     description: "Each row is a file with module-level calls or assignments."
 ---
 
-# find-side-effect-files
+Files with top-level calls or assignments when inspecting module initialization effects.
 
 List files with `has_side_effects = 1` — module-level `CallExpression` or `AssignmentExpression` detected at parse time.
 

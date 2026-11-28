@@ -5,7 +5,7 @@ actions:
     description: "Exported function with low or no coverage. If callers exist (use the `calls` table to check), refactor risk goes up with every change."
 ---
 
-Top 20 worst-covered exported functions — high-leverage test-writing targets.
+Exported functions ranked by lowest coverage when choosing public functions to test.
 
 `COALESCE(c.coverage_pct, 0) = 0` treats "no coverage row" and "0% coverage" identically. To distinguish them (e.g. if you want to know which uncovered symbols have _some_ callers), join `calls` on `callee_name = s.name`.
 

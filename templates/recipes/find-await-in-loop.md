@@ -5,7 +5,7 @@ actions:
     description: Await sites inside loop bodies — Tier 5 behavioral substrate.
 ---
 
-# find-await-in-loop
+Await sites inside loops when investigating sequential asynchronous work.
 
 `AwaitExpression` sites inside loop bodies (Tier 5).
 

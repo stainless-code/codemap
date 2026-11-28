@@ -13,7 +13,7 @@ actions:
     command: codemap apply add-jsdoc-deprecated --params name=SYMBOL,replacement=REPLACEMENT --dry-run --force
 ---
 
-# deprecated-symbols
+Symbols marked deprecated with caller evidence when assessing migration scope.
 
 Symbols whose JSDoc contains @deprecated (caller-warning candidates). Rows include **`reason`** (`has_callers` \| `no_callers`) and **`evidence_json`** (up to three AST caller hops from `calls`; appends `{"truncated":true}` when more callers exist) so agents can gauge blast radius without a separate `find-call-sites` round-trip.
 

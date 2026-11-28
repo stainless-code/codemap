@@ -19,7 +19,7 @@ actions:
     command: codemap apply replace-marker-kind --params from_kind={{from_kind}},to_kind={{to_kind}},in_file={{in_file}} --yes
 ---
 
-# replace-marker-kind
+Marker token replacement edit rows when changing the category of tracked work.
 
 Rewrites marker line content by replacing one kind token with another (e.g. `TODO` → `FIXME`).
 

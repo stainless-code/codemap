@@ -5,7 +5,7 @@ actions:
     description: "Files ranked by ascending statement coverage. Lowest-coverage files first — natural backlog for test-writing effort."
 ---
 
-Files ranked ascending by statement coverage — the "what should we test next?" list.
+Files ranked by statement coverage when choosing where to add tests.
 
 Aggregates the symbol-level `coverage` table by `file_path` (no separate `file_coverage` rollup table in v1; the `GROUP BY` is index-bounded by `idx_coverage_file_name`).
 
