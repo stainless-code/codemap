@@ -1130,6 +1130,7 @@ export async function targetedReindex(
   targetFiles: string[],
   quiet?: boolean,
   context = runtimeIndexContext(),
+  performanceReport?: boolean,
 ) {
   const startTime = performance.now();
   createSchema(db);
@@ -1144,7 +1145,14 @@ export async function targetedReindex(
     );
   }
 
-  return indexFiles(db, targetFiles, false, existingPaths, { quiet }, context);
+  return indexFiles(
+    db,
+    targetFiles,
+    false,
+    existingPaths,
+    { quiet, performance: performanceReport },
+    context,
+  );
 }
 
 /**

@@ -349,7 +349,13 @@ async function runCodemapIndexBody(
       } else {
         churnMode = "incremental";
         churnChangedPaths = targetFiles;
-        const run = await targetedReindex(db, targetFiles, quiet, context);
+        const run = await targetedReindex(
+          db,
+          targetFiles,
+          quiet,
+          context,
+          wantPerformance,
+        );
         result = {
           mode: "files",
           indexed: run.indexed,

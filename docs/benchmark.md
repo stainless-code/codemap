@@ -201,6 +201,28 @@ The benchmark also measures the cost of keeping the index fresh (3 runs each, sa
 
 **Targeted reindex** (`--files`) is the fastest option when the AI knows which files it modified — it skips git diff and filesystem scanning entirely. Incremental uses DB-sourced `indexedPaths` instead of a full `collectFiles()` glob scan, and passes only changed files to the indexer. Both are fast enough to run after every editing step. Full rebuild is appropriate when switching branches or after a rebase.
 
+## One-file incremental reindex
+
+Run [`scripts/benchmark-incremental.ts`](../scripts/benchmark-incremental.ts) with two built CLI entry points:
+
+```bash
+bun scripts/benchmark-incremental.ts /path/to/before/dist/index.mjs dist/index.mjs
+```
+
+The script generates 2,000 TypeScript files in 500 independent chains. Each chain has a leaf, a named re-export, a star re-export, and a consumer call. Every sample starts with a fresh full index and then edits one leaf. The script checks that the incremental run indexed one file and that the existing consumer's binding points to the moved declaration. It alternates baseline and candidate for five samples each.
+
+For #349, the baseline was `2a08323`, the parent of `8e23821` and a descendant of the #279 implementation. To reproduce phase timings on the baseline, add `performance: wantPerformance,` to the incremental `indexFiles` options next to `existingHashes: diff.existingHashes` in `src/application/run-index.ts` before building. This enables the existing timers. Build both revisions with `bun run build` and use the same Node version for both.
+
+Measured on a 12-core Apple M2 Pro (arm64), macOS 15.8.1, with Node 24.22.3 for the CLI and Bun 1.4.5 for the driver. Values are medians and observed ranges in milliseconds.
+
+| Metric          |        Before |         After |
+| --------------- | ------------: | ------------: |
+| Bindings phase  |       4 (4–4) |       1 (1–1) |
+| Index run total |    32 (31–33) |    27 (26–28) |
+| End-to-end CLI  | 223 (220–250) | 220 (214–243) |
+
+The bindings phase fell by 3 ms and the index run total fell by 5 ms. The bindings timer starts after scope expansion, so the index total also captures the change in scope discovery. The end-to-end ranges overlap. That measurement includes process startup, change discovery, churn ingestion, and reporting.
+
 ## Perf baseline (regression guardrail)
 
 Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail** for the full-rebuild path. Wired during the [perf-triangulation rollout](./plans/perf-triangulation-rollout.md#what-shipped).

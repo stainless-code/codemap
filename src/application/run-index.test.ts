@@ -17,6 +17,7 @@ import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
+import * as bindingsEngine from "./bindings-engine";
 import { computeIndexFreshness } from "./index-freshness";
 import {
   formatBytes,
@@ -591,6 +592,146 @@ describe("runCodemapIndex", () => {
         ).toBe(0);
       } finally {
         closeDb(db);
+      }
+    });
+
+    test("files mode prints the requested performance breakdown", async () => {
+      writeFileSync(join(projectRoot, "leaf.ts"), "export const leaf = 1;");
+      const db = openCodemapDatabase(":memory:");
+      const log = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const result = await runCodemapIndex(db, {
+          mode: "files",
+          files: ["leaf.ts"],
+          performance: true,
+        });
+
+        expect(result.indexed).toBe(1);
+        expect(log.mock.calls.flat().join("\n")).toMatch(
+          /Performance breakdown \(ms\)[\s\S]*bindings:\s+\d+/,
+        );
+      } finally {
+        log.mockRestore();
+        db.close();
+      }
+    });
+
+    test("a leaf type edit refreshes consumers through named and star re-exports", async () => {
+      for (const [file, source] of Object.entries({
+        "leaf.ts": "export interface T { old: string }",
+        "types.ts": 'export type { T } from "./leaf";',
+        "barrel.ts": 'export * from "./types";',
+        "consumer.ts":
+          'import type { T } from "./barrel"; export type Used = T;',
+      })) {
+        writeFileSync(join(projectRoot, file), source);
+      }
+      commitAll("index type re-export chain");
+      const db = openCodemapDatabase(":memory:");
+      const fresh = openCodemapDatabase(":memory:");
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        expect(
+          db
+            .query(
+              "SELECT from_path, to_path, kind FROM dependencies WHERE from_path IN ('barrel.ts', 'types.ts') ORDER BY from_path",
+            )
+            .all(),
+        ).toEqual([
+          { from_path: "barrel.ts", to_path: "types.ts", kind: "static" },
+          { from_path: "types.ts", to_path: "leaf.ts", kind: "static" },
+        ]);
+        const before = resolutionSnapshot(db);
+        expect(before.bindings).toContainEqual(
+          expect.objectContaining({
+            file_path: "consumer.ts",
+            name: "T",
+            symbol_file: "leaf.ts",
+            symbol_line: 1,
+          }),
+        );
+
+        writeFileSync(
+          join(projectRoot, "leaf.ts"),
+          "\nexport interface T { current: number }",
+        );
+        commitAll("move and edit the leaf type");
+        await runCodemapIndex(db, { mode: "incremental", quiet: true });
+        await runCodemapIndex(fresh, { mode: "full", quiet: true });
+
+        const after = resolutionSnapshot(db);
+        expect(after.bindings).toContainEqual(
+          expect.objectContaining({
+            file_path: "consumer.ts",
+            name: "T",
+            symbol_file: "leaf.ts",
+            symbol_line: 2,
+          }),
+        );
+        expect(after).toEqual(resolutionSnapshot(fresh));
+      } finally {
+        fresh.close();
+        db.close();
+      }
+    });
+
+    test("reverse scope refresh updates cached importer hits and misses after retargeting", async () => {
+      for (const [file, source] of Object.entries({
+        "old.ts": "export const value = 1;",
+        "new.ts": "export const value = 2;",
+        "importer.ts":
+          'import { value } from "./old"; export const used = value;',
+      })) {
+        writeFileSync(join(projectRoot, file), source);
+      }
+
+      const db = openCodemapDatabase(":memory:");
+      const createScope = bindingsEngine.createBindingResolveScope;
+      const snapshots: { old: string[]; next: string[] }[] = [];
+      const createScopeSpy = spyOn(
+        bindingsEngine,
+        "createBindingResolveScope",
+      ).mockImplementation((database) => {
+        const scope = createScope(database);
+        return {
+          ...scope,
+          expand(paths) {
+            snapshots.push({
+              old: scope.expand(["old.ts"]),
+              next: scope.expand(["new.ts"]),
+            });
+            return scope.expand(paths);
+          },
+        };
+      });
+
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        writeFileSync(
+          join(projectRoot, "importer.ts"),
+          'import { value } from "./new"; export const used = value;',
+        );
+        writeFileSync(join(projectRoot, "new.ts"), "export const value = 3;");
+        await runCodemapIndex(db, {
+          mode: "files",
+          files: ["importer.ts", "new.ts"],
+          quiet: true,
+        });
+
+        expect(snapshots).toEqual([
+          { old: ["old.ts", "importer.ts"], next: ["new.ts"] },
+          { old: ["old.ts"], next: ["new.ts", "importer.ts"] },
+        ]);
+        expect(resolutionSnapshot(db).bindings).toContainEqual(
+          expect.objectContaining({
+            file_path: "importer.ts",
+            name: "value",
+            symbol_file: "new.ts",
+          }),
+        );
+      } finally {
+        createScopeSpy.mockRestore();
+        db.close();
       }
     });
 
