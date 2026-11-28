@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute, normalize, resolve, sep } from "node:path";
 
 import {
   createSchema,
@@ -310,6 +311,23 @@ async function runCodemapIndexBody(
       if (!quiet) console.log("  Full rebuild requested...");
       const collectStart = performance.now();
       const files = collectFiles(context);
+      if (options.mode === "files") {
+        const discovered = new Set(files);
+        for (const target of options.files ?? []) {
+          if (isAbsolute(target)) continue;
+          const path = normalize(target).split(sep).join("/");
+          if (
+            path === ".." ||
+            path.startsWith("../") ||
+            discovered.has(path) ||
+            !existsSync(resolve(config.root, path))
+          ) {
+            continue;
+          }
+          discovered.add(path);
+          files.push(path);
+        }
+      }
       const collectMs = performance.now() - collectStart;
       const run = await indexFiles(
         db,

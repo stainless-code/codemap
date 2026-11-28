@@ -255,12 +255,14 @@ describe("runCodemapIndex", () => {
     }
   });
 
-  test("rebuilds an older v41 index once even when targeting files", async () => {
+  test("rebuilds an older v41 index once and keeps explicit file targets", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-old-targeted-index-"));
     try {
-      writeFileSync(join(root, "a.ts"), "export const a = 1;");
-      writeFileSync(join(root, "b.ts"), 'export { a } from "./a";');
-      initCodemap(resolveCodemapConfig(root, {}));
+      mkdirSync(join(root, "src"));
+      writeFileSync(join(root, "notes.txt"), "Project notes");
+      writeFileSync(join(root, "src/a.ts"), "export const a = 1;");
+      writeFileSync(join(root, "src/b.ts"), 'export { a } from "./a";');
+      initCodemap(resolveCodemapConfig(root, { include: ["src/**/*.ts"] }));
       configureResolver(root, null);
       const db = openCodemapDatabase(":memory:");
       try {
@@ -269,7 +271,7 @@ describe("runCodemapIndex", () => {
         const run = spyOn(db, "run");
         const result = await runCodemapIndex(db, {
           mode: "files",
-          files: ["b.ts"],
+          files: ["notes.txt", "./src/b.ts", "missing.txt"],
           quiet: true,
         });
         expect(result.mode).toBe("full");
@@ -279,14 +281,16 @@ describe("runCodemapIndex", () => {
           ),
         ).toHaveLength(1);
         expect(db.query("SELECT path FROM files ORDER BY path").all()).toEqual([
-          { path: "a.ts" },
-          { path: "b.ts" },
+          { path: "notes.txt" },
+          { path: "src/a.ts" },
+          { path: "src/b.ts" },
         ]);
+        expect(result.indexed).toBe(3);
         expect(
           (
             await runCodemapIndex(db, {
               mode: "files",
-              files: ["b.ts"],
+              files: ["src/b.ts"],
               quiet: true,
             })
           ).mode,
