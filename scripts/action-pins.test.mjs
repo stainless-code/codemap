@@ -3,7 +3,8 @@
  * commit SHA with a trailing version comment (e.g. `owner/repo@<sha> # v7`).
  *
  * Tags and branches are mutable, so an unpinned action can change under us
- * without review. Local (`./`) and `docker://` references are exempt.
+ * without review. Local (`./`) references are exempt; `docker://` images must
+ * pin an immutable `@sha256:` digest.
  *
  * Files are parsed with `Bun.YAML` so multiline scalars (`- uses:` on one line,
  * the ref on the next) and reusable-workflow `jobs.*.uses` are covered. Version
@@ -21,7 +22,8 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 const SHA_REF = /^[^@\s]+@[0-9a-f]{40}$/;
-const EXEMPT_PREFIXES = ["./", "../", "docker://"];
+const EXEMPT_PREFIXES = ["./", "../"];
+const DOCKER_DIGEST_REF = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
 
 /**
  * @typedef {object} RawUses
@@ -137,6 +139,16 @@ export function findUnpinnedUses(text) {
       continue;
     }
     if (EXEMPT_PREFIXES.some((prefix) => ref.startsWith(prefix))) continue;
+    if (ref.startsWith("docker://")) {
+      if (!DOCKER_DIGEST_REF.test(ref)) {
+        violations.push({
+          line,
+          ref,
+          reason: "docker image not pinned to a sha256 digest",
+        });
+      }
+      continue;
+    }
     if (!SHA_REF.test(ref)) {
       violations.push({ line, ref, reason: "not a 40-hex commit SHA" });
       continue;
@@ -180,6 +192,7 @@ describe("GitHub Actions pins", () => {
       "      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
       "      - uses: ./.github/actions/setup",
       "      - uses: docker://alpine:3.20",
+      `      - uses: docker://alpine@sha256:${"a".repeat(64)}`,
       "      # - uses: actions/checkout@v4",
     ].join("\n");
 
@@ -193,6 +206,11 @@ describe("GitHub Actions pins", () => {
         line: 7,
         ref: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
         reason: "missing `# <version>` comment",
+      },
+      {
+        line: 9,
+        ref: "docker://alpine:3.20",
+        reason: "docker image not pinned to a sha256 digest",
       },
     ]);
   });
