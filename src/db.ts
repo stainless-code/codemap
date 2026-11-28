@@ -919,7 +919,18 @@ export function insertParseErrors(db: CodemapDatabase, rows: ParseErrorRow[]) {
   }
 }
 
+/**
+ * Files with parse diagnostics. 0 when the table is absent: indexes built
+ * before `parse_errors` existed keep the same SCHEMA_VERSION and gain the
+ * table on their next index run, while reads may use a read-only handle.
+ */
 export function countParseErrorFiles(db: CodemapDatabase): number {
+  const present = db
+    .query<{ name: string }>(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'parse_errors'",
+    )
+    .get();
+  if (!present) return 0;
   return db
     .query<{ count: number }>(
       "SELECT COUNT(DISTINCT file_path) AS count FROM parse_errors",
