@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 actions:
   - type: review-deprecation-impact
     auto_fixable: false

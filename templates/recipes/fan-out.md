@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 actions:
   - type: review-coupling
     description: "High fan-out usually means orchestrator role; consider extracting helpers or splitting responsibilities."

@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 params:
   - name: in_file
     type: string

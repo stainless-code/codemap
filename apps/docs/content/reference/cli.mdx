@@ -52,6 +52,18 @@ codemap query batch --file queries.json --summary --compact
 
 Outcome aliases (pass query flags through): `dead-code`, `deprecated`, `boundaries`, `hotspots` (→ `fan-in`), `coverage-gaps`.
 
+## recipes
+
+```bash
+codemap recipes
+codemap recipes "call sites"
+codemap recipes fan-out --json
+```
+
+Browse bundled and project-local recipes by category. A term matches the recipe ID or description without case sensitivity and shows parameters and an example command. Browsing and searching work before indexing.
+
+`--json` returns an array in recipe ID order with the same fields as `codemap query --recipes-json` and the MCP and HTTP resource `codemap://recipes`. The entries include category, example, SQL, and any declared params. An empty search result returns `[]`.
+
 ## Lookups & graphs
 
 ```bash

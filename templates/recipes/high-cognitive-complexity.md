@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 params:
   - name: min_score
     type: number

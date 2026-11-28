@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 actions:
   - type: review-test-coverage
     description: "Test-file roll-up: describes / tests / skipped / .only / todos per file with detected framework. Cross-reference against coverage for files-without-tests audits."

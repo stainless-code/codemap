@@ -91,7 +91,7 @@ export function listResources(): { uri: string; description: string }[] {
     {
       uri: "codemap://recipes",
       description:
-        "Recipe catalog (bundled + project-local): id, description, sql, optional per-row actions.",
+        "Recipe catalog for bundled and project-local recipes. Same JSON array as `codemap recipes --json`, including categories, params, examples and SQL.",
     },
     {
       uri: "codemap://schema",

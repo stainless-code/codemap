@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 actions:
   - type: audit-markers
     description: "Counts by marker kind — pair with per-file queries or [`markers-by-kind`](./markers-by-kind.sql) filters."

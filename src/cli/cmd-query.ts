@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-
 import {
   getCurrentCommit,
   printQueryResult,
@@ -25,10 +23,7 @@ import {
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   getQueryRecipeSql,
-  listQueryRecipeCatalog,
-  listQueryRecipeIds,
   unknownQueryRecipeMessage,
-  QUERY_RECIPES,
 } from "../application/query-recipes";
 import {
   mergeParams,
@@ -39,11 +34,7 @@ import type {
   RecipeParamValues,
   ResolvedRecipeParamValue,
 } from "../application/recipe-params";
-import {
-  enrichWithRecency,
-  resolveRecencyDbPath,
-  tryRecordRecipeRun,
-} from "../application/recipe-recency";
+import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
@@ -64,7 +55,6 @@ import {
   makePackageBucketizer,
 } from "../group-by";
 import { getProjectRoot } from "../runtime";
-import { openCodemapDatabase } from "../sqlite-db";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
 /**
@@ -702,39 +692,6 @@ function formatIncompatibility(
   return `codemap: --format ${fmt} cannot be combined with ${offenders.join(", ")} (different output shapes — formatted outputs only support flat row lists).`;
 }
 
-/**
- * Print the recipe catalog (bundled + project-local) as JSON to stdout. Each entry carries
- * `last_run_at` + `run_count` recency fields when an indexed DB exists,
- * else null/0 fallbacks. The verb runs before `bootstrapCodemap()` (the
- * catalog has historically been "no DB required") — keep it side-effect
- * free by using a path-based opener instead of `initCodemap()`.
- */
-export function printRecipesCatalogJson(opts?: {
-  root?: string;
-  stateDir?: string | undefined;
-}): void {
-  const root = opts?.root;
-  const dbFactory =
-    root === undefined
-      ? undefined
-      : () => {
-          const dbPath = resolveRecencyDbPath({
-            root,
-            stateDir: opts?.stateDir,
-          });
-          // Throw on never-indexed; enrichWithRecency catches and falls
-          // back to null/0 entries (no .codemap dir gets created).
-          if (!existsSync(dbPath)) {
-            throw new Error(`recipe-recency: no DB at ${dbPath}`);
-          }
-          return openCodemapDatabase(dbPath);
-        };
-  const enriched = enrichWithRecency(listQueryRecipeCatalog(), {
-    openDb: dbFactory,
-  });
-  console.log(JSON.stringify(enriched, null, 2));
-}
-
 /** Print one recipe's SQL to stdout, or false if the id is unknown (caller should exit 1). */
 export function printRecipeSqlToStdout(id: string): boolean {
   const sql = getQueryRecipeSql(id);
@@ -745,22 +702,8 @@ export function printRecipeSqlToStdout(id: string): boolean {
   return true;
 }
 
-function formatRecipeHelpLines(): string {
-  const ids = listQueryRecipeIds();
-  const width = ids.reduce((n, id) => Math.max(n, id.length), 0);
-  const lines = ids.map((id) => {
-    const meta = QUERY_RECIPES[id];
-    const desc = meta?.description ?? "";
-    return `    ${id.padEnd(width)}  ${desc}`;
-  });
-  return lines.join("\n");
-}
-
-/**
- * Print **`codemap query`** usage, flags, and recipe catalog ids to stdout.
- */
+/** Print query usage and flags to stdout. */
 export function printQueryCmdHelp(): void {
-  const recipeBlock = formatRecipeHelpLines();
   console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
        codemap query [...] --recipe <id>   (alias: -r)
        codemap query --recipes-json
@@ -835,8 +778,7 @@ Flags:
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
   --help, -h              Show this help.
 
-Recipe catalog:
-${recipeBlock}
+Browse recipes with \`codemap recipes\`. Run \`codemap recipes <term>\` to search and see params and examples.
 
 Examples:
   # Ad-hoc SQL

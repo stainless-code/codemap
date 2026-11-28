@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 actions:
   - type: prioritise-test-targets
     auto_fixable: false

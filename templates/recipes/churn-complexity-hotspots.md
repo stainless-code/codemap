@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 actions:
   - type: review-churn-hotspot
     auto_fixable: false

@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 actions:
   - type: split-file
     description: "Files this large are typical refactor candidates. Look for cohesive sub-modules to extract."

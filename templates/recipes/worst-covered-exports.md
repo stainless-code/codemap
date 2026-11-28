@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 actions:
   - type: add-test-suite
     auto_fixable: false

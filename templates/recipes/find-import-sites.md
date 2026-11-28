@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 params:
   - name: imported_name
     type: string

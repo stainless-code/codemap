@@ -15,6 +15,7 @@ Index (default): update .codemap/index.db for the project root (\`--root\` or cw
 Query:
   codemap query [--json] "<SQL>"
   codemap query [--json] --recipe <id>
+  codemap recipes [<term>] [--json]   # browse or search recipes
   codemap query batch [--stdin | --file <path>] [--summary | --no-summary] [--changed-since <ref>] [--group-by <mode>] [--compact]
 
 Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flags):

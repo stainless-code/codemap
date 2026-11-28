@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 params:
   - name: min_crap
     type: number

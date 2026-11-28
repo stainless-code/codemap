@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 actions:
   - type: review-stability
     description: "High fan-in: changes here ripple through many consumers. Protect with tests before refactoring."

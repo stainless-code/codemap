@@ -97,8 +97,7 @@ for (const c of cases) {
       expect(payload.error).toContain("codemap query batch --stdin");
     if (c.name === "unknown column")
       expect(payload.error).not.toContain("build the index");
-    if (c.recipe)
-      expect(payload.error).toContain("codemap query --recipes-json");
+    if (c.recipe) expect(payload.error).toContain("codemap recipes <term>");
     const result = c.recipe
       ? handleQueryRecipe({ recipe: c.recipe }, root)
       : handleQuery({ sql: c.sql! }, root);

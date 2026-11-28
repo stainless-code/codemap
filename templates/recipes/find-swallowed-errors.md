@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 params: []
 actions:
   - type: navigate-to-swallowed-errors

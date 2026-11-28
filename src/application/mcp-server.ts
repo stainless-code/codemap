@@ -495,7 +495,7 @@ function registerResources(server: McpServer): void {
     server,
     "recipes",
     "codemap://recipes",
-    "Recipe catalog (bundled + project-local): id, description, sql, params, optional per-row actions. Same payload as `codemap query --recipes-json`.",
+    "Recipe catalog for bundled and project-local recipes. Same JSON array as `codemap recipes --json`, including categories, params, examples and SQL.",
   );
   registerStaticResource(
     server,

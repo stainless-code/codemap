@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 actions:
   - type: flag-caller
     description: "Warn before suggesting changes that depend on this symbol; row `evidence_json` lists up to three AST caller hops (see `reason`)."

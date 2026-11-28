@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 params:
   - name: type_text
     type: string

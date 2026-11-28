@@ -1234,6 +1234,10 @@ describe("http-server — GET /resources", () => {
     expect(r.headers.get("content-type")).toContain("application/json");
     const body = (await r.json()) as { id: string }[];
     expect(Array.isArray(body)).toBe(true);
+    expect(body.find((recipe) => recipe.id === "fan-out")).toMatchObject({
+      category: "Graphs & types",
+      example: "codemap query --recipe fan-out",
+    });
   });
 
   it("GET /resources/{encoded uri} returns one recipe by id", async () => {

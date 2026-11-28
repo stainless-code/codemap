@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 actions:
   - type: review-env-var
     description: "Every distinct `process.env.X` access, ranked by use count. Cross-check against your env schema / .env.example to find env vars used but not declared (or declared but unused)."

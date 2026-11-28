@@ -20,11 +20,15 @@ Hand-rolling joins across `symbols`, `calls`, and `dependencies` is slow. Recipe
 ## Catalog truth
 
 ```bash
-codemap query --recipes-json
+codemap recipes
+codemap recipes "call sites"
+codemap recipes "call sites" --json
 codemap query --print-sql <id>
 ```
 
-Project overrides live in `.codemap/recipes/` ([Config](/guides/config)). Params and per-row actions are in each recipe’s companion `.md`. Tables below list every bundled id by theme — one-line outcome only; SQL stays in the catalog / `--print-sql`.
+Search by a fragment of the ID or description, then copy an example command and replace its sample parameter values with values from your project. Use `codemap query --print-sql <id>` to inspect a recipe's SQL.
+
+Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params and per-row actions. On an ID collision, the project recipe takes precedence.
 
 CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 

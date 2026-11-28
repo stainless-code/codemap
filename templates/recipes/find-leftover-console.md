@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 actions:
   - type: review-console-call
     auto_fixable: false

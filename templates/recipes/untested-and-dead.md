@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 actions:
   - type: review-for-deletion
     auto_fixable: false

@@ -52,6 +52,7 @@ export interface LoadedRecipe {
   body: string | undefined;
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
+  category?: string;
   identity?: string[];
   source: "bundled" | "project";
   shadows: boolean;
@@ -147,12 +148,13 @@ export function readRecipesFromDir(
 
     const mdPath = join(dir, `${id}.md`);
     const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-    const { actions, params, identity, body } =
+    const { actions, params, category, identity, body } =
       md !== undefined
         ? extractFrontmatterAndBody(md)
         : {
             actions: undefined,
             params: undefined,
+            category: undefined,
             identity: undefined,
             body: undefined,
           };
@@ -166,6 +168,7 @@ export function readRecipesFromDir(
       body,
       actions,
       params,
+      ...(category !== undefined && { category }),
       ...(identity !== undefined && { identity }),
       source,
       shadows: false,
@@ -319,6 +322,7 @@ function firstNonEmptyLine(text: string): string | undefined {
 export function extractFrontmatterAndBody(md: string): {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
+  category: string | undefined;
   identity: string[] | undefined;
   body: string;
 } {
@@ -329,6 +333,7 @@ export function extractFrontmatterAndBody(md: string): {
     return {
       actions: undefined,
       params: undefined,
+      category: undefined,
       identity: undefined,
       body: md,
     };
@@ -339,6 +344,7 @@ export function extractFrontmatterAndBody(md: string): {
     return {
       actions: undefined,
       params: undefined,
+      category: undefined,
       identity: undefined,
       body: md,
     };
@@ -348,7 +354,19 @@ export function extractFrontmatterAndBody(md: string): {
   const actions = parseActionsFromFrontmatter(fmText);
   const params = parseParamsFromFrontmatter(fmText);
   const identity = scanFrontmatterBlock(fmText, "identity", parseIdentityList);
-  return { actions, params, identity, body };
+  const rawCategory = fmText.match(/^category:[ \t]*([^\r\n]*)/m)?.[1];
+  const category =
+    rawCategory === undefined ? undefined : parseScalar(rawCategory);
+  return {
+    actions,
+    params,
+    category:
+      typeof category === "string" && category.trim()
+        ? category.trim()
+        : undefined,
+    identity,
+    body,
+  };
 }
 
 // Parses the actions block from the frontmatter text. Strict shape — one

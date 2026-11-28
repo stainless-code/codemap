@@ -337,7 +337,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(r.exitCode).toBe(1);
       const env = JSON.parse(r.out);
       expect(env.error).toContain("unknown recipe");
-      expect(env.error).toContain("rename-preview"); // catalog hint includes known ids
+      expect(env.error).toContain("codemap recipes <term>");
     });
 
     it("requires a positional recipe id", async () => {

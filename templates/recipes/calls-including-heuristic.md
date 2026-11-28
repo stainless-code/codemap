@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 params: []
 ---
 
