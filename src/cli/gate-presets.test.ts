@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { gitSpawnEnv } from "../application/audit-worktree";
 import { codemapUserConfigSchema } from "../config";
 
 const repo = resolve(import.meta.dir, "../..");
@@ -33,7 +34,8 @@ it.each(presets)(
   (preset) => {
     const root = mkdtempSync(join(tmpdir(), "codemap-gate-preset-"));
     function command(argv: string[]) {
-      const result = Bun.spawnSync(argv, { cwd: root });
+      // Inherited GIT_* (e.g. from a pre-commit hook) would point git at the caller's repo.
+      const result = Bun.spawnSync(argv, { cwd: root, env: gitSpawnEnv() });
       expect(result.stderr.toString()).not.toContain("fatal:");
       expect(result.exitCode).toBe(0);
       return result.stdout.toString();
