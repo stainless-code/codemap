@@ -17,7 +17,12 @@ import { openCodemapDatabase } from "../sqlite-db";
 import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import { computeIndexFreshness } from "./index-freshness";
-import { runCodemapIndex } from "./run-index";
+import {
+  formatBytes,
+  formatDuration,
+  formatIndexSummary,
+  runCodemapIndex,
+} from "./run-index";
 import { handleValidate } from "./tool-handlers";
 import { computeValidateRows } from "./validate-engine";
 
@@ -598,5 +603,83 @@ describe("runCodemapIndex", () => {
         closeDb(db);
       }
     });
+  });
+});
+
+describe("index summary line (#296)", () => {
+  const coverage = {
+    resolved: 26,
+    unresolved: 1,
+    not_indexed: 0,
+    unresolved_ratio: 0.037,
+  };
+
+  test("full runs report the file count, duration, size and coverage", () => {
+    expect(
+      formatIndexSummary({
+        mode: "full",
+        indexed: 50,
+        totalFiles: 50,
+        elapsedMs: 412.4,
+        databaseBytes: 1_468_006,
+        coverage,
+      }),
+    ).toBe(
+      "Indexed 50 files in 412ms · 1.4 MB database · 96.3% of local imports resolved",
+    );
+  });
+
+  test("incremental runs report indexed of total and removals", () => {
+    expect(
+      formatIndexSummary({
+        mode: "incremental",
+        indexed: 2,
+        deleted: 1,
+        totalFiles: 49,
+        elapsedMs: 2_350,
+        databaseBytes: 819_200,
+        coverage: {
+          ...coverage,
+          resolved: 0,
+          unresolved: 0,
+          unresolved_ratio: 0,
+        },
+      }),
+    ).toBe(
+      "Indexed 2 of 49 files, removed 1 in 2.4s · 800 KB database · no local imports",
+    );
+  });
+
+  test("formats bytes and durations", () => {
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(15 * 1024)).toBe("15 KB");
+    expect(formatBytes(3 * 1024 ** 3)).toBe("3.0 GB");
+    expect(formatDuration(999)).toBe("999ms");
+    expect(formatDuration(61_000)).toBe("61.0s");
+  });
+
+  test("an index run ends with the summary; quiet runs print nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-summary-"));
+    writeFileSync(join(root, "a.ts"), 'import { b } from "./b";\nb();\n');
+    writeFileSync(join(root, "b.ts"), "export function b() {}\n");
+    initCodemap(resolveCodemapConfig(root, {}));
+    configureResolver(root, null);
+    const db = openCodemapDatabase(":memory:");
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runCodemapIndex(db, { mode: "full" });
+      const lines = log.mock.calls.map((call) => String(call[0] ?? ""));
+      expect(lines.at(-1)).toMatch(
+        /^ {2}Indexed 2 files in \d+ms · \d+(\.\d)? KB database · 100\.0% of local imports resolved$/,
+      );
+
+      log.mockClear();
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
