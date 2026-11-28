@@ -504,7 +504,7 @@ function exportEntryToRow(
     // The source-side name also identifies the declaration behind a local export alias.
     re_export_imported_name: entry.moduleRequest
       ? entry.importName.name
-      : (!isDefault || localName.kind === "Default") && localName.name !== name
+      : localName.name !== name
         ? localName.name
         : null,
     line_start: lineStart,

@@ -551,7 +551,7 @@ One row per indexed TS/JS file. Line classification is regex-light (blank if `/^
 
 ### `re_export_chains` — Materialised re-export resolution (`STRICT, WITHOUT ROWID`)
 
-One row per `(from_file, from_name)` re-export. Local and explicit exports take precedence over star exports, and stars exclude `default`. When star paths reach different terminal bindings for the same name, the row is omitted. Paths to the same binding produce one row with the shortest hop count. Name discovery and chain resolution stop at 10 hops. A star barrel with no indexed target retains a truncated `*` row. Named default re-exports resolve with `to_name = 'default'`. Powers the `barrel-chains` recipe.
+One row per `(from_file, from_name)` re-export. Local and explicit exports take precedence over star exports, and stars exclude `default`. When star paths reach different terminal bindings for the same name, the row is omitted. Paths to the same binding produce one row with the shortest hop count. Name discovery and chain resolution stop at 10 hops. A star barrel with no indexed target retains a truncated `*` row. A default re-export uses the terminal local declaration or identifier name when available. Anonymous defaults use `to_name = 'default'`. Powers the `barrel-chains` recipe.
 
 | Column    | Type    | Description                                          |
 | --------- | ------- | ---------------------------------------------------- |

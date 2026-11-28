@@ -244,7 +244,7 @@ The 4-criterion gate for whether a doc earns its place — see [README § Existe
 
 ### `exports` (table)
 
-Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_resolved_path` holds the indexed target selected by the configured resolver. Dependency edges, re-export chains, and bindings use this target. `re_export_imported_name` holds the source-side name for a named re-export or local export alias. See `ExportRow`.
+Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_resolved_path` holds the indexed target selected by the configured resolver. Dependency edges, re-export chains, and bindings use this target. `re_export_imported_name` holds the source-side name for a named re-export or local export alias, including the local name of a named default declaration. See `ExportRow`.
 
 ### `ExportRow`
 

@@ -72,6 +72,26 @@ NS.usedAfterShadowing();`,
     expect(dead).not.toContain(name);
   });
 
+  it("attributes only the namespace call outside the shadowing loop", () => {
+    expect(
+      JSON.parse(
+        run(
+          "query",
+          "--json",
+          `SELECT c.line_start AS line,
+                  COALESCE(s.file_path = 'shadowed-exports.ts', 0) AS targets_export
+           FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+           WHERE c.file_path = 'shadowed-usage.ts'
+             AND c.callee_name = 'NS.usedAfterShadowing'
+           ORDER BY c.line_start`,
+        ),
+      ),
+    ).toEqual([
+      { line: 3, targets_export: 0 },
+      { line: 5, targets_export: 1 },
+    ]);
+  });
+
   it("reports an unused export even when imported", () => {
     expect(declared.has("unusedCallFixture")).toBe(true);
     expect(dead).toContain("unusedCallFixture");
@@ -117,11 +137,8 @@ describe("namespace calls through a star barrel", () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("resolves the member through the barrel's star re-export", () => {
+  it("resolves a star export and clears the target after a conflict", () => {
     expect(callee()).toEqual({ file: "impl.ts", kind: "imported" });
-  });
-
-  it("clears the target when the barrel gains a conflicting star export", () => {
     writeFileSync(
       join(root, "barrel.ts"),
       'export * from "./impl";\nexport * from "./other";\n',
@@ -139,9 +156,18 @@ describe("export declarations in dead-code recipes", () => {
   );
   const cli = join(import.meta.dir, "../index.ts");
   const unused = [
-    ["a.ts", "unusedA", "export { unusedA };"],
-    ["b.ts", "unusedB", "export default /* local name */\n  (unusedB);"],
-    ["c.ts", "unusedC", "export { unusedC as\n  publicC };"],
+    ["a.ts", "unusedA", "function unusedA() {}\nexport { unusedA };"],
+    [
+      "b.ts",
+      "unusedB",
+      "function unusedB() {}\nexport default /* local name */\n  (unusedB);",
+    ],
+    [
+      "c.ts",
+      "unusedC",
+      "function unusedC() {}\nexport { unusedC as\n  publicC };",
+    ],
+    ["d.ts", "unusedD", "export default function unusedD() {}"],
   ] as const;
 
   function run(...args: string[]) {
@@ -153,11 +179,8 @@ describe("export declarations in dead-code recipes", () => {
   }
 
   beforeAll(() => {
-    for (const [file, name, declaration] of unused) {
-      writeFileSync(
-        join(root, file),
-        `function ${name}() {}\n${declaration}\n`,
-      );
+    for (const [file, , source] of unused) {
+      writeFileSync(join(root, file), source + "\n");
     }
     writeFileSync(
       join(root, "call.ts"),
@@ -181,7 +204,11 @@ describe("export declarations in dead-code recipes", () => {
     );
     writeFileSync(
       join(root, "consumer.ts"),
-      'import importedDefault from "./target";\nimportedDefault();\n',
+      'import importedDefault from "./target";\nimport named from "./named.ts";\nimportedDefault();\nnamed();\n',
+    );
+    writeFileSync(
+      join(root, "named.ts"),
+      "export default function usedNamedDefault() {}\n",
     );
     writeFileSync(
       join(root, "lcov.info"),
@@ -209,6 +236,7 @@ describe("export declarations in dead-code recipes", () => {
       );
       if (recipe === "coverage-confirmed-dead") {
         expect(rows.map(({ confidence }) => confidence)).toEqual([
+          "high",
           "high",
           "high",
           "high",

@@ -6,7 +6,7 @@ actions:
 
 Re-export paths to terminal definitions when tracing where a barrel binding originates.
 
-Resolved re-export chains — every `export { X } from './bar'` in any indexed file followed to its terminal definition. `export * from './bar'` expands to one row per name the star target exposes (default exports excepted), and `export { default as X } from './bar'` lands on the target's `default`. Powers barrel-file auditing and "where is X really defined" agent queries.
+Resolved re-export chains — every `export { X } from './bar'` in any indexed file followed to its terminal definition. `export * from './bar'` expands to one row per name the star target exposes (default exports excepted), and `export { default as X } from './bar'` reports the target's local name in `to_name` when available. Anonymous defaults report `default`. Powers barrel-file auditing and "where is X really defined" agent queries.
 
 ```bash
 codemap query --recipe barrel-chains

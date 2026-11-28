@@ -113,7 +113,10 @@ function resolveOneCall(
       name: receiver,
       scope_local_id: callScopeLocalId(db, call),
     });
-    const target = ctx.depsByFile.get(call.file_path)?.get(namespace.source);
+    const target =
+      imported.resolved_path === undefined
+        ? ctx.depsByFile.get(call.file_path)?.get(namespace.source)
+        : imported.resolved_path;
     const symbol =
       binding.resolution_kind === "imported" && target
         ? resolveExportedSymbol(ctx, target, member)?.symbol
