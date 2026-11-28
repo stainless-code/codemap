@@ -143,3 +143,36 @@ for (const sql of [
     if (!result.ok) expect(result.error).toContain("query_batch");
   });
 }
+
+for (const [args, json] of [
+  [["--json", "--format", "text", "--recipe", "nope"], false],
+  [["--format", "json", "--recipe", "nope"], true],
+  [["--json", "--recipe", "nope"], true],
+] as const) {
+  it(`unknown-recipe error format follows output precedence: ${args.join(" ")}`, async () => {
+    const proc = Bun.spawn(
+      [
+        "bun",
+        join(import.meta.dir, "../index.ts"),
+        "--root",
+        root,
+        "query",
+        ...args,
+      ],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [out, err] = [
+      await new Response(proc.stdout).text(),
+      await new Response(proc.stderr).text(),
+    ];
+    await proc.exited;
+    if (json) expect(JSON.parse(out)).toHaveProperty("error");
+    else {
+      expect(out.trim()).toBe("");
+      expect(err).toContain("unknown recipe");
+    }
+  });
+}

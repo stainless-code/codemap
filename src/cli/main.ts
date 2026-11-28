@@ -665,7 +665,7 @@ Copies bundled agent templates into .agents/ under the project root.
       return;
     }
     if (parsed.kind === "error") {
-      if (rest.includes("--json"))
+      if (wantsJsonOutput(rest))
         console.log(JSON.stringify({ error: parsed.message }));
       else console.error(parsed.message);
       process.exit(1);
@@ -744,4 +744,18 @@ Copies bundled agent templates into .agents/ under the project root.
     churnSinceCli,
     rest,
   });
+}
+
+/**
+ * JSON error envelope for a query that failed to parse, with the same
+ * precedence as successful output: an explicit `--format` wins over `--json`.
+ */
+function wantsJsonOutput(args: readonly string[]): boolean {
+  let format: string | undefined;
+  for (const [i, arg] of args.entries()) {
+    if (arg === "--format") format = args[i + 1];
+    else if (arg.startsWith("--format="))
+      format = arg.slice("--format=".length);
+  }
+  return format !== undefined ? format === "json" : args.includes("--json");
 }
