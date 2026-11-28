@@ -9,13 +9,22 @@ import type { VisitorObject } from "oxc-parser";
 
 import type { ScopeRow } from "../db";
 import { buildJsDocIndex } from "./jsdoc";
-import { offsetToLine } from "./offsets";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
 import type { ScopeTracker, TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
+
+function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
+  if (!node || typeof node !== "object" || !("loc" in node)) return 0;
+  const loc = node.loc;
+  if (!loc || typeof loc !== "object") return 0;
+  const position = Reflect.get(loc, edge);
+  if (!position || typeof position !== "object") return 0;
+  const line = Reflect.get(position, "line");
+  return typeof line === "number" ? line : 0;
+}
 
 export function createScopeTracker(filePath: string): ScopeTracker {
   const stack: { name: string; localId: number }[] = [];
@@ -90,7 +99,6 @@ export const scopesExtractor: TierExtractor = {
   tierId: "scopes",
   register(visitor, ctx) {
     const { scopes, comments, source } = ctx;
-    const { lineMap } = ctx;
     const jsDocComments = buildJsDocIndex(comments);
     Object.assign(visitor, {
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
@@ -99,8 +107,8 @@ export const scopesExtractor: TierExtractor = {
             ? node.key.name
             : undefined;
         if (!name) return;
-        const lineStart = offsetToLine(lineMap, node.start);
-        const lineEnd = offsetToLine(lineMap, node.end);
+        const lineStart = nodeLocationLine(node, "start");
+        const lineEnd = nodeLocationLine(node, "end");
         scopes.push(name, "method", lineStart, lineEnd);
         ctx.claimedScopeNodes.add(node);
         // Method bodies are FunctionExpression — mark them too so the
@@ -172,8 +180,8 @@ export const scopesExtractor: TierExtractor = {
           return;
         }
         if (ctx.claimedScopeNodes.has(node)) return;
-        const lineStart = offsetToLine(lineMap, node.start);
-        const lineEnd = offsetToLine(lineMap, node.end);
+        const lineStart = nodeLocationLine(node, "start");
+        const lineEnd = nodeLocationLine(node, "end");
         scopes.push("", "arrow", lineStart, lineEnd);
         if (node.params?.length) {
           pushParams(
@@ -235,8 +243,8 @@ export const scopesExtractor: TierExtractor = {
         scopes.push(
           "",
           "catch",
-          offsetToLine(lineMap, node.start),
-          offsetToLine(lineMap, node.end),
+          nodeLocationLine(node, "start"),
+          nodeLocationLine(node, "end"),
         );
         if (node.param) {
           pushParams(
@@ -261,8 +269,8 @@ export const scopesExtractor: TierExtractor = {
         scopes.push(
           name,
           "interface",
-          offsetToLine(lineMap, node.start),
-          offsetToLine(lineMap, node.end),
+          nodeLocationLine(node, "start"),
+          nodeLocationLine(node, "end"),
         );
         ctx.claimedScopeNodes.add(node);
         pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
@@ -279,8 +287,8 @@ export const scopesExtractor: TierExtractor = {
         scopes.push(
           name,
           "type-alias",
-          offsetToLine(lineMap, node.start),
-          offsetToLine(lineMap, node.end),
+          nodeLocationLine(node, "start"),
+          nodeLocationLine(node, "end"),
         );
         ctx.claimedScopeNodes.add(node);
         pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
@@ -315,8 +323,8 @@ export const scopesExtractor: TierExtractor = {
       scopes.push(
         "",
         "for",
-        offsetToLine(lineMap, node.start),
-        offsetToLine(lineMap, node.end),
+        nodeLocationLine(node, "start"),
+        nodeLocationLine(node, "end"),
       );
       const left = node.left;
       // VariableDeclaration form: `for (const x of …)` — emit each leaf

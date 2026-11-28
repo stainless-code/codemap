@@ -4,10 +4,10 @@
 
 import type {
   JSXAttributeValue,
-  JSXAttributeName,
   JSXChild,
   JSXElement,
   JSXElementName,
+  JSXIdentifier,
   JSXFragment,
   JSXOpeningElement,
   JSXOpeningFragment,
@@ -39,7 +39,7 @@ export interface ParsedJsxElement {
 
 export interface ParsedJsxAttribute {
   element_local_id: number;
-  name: string;
+  name: string | JSXIdentifier;
   line: number;
   column_start: number;
   column_end: number;
@@ -89,12 +89,6 @@ function countJsxChildren(children: JSXChild[] | undefined): number {
     if (child?.type === "JSXElement" || child?.type === "JSXFragment") n++;
   }
   return n;
-}
-
-function jsxAttributeName(name: JSXAttributeName): string {
-  return name.type === "JSXIdentifier"
-    ? name.name
-    : `${name.namespace.name}:${name.name.name}`;
 }
 
 function attributeValue(
@@ -160,7 +154,7 @@ export const jsxExtractor: TierExtractor = {
           continue;
         }
         if (attr.type !== "JSXAttribute") continue;
-        const name = jsxAttributeName(attr.name);
+        const name = attr.name?.name ?? "";
         const tokenStart = attr.name?.start ?? attr.start;
         const tokenEnd = attr.name?.end ?? attr.end;
         const line = offsetToLine(lineMap, tokenStart);

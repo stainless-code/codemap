@@ -106,13 +106,6 @@ export function stringifyTypeNode(
       return `[${elems?.join(", ") ?? ""}]`;
     }
     case "TSLiteralType": {
-      const lit = node.literal;
-      if (lit?.type === "Literal" && typeof lit.value === "string") {
-        return `"${lit.value}"`;
-      }
-      if (lit?.type === "Literal" && typeof lit.value === "number") {
-        return String(lit.value);
-      }
       return null;
     }
     case "TSTypeQuery": {

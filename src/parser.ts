@@ -106,11 +106,18 @@ export function buildMultiplexedVisitor(
   const out: VisitorObject = {};
   for (const [key, fns] of Object.entries(merged)) {
     if (fns.length === 1) {
-      Object.defineProperty(out, key, { value: fns[0], enumerable: true });
+      Object.defineProperty(out, key, {
+        value: fns[0],
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
       continue;
     }
     Object.defineProperty(out, key, {
       enumerable: true,
+      writable: true,
+      configurable: true,
       value: (node: Node) => {
         for (const fn of fns) Reflect.apply(fn, undefined, [node]);
       },

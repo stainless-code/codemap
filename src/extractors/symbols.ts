@@ -48,14 +48,14 @@ function identifierKeyName(key: PropertyKey): string | null {
   return null;
 }
 
-function propertyKeyName(key: PropertyKey): string | null {
+function propertyKeyName(key: PropertyKey): string | number | null {
   const identifierName = identifierKeyName(key);
   if (identifierName) return identifierName;
   if (
     key.type === "Literal" &&
     (typeof key.value === "string" || typeof key.value === "number")
   ) {
-    return String(key.value);
+    return key.value;
   }
   return null;
 }
@@ -623,7 +623,7 @@ function extractObjectMembers(
     out.push({
       file_path: filePath,
       symbol_name: symbolName,
-      name,
+      name: name as string,
       type,
       is_optional: m.optional ? 1 : 0,
       is_readonly: m.readonly ? 1 : 0,
