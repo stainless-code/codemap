@@ -208,16 +208,25 @@ const DML_DDL_DENY = new Set([
 ]);
 
 /**
- * Statements that reach the filesystem even on a read-only, `query_only`
- * connection: ATTACH/DETACH open other database files and `VACUUM INTO`
- * creates one. Ad-hoc SQL (CLI, MCP, HTTP) rejects them up front.
+ * Ad-hoc SQL (CLI, MCP, HTTP) must start with a read statement. An allow-list
+ * fails closed: statements that touch the filesystem even on a read-only,
+ * `query_only` connection (ATTACH, DETACH, `VACUUM INTO`) are rejected, and so
+ * is anything the keyword scanner cannot classify.
  */
-const AD_HOC_FILE_ACCESS_DENY = new Set(["ATTACH", "DETACH", "VACUUM"]);
+const AD_HOC_READ_KEYWORDS = new Set([
+  "SELECT",
+  "WITH",
+  "VALUES",
+  "EXPLAIN",
+  "PRAGMA",
+]);
 
 export function assertAdHocSqlAllowed(sql: string): void {
   const keyword = firstSqlKeyword(sql);
-  if (keyword !== undefined && AD_HOC_FILE_ACCESS_DENY.has(keyword)) {
-    throw new Error(`${keyword} is not allowed in queries`);
+  if (keyword === undefined || !AD_HOC_READ_KEYWORDS.has(keyword)) {
+    throw new Error(
+      `${keyword ?? "This statement"} is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)`,
+    );
   }
 }
 
@@ -230,7 +239,8 @@ export function assertAdHocSqlAllowed(sql: string): void {
 function firstSqlKeyword(sql: string): string | undefined {
   let i = 0;
   while (i < sql.length) {
-    if (/\s/.test(sql[i]!)) {
+    // `;` separates statements; a leading empty statement still runs the next one.
+    if (/\s/.test(sql[i]!) || sql[i] === ";") {
       i++;
     } else if (sql.startsWith("--", i)) {
       const end = sql.indexOf("\n", i);

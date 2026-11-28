@@ -2,4 +2,4 @@
 "@stainless-code/codemap": patch
 ---
 
-Open query databases read-only and reject ATTACH, DETACH and VACUUM in ad-hoc SQL, so queries over the CLI, MCP and HTTP can no longer open or create database files outside the index.
+Ad-hoc SQL (CLI, MCP and HTTP `query` / `query_batch`) now runs on a read-only database connection and must start with `SELECT`, `WITH`, `VALUES`, `EXPLAIN` or `PRAGMA`. Statements that could open or create files outside the index, such as `ATTACH` and `VACUUM INTO`, are rejected with an explanatory error.

@@ -58,7 +58,9 @@ describe("executeQuery", () => {
         sql: `/* note */ VACUUM INTO '${target}'`,
         root: benchDir,
       }),
-    ).toEqual({ error: "VACUUM is not allowed in queries" });
+    ).toMatchObject({
+      error: expect.stringContaining("VACUUM is not allowed in queries"),
+    });
     expect(existsSync(target)).toBe(false);
   });
   it("rejects ATTACH hidden behind a block-comment opener in a line comment", () => {
@@ -68,7 +70,21 @@ describe("executeQuery", () => {
         sql: `-- /*\nATTACH DATABASE '${target}' AS extra; -- */`,
         root: benchDir,
       }),
-    ).toEqual({ error: "ATTACH is not allowed in queries" });
+    ).toMatchObject({
+      error: expect.stringContaining("ATTACH is not allowed in queries"),
+    });
+    expect(existsSync(target)).toBe(false);
+  });
+  it("rejects ATTACH after a leading empty statement", () => {
+    const target = join(benchDir, "leading.db");
+    expect(
+      executeQuery({
+        sql: `; ATTACH DATABASE '${target}' AS extra`,
+        root: benchDir,
+      }),
+    ).toMatchObject({
+      error: expect.stringContaining("ATTACH is not allowed in queries"),
+    });
     expect(existsSync(target)).toBe(false);
   });
   it("allows SELECT preceded by line and block comments", () => {
