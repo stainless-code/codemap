@@ -52,6 +52,7 @@ export interface LoadedRecipe {
   body: string | undefined;
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
+  identity?: string[];
   source: "bundled" | "project";
   shadows: boolean;
 }
@@ -146,10 +147,15 @@ export function readRecipesFromDir(
 
     const mdPath = join(dir, `${id}.md`);
     const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-    const { actions, params, body } =
+    const { actions, params, identity, body } =
       md !== undefined
         ? extractFrontmatterAndBody(md)
-        : { actions: undefined, params: undefined, body: undefined };
+        : {
+            actions: undefined,
+            params: undefined,
+            identity: undefined,
+            body: undefined,
+          };
     const description =
       body !== undefined ? firstNonEmptyLine(body) : undefined;
 
@@ -160,6 +166,7 @@ export function readRecipesFromDir(
       body,
       actions,
       params,
+      ...(identity !== undefined && { identity }),
       source,
       shadows: false,
     });
@@ -312,24 +319,36 @@ function firstNonEmptyLine(text: string): string | undefined {
 export function extractFrontmatterAndBody(md: string): {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
+  identity: string[] | undefined;
   body: string;
 } {
   // Frontmatter must start at byte 0 with three dashes + newline (LF or
   // CRLF); anything else is treated as plain Markdown.
   const startMatch = md.match(/^---\r?\n/);
   if (startMatch === null) {
-    return { actions: undefined, params: undefined, body: md };
+    return {
+      actions: undefined,
+      params: undefined,
+      identity: undefined,
+      body: md,
+    };
   }
   const afterStart = md.slice(startMatch[0].length);
   const endMatch = afterStart.match(/\n---\r?\n/);
   if (endMatch === null) {
-    return { actions: undefined, params: undefined, body: md };
+    return {
+      actions: undefined,
+      params: undefined,
+      identity: undefined,
+      body: md,
+    };
   }
   const fmText = afterStart.slice(0, endMatch.index);
   const body = afterStart.slice(endMatch.index! + endMatch[0].length);
   const actions = parseActionsFromFrontmatter(fmText);
   const params = parseParamsFromFrontmatter(fmText);
-  return { actions, params, body };
+  const identity = scanFrontmatterBlock(fmText, "identity", parseIdentityList);
+  return { actions, params, identity, body };
 }
 
 // Parses the actions block from the frontmatter text. Strict shape — one
@@ -366,6 +385,30 @@ function scanFrontmatterBlock<T>(
     }
   }
   return undefined;
+}
+
+function parseIdentityList(lines: string[], startIdx: number): string[] {
+  const columns: string[] = [];
+  for (const line of lines.slice(startIdx)) {
+    if (/^[A-Za-z_]/.test(line)) break;
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const item = line.match(/^\s*-\s+(.+)$/);
+    const column = item && parseScalar(item[1]!);
+    if (
+      typeof column !== "string" ||
+      column.trim() === "" ||
+      columns.includes(column)
+    ) {
+      throw new Error(
+        "Recipe identity must be a block list of distinct column names.",
+      );
+    }
+    columns.push(column);
+  }
+  if (columns.length === 0) {
+    throw new Error("Recipe identity must declare at least one column.");
+  }
+  return columns;
 }
 
 function parseActionList(lines: string[], startIdx: number): RecipeAction[] {

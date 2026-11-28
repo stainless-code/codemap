@@ -715,6 +715,7 @@ Copies bundled agent templates into .agents/ under the project root.
       saveBaseline: parsed.saveBaseline,
       baseline: parsed.baseline,
       recipeParams: parsed.recipeParams,
+      withRowKeys: parsed.withRowKeys,
     });
     return;
   }

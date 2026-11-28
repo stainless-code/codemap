@@ -22,6 +22,7 @@ import { attachActions } from "../application/query-engine";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeCatalogEntry,
+  getQueryRecipeIdentity,
   getQueryRecipeParams,
   getQueryRecipeSql,
   listQueryRecipeCatalog,
@@ -43,6 +44,7 @@ import {
   resolveRecencyDbPath,
   tryRecordRecipeRun,
 } from "../application/recipe-recency";
+import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
   deleteQueryBaseline,
@@ -119,6 +121,7 @@ export function parseQueryRest(rest: string[]):
       saveBaseline: string | true | undefined;
       baseline: string | true | undefined;
       recipeParams?: RecipeParamValues | undefined;
+      withRowKeys?: boolean;
     }
   | { kind: "recipesCatalog" }
   | { kind: "printRecipeSql"; id: string }
@@ -137,6 +140,7 @@ export function parseQueryRest(rest: string[]):
 
   let i = 1;
   let json = false;
+  let withRowKeys = false;
   let format: OutputFormat | undefined;
   // Aliases `--format sarif` + non-zero exit + quiet (audit `--ci` omits quiet).
   let ci = false;
@@ -157,6 +161,11 @@ export function parseQueryRest(rest: string[]):
     const a = rest[i];
     if (a === "--help" || a === "-h") {
       return { kind: "help" };
+    }
+    if (a === "--with-row-keys") {
+      withRowKeys = true;
+      i++;
+      continue;
     }
     if (a === "--json") {
       json = true;
@@ -371,6 +380,25 @@ export function parseQueryRest(rest: string[]):
     break;
   }
 
+  if (
+    withRowKeys &&
+    (resolveFormat(format, json, ci) !== "json" ||
+      summary ||
+      groupBy !== undefined ||
+      saveBaseline !== undefined ||
+      baseline !== undefined ||
+      recipesJson ||
+      listBaselines ||
+      dropBaselineName !== undefined ||
+      printSqlId !== undefined)
+  ) {
+    return {
+      kind: "error",
+      message:
+        "codemap: --with-row-keys requires a flat JSON row result (--json or --format json).",
+    };
+  }
+
   if (recipesJson) {
     if (
       recipeId !== undefined ||
@@ -544,6 +572,7 @@ export function parseQueryRest(rest: string[]):
       saveBaseline,
       baseline,
       recipeParams,
+      ...(withRowKeys && { withRowKeys }),
     };
   }
 
@@ -607,6 +636,7 @@ export function parseQueryRest(rest: string[]):
     saveBaseline,
     baseline,
     recipeParams: undefined,
+    ...(withRowKeys && { withRowKeys }),
   };
 }
 
@@ -766,6 +796,7 @@ Flags:
                           --group-by, --save-baseline, --baseline (parser rejects at parse time).
   --badge-style <style>   With --format badge only: markdown (default) or json (codemap-badge/v1 schema).
                           Agents triage via query JSON rows — badge is presentation for README / CI paste.
+  --with-row-keys         Add row_key to each flat JSON row.
   --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
                           With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
@@ -874,6 +905,7 @@ export async function runQueryCmd(opts: {
   saveBaseline?: string | true | undefined;
   baseline?: string | true | undefined;
   recipeParams?: RecipeParamValues | undefined;
+  withRowKeys?: boolean | undefined;
 }): Promise<void> {
   // Resolve --format / --json once so every render path keys off the same
   // value. Pre-PR #43 callers pass only `json`; post-PR #43 the parser
@@ -916,6 +948,28 @@ export async function runQueryCmd(opts: {
       json: structuredErrors,
     });
     if ("error" in bindValues) return;
+
+    if (opts.withRowKeys) {
+      const identity =
+        opts.recipeId === undefined
+          ? undefined
+          : getQueryRecipeIdentity(opts.recipeId);
+      let rows = queryRows(opts.sql, bindValues.values);
+      if (changedFiles !== undefined)
+        rows = filterRowsByChangedFiles(rows, changedFiles);
+      console.log(
+        JSON.stringify(
+          rows.map((row) => {
+            const keyed = withRowKey(row, identity);
+            return recipeActions?.length
+              ? attachActions(keyed, recipeActions)
+              : keyed;
+          }),
+        ),
+      );
+      recipeQuerySucceeded = true;
+      return;
+    }
 
     // Baseline ops branch off here — they don't compose with --group-by because
     // the diff semantics are about row identity, not bucketing. (--summary still

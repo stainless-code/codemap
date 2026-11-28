@@ -19,6 +19,7 @@ import {
 } from "./audit-worktree";
 import type { PopulatedCacheEntry } from "./audit-worktree";
 import { getCurrentCommit } from "./index-engine";
+import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";
 
 /**
@@ -147,7 +148,7 @@ export const V1_DELTAS: readonly AuditDeltaSpec[] = [
  * {@link diffRows} multiset identity on projected rows.
  */
 export function findingKey(row: unknown, spec: AuditDeltaSpec): string {
-  return JSON.stringify(projectRow(row, spec.requiredColumns));
+  return rowKey(row, spec.requiredColumns);
 }
 
 /** Row metadata on `added[]` when `base.source` is `"ref"` (`audit --base`). */
@@ -392,17 +393,6 @@ export function computeDelta(
   );
 
   return diffRows(projectedBaseline, projectedCurrent);
-}
-
-// Pick `cols` (in order) from `row` into a fresh object. Extra columns are
-// dropped — keeps diff identity stable regardless of how the baseline was
-// saved (e.g. `SELECT *` baselines stay diffable as schema columns are added).
-function projectRow(row: unknown, cols: readonly string[]): unknown {
-  if (typeof row !== "object" || row === null) return row;
-  const src = row as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const c of cols) out[c] = src[c];
-  return out;
 }
 
 // `git rev-parse HEAD` may legitimately fail (no git, detached worktree).
