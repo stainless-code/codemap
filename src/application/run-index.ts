@@ -12,15 +12,11 @@ import { getBoundaryRules, getFts5Enabled } from "../runtime";
 import { getStateDir } from "../runtime";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
-import { expandHeritageResolveScope } from "./heritage-resolver";
 import {
   collectFiles,
-  deleteFilesFromIndex,
   fetchTableStats,
   getChangedFiles,
-  getCurrentCommit,
   indexFiles,
-  runCallResolveAndSynthesis,
   targetedReindex,
 } from "./index-engine";
 import { acquireIndexLock } from "./index-lock";
@@ -256,8 +252,8 @@ async function runCodemapIndexBody(
             `  Incremental: ${diff.changed.length} changed, ${diff.deleted.length} deleted`,
           );
         }
-        if (diff.changed.length > 0) {
-          churnMode = "incremental";
+        if (diff.changed.length > 0 || diff.deleted.length > 0) {
+          churnMode = diff.changed.length === 0 ? "deletions" : "incremental";
           churnChangedPaths = diff.changed;
           const indexedPaths = diff.existingPaths;
           for (const f of diff.changed) indexedPaths.add(f);
@@ -273,23 +269,7 @@ async function runCodemapIndexBody(
             skipped: run.skipped,
             elapsedMs: run.elapsedMs,
             stats: run.stats,
-          };
-        } else if (diff.deleted.length > 0) {
-          churnMode = "deletions";
-          deleteFilesFromIndex(db, diff.deleted, quiet);
-          const callScope = expandHeritageResolveScope(db, diff.deleted);
-          if (callScope.length > 0) {
-            runCallResolveAndSynthesis(db, callScope);
-          }
-          setMeta(db, "last_indexed_commit", getCurrentCommit());
-          if (!quiet) console.log("  Index updated (deletions only)");
-          result = {
-            mode: "incremental",
-            indexed: 0,
-            skipped: 0,
-            elapsedMs: 0,
-            stats: fetchTableStats(db),
-            idle: true,
+            ...(diff.changed.length === 0 ? { idle: true } : {}),
           };
         } else {
           churnMode = "idle";

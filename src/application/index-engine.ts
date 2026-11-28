@@ -44,12 +44,17 @@ import {
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
-import type { CodemapDatabase, DynamicImportRow } from "../db";
+import type { CodemapDatabase, DynamicImportRow, ImportRow } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
-import { resolveImports, resolveModuleSpecifier } from "../resolver";
+import {
+  createLocalModuleResolver,
+  refreshModuleResolution,
+  resolveImports,
+  resolveModuleSpecifier,
+} from "../resolver";
 import {
   getExcludeDirNames,
   getFts5Enabled,
@@ -62,6 +67,7 @@ import {
 import { parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
+  expandBindingResolveScope,
   persistBindings,
   persistReExportChains,
   resolveBindings,
@@ -276,6 +282,66 @@ function countParseFailures(results: readonly ParsedFile[]): number {
   return failures;
 }
 
+function refreshUnchangedImports(
+  db: CodemapDatabase,
+  parsedPaths: Set<string>,
+  removedPaths: string[],
+  addedPaths: Set<string>,
+): string[] {
+  const changed = new Set<string>();
+  for (const path of removedPaths) {
+    const stale = db
+      .query<{ file_path: string }>(
+        "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      )
+      .all(path);
+    for (const row of stale) changed.add(row.file_path);
+    db.run("DELETE FROM dependencies WHERE to_path = ?", [path]);
+  }
+
+  // CSS @imports use line zero and are always stored unresolved.
+  const candidates = db
+    .query<
+      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & { id: number }
+    >(
+      `SELECT id, file_path, source, resolved_path FROM imports
+       WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
+    )
+    .all(Number(addedPaths.size > 0));
+
+  const root = getProjectRoot();
+  const resolveLocal = createLocalModuleResolver();
+  const targetExists = db.query("SELECT 1 FROM files WHERE path = ?");
+  for (const row of candidates) {
+    if (parsedPaths.has(row.file_path)) continue;
+    const target = resolveLocal(join(root, row.file_path), row.source);
+    if (target === null) continue;
+    if (
+      row.resolved_path === null
+        ? !targetExists.get(target)
+        : !addedPaths.has(target)
+    )
+      continue;
+    db.run("UPDATE imports SET resolved_path = ? WHERE id = ?", [
+      target,
+      row.id,
+    ]);
+    changed.add(row.file_path);
+  }
+
+  for (const file of changed) {
+    db.run("DELETE FROM dependencies WHERE from_path = ?", [file]);
+    db.run(
+      `INSERT INTO dependencies (from_path, to_path)
+       SELECT DISTINCT imports.file_path, imports.resolved_path
+       FROM imports JOIN files ON files.path = imports.resolved_path
+       WHERE imports.file_path = ?`,
+      [file],
+    );
+  }
+  return [...changed];
+}
+
 function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
@@ -480,6 +546,7 @@ export async function indexFiles(
   let skipped = 0;
   let parseFailures = 0;
   let heritageScopePaths: string[] | undefined;
+  let bindingScopePaths: string[] | undefined;
 
   if (fullRebuild) {
     const parseStart = performance.now();
@@ -536,6 +603,34 @@ export async function indexFiles(
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(parsedResults);
 
+    const parsedPaths = new Set(
+      parsedResults
+        .filter((parsed) => !parsed.error)
+        .map((parsed) => parsed.relPath),
+    );
+    const removedPaths = [
+      ...new Set([
+        ...readFailed,
+        ...(options?.deletedPaths ?? []),
+        ...parsedResults
+          .filter((parsed) => parsed.error)
+          .map((parsed) => parsed.relPath),
+      ]),
+    ].filter((path) => existingHashes.has(path) && !parsedPaths.has(path));
+    const addedPaths = new Set(
+      [...parsedPaths].filter((path) => !existingHashes.has(path)),
+    );
+    const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
+    if (fileSetChanged) {
+      refreshModuleResolution();
+      for (const path of removedPaths) indexedPaths.delete(path);
+    }
+
+    bindingScopePaths = expandBindingResolveScope(db, [
+      ...toParse,
+      ...readFailed,
+      ...(options?.deletedPaths ?? []),
+    ]);
     const transaction = db.transaction(() => {
       const deleted = options?.deletedPaths ?? [];
       if (deleted.length > 0) {
@@ -548,12 +643,27 @@ export async function indexFiles(
         deleteFileData(db, parsed.relPath);
       }
       indexed += insertParsedResults(db, parsedResults, indexedPaths);
+      return fileSetChanged
+        ? refreshUnchangedImports(db, parsedPaths, removedPaths, addedPaths)
+        : [];
     });
 
-    transaction();
+    const refreshedImports = transaction();
+    bindingScopePaths = [
+      ...new Set([
+        ...bindingScopePaths,
+        ...expandBindingResolveScope(db, [
+          ...refreshedImports,
+          ...toParse,
+          ...readFailed,
+          ...(options?.deletedPaths ?? []),
+        ]),
+      ]),
+    ];
     heritageScopePaths = [
       ...new Set([
         ...filePaths,
+        ...refreshedImports,
         ...parsedResults.map((p) => p.relPath),
         ...(options?.deletedPaths ?? []),
       ]),
@@ -581,12 +691,11 @@ export async function indexFiles(
 
   persistFileBarrelFlags(db);
 
-  // Pass-2 binding resolution per R.12 — full-rebuild only to honor
-  // R.10's <100ms targeted contract. Orphan-cleared until next full.
-  if (fullRebuild) {
+  // Refresh both old and new consumers after replacing the source rows.
+  if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
     const bindingsStart = performance.now();
-    const bindings = resolveBindings(db);
-    persistBindings(db, bindings);
+    const bindings = resolveBindings(db, bindingScopePaths);
+    persistBindings(db, bindings, bindingScopePaths);
     bindingsMs = performance.now() - bindingsStart;
 
     const cyclesStart = performance.now();
@@ -596,7 +705,9 @@ export async function indexFiles(
     const reExportStart = performance.now();
     persistReExportChains(db);
     reExportChainsMs = performance.now() - reExportStart;
+  }
 
+  if (fullRebuild) {
     const heritageStart = performance.now();
     const heritageRows = resolveTypeHeritage(db);
     persistTypeHeritageResolution(db, heritageRows);
@@ -685,13 +796,13 @@ export async function indexFiles(
         `    index_create:   ${perf.index_create_ms}  (B-tree build)`,
       );
       console.log(
-        `    bindings:       ${perf.bindings_ms}  (resolveBindings + persist, full only)`,
+        `    bindings:       ${perf.bindings_ms}  (resolveBindings + persist)`,
       );
       console.log(
-        `    module_cycles:  ${perf.module_cycles_ms}  (persistModuleCycles, full only)`,
+        `    module_cycles:  ${perf.module_cycles_ms}  (persistModuleCycles)`,
       );
       console.log(
-        `    re_exports:     ${perf.re_export_chains_ms}  (persistReExportChains, full only)`,
+        `    re_exports:     ${perf.re_export_chains_ms}  (persistReExportChains)`,
       );
       console.log(
         `    heritage:       ${perf.heritage_ms}  (resolveTypeHeritage + persist)`,

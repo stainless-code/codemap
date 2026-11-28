@@ -608,22 +608,76 @@ export function resolveNameAtSite(
   };
 }
 
-export function resolveBindings(db: CodemapDatabase): BindingRow[] {
+/** Include transitive barrels and their direct importers, including deleted targets. */
+export function expandBindingResolveScope(
+  db: CodemapDatabase,
+  changedPaths: string[],
+): string[] {
+  if (changedPaths.length === 0) return [];
+  const indexedPaths = new Set(
+    db
+      .query<{ path: string }>("SELECT path FROM files")
+      .all()
+      .map((r) => r.path),
+  );
+  for (const path of changedPaths) indexedPaths.add(path);
+  const consumers = new Map<string, Set<string>>();
+  const add = (target: string, consumer: string) => {
+    let paths = consumers.get(target);
+    if (!paths) consumers.set(target, (paths = new Set()));
+    paths.add(consumer);
+  };
+  // Re-exports are not dependency edges. Use the binding resolver's path rules
+  // on the literal specifier; the parser never emits the `.default` suffix.
+  for (const row of db
+    .query<{ file_path: string; re_export_source: string }>(
+      "SELECT file_path, re_export_source FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
+    )
+    .all()) {
+    const target = resolveReExport(
+      row.file_path,
+      row.re_export_source,
+      indexedPaths,
+    );
+    if (target) add(target, row.file_path);
+  }
+  const scope = new Set(changedPaths);
+  for (const path of scope) {
+    for (const consumer of consumers.get(path) ?? []) scope.add(consumer);
+  }
+  const targets = new Set(scope);
+  for (const row of db
+    .query<{ file_path: string; resolved_path: string }>(
+      "SELECT file_path, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
+    )
+    .all())
+    if (targets.has(row.resolved_path)) scope.add(row.file_path);
+  return [...scope];
+}
+
+export function resolveBindings(
+  db: CodemapDatabase,
+  filePaths?: string[],
+): BindingRow[] {
   const ctx = loadBindingIndexContext(db);
 
   // Skip kind='member' refs — property access RHS isn't a binding.
   // Consumers querying for member usage filter `kind='member'` directly.
-  const refs = db
-    .query<{
-      id: number;
-      file_path: string;
-      name: string;
-      scope_local_id: number;
-      kind: string;
-    }>(
-      "SELECT id, file_path, name, scope_local_id, kind FROM \"references\" WHERE kind != 'member'",
-    )
-    .all();
+  if (filePaths?.length === 0) return [];
+  const sql = `SELECT id, file_path, name, scope_local_id, kind FROM "references" WHERE kind != 'member'`;
+  interface ReferenceSite {
+    id: number;
+    file_path: string;
+    name: string;
+    scope_local_id: number;
+    kind: string;
+  }
+  const refs =
+    filePaths === undefined
+      ? db.query<ReferenceSite>(sql).all()
+      : filePaths.flatMap((path) =>
+          db.query<ReferenceSite>(`${sql} AND file_path = ?`).all(path),
+        );
 
   const out: BindingRow[] = [];
   for (const r of refs) {
@@ -853,13 +907,23 @@ export function persistReExportChains(db: CodemapDatabase) {
   insertReExportChains(db, resolveReExportChains(db));
 }
 
-/** Clears orphan binding rows + inserts the resolved set. Idempotent. */
-export function persistBindings(db: CodemapDatabase, rows: BindingRow[]) {
-  // Clear orphans — references re-emitted on incremental indexes have
-  // new AUTOINCREMENT ids. CASCADE handles it; explicit DELETE keeps the
-  // table tight after schema migrations or out-of-order writes.
-  db.run(
-    'DELETE FROM bindings WHERE reference_id NOT IN (SELECT id FROM "references")',
-  );
-  insertBindings(db, rows);
+/** Replace bindings for the resolved scope, including references now unresolved. */
+export function persistBindings(
+  db: CodemapDatabase,
+  rows: BindingRow[],
+  filePaths?: string[],
+) {
+  db.transaction(() => {
+    if (filePaths === undefined) {
+      db.run("DELETE FROM bindings");
+    } else {
+      for (const path of filePaths) {
+        db.run(
+          'DELETE FROM bindings WHERE reference_id IN (SELECT id FROM "references" WHERE file_path = ?)',
+          [path],
+        );
+      }
+    }
+    insertBindings(db, rows);
+  })();
 }
