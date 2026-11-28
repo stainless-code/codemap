@@ -8,7 +8,10 @@ import { join } from "node:path";
 
 import { $ } from "bun";
 
+import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
+
 const REPO_ROOT = join(import.meta.dir, "..");
+const fixtureRoot = isolatedMinimalFixture();
 const SPIKE_SQL = readFileSync(
   join(REPO_ROOT, "scripts/spike-crap-reachability.sql"),
   "utf-8",
@@ -16,8 +19,11 @@ const SPIKE_SQL = readFileSync(
 
 describe("spike-crap-reachability (fixtures/minimal)", () => {
   it("assigns 85/40/0% tiers to 1/4/41 function-shaped symbols", async () => {
+    await $`bun src/index.ts --full --root ${fixtureRoot}`
+      .cwd(REPO_ROOT)
+      .quiet();
     const result =
-      await $`bun src/index.ts query --json ${SPIKE_SQL} --root fixtures/minimal`
+      await $`bun src/index.ts query --json ${SPIKE_SQL} --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(result.exitCode).toBe(0);

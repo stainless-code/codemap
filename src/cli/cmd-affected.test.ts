@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { isolatedMinimalFixture } from "../test-helpers/minimal-fixture";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -13,7 +14,7 @@ import { parseAffectedRest } from "./cmd-affected";
 
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
-const minimalRoot = join(repoRoot, "fixtures", "minimal");
+const minimalRoot = isolatedMinimalFixture();
 let bunBin: string | null = null;
 
 async function runCli(

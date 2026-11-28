@@ -7,15 +7,18 @@ import { join } from "node:path";
  */
 import { $ } from "bun";
 
+import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
+
 const REPO_ROOT = join(import.meta.dir, "..");
+const fixtureRoot = isolatedMinimalFixture();
 
 describe("duplicates recipe scoped grouping", () => {
   it("path_prefix excludes collision groups with only one in-scope symbol", async () => {
-    await $`bun src/index.ts --full --root fixtures/minimal`
+    await $`bun src/index.ts --full --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
     const result =
-      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/duplicate-body-a.ts --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/duplicate-body-a.ts --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(result.exitCode).toBe(0);
@@ -26,11 +29,11 @@ describe("duplicates recipe scoped grouping", () => {
   });
 
   it("path_prefix duplicate_count reflects in-scope peers only", async () => {
-    await $`bun src/index.ts --full --root fixtures/minimal`
+    await $`bun src/index.ts --full --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
     const result =
-      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/duplicate-body- --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/duplicate-body- --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(result.exitCode).toBe(0);
@@ -42,15 +45,15 @@ describe("duplicates recipe scoped grouping", () => {
   });
 
   it("scoped duplicate_count is below global when prefix trims the group", async () => {
-    await $`bun src/index.ts --full --root fixtures/minimal`
+    await $`bun src/index.ts --full --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
     const globalResult =
-      await $`bun src/index.ts query --recipe duplicates --json --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe duplicates --json --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     const scopedResult =
-      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/homonym-helper- --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/homonym-helper- --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(globalResult.exitCode).toBe(0);
