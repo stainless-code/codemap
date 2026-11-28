@@ -671,6 +671,111 @@ describe("#271 barrel re-exports create dependency edges", () => {
 });
 
 describe("#366 barrel and import aliases", () => {
+  const commitFixture = () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: projectRoot });
+    git("init", "-q");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "fixture",
+    );
+  };
+  // Edit one file, index it incrementally, and compare with a fresh full index.
+  const matchesFreshFull = async (
+    options: RunIndexOptions,
+    edit: () => void,
+    snapshot: () => unknown,
+  ) => {
+    if (options.mode === "incremental") commitFixture();
+    await indexProject();
+    edit();
+    await indexProject(options);
+    const after = snapshot();
+    rmSync(join(projectRoot, ".codemap"), { recursive: true, force: true });
+    await indexProject();
+    expect(after).toEqual(snapshot());
+    return after;
+  };
+
+  it.each([
+    ["incremental", { mode: "incremental" }],
+    ["files", { mode: "files", files: ["relay.ts"] }],
+  ] satisfies [string, RunIndexOptions][])(
+    "a relay edit matches a fresh full index (%s)",
+    async (_variant, options) => {
+      write("a.ts", "export function x() {}");
+      write("relay.ts", "export function x() {}");
+      write("other.ts", 'export * from "./a";');
+      write("barrel.ts", 'export * from "./relay"; export * from "./other";');
+      write("consumer.ts", 'import { x } from "./barrel"; x();');
+      const after = await matchesFreshFull(
+        options,
+        () => write("relay.ts", 'import { x } from "./a"; export { x };'),
+        () => ({
+          chains: query(
+            "SELECT from_file, to_file, to_name, truncated FROM re_export_chains WHERE from_file IN ('relay.ts', 'barrel.ts') ORDER BY from_file",
+          ),
+          calls: query(
+            "SELECT s.file_path, s.name FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id WHERE c.file_path = 'consumer.ts'",
+          ),
+        }),
+      );
+      expect(after).toMatchObject({
+        calls: [{ file_path: "a.ts", name: "x" }],
+      });
+    },
+  );
+
+  it.each([
+    ["incremental", { mode: "incremental" }],
+    ["files", { mode: "files", files: ["lib/mixed.ts"] }],
+  ] satisfies [string, RunIndexOptions][])(
+    "adding require() beside a namespace import matches a fresh full index (%s)",
+    async (_variant, options) => {
+      write(
+        "package.json",
+        JSON.stringify({
+          name: "graph-edges-fixture",
+          exports: {
+            "./sub": {
+              import: "./lib/import.mjs",
+              require: "./lib/require.cjs",
+            },
+          },
+        }),
+      );
+      write("lib/import.mjs", "export function target() {}");
+      write("lib/require.cjs", "exports.target = function target() {};");
+      write(
+        "lib/mixed.ts",
+        'import * as NS from "graph-edges-fixture/sub";\nNS.target();',
+      );
+      const after = await matchesFreshFull(
+        options,
+        () =>
+          write(
+            "lib/mixed.ts",
+            'import * as NS from "graph-edges-fixture/sub";\n' +
+              'const required = require("graph-edges-fixture/sub");\n' +
+              "void required;\nNS.target();",
+          ),
+        () =>
+          query(
+            "SELECT s.file_path FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id WHERE c.file_path = 'lib/mixed.ts' AND c.callee_name = 'NS.target'",
+          ),
+      );
+      expect(after).toEqual([{ file_path: "lib/import.mjs" }]);
+    },
+  );
+
   it.each([
     ["export function x() {}", 'import { x } from "./a"; export { x };', "x"],
     [
