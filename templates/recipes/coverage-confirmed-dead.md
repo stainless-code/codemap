@@ -22,7 +22,7 @@ Run `codemap ingest-coverage <coverage-final.json|lcov.info>` for **`high`** row
 
 ## Shared predicate (with `untested-and-dead`)
 
-1. **Structural**: `is_exported = 1`, `kind = 'function'`, no matching AST calls or bound value or JSX reads.
+1. **Structural**: `is_exported = 1`, `kind = 'function'`, no matching AST calls or bound value or JSX reads. Export specifiers and bare default-export identifiers do not count as reads.
 2. **Coverage filter**: `COALESCE(c.coverage_pct, 0) = 0`.
 
 See the [known limits of the shared predicate](./untested-and-dead.md#known-limits). Measured zero coverage still requires review of framework entry points and other uses the index may miss.

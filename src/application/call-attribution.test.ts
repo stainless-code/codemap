@@ -132,3 +132,144 @@ describe("namespace calls through a star barrel", () => {
     expect(callee()).toEqual({ file: null, kind: "unresolved" });
   });
 });
+
+describe("export declarations in dead-code recipes", () => {
+  const root = mkdtempSync(
+    join(realpathSync(tmpdir()), "codemap-export-uses-"),
+  );
+  const cli = join(import.meta.dir, "../index.ts");
+  const unused = [
+    ["a.ts", "unusedA", "export { unusedA };"],
+    ["b.ts", "unusedB", "export default /* local name */\n  (unusedB);"],
+    ["c.ts", "unusedC", "export { unusedC as\n  publicC };"],
+  ] as const;
+
+  function run(...args: string[]) {
+    const result = spawnSync(process.execPath, [cli, "--root", root, ...args], {
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    return result.stdout;
+  }
+
+  beforeAll(() => {
+    for (const [file, name, declaration] of unused) {
+      writeFileSync(
+        join(root, file),
+        `function ${name}() {}\n${declaration}\n`,
+      );
+    }
+    writeFileSync(
+      join(root, "call.ts"),
+      "export function argument() {}\nconst wrap = (value: unknown) => value;\nexport default wrap(argument);\n",
+    );
+    writeFileSync(
+      join(root, "object.ts"),
+      "export function handler() {}\nexport default { handler };\n",
+    );
+    writeFileSync(
+      join(root, "array.ts"),
+      "export function item() {}\nexport default [item];\n",
+    );
+    writeFileSync(
+      join(root, "same-line.ts"),
+      "function elsewhere() {}\nconst keep = elsewhere; export { elsewhere as publicElsewhere };\n",
+    );
+    writeFileSync(
+      join(root, "target.ts"),
+      "function defaultTarget() {}\nexport default defaultTarget;\n",
+    );
+    writeFileSync(
+      join(root, "consumer.ts"),
+      'import importedDefault from "./target";\nimportedDefault();\n',
+    );
+    writeFileSync(
+      join(root, "lcov.info"),
+      unused
+        .map(
+          ([file, name]) =>
+            `SF:${file}\nFN:1,${name}\nFNDA:0,${name}\nFNF:1\nFNH:0\nDA:1,0\nLF:1\nLH:0\nend_of_record\n`,
+        )
+        .join(""),
+    );
+    expect(run("--full")).not.toContain("parse failures");
+    run("ingest-coverage", "lcov.info");
+  });
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
+    "reports only declaration-only exports in %s",
+    (recipe) => {
+      const rows: { name: string; confidence?: string }[] = JSON.parse(
+        run("query", "--recipe", recipe, "--json"),
+      );
+      expect(rows.map(({ name }) => name)).toEqual(
+        unused.map(([, name]) => name),
+      );
+      if (recipe === "coverage-confirmed-dead") {
+        expect(rows.map(({ confidence }) => confidence)).toEqual([
+          "high",
+          "high",
+          "high",
+        ]);
+      }
+    },
+  );
+
+  it("binds a default import to the exported local function", () => {
+    expect(
+      JSON.parse(
+        run(
+          "query",
+          "--json",
+          `SELECT s.name FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id
+       WHERE c.file_path = 'consumer.ts' AND c.callee_name = 'importedDefault'`,
+        ),
+      ),
+    ).toEqual([{ name: "defaultTarget" }]);
+  });
+
+  it.each([
+    ["a.ts", "unusedA", 2, 9],
+    ["b.ts", "unusedB", 3, 3],
+    ["c.ts", "unusedC", 2, 9],
+  ])("keeps the export reference in %s", (file, name, line, column) => {
+    expect(
+      JSON.parse(
+        run(
+          "query",
+          "--recipe",
+          "find-references",
+          "--params",
+          `name=${name}`,
+          "--json",
+        ),
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        file_path: file,
+        line_start: line,
+        column_start: column,
+      }),
+    );
+    expect(
+      JSON.parse(
+        run(
+          "query",
+          "--recipe",
+          "rename-preview",
+          "--params",
+          `old=${name},new=renamed`,
+          "--json",
+        ),
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        file_path: file,
+        line_start: line,
+        location_kind: "reference",
+      }),
+    );
+  });
+});

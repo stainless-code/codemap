@@ -193,7 +193,7 @@ export function extractFileData(
         exportName.kind === ("Name" as ExportExportNameKind) &&
         exportName.name
       ) {
-        exportedNames.add(exportName.name);
+        exportedNames.add(entry.localName.name ?? exportName.name);
       }
 
       exports.push(exportEntryToRow(relPath, entry, lineMap));
@@ -491,6 +491,10 @@ function exportEntryToRow(
   const nameEnd = exportName.end ?? entry.start + name.length;
   const lineStart = offsetToLine(lineMap, nameStart);
   const lineStartOffset = lineMap[lineStart - 1]!;
+  const localName = entry.localName;
+  const localStart = entry.moduleRequest ? null : localName.start;
+  const localLine =
+    localStart === null ? null : offsetToLine(lineMap, localStart);
   return {
     file_path: filePath,
     name,
@@ -500,13 +504,18 @@ function exportEntryToRow(
     // The source-side name also identifies the declaration behind a local export alias.
     re_export_imported_name: entry.moduleRequest
       ? entry.importName.name
-      : !isDefault && entry.localName.name !== name
-        ? entry.localName.name
+      : (!isDefault || localName.kind === "Default") && localName.name !== name
+        ? localName.name
         : null,
     line_start: lineStart,
     line_end: offsetToLine(lineMap, entry.end),
     column_start: nameStart - lineStartOffset,
     column_end: nameEnd - lineStartOffset,
+    local_line: localLine,
+    local_column:
+      localStart === null || localLine === null
+        ? null
+        : localStart - lineMap[localLine - 1]!,
     is_re_export: entry.moduleRequest ? 1 : 0,
   };
 }
