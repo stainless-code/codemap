@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -10,8 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import nodenextGolden from "../fixtures/golden/resolution/nodenext.json";
 import symlinkGolden from "../fixtures/golden/resolution/symlink-root.json";
 import { createCodemap } from "./api";
+import { resolveModuleSpecifier } from "./resolver";
 import {
   resetRuntimeForTest,
   installCodemapTestTeardown,
@@ -65,3 +68,20 @@ test.skipIf(!canCreateSymlinks())(
     expect(cm.root).toBe(realpathSync(root));
   },
 );
+
+test("NodeNext runtime extensions and package self-reference match the import graph golden", async () => {
+  const root = temporaryDirectory();
+  cpSync(
+    join(import.meta.dir, "../fixtures/golden/resolution/nodenext"),
+    root,
+    { recursive: true },
+  );
+  mkdirSync(join(root, "dist"));
+  writeFileSync(join(root, "dist/generated.js"), "export const built = 1;\n");
+  expect(await indexGraph(root)).toEqual(nodenextGolden);
+  for (const row of nodenextGolden.imports) {
+    expect(resolveModuleSpecifier(join(root, "consumer.ts"), row.source)).toBe(
+      row.resolved_path,
+    );
+  }
+});

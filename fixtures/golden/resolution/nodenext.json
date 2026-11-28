@@ -1,0 +1,98 @@
+{
+  "imports": [
+    {
+      "file_path": "consumer.ts",
+      "source": "./a.js",
+      "resolved_path": "a.ts"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "./view.js",
+      "resolved_path": "view.tsx"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "./esm.mjs",
+      "resolved_path": "esm.mts"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "./common.cjs",
+      "resolved_path": "common.cts"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "./legacy.js",
+      "resolved_path": "legacy.js"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "./native.mjs",
+      "resolved_path": "native.mjs"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "./native.cjs",
+      "resolved_path": "native.cjs"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "codemap-resolution-fixture",
+      "resolved_path": "a.ts"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "codemap-resolution-fixture/v4",
+      "resolved_path": "a.ts"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "codemap-resolution-fixture/source",
+      "resolved_path": "source.ts"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "codemap-resolution-fixture/built",
+      "resolved_path": "dist/generated.js"
+    },
+    {
+      "file_path": "consumer.ts",
+      "source": "codemap-resolution-fixture/missing",
+      "resolved_path": null
+    }
+  ],
+  "dependencies": [
+    {
+      "from_path": "consumer.ts",
+      "to_path": "a.ts"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "common.cts"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "esm.mts"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "legacy.js"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "native.cjs"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "native.mjs"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "source.ts"
+    },
+    {
+      "from_path": "consumer.ts",
+      "to_path": "view.tsx"
+    }
+  ]
+}

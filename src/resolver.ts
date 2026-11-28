@@ -60,6 +60,11 @@ function getResolver(): ResolverFactory {
         ".json",
         ".css",
       ],
+      extensionAlias: {
+        ".js": [".ts", ".tsx", ".js"],
+        ".mjs": [".mts", ".mjs"],
+        ".cjs": [".cts", ".cjs"],
+      },
       mainFields: ["module", "main"],
     };
     if (_tsconfigPath) {
