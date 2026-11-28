@@ -2,25 +2,20 @@
 actions:
   - type: review-for-deletion
     auto_fixable: false
-    description: "Export with no detectable direct import — candidate for deletion. Check row `reason` / `evidence_json` for barrel false positives; read v1 caveats (unresolved imports, default exports) before deleting."
+    description: "Export with no detectable importer. Review the reason and evidence before deleting."
 ---
 
-Exports without direct named imports and blind-spot evidence when investigating unused API candidates.
+Exports without a detectable importer, with evidence for reviewing candidates.
 
-Rows include **`reason`** (`no_direct_import` \| `reexport_chain_possible` \| `unresolved_import_blind_spot`) and **`evidence_json`** (barrel hops or unresolved-import hints when a false positive may be explained).
+Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member.
 
-## V1 limitations (false-positive classes)
+## Reading the results
 
-The recipe ships intentionally simple. Three known classes of false positive:
+- **`no_direct_import`** means the recipe found no resolved importer or matching evidence.
+- **`reexport_chain_possible`** identifies a re-export path in `evidence_json`. A barrel can expose a name without any consumer importing it. Chains that cannot be resolved completely may also leave candidates in the results.
+- **`unresolved_import_blind_spot`** lists unresolved named imports in `evidence_json` when the imported name matches. A different module can export the same name. Unresolved namespace imports supply no name hint.
 
-1. **Re-export chains** — the recipe still matches **direct** `imports` → `exports` only; it does not walk consumers through barrels. If `src/index.ts` re-exports `bar` from `src/bar.ts`, and consumers import `bar` from the barrel, `bar` in `src/bar.ts` can still appear as unimported. Rows with a matching `re_export_chains` hop get **`reason=reexport_chain_possible`** and barrel hops in **`evidence_json`** — triage those before deletion; they are not exclusions from the result set.
-2. **Unresolved imports** — when `imports.resolved_path IS NULL` but specifiers name the export, rows get **`reason=unresolved_import_blind_spot`** and importer hops in **`evidence_json`** (`kind: unresolved_import`). Matching is by **imported name** only (homonyms elsewhere are not excluded). Namespace `*` on unresolved sources is intentionally not treated as a global blind spot. External packages and unresolvable aliases both qualify — triage before deletion; not proof of use.
-3. **Default exports skipped** — `is_default = 0` filter. Default exports are commonly framework entry points (Next.js `page.tsx`, Storybook stories, `vite.config.ts`) that codemap doesn't model; flagging them produces high false-positive noise. To include them, drop the `AND e.is_default = 0` clause in a project-local override.
-
-## What's NOT covered (orthogonal recipes)
-
-- **Full re-export reachability** — v1 annotates likely barrel false positives via `reason` / `evidence_json`; it does not recursively prove zero consumers through every barrel path (see `barrel-chains` for chain inventory).
-- **Component-touching-deprecated** style cross-checks — not applicable here; this recipe is about EXPORTS, not symbol references inside files.
+Default exports are excluded because frameworks often load them without a visible import.
 
 ## Tuning axes for project-local overrides
 

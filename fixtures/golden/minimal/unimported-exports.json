@@ -45,24 +45,6 @@
     "evidence_json": "[]"
   },
   {
-    "name": "usedViaAlias",
-    "kind": "value",
-    "file_path": "src/bench/call-attribution/exports.tsx",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "usedViaNamespace",
-    "kind": "value",
-    "file_path": "src/bench/call-attribution/exports.tsx",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
     "name": "duplicateAlpha",
     "kind": "value",
     "file_path": "src/bench/duplicate-body-a.ts",
@@ -117,15 +99,6 @@
     "evidence_json": "[]"
   },
   {
-    "name": "UiPanel",
-    "kind": "value",
-    "file_path": "src/bench/jsx-ui-namespace.ts",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
     "name": "PingService",
     "kind": "value",
     "file_path": "src/bench/method-call-sites.ts",
@@ -142,24 +115,6 @@
     "re_export_source": null,
     "reason": "no_direct_import",
     "evidence_json": "[]"
-  },
-  {
-    "name": "ApiBridge",
-    "kind": "value",
-    "file_path": "src/components/shop/ApiBridge.tsx",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "reexport_chain_possible",
-    "evidence_json": "[{\"kind\":\"reexport\",\"from_file\":\"src/components/shop/index.ts\",\"to_file\":\"src/components/shop/ApiBridge.tsx\",\"hops\":1,\"truncated\":0}]"
-  },
-  {
-    "name": "ProductCard",
-    "kind": "value",
-    "file_path": "src/components/shop/ProductCard.tsx",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "reexport_chain_possible",
-    "evidence_json": "[{\"kind\":\"reexport\",\"from_file\":\"src/components/shop/index.ts\",\"to_file\":\"src/components/shop/ProductCard.tsx\",\"hops\":1,\"truncated\":0}]"
   },
   {
     "name": "FormatPrice",

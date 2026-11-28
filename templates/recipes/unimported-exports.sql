@@ -1,19 +1,34 @@
--- Exports never directly imported (V1: resolved-path matching only).
--- An export is "directly used" if any imports row's resolved_path matches its
--- file AND the specifiers JSON contains its name (or "*" for namespace imports).
---
--- V1 limitations (documented in unimported-exports.md):
--- 1. Re-export chains: rows with a matching `re_export_chains` hop get
---    `reason=reexport_chain_possible`.
--- 2. Unresolved imports: `resolved_path IS NULL` with a matching specifier get
---    `reason=unresolved_import_blind_spot` (hint only — may be external package).
--- 3. Default exports skipped (often framework entry points).
-WITH direct_uses AS (
-  SELECT DISTINCT e.id
-  FROM exports e
-  JOIN imports i ON i.resolved_path = e.file_path
-  CROSS JOIN json_each(i.specifiers) j
-  WHERE j.value = e.name OR j.value = '*'
+-- Exports with no resolved importer, including consumers through barrels.
+-- Incomplete or unconsumed barrel paths and unresolved named imports are
+-- evidence for review. Default exports are skipped as possible entry points.
+WITH resolved_specifiers AS (
+  SELECT DISTINCT i.resolved_path, s.imported_name, s.kind
+  FROM imports i
+  JOIN import_specifiers s ON s.import_id = i.id
+  WHERE i.resolved_path IS NOT NULL
+    AND s.kind != 'side-effect'
+),
+used_exports AS (
+  SELECT e.id
+  FROM resolved_specifiers s
+  JOIN exports e ON e.file_path = s.resolved_path
+   AND (s.kind = 'namespace' OR e.name = s.imported_name)
+  UNION
+  SELECT e.id
+  FROM resolved_specifiers s
+  JOIN re_export_chains r ON r.from_file = s.resolved_path
+   AND (s.kind = 'namespace' OR r.from_name = s.imported_name)
+   AND r.truncated = 0
+  JOIN exports e ON e.file_path = r.to_file
+   AND COALESCE(e.re_export_imported_name, e.name) = r.to_name
+   AND e.is_re_export = 0
+),
+unresolved_specifiers AS (
+  SELECT i.file_path, i.source, s.imported_name
+  FROM imports i
+  JOIN import_specifiers s ON s.import_id = i.id
+  WHERE i.resolved_path IS NULL
+    AND s.kind = 'named'
 ),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
@@ -28,7 +43,7 @@ unimported AS (
     ON s.file_path = e.file_path
    AND s.recipe_id = 'unimported-exports'
    AND s.line_number = 0
-  WHERE e.id NOT IN (SELECT id FROM direct_uses)
+  WHERE e.id NOT IN (SELECT id FROM used_exports)
     AND e.is_default = 0
     AND e.kind != 're-export'
     AND s.id IS NULL
@@ -49,10 +64,8 @@ SELECT
     THEN 'reexport_chain_possible'
     WHEN EXISTS (
       SELECT 1
-      FROM imports i
-      CROSS JOIN json_each(i.specifiers) j
-      WHERE i.resolved_path IS NULL
-        AND j.value = u.name
+      FROM unresolved_specifiers
+      WHERE imported_name = u.name
     )
     THEN 'unresolved_import_blind_spot'
     ELSE 'no_direct_import'
@@ -113,10 +126,8 @@ SELECT
     )
     WHEN EXISTS (
       SELECT 1
-      FROM imports i
-      CROSS JOIN json_each(i.specifiers) j
-      WHERE i.resolved_path IS NULL
-        AND j.value = u.name
+      FROM unresolved_specifiers
+      WHERE imported_name = u.name
     )
     THEN COALESCE(
       (
@@ -130,10 +141,8 @@ SELECT
           SELECT
             (
               SELECT COUNT(*)
-              FROM imports i
-              CROSS JOIN json_each(i.specifiers) j
-              WHERE i.resolved_path IS NULL
-                AND j.value = u.name
+              FROM unresolved_specifiers
+              WHERE imported_name = u.name
             ) AS hop_total,
             COALESCE(
               (
@@ -150,12 +159,10 @@ SELECT
                   )
                 )
                 FROM (
-                  SELECT i.file_path, i.source, j.value AS specifier
-                  FROM imports i
-                  CROSS JOIN json_each(i.specifiers) j
-                  WHERE i.resolved_path IS NULL
-                    AND j.value = u.name
-                  ORDER BY i.file_path, i.source
+                  SELECT file_path, source, imported_name AS specifier
+                  FROM unresolved_specifiers
+                  WHERE imported_name = u.name
+                  ORDER BY file_path, source, specifier
                   LIMIT 3
                 )
               ),

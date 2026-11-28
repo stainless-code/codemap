@@ -1,6 +1,6 @@
 import { createClient, type ClientConfig } from "~/api/client";
 import { ApiCache } from "~/api/decorated";
-import { ProductCard, ShopButton } from "~/components/shop";
+import { ApiBridge, ProductCard, ShopButton } from "~/components/shop";
 
 import "./polyfill";
 import { get } from "./lib/cache";
@@ -23,7 +23,7 @@ export function run() {
   const config: ClientConfig = { baseUrl: "https://api.example.com" };
   createClient(config);
   get("session");
-  const _: unknown = { ShopButton, ProductCard };
+  const _: unknown = { ApiBridge, ShopButton, ProductCard };
   optionalPing({ ping: () => now() });
   new ApiCache();
   spreadLog("a", "b", "c");
