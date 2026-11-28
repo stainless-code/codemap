@@ -18,7 +18,7 @@ import { join } from "node:path";
  * always resolves itself via `cwd`; honoring inherited git env would
  * actively break it.
  */
-function gitSpawnEnv(): NodeJS.ProcessEnv {
+export function gitSpawnEnv(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (k.startsWith("GIT_")) continue;
@@ -78,10 +78,14 @@ export function resolveSha(
       error: "codemap audit: --base requires a git repository.",
     };
   }
-  const out = spawnSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
-    cwd: projectRoot,
-    env: gitSpawnEnv(),
-  });
+  const out = spawnSync(
+    "git",
+    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+    {
+      cwd: projectRoot,
+      env: gitSpawnEnv(),
+    },
+  );
   if (out.status !== 0) {
     const stderr = out.stderr.toString().trim();
     return {
@@ -94,6 +98,25 @@ export function resolveSha(
   return { sha: out.stdout.toString().trim() };
 }
 
+export function resolveMergeBase(
+  ref: string,
+  projectRoot: string,
+): { sha: string } | WorktreeError {
+  const resolved = resolveSha(ref, projectRoot);
+  if ("error" in resolved) return resolved;
+  const result = spawnSync("git", ["merge-base", resolved.sha, "HEAD"], {
+    cwd: projectRoot,
+    env: gitSpawnEnv(),
+  });
+  if (result.status !== 0) {
+    return {
+      code: "ref-unresolved",
+      error: `--base: cannot find a merge base for "${ref}" and HEAD.`,
+    };
+  }
+  return { sha: result.stdout.toString().trim() };
+}
+
 export function isGitRepo(projectRoot: string): boolean {
   return existsSync(join(projectRoot, ".git"));
 }
@@ -101,6 +124,10 @@ export function isGitRepo(projectRoot: string): boolean {
 /** Path of the cached DB inside a single cache entry. Mirrors the
  * post-consolidation layout (`<root>/.codemap/index.db`) recursively. */
 const CACHE_ENTRY_DB_REL = ".codemap/index.db";
+
+export function worktreeDatabasePath(worktreePath: string): string {
+  return join(worktreePath, CACHE_ENTRY_DB_REL);
+}
 
 /**
  * Cache-hit fast path. Returns the entry when `<sha>/.codemap/index.db`
@@ -111,7 +138,7 @@ export function lookupCacheEntry(
   opts: WorktreeCacheOpts,
 ): PopulatedCacheEntry | undefined {
   const worktreePath = join(opts.projectRoot, CACHE_DIR_NAME, sha);
-  const dbPath = join(worktreePath, CACHE_ENTRY_DB_REL);
+  const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
   return {
     worktreePath,
@@ -129,15 +156,34 @@ export interface PopulateOpts extends WorktreeCacheOpts {
 }
 
 /**
+ * Use a cache entry synchronously on a hit or immediately after publication,
+ * before another population can evict it.
+ */
+export async function withWorktreeSnapshot<T>(
+  opts: PopulateOpts,
+  use: (entry: PopulatedCacheEntry) => T,
+): Promise<T | WorktreeError> {
+  const hit = lookupCacheEntry(opts.sha, opts);
+  return hit === undefined ? populateWorktreeAndUse(opts, use) : use(hit);
+}
+
+export function populateWorktree(
+  opts: PopulateOpts,
+): Promise<PopulatedCacheEntry | WorktreeError> {
+  return populateWorktreeAndUse(opts, (entry) => entry);
+}
+
+/**
  * Populate a cache entry atomically (D11): per-pid temp dir → `git archive |
  * tar -x` → caller's `reindex` builds the DB → POSIX `rename` to the final
  * `<sha>/` slot. Lost-race losers fall through to `lookupCacheEntry`. Temp
  * dirs are removed in `finally` so `.codemap/audit-cache/.tmp.*` never
  * accumulates.
  */
-export async function populateWorktree(
+async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
-): Promise<PopulatedCacheEntry | WorktreeError> {
+  use: (entry: PopulatedCacheEntry) => T,
+): Promise<T | WorktreeError> {
   const cacheRoot = join(opts.projectRoot, CACHE_DIR_NAME);
   mkdirSync(cacheRoot, { recursive: true });
 
@@ -202,7 +248,7 @@ export async function populateWorktree(
       // entry and fall through to cache-hit. The temp dir is removed in
       // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
-      if (winner !== undefined) return winner;
+      if (winner !== undefined) return use(winner);
       // Unexpected: rename failed AND no winner present. Surface a clean
       // error rather than poisoning subsequent runs.
       return {
@@ -221,12 +267,12 @@ export async function populateWorktree(
   // re-populate and return-dead-path).
   evictIfOverLimits(opts.projectRoot, finalPath);
 
-  return {
+  return use({
     worktreePath: finalPath,
-    dbPath: join(finalPath, CACHE_ENTRY_DB_REL),
+    dbPath: worktreeDatabasePath(finalPath),
     sha: opts.sha,
     indexedAt: Date.now(),
-  };
+  });
 }
 
 /**

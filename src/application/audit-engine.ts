@@ -13,11 +13,10 @@ import { enterRuntimeSwap, exitRuntimeSwap } from "../runtime-swap";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   isGitRepo,
-  lookupCacheEntry,
-  populateWorktree,
   resolveSha,
+  withWorktreeSnapshot,
+  worktreeDatabasePath,
 } from "./audit-worktree";
-import type { PopulatedCacheEntry } from "./audit-worktree";
 import { getCurrentCommit } from "./index-engine";
 import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";
@@ -438,7 +437,9 @@ let _reindexChain: Promise<void> = Promise.resolve();
  * this — single source of truth. Critical section is serialised
  * process-wide via `_reindexChain` so concurrent audits don't interleave.
  */
-export function makeWorktreeReindex(): ReindexFn {
+export function makeWorktreeReindex({
+  pinDatabaseToCache = false,
+}: { pinDatabaseToCache?: boolean } = {}): ReindexFn {
   return (worktreePath: string, commit?: string) => {
     const next = _reindexChain.then(async () => {
       // Cached worktree is a self-contained codemap project; DB resolves
@@ -449,7 +450,12 @@ export function makeWorktreeReindex(): ReindexFn {
       try {
         try {
           const wtUser = await loadUserConfig(worktreePath, undefined);
-          initCodemap(resolveCodemapConfig(worktreePath, wtUser));
+          const config = resolveCodemapConfig(worktreePath, wtUser);
+          initCodemap(
+            pinDatabaseToCache
+              ? { ...config, databasePath: worktreeDatabasePath(worktreePath) }
+              : config,
+          );
           configureResolver(getProjectRoot(), getTsconfigPath());
           wtDb = openCodemapDatabase();
           await runCodemapIndex(wtDb, { mode: "full", quiet: true, commit });
@@ -504,69 +510,62 @@ export async function runAuditFromRef(
   if ("error" in resolved) return { error: resolved.error };
   const sha = resolved.sha;
 
-  let entry: PopulatedCacheEntry | undefined = lookupCacheEntry(sha, {
-    projectRoot: opts.projectRoot,
-  });
-  if (entry === undefined) {
-    const populated = await populateWorktree({
-      projectRoot: opts.projectRoot,
-      sha,
-      reindex: opts.reindex,
-    });
-    if ("error" in populated) return { error: populated.error };
-    entry = populated;
-  }
+  const result = await withWorktreeSnapshot(
+    { projectRoot: opts.projectRoot, sha, reindex: opts.reindex },
+    (entry): AuditEnvelope | AuditError => {
+      const baseDb = openCodemapDatabase(entry.dbPath);
+      try {
+        const deltas: Record<string, AuditDelta> = {};
+        const overrides = opts.perDeltaOverrides ?? {};
+        for (const spec of V1_DELTAS) {
+          const overrideName = overrides[spec.key];
+          if (overrideName !== undefined) {
+            const baselineDelta = computeDeltaFromBaseline(
+              opts.db,
+              overrideName,
+              spec,
+            );
+            if ("error" in baselineDelta) return baselineDelta;
+            deltas[spec.key] = baselineDelta;
+            continue;
+          }
 
-  const baseDb = openCodemapDatabase(entry.dbPath);
-  try {
-    const deltas: Record<string, AuditDelta> = {};
-    const overrides = opts.perDeltaOverrides ?? {};
-    for (const spec of V1_DELTAS) {
-      const overrideName = overrides[spec.key];
-      if (overrideName !== undefined) {
-        const baselineDelta = computeDeltaFromBaseline(
-          opts.db,
-          overrideName,
-          spec,
-        );
-        if ("error" in baselineDelta) return baselineDelta;
-        deltas[spec.key] = baselineDelta;
-        continue;
+          const baseRows = baseDb.query(spec.sql).all() as unknown[];
+          const projectedBase = baseRows.map((row) =>
+            projectRow(row, spec.requiredColumns),
+          );
+          const headRows = opts.db.query(spec.sql).all() as unknown[];
+          const projectedHead = headRows.map((row) =>
+            projectRow(row, spec.requiredColumns),
+          );
+          const diff = diffRows(projectedBase, projectedHead);
+          const baseKeySet = buildFindingKeySet(projectedBase, spec);
+
+          deltas[spec.key] = {
+            base: {
+              source: "ref",
+              ref: opts.ref,
+              sha,
+              indexed_at: entry.indexedAt,
+            },
+            added: tagAddedWithAttribution(diff.added, baseKeySet, spec),
+            removed: diff.removed,
+          };
+        }
+
+        return {
+          head: {
+            sha: tryGetGitRef(),
+            indexed_at: Date.now(),
+          },
+          deltas,
+        };
+      } finally {
+        baseDb.close();
       }
-
-      const baseRows = baseDb.query(spec.sql).all() as unknown[];
-      const projectedBase = baseRows.map((row) =>
-        projectRow(row, spec.requiredColumns),
-      );
-      const headRows = opts.db.query(spec.sql).all() as unknown[];
-      const projectedHead = headRows.map((row) =>
-        projectRow(row, spec.requiredColumns),
-      );
-      const diff = diffRows(projectedBase, projectedHead);
-      const baseKeySet = buildFindingKeySet(projectedBase, spec);
-
-      deltas[spec.key] = {
-        base: {
-          source: "ref",
-          ref: opts.ref,
-          sha,
-          indexed_at: entry.indexedAt,
-        },
-        added: tagAddedWithAttribution(diff.added, baseKeySet, spec),
-        removed: diff.removed,
-      };
-    }
-
-    return {
-      head: {
-        sha: tryGetGitRef(),
-        indexed_at: Date.now(),
-      },
-      deltas,
-    };
-  } finally {
-    baseDb.close();
-  }
+    },
+  );
+  return "error" in result ? { error: result.error } : result;
 }
 
 /**

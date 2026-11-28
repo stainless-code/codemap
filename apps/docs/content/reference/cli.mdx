@@ -40,7 +40,7 @@ codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
 
-`--with-row-keys` adds a `row_key` string to every row in a flat JSON result. Keys omit line and column positions by default. A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns.
+`--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns. Multiple rows can share a key by design. If your recipe needs to identify individual occurrences, declare an `identity` with stable result columns that distinguish each occurrence.
 
 N statements, one bootstrap (MCP `query_batch`):
 
@@ -95,6 +95,7 @@ codemap pr-comment <file|->
 ```bash
 codemap gate --list
 codemap gate --json
+codemap gate --base origin/main --json
 ```
 
 Add a `gates` array to your Codemap config. Each gate takes a recipe ID and optional `params`, or an inline SQL query. Run `codemap` to refresh the index before evaluating gates.
@@ -121,7 +122,13 @@ Add a `gates` array to your Codemap config. Each gate takes a recipe ID and opti
 
 `--list` prints each name and its recipe ID or SQL without running the query. `--json` prints `{status, gates}`, with `{name, level, status, count, max, rows}` for each gate.
 
-Scope defaults to `all`, the only supported scope. A gate passes when its row count is at most `max`, which defaults to `0`. The overall status is `fail` when an `error` gate exceeds its limit, `warn` when only `warning` or `note` gates exceed their limits, and `pass` otherwise. A completed run exits with code `1` for `fail` and `0` for `pass` or `warn`. Config and query errors also exit with code `1`. An optional `message` appears in terminal output when the gate exceeds its limit.
+- `all` (default) counts every row the query returns.
+- `introduced` counts head rows that exceed the base count for their identity key. If a key occurs once at the base and twice at head, one row counts as introduced. It runs the same SQL with the same parameters on both indexes and uses the same identity rules as `query --with-row-keys`. For inline SQL, project stable identifiers such as a file path and symbol name.
+- `changed` counts rows with a matching project-relative path in `path`, `file_path`, `from_path`, `to_path`, or `resolved_path`. It includes files changed on the branch and working-tree changes.
+
+Both `introduced` and `changed` require `--base <ref>`. Codemap uses the merge base of that ref and `HEAD`. In a shallow clone, fetch enough history for Git to find their common ancestor.
+
+A gate passes when its row count is at most `max`, which defaults to `0`. The overall status is `fail` when an `error` gate exceeds its limit, `warn` when only `warning` or `note` gates exceed their limits, and `pass` otherwise. A completed run exits with code `1` for `fail` and `0` for `pass` or `warn`. Config and query errors also exit with code `1`. An optional `message` appears in terminal output when the gate exceeds its limit.
 
 ## Agents & transports
 
