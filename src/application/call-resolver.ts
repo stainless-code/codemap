@@ -12,7 +12,11 @@ import {
   setMeta,
   updateCallResolution,
 } from "../db";
-import { loadBindingIndexContext, resolveNameAtSite } from "./bindings-engine";
+import {
+  loadBindingIndexContext,
+  resolveExportedSymbol,
+  resolveNameAtSite,
+} from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
 
 export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
@@ -63,23 +67,72 @@ function isCallResolved(
   );
 }
 
+function callScopeLocalId(db: CodemapDatabase, call: CallRowDb): number {
+  // The token's reference disambiguates scopes sharing a source line.
+  const ref = db
+    .query<{ scope_local_id: number }>(
+      `SELECT scope_local_id FROM "references"
+     WHERE file_path = ? AND line_start = ? AND column_start = ?
+       AND kind = ? AND is_write = 0`,
+    )
+    .get(
+      call.file_path,
+      call.line_start,
+      call.column_start,
+      call.is_method_call ? "member" : "value",
+    );
+  return (
+    ref?.scope_local_id ??
+    scopeLocalIdForLine(db, call.file_path, call.line_start)
+  );
+}
+
 function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
   call: CallRowDb,
 ): { resolved: boolean; queue: boolean } {
-  // Receiver-aware member resolution is deferred — binding the terminal
-  // identifier alone mis-resolves `obj.method()` as a module import of `method`.
   if (call.is_method_call) {
-    return { resolved: false, queue: false };
+    const [receiver, member, ...rest] = call.callee_name.split(".");
+    if (!receiver || !member || rest.length)
+      return { resolved: false, queue: false };
+    const imported = ctx.importsByFile.get(call.file_path)?.get(receiver);
+    if (imported?.imported_name !== "*")
+      return { resolved: false, queue: false };
+    const namespace = db
+      .query<{ source: string }>(
+        `SELECT source FROM import_specifiers
+       WHERE file_path = ? AND local_name = ? AND kind = 'namespace'
+         AND is_type_only = 0`,
+      )
+      .get(call.file_path, receiver);
+    if (!namespace) return { resolved: false, queue: false };
+
+    const binding = resolveNameAtSite(ctx, {
+      file_path: call.file_path,
+      name: receiver,
+      scope_local_id: callScopeLocalId(db, call),
+    });
+    const target = ctx.depsByFile.get(call.file_path)?.get(namespace.source);
+    const symbol =
+      binding.resolution_kind === "imported" && target
+        ? resolveExportedSymbol(ctx, target, member)?.symbol
+        : undefined;
+    if (!symbol) {
+      // Clear a target left by an earlier pass (e.g. the barrel gained a conflict).
+      updateCallResolution(db, call.id, null, "unresolved");
+      return { resolved: false, queue: false };
+    }
+
+    updateCallResolution(db, call.id, symbol.id, "imported");
+    return { resolved: true, queue: false };
   }
 
   const bindingName = calleeBindingName(call.callee_name);
-  const scopeLocalId = scopeLocalIdForLine(db, call.file_path, call.line_start);
   const result = resolveNameAtSite(ctx, {
     file_path: call.file_path,
     name: bindingName,
-    scope_local_id: scopeLocalId,
+    scope_local_id: callScopeLocalId(db, call),
     kind: "value",
   });
 

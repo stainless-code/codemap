@@ -6,6 +6,12 @@
     "coverage_pct": 0
   },
   {
+    "name": "unusedCallFixture",
+    "file_path": "src/bench/call-attribution/exports.tsx",
+    "line_start": 9,
+    "coverage_pct": 0
+  },
+  {
     "name": "duplicateAlpha",
     "file_path": "src/bench/duplicate-body-a.ts",
     "line_start": 1,
@@ -36,12 +42,6 @@
     "coverage_pct": 0
   },
   {
-    "name": "ChildCard",
-    "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
-    "line_start": 5,
-    "coverage_pct": 0
-  },
-  {
     "name": "PageShell",
     "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
     "line_start": 3,
@@ -50,12 +50,6 @@
   {
     "name": "UiPanel",
     "file_path": "src/bench/jsx-ui-namespace.ts",
-    "line_start": 1,
-    "coverage_pct": 0
-  },
-  {
-    "name": "keepMe",
-    "file_path": "src/bench/stale-multi-helpers.ts",
     "line_start": 1,
     "coverage_pct": 0
   },
@@ -75,12 +69,6 @@
     "name": "FormatPrice",
     "file_path": "src/components/shop/ShopButton.tsx",
     "line_start": 4,
-    "coverage_pct": 0
-  },
-  {
-    "name": "ShopButton",
-    "file_path": "src/components/shop/ShopButton.tsx",
-    "line_start": 8,
     "coverage_pct": 0
   },
   {

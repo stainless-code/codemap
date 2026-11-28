@@ -2,6 +2,6 @@
   {
     "callee_name": "createClient",
     "callee_resolution_kind": "imported",
-    "provenance": null
+    "provenance": "ast"
   }
 ]

@@ -25,6 +25,11 @@
     "sample_targets": "src/lib/complexity-fixture.ts"
   },
   {
+    "from_path": "src/bench/call-attribution/usage.tsx",
+    "deps": 1,
+    "sample_targets": "src/bench/call-attribution/exports.tsx"
+  },
+  {
     "from_path": "src/bench/homonym-consumer-a.ts",
     "deps": 1,
     "sample_targets": "src/bench/homonym-helper-a.ts"

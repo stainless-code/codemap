@@ -31,8 +31,8 @@ describe("spike-crap-reachability (fixtures/minimal)", () => {
     const byTier = Object.fromEntries(
       rows.map((r) => [r.estimated_pct, r.symbol_count]),
     );
-    expect(byTier[85]).toBe(1);
-    expect(byTier[40]).toBe(4);
+    expect(byTier[85]).toBe(8);
+    expect(byTier[40]).toBe(5);
     expect(byTier[0]).toBe(41);
   });
 });

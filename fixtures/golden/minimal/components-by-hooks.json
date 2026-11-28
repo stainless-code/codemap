@@ -10,6 +10,11 @@
     "hook_count": 1
   },
   {
+    "name": "UsedAsJsx",
+    "file_path": "src/bench/call-attribution/exports.tsx",
+    "hook_count": 0
+  },
+  {
     "name": "MemberHost",
     "file_path": "src/bench/jsx-member-gap.tsx",
     "hook_count": 0

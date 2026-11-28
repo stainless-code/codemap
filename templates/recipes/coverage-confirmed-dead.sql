@@ -9,7 +9,7 @@ SELECT
   (
     SELECT COUNT(*)
     FROM calls
-    WHERE callee_name = s.name
+    WHERE (callee_symbol_id = s.id OR callee_name = s.name)
       AND (provenance IS NULL OR provenance = 'ast')
   ) AS caller_count,
   CASE
@@ -33,10 +33,33 @@ LEFT JOIN suppressions sup
 WHERE s.kind = 'function'
   AND s.is_exported = 1
   AND NOT EXISTS (
-    SELECT 1
-    FROM calls
+    SELECT 1 FROM calls
+    WHERE (provenance IS NULL OR provenance = 'ast')
+      AND callee_symbol_id = s.id
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM calls
     WHERE callee_name = s.name
       AND (provenance IS NULL OR provenance = 'ast')
+  )
+  AND NOT EXISTS (
+    SELECT 1
+    FROM bindings b
+    JOIN "references" r ON r.id = b.reference_id
+    WHERE b.resolved_symbol_id = s.id
+      AND r.is_write = 0
+      AND r.kind IN ('value', 'jsx')
+      -- Import identifiers can also appear as value references.
+      AND NOT EXISTS (
+        SELECT 1 FROM import_specifiers i
+        WHERE i.file_path = r.file_path
+          AND i.line = r.line_start
+          AND (
+            (i.local_name = r.name AND i.column_start = r.column_start)
+            OR (i.imported_name = r.name AND i.local_name != r.name
+                AND r.column_start < i.column_start)
+          )
+      )
   )
   AND COALESCE(c.coverage_pct, 0) = 0
   AND sup.id IS NULL

@@ -355,7 +355,7 @@ const GLOBALS = new Set([
   "CustomEvent",
 ]);
 
-interface SymbolEntry {
+export interface SymbolEntry {
   id: number;
   scope_local_id: number;
 }
@@ -572,13 +572,7 @@ function resolveOne(
   },
   ctx: BindingIndexContext,
 ): BindingRow {
-  const {
-    symbolsByFile,
-    scopeParents,
-    importsByFile,
-    depsByFile,
-    exportGraph,
-  } = ctx;
+  const { symbolsByFile, scopeParents, importsByFile, depsByFile } = ctx;
   // Same-file scope walk — innermost match wins (shadow-correct).
   const fileSymbols = symbolsByFile.get(ref.file_path);
   const candidates = fileSymbols?.get(ref.name);
@@ -609,29 +603,16 @@ function resolveOne(
         ? depsByFile.get(ref.file_path)?.get(imp.source)
         : imp.resolved_path;
     if (targetFile) {
-      const exportName = imp.imported_name;
-      const localName = exportGraph.localNames.get(targetFile)?.get(exportName);
-      const explicit = exportGraph.named.get(targetFile)?.has(exportName);
-      const chain =
-        localName === undefined &&
-        (explicit || exportGraph.starTargets.has(targetFile))
-          ? exportGraph.resolve(targetFile, exportName)
-          : null;
-      const resolved = chain?.truncated === 0 ? chain : null;
-      if (localName !== undefined || explicit || resolved) {
-        const targetSymbols = resolved
-          ? symbolsByFile.get(resolved.to_file)
-          : localName !== undefined
-            ? symbolsByFile.get(targetFile)
-            : undefined;
-        const symList = targetSymbols?.get(
-          resolved?.to_name ?? localName ?? exportName,
-        );
-        const targetSym = symList?.find((s) => s.scope_local_id === 0);
+      const exported = resolveExportedSymbol(
+        ctx,
+        targetFile,
+        imp.imported_name,
+      );
+      if (exported) {
         return {
           reference_id: ref.id,
-          resolved_symbol_id: targetSym?.id ?? null,
-          resolution_kind: resolved ? "re-exported" : "imported",
+          resolved_symbol_id: exported.symbol?.id ?? null,
+          resolution_kind: exported.reExported ? "re-exported" : "imported",
           is_external: 0,
         };
       }
@@ -668,6 +649,37 @@ function resolveOne(
     resolution_kind: "unresolved",
     is_external: 0,
   };
+}
+
+/**
+ * Resolve `exportName` as seen by an importer of `targetFile`: a local export,
+ * or a fully resolved named / star re-export chain. Null when the file does
+ * not export the name (or the chain truncates without an explicit export).
+ */
+export function resolveExportedSymbol(
+  ctx: BindingIndexContext,
+  targetFile: string,
+  exportName: string,
+): { symbol: SymbolEntry | undefined; reExported: boolean } | null {
+  const { exportGraph, symbolsByFile } = ctx;
+  const localName = exportGraph.localNames.get(targetFile)?.get(exportName);
+  const explicit = exportGraph.named.get(targetFile)?.has(exportName);
+  const chain =
+    localName === undefined &&
+    (explicit || exportGraph.starTargets.has(targetFile))
+      ? exportGraph.resolve(targetFile, exportName)
+      : null;
+  const resolved = chain?.truncated === 0 ? chain : null;
+  if (localName === undefined && !explicit && !resolved) return null;
+  const targetSymbols = resolved
+    ? symbolsByFile.get(resolved.to_file)
+    : localName !== undefined
+      ? symbolsByFile.get(targetFile)
+      : undefined;
+  const symbol = targetSymbols
+    ?.get(resolved?.to_name ?? localName ?? exportName)
+    ?.find((entry) => entry.scope_local_id === 0);
+  return { symbol, reExported: resolved !== null };
 }
 
 function loadExportGraph(db: CodemapDatabase) {

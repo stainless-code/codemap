@@ -624,11 +624,16 @@ describe("extractFileData", () => {
       expect(d.calls[0].caller_scope).toBe("handler");
     });
 
-    it("skips module-level calls (no caller scope)", () => {
+    it("attributes module-level calls to <module>", () => {
       const src = `configure();\nfunction foo() { bar(); }\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");
-      expect(d.calls).toHaveLength(1);
+      expect(d.calls).toHaveLength(2);
       expect(d.calls[0]).toMatchObject({
+        caller_name: "<module>",
+        caller_scope: "<module>",
+        callee_name: "configure",
+      });
+      expect(d.calls[1]).toMatchObject({
         caller_name: "foo",
         callee_name: "bar",
       });
