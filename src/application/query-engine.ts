@@ -9,6 +9,7 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
+import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 
 /**
@@ -111,6 +112,7 @@ function executeQueryOnDb(
 ): QueryResultPayload | ExecuteQueryError {
   try {
     assertAdHocSqlAllowed(opts.sql);
+    assertSingleQueryStatement(opts.sql);
     let rows = db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[];
 
     if (opts.changedFiles !== undefined) {
@@ -148,7 +150,11 @@ function executeQueryOnDb(
     return rows;
   } catch (err) {
     return {
-      error: err instanceof Error ? err.message : String(err),
+      error: enrichQueryError(
+        err instanceof Error ? err.message : String(err),
+        db,
+        opts.sql,
+      ),
     };
   }
 }

@@ -853,7 +853,21 @@ describe("handleApplyRows", () => {
 });
 
 describe("handleApply commit_message", () => {
+  const gitEnvironment = new Map<string, string>();
   beforeEach(() => {
+    // Hooks pass their index to subprocesses; fixture Git must use its own.
+    for (const key of [
+      "GIT_INDEX_FILE",
+      "GIT_DIR",
+      "GIT_WORK_TREE",
+      "GIT_COMMON_DIR",
+      "GIT_PREFIX",
+    ]) {
+      const value = process.env[key];
+      if (value !== undefined) gitEnvironment.set(key, value);
+      delete process.env[key];
+    }
+
     execSync("git init", { cwd: projectRoot, stdio: "ignore" });
     execSync("git config user.email test@codemap.test", {
       cwd: projectRoot,
@@ -868,6 +882,11 @@ describe("handleApply commit_message", () => {
       cwd: projectRoot,
       stdio: "ignore",
     });
+  });
+
+  afterEach(() => {
+    for (const [key, value] of gitEnvironment) process.env[key] = value;
+    gitEnvironment.clear();
   });
 
   it("commits after recipe apply when commit_message is set", async () => {

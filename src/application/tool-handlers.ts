@@ -78,6 +78,7 @@ import {
   getQueryRecipeParams,
   getQueryRecipeCatalogEntry,
   getQueryRecipeSql,
+  unknownQueryRecipeMessage,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
@@ -340,10 +341,7 @@ export function handleQueryRecipe(
 
     const sql = getQueryRecipeSql(args.recipe);
     if (sql === undefined) {
-      return err(
-        `codemap: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
-        404,
-      );
+      return err(unknownQueryRecipeMessage(args.recipe), 404);
     }
     const resolvedParams = resolveRecipeParams({
       recipeId: args.recipe,
@@ -1157,10 +1155,7 @@ export async function handleApply(
     if (consentErr !== undefined) return err(consentErr);
 
     if (getQueryRecipeSql(args.recipe) === undefined) {
-      return err(
-        `codemap: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
-        404,
-      );
+      return err(unknownQueryRecipeMessage(args.recipe), 404);
     }
 
     const loopResult =
