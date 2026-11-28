@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openCodemapDatabase } from "../sqlite-db";
+
 it("keeps SQL and default recipe row keys stable across a function line shift and uses declared identity", () => {
   const root = mkdtempSync(join(tmpdir(), "codemap-row-keys-"));
   const entry = join(import.meta.dir, "..", "index.ts");
@@ -57,6 +59,31 @@ it("keeps SQL and default recipe row keys stable across a function line shift an
     expect(moved[0].line_start).toBe(original[0].line_start + 2);
     expect(moved[0].row_key).toBe(original[0].row_key);
     expect(query("--recipe", "entry-symbol")).toEqual(moved);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("prints only a JSON array when a query rebuilds an older schema", () => {
+  const root = mkdtempSync(join(tmpdir(), "codemap-query-schema-"));
+  const entry = join(import.meta.dir, "..", "index.ts");
+  const run = (...args: string[]) =>
+    Bun.spawnSync([process.execPath, entry, "--root", root, ...args]);
+  try {
+    const file = join(root, "source.ts");
+    writeFileSync(file, "export const Old = 1;");
+    expect(run("--full").exitCode).toBe(0);
+    const db = openCodemapDatabase(join(root, ".codemap", "index.db"));
+    try {
+      db.run("UPDATE meta SET value = '40' WHERE key = 'schema_version'");
+    } finally {
+      db.close();
+    }
+    writeFileSync(file, "export const New = 2;");
+    const result = run("query", "--json", "SELECT name FROM symbols");
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).toEqual([{ name: "New" }]);
+    expect(result.stderr.toString()).not.toContain("Schema version mismatch");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

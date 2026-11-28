@@ -254,7 +254,6 @@ export function getChangedFiles(
     if (lastCommit === "") {
       if (getCurrentCommit(root) !== "") return null;
       snapshotPaths = new Set(collectFiles({ config: resolved }));
-      diffFiles = [...snapshotPaths];
     } else {
       const isAncestor = spawnSync(
         "git",
@@ -318,13 +317,23 @@ export function getChangedFiles(
     const existingHashes = new Map(
       indexedFiles.map((file) => [file.path, file.content_hash]),
     );
-    const candidates = new Set(
-      diffFiles.filter((path) => {
-        if (isPathExcluded(path, excludeDirNames)) return false;
-        const ext = extname(path).toLowerCase();
-        return ext in LANG_MAP || existingHashes.has(path);
-      }),
-    );
+    const candidates =
+      snapshotPaths ??
+      new Set(
+        diffFiles.filter((path) => {
+          if (isPathExcluded(path, excludeDirNames)) return false;
+          const ext = extname(path).toLowerCase();
+          return ext in LANG_MAP || existingHashes.has(path);
+        }),
+      );
+
+    if (snapshotPaths === undefined) {
+      // A tracked file restored after indexing its deletion is clean in Git
+      // and has no indexed row. Respect configured includes when finding it.
+      for (const path of collectFiles({ config: resolved })) {
+        if (!existingHashes.has(path)) candidates.add(path);
+      }
+    }
     const ignored =
       snapshotPaths !== undefined
         ? new Set<string>()

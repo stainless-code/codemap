@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 
-import { closeDb, getMeta, openReadonlyDb } from "../db";
+import { closeDb, getMeta, inspectIndexSchema, openReadonlyDb } from "../db";
 import { getCodemapConfig } from "../runtime";
 import {
   computeIndexFreshness,
@@ -8,20 +8,14 @@ import {
 } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import { runCodemapIndexIfNeeded } from "./run-index";
-import { getWatchSyncState } from "./watcher";
+import { drainWatchSync, getWatchSyncState } from "./watcher";
 
 function inspectIndex(path: string): "full" | "incremental" | undefined {
   if (!existsSync(path)) return "full";
   const db = openReadonlyDb();
   try {
-    const meta = db
-      .query(
-        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'",
-      )
-      .get();
     if (
-      meta === null ||
-      meta === undefined ||
+      inspectIndexSchema(db) !== "current" ||
       getMeta(db, "last_indexed_commit") === undefined
     ) {
       return "full";
@@ -49,6 +43,7 @@ export async function prepareQueryIndex(
   )
     return null;
   const started = performance.now();
+  if (watcherHasWork()) await drainWatchSync();
   const result = watcherHasWork()
     ? null
     : await runCodemapIndexIfNeeded(() =>

@@ -1045,7 +1045,7 @@ describe("handleContext", () => {
   });
 });
 
-it("runs a recipe after preparing the index and lets the watcher own pending work", async () => {
+it("returns pending freshness when the recipe query outlasts the watcher wait", async () => {
   rmSync(getDatabasePath());
   const file = join(projectRoot, "src", "query.ts");
   writeFileSync(file, "/** @deprecated */\nexport const old = 1;");
@@ -1057,13 +1057,18 @@ it("runs a recipe after preparing the index and lets the watcher own pending wor
     queryFreshness: { auto_indexed: { mode: "full", files: 1 } },
   });
 
-  const { runWatchLoop } = await import("./watcher");
+  const { createReindexOnChange, runWatchLoop } = await import("./watcher");
+  const batch = Promise.withResolvers<void>();
+  const reindex = createReindexOnChange({ quiet: true });
   let queueEdit = () => {};
   const watcher = runWatchLoop({
     root: projectRoot,
     excludeDirNames: new Set(),
     debounceMs: 10_000,
-    onChange: () => {},
+    async onChange(paths) {
+      await batch.promise;
+      await reindex(paths);
+    },
     backend: {
       start({ onEvent }) {
         queueEdit = () => onEvent("change", file);
@@ -1077,9 +1082,18 @@ it("runs a recipe after preparing the index and lets the watcher own pending wor
     expect(await withPreparedQuery(query)).toMatchObject({
       ok: true,
       payload: [{ name: "old" }],
-      queryFreshness: { pending_sync: true, pending_paths: 1 },
+      queryFreshness: {
+        pending_sync: true,
+        pending_paths: 0,
+        reindex_in_flight: true,
+      },
     });
   } finally {
+    batch.resolve();
     await watcher.stop();
   }
+  expect(await withPreparedQuery(query)).toMatchObject({
+    ok: true,
+    payload: [],
+  });
 });

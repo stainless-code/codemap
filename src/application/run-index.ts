@@ -325,7 +325,7 @@ async function runCodemapIndexBody(
 
   if (schemaNeedsRebuild(db)) {
     mode = "full";
-    if (!quiet) console.log("  Index schema changed, rebuilding...");
+    if (!quiet) console.error("  Index schema changed, rebuilding...");
   } else if (mode !== "full") {
     // The toggle check reads meta, which may not exist on a fresh database.
     createSchema(db);

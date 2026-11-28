@@ -839,6 +839,35 @@ export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   );
 }
 
+export function inspectIndexSchema(
+  db: CodemapDatabase,
+): "current" | "missing" | { reason: string } {
+  const hasMeta = db
+    .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'")
+    .get();
+  if (!hasMeta) return "missing";
+  const version = getMeta(db, "schema_version");
+  if (version === undefined) return "missing";
+  if (version !== String(SCHEMA_VERSION)) {
+    return {
+      reason: `Schema version mismatch (${version} -> ${SCHEMA_VERSION})`,
+    };
+  }
+
+  const { count } = db
+    .query<{ count: number }>(`
+      SELECT
+        (SELECT count(*) FROM pragma_table_info('imports') WHERE name = 'kind')
+        + (SELECT count(*) FROM pragma_table_info('dependencies') WHERE name = 'kind')
+        + (SELECT count(*) FROM pragma_table_info('exports')
+           WHERE name IN ('re_export_resolved_path', 're_export_imported_name', 'local_line', 'local_column'))
+        AS count
+    `)
+    .get() ?? { count: 0 };
+  if (count !== 6) return { reason: "Index schema is missing v41 columns" };
+  return "current";
+}
+
 export function createSchema(db: CodemapDatabase) {
   if (schemaNeedsRebuild(db)) {
     throw new Error("The index is from an older build. Run `codemap --full`.");
