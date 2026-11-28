@@ -5,7 +5,7 @@ import { hashContent } from "../hash";
 import {
   readUtf8WithinProjectRoot,
   rejectUnsafeProjectRelativePath,
-} from "./path-containment";
+} from "../path-containment";
 
 /**
  * One row in the staleness report. `status` distinguishes the cases an

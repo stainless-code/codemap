@@ -2,8 +2,8 @@ import { resolve } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
-import { projectRelativePathFromResolved } from "./application/path-containment";
 import type { ImportRow, DependencyRow } from "./db";
+import { projectRelativePathFromResolved } from "./path-containment";
 import { isRuntimeSwapActive } from "./runtime-swap";
 
 let _projectRoot: string | null = null;

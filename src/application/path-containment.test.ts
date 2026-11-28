@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { canCreateSymlinks } from "../test/symlink-capable";
 import {
   pathRealpathEscapesProjectRoot,
   pathTraversesSymlinkOutsideRoot,
@@ -11,7 +10,8 @@ import {
   readUtf8WithinProjectRoot,
   rejectUnsafeProjectRelativePath,
   resolvePathWithinRoot,
-} from "./path-containment";
+} from "../path-containment";
+import { canCreateSymlinks } from "../test/symlink-capable";
 
 describe("projectRelativePathFromResolved", () => {
   it("rejects sibling paths that only share a string prefix with the root", () => {

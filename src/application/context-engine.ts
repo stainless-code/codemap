@@ -4,10 +4,10 @@ import { getMeta, SCHEMA_VERSION } from "../db";
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { OUTCOME_ALIASES } from "../outcome-aliases";
+import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import { pathEscapesProjectRoot } from "./path-containment";
 import { QUERY_RECIPES, getQueryRecipeSql } from "./query-recipes";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
