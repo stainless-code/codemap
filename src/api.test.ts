@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCodemap } from "./api";
+import { closeDb, openDb } from "./db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -13,6 +14,7 @@ describe("createCodemap", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-"));
     writeFileSync(join(root, "package.json"), "{}");
     const cm = await createCodemap({ root });
+    closeDb(openDb());
     const rows = cm.query("SELECT 1 as ok") as { ok: number }[];
     expect(rows[0]?.ok).toBe(1);
   });

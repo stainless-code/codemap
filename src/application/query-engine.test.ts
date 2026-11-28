@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -35,6 +41,16 @@ afterEach(() => {
 });
 
 describe("executeQuery", () => {
+  it("rejects ATTACH without creating a file", () => {
+    const target = join(benchDir, "attached.db");
+    expect(
+      executeQuery({
+        sql: `ATTACH DATABASE '${target}' AS extra`,
+        root: benchDir,
+      }),
+    ).toHaveProperty("error");
+    expect(existsSync(target)).toBe(false);
+  });
   it("returns rows array by default", () => {
     const r = executeQuery({
       sql: "SELECT path FROM files ORDER BY path",

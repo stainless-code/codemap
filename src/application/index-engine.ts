@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 
 import { LANG_MAP } from "../constants";
 import {
-  openDb,
+  openReadonlyDb,
   closeDb,
   createSchema,
   createTables,
@@ -78,6 +78,7 @@ import {
 } from "./heritage-resolver";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { QueryBindValue } from "./query-engine";
+import { firstSqlKeyword } from "./recipes-loader";
 import type {
   IndexPerformanceReport,
   IndexRunStats,
@@ -809,7 +810,9 @@ export function printQueryResult(
   const recipeActions = opts?.recipeActions;
   let db: CodemapDatabase | undefined;
   try {
-    db = openDb();
+    db = openReadonlyDb();
+    if (firstSqlKeyword(sql) === "ATTACH")
+      throw new Error("ATTACH is not allowed in queries");
     db.run("PRAGMA query_only = 1");
     let rows = db.query(sql).all(...(opts?.bindValues ?? []));
     if (changedFiles !== undefined) {
@@ -885,8 +888,10 @@ export function queryRows(
   sql: string,
   bindValues?: QueryBindValue[] | undefined,
 ): unknown[] {
-  const db = openDb();
+  const db = openReadonlyDb();
   try {
+    if (firstSqlKeyword(sql) === "ATTACH")
+      throw new Error("ATTACH is not allowed in queries");
     db.run("PRAGMA query_only = 1");
     return db.query(sql).all(...(bindValues ?? []));
   } finally {

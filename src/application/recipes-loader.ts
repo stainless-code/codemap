@@ -214,7 +214,7 @@ const DML_DDL_DENY = new Set([
  * exists. Doesn't try to be clever about strings or block-style comments
  * (those are rare in recipes; the runtime backstop catches what slips by).
  */
-function firstSqlKeyword(sql: string): string | undefined {
+export function firstSqlKeyword(sql: string): string | undefined {
   const stripped = stripLineComments(sql);
   const match = stripped.match(/[A-Za-z_][A-Za-z0-9_]*/);
   return match === null ? undefined : match[0].toUpperCase();

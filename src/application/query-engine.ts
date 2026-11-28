@@ -1,4 +1,4 @@
-import { closeDb, openDb } from "../db";
+import { closeDb, openReadonlyDb } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import {
   discoverWorkspaceRoots,
@@ -9,6 +9,7 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
+import { firstSqlKeyword } from "./recipes-loader";
 
 /**
  * SQLite bind value — the union accepted by `db.query(sql).all(...values)`
@@ -77,21 +78,15 @@ export interface ExecuteQueryError {
 /**
  * Run one SQL statement and return the JSON envelope that `--json`
  * would print. Caller owns DB lifecycle decisions only insofar as the
- * shared `openDb()` / `closeDb()` pair is used inside; this matches
+ * shared read-only open / `closeDb()` pair is used inside; this matches
  * `printQueryResult`'s self-contained connection management.
  */
 export function executeQuery(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
-  const db = openDb();
+  const db = openReadonlyDb();
   try {
-    // SQLite-level read-only enforcement — rejects DML / DDL (DELETE, DROP,
-    // UPDATE, ATTACH, …) on this connection regardless of the SQL the caller
-    // passes. Defence in depth: every consumer of `executeQuery` (MCP `query`,
-    // `query_recipe`, `query_batch`, `save_baseline`'s row capture) is
-    // contractually read-only; this guard turns the contract into a parser-
-    // proof boundary. Doesn't bleed across calls — `closeDb()` discards the
-    // connection.
+    // Keep query_only as an additional guard on the read-only connection.
     db.run("PRAGMA query_only = 1");
     return executeQueryOnDb(db, opts);
   } finally {
@@ -101,7 +96,7 @@ export function executeQuery(
 
 /**
  * One statement on an already-open, already-`query_only`-enforced handle.
- * Caller owns `openDb()` + `PRAGMA query_only = 1` + `closeDb({readonly:true})`;
+ * Caller owns the read-only connection + `PRAGMA query_only = 1` + `closeDb({readonly:true})`;
  * try/catch preserves the `{error}` envelope per call so siblings keep running.
  */
 function executeQueryOnDb(
@@ -109,6 +104,8 @@ function executeQueryOnDb(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
   try {
+    if (firstSqlKeyword(opts.sql) === "ATTACH")
+      throw new Error("ATTACH is not allowed in queries");
     let rows = db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[];
 
     if (opts.changedFiles !== undefined) {
@@ -169,7 +166,7 @@ export function executeQueryBatch(opts: {
   statements: BatchStatementResolved[];
   root: string;
 }): Array<QueryResultPayload | ExecuteQueryError> {
-  const db = openDb();
+  const db = openReadonlyDb();
   try {
     db.run("PRAGMA query_only = 1");
     return opts.statements.map((s) =>

@@ -21,6 +21,10 @@ export function openDb(): CodemapDatabase {
   return openCodemapDatabase();
 }
 
+export function openReadonlyDb(): CodemapDatabase {
+  return openCodemapDatabase(undefined, true);
+}
+
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
   try {
     if (!opts?.readonly) {
