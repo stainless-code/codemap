@@ -11,6 +11,7 @@ import type {
 
 import type {
   SymbolRow,
+  ImportRow,
   ImportSpecifierRow,
   ExportRow,
   ComponentRow,
@@ -50,7 +51,6 @@ import { createScopeTracker, scopesExtractor } from "./extractors/scopes";
 import { symbolsExtractor } from "./extractors/symbols";
 import { testsExtractor } from "./extractors/tests";
 import type { ExtractContext, TierExtractor } from "./extractors/types";
-import type { ResolvableImport } from "./resolver";
 
 // Re-export for parser.test.ts compatibility — implementation in extractors/jsdoc.ts.
 export { extractVisibility };
@@ -58,7 +58,7 @@ export { extractVisibility };
 interface ExtractedData {
   parseErrors: import("./db").ParseErrorRow[];
   symbols: SymbolRow[];
-  imports: ResolvableImport[];
+  imports: ImportRow[];
   importSpecifiers: ImportSpecifierRow[];
   exports: ExportRow[];
   components: ComponentRow[];
@@ -156,7 +156,7 @@ export function extractFileData(
   const mod = result.module;
 
   const symbols: SymbolRow[] = [];
-  const imports: ResolvableImport[] = [];
+  const imports: ImportRow[] = [];
   const importSpecifiers: ImportSpecifierRow[] = [];
   const exports: ExportRow[] = [];
   const components: ComponentRow[] = [];
@@ -362,7 +362,7 @@ function staticImportToRow(
   filePath: string,
   imp: StaticImport,
   lineMap: number[],
-): ResolvableImport {
+): ImportRow {
   const specifiers: string[] = [];
   let isTypeOnly = true;
 

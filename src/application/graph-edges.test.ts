@@ -270,6 +270,75 @@ describe("#271 barrel re-exports create dependency edges", () => {
     ]);
   });
 
+  it.each(["@local/a", "./a.js"])(
+    "resolves star barrel chains and bindings for %s",
+    async (source) => {
+      write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            module: "NodeNext",
+            paths: { "@local/*": ["./src/*"] },
+          },
+        }),
+      );
+      configureResolver(projectRoot, join(projectRoot, "tsconfig.json"));
+      write("src/configured-barrel.ts", `export * from "${source}";`);
+      write(
+        "src/consumer.ts",
+        'import { a } from "./configured-barrel"; void a;',
+      );
+      const expectResolved = () => {
+        expect(
+          query(
+            "SELECT to_path FROM dependencies WHERE from_path = 'src/configured-barrel.ts'",
+          ),
+        ).toEqual([{ to_path: "src/a.ts" }]);
+        expect(
+          query(
+            "SELECT from_name, to_file, to_name, truncated FROM re_export_chains WHERE from_file = 'src/configured-barrel.ts'",
+          ),
+        ).toEqual([
+          { from_name: "a", to_file: "src/a.ts", to_name: "a", truncated: 0 },
+        ]);
+        expect(
+          query(
+            `SELECT DISTINCT s.file_path, b.is_external FROM bindings b
+           JOIN "references" r ON r.id = b.reference_id
+           LEFT JOIN symbols s ON s.id = b.resolved_symbol_id
+           WHERE r.file_path = 'src/consumer.ts' AND r.name = 'a'`,
+          ),
+        ).toEqual([{ file_path: "src/a.ts", is_external: 0 }]);
+      };
+      await indexProject();
+      expectResolved();
+
+      const db = openDb();
+      try {
+        rmSync(join(projectRoot, "src/a.ts"));
+        await runCodemapIndex(db, {
+          mode: "files",
+          files: ["src/a.ts"],
+          quiet: true,
+        });
+        expect(
+          query(
+            "SELECT from_name, truncated FROM re_export_chains WHERE from_file = 'src/configured-barrel.ts'",
+          ),
+        ).toEqual([{ from_name: "*", truncated: 1 }]);
+        write("src/a.ts", "export const a = 2;");
+        await runCodemapIndex(db, {
+          mode: "files",
+          files: ["src/a.ts"],
+          quiet: true,
+        });
+        expectResolved();
+      } finally {
+        closeDb(db);
+      }
+    },
+  );
+
   it("resolves reference bindings through star barrels with export precedence", async () => {
     write(
       "src/conflict.ts",

@@ -9,7 +9,7 @@
  * the `calls` extractor and is a documented limitation.
  */
 
-import type { ResolvableImport } from "../resolver";
+import type { ImportRow } from "../db";
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
 
@@ -29,7 +29,7 @@ export const commonjsRequireExtractor: TierExtractor = {
         if (!Array.isArray(args) || args.length !== 1) return;
         const arg = args[0];
         if (arg?.type !== "Literal" || typeof arg.value !== "string") return;
-        const row: ResolvableImport = {
+        const row: ImportRow = {
           file_path: relPath,
           source: arg.value,
           kind: "require",

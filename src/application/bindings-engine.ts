@@ -375,53 +375,6 @@ export interface BindingIndexContext {
   exportGraph: ReturnType<typeof loadExportGraph>;
 }
 
-const SOURCE_EXTS = [
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mts",
-  ".cts",
-  ".mjs",
-  ".cjs",
-];
-
-/**
- * Resolve a relative-path re-export source (`./foo`, `../bar`) against the
- * indexed-paths set. Returns the first matching file path. Bare specifiers
- * (`react`, `lodash`) return null — those are external.
- */
-function resolveReExport(
-  fromFile: string,
-  source: string,
-  indexedPaths: Set<string>,
-): string | null {
-  if (!source.startsWith(".")) return null;
-  const fromDir = fromFile.includes("/")
-    ? fromFile.slice(0, fromFile.lastIndexOf("/"))
-    : "";
-  // Posix-join — strip './' / '../' segments without OS-specific helpers.
-  const segs: string[] = fromDir ? fromDir.split("/") : [];
-  for (const part of source.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      segs.pop();
-      continue;
-    }
-    segs.push(part);
-  }
-  const base = segs.join("/");
-  if (indexedPaths.has(base)) return base;
-  for (const ext of SOURCE_EXTS) {
-    if (indexedPaths.has(base + ext)) return base + ext;
-  }
-  for (const ext of SOURCE_EXTS) {
-    const idx = `${base}/index${ext}`;
-    if (indexedPaths.has(idx)) return idx;
-  }
-  return null;
-}
-
 export function loadBindingIndexContext(
   db: CodemapDatabase,
 ): BindingIndexContext {
@@ -553,32 +506,18 @@ export function expandBindingResolveScope(
   changedPaths: string[],
 ): string[] {
   if (changedPaths.length === 0) return [];
-  const indexedPaths = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
-  for (const path of changedPaths) indexedPaths.add(path);
   const consumers = new Map<string, Set<string>>();
   const add = (target: string, consumer: string) => {
     let paths = consumers.get(target);
     if (!paths) consumers.set(target, (paths = new Set()));
     paths.add(consumer);
   };
-  // Re-exports are not dependency edges. Use the binding resolver's path rules
-  // on the literal specifier; the parser never emits the `.default` suffix.
   for (const row of db
-    .query<{ file_path: string; re_export_source: string }>(
-      "SELECT file_path, re_export_source FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
+    .query<{ file_path: string; re_export_resolved_path: string }>(
+      "SELECT file_path, re_export_resolved_path FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL",
     )
     .all()) {
-    const target = resolveReExport(
-      row.file_path,
-      row.re_export_source,
-      indexedPaths,
-    );
-    if (target) add(target, row.file_path);
+    add(row.re_export_resolved_path, row.file_path);
   }
   const scope = new Set(changedPaths);
   for (const path of scope) {
@@ -732,12 +671,6 @@ function resolveOne(
 }
 
 function loadExportGraph(db: CodemapDatabase) {
-  const indexedPaths = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
   const localNames = new Map<string, Map<string, string>>();
   const named = new Map<
     string,
@@ -750,9 +683,10 @@ function loadExportGraph(db: CodemapDatabase) {
       name: string;
       is_re_export: number;
       re_export_source: string | null;
+      re_export_resolved_path: string | null;
       re_export_imported_name: string | null;
     }>(
-      "SELECT file_path, name, is_re_export, re_export_source, re_export_imported_name FROM exports",
+      "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports",
     )
     .all();
   for (const row of expRows) {
@@ -764,7 +698,7 @@ function loadExportGraph(db: CodemapDatabase) {
       continue;
     }
 
-    const target = resolveReExport(file, row.re_export_source, indexedPaths);
+    const target = row.re_export_resolved_path;
     if (row.name === "*") {
       const targets = starTargets.get(file) ?? new Set<string>();
       if (target) targets.add(target);

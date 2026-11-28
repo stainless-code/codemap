@@ -46,7 +46,12 @@ import {
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
-import type { CodemapDatabase, DependencyRow, DynamicImportRow } from "../db";
+import type {
+  CodemapDatabase,
+  DependencyRow,
+  DynamicImportRow,
+  ImportKind,
+} from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
@@ -380,13 +385,13 @@ function refreshUnchangedModuleEdges(
   for (const { candidates, update, resolve } of [
     {
       // CSS @imports use line zero and are always stored unresolved.
-      candidates: `SELECT id, file_path, source, resolved_path FROM imports
+      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
                    WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
     {
-      candidates: `SELECT id, file_path, source_text AS source, resolved_path FROM dynamic_imports
+      candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
                    WHERE source_kind = 'literal' AND source_text <> '' AND (resolved_path IS NULL OR ?)`,
       update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveModuleSpecifier,
@@ -398,11 +403,12 @@ function refreshUnchangedModuleEdges(
         file_path: string;
         source: string;
         resolved_path: string | null;
+        kind: ImportKind;
       }>(candidates)
       .all(Number(addedPaths.size > 0));
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
-      const target = resolve(join(root, row.file_path), row.source);
+      const target = resolve(join(root, row.file_path), row.source, row.kind);
       if (!target) continue;
       if (
         !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
@@ -414,30 +420,28 @@ function refreshUnchangedModuleEdges(
     }
   }
 
-  // Exports store only the specifier. Re-resolve each distinct source to
-  // discover newly reachable barrels and rebuild edges for affected files.
-  const reExports = new Map<string, string[]>();
-  for (const { file_path, source } of db
-    .query<{ file_path: string; source: string }>(
-      `SELECT DISTINCT file_path, re_export_source AS source FROM exports
+  for (const row of db
+    .query<{
+      file_path: string;
+      re_export_source: string;
+      re_export_resolved_path: string | null;
+    }>(
+      `SELECT DISTINCT file_path, re_export_source, re_export_resolved_path FROM exports
        WHERE is_re_export = 1 AND re_export_source <> ''`,
     )
     .all()) {
-    if (parsedPaths.has(file_path)) continue;
-    const sources = reExports.get(file_path);
-    if (sources) sources.push(source);
-    else reExports.set(file_path, [source]);
-  }
-  const reExportEdges = new Map<string, DependencyRow[]>();
-  for (const [file, sources] of reExports) {
-    const edges = resolveReExportDependencies(
-      join(root, file),
-      file,
-      sources,
+    if (parsedPaths.has(row.file_path)) continue;
+    const target = resolveIndexedReExport(
+      join(root, row.file_path),
+      row.re_export_source,
       indexedPaths,
     );
-    if (edges.some((edge) => addedPaths.has(edge.to_path))) changed.add(file);
-    if (changed.has(file)) reExportEdges.set(file, edges);
+    if (target === row.re_export_resolved_path) continue;
+    db.run(
+      "UPDATE exports SET re_export_resolved_path = ? WHERE file_path = ? AND re_export_source = ? AND is_re_export = 1",
+      [target, row.file_path, row.re_export_source],
+    );
+    changed.add(row.file_path);
   }
 
   for (const file of changed) {
@@ -449,7 +453,12 @@ function refreshUnchangedModuleEdges(
        WHERE imports.file_path = ?`,
       [file],
     );
-    insertDependencies(db, reExportEdges.get(file) ?? []);
+    db.run(
+      `INSERT OR IGNORE INTO dependencies (from_path, to_path)
+       SELECT DISTINCT file_path, re_export_resolved_path FROM exports
+       WHERE file_path = ? AND is_re_export = 1 AND re_export_resolved_path <> file_path`,
+      [file],
+    );
     db.run(
       `INSERT OR IGNORE INTO dependencies (from_path, to_path, kind)
        SELECT DISTINCT dynamic_imports.file_path, dynamic_imports.resolved_path, 'dynamic'
@@ -462,27 +471,14 @@ function refreshUnchangedModuleEdges(
   return [...changed];
 }
 
-/**
- * `dependencies` edges for `export … from` rows. Re-export sources resolve
- * through the same oxc resolver as imports (tsconfig aliases included), and
- * only land when the target is another indexed file. One edge per distinct
- * source — a barrel re-exporting three names from one module adds one edge.
- */
-function resolveReExportDependencies(
+/** Re-export graph targets must be indexed project files. */
+function resolveIndexedReExport(
   absoluteFilePath: string,
-  relPath: string,
-  sources: Iterable<string>,
+  source: string,
   indexedPaths: Set<string>,
-): DependencyRow[] {
-  const deps: DependencyRow[] = [];
-  for (const source of sources) {
-    const resolved = resolveModuleSpecifier(absoluteFilePath, source);
-    if (!resolved || resolved === relPath || !indexedPaths.has(resolved)) {
-      continue;
-    }
-    deps.push({ from_path: relPath, to_path: resolved });
-  }
-  return deps;
+): string | null {
+  const target = resolveModuleSpecifier(absoluteFilePath, source);
+  return target && indexedPaths.has(target) ? target : null;
 }
 
 function insertParsedResults(
@@ -589,20 +585,23 @@ function insertParsedResults(
             insertTestSuites(db, parsed.testSuites);
 
           if (parsed.exports?.length) {
-            deps.push(
-              ...resolveReExportDependencies(
-                absPath,
-                parsed.relPath,
-                new Set(
-                  parsed.exports.flatMap((row) =>
-                    row.is_re_export === 1 && row.re_export_source
-                      ? [row.re_export_source]
-                      : [],
-                  ),
-                ),
-                indexedPaths,
-              ),
-            );
+            const targets = new Map<string, string | null>();
+            for (const row of parsed.exports) {
+              const source = row.re_export_source;
+              if (row.is_re_export !== 1 || !source) continue;
+              if (!targets.has(source)) {
+                targets.set(
+                  source,
+                  resolveIndexedReExport(absPath, source, indexedPaths),
+                );
+              }
+              row.re_export_resolved_path = targets.get(source) ?? null;
+            }
+            for (const target of targets.values()) {
+              if (target && target !== parsed.relPath) {
+                deps.push({ from_path: parsed.relPath, to_path: target });
+              }
+            }
             insertExports(db, parsed.exports);
           }
           if (deps.length) insertDependencies(db, deps);

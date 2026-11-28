@@ -133,6 +133,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
@@ -146,6 +147,7 @@ export function createTables(db: CodemapDatabase) {
       kind TEXT NOT NULL,
       is_default INTEGER NOT NULL DEFAULT 0,
       re_export_source TEXT,
+      re_export_resolved_path TEXT,
       re_export_imported_name TEXT,
       line_start INTEGER NOT NULL,
       line_end INTEGER NOT NULL,
@@ -1128,6 +1130,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   );
 }
 
+export type ImportKind = "import" | "require";
+
 /**
  * Raw `import` statement. `specifiers` is JSON; `resolved_path` is null when
  * the resolver couldn't map `source` to an indexed file (see `dependencies`
@@ -1136,6 +1140,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
 export interface ImportRow {
   file_path: string;
   source: string;
+  /** Defaults to ESM resolution when omitted. */
+  kind?: ImportKind;
   resolved_path: string | null;
   specifiers: string;
   is_type_only: number;
@@ -1146,8 +1152,8 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
   batchInsert(
     db,
     imports,
-    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number)",
-    "(?,?,?,?,?,?)",
+    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind)",
+    "(?,?,?,?,?,?,?)",
     (imp, v) =>
       v.push(
         imp.file_path,
@@ -1156,6 +1162,7 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
         imp.specifiers,
         imp.is_type_only,
         imp.line_number,
+        imp.kind ?? "import",
       ),
   );
 }
@@ -1170,6 +1177,8 @@ export interface ExportRow {
   kind: string;
   is_default: number;
   re_export_source: string | null;
+  /** Indexed target selected by the module resolver. */
+  re_export_resolved_path?: string | null;
   /** Source-side name for a named re-export, including `default`. */
   re_export_imported_name?: string | null;
   /** 1-based line of the exported name token (per [R.6]). */
@@ -1188,8 +1197,8 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   batchInsert(
     db,
     exports,
-    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_imported_name, line_start, line_end, column_start, column_end, is_re_export)",
-    "(?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, is_re_export)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?)",
     (e, v) =>
       v.push(
         e.file_path,
@@ -1197,6 +1206,7 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
         e.kind,
         e.is_default,
         e.re_export_source,
+        e.re_export_resolved_path ?? null,
         e.re_export_imported_name ?? null,
         e.line_start,
         e.line_end,
@@ -1242,7 +1252,7 @@ export function insertComponents(
 
 /**
  * Resolved file-to-file edge derived from `imports.resolved_path`,
- * `exports.re_export_source`, or a resolved literal dynamic `import()`.
+ * `exports.re_export_resolved_path`, or a resolved literal dynamic `import()`.
  * Composite PK `(from_path, to_path)`; self-edges and unresolved imports are
  * excluded. `kind` separates static edges (imports + re-exports) from dynamic
  * ones; a static edge wins when a file both imports and dynamically imports
@@ -2101,21 +2111,7 @@ export function insertImportsWithSpecifiers(
   const maxBefore = db
     .query<{ m: number }>("SELECT COALESCE(MAX(id), 0) AS m FROM imports")
     .get()!.m;
-  batchInsert(
-    db,
-    imports,
-    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number)",
-    "(?,?,?,?,?,?)",
-    (imp, v) =>
-      v.push(
-        imp.file_path,
-        imp.source,
-        imp.resolved_path,
-        imp.specifiers,
-        imp.is_type_only,
-        imp.line_number,
-      ),
-  );
+  insertImports(db, imports);
   const importIds = db
     .query<{ id: number }>(
       "SELECT id FROM imports WHERE id > ? ORDER BY id ASC",

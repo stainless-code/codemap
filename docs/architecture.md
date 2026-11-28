@@ -388,6 +388,7 @@ Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS
 | id            | INTEGER PK | Auto-increment row id                                  |
 | file_path     | TEXT FK    | File containing the import                             |
 | source        | TEXT       | Import specifier (e.g. `~/utils/date`, `react`)        |
+| kind          | TEXT       | `import` or `require`, selects package resolution      |
 | resolved_path | TEXT       | Resolved absolute → relative path (via `oxc-resolver`) |
 | specifiers    | TEXT       | JSON array of imported names                           |
 | is_type_only  | INTEGER    | 1 if `import type`                                     |
@@ -403,6 +404,7 @@ Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS
 | kind                    | TEXT       | `value`, `type`, `re-export`                                 |
 | is_default              | INTEGER    | 1 if default export                                          |
 | re_export_source        | TEXT       | Literal module specifier from the re-export                  |
+| re_export_resolved_path | TEXT       | Indexed target path from the configured resolver, or NULL    |
 | re_export_imported_name | TEXT       | Source-side name for a named re-export or local export alias |
 | is_re_export            | INTEGER    | 1 when `kind = 're-export'`                                  |
 | line_start              | INTEGER    | 1-based line of the export-name token (per [R.6])            |

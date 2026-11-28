@@ -222,7 +222,7 @@ Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src
 
 ### `dependencies` (table)
 
-Resolved file-to-file edges derived from `imports.resolved_path`, `exports.re_export_source` (`export … from` sources, resolved through the same oxc resolver), and resolved literal dynamic `import()` rows (`kind = 'dynamic'`). Composite primary key `(from_path, to_path)`; static edges are inserted first and win collisions. Self-edges and unresolved imports are excluded. `STRICT, WITHOUT ROWID`. See `DependencyRow`.
+Resolved file-to-file edges derived from `imports.resolved_path`, `exports.re_export_resolved_path`, and resolved literal dynamic `import()` rows (`kind = 'dynamic'`). Composite primary key `(from_path, to_path)`; static edges are inserted first and win collisions. Self-edges and unresolved imports are excluded. `STRICT, WITHOUT ROWID`. See `DependencyRow`.
 
 ### `DependencyRow`
 
@@ -242,7 +242,7 @@ The 4-criterion gate for whether a doc earns its place — see [README § Existe
 
 ### `exports` (table)
 
-Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_imported_name` holds the source-side name for a named re-export or local export alias. See `ExportRow`.
+Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_resolved_path` holds the indexed target selected by the configured resolver. Dependency edges, re-export chains, and bindings use this target. `re_export_imported_name` holds the source-side name for a named re-export or local export alias. See `ExportRow`.
 
 ### `ExportRow`
 
@@ -334,7 +334,7 @@ Per-specifier breakdown of the `imports.specifiers` JSON blob. One row per impor
 
 ### `imports` (table)
 
-Raw `import` statements plus static `require("<string>")` calls (non-literal `require(expr)` skipped). `specifiers` is JSON-encoded; `resolved_path` is non-null only when the resolver could map `source` to an indexed file. See `ImportRow` and the resolved view `dependencies`.
+Raw `import` statements plus static `require("<string>")` calls (non-literal `require(expr)` skipped). `kind` stores `import` or `require` so refresh uses the original package conditions and entry fields. `specifiers` is JSON-encoded; `resolved_path` is non-null only when the resolver could map `source` to an indexed file. See `ImportRow` and the resolved view `dependencies`.
 
 ### `ImportRow`
 

@@ -2,7 +2,7 @@ import { extname } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
-import type { ImportRow, DependencyRow } from "./db";
+import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -12,16 +12,9 @@ import { isRuntimeSwapActive } from "./runtime-swap";
 let _projectRoot: string | null = null;
 let _tsconfigPath: string | null = null;
 type ImporterKind = "typescript" | "javascript";
-/** ESM `import` vs CommonJS `require()`: selects the package `exports` condition. */
-type ImportKind = "import" | "require";
 let _resolvers: Partial<
   Record<`${ImporterKind}:${ImportKind}`, ResolverFactory>
 > = {};
-
-export interface ResolvableImport extends ImportRow {
-  /** Omitted for ESM. Used before the import row is persisted. */
-  kind?: "require";
-}
 
 /**
  * TypeScript sources import siblings by their emitted name (`./a.js` for
@@ -127,7 +120,7 @@ function resolverOptions(
  */
 export function resolveImports(
   absoluteFilePath: string,
-  imports: ResolvableImport[],
+  imports: ImportRow[],
   indexedPaths: Set<string>,
 ): DependencyRow[] {
   const root = _projectRoot!;
@@ -191,11 +184,11 @@ export function refreshModuleResolution(): void {
 
 /** Resolve local imports without searching node_modules. */
 export function createLocalModuleResolver() {
-  const local: Partial<Record<ImporterKind, ResolverFactory>> = {};
-  return (absoluteFilePath: string, source: string) => {
+  const local: typeof _resolvers = {};
+  return (absoluteFilePath: string, source: string, importKind: ImportKind) => {
     const kind = importerKind(absoluteFilePath);
-    const resolver = (local[kind] ??= new ResolverFactory({
-      ...resolverOptions(kind),
+    const resolver = (local[`${kind}:${importKind}`] ??= new ResolverFactory({
+      ...resolverOptions(kind, importKind),
       modules: [],
     }));
     return resolveSpecifier(resolver, absoluteFilePath, source);
