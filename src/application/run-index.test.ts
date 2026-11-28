@@ -111,6 +111,27 @@ describe("runCodemapIndex", () => {
     inheritedGitEnv.clear();
   });
 
+  test("a first full index preserves Git discovery errors", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-run-index-"));
+    const db = openCodemapDatabase(":memory:");
+    try {
+      const init = spawnSync("git", ["init", "--quiet"], { cwd: root });
+      expect(init.status).toBe(0);
+      writeFileSync(join(root, ".git", "index"), "");
+      initCodemap(resolveCodemapConfig(root, {}));
+      configureResolver(root, null);
+
+      await expect(
+        runCodemapIndex(db, { mode: "full", quiet: true }),
+      ).rejects.toThrow(
+        "git ls-files failed: fatal: .git/index: index file smaller than expected",
+      );
+    } finally {
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("incremental on empty DB creates schema first (no missing meta table)", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-run-index-"));
     writeFileSync(join(root, "package.json"), "{}");

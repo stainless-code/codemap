@@ -442,7 +442,12 @@ async function runCodemapIndexBody(
       }
     }
   } finally {
-    reconcileBoundaryRules(db, config.boundaries);
+    const boundaryRulesTable = db
+      .query(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'boundary_rules'",
+      )
+      .get();
+    if (boundaryRulesTable) reconcileBoundaryRules(db, config.boundaries);
   }
 
   const churn = refreshFileChurn(db, {
