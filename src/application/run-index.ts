@@ -103,6 +103,63 @@ function printResolutionCoverage(coverage: ResolutionCoverage): void {
   console.log();
 }
 
+/** Bytes in the main database file (pages × page size; excludes the WAL). */
+function databaseBytes(db: CodemapDatabase): number {
+  const row = db
+    .query<{ bytes: number }>(
+      "SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()",
+    )
+    .get();
+  return row?.bytes ?? 0;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
+}
+
+export function formatDuration(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+/**
+ * One-line outcome printed last by every non-idle index run (#296):
+ * `Indexed 50 files in 412ms · 1.4 MB database · 96.3% of local imports resolved`.
+ */
+export function formatIndexSummary(input: {
+  mode: IndexMode;
+  indexed: number;
+  deleted?: number;
+  totalFiles: number;
+  elapsedMs: number;
+  databaseBytes: number;
+  coverage: Pick<
+    ResolutionCoverage,
+    "resolved" | "unresolved" | "not_indexed" | "unresolved_ratio"
+  >;
+}): string {
+  const files =
+    input.mode === "full"
+      ? `${input.totalFiles} ${input.totalFiles === 1 ? "file" : "files"}`
+      : `${input.indexed} of ${input.totalFiles} files${input.deleted ? `, removed ${input.deleted}` : ""}`;
+  const local =
+    input.coverage.resolved +
+    input.coverage.unresolved +
+    input.coverage.not_indexed;
+  const coverage =
+    local === 0
+      ? "no local imports"
+      : `${((1 - input.coverage.unresolved_ratio) * 100).toFixed(1)}% of local imports resolved`;
+  return `Indexed ${files} in ${formatDuration(input.elapsedMs)} · ${formatBytes(input.databaseBytes)} database · ${coverage}`;
+}
+
 function printTopSpecifiers(
   label: string,
   rows: ResolutionCoverage["top_unresolved"],
@@ -229,6 +286,7 @@ async function runCodemapIndexBody(
 ): Promise<IndexResult> {
   const { config } = context;
   const quiet = options.quiet ?? false;
+  const startedAt = performance.now();
   let mode: IndexMode = options.mode ?? "incremental";
 
   const wantPerformance = options.performance === true;
@@ -248,6 +306,7 @@ async function runCodemapIndexBody(
   let result: Omit<IndexResult, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
+  let deletedCount = 0;
   try {
     if (mode === "full") {
       churnMode = "full";
@@ -311,6 +370,7 @@ async function runCodemapIndexBody(
         if (diff.changed.length > 0 || diff.deleted.length > 0) {
           churnMode = diff.changed.length === 0 ? "deletions" : "incremental";
           churnChangedPaths = diff.changed;
+          deletedCount = diff.deleted.length;
           const indexedPaths = diff.existingPaths;
           for (const f of diff.changed) indexedPaths.add(f);
           const run = await indexFiles(
@@ -396,12 +456,27 @@ async function runCodemapIndexBody(
   }
   const resolutionCoverage = computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
+  const stats = fetchTableStats(db);
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);
   }
+  // Deletion-only runs are idle for churn but still changed the index.
+  if (!quiet && (result.idle !== true || deletedCount > 0)) {
+    console.log(
+      `  ${formatIndexSummary({
+        mode: result.mode,
+        indexed: result.indexed,
+        deleted: deletedCount,
+        totalFiles: stats.files,
+        elapsedMs: performance.now() - startedAt,
+        databaseBytes: databaseBytes(db),
+        coverage: resolutionCoverage,
+      })}`,
+    );
+  }
   return {
     ...result,
-    stats: fetchTableStats(db),
+    stats,
     resolution_coverage: resolutionCoverage,
   };
 }
