@@ -13,6 +13,8 @@ import {
   resolveMergeBase,
   withWorktreeSnapshot,
 } from "./audit-worktree";
+import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
+import { renderGateComment } from "./pr-comment-engine";
 import { attachActions, executeQuery } from "./query-engine";
 import {
   getQueryRecipeActionsRendered,
@@ -24,12 +26,28 @@ import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
+export interface GateEnvelope {
+  status: "pass" | "warn" | "fail";
+  gates: {
+    name: string;
+    level: "error" | "warning" | "note";
+    status: "pass" | "fail";
+    count: number;
+    max: number;
+    rows: Record<string, unknown>[];
+  }[];
+}
+
+function isGateRow(row: unknown): row is Record<string, unknown> {
+  return typeof row === "object" && row !== null && !Array.isArray(row);
+}
+
 function evaluateGate(
   gate: GateConfig,
   root: string,
   baseDb: CodemapDatabase | undefined,
   changedFiles: Set<string> | undefined,
-) {
+): GateEnvelope["gates"][number] {
   const { name, level, recipe, params } = gate;
   const max = gate.max ?? 0;
   const sql = recipe === undefined ? gate.sql : getQueryRecipeSql(recipe);
@@ -96,6 +114,8 @@ function evaluateGate(
       rows = rows.map((row) => attachActions(row, actions));
     }
   }
+  if (!rows.every(isGateRow))
+    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
   const count = rows.length;
   const status = count > max ? "fail" : "pass";
   return { name, level, status, count, max, rows };
@@ -105,12 +125,12 @@ export async function runGates(
   config: readonly GateConfig[],
   root: string,
   base?: string,
-) {
+): Promise<GateEnvelope> {
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = introduced ?? changed;
   let changedFiles: Set<string> | undefined;
-  function evaluate(baseDb?: CodemapDatabase) {
+  function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const gates = config.map((gate) =>
       evaluateGate(gate, root, baseDb, changedFiles),
     );
@@ -167,4 +187,32 @@ export async function runGates(
     );
   }
   return result;
+}
+
+export type GateFormat = "sarif" | "annotations" | "markdown";
+export const GATE_FORMATS: readonly [GateFormat, ...GateFormat[]] = [
+  "sarif",
+  "annotations",
+  "markdown",
+];
+
+export function formatGateResult(
+  result: GateEnvelope,
+  format: GateFormat,
+): string {
+  const failed = result.gates.filter((gate) => gate.status === "fail");
+  switch (format) {
+    case "sarif": {
+      return formatGateSarif(failed);
+    }
+    case "annotations": {
+      return formatGateAnnotations(failed);
+    }
+    case "markdown": {
+      return renderGateComment(result.status, [
+        ...failed,
+        ...result.gates.filter((gate) => gate.status === "pass"),
+      ]);
+    }
+  }
 }

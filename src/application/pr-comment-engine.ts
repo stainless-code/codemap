@@ -7,6 +7,8 @@
  * `docs/plans/github-marketplace-action.md`.
  */
 
+import type { GateEnvelope } from "./gate-engine";
+
 interface SarifResult {
   ruleId: string;
   level?: string;
@@ -245,4 +247,31 @@ function formatSarifLine(r: SarifResult): string {
         ? ` — \`${uri}\``
         : ` — \`${uri}:${startLine}\``;
   return `${r.message.text}${where}`;
+}
+
+export function renderGateComment(
+  status: GateEnvelope["status"],
+  orderedGates: GateEnvelope["gates"],
+): string {
+  const lines = ["## codemap gates", "", `Status: ${status}`];
+  for (const gate of orderedGates) {
+    const name = gate.name
+      .replace(/[\r\n]+/g, " ")
+      .replace(/[&<>]/g, (character) =>
+        character === "&" ? "&amp;" : character === "<" ? "&lt;" : "&gt;",
+      );
+    lines.push(
+      "",
+      `### ${name}`,
+      "",
+      `${gate.status} (${gate.level}): ${gate.count}/${gate.max}`,
+    );
+    if (gate.status === "pass") continue;
+    lines.push("");
+    for (const row of gate.rows.slice(0, 50))
+      lines.push(`- ${formatRowLine(row)}`);
+    if (gate.rows.length > 50)
+      lines.push(`- … and ${gate.rows.length - 50} more`);
+  }
+  return lines.join("\n");
 }

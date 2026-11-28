@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 
-import { runGates } from "../application/gate-engine";
+import { GATE_FORMATS } from "../application/gate-engine";
+import { handleGate } from "../application/tool-handlers";
 import { getCodemapConfig } from "../runtime";
 import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
@@ -11,18 +12,24 @@ export async function runGateCmd(
   args: string[],
 ): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log(`Usage: codemap gate [--base <ref>] [--json] [--list]
+    console.log(`Usage: codemap gate [--base <ref>] [--json | --format sarif|annotations|markdown] [--list]
 
 Evaluate recipe or SQL gates declared in config.
   --base <ref>  Compare introduced or changed gates against the merge base with HEAD.
   --json   Print the result as JSON.
+  --format <format>  json (same as --json), sarif, annotations, or markdown.
   --list   List configured gates and their recipe ID or SQL without running them.
 
 An error-level gate exits 1 when its row count exceeds its max.`);
     return;
   }
 
-  const json = args.includes("--json");
+  // `--format json` is the same envelope as `--json`.
+  const formatJson = args.some(
+    (arg, i) =>
+      arg === "--format=json" || (arg === "--format" && args[i + 1] === "json"),
+  );
+  const json = args.includes("--json") || formatJson;
   const list = args.includes("--list");
   try {
     const { values } = parseArgs({
@@ -31,13 +38,24 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         base: { type: "string" },
         json: { type: "boolean" },
         list: { type: "boolean" },
+        format: { type: "string" },
       },
     });
     if (values.base?.trim() === "")
       throw new Error("--base requires a non-empty ref.");
 
+    const format = GATE_FORMATS.find(
+      (candidate) => candidate === values.format,
+    );
+    if (values.format !== undefined && !formatJson && format === undefined)
+      throw new Error(
+        "--format requires json, sarif, annotations, or markdown.",
+      );
+    if (format !== undefined && (json || list))
+      throw new Error("--format cannot be combined with --json or --list.");
+
     await bootstrapCodemap(opts);
-    const { gates, root } = getCodemapConfig();
+    const { gates } = getCodemapConfig();
 
     if (list) {
       const entries = gates.map(({ name, recipe, sql }) =>
@@ -56,12 +74,20 @@ An error-level gate exits 1 when its row count exceeds its max.`);
       return;
     }
 
-    const result = await runGates(gates, root, values.base);
+    const result = await handleGate({ base: values.base, format });
+    if (!result.ok) throw new Error(result.error);
+    if (result.format !== "json") {
+      if (result.payload !== "") console.log(result.payload);
+      if (result.status === "fail") process.exitCode = 1;
+      return;
+    }
+
+    const envelope = result.payload;
     if (json) {
-      emitJsonPayload(result);
+      emitJsonPayload(envelope);
     } else {
-      console.log(`Gates: ${result.status}`);
-      for (const [index, gate] of result.gates.entries()) {
+      console.log(`Gates: ${envelope.status}`);
+      for (const [index, gate] of envelope.gates.entries()) {
         console.log(
           `${gate.status}  ${gate.name} (${gate.level})  ${gate.count}/${gate.max}`,
         );
@@ -70,7 +96,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
           console.log(`  ${message}`);
       }
     }
-    if (result.status === "fail") process.exitCode = 1;
+    if (envelope.status === "fail") process.exitCode = 1;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (json) emitJsonError(message);

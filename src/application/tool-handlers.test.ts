@@ -16,6 +16,7 @@ import { closeDb, createTables, insertFile, openDb } from "../db";
 import { upsertQueryBaseline } from "../db";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { gitSpawnEnv } from "./audit-worktree";
 import {
   handleApply,
   handleApplyDiffInput,
@@ -908,6 +909,7 @@ describe("handleApply commit_message", () => {
     expect(result.ok).toBe(true);
     const log = execSync("git log --oneline", {
       cwd: realRoot,
+      env: gitSpawnEnv(),
       encoding: "utf8",
     });
     expect(log).toContain("chore: rename via MCP handler");

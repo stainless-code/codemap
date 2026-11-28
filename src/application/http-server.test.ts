@@ -12,11 +12,16 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { createCodemap } from "../api";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, upsertQueryBaseline } from "../db";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { handleRequest } from "./http-server";
+import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { MCP_TOOL_ANNOTATIONS } from "./mcp-tool-annotations";
 import { createManagedWatchSession } from "./session-lifecycle";
@@ -1536,4 +1541,79 @@ describe("http-server — apply tools", () => {
       readFileSync(join(benchDir, "src", "rename-target.ts"), "utf8"),
     ).toBe("export function runQry() {}\n");
   });
+});
+
+it("returns the same gate envelope over CLI, MCP, HTTP and API", async () => {
+  const config = {
+    gates: [
+      {
+        name: "no-files",
+        sql: "SELECT path FROM files ORDER BY path",
+        level: "error",
+      },
+    ],
+  };
+  writeFileSync(
+    join(benchDir, ".codemap", "config.json"),
+    JSON.stringify(config),
+  );
+  const api = await createCodemap({ root: benchDir });
+  const cli = Bun.spawnSync([
+    process.execPath,
+    join(import.meta.dir, "..", "index.ts"),
+    "--root",
+    benchDir,
+    "gate",
+    "--json",
+  ]);
+  expect(cli.exitCode).toBe(1);
+  const expected: unknown = JSON.parse(cli.stdout.toString());
+  expect(expected).toMatchObject({ status: "fail" });
+
+  serverHandle = await startServer();
+  const http = await postTool(serverHandle.port, "gate", {});
+  const server = createMcpServer({
+    version: "0.0.0-test",
+    root: benchDir,
+    env: {},
+  });
+  const client = new Client({ name: "gate-test", version: "0.0.0" });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const mcp = await client.callTool({ name: "gate", arguments: {} });
+    expect(mcp.isError).not.toBe(true);
+    if (!Array.isArray(mcp.content) || mcp.content[0]?.type !== "text")
+      throw new Error("Expected MCP text content");
+    expect(JSON.parse(mcp.content[0].text)).toEqual(expected);
+    expect(http.status).toBe(200);
+    expect(http.json).toEqual(expected);
+    expect<unknown>(await api.gate()).toEqual(expected);
+
+    for (const [format, contentType] of [
+      ["sarif", "application/sarif+json"],
+      ["annotations", "text/plain; charset=utf-8"],
+      ["markdown", "text/plain; charset=utf-8"],
+    ] as const) {
+      const formatted = await postTool(serverHandle.port, "gate", { format });
+      expect(formatted.status).toBe(200);
+      expect(formatted.headers.get("content-type")).toBe(contentType);
+      const apiText = await api.gate({ format });
+      expect(formatted.json).toEqual(
+        format === "sarif" ? JSON.parse(apiText) : apiText,
+      );
+      const mcpText = await client.callTool({
+        name: "gate",
+        arguments: { format },
+      });
+      expect(mcpText.content).toEqual([{ type: "text", text: apiText }]);
+    }
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });

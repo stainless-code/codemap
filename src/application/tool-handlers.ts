@@ -29,7 +29,7 @@ import {
 import { getFilesChangedSince } from "../git-changed";
 import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
-import { getProjectRoot } from "../runtime";
+import { getCodemapConfig, getProjectRoot } from "../runtime";
 import {
   executeAffectedTests,
   resolveAffectedChangedPaths,
@@ -51,6 +51,8 @@ import {
   runAuditFromRef,
 } from "./audit-engine";
 import { buildContextEnvelope } from "./context-engine";
+import { formatGateResult, GATE_FORMATS, runGates } from "./gate-engine";
+import type { GateEnvelope, GateFormat } from "./gate-engine";
 import { findImpact } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { getCurrentCommit } from "./index-engine";
@@ -115,6 +117,7 @@ export type ToolResult =
   | { ok: true; format: "json"; payload: unknown; warning?: string }
   | { ok: true; format: "sarif"; payload: string }
   | { ok: true; format: "annotations"; payload: string }
+  | { ok: true; format: "markdown"; payload: string }
   | { ok: true; format: "mermaid"; payload: string }
   | { ok: true; format: "diff"; payload: string }
   | { ok: true; format: "diff-json"; payload: string }
@@ -480,6 +483,51 @@ function mergeBatchItem(
     changed_since: item.changed_since ?? defaults.changed_since,
     group_by: item.group_by ?? defaults.group_by,
   };
+}
+
+export const gateArgsSchema = {
+  base: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Git ref for introduced or changed scopes."),
+  format: z
+    .enum(["json", ...GATE_FORMATS])
+    .optional()
+    .describe("Output format. Defaults to JSON."),
+};
+
+export interface GateArgs {
+  base?: string | undefined;
+  format?: "json" | GateFormat | undefined;
+}
+
+type GateToolResult =
+  | { ok: true; format: "json"; payload: GateEnvelope }
+  | (Extract<ToolResult, { format: GateFormat }> & {
+      status: GateEnvelope["status"];
+    })
+  | { ok: false; error: string };
+
+export async function handleGate(args: GateArgs): Promise<GateToolResult> {
+  try {
+    const { gates, root } = getCodemapConfig();
+    const envelope = await runGates(gates, root, args.base);
+    const { format = "json" } = args;
+    if (format === "json") return { ok: true, format, payload: envelope };
+    return {
+      ok: true,
+      format,
+      payload: formatGateResult(envelope, format),
+      status: envelope.status,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 // === audit ==================================================================

@@ -43,12 +43,14 @@ import {
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
   auditArgsSchema,
+  gateArgsSchema,
   contextArgsSchema,
   dropBaselineArgsSchema,
   handleApply,
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
+  handleGate,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -93,7 +95,7 @@ import {
  * MCP server engine — owns the tool / resource registry. CLI shell
  * (`src/cli/cmd-mcp.ts`) handles argv + lifecycle only; this module is
  * the thin wrapper around `@modelcontextprotocol/sdk` that registers
- * 21 JSON-RPC tools (CLI mirrors plus MCP/HTTP resource URIs) and MCP resources
+ * 22 JSON-RPC tools (CLI mirrors plus MCP/HTTP resource URIs) and MCP resources
  * (static + templates). Tool bodies are pure handlers in
  * `application/tool-handlers.ts` — same handlers `codemap serve` (HTTP)
  * dispatches. See [`docs/architecture.md` § MCP wiring].
@@ -124,7 +126,7 @@ interface ServerOpts {
  * `isError` envelope. JSON payloads stringify; formatted text payloads pass
  * through verbatim (already strings).
  */
-function wrapToolResult(r: ToolResult) {
+function wrapToolResult(r: ToolResult, preserveEnvelope = false) {
   if (!r.ok) {
     return {
       isError: true,
@@ -135,11 +137,16 @@ function wrapToolResult(r: ToolResult) {
   }
   if (r.format === "json") {
     const freshness = resolveTransportIndexFreshness(r.payload);
-    const payload = mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
+    const payload = preserveEnvelope
+      ? r.payload
+      : mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
     const content: Array<{ type: "text"; text: string }> = [
       { type: "text", text: JSON.stringify(payload) },
     ];
-    if (freshness !== null && jsonPayloadNeedsMcpFreshnessBlock(r.payload)) {
+    if (
+      freshness !== null &&
+      (preserveEnvelope || jsonPayloadNeedsMcpFreshnessBlock(r.payload))
+    ) {
       content.push({
         type: "text",
         text: formatIndexFreshnessMcpBlock(freshness),
@@ -185,6 +192,17 @@ export function createMcpServer(opts: ServerOpts): McpServer {
   maybeRegister("query_batch", () => registerQueryBatchTool(server, opts));
   maybeRegister("query_recipe", () => registerQueryRecipeTool(server, opts));
   maybeRegister("audit", () => registerAuditTool(server));
+  maybeRegister("gate", () => {
+    server.registerTool(
+      "gate",
+      withToolAnnotations("gate", {
+        description:
+          "Evaluate gates defined in project config. Accepts an optional git base and output format. JSON matches codemap gate --json.",
+        inputSchema: gateArgsSchema,
+      }),
+      async (args) => wrapToolResult(await handleGate(args), true),
+    );
+  });
   maybeRegister("context", () => registerContextTool(server));
   maybeRegister("validate", () => registerValidateTool(server));
   maybeRegister("save_baseline", () => registerSaveBaselineTool(server, opts));

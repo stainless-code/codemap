@@ -2666,3 +2666,18 @@ describe("MCP server — apply tools", () => {
     }
   });
 });
+
+it("advertises gate as read-only and idempotent when allowlisted", async () => {
+  const { client, server } = await makeClient({ CODEMAP_MCP_TOOLS: "gate" });
+  try {
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name)).toEqual(["gate"]);
+    expect(tools[0]?.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+    });
+  } finally {
+    await server.close();
+  }
+});
