@@ -23,6 +23,10 @@ codemap unlock                  # clear stale index.lock
 
 ## query
 
+Queries, recipes, and batches build a missing index and refresh it when indexed files change. A refresh uses incremental indexing when possible. Codemap reports the mode, file count, and elapsed time on stderr.
+
+With `--json` or `--format json`, an automatic refresh adds `index_freshness.auto_indexed` with `mode`, `files`, and `elapsed_ms`. Array results appear under `rows` when freshness metadata is present. Pass `--no-auto-index` to query the current index with the usual output shape.
+
 ```bash
 codemap query --json "<SQL>"
 codemap query --json --recipe <id> [--params k=v,…]

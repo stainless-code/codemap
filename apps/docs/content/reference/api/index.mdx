@@ -39,3 +39,9 @@ import {
   CODEMAP_VERSION,
 } from "@stainless-code/codemap";
 ```
+
+## Querying a fresh index
+
+Call `await codemap.queryAsync(sql)` to build or refresh the index before reading it. The result contains `rows` and `index_freshness`. When the call runs indexing, `index_freshness.auto_indexed` reports `mode`, `files`, and `elapsed_ms`. Pass `{ noAutoIndex: true }` as the second argument or set `autoIndex: false` in config to skip this step.
+
+The synchronous `codemap.query(sql)` reads the current index and returns the row array directly.

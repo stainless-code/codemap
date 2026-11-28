@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import {
+  prepareQueryIndex,
+  reportQueryFreshness,
+  withQueryFreshness,
+} from "../application/query-freshness";
+import {
   handleQueryBatch,
   queryBatchArgsSchema,
 } from "../application/tool-handlers";
@@ -19,6 +24,7 @@ interface QueryBatchOpts {
   configFile: string | undefined;
   stateDir?: string | undefined;
   compact: boolean;
+  noAutoIndex?: boolean | undefined;
 }
 
 export function printQueryBatchCmdHelp(): void {
@@ -37,6 +43,7 @@ JSON shapes (both accepted):
   [ "SELECT …", … ]     — batch-wide flags apply from CLI options.
 
 Flags:
+  --no-auto-index       Query the existing index without building or refreshing it.
   --summary             Batch-wide summary default for bare string items.
   --no-summary          Batch-wide summary off for bare string items.
   --changed-since <ref> Batch-wide changed_since default.
@@ -61,6 +68,7 @@ export function parseQueryBatchRest(rest: string[]):
       changedSince: string | undefined;
       groupBy: GroupByMode | undefined;
       compact: boolean;
+      noAutoIndex?: true;
     } {
   if (rest[0] !== "query" || rest[1] !== "batch") {
     throw new Error("parseQueryBatchRest: expected query batch");
@@ -72,6 +80,7 @@ export function parseQueryBatchRest(rest: string[]):
   let changedSince: string | undefined;
   let groupBy: GroupByMode | undefined;
   let compact = false;
+  let noAutoIndex: true | undefined;
 
   for (let i = 2; i < rest.length; i++) {
     const a = rest[i]!;
@@ -90,6 +99,10 @@ export function parseQueryBatchRest(rest: string[]):
       }
       filePath = v;
       i++;
+      continue;
+    }
+    if (a === "--no-auto-index") {
+      noAutoIndex = true;
       continue;
     }
     if (a === "--summary") {
@@ -157,6 +170,7 @@ export function parseQueryBatchRest(rest: string[]):
     changedSince,
     groupBy,
     compact,
+    ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
   };
 }
 
@@ -240,7 +254,12 @@ export async function runQueryBatchCmd(
 
     await bootstrapCodemap(opts);
     const root = getProjectRoot();
+    const freshness = await prepareQueryIndex(opts.noAutoIndex);
+    reportQueryFreshness(freshness);
     const result = handleQueryBatch(parsed, root);
+    if (result.ok && result.format === "json") {
+      result.payload = withQueryFreshness(result.payload, freshness);
+    }
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

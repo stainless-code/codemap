@@ -3,6 +3,8 @@ import { isAbsolute, normalize, resolve, sep } from "node:path";
 
 import {
   createSchema,
+  openDb,
+  closeDb,
   getMeta,
   META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
@@ -260,20 +262,53 @@ export async function runCodemapIndex(
   options: RunIndexOptions = {},
   context?: IndexContext,
 ): Promise<IndexResult> {
-  const run = indexRunChain.then(async () => {
+  return enqueueIndexRun(async () => {
     const indexContext = context ?? runtimeIndexContext();
-    const release = acquireIndexLock(indexContext.config.stateDir);
-    try {
-      return await runCodemapIndexBody(db, options, indexContext);
-    } finally {
-      release();
-    }
+    return withIndexLock(indexContext, () =>
+      runCodemapIndexBody(db, options, indexContext),
+    );
   });
+}
+
+function enqueueIndexRun<T>(operation: () => Promise<T>): Promise<T> {
+  const run = indexRunChain.then(operation);
   indexRunChain = run.then(
     () => {},
     () => {},
   );
   return run;
+}
+
+async function withIndexLock<T>(
+  context: IndexContext,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const release = acquireIndexLock(context.config.stateDir);
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
+}
+
+/** Recheck after locking in case another process refreshed the index. */
+export function runCodemapIndexIfNeeded(
+  selectMode: () => "full" | "incremental" | undefined,
+): Promise<IndexResult | null> {
+  return enqueueIndexRun(async () => {
+    if (selectMode() === undefined) return null;
+    const context = runtimeIndexContext();
+    return withIndexLock(context, async () => {
+      const mode = selectMode();
+      if (mode === undefined) return null;
+      const db = openDb();
+      try {
+        return await runCodemapIndexBody(db, { mode, quiet: true }, context);
+      } finally {
+        closeDb(db);
+      }
+    });
+  });
 }
 
 async function runCodemapIndexBody(

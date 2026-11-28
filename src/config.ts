@@ -128,6 +128,10 @@ export const codemapUserConfigSchema = z
       .describe(
         "Enable FTS5 full-text indexing of file content into the `source_fts` virtual table. Default `false` — FTS5 grows `.codemap/index.db` ~30–50% on text-heavy projects. Override at the CLI with `--with-fts` (CLI wins; logs a stderr line on override).",
       ),
+    autoIndex: z
+      .boolean()
+      .optional()
+      .describe("Build or refresh the index before queries. Defaults to true."),
     recipeRecency: z
       .boolean()
       .optional()
@@ -290,6 +294,7 @@ export interface ResolvedCodemapConfig {
    * flag; CLI wins.
    */
   readonly fts5: boolean;
+  readonly autoIndex: boolean;
   /**
    * Recipe-recency tracking toggle. `true` (default) populates the
    * `recipe_recency` table on every successful recipe run and inlines
@@ -464,6 +469,7 @@ export function resolveCodemapConfig(
     tsconfigPath,
     fts5,
     boundaries,
+    autoIndex: parsed?.autoIndex !== false,
     recipeRecency,
     churn: {
       halfLifeDays: churnHalfLifeDays,

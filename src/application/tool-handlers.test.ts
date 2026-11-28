@@ -15,7 +15,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb } from "../db";
 import { upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
-import { initCodemap } from "../runtime";
+import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
 import {
@@ -25,6 +25,7 @@ import {
   handleContext,
   handleIngestCoverage,
   handleQuery,
+  withPreparedQuery,
   handleQueryRecipe,
   handleShow,
   handleSnippet,
@@ -1042,4 +1043,43 @@ describe("handleContext", () => {
       expect(payload.codebase_map).toBeUndefined();
     }
   });
+});
+
+it("runs a recipe after preparing the index and lets the watcher own pending work", async () => {
+  rmSync(getDatabasePath());
+  const file = join(projectRoot, "src", "query.ts");
+  writeFileSync(file, "/** @deprecated */\nexport const old = 1;");
+  const query = () =>
+    handleQueryRecipe({ recipe: "deprecated-symbols" }, projectRoot);
+  expect(await withPreparedQuery(query)).toMatchObject({
+    ok: true,
+    payload: [{ name: "old" }],
+    queryFreshness: { auto_indexed: { mode: "full", files: 1 } },
+  });
+
+  const { runWatchLoop } = await import("./watcher");
+  let queueEdit = () => {};
+  const watcher = runWatchLoop({
+    root: projectRoot,
+    excludeDirNames: new Set(),
+    debounceMs: 10_000,
+    onChange: () => {},
+    backend: {
+      start({ onEvent }) {
+        queueEdit = () => onEvent("change", file);
+      },
+      async stop() {},
+    },
+  });
+  try {
+    writeFileSync(file, "export const updated = 2;");
+    queueEdit();
+    expect(await withPreparedQuery(query)).toMatchObject({
+      ok: true,
+      payload: [{ name: "old" }],
+      queryFreshness: { pending_sync: true, pending_paths: 1 },
+    });
+  } finally {
+    await watcher.stop();
+  }
 });

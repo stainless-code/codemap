@@ -20,7 +20,7 @@ import { createCodemap } from "../api";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
-import { initCodemap } from "../runtime";
+import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
@@ -38,7 +38,7 @@ beforeEach(() => {
   benchDir = mkdtempSync(join(tmpdir(), "http-server-"));
   mkdirSync(join(benchDir, "src"), { recursive: true });
   writeFileSync(join(benchDir, "src", "a.ts"), "export const A = 1;\n");
-  initCodemap(resolveCodemapConfig(benchDir, undefined));
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: false }));
   const db = openDb();
   try {
     createTables(db);
@@ -1789,6 +1789,45 @@ it("returns the same gate envelope over CLI, MCP, HTTP and API", async () => {
       });
       expect(mcpText.content).toEqual([{ type: "text", text: apiText }]);
     }
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+it("builds a missing index over HTTP and refreshes edits over MCP", async () => {
+  rmSync(getDatabasePath());
+  await createCodemap({ root: benchDir });
+  serverHandle = await startServer();
+  const sql = "SELECT name FROM symbols";
+  const http = await postTool(serverHandle.port, "query", { sql });
+  expect(http.status).toBe(200);
+  expect(http.json).toMatchObject({
+    rows: [{ name: "A" }],
+    index_freshness: { auto_indexed: { mode: "full", files: 1 } },
+  });
+
+  writeFileSync(join(benchDir, "src", "a.ts"), "export const Updated = 1;");
+  const server = createMcpServer({ root: benchDir, version: "0.0.0-test" });
+  const client = new Client({ name: "auto-index-test", version: "0.0.0" });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const mcp = await client.callTool({ name: "query", arguments: { sql } });
+    expect(mcp.isError).not.toBe(true);
+    expect(mcp.content).toMatchObject([
+      { type: "text", text: JSON.stringify([{ name: "Updated" }]) },
+      {
+        type: "text",
+        text: expect.stringContaining(
+          '"auto_indexed":{"mode":"incremental","files":1',
+        ),
+      },
+    ]);
   } finally {
     await client.close();
     await server.close();

@@ -72,6 +72,7 @@ test("incremental indexing and JSON queries share a WAL database", async () => {
         for (let i = 0; i < 6; i++) {
           const rows = await runCli([
             "query",
+            "--no-auto-index",
             "--json",
             "SELECT path FROM files",
           ]);

@@ -186,3 +186,54 @@ describe("runQueryCmd — recipe-recency CLI write site", () => {
     expect(n).toBe(0);
   });
 });
+
+it("builds a missing recipe index and honors both opt-outs", async () => {
+  rmSync(join(projectRoot, ".codemap"), { recursive: true, force: true });
+  const args = [
+    "--root",
+    projectRoot,
+    "query",
+    "--json",
+    "-r",
+    "find-symbol-definitions",
+    "--params",
+    "name=entry",
+  ];
+  const optedOut = await runCli([...args, "--no-auto-index"]);
+  expect(optedOut.exitCode).toBe(1);
+  mkdirSync(join(projectRoot, ".codemap"), { recursive: true });
+  const config = join(projectRoot, ".codemap", "config.json");
+  writeFileSync(config, JSON.stringify({ autoIndex: false }));
+  expect((await runCli(args)).exitCode).toBe(1);
+  rmSync(config);
+  const indexed = await runCli(args);
+  expect(indexed.exitCode).toBe(0);
+  expect(indexed.err).toMatch(/Auto-indexed \(full\)/);
+  expect(JSON.parse(indexed.out)).toMatchObject({
+    rows: [{ name: "entry" }],
+    index_freshness: { auto_indexed: { mode: "full" } },
+  });
+  writeFileSync(
+    join(projectRoot, "src", "entry.ts"),
+    "export function replacement() {}",
+  );
+  const sql = [
+    "--root",
+    projectRoot,
+    "query",
+    "--json",
+    "SELECT name FROM symbols WHERE file_path = 'src/entry.ts'",
+  ];
+  const old = await runCli([
+    ...sql.slice(0, -1),
+    "--no-auto-index",
+    sql.at(-1)!,
+  ]);
+  expect(JSON.parse(old.out)).toContainEqual({ name: "entry" });
+  const refreshed = await runCli(sql);
+  expect(refreshed.exitCode).toBe(0);
+  expect(JSON.parse(refreshed.out)).toMatchObject({
+    rows: [{ name: "replacement" }],
+    index_freshness: { auto_indexed: { mode: "incremental", files: 1 } },
+  });
+});

@@ -3,6 +3,7 @@ import {
   printQueryResult,
   queryRows,
 } from "../application/index-engine";
+import type { IndexFreshness } from "../application/index-freshness";
 import type { BadgeStyle } from "../application/output-formatters";
 import {
   formatAnnotations,
@@ -17,6 +18,11 @@ import {
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
 import { attachActions } from "../application/query-engine";
+import {
+  prepareQueryIndex,
+  reportQueryFreshness,
+  withQueryFreshness,
+} from "../application/query-freshness";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeCatalogEntry,
@@ -99,6 +105,7 @@ export function parseQueryRest(rest: string[]):
       kind: "run";
       sql: string;
       json: boolean;
+      noAutoIndex?: true;
       format: OutputFormat;
       /** `--badge-style` when `--format badge` (default `markdown`). */
       badgeStyle: BadgeStyle;
@@ -130,6 +137,7 @@ export function parseQueryRest(rest: string[]):
 
   let i = 1;
   let json = false;
+  let noAutoIndex: true | undefined;
   let withRowKeys = false;
   let format: OutputFormat | undefined;
   // Aliases `--format sarif` + non-zero exit + quiet (audit `--ci` omits quiet).
@@ -154,6 +162,11 @@ export function parseQueryRest(rest: string[]):
     }
     if (a === "--with-row-keys") {
       withRowKeys = true;
+      i++;
+      continue;
+    }
+    if (a === "--no-auto-index") {
+      noAutoIndex = true;
       i++;
       continue;
     }
@@ -550,6 +563,7 @@ export function parseQueryRest(rest: string[]):
     }
     return {
       kind: "run",
+      ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
       sql,
       json,
       format: resolved,
@@ -614,6 +628,7 @@ export function parseQueryRest(rest: string[]):
   }
   return {
     kind: "run",
+    ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
     sql,
     json,
     format: resolved,
@@ -711,10 +726,11 @@ export function printQueryCmdHelp(): void {
        codemap query --baselines
        codemap query --drop-baseline <name>
 
-Read-only SQL against the codemap index (default \`.codemap/index.db\`; after at least one successful index run).
+Read-only SQL against the codemap index. Builds or refreshes the index when needed.
 The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a bounded result set.
 
 Flags:
+  --no-auto-index         Query the existing index without building or refreshing it.
   --json                  Alias for --format json. Default success shape: JSON
                           array of row objects (or {"count": N} with --summary,
                           {group_by, groups} with --group-by, baseline diff
@@ -829,6 +845,7 @@ export async function runQueryCmd(opts: {
   stateDir?: string | undefined;
   sql: string;
   json?: boolean;
+  noAutoIndex?: boolean | undefined;
   /**
    * Output format. Defaults to `"text"` for back-compat (callers that
    * pre-date the `--format` flag still work). When `"sarif"` or
@@ -891,6 +908,9 @@ export async function runQueryCmd(opts: {
     });
     if ("error" in bindValues) return;
 
+    const freshness = await prepareQueryIndex(opts.noAutoIndex);
+    reportQueryFreshness(freshness);
+
     if (opts.withRowKeys) {
       const identity =
         opts.recipeId === undefined
@@ -901,12 +921,15 @@ export async function runQueryCmd(opts: {
         rows = filterRowsByChangedFiles(rows, changedFiles);
       console.log(
         JSON.stringify(
-          rows.map((row) => {
-            const keyed = withRowKey(row, identity);
-            return recipeActions?.length
-              ? attachActions(keyed, recipeActions)
-              : keyed;
-          }),
+          withQueryFreshness(
+            rows.map((row) => {
+              const keyed = withRowKey(row, identity);
+              return recipeActions?.length
+                ? attachActions(keyed, recipeActions)
+                : keyed;
+            }),
+            freshness,
+          ),
         ),
       );
       recipeQuerySucceeded = true;
@@ -921,6 +944,7 @@ export async function runQueryCmd(opts: {
       runSaveBaseline({
         sql: opts.sql,
         json: isJson,
+        freshness,
         recipeId: opts.recipeId,
         baselineName:
           opts.saveBaseline === true
@@ -937,6 +961,7 @@ export async function runQueryCmd(opts: {
       runBaselineDiff({
         sql: opts.sql,
         json: isJson,
+        freshness,
         summary: opts.summary === true,
         baselineName:
           opts.baseline === true ? (opts.recipeId as string) : opts.baseline,
@@ -953,6 +978,7 @@ export async function runQueryCmd(opts: {
       runGroupedQuery({
         sql: opts.sql,
         json: isJson,
+        freshness,
         summary: opts.summary === true,
         groupBy: opts.groupBy,
         changedFiles,
@@ -985,6 +1011,7 @@ export async function runQueryCmd(opts: {
 
     const code = printQueryResult(opts.sql, {
       json: isJson,
+      formatJson: (payload) => withQueryFreshness(payload, freshness),
       summary: opts.summary,
       changedFiles,
       recipeActions,
@@ -1206,6 +1233,7 @@ function emitErrorMaybeJson(message: string, json: boolean | undefined) {
 function runGroupedQuery(opts: {
   sql: string;
   json: boolean;
+  freshness: IndexFreshness | null;
   summary: boolean;
   groupBy: GroupByMode;
   changedFiles: Set<string> | undefined;
@@ -1257,17 +1285,27 @@ function runGroupedQuery(opts: {
   if (opts.json) {
     if (opts.summary) {
       console.log(
-        JSON.stringify({
-          group_by: opts.groupBy,
-          groups: grouped.map((g) => ({ key: g.key, count: g.count })),
-        }),
+        JSON.stringify(
+          withQueryFreshness(
+            {
+              group_by: opts.groupBy,
+              groups: grouped.map((g) => ({ key: g.key, count: g.count })),
+            },
+            opts.freshness,
+          ),
+        ),
       );
     } else {
       console.log(
-        JSON.stringify({
-          group_by: opts.groupBy,
-          groups: grouped,
-        }),
+        JSON.stringify(
+          withQueryFreshness(
+            {
+              group_by: opts.groupBy,
+              groups: grouped,
+            },
+            opts.freshness,
+          ),
+        ),
       );
     }
     return;
@@ -1300,6 +1338,7 @@ function tryGetGitRef(): string | null {
 function runSaveBaseline(opts: {
   sql: string;
   json: boolean;
+  freshness: IndexFreshness | null;
   recipeId: string | undefined;
   baselineName: string;
   changedFiles: Set<string> | undefined;
@@ -1340,13 +1379,18 @@ function runSaveBaseline(opts: {
 
   if (opts.json) {
     console.log(
-      JSON.stringify({
-        saved: opts.baselineName,
-        recipe_id: opts.recipeId ?? null,
-        row_count: rows.length,
-        git_ref: gitRef,
-        created_at: savedAt,
-      }),
+      JSON.stringify(
+        withQueryFreshness(
+          {
+            saved: opts.baselineName,
+            recipe_id: opts.recipeId ?? null,
+            row_count: rows.length,
+            git_ref: gitRef,
+            created_at: savedAt,
+          },
+          opts.freshness,
+        ),
+      ),
     );
   } else {
     const ref = gitRef ? ` @ ${gitRef.slice(0, 8)}` : "";
@@ -1359,6 +1403,7 @@ function runSaveBaseline(opts: {
 function runBaselineDiff(opts: {
   sql: string;
   json: boolean;
+  freshness: IndexFreshness | null;
   summary: boolean;
   baselineName: string;
   changedFiles: Set<string> | undefined;
@@ -1383,7 +1428,7 @@ function runBaselineDiff(opts: {
     const added = result.added as number;
     const removed = result.removed as number;
     if (opts.json) {
-      console.log(JSON.stringify(result));
+      console.log(JSON.stringify(withQueryFreshness(result, opts.freshness)));
     } else {
       console.log(
         `baseline "${result.baseline.name}": ${result.baseline.row_count} rows → ${result.current_row_count} rows  (+${added} / -${removed})`,
@@ -1396,7 +1441,7 @@ function runBaselineDiff(opts: {
   const removed = result.removed as unknown[];
 
   if (opts.json) {
-    console.log(JSON.stringify(result));
+    console.log(JSON.stringify(withQueryFreshness(result, opts.freshness)));
     return;
   }
 

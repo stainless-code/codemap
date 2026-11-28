@@ -1,6 +1,7 @@
-import { closeDb, openDb } from "../db";
+import { closeDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { countParseErrorFiles, getMeta } from "../db";
+import { openCodemapDatabase } from "../sqlite-db";
 import { getChangedFiles, getCurrentCommit } from "./index-engine";
 import { readResolutionCoverage } from "./resolution-coverage";
 import type { ResolutionCoverage } from "./resolution-coverage";
@@ -12,6 +13,11 @@ import { getWatchSyncState, isWatchActive } from "./watcher";
  * checkout?" not "did this one file drift?".
  */
 export interface IndexFreshness {
+  auto_indexed?: {
+    mode: "full" | "incremental";
+    files: number;
+    elapsed_ms: number;
+  };
   parse_error_files: number;
   head_commit: string | null;
   last_indexed_commit: string | null;
@@ -164,7 +170,7 @@ export function readIndexFreshness(
   opts: ComputeIndexFreshnessOpts = {},
 ): IndexFreshness | null {
   try {
-    const db = openDb();
+    const db = openCodemapDatabase(undefined, true);
     try {
       return computeIndexFreshness(db, opts);
     } finally {

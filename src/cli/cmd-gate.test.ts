@@ -155,9 +155,9 @@ it("rejects write SQL and leaves indexed rows intact", () => {
   const result = run("gate", "--json");
   expect(result.code).toBe(1);
   expect(JSON.parse(result.out).error).toContain(`Gate "${sqlGate.name}" sql`);
-  expect(JSON.parse(run("query", "--json", sql).out)).toEqual([
-    { name: "entry" },
-  ]);
+  expect(
+    JSON.parse(run("query", "--no-auto-index", "--json", sql).out),
+  ).toEqual([{ name: "entry" }]);
 });
 
 const findingsSql =
@@ -366,7 +366,9 @@ it("keeps the base reindex separate from the live database configured at the bas
     count: 1,
     rows: [{ name: "findingC" }],
   });
-  expect(JSON.parse(run("query", "--json", findingsSql).out)).toEqual([
+  expect(
+    JSON.parse(run("query", "--no-auto-index", "--json", findingsSql).out),
+  ).toEqual([
     { path: "entry.ts", name: "findingA", line_start: 1 },
     { path: "other.ts", name: "findingB", line_start: 1 },
     { path: "entry.ts", name: "findingC", line_start: 2 },

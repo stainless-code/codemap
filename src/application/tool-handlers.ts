@@ -56,6 +56,7 @@ import type { GateEnvelope, GateFormat } from "./gate-engine";
 import { findImpact } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { getCurrentCommit } from "./index-engine";
+import type { IndexFreshness } from "./index-freshness";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { BadgeStyle } from "./output-formatters";
@@ -75,6 +76,7 @@ import {
   compareQueryBaseline,
 } from "./query-baseline";
 import { executeQuery } from "./query-engine";
+import { prepareQueryIndex } from "./query-freshness";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeParams,
@@ -124,6 +126,24 @@ export type ToolResult =
   | { ok: true; format: "codeclimate"; payload: string }
   | { ok: true; format: "badge"; payload: string; badgeStyle: BadgeStyle }
   | { ok: false; error: string; status?: 400 | 404 | 500 };
+
+export type PreparedToolResult = ToolResult & {
+  queryFreshness?: IndexFreshness;
+};
+
+export async function withPreparedQuery(
+  query: () => ToolResult,
+): Promise<PreparedToolResult> {
+  try {
+    const freshness = await prepareQueryIndex();
+    const result = query();
+    return freshness === null
+      ? result
+      : { ...result, queryFreshness: freshness };
+  } catch (error) {
+    return err(error instanceof Error ? error.message : String(error), 500);
+  }
+}
 
 const ok = (payload: unknown, warning?: string): ToolResult => ({
   ok: true,
