@@ -5,7 +5,7 @@ actions:
     description: "Strongly-connected components in the import dependency graph. Files sharing `cycle_id` import each other directly or transitively. Each cycle is a candidate for breaking by extracting shared types/utils to a leaf module."
 ---
 
-# circular-imports
+Files grouped by import cycle when investigating circular dependencies.
 
 Every file participating in an import cycle, grouped by `cycle_id`. Non-cyclic files don't appear.
 

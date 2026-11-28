@@ -138,7 +138,9 @@ describe("query-recipes shim — catalog source / shadows / body fields (Tracer 
   it("bundled entries carry body when sibling .md exists", () => {
     const fanOut = listQueryRecipeCatalog().find((c) => c.id === "fan-out");
     expect(fanOut?.body).toBeDefined();
-    expect(fanOut?.body).toContain("Top 10 files by dependency fan-out");
+    expect(fanOut?.body).toContain(
+      "Files ranked by dependency count when looking for modules with broad coordination duties.",
+    );
   });
 
   it("project entries carry source: 'project' (no bundled clash → no shadows)", () => {

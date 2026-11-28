@@ -23,7 +23,7 @@ actions:
     description: "Ordered hop rows — pair with `codemap snippet` per `file_path` + `line_start`."
 ---
 
-# call-path
+Shortest call or import hop sequence when tracing how two symbols connect.
 
 Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges).
 

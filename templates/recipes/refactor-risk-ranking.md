@@ -5,7 +5,7 @@ actions:
     description: "High refactor-risk file — many callers AND/OR low test coverage. Read all callers and add tests before changing any exported symbol's signature."
 ---
 
-Files ranked by refactor-risk score `(fan_in + 1) × (100 - avg_coverage_pct)`.
+Files ranked by dependent count and coverage risk when planning a refactor.
 
 Higher score = higher refactor risk. Output is **per-file** (one row per high-risk file) — symbols within a file inherit the file's structural risk.
 

@@ -5,7 +5,7 @@ actions:
     description: "@deprecated function in an untidy file (TODO/FIXME/HACK markers) with coverage <50% — high-priority cleanup candidate. Migrate or delete before the markers compound."
 ---
 
-`@deprecated` functions in files with `TODO` / `FIXME` / `HACK` markers AND measured coverage `< 50%`.
+Deprecated functions in marker-bearing files with low coverage when triaging maintenance debt.
 
 **Demonstrates the FTS5 composability advantage** that ripgrep can't match: full-text content search (`source_fts MATCH 'TODO OR FIXME OR HACK'`) JOINed with structural metadata (`symbols.doc_comment` for `@deprecated`) AND coverage data (`coverage.coverage_pct`) in one SQL statement. ripgrep would produce a list of file paths that the agent would then have to JOIN with `symbols` / `coverage` in JS — the round-trip cost is real.
 

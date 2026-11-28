@@ -21,7 +21,7 @@ actions:
     description: "Function bodies with identical structural body_hash — rename-insensitive (identifiers and literal values erased). Triage with snippet; extract shared helper when confirmed."
 ---
 
-# duplicates
+Symbols with matching structural body hashes when looking for repeated implementations to consolidate.
 
 Symbols whose **`body_hash`** collides — structurally identical function bodies (top-level `function`, named arrow/const inits, class methods/getters/setters). Distinct from token-level copy-paste / suffix-array duplication engines.
 

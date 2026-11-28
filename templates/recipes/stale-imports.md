@@ -16,7 +16,7 @@ actions:
     command: codemap apply stale-imports --params in_file={{in_file}},include_type_only={{include_type_only}} --dry-run --force
 ---
 
-# stale-imports
+Unused import specifier edit rows when reviewing dead import candidates for removal.
 
 Diff-shape rows for **unused import specifiers** — structural dead-import candidates from `import_specifiers` × `"references"`, not a formatter.
 

@@ -5,7 +5,7 @@ actions:
     description: "Each row is an async function-shaped symbol with structured return_type."
 ---
 
-# find-async-functions
+Async functions with return types when surveying asynchronous entry points.
 
 List every async function with its stringified return type. Tier 4 substrate — complements signature text search with queryable `is_async` / `return_type` columns.
 

@@ -5,7 +5,7 @@ actions:
     description: "Each row is a dynamic `import()` site with specifier kind and async-fn context."
 ---
 
-# find-dynamic-imports
+Dynamic import sites with resolution details when inspecting lazy module loading.
 
 List every dynamic `import()` in the indexed project. Tier 6 substrate — literal specifiers get `resolved_path` when oxc-resolver can resolve them.
 

@@ -5,7 +5,7 @@ actions:
     description: "Export with no detectable direct import — candidate for deletion. Check row `reason` / `evidence_json` for barrel false positives; read v1 caveats (unresolved imports, default exports) before deleting."
 ---
 
-Exports that have no row in `imports` referencing their file AND name. Surfaces the **direct-use-only** subset of "unused exports" — useful as a starting candidate list, but **NEVER as a "safe to delete" list** without manual verification.
+Exports without direct named imports and blind-spot evidence when investigating unused API candidates.
 
 Rows include **`reason`** (`no_direct_import` \| `reexport_chain_possible` \| `unresolved_import_blind_spot`) and **`evidence_json`** (barrel hops or unresolved-import hints when a false positive may be explained).
 

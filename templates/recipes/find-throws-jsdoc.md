@@ -5,7 +5,7 @@ actions:
     description: Symbols carrying structured @throws JSDoc tags.
 ---
 
-# find-throws-jsdoc
+Declared exception tags when reviewing documented failure contracts.
 
 Structured `@throws` tags from the `jsdoc_tags` substrate (Tier 5).
 

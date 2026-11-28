@@ -18,7 +18,7 @@ actions:
     description: "Symbol rows at each hop — batch `codemap snippet` or `codemap show` on `name` + `file_path`."
 ---
 
-# symbol-neighborhood
+Call and file dependency neighbors when gathering context around a symbol.
 
 Budget-capped bidirectional survey around a symbol: callers and callees from `calls`, plus one-hop file dependencies (export names from adjacent files via `dependencies`).
 

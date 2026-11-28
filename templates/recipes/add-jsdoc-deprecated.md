@@ -19,7 +19,7 @@ actions:
     command: codemap apply add-jsdoc-deprecated --params name={{name}},replacement={{replacement}},in_file={{in_file}} --dry-run --force
 ---
 
-# add-jsdoc-deprecated
+Deprecation comment edit rows when marking an exported function as deprecated.
 
 Prepends a one-line `@deprecated` JSDoc comment above `export function <name>` definitions.
 

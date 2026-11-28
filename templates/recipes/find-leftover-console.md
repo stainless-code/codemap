@@ -5,7 +5,7 @@ actions:
     description: "Every `console.<method>(…)` call site — column-precise. Audit before shipping production code. Filter by `method` (`detail` column) to narrow to log/warn/error/debug/etc. Filter by file path to exclude test files and scripts."
 ---
 
-# find-leftover-console
+Console call sites when auditing logging before release.
 
 Every `console.*` call in the indexed codebase. Pair with a path filter to scope to production code:
 

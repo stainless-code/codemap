@@ -5,7 +5,7 @@ actions:
     description: "Exported function with zero callers and zero (or unmeasured) coverage — check `confidence` before deleting. `high` = ingested 0% coverage; `medium` = static dead only (run `codemap ingest-coverage` to confirm). Verify framework entry points (Next.js page.tsx, Storybook, vite.config.ts) per C.9 caveat."
 ---
 
-# coverage-confirmed-dead
+Static dead-code candidates with coverage confidence when evaluating deletion evidence.
 
 Cross-product of **static dead** (same core as `untested-and-dead`) and **coverage** semantics with an explicit **`confidence`** column — Moat A predicate, not an engine verdict.
 

@@ -22,7 +22,7 @@ actions:
     description: "Heritage rows — pair with `codemap show` on `descendant_name` + `descendant_file_path`."
 ---
 
-# type-descendants
+Resolved subclasses and implementers when assessing the impact of a type change.
 
 Symbols that **`extends`** or **`implements`** the given type, with transitive **`extends`** descent scoped by resolved **`base_file_path`** / **`base_symbol_id`**.
 

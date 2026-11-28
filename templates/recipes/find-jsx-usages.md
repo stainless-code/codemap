@@ -15,7 +15,7 @@ actions:
     command: codemap apply migrate-jsx-prop --params old_name=OLD_ATTR,new_name=NEW_ATTR,component_name={{component_name}} --dry-run --force
 ---
 
-# find-jsx-usages
+JSX element sites when locating uses of a component or HTML tag.
 
 JSX element rows from the `jsx_elements` substrate (Tier 3).
 

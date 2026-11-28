@@ -5,7 +5,7 @@ actions:
     description: "Each row is a side-effect-only import occurrence."
 ---
 
-# find-side-effect-imports
+Imports without bindings when auditing initialization-only dependencies.
 
 Side-effect-only import statements (`import "./mod"` with no bindings).
 

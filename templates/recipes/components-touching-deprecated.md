@@ -5,7 +5,7 @@ actions:
     description: "Component depends on a @deprecated symbol. Either migrate the component to the replacement API, or coordinate with the deprecation removal."
 ---
 
-Components that touch `@deprecated` symbols, via either hook usage or direct calls.
+Components using deprecated hooks or functions when planning a React API migration.
 
 Two evidence axes UNIONed:
 

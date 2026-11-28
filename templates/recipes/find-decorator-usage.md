@@ -5,7 +5,7 @@ actions:
     description: Decorator sites with optional resolved target_symbol_id.
 ---
 
-# find-decorator-usage
+Decorator sites linked to symbols when inspecting decorator application.
 
 Decorator sites linked to decorated symbols when resolvable (Tier 5).
 

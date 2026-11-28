@@ -9,7 +9,7 @@ actions:
     description: "Each row is a single identifier USE — value, type, or JSX. `file_path:line_start:column_start` is column-precise per R.11 (identifier token, not the surrounding expression). `is_write=1` flags assignments / declarations / `++` / `delete` per R.13. JOIN to `scopes` gives enclosing function/class for rename impact assessment."
 ---
 
-# find-references
+Identifier uses with scope and write flags when surveying occurrences by name.
 
 Every identifier USE matching `name` — across the entire indexed codebase — with column-precise position, write flag, and enclosing scope. The substrate behind app-wide rename, dead-symbol detection, and "where is X used?" agent queries.
 

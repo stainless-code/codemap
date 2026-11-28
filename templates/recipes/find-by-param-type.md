@@ -9,7 +9,7 @@ actions:
     description: "Every function/method/arrow whose parameter has this exact type annotation. Combine with `find-symbol-references` to find callers when refactoring a shared type."
 ---
 
-# find-by-param-type
+Parameters with matching type annotations when finding functions that accept a particular type.
 
 Every parameter whose type annotation exactly matches the given string. Powers "find everything that takes a `User`" / "find every fn taking `Promise<...>`" / "find callers of a deprecated type" workflows.
 

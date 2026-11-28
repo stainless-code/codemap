@@ -19,7 +19,7 @@ actions:
     command: codemap apply deprecated-usages --params symbol={{symbol}},replacement_message={{replacement_message}} --dry-run --force
 ---
 
-# deprecated-usages
+Deprecation comment edit rows when updating a symbol's replacement guidance.
 
 Updates the **first line** of the `@deprecated` block comment on a symbol definition (documentation sync). Does not change call sites — use [`migrate-deprecated`](./migrate-deprecated.md) for usages.
 

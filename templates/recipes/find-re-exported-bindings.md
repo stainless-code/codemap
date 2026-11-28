@@ -5,7 +5,7 @@ actions:
     description: "Each row is a binding resolved through a re-export chain (Tier 2.1 / Tier 6)."
 ---
 
-# find-re-exported-bindings
+References resolved through re-exports when tracing consumers across barrels.
 
 List identifier references whose binding resolved via a re-export chain (`resolution_kind = 're-exported'`).
 

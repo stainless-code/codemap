@@ -18,7 +18,7 @@ actions:
     description: "Test file paths only — CI composes the exit policy and runner command."
 ---
 
-# affected-tests
+Tests that transitively import changed files when selecting a test run after edits.
 
 Reverse BFS on `dependencies` from changed source files → test files that transitively import them (or match test detection).
 

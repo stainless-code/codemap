@@ -11,7 +11,7 @@ actions:
     description: "High CRAP (complex + undertested) — add tests or simplify before refactor. Check coverage_source: measured rows used ingested coverage; estimated rows use graph tiers only."
 ---
 
-# high-crap-score
+Symbols ranked by complexity and effective coverage risk when choosing refactoring targets.
 
 Ranks symbols by **CRAP score** — `CC² × (1 - effective_coverage/100)³ + CC` where `CC = symbols.complexity`.
 

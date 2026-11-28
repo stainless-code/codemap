@@ -19,7 +19,7 @@ actions:
     command: codemap apply migrate-import-source --params old_source={{old_source}},new_source={{new_source}} --yes
 ---
 
-# migrate-import-source
+Import source edit rows when moving consumers to a different module path.
 
 Exact-match import `source` path migration (one row per `imports` line).
 

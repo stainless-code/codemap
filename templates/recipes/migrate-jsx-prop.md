@@ -23,7 +23,7 @@ actions:
     command: codemap apply migrate-jsx-prop --params old_name={{old_name}},new_name={{new_name}},component_name={{component_name}},in_file={{in_file}} --dry-run --force
 ---
 
-# migrate-jsx-prop
+JSX attribute rename edit rows when migrating a component prop.
 
 Diff-shape rows from `jsx_attributes` × `jsx_elements` for **attribute name** renames.
 

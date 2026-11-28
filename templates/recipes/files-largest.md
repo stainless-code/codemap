@@ -4,6 +4,6 @@ actions:
     description: "Files this large are typical refactor candidates. Look for cohesive sub-modules to extract."
 ---
 
-Top 20 files by line count (size/complexity hotspots)
+Files ranked by line count when looking for large modules to split.
 
 Files this large are typical refactor candidates. Look for cohesive sub-modules to extract — each split should reduce coupling, not just shuffle lines.

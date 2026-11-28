@@ -5,7 +5,7 @@ actions:
     description: "Functions over 50 source lines ranked by length. Combine with `complexity` (cyclomatic) to find the ones that are both long AND branchy — those are the highest-priority refactor targets."
 ---
 
-# large-functions
+Functions ranked by body size with complexity metrics when looking for extraction candidates.
 
 Functions, arrows, and methods whose `body_line_count` is ≥ 50, ranked by size — top 50 returned (`LIMIT 50` in the SQL). Joins with `complexity` (already on the row) so you can spot the ones that are both long and branchy in a single scan.
 

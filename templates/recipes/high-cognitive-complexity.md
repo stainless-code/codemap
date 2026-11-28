@@ -11,7 +11,7 @@ actions:
     description: "Function-shaped symbols with cognitive complexity ≥ min_score — nesting-heavy control flow ranked above flat branch chains. Prefer early returns and extracted helpers."
 ---
 
-# high-cognitive-complexity
+Functions above a cognitive complexity threshold when prioritizing hard-to-follow control flow.
 
 Functions with **cognitive complexity** ≥ `min_score` (default **15**, Sonar rule threshold). Uses the same function-shaped symbol coverage as cyclomatic `symbols.complexity` (top-level functions, named arrow/const, class methods).
 
