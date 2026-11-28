@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
@@ -346,14 +346,27 @@ function findTsconfigPathAliases(
   }
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function resolveTsconfigBase(
   directory: string,
   specifier: string,
 ): string | undefined {
   const base = specifier.replaceAll("\\", "/");
   if (isAbsolute(base) || base.startsWith("./") || base.startsWith("../")) {
+    // Like TypeScript: a specifier without `.json` prefers `<path>.json`, so a
+    // same-named directory (`./base/`) never shadows `./base.json`.
     const path = resolve(directory, base);
-    return existsSync(path) || path.endsWith(".json") ? path : `${path}.json`;
+    if (path.endsWith(".json")) return path;
+    const withJson = `${path}.json`;
+    if (isFile(withJson)) return withJson;
+    return isFile(path) ? path : withJson;
   }
   return new ResolverFactory({
     extensions: [".json"],

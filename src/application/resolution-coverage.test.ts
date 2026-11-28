@@ -144,6 +144,8 @@ describe("resolution coverage — empty graph warnings", () => {
       '{ /* Local aliases */ "compilerOptions": { "paths": { "@app/*": ["./src/*"], }, }, }',
     );
     writeFileSync(join(root, "tsconfig.json"), '{"extends":"./tsconfig.base"}');
+    // A same-named directory must not shadow tsconfig.base.json.
+    mkdirSync(join(root, "tsconfig.base"));
     rmSync(join(root, "src"), { recursive: true });
     mkdirSync(join(root, "src"));
     writeFileSync(
