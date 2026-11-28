@@ -214,7 +214,21 @@ const DML_DDL_DENY = new Set([
  * exists. Doesn't try to be clever about strings or block-style comments
  * (those are rare in recipes; the runtime backstop catches what slips by).
  */
-export function firstSqlKeyword(sql: string): string | undefined {
+/**
+ * Statements that reach the filesystem even on a read-only, `query_only`
+ * connection: ATTACH/DETACH open other database files and `VACUUM INTO`
+ * creates one. Ad-hoc SQL (CLI, MCP, HTTP) rejects them up front.
+ */
+const AD_HOC_FILE_ACCESS_DENY = new Set(["ATTACH", "DETACH", "VACUUM"]);
+
+export function assertAdHocSqlAllowed(sql: string): void {
+  const keyword = firstSqlKeyword(sql);
+  if (keyword !== undefined && AD_HOC_FILE_ACCESS_DENY.has(keyword)) {
+    throw new Error(`${keyword} is not allowed in queries`);
+  }
+}
+
+function firstSqlKeyword(sql: string): string | undefined {
   const stripped = stripLineComments(sql);
   const match = stripped.match(/[A-Za-z_][A-Za-z0-9_]*/);
   return match === null ? undefined : match[0].toUpperCase();

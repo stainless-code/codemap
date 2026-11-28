@@ -51,6 +51,16 @@ describe("executeQuery", () => {
     ).toHaveProperty("error");
     expect(existsSync(target)).toBe(false);
   });
+  it("rejects VACUUM INTO without creating a file", () => {
+    const target = join(benchDir, "copy.db");
+    expect(
+      executeQuery({
+        sql: `/* note */ VACUUM INTO '${target}'`,
+        root: benchDir,
+      }),
+    ).toEqual({ error: "VACUUM is not allowed in queries" });
+    expect(existsSync(target)).toBe(false);
+  });
   it("returns rows array by default", () => {
     const r = executeQuery({
       sql: "SELECT path FROM files ORDER BY path",

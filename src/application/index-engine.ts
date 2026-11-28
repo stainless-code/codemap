@@ -78,7 +78,7 @@ import {
 } from "./heritage-resolver";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { QueryBindValue } from "./query-engine";
-import { firstSqlKeyword } from "./recipes-loader";
+import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type {
   IndexPerformanceReport,
   IndexRunStats,
@@ -811,8 +811,7 @@ export function printQueryResult(
   let db: CodemapDatabase | undefined;
   try {
     db = openReadonlyDb();
-    if (firstSqlKeyword(sql) === "ATTACH")
-      throw new Error("ATTACH is not allowed in queries");
+    assertAdHocSqlAllowed(sql);
     db.run("PRAGMA query_only = 1");
     let rows = db.query(sql).all(...(opts?.bindValues ?? []));
     if (changedFiles !== undefined) {
@@ -890,8 +889,7 @@ export function queryRows(
 ): unknown[] {
   const db = openReadonlyDb();
   try {
-    if (firstSqlKeyword(sql) === "ATTACH")
-      throw new Error("ATTACH is not allowed in queries");
+    assertAdHocSqlAllowed(sql);
     db.run("PRAGMA query_only = 1");
     return db.query(sql).all(...(bindValues ?? []));
   } finally {

@@ -9,7 +9,7 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
-import { firstSqlKeyword } from "./recipes-loader";
+import { assertAdHocSqlAllowed } from "./recipes-loader";
 
 /**
  * SQLite bind value — the union accepted by `db.query(sql).all(...values)`
@@ -104,8 +104,7 @@ function executeQueryOnDb(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
   try {
-    if (firstSqlKeyword(opts.sql) === "ATTACH")
-      throw new Error("ATTACH is not allowed in queries");
+    assertAdHocSqlAllowed(opts.sql);
     let rows = db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[];
 
     if (opts.changedFiles !== undefined) {
