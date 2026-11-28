@@ -1,10 +1,11 @@
 ---
 title: GitHub Action
-description: Run Codemap audits in CI — SARIF, PR comments, and fail-on gates.
+description: Run Codemap audits and gates in GitHub Actions and upload SARIF to Code Scanning.
 search:
   tags: ["guide", "ci", "action"]
 related:
   - /guides/audit-baselines
+  - /guides/gates
   - /reference/formats
   - /guides/cli-overview
 ---
@@ -33,11 +34,41 @@ jobs:
 
 Default `mode: audit` uses `github.base_ref` when `audit-base` is empty. On non-PR events with no explicit `command:`, the Action no-ops.
 
+## Run gates on pull requests
+
+Commit your [gate configuration](/guides/gates) and use a Codemap CLI version that supports `gate --format sarif`.
+
+```yaml
+name: Codemap gates
+on:
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: stainless-code/codemap@main # pin a tag or SHA in production
+        with:
+          mode: gate
+```
+
+The Action uses the PR base commit SHA for introduced and changed gates. Set `gate-base` to override it or to run on another event, for example with `gate-base: origin/main` on a feature branch. The checkout must contain the base commit and its history.
+
+Gate mode writes SARIF to `codemap.sarif` by default and uploads findings to Code Scanning even when a gate fails. Use `upload-sarif: "false"` to keep the file on the runner when Code Scanning is unavailable.
+
+Error-level violations fail the step by default. Set `fail-on: warning` to fail on warnings as well. Notes appear in SARIF and leave the step passing.
+
 ## Modes
 
 | `mode`    | Behavior                                                                 |
 | --------- | ------------------------------------------------------------------------ |
 | `audit`   | `codemap audit --base <ref> --format <format>` (default on PRs)          |
+| `gate`    | `codemap gate --base <ref> --format sarif`                              |
 | `recipe`  | `codemap query --recipe <id>` — set `recipe` (+ optional `params`)       |
 | `command` | Escape hatch — raw CLI args (split on whitespace, not shell-evaluated) |
 
@@ -54,11 +85,12 @@ Default `mode: audit` uses `github.base_ref` when `audit-base` is empty. On non-
 | `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`)        |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
 | `audit-base`        | Git ref for `audit --base`; empty → `github.base_ref` on PRs           |
+| `gate-base`         | Git ref for `gate --base`. Defaults to the PR base SHA.                 |
 | `format`            | Default `sarif`; also `json`, `annotations`, …                         |
 | `output-path`       | Written artifact path (default `codemap.sarif`)                        |
 | `upload-sarif`      | Default `true` — needs Advanced Security on private repos              |
 | `pr-comment`        | Opt-in markdown summary via `codemap pr-comment`                       |
-| `fail-on`           | `any` (default) or `never`                                             |
+| `fail-on`           | Gate mode accepts `any` (default, same as `error`), `error`, or `warning`. Other modes accept `any` or `never`. |
 | `changed-since`     | Filter rows to files changed since a ref                               |
 | `group-by`          | `owner` / `directory` / `package`                                      |
 | `state-dir`         | Override `.codemap/`                                                   |

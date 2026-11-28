@@ -26,7 +26,7 @@ inputs:
 
   # WHAT TO RUN — high-level (mutually exclusive; precedence: command > mode > defaults)
   mode:
-    description: "Run shape: 'audit' | 'recipe' | 'aggregate' | 'command'. Default: 'audit' on pull_request events; ignored on other events (Action no-ops). 'aggregate' is reserved for v1.x — currently rejected."
+    description: "Run shape: 'audit' | 'gate' | 'recipe' | 'aggregate' | 'command'. Default: 'audit' on pull_request events. Default audit skips on other events without a base. 'aggregate' is reserved and currently rejected."
     required: false
     default: "audit"
   recipe:
@@ -43,6 +43,10 @@ inputs:
     default: ""
   audit-base:
     description: "Git ref to audit against (when mode=audit). Empty (default) → falls back to `github.base_ref` on `pull_request` events; on other events the action no-ops unless an explicit `command:` is set."
+    required: false
+    default: ""
+  gate-base:
+    description: "Git ref for mode=gate. Defaults to the pull request base SHA. Required when the event has no pull request base SHA."
     required: false
     default: ""
   changed-since:
@@ -76,7 +80,7 @@ inputs:
     required: false
     default: "false"
   fail-on:
-    description: "Exit-code policy: 'any' | 'error' | 'warning' | 'never'. v1.0 ships only 'any' (fails when any finding) and 'never' (no exit code). 'error' / 'warning' deferred until per-recipe severity overrides ship."
+    description: "In gate mode, 'any' (default) and 'error' fail on error-level violations. 'warning' fails on both errors and warnings. Other modes support 'any' and 'never'."
     required: false
     default: "any"
   token:
@@ -177,13 +181,13 @@ runs:
         fi
 
         case "$MODE" in
-          audit | recipe | command) ;;
+          audit | gate | recipe | command) ;;
           aggregate)
             echo "::error::codemap action: mode='aggregate' is reserved for v1.x and not yet implemented. Use mode='audit' or pass a 'command:' input."
             exit 1
             ;;
           *)
-            echo "::error::codemap action: unknown mode '$MODE'. Expected: audit | recipe | aggregate | command."
+            echo "::error::codemap action: unknown mode '$MODE'. Expected: audit | gate | recipe | aggregate | command."
             exit 1
             ;;
         esac
@@ -210,6 +214,8 @@ runs:
         PARAMS: ${{ inputs.params }}
         BASELINE: ${{ inputs.baseline }}
         AUDIT_BASE: ${{ inputs.audit-base }}
+        GATE_BASE: ${{ inputs.gate-base }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         CHANGED_SINCE: ${{ inputs.changed-since }}
         GROUP_BY: ${{ inputs.group-by }}
         COMMAND: ${{ inputs.command }}
@@ -241,6 +247,32 @@ runs:
         elif [ "$MODE" = "audit" ]; then
           BASE="${AUDIT_BASE:-$BASE_REF}"
           ARGS+=(audit --base "$BASE" --format "$FORMAT")
+        elif [ "$MODE" = "gate" ]; then
+          if [ "$FORMAT" != "sarif" ]; then
+            echo "::error::codemap action: mode='gate' requires format='sarif'."
+            exit 1
+          fi
+          case "$FAIL_ON" in
+            any | error | warning) ;;
+            *)
+              echo "::error::codemap action: mode='gate' requires fail-on='any', 'error', or 'warning'."
+              exit 1
+              ;;
+          esac
+
+          BASE="${GATE_BASE:-$PR_BASE_SHA}"
+          if [ -z "$BASE" ]; then
+            echo "::error::codemap action: set 'gate-base' when the event has no pull request base SHA."
+            exit 1
+          fi
+          if ! BASE_SHA="$(git rev-parse --verify --end-of-options "${BASE}^{commit}" 2>/dev/null)"; then
+            echo "::error::codemap action: cannot resolve the gate base commit. Check 'gate-base' and use checkout with fetch-depth: 0."
+            exit 1
+          fi
+
+          # Gate queries the head index and builds its own base snapshot as needed.
+          "${EXEC_CMD[@]}" "${ARGS[@]}" || exit "$?"
+          ARGS+=(gate --base "$BASE_SHA" --format sarif)
         elif [ "$MODE" = "recipe" ]; then
           ARGS+=(query --recipe "$RECIPE" --format "$FORMAT")
           while IFS= read -r line; do
@@ -249,14 +281,35 @@ runs:
           [ -n "$BASELINE" ] && ARGS+=(--baseline "$BASELINE")
         fi
 
-        [ -n "$CHANGED_SINCE" ] && ARGS+=(--changed-since "$CHANGED_SINCE")
-        [ -n "$GROUP_BY" ] && ARGS+=(--group-by "$GROUP_BY")
+        if [ "$MODE" != "gate" ] || [ -n "$COMMAND" ]; then
+          [ -n "$CHANGED_SINCE" ] && ARGS+=(--changed-since "$CHANGED_SINCE")
+          [ -n "$GROUP_BY" ] && ARGS+=(--group-by "$GROUP_BY")
+        fi
 
         printf '+'
         printf ' %q' "${EXEC_CMD[@]}" "${ARGS[@]}"
         printf '\n'
         "${EXEC_CMD[@]}" "${ARGS[@]}" > "$OUTPUT_PATH"
         EXIT=$?
+
+        if [ "$MODE" = "gate" ] && [ -z "$COMMAND" ]; then
+          if [ -s "$OUTPUT_PATH" ]; then
+            echo "sarif_ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$EXIT" -eq 0 ] && [ "$FAIL_ON" = "warning" ]; then
+            node -e '
+              const fs = require("node:fs");
+              const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (report.runs.some(run => run.results.some(result => result.level === "warning"))) {
+                console.error("::error::codemap action: a warning-level gate exceeded its limit.");
+                process.exitCode = 1;
+              }
+            ' -- "$OUTPUT_PATH"
+            EXIT=$?
+          fi
+          echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
+          exit "$EXIT"
+        fi
 
         echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
 
@@ -268,7 +321,7 @@ runs:
         esac
 
     - name: Upload SARIF to Code Scanning
-      if: steps.gate.outputs.skip != 'true' && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && always()
+      if: always() && steps.gate.outputs.skip != 'true' && inputs.upload-sarif == 'true' && inputs.format == 'sarif' && (inputs.mode != 'gate' || inputs.command != '' || steps.run.outputs.sarif_ready == 'true')
       uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         sarif_file: ${{ inputs.working-directory }}/${{ inputs.output-path }}

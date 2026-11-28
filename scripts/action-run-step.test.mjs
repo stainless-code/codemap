@@ -288,3 +288,142 @@ describe("action.yml `Run codemap` step", () => {
     expect(result.status).not.toBe(0);
   });
 });
+
+describe("action.yml gate mode", () => {
+  it("requires a resolvable base before running codemap", () => {
+    expect(RUN_STEP.env.PR_BASE_SHA).toBe(
+      "${{ github.event.pull_request.base.sha }}",
+    );
+    const gateEnv = {
+      MODE: "gate",
+      FORMAT: "sarif",
+      FAIL_ON: "error",
+      EXEC: "false",
+    };
+    const missing = runCodemapStep(gateEnv);
+    expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain("set 'gate-base'");
+
+    const invalid = runCodemapStep({
+      ...gateEnv,
+      GATE_BASE: "--help",
+    });
+    expect(invalid.status).toBe(1);
+    expect(invalid.stdout).toContain("cannot resolve the gate base commit");
+  });
+
+  it("reports only introduced violations and applies the configured level", () => {
+    const dir = join(workRoot, "gate");
+    mkdirSync(join(dir, ".codemap"), { recursive: true });
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+    );
+    const git = (...args) => {
+      const result = spawnSync(
+        "git",
+        [
+          "-c",
+          "user.name=Gate Fixture",
+          "-c",
+          "user.email=gate@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf8", env },
+      );
+      if (result.status !== 0) throw new Error(result.stderr);
+      return result.stdout.trim();
+    };
+
+    const configPath = join(dir, ".codemap", "config.json");
+    const setLevel = (level) =>
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          gates: [
+            {
+              name: "no new findings",
+              sql: "SELECT file_path AS path, name, line_start FROM symbols WHERE name LIKE 'finding%'",
+              scope: "introduced",
+              level,
+            },
+          ],
+        }),
+      );
+    git("init");
+    setLevel("error");
+    writeFileSync(join(dir, "entry.ts"), "export function findingBase() {}\n");
+    git("add", "-f", "--", "entry.ts", ".codemap/config.json");
+    git("commit", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    const entry = join(import.meta.dirname, "..", "src", "index.ts");
+    const githubOutput = join(dir, "github-output");
+    const run = (
+      failOn = ACTION_INPUTS["fail-on"].default,
+      baseEnv = { PR_BASE_SHA: base },
+    ) => {
+      writeFileSync(githubOutput, "");
+      const result = spawnSync(
+        "bash",
+        ["-eo", "pipefail", "-c", RUN_STEP.run],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: {
+            ...env,
+            EXEC: `${process.execPath} ${entry}`,
+            MODE: "gate",
+            FORMAT: ACTION_INPUTS.format.default,
+            FAIL_ON: failOn,
+            ...baseEnv,
+            OUTPUT_PATH: "codemap.sarif",
+            GITHUB_OUTPUT: githubOutput,
+          },
+        },
+      );
+      const output = readFileSync(join(dir, "codemap.sarif"), "utf8");
+      if (!output) throw new Error(result.stderr || result.stdout);
+      const sarif = JSON.parse(output);
+      expect(sarif.version).toBe("2.1.0");
+      expect(result.stdout).toContain(`gate --base ${base} --format sarif`);
+      expect(readFileSync(githubOutput, "utf8")).toContain("sarif_ready=true");
+      return { status: result.status, results: sarif.runs[0].results };
+    };
+
+    expect(run()).toEqual({ status: 0, results: [] });
+    writeFileSync(
+      join(dir, "entry.ts"),
+      "export function findingBase() {}\nexport function findingNew() {}\n",
+    );
+    git("add", "--", "entry.ts");
+    git("commit", "-m", "PR head");
+
+    const failed = run();
+    expect(failed.status).toBe(1);
+    expect(failed.results).toHaveLength(1);
+    expect(failed.results[0]).toMatchObject({
+      level: "error",
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: "entry.ts" },
+            region: { startLine: 2 },
+          },
+        },
+      ],
+    });
+
+    setLevel("warning");
+    const warned = run();
+    expect(warned.status).toBe(0);
+    expect(warned.results).toHaveLength(1);
+    expect(warned.results[0].level).toBe("warning");
+    expect(
+      run("warning", { GATE_BASE: base, PR_BASE_SHA: "bad-ref" }).status,
+    ).toBe(1);
+
+    setLevel("note");
+    expect(run("warning").status).toBe(0);
+  });
+});
