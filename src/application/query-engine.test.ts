@@ -105,6 +105,16 @@ describe("executeQuery", () => {
       executeQuery({ sql: "SELECT COUNT(*) AS n FROM files", root: benchDir }),
     ).toEqual([{ n: 3 }]);
   });
+  it("returns per-statement errors for a fully rejected batch without opening the index", () => {
+    rmSync(join(benchDir, ".codemap"), { recursive: true, force: true });
+    const r = executeQueryBatch({
+      statements: [{ sql: "ATTACH DATABASE 'x.db' AS e" }, { sql: "VACUUM" }],
+      root: benchDir,
+    });
+    expect(r).toHaveLength(2);
+    expect(r.every((x) => "error" in (x as object))).toBe(true);
+    expect(existsSync(join(benchDir, ".codemap", "index.db"))).toBe(false);
+  });
   it("returns rows array by default", () => {
     const r = executeQuery({
       sql: "SELECT path FROM files ORDER BY path",

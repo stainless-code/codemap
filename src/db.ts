@@ -31,7 +31,9 @@ export function openDb(): CodemapDatabase {
  */
 export function openReadonlyDb(): CodemapDatabase {
   const path = getDatabasePath();
-  if (path !== ":memory:" && !existsSync(path)) closeDb(openDb());
+  // SQLite cannot open an anonymous in-memory database read-only.
+  if (path === ":memory:") return openDb();
+  if (!existsSync(path)) closeDb(openDb());
   return openCodemapDatabase(path, true);
 }
 

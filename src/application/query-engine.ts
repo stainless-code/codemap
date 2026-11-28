@@ -171,11 +171,21 @@ export function executeQueryBatch(opts: {
   statements: BatchStatementResolved[];
   root: string;
 }): Array<QueryResultPayload | ExecuteQueryError> {
+  // A batch whose statements are all rejected never opens the index.
+  const rejected = opts.statements.map((s) => {
+    try {
+      assertAdHocSqlAllowed(s.sql);
+      return undefined;
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  if (rejected.every((r) => r !== undefined)) return rejected;
   const db = openReadonlyDb();
   try {
     db.run("PRAGMA query_only = 1");
-    return opts.statements.map((s) =>
-      executeQueryOnDb(db, { ...s, root: opts.root }),
+    return opts.statements.map(
+      (s, i) => rejected[i] ?? executeQueryOnDb(db, { ...s, root: opts.root }),
     );
   } finally {
     closeDb(db, { readonly: true });

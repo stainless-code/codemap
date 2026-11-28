@@ -218,6 +218,8 @@ const AD_HOC_READ_KEYWORDS = new Set([
   "WITH",
   "VALUES",
   "EXPLAIN",
+  // Writing pragmas (e.g. `PRAGMA journal_mode = DELETE`) still fail: the
+  // connection is read-only and `query_only` is set.
   "PRAGMA",
 ]);
 
