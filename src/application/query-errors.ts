@@ -66,8 +66,10 @@ export function assertSingleQueryStatement(sql: string): void {
 
 const NAME = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|\w+)`;
 const QUALIFIED = String.raw`(?:${NAME}\s*\.\s*)?${NAME}`;
+// A bare word after a table is an alias unless it starts the next clause.
+const ALIAS = String.raw`(?:\s+(?:AS\s+)?(?!(?:JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL|NATURAL|ON|USING|WHERE|GROUP|ORDER|LIMIT|HAVING|WINDOW|UNION|EXCEPT|INTERSECT|INDEXED|NOT)\b)\w+)?`;
 const SOURCE = new RegExp(
-  String.raw`\b(?:FROM|JOIN)\s+(${QUALIFIED}(?:\s+(?:AS\s+)?\w+)?(?:\s*,\s*${QUALIFIED}(?:\s+(?:AS\s+)?\w+)?)*)`,
+  String.raw`\b(?:FROM|JOIN)\s+(${QUALIFIED}${ALIAS}(?:\s*,\s*${QUALIFIED}${ALIAS})*)`,
   "gi",
 );
 

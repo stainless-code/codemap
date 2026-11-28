@@ -43,6 +43,12 @@ const cases = [
     built: true,
   },
   {
+    name: "unknown column in a JOIN without aliases",
+    sql: "SELECT naem FROM files JOIN symbols",
+    hint: "name",
+    built: true,
+  },
+  {
     name: "unknown table",
     sql: "SELECT * FROM symbls",
     hint: "symbols",
