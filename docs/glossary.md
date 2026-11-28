@@ -541,7 +541,7 @@ One record in a SQLite table. Each table has a corresponding TS interface (`File
 
 ### row identity
 
-The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter. The default skips line and column positions so a location shift alone keeps the key.
+The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter. The default skips line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). The introduced gate scope uses the same keys to compare results across indexes.
 
 ## S
 

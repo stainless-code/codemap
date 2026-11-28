@@ -12,12 +12,11 @@ import {
 import { enterRuntimeSwap, exitRuntimeSwap } from "../runtime-swap";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
+  getOrPopulateWorktree,
   isGitRepo,
-  lookupCacheEntry,
-  populateWorktree,
   resolveSha,
+  worktreeDatabasePath,
 } from "./audit-worktree";
-import type { PopulatedCacheEntry } from "./audit-worktree";
 import { getCurrentCommit } from "./index-engine";
 import { projectRow, rowKey } from "./row-identity";
 import { runCodemapIndex } from "./run-index";
@@ -438,7 +437,9 @@ let _reindexChain: Promise<void> = Promise.resolve();
  * this — single source of truth. Critical section is serialised
  * process-wide via `_reindexChain` so concurrent audits don't interleave.
  */
-export function makeWorktreeReindex(): ReindexFn {
+export function makeWorktreeReindex({
+  pinDatabaseToCache = false,
+}: { pinDatabaseToCache?: boolean } = {}): ReindexFn {
   return (worktreePath: string, commit?: string) => {
     const next = _reindexChain.then(async () => {
       // Cached worktree is a self-contained codemap project; DB resolves
@@ -449,7 +450,12 @@ export function makeWorktreeReindex(): ReindexFn {
       try {
         try {
           const wtUser = await loadUserConfig(worktreePath, undefined);
-          initCodemap(resolveCodemapConfig(worktreePath, wtUser));
+          const config = resolveCodemapConfig(worktreePath, wtUser);
+          initCodemap(
+            pinDatabaseToCache
+              ? { ...config, databasePath: worktreeDatabasePath(worktreePath) }
+              : config,
+          );
           configureResolver(getProjectRoot(), getTsconfigPath());
           wtDb = openCodemapDatabase();
           await runCodemapIndex(wtDb, { mode: "full", quiet: true, commit });
@@ -504,18 +510,12 @@ export async function runAuditFromRef(
   if ("error" in resolved) return { error: resolved.error };
   const sha = resolved.sha;
 
-  let entry: PopulatedCacheEntry | undefined = lookupCacheEntry(sha, {
+  const entry = await getOrPopulateWorktree({
     projectRoot: opts.projectRoot,
+    sha,
+    reindex: opts.reindex,
   });
-  if (entry === undefined) {
-    const populated = await populateWorktree({
-      projectRoot: opts.projectRoot,
-      sha,
-      reindex: opts.reindex,
-    });
-    if ("error" in populated) return { error: populated.error };
-    entry = populated;
-  }
+  if ("error" in entry) return { error: entry.error };
 
   const baseDb = openCodemapDatabase(entry.dbPath);
   try {

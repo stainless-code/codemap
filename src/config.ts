@@ -63,12 +63,7 @@ const gateConfigSchema = z
       .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
       .optional(),
     sql: z.string().trim().min(1).optional(),
-    scope: z
-      .literal("all", {
-        error:
-          'Only scope "all" is supported. Scopes "introduced" and "changed" are not yet supported.',
-      })
-      .optional(),
+    scope: z.enum(["all", "introduced", "changed"]).optional(),
     max: z.number().int().nonnegative().optional(),
     level: z.enum(["error", "warning", "note"]),
     message: z.string().optional(),

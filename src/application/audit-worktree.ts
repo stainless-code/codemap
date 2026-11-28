@@ -18,7 +18,7 @@ import { join } from "node:path";
  * always resolves itself via `cwd`; honoring inherited git env would
  * actively break it.
  */
-function gitSpawnEnv(): NodeJS.ProcessEnv {
+export function gitSpawnEnv(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (k.startsWith("GIT_")) continue;
@@ -78,10 +78,14 @@ export function resolveSha(
       error: "codemap audit: --base requires a git repository.",
     };
   }
-  const out = spawnSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
-    cwd: projectRoot,
-    env: gitSpawnEnv(),
-  });
+  const out = spawnSync(
+    "git",
+    ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+    {
+      cwd: projectRoot,
+      env: gitSpawnEnv(),
+    },
+  );
   if (out.status !== 0) {
     const stderr = out.stderr.toString().trim();
     return {
@@ -94,6 +98,25 @@ export function resolveSha(
   return { sha: out.stdout.toString().trim() };
 }
 
+export function resolveMergeBase(
+  ref: string,
+  projectRoot: string,
+): { sha: string } | WorktreeError {
+  const resolved = resolveSha(ref, projectRoot);
+  if ("error" in resolved) return resolved;
+  const result = spawnSync("git", ["merge-base", resolved.sha, "HEAD"], {
+    cwd: projectRoot,
+    env: gitSpawnEnv(),
+  });
+  if (result.status !== 0) {
+    return {
+      code: "ref-unresolved",
+      error: `--base: cannot find a merge base for "${ref}" and HEAD.`,
+    };
+  }
+  return { sha: result.stdout.toString().trim() };
+}
+
 export function isGitRepo(projectRoot: string): boolean {
   return existsSync(join(projectRoot, ".git"));
 }
@@ -101,6 +124,10 @@ export function isGitRepo(projectRoot: string): boolean {
 /** Path of the cached DB inside a single cache entry. Mirrors the
  * post-consolidation layout (`<root>/.codemap/index.db`) recursively. */
 const CACHE_ENTRY_DB_REL = ".codemap/index.db";
+
+export function worktreeDatabasePath(worktreePath: string): string {
+  return join(worktreePath, CACHE_ENTRY_DB_REL);
+}
 
 /**
  * Cache-hit fast path. Returns the entry when `<sha>/.codemap/index.db`
@@ -111,7 +138,7 @@ export function lookupCacheEntry(
   opts: WorktreeCacheOpts,
 ): PopulatedCacheEntry | undefined {
   const worktreePath = join(opts.projectRoot, CACHE_DIR_NAME, sha);
-  const dbPath = join(worktreePath, CACHE_ENTRY_DB_REL);
+  const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
   return {
     worktreePath,
@@ -126,6 +153,12 @@ export interface PopulateOpts extends WorktreeCacheOpts {
   /** Reindex callback — builds `.codemap/index.db` inside `worktreePath`.
    *  `commit` is the resolved sha (so the caller can stamp it without a `git rev-parse HEAD` shell-out in the `.git`-less cache dir). */
   reindex: (worktreePath: string, commit: string) => Promise<void>;
+}
+
+export async function getOrPopulateWorktree(
+  opts: PopulateOpts,
+): Promise<PopulatedCacheEntry | WorktreeError> {
+  return lookupCacheEntry(opts.sha, opts) ?? populateWorktree(opts);
 }
 
 /**
@@ -223,7 +256,7 @@ export async function populateWorktree(
 
   return {
     worktreePath: finalPath,
-    dbPath: join(finalPath, CACHE_ENTRY_DB_REL),
+    dbPath: worktreeDatabasePath(finalPath),
     sha: opts.sha,
     indexedAt: Date.now(),
   };

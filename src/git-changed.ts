@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 export function getFilesChangedSince(
   ref: string,
   root: string,
+  env?: NodeJS.ProcessEnv,
 ): { ok: true; files: Set<string> } | { ok: false; error: string } {
   if (!ref || ref.trim() === "") {
     return { ok: false, error: "--changed-since requires a non-empty ref" };
@@ -25,6 +26,7 @@ export function getFilesChangedSince(
     ["rev-parse", "--verify", `${ref}^{commit}`],
     {
       cwd: root,
+      env,
     },
   );
   if (verify.status !== 0) {
@@ -40,6 +42,7 @@ export function getFilesChangedSince(
     ["diff", "--name-only", "-z", `${ref}...HEAD`],
     {
       cwd: root,
+      env,
     },
   );
   if (diff.status !== 0) {
@@ -55,6 +58,7 @@ export function getFilesChangedSince(
     ["status", "--porcelain", "-z", "--no-renames"],
     {
       cwd: root,
+      env,
     },
   );
   if (status.status !== 0) {

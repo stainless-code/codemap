@@ -11,15 +11,25 @@ export function rowKey(row: unknown, columns: readonly string[]): string {
 const POSITION_COLUMN =
   /^(?:.*_)?(?:line(?:_start|_end|_number|_no)?|column(?:_.*)?|col(?:_start|_end|_number|_no)?)$/i;
 
-export function withRowKey(
+const ID_COLUMN = /^(?:id|.+_id)$/i;
+
+export function queryRowKey(
   row: unknown,
   identity: readonly string[] | undefined,
-): unknown {
-  if (typeof row !== "object" || row === null) return row;
+): string {
+  if (typeof row !== "object" || row === null) return rowKey(row, []);
   const columns =
     identity ??
-    Object.keys(row)
-      .filter((column) => !POSITION_COLUMN.test(column))
+    Object.entries(row)
+      .filter(
+        ([column, value]) =>
+          !POSITION_COLUMN.test(column) &&
+          !(
+            ID_COLUMN.test(column) &&
+            (Number.isInteger(value) || typeof value === "bigint")
+          ),
+      )
+      .map(([column]) => column)
       .sort();
   for (const column of columns) {
     if (!Object.hasOwn(row, column)) {
@@ -28,5 +38,13 @@ export function withRowKey(
       );
     }
   }
-  return { ...row, row_key: rowKey(row, columns) };
+  return rowKey(row, columns);
+}
+
+export function withRowKey(
+  row: unknown,
+  identity: readonly string[] | undefined,
+): unknown {
+  if (typeof row !== "object" || row === null) return row;
+  return { ...row, row_key: queryRowKey(row, identity) };
 }

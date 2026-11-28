@@ -1,3 +1,5 @@
+import { parseArgs } from "node:util";
+
 import { runGates } from "../application/gate-engine";
 import { getCodemapConfig } from "../runtime";
 import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
@@ -9,9 +11,10 @@ export async function runGateCmd(
   args: string[],
 ): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log(`Usage: codemap gate [--json] [--list]
+    console.log(`Usage: codemap gate [--base <ref>] [--json] [--list]
 
 Evaluate recipe or SQL gates declared in config.
+  --base <ref>  Compare introduced or changed gates against the merge base with HEAD.
   --json   Print the result as JSON.
   --list   List configured gates and their recipe ID or SQL without running them.
 
@@ -22,9 +25,16 @@ An error-level gate exits 1 when its row count exceeds its max.`);
   const json = args.includes("--json");
   const list = args.includes("--list");
   try {
-    const unknown = args.find((arg) => arg !== "--json" && arg !== "--list");
-    if (unknown !== undefined)
-      throw new Error(`codemap gate: unknown argument "${unknown}".`);
+    const { values } = parseArgs({
+      args,
+      options: {
+        base: { type: "string" },
+        json: { type: "boolean" },
+        list: { type: "boolean" },
+      },
+    });
+    if (values.base?.trim() === "")
+      throw new Error("--base requires a non-empty ref.");
 
     await bootstrapCodemap(opts);
     const { gates, root } = getCodemapConfig();
@@ -46,7 +56,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
       return;
     }
 
-    const result = runGates(gates, root);
+    const result = await runGates(gates, root, values.base);
     if (json) {
       emitJsonPayload(result);
     } else {
