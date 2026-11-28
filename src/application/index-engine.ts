@@ -87,6 +87,7 @@ import {
 } from "./heritage-resolver";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { QueryBindValue } from "./query-engine";
+import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type {
   IndexPerformanceReport,
@@ -1025,6 +1026,7 @@ export function printQueryResult(
     assertAdHocSqlAllowed(sql);
     db = openReadonlyDb();
     db.run("PRAGMA query_only = 1");
+    assertSingleQueryStatement(sql);
     let rows = db.query(sql).all(...(opts?.bindValues ?? []));
     if (changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, changedFiles);
@@ -1050,6 +1052,8 @@ export function printQueryResult(
   } catch (err) {
     const msg = enrichQueryError(
       err instanceof Error ? err.message : String(err),
+      db,
+      sql,
     );
     if (json) {
       console.log(JSON.stringify({ error: msg }));
@@ -1076,20 +1080,6 @@ function attachRecipeActions(
 }
 
 /**
- * Rewrites raw SQLite errors that almost always indicate a missing or empty
- * `.codemap/index.db` into an actionable hint. Other errors are returned unchanged.
- */
-function enrichQueryError(message: string): string {
-  if (
-    /^no such table:\s*\w+/i.test(message) ||
-    /^no such column:\s*\w+/i.test(message)
-  ) {
-    return `${message} — run \`codemap\` (or \`codemap --full\`) first to build the index, then re-run your query.`;
-  }
-  return message;
-}
-
-/**
  * Open the index, run SQL, return all rows, then close. Used by the public **`Codemap.query`** method.
  * Sets `PRAGMA query_only = 1` so DML/DDL slipping through programmatic `Codemap.query`,
  * `codemap apply` recipe SQL, the `cmd-query` paths, or `test:golden` errors at SQLite instead of mutating.
@@ -1103,7 +1093,16 @@ export function queryRows(
   const db = openReadonlyDb();
   try {
     db.run("PRAGMA query_only = 1");
+    assertSingleQueryStatement(sql);
     return db.query(sql).all(...(bindValues ?? []));
+  } catch (err) {
+    throw new Error(
+      enrichQueryError(
+        err instanceof Error ? err.message : String(err),
+        db,
+        sql,
+      ),
+    );
   } finally {
     closeDb(db, { readonly: true });
   }

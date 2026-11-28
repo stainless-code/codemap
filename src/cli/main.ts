@@ -665,7 +665,9 @@ Copies bundled agent templates into .agents/ under the project root.
       return;
     }
     if (parsed.kind === "error") {
-      console.error(parsed.message);
+      if (rest.includes("--json"))
+        console.log(JSON.stringify({ error: parsed.message }));
+      else console.error(parsed.message);
       process.exit(1);
     }
     if (parsed.kind === "recipesCatalog") {

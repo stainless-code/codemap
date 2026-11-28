@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { resolveAgentsTemplateDir } from "../agents-template-path";
 import { getProjectRoot, getStateDir } from "../runtime";
 import { renderRecipeActionCommands } from "./apply-command-template";
+import { closestQueryNames } from "./query-errors";
 import {
   recipeParamValuesFromResolved,
   resolveRecipeParams,
@@ -298,4 +299,12 @@ export function getQueryRecipeActionsRendered(
  */
 export function getQueryRecipeParams(id: string): RecipeParam[] | undefined {
   return getRegistry().find((r) => r.id === id)?.params;
+}
+
+export function unknownQueryRecipeMessage(id: string): string {
+  const matches = closestQueryNames(id, listQueryRecipeIds());
+  const hint = matches.length
+    ? ` Did you mean ${matches.map((name) => `\`${name}\``).join(", ")}?`
+    : "";
+  return `codemap: unknown recipe "${id}".${hint} Run \`codemap query --recipes-json\` to list all recipes.`;
 }

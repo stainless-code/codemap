@@ -26,6 +26,7 @@ import {
   getQueryRecipeSql,
   listQueryRecipeCatalog,
   listQueryRecipeIds,
+  unknownQueryRecipeMessage,
   QUERY_RECIPES,
 } from "../application/query-recipes";
 import {
@@ -489,10 +490,9 @@ export function parseQueryRest(rest: string[]):
     }
     const sql = getQueryRecipeSql(printSqlId);
     if (sql === undefined) {
-      const known = listQueryRecipeIds().join(", ");
       return {
         kind: "error",
-        message: `codemap: unknown recipe "${printSqlId}". Known recipes: ${known}`,
+        message: unknownQueryRecipeMessage(printSqlId),
       };
     }
     return { kind: "printRecipeSql", id: printSqlId };
@@ -508,10 +508,9 @@ export function parseQueryRest(rest: string[]):
     }
     const sql = getQueryRecipeSql(recipeId);
     if (sql === undefined) {
-      const known = listQueryRecipeIds().join(", ");
       return {
         kind: "error",
-        message: `codemap: unknown recipe "${recipeId}". Known recipes: ${known}`,
+        message: unknownQueryRecipeMessage(recipeId),
       };
     }
     const resolved = resolveFormat(format, json, ci);

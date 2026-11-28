@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { resolveCodemapConfig } from "../config";
+import { closeDb, createTables, openDb } from "../db";
+import { initCodemap } from "../runtime";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { handleQuery, handleQueryRecipe } from "./tool-handlers";
+
+installCodemapTestTeardown();
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "query-errors-"));
+  initCodemap(resolveCodemapConfig(root, undefined));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const cases = [
+  {
+    name: "missing index",
+    sql: "SELECT * FROM files",
+    hint: "Run `codemap`",
+    built: false,
+  },
+  {
+    name: "unknown column",
+    sql: "SELECT paht FROM files",
+    hint: "path",
+    built: true,
+  },
+  {
+    name: "unknown table",
+    sql: "SELECT * FROM symbls",
+    hint: "symbols",
+    built: true,
+  },
+  {
+    name: "multiple statements",
+    sql: "SELECT 1; SELECT 2",
+    hint: "query_batch",
+    built: true,
+  },
+  {
+    name: "unknown recipe",
+    recipe: "untested-and-dea",
+    hint: "untested-and-dead",
+    built: true,
+  },
+];
+for (const c of cases) {
+  it(`CLI JSON and query tool name the fix for ${c.name}`, async () => {
+    if (c.built) {
+      const db = openDb();
+      createTables(db);
+      closeDb(db);
+    }
+    const args = c.recipe ? ["--recipe", c.recipe] : [c.sql!];
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        join(import.meta.dir, "../index.ts"),
+        "query",
+        "--json",
+        ...args,
+      ],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, CODEMAP_ROOT: root },
+      },
+    );
+    const out = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(1);
+    const payload = JSON.parse(out);
+    expect(payload.error).toContain(c.hint);
+    if (c.name === "multiple statements")
+      expect(payload.error).toContain("codemap query batch --stdin");
+    if (c.name === "unknown column")
+      expect(payload.error).not.toContain("build the index");
+    if (c.recipe)
+      expect(payload.error).toContain("codemap query --recipes-json");
+    const result = c.recipe
+      ? handleQueryRecipe({ recipe: c.recipe }, root)
+      : handleQuery({ sql: c.sql! }, root);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe(payload.error);
+  });
+}
+
+for (const sql of [
+  "SELECT 1;",
+  "SELECT 1; -- trailing ; comment",
+  "SELECT 1; /* trailing ; comment */ ",
+  "SELECT 'a;b'",
+  'SELECT 1 AS "a;b"',
+  "SELECT 1 -- ; SELECT 2",
+  "SELECT /* ; SELECT 2 */ 1",
+  "SELECT 'it''s;a'",
+  "SELECT 1 AS [a;b]",
+  "SELECT 1 AS `a;b`",
+]) {
+  it(`allows one SQLite statement: ${sql}`, () => {
+    expect(handleQuery({ sql }, root).ok).toBe(true);
+  });
+}
+
+for (const sql of [
+  "SELECT 1; -- comment\n SELECT 2",
+  "SELECT 1; /* ; */ SELECT 2",
+  "SELECT 'a;b'; SELECT 2",
+]) {
+  it(`rejects a second statement: ${sql}`, () => {
+    const result = handleQuery({ sql }, root);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("query_batch");
+  });
+}
