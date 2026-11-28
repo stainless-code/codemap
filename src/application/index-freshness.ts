@@ -1,6 +1,6 @@
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { getMeta } from "../db";
+import { countParseErrorFiles, getMeta } from "../db";
 import { getChangedFiles, getCurrentCommit } from "./index-engine";
 import { getWatchSyncState, isWatchActive } from "./watcher";
 
@@ -10,6 +10,7 @@ import { getWatchSyncState, isWatchActive } from "./watcher";
  * checkout?" not "did this one file drift?".
  */
 export interface IndexFreshness {
+  parse_error_files: number;
   head_commit: string | null;
   last_indexed_commit: string | null;
   commit_drift: boolean;
@@ -48,6 +49,7 @@ export function computeIndexFreshness(
     headCommit !== null && lastIndexed !== null && headCommit !== lastIndexed;
 
   const freshness: IndexFreshness = {
+    parse_error_files: countParseErrorFiles(db),
     head_commit: headCommit,
     last_indexed_commit: lastIndexed,
     commit_drift: commitDrift,

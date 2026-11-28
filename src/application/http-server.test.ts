@@ -403,6 +403,7 @@ describe("http-server — POST /tool/{other tools}", () => {
     const r = await postTool(serverHandle.port, "context", { compact: true });
     expect(r.status).toBe(200);
     expect(r.json.codemap.schema_version).toBeGreaterThan(0);
+    expect(r.json.index_freshness.parse_error_files).toBe(0);
   });
 
   it("context returns start_here and include_snippets on full envelope", async () => {

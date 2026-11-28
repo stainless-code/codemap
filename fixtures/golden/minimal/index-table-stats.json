@@ -1,5 +1,6 @@
 [
   {
+    "parse_errors": 0,
     "files": 46,
     "symbols": 110,
     "imports": 26,

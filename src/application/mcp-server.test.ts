@@ -268,6 +268,7 @@ describe("MCP server — query tool", () => {
       expect(readJson(r)).toMatchObject({
         count: 3,
         index_freshness: expect.objectContaining({
+          parse_error_files: 0,
           pending_sync: expect.any(Boolean),
         }),
       });
@@ -882,6 +883,7 @@ describe("MCP server — audit / context / validate tools", () => {
           hub_leaders: expect.any(Array),
         }),
         index_freshness: expect.objectContaining({
+          parse_error_files: 0,
           pending_sync: expect.any(Boolean),
           commit_drift: expect.any(Boolean),
         }),

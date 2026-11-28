@@ -931,6 +931,12 @@ During full rebuild the tables are empty (just created), so the per-file `delete
 | `.sh`                         | sh       | regex          | Markers only                                         |
 | `.txt`                        | txt      | regex          | Markers only                                         |
 
+### Parse diagnostics
+
+The `parse_errors` table stores `file_path`, `line`, `column`, and `message`. Positions are one-based; zero means the parser threw without a source position. The foreign key to `files(path)` uses `ON DELETE CASCADE`, so incremental replacement clears old diagnostics. Recovered syntax errors preserve any extracted rows. Indexing reports diagnostics through the existing error log and prints an end-of-run warning with the affected file count and up to five paths. Context and transport freshness expose `index_freshness.parse_error_files`, a count of distinct indexed files with diagnostics.
+
+The table is additive and uses `CREATE TABLE IF NOT EXISTS`; it does not change `SCHEMA_VERSION`. Existing unchanged files acquire diagnostics when next parsed or after a full rebuild.
+
 ## Schema Versioning
 
 The `meta` table stores `schema_version`. The canonical version is `SCHEMA_VERSION` in `db.ts` (exported). `createSchema()` persists `String(SCHEMA_VERSION)` after building tables and indexes; index runs call that schema bootstrap before indexing.

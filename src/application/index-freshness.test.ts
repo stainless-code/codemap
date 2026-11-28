@@ -170,6 +170,7 @@ describe("computeIndexFreshness", () => {
 describe("resolveTransportIndexFreshness", () => {
   it("reuses embedded index_freshness without opening the DB", () => {
     const embedded = {
+      parse_error_files: 0,
       head_commit: null,
       last_indexed_commit: null,
       commit_drift: false,
@@ -193,6 +194,7 @@ describe("resolveTransportIndexFreshness", () => {
 
 describe("mergeIndexFreshnessIntoJsonPayload", () => {
   const freshness = {
+    parse_error_files: 0,
     head_commit: "a".repeat(40),
     last_indexed_commit: "b".repeat(40),
     commit_drift: true,

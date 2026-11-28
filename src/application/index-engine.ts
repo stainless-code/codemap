@@ -15,6 +15,8 @@ import {
   deleteFileData,
   deleteSourceFtsBatch,
   insertFile,
+  insertParseErrors,
+  countParseErrorFiles,
   insertSymbols,
   insertImports,
   insertImportsWithSpecifiers,
@@ -345,7 +347,8 @@ function reportParseError(relPath: string, reason: string): void {
 function countParseFailures(results: readonly ParsedFile[]): number {
   let failures = 0;
   for (const parsed of results) {
-    if (parsed.error || parsed.parseError) failures++;
+    if (parsed.error || parsed.parseError || parsed.parseErrors?.length)
+      failures++;
   }
   return failures;
 }
@@ -426,7 +429,7 @@ function insertParsedResults(
       }
 
       if (parsed.parseError) {
-        reportParseError(parsed.relPath, parsed.parseError);
+        reportParseError(parsed.relPath, "parser threw: " + parsed.parseError);
       }
 
       if (parsed.hasSideEffects) {
@@ -434,6 +437,24 @@ function insertParsedResults(
       }
 
       insertFile(db, parsed.fileRow);
+      const diagnostics = parsed.parseErrors ?? [];
+      if (diagnostics.length > 0) {
+        reportParseError(
+          parsed.relPath,
+          "syntax error: " + diagnostics[0].message,
+        );
+        insertParseErrors(db, diagnostics);
+      }
+      if (parsed.parseError) {
+        insertParseErrors(db, [
+          {
+            file_path: parsed.relPath,
+            line: 0,
+            column: 0,
+            message: "parser threw: " + parsed.parseError,
+          },
+        ]);
+      }
 
       if (parsed.content !== undefined) {
         upsertSourceFts(db, parsed.fileRow.path, parsed.content);
@@ -804,6 +825,18 @@ export async function indexFiles(
 
   const elapsed = Math.round(performance.now() - startTime);
   const stats = fetchTableStats(db);
+  const parseErrorFiles = countParseErrorFiles(db);
+  if (parseErrorFiles > 0) {
+    const paths = db
+      .query<{ file_path: string }>(
+        "SELECT DISTINCT file_path FROM parse_errors ORDER BY file_path LIMIT 5",
+      )
+      .all()
+      .map((row) => row.file_path);
+    console.error(
+      `Warning: ${parseErrorFiles} file(s) with parse errors: ${paths.join(", ")}${parseErrorFiles > paths.length ? ", ..." : ""}`,
+    );
+  }
 
   let perf: IndexPerformanceReport | undefined;
   if (wantPerformance) {

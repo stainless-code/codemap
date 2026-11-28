@@ -50,6 +50,7 @@ export type ParsedFilePayload = Pick<
   | "cssClasses"
   | "cssKeyframes"
   | "cssImportSources"
+  | "parseErrors"
   | "parseError"
 >;
 
