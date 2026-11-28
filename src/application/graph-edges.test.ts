@@ -908,7 +908,7 @@ describe("#366 barrel and import aliases", () => {
     ).toEqual([{ file_path: "leaf.ts", name: "x" }]);
   });
 
-  it("matches an unpruned walk on seeded cyclic export graphs", async () => {
+  it.each(["cyclic", "acyclic"])("matches unpruned %s walks", async (shape) => {
     interface Step {
       file: string;
       name: string;
@@ -925,19 +925,30 @@ describe("#366 barrel and import aliases", () => {
       const graph = new Map(
         files.map((file, i) => [
           file,
-          {
-            stars: [
-              ...new Set([
-                files[(i + 1) % files.length],
-                files[pick(files.length)],
-              ]),
-            ],
-            local: `n${pick(5)}`,
-            alias: {
-              file: files[pick(files.length)],
-              name: ["a", "n0", "n1", "n2", "n3", "n4"][pick(6)],
-            },
-          },
+          shape === "acyclic"
+            ? {
+                stars: files
+                  .slice(i + 1)
+                  .filter((_, offset) => offset === 0 || pick(3) === 0),
+                local: i % 2 === 0 ? `n${pick(5)}` : undefined,
+                alias:
+                  i + 2 < files.length
+                    ? { file: files[i + 1], name: "missing" }
+                    : undefined,
+              }
+            : {
+                stars: [
+                  ...new Set([
+                    files[(i + 1) % files.length],
+                    files[pick(files.length)],
+                  ]),
+                ],
+                local: `n${pick(5)}`,
+                alias: {
+                  file: files[pick(files.length)],
+                  name: ["a", "n0", "n1", "n2", "n3", "n4"][pick(6)],
+                },
+              },
         ]),
       );
       for (const [file, { stars, local, alias }] of graph) {
@@ -945,14 +956,16 @@ describe("#366 barrel and import aliases", () => {
           `${file}.ts`,
           [
             ...stars.map((target) => `export * from "./${target}";`),
-            `export const ${local} = 1;`,
-            `export { ${alias.name} as a } from "./${alias.file}";`,
+            ...(local ? [`export const ${local} = 1;`] : []),
+            ...(alias
+              ? [`export { ${alias.name} as a } from "./${alias.file}";`]
+              : []),
           ].join("\n"),
         );
       }
 
       for (const [fromFile, { local }] of graph) {
-        // The 12-node star ring exposes names declared within ten hops.
+        // Star barrels expose names declared within ten hops.
         const reachable = new Set([fromFile]);
         let frontier = [fromFile];
         for (let hops = 0; hops < 10; hops++) {
@@ -960,10 +973,11 @@ describe("#366 barrel and import aliases", () => {
             .flatMap((file) => graph.get(file)?.stars ?? [])
             .filter((file) => !reachable.has(file) && reachable.add(file));
         }
-        const names = new Set(["a"]);
+        const names = new Set<string>();
         for (const file of reachable) {
-          const name = graph.get(file)?.local;
-          if (name && name !== local) names.add(name);
+          const node = graph.get(file);
+          if (node?.alias) names.add("a");
+          if (node?.local && node.local !== local) names.add(node.local);
         }
         for (const fromName of names) {
           const queue: Step[] = [{ file: fromFile, name: fromName, hops: 0 }];
@@ -979,18 +993,18 @@ describe("#366 barrel and import aliases", () => {
             if (!node) throw new Error(`Unknown fixture node ${file}`);
             if (node.local === name) {
               terminals.set(key, step);
-            } else if (hops === 10) {
-              cutoff ??= step;
-            } else if (name === "a") {
-              queue.push({ ...node.alias, hops: hops + 1 });
             } else {
-              queue.push(
-                ...node.stars.map((target) => ({
-                  file: target,
-                  name,
-                  hops: hops + 1,
-                })),
-              );
+              const alias = name === "a" ? node.alias : undefined;
+              const targets = alias
+                ? [alias]
+                : node.stars.map((file) => ({ file, name }));
+              if (hops < 10) {
+                queue.push(
+                  ...targets.map((target) => ({ ...target, hops: hops + 1 })),
+                );
+              } else if (targets.length > 0) {
+                cutoff ??= step;
+              }
             }
           }
           if (terminals.size > 1) continue;

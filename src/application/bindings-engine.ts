@@ -879,33 +879,6 @@ function loadExportGraph(
     return routes;
   }
 
-  const starCycleReachability = new Map<string, boolean>();
-  function reachesStarCycle(start: string, maxHops: number): boolean {
-    const key = `${start}\0${maxHops}`;
-    const cached = starCycleReachability.get(key);
-    if (cached !== undefined) return cached;
-
-    const ancestors = new Set<string>();
-    const remainingByFile = new Map<string, number>();
-    function visit(file: string, remaining: number): boolean {
-      if (ancestors.has(file)) return true;
-      if (remaining === 0 || (remainingByFile.get(file) ?? 0) >= remaining) {
-        return false;
-      }
-      remainingByFile.set(file, remaining);
-      ancestors.add(file);
-      loadFile(file);
-      for (const target of starTargets.get(file) ?? []) {
-        if (visit(target, remaining - 1)) return true;
-      }
-      ancestors.delete(file);
-      return false;
-    }
-    const reachesCycle = visit(start, maxHops);
-    starCycleReachability.set(key, reachesCycle);
-    return reachesCycle;
-  }
-
   const resolve = (
     fromFile: string,
     fromName: string,
@@ -915,7 +888,7 @@ function loadExportGraph(
     const visited = new Set<string>();
     let terminal: (typeof queue)[number] | undefined;
     let incomplete: (typeof queue)[number] | undefined;
-    const prunedSteps: typeof queue = [];
+    let prunedBranch = false;
     let hitDepthCutoff = false;
     for (const step of queue) {
       const { file, name, hops } = step;
@@ -955,7 +928,7 @@ function loadExportGraph(
               ? (routes.byName.get(name) ?? [])
               : targets;
           if (Array.isArray(branches) && branches.length < targets.size) {
-            prunedSteps.push(step);
+            prunedBranch = true;
           }
           for (const target of branches) {
             queue.push({ file: target, name, hops: hops + 1 });
@@ -968,17 +941,9 @@ function loadExportGraph(
     }
 
     onWalk?.(queue.length);
-    // A pruned shortcut can delay a visit past the depth limit. A walk with
-    // only a star cycle left also needs the full queue to report its endpoint.
-    if (
-      prunedSteps.length > 0 &&
-      (hitDepthCutoff ||
-        (!incomplete &&
-          !terminal &&
-          prunedSteps.some(({ file, hops }) =>
-            reachesStarCycle(file, MAX_REEXPORT_DEPTH - hops),
-          )))
-    ) {
+    // Pruning can hide a shortcut to the depth cutoff or change the last
+    // queued step of an unresolved walk.
+    if (prunedBranch && (hitDepthCutoff || (!incomplete && !terminal))) {
       return resolve(fromFile, fromName, false);
     }
     const end = incomplete ?? terminal ?? queue.at(-1);
