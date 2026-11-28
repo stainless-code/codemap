@@ -493,6 +493,8 @@ export function createTables(db: CodemapDatabase) {
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
       imported_name TEXT NOT NULL,
+      imported_line INTEGER,
+      imported_column INTEGER,
       local_name TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('named','default','namespace','side-effect')),
       is_type_only INTEGER NOT NULL DEFAULT 0
@@ -785,6 +787,16 @@ export function createSchema(db: CodemapDatabase) {
       console.log(
         `  Schema version mismatch (${row.value} -> ${SCHEMA_VERSION}), rebuilding...`,
       );
+      dropAll(db);
+    } else if (
+      row &&
+      !db
+        .query(
+          "SELECT 1 FROM pragma_table_info('import_specifiers') WHERE name = 'imported_column'",
+        )
+        .get()
+    ) {
+      // Earlier builds of this unreleased schema lack imported token positions.
       dropAll(db);
     }
   }
@@ -2089,11 +2101,14 @@ export interface ImportSpecifierRow {
   file_path: string;
   source: string;
   line: number;
-  /** 0-based byte column of the imported (or local) name token start (per [R.6]). */
+  /** 0-based byte column of the local binding token start (per [R.6]). */
   column_start: number;
   column_end: number;
   /** Name as written in the source module (`foo` in `import { foo as bar }`); equals `local_name` when no alias. */
   imported_name: string;
+  /** 1-based line and 0-based column of the original named import token. */
+  imported_line?: number | null;
+  imported_column?: number | null;
   /** Name as bound locally (`bar` in `import { foo as bar }`); equals `imported_name` when no alias. For default + namespace imports, this is the binding name. */
   local_name: string;
   kind: "named" | "default" | "namespace" | "side-effect";
@@ -2145,8 +2160,8 @@ export function insertImportSpecifiers(
   batchInsert(
     db,
     rows,
-    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, local_name, kind, is_type_only)",
-    "(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, imported_line, imported_column, local_name, kind, is_type_only)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2156,6 +2171,8 @@ export function insertImportSpecifiers(
         r.column_start,
         r.column_end,
         r.imported_name,
+        r.imported_line ?? null,
+        r.imported_column ?? null,
         r.local_name,
         r.kind,
         r.is_type_only,

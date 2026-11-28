@@ -6,6 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -29,6 +30,7 @@ import { executeQuery } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeSql } from "./query-recipes";
 import { runCodemapIndex } from "./run-index";
+import type { RunIndexOptions } from "./run-index";
 
 let projectRoot: string;
 
@@ -38,10 +40,10 @@ function write(relPath: string, content: string): void {
   writeFileSync(absPath, content);
 }
 
-async function indexProject(): Promise<void> {
+async function indexProject(options: RunIndexOptions = { mode: "full" }) {
   const db = openDb();
   try {
-    await runCodemapIndex(db, { mode: "full", quiet: true });
+    return await runCodemapIndex(db, { ...options, quiet: true });
   } finally {
     closeDb(db);
   }
@@ -666,4 +668,149 @@ describe("#271 barrel re-exports create dependency edges", () => {
       },
     ]);
   });
+});
+
+describe("#366 barrel and import aliases", () => {
+  it.each([
+    ["export function x() {}", 'import { x } from "./a"; export { x };', "x"],
+    [
+      "export default function implementation() {}",
+      'import d from "./a"; export { d as x };',
+      "implementation",
+    ],
+  ])(
+    "resolves star paths through a relay to the same binding",
+    async (source, relay, target) => {
+      write("a.ts", source);
+      write("relay.ts", relay);
+      write(
+        "other.ts",
+        target === "x"
+          ? 'export * from "./a";'
+          : 'export { default as x } from "./a";',
+      );
+      write("barrel.ts", 'export * from "./relay"; export * from "./other";');
+      write("consumer.ts", 'import { x } from "./barrel"; x();');
+      await indexProject();
+      expect(
+        query(
+          "SELECT to_file, to_name, truncated FROM re_export_chains WHERE from_file = 'relay.ts'",
+        ),
+      ).toEqual([{ to_file: "a.ts", to_name: target, truncated: 0 }]);
+      expect(
+        query(
+          "SELECT to_file, to_name, truncated FROM re_export_chains WHERE from_file = 'barrel.ts'",
+        ),
+      ).toEqual([{ to_file: "a.ts", to_name: target, truncated: 0 }]);
+      expect(
+        query(
+          "SELECT s.file_path, s.name FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id WHERE c.file_path = 'consumer.ts'",
+        ),
+      ).toEqual([{ file_path: "a.ts", name: target }]);
+    },
+  );
+
+  it.each([
+    ["incremental", { mode: "incremental" }],
+    ["files", { mode: "files", files: ["lib.ts"] }],
+    ["full without Git history", { mode: "incremental" }],
+  ] satisfies [string, RunIndexOptions][])(
+    "matches a fresh full index after deleting the preferred star target (%s)",
+    async (variant, options) => {
+      write("lib.ts", "export function x() {}");
+      write("lib/index.ts", "export function x() {}");
+      write("barrel.ts", 'export * from "./lib";');
+      write("consumer.ts", 'import { x } from "./barrel"; x();');
+      if (variant === "incremental") {
+        const git = (...args: string[]) =>
+          execFileSync("git", args, { cwd: projectRoot });
+        git("init", "-q");
+        git("add", ".");
+        git(
+          "-c",
+          "user.name=Fixture",
+          "-c",
+          "user.email=fixture@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-qm",
+          "fixture",
+        );
+      }
+      const snapshot = () => ({
+        edges: query(
+          "SELECT to_path FROM dependencies WHERE from_path = 'barrel.ts'",
+        ),
+        chains: query(
+          "SELECT to_file, truncated FROM re_export_chains WHERE from_file = 'barrel.ts'",
+        ),
+        calls: query(
+          "SELECT s.file_path FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id WHERE c.file_path = 'consumer.ts'",
+        ),
+      });
+      await indexProject();
+      expect(snapshot()).toEqual({
+        edges: [{ to_path: "lib.ts" }],
+        chains: [{ to_file: "lib.ts", truncated: 0 }],
+        calls: [{ file_path: "lib.ts" }],
+      });
+      rmSync(join(projectRoot, "lib.ts"));
+      const result = await indexProject(options);
+      expect(result.mode).toBe(
+        variant === "full without Git history"
+          ? "full"
+          : (options.mode ?? "incremental"),
+      );
+      const updated = snapshot();
+      await indexProject();
+      expect(updated).toEqual(snapshot());
+      expect(updated).toEqual({
+        edges: [{ to_path: "lib/index.ts" }],
+        chains: [{ to_file: "lib/index.ts", truncated: 0 }],
+        calls: [{ file_path: "lib/index.ts" }],
+      });
+    },
+  );
+
+  it("resolves all 4,000 names in a wide barrel", async () => {
+    const exports = [];
+    for (let i = 0; i < 200; i++) {
+      exports.push(`export * from "./target${i}";`);
+      write(
+        `target${i}.ts`,
+        Array.from(
+          { length: 20 },
+          (_, j) => `export const n${i}_${j} = 1;`,
+        ).join("\n"),
+      );
+    }
+    write("wide.ts", exports.join("\n"));
+    await indexProject();
+    expect(
+      query(
+        "SELECT COUNT(*) AS count FROM re_export_chains WHERE from_file = 'wide.ts' AND truncated = 0",
+      ),
+    ).toEqual([{ count: 4_000 }]);
+  });
+
+  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
+    "%s ignores import tokens and keeps reads before them",
+    async (recipe) => {
+      write(
+        "work.ts",
+        "export function work() {}\nexport function unused() {}",
+      );
+      write(
+        "consumer.ts",
+        'consume(work); import { work as alias, work, unused\nas unusedAlias } from "./work";',
+      );
+      await indexProject();
+      const sql = getQueryRecipeSql(recipe);
+      if (!sql) throw new Error(`Unknown recipe: ${recipe}`);
+      expect(query<{ name: string }>(sql).map((row) => row.name)).toEqual([
+        "unused",
+      ]);
+    },
+  );
 });

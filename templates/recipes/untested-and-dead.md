@@ -15,9 +15,10 @@ Combines two evidence axes:
 
 Returns nothing useful until you've run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner). Without coverage data, every uncalled exported function appears — coverage is what makes the predicate precise.
 
+The recipe excludes import tokens by their exact positions and counts other bound reads on the same line.
+
 ## Known limits
 
 - The callee-name fallback can group same-named exports across files. Narrow candidates by `file_path` when reviewing a package.
 - Value reads include functions passed as arguments and stored for later use. A read gives evidence of use without proving runtime invocation. Export specifiers and bare default-export identifiers do not count as reads for this recipe.
 - Computed member calls, qualified JSX tags, and framework entry points such as Next.js pages or Storybook stories can escape the available evidence.
-- Import identifiers are excluded using recorded specifier positions. A read of the original name before a same-line aliased import can be excluded with the import token.

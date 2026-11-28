@@ -191,6 +191,20 @@ export function extractFileData(
   const exportedNames = new Set<string>();
   const defaultExportedNames = new Set<string>();
 
+  const defaultImportStarts = new Set<number>();
+  for (const imp of mod.staticImports) {
+    for (const entry of imp.entries) {
+      if (entry.importName.kind === ("Default" as ImportNameKind)) {
+        defaultImportStarts.add(entry.localName.start);
+      }
+    }
+    const importIndex = imports.length;
+    imports.push(staticImportToRow(relPath, imp, lineMap));
+    importSpecifiers.push(
+      ...staticImportSpecifierRows(relPath, imp, lineMap, importIndex),
+    );
+  }
+
   // Pre-passes: `exportedNames` / `defaultExportedNames` feed `is_exported`
   // on every downstream symbol push. Imports surface on `mod.staticImports`
   // so the visitor never walks them.
@@ -208,16 +222,17 @@ export function extractFileData(
         exportedNames.add(entry.localName.name ?? exportName.name);
       }
 
-      exports.push(exportEntryToRow(relPath, entry, lineMap));
+      const row = exportEntryToRow(relPath, entry, lineMap);
+      // Oxc points relayed default exports at the original import binding.
+      if (
+        row.is_re_export &&
+        entry.importName.start !== null &&
+        defaultImportStarts.has(entry.importName.start)
+      ) {
+        row.re_export_imported_name = "default";
+      }
+      exports.push(row);
     }
-  }
-
-  for (const imp of mod.staticImports) {
-    const importIndex = imports.length;
-    imports.push(staticImportToRow(relPath, imp, lineMap));
-    importSpecifiers.push(
-      ...staticImportSpecifierRows(relPath, imp, lineMap, importIndex),
-    );
   }
 
   const ctx: ExtractContext = {
@@ -453,13 +468,15 @@ function staticImportSpecifierRows(
     }
     const localName = entry.localName.value;
     // Position records the local-binding token (`bar` in `foo as bar`) —
-    // the rewrite-relevant token per R.6. The original `foo` token's
-    // position is not exposed by oxc's StaticImportEntry; recipes that
-    // need it walk imports.specifiers JSON or query the raw AST.
+    // the rewrite-relevant token per R.6. Record the original `foo` token
+    // separately so recipes can distinguish it from reads.
     const tokenStart = entry.localName.start;
     const tokenEnd = entry.localName.end;
     const line = offsetToLine(lineMap, tokenStart);
     const lineStartOffset = lineMap[line - 1] ?? 0;
+    const importedStart = kind === "named" ? entry.importName.start : null;
+    const importedLine =
+      importedStart === null ? null : offsetToLine(lineMap, importedStart);
     rows.push({
       file_path: filePath,
       source: imp.moduleRequest.value,
@@ -467,6 +484,11 @@ function staticImportSpecifierRows(
       column_start: tokenStart - lineStartOffset,
       column_end: tokenEnd - lineStartOffset,
       imported_name: importedName,
+      imported_line: importedLine,
+      imported_column:
+        importedStart === null || importedLine === null
+          ? null
+          : importedStart - (lineMap[importedLine - 1] ?? 0),
       local_name: localName,
       kind,
       is_type_only: entry.isType ? 1 : 0,

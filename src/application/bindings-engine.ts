@@ -818,14 +818,73 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
     loadedFiles.add(file);
   };
 
+  const summaries = new Map<
+    string,
+    { names: Set<string>; lastStarDepth: number }
+  >();
+  function summarizeStarTarget(target: string) {
+    const cached = summaries.get(target);
+    if (cached) return cached;
+
+    const names = new Set<string>();
+    const seen = new Set([target]);
+    const queue = [{ file: target, depth: 0 }];
+    let lastStarDepth = -1;
+    // Breadth-first discovery visits each file once at its shortest star distance.
+    for (const { file, depth } of queue) {
+      loadFile(file);
+      for (const name of localNames.get(file)?.keys() ?? []) names.add(name);
+      for (const name of named.get(file)?.keys() ?? []) names.add(name);
+      const branches = starTargets.get(file);
+      if (!branches?.size) continue;
+      lastStarDepth = depth;
+      if (depth === MAX_REEXPORT_DEPTH - 1) continue;
+      for (const branch of branches) {
+        if (seen.has(branch)) continue;
+        seen.add(branch);
+        queue.push({ file: branch, depth: depth + 1 });
+      }
+    }
+    names.delete("default");
+    const summary = { names, lastStarDepth };
+    summaries.set(target, summary);
+    return summary;
+  }
+
+  const starRoutes = new Map<
+    string,
+    { byName: Map<string, string[]>; lastStarDepth: number }
+  >();
+  function getStarRoutes(file: string, targets: Set<string>) {
+    const cached = starRoutes.get(file);
+    if (cached) return cached;
+
+    const byName = new Map<string, string[]>();
+    let lastStarDepth = 0;
+    for (const target of targets) {
+      const summary = summarizeStarTarget(target);
+      lastStarDepth = Math.max(lastStarDepth, summary.lastStarDepth + 1);
+      for (const name of summary.names) {
+        const branches = byName.get(name);
+        if (branches) branches.push(target);
+        else byName.set(name, [target]);
+      }
+    }
+    const routes = { byName, lastStarDepth };
+    starRoutes.set(file, routes);
+    return routes;
+  }
+
   const resolve = (
     fromFile: string,
     fromName: string,
+    prune = true,
   ): ReExportChainRow | null => {
     const queue = [{ file: fromFile, name: fromName, hops: 0 }];
     const visited = new Set<string>();
     let terminal: (typeof queue)[number] | undefined;
     let incomplete: (typeof queue)[number] | undefined;
+    let skippedBranch = false;
     for (const step of queue) {
       const { file, name, hops } = step;
       const key = `${file}\0${name}`;
@@ -855,7 +914,16 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
         }
       } else if (targets?.size) {
         if (hops < MAX_REEXPORT_DEPTH) {
-          for (const target of targets) {
+          const routes = prune ? getStarRoutes(file, targets) : undefined;
+          // Walk every branch when it could reach the depth cutoff.
+          const branches =
+            routes && hops + routes.lastStarDepth < MAX_REEXPORT_DEPTH
+              ? (routes.byName.get(name) ?? [])
+              : targets;
+          if (Array.isArray(branches) && branches.length < targets.size) {
+            skippedBranch = true;
+          }
+          for (const target of branches) {
             queue.push({ file: target, name, hops: hops + 1 });
           }
         } else {
@@ -864,6 +932,10 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
       }
     }
 
+    // An unresolved chain records the last visited step of the full walk.
+    if (!terminal && !incomplete && skippedBranch) {
+      return resolve(fromFile, fromName, false);
+    }
     const end = incomplete ?? terminal ?? queue.at(-1);
     if (!end) return null;
     return {
@@ -876,39 +948,13 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
     };
   };
 
-  return { localNames, named, starTargets, resolve, loadFile };
+  return { localNames, named, starTargets, resolve, getStarRoutes, loadFile };
 }
 
 /** Materialise named re-exports and unambiguous names exposed by star barrels. */
 export function resolveReExportChains(db: CodemapDatabase): ReExportChainRow[] {
-  const { localNames, named, starTargets, resolve } = loadExportGraph(db);
-
-  // Breadth-first discovery visits each file once at its shortest star distance.
-  const discoverStarNames = (fromFile: string): Set<string> => {
-    const names = new Set<string>();
-    const visited = new Set([fromFile]);
-    let frontier = [fromFile];
-    for (
-      let depth = 1;
-      depth <= MAX_REEXPORT_DEPTH && frontier.length;
-      depth++
-    ) {
-      const next: string[] = [];
-      for (const file of frontier) {
-        for (const target of starTargets.get(file) ?? []) {
-          if (visited.has(target)) continue;
-          visited.add(target);
-          next.push(target);
-          for (const name of localNames.get(target)?.keys() ?? [])
-            names.add(name);
-          for (const name of named.get(target)?.keys() ?? []) names.add(name);
-        }
-      }
-      frontier = next;
-    }
-    names.delete("default");
-    return names;
-  };
+  const { localNames, named, starTargets, resolve, getStarRoutes } =
+    loadExportGraph(db);
 
   const out: ReExportChainRow[] = [];
   for (const [file, names] of named) {
@@ -929,7 +975,7 @@ export function resolveReExportChains(db: CodemapDatabase): ReExportChainRow[] {
       });
       continue;
     }
-    for (const name of discoverStarNames(file)) {
+    for (const name of getStarRoutes(file, targets).byName.keys()) {
       if (localNames.get(file)?.has(name) || named.get(file)?.has(name))
         continue;
       const chain = resolve(file, name);

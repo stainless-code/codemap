@@ -332,7 +332,7 @@ Symbol or file blast-radius walker. CLI: `codemap impact <target> [--in <path>] 
 
 ### `import_specifiers` (table)
 
-Per-specifier breakdown of the `imports.specifiers` JSON blob. One row per imported binding — or one `kind='side-effect'` row for bare `import "mod"`. Columns include `imported_name`, `local_name`, `kind` in `{named, default, namespace, side-effect}`, `is_type_only`, column-precise position, and `import_id` FK to `imports`. Powers `find-import-sites` and `find-side-effect-imports`.
+Per-specifier breakdown of the `imports.specifiers` JSON blob. One row per imported binding — or one `kind='side-effect'` row for bare `import "mod"`. Columns include `imported_name`, `local_name`, `kind` in `{named, default, namespace, side-effect}`, `is_type_only`, the local binding position, and `import_id` FK to `imports`. For named imports, `imported_line` and `imported_column` locate the original name token. Powers `find-import-sites` and `find-side-effect-imports`.
 
 ### `imports` (table)
 

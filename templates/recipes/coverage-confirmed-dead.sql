@@ -53,11 +53,11 @@ WHERE s.kind = 'function'
       AND NOT EXISTS (
         SELECT 1 FROM import_specifiers i
         WHERE i.file_path = r.file_path
-          AND i.line = r.line_start
           AND (
-            (i.local_name = r.name AND i.column_start = r.column_start)
-            OR (i.imported_name = r.name AND i.local_name != r.name
-                AND r.column_start < i.column_start)
+            (i.local_name = r.name AND i.line = r.line_start
+              AND i.column_start = r.column_start)
+            OR (i.imported_name = r.name AND i.imported_line = r.line_start
+              AND i.imported_column = r.column_start)
           )
       )
       -- Export identifiers remain references for navigation and rename.

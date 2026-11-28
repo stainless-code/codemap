@@ -61,6 +61,30 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("rebuilds earlier indexes missing imported token positions", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line");
+      db.run("ALTER TABLE import_specifiers DROP COLUMN imported_column");
+      setMeta(db, "last_indexed_commit", "stale");
+
+      createSchema(db);
+
+      expect(getMeta(db, "last_indexed_commit")).toBeUndefined();
+      expect(getMeta(db, "schema_version")).toBe(String(SCHEMA_VERSION));
+      expect(
+        db
+          .query(
+            "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column') ORDER BY name",
+          )
+          .all(),
+      ).toEqual([{ name: "imported_column" }, { name: "imported_line" }]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("getAllFileHashes is empty on fresh DB", () => {
     const db = openCodemapDatabase(":memory:");
     try {
