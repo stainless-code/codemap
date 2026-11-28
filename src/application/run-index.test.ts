@@ -18,6 +18,7 @@ import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import { computeIndexFreshness } from "./index-freshness";
 import { runCodemapIndex } from "./run-index";
+import { handleValidate } from "./tool-handlers";
 import { computeValidateRows } from "./validate-engine";
 
 let projectRoot: string;
@@ -216,6 +217,14 @@ describe("runCodemapIndex", () => {
       try {
         await runCodemapIndex(db, { mode: "full", quiet: true });
         const liveConfig = getCodemapConfig();
+        // A second request during the reindex must see the live project:
+        // base.ts exists only in the extracted base snapshot.
+        const liveValidate = handleValidate({ paths: ["base.ts"] });
+        expect(liveValidate).toEqual({
+          ok: true,
+          format: "json",
+          payload: [],
+        });
         const parsing = Promise.withResolvers<void>();
         const resume = Promise.withResolvers<void>();
         const parseFiles = workerPool.parseFilesParallel;
@@ -237,6 +246,7 @@ describe("runCodemapIndex", () => {
           expect(spy).toHaveBeenCalled();
           expect(getProjectRoot()).toBe(liveConfig.root);
           expect(getCodemapConfig()).toBe(liveConfig);
+          expect(handleValidate({ paths: ["base.ts"] })).toEqual(liveValidate);
         } finally {
           resume.resolve();
           spy.mockRestore();
