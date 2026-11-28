@@ -831,7 +831,7 @@ Uses the Rust-based `oxc-resolver` to resolve import specifiers to absolute file
 
 Only resolves to files within the indexed set (skips `node_modules` dependencies). Produces the `dependencies` table entries.
 
-**Coverage.** `computeResolutionCoverage` joins `imports.resolved_path` to `files.path` because the resolver records the path before checking the indexed set. The snapshot is persisted to `meta.resolution_coverage` after indexing, printed in the CLI summary (ending with one line: `Indexed <files> in <duration> · <size> database · <percent>% of local imports resolved`; quiet runs print nothing), and returned in `context.resolution_coverage` and `index_freshness.resolution_coverage`. Readers recompute snapshots that predate the `not_indexed` fields from the existing index rows. See [Resolution coverage](glossary.md#resolution-coverage--resolution_coverage) for the categories and warning threshold.
+**Coverage.** `computeResolutionCoverage` joins `imports.resolved_path` to `files.path` because the resolver records the path before checking the indexed set. The snapshot is persisted to `meta.resolution_coverage` after indexing, printed in the CLI summary (ending with one line: `Indexed <files> in <duration> · <size> database · <percent>% of local imports resolved`; quiet runs suppress progress logs, including the summary), and returned in `context.resolution_coverage` and `index_freshness.resolution_coverage`. Readers recompute snapshots that predate the `not_indexed` fields from the existing index rows. See [Resolution coverage](glossary.md#resolution-coverage--resolution_coverage) for the categories and warning threshold.
 
 ### Generic text files
 

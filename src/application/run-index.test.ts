@@ -658,7 +658,7 @@ describe("index summary line (#296)", () => {
     expect(formatDuration(61_000)).toBe("61.0s");
   });
 
-  test("an index run ends with the summary; quiet runs print nothing", async () => {
+  test("an index run ends with the summary; quiet runs omit it", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-summary-"));
     writeFileSync(join(root, "a.ts"), 'import { b } from "./b";\nb();\n');
     writeFileSync(join(root, "b.ts"), "export function b() {}\n");
@@ -670,7 +670,7 @@ describe("index summary line (#296)", () => {
       await runCodemapIndex(db, { mode: "full" });
       const lines = log.mock.calls.map((call) => String(call[0] ?? ""));
       expect(lines.at(-1)).toMatch(
-        /^ {2}Indexed 2 files in \d+ms · \d+(\.\d)? KB database · 100\.0% of local imports resolved$/,
+        /^ {2}Indexed 2 files in (\d+ms|\d+\.\ds) · \d+(\.\d)? KB database · 100\.0% of local imports resolved$/,
       );
 
       log.mockClear();
