@@ -173,7 +173,7 @@ export function refreshModuleResolution(): void {
   for (const resolver of Object.values(_resolvers)) resolver?.clearCache();
 }
 
-/** Retry relative paths and tsconfig aliases without package lookup. */
+/** Resolve local imports without searching node_modules. */
 export function createLocalModuleResolver() {
   const local: Partial<Record<ImporterKind, ResolverFactory>> = {};
   return (absoluteFilePath: string, source: string) => {
@@ -181,8 +181,6 @@ export function createLocalModuleResolver() {
     const resolver = (local[kind] ??= new ResolverFactory({
       ...resolverOptions(kind),
       modules: [],
-      exportsFields: [],
-      importsFields: [],
     }));
     return resolveSpecifier(resolver, absoluteFilePath, source);
   };

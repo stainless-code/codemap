@@ -833,7 +833,7 @@ The indexer uses git to detect changes since the last indexed commit:
 5. Deleting a file cascades to rows owned by that file. The indexer also clears incoming import targets and removes incoming dependency edges.
 6. Falls back to full rebuild if commit history is incompatible (e.g. force push, branch switch)
 
-When an incremental or targeted pass adds or removes files, the indexer retries unresolved local imports in unchanged files. It updates import targets and dependency edges in the same transaction as the file changes, then includes affected importers in the binding refresh.
+When an incremental or targeted pass adds or removes files, the indexer retries unresolved local imports in unchanged files. On additions it also checks whether a newly indexed file takes precedence over an existing target. These lookups support relative paths, tsconfig aliases, and package-local imports and self-references while skipping the `node_modules` search. The indexer updates import targets and replaces affected dependency edges in the same transaction as the file changes, then includes affected importers in the binding refresh.
 
 Product-shape constraint: [No split-brain incremental index](./roadmap.md#floors-v1-product-shape).
 

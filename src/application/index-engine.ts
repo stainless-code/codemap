@@ -44,7 +44,7 @@ import {
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
-import type { CodemapDatabase, DynamicImportRow } from "../db";
+import type { CodemapDatabase, DynamicImportRow, ImportRow } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
@@ -286,6 +286,7 @@ function refreshUnchangedImports(
   db: CodemapDatabase,
   parsedPaths: Set<string>,
   removedPaths: string[],
+  addedPaths: Set<string>,
 ): string[] {
   const changed = new Set<string>();
   for (const path of removedPaths) {
@@ -299,29 +300,45 @@ function refreshUnchangedImports(
   }
 
   // CSS @imports use line zero and are always stored unresolved.
-  const pending = db
-    .query<{ id: number; file_path: string; source: string }>(
-      "SELECT id, file_path, source FROM imports WHERE resolved_path IS NULL AND line_number > 0",
+  const candidates = db
+    .query<
+      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & { id: number }
+    >(
+      `SELECT id, file_path, source, resolved_path FROM imports
+       WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
     )
-    .all();
-  if (pending.length === 0) return [...changed];
+    .all(Number(addedPaths.size > 0));
 
   const root = getProjectRoot();
   const resolveLocal = createLocalModuleResolver();
   const targetExists = db.query("SELECT 1 FROM files WHERE path = ?");
-  const deps = [];
-  for (const row of pending) {
+  for (const row of candidates) {
     if (parsedPaths.has(row.file_path)) continue;
     const target = resolveLocal(join(root, row.file_path), row.source);
-    if (target === null || !targetExists.get(target)) continue;
+    if (target === null) continue;
+    if (
+      row.resolved_path === null
+        ? !targetExists.get(target)
+        : !addedPaths.has(target)
+    )
+      continue;
     db.run("UPDATE imports SET resolved_path = ? WHERE id = ?", [
       target,
       row.id,
     ]);
-    deps.push({ from_path: row.file_path, to_path: target });
     changed.add(row.file_path);
   }
-  if (deps.length > 0) insertDependencies(db, deps);
+
+  for (const file of changed) {
+    db.run("DELETE FROM dependencies WHERE from_path = ?", [file]);
+    db.run(
+      `INSERT INTO dependencies (from_path, to_path)
+       SELECT DISTINCT imports.file_path, imports.resolved_path
+       FROM imports JOIN files ON files.path = imports.resolved_path
+       WHERE imports.file_path = ?`,
+      [file],
+    );
+  }
   return [...changed];
 }
 
@@ -600,9 +617,10 @@ export async function indexFiles(
           .map((parsed) => parsed.relPath),
       ]),
     ].filter((path) => existingHashes.has(path) && !parsedPaths.has(path));
-    const fileSetChanged =
-      removedPaths.length > 0 ||
-      [...parsedPaths].some((path) => !existingHashes.has(path));
+    const addedPaths = new Set(
+      [...parsedPaths].filter((path) => !existingHashes.has(path)),
+    );
+    const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
     if (fileSetChanged) {
       refreshModuleResolution();
       for (const path of removedPaths) indexedPaths.delete(path);
@@ -626,7 +644,7 @@ export async function indexFiles(
       }
       indexed += insertParsedResults(db, parsedResults, indexedPaths);
       return fileSetChanged
-        ? refreshUnchangedImports(db, parsedPaths, removedPaths)
+        ? refreshUnchangedImports(db, parsedPaths, removedPaths, addedPaths)
         : [];
     });
 

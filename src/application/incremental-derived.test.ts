@@ -48,16 +48,20 @@ for (const mode of ["incremental", "files"] as const) {
         .all(...params);
     const snapshot = () => ({
       bindings: db
-        .query<
-          Record<string, unknown>
-        >(`SELECT r.file_path, r.line_start, r.column_start, r.name, r.kind,
+        .query<Record<string, unknown>>(
+          `SELECT r.file_path, r.line_start, r.column_start, r.name, r.kind,
         s.file_path AS target_file, s.name AS target_name, s.line_start AS target_line,
         b.resolution_kind, b.is_external FROM bindings b
         JOIN "references" r ON r.id=b.reference_id LEFT JOIN symbols s ON s.id=b.resolved_symbol_id
-        ORDER BY r.file_path, r.line_start, r.column_start, r.kind`)
+        ORDER BY r.file_path, r.line_start, r.column_start, r.kind`,
+        )
         .all(),
       imports: db
-        .query(
+        .query<{
+          file_path: string;
+          source: string;
+          resolved_path: string | null;
+        }>(
           "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number",
         )
         .all(),
@@ -94,6 +98,16 @@ for (const mode of ["incremental", "files"] as const) {
       put(
         "late-consumer.ts",
         "import { late } from './late';\nimport { late as aliased } from '@local/late';\nimport external from 'missing-package';\nexport const result = [late, aliased, external];\n",
+      );
+      mkdirSync(join(root, "lib"));
+      put("lib/index.ts", "export const value = 1;\n");
+      put(
+        "package.json",
+        JSON.stringify({ imports: { "#late": "./late.ts" } }),
+      );
+      put(
+        "resolution-consumer.ts",
+        "import { value } from './lib';\nimport { late } from '#late';\nexport const result = [value, late];\n",
       );
       git("add", ".");
       git("commit", "-qm", "fixture");
@@ -161,10 +175,28 @@ for (const mode of ["incremental", "files"] as const) {
         source: "./late",
         resolved_path: null,
       });
+      const resolutionImports = () =>
+        snapshot().imports.filter(
+          (row) => row.file_path === "resolution-consumer.ts",
+        );
+      expect(resolutionImports()).toEqual([
+        {
+          file_path: "resolution-consumer.ts",
+          source: "./lib",
+          resolved_path: "lib/index.ts",
+        },
+        {
+          file_path: "resolution-consumer.ts",
+          source: "#late",
+          resolved_path: null,
+        },
+      ]);
       put("late.ts", "export const late = 1;\n");
-      git("add", "late.ts");
+      put("lib.ts", "export const value = 2;\n");
+      git("add", "late.ts", "lib.ts");
       git("commit", "-qm", "add late module");
-      await update("late.ts");
+      await update("late.ts", "lib.ts");
+      const refreshedResolution = resolutionImports();
       expect(snapshot().imports).toContainEqual({
         file_path: "late-consumer.ts",
         source: "./late",
@@ -177,6 +209,19 @@ for (const mode of ["incremental", "files"] as const) {
       });
       const withCycle = snapshot();
       await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(resolutionImports()).toEqual([
+        {
+          file_path: "resolution-consumer.ts",
+          source: "./lib",
+          resolved_path: "lib.ts",
+        },
+        {
+          file_path: "resolution-consumer.ts",
+          source: "#late",
+          resolved_path: "late.ts",
+        },
+      ]);
+      expect(refreshedResolution).toEqual(resolutionImports());
       expect(withCycle).toEqual(snapshot());
 
       mkdirSync(join(root, "late"));
