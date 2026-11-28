@@ -49,7 +49,12 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
-import { resolveImports, resolveModuleSpecifier } from "../resolver";
+import {
+  createLocalModuleResolver,
+  refreshModuleResolution,
+  resolveImports,
+  resolveModuleSpecifier,
+} from "../resolver";
 import {
   getExcludeDirNames,
   getFts5Enabled,
@@ -275,6 +280,49 @@ function countParseFailures(results: readonly ParsedFile[]): number {
     if (parsed.error || parsed.parseError) failures++;
   }
   return failures;
+}
+
+function refreshUnchangedImports(
+  db: CodemapDatabase,
+  parsedPaths: Set<string>,
+  removedPaths: string[],
+): string[] {
+  const changed = new Set<string>();
+  for (const path of removedPaths) {
+    const stale = db
+      .query<{ file_path: string }>(
+        "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      )
+      .all(path);
+    for (const row of stale) changed.add(row.file_path);
+    db.run("DELETE FROM dependencies WHERE to_path = ?", [path]);
+  }
+
+  // CSS @imports use line zero and are always stored unresolved.
+  const pending = db
+    .query<{ id: number; file_path: string; source: string }>(
+      "SELECT id, file_path, source FROM imports WHERE resolved_path IS NULL AND line_number > 0",
+    )
+    .all();
+  if (pending.length === 0) return [...changed];
+
+  const root = getProjectRoot();
+  const resolveLocal = createLocalModuleResolver();
+  const targetExists = db.query("SELECT 1 FROM files WHERE path = ?");
+  const deps = [];
+  for (const row of pending) {
+    if (parsedPaths.has(row.file_path)) continue;
+    const target = resolveLocal(join(root, row.file_path), row.source);
+    if (target === null || !targetExists.get(target)) continue;
+    db.run("UPDATE imports SET resolved_path = ? WHERE id = ?", [
+      target,
+      row.id,
+    ]);
+    deps.push({ from_path: row.file_path, to_path: target });
+    changed.add(row.file_path);
+  }
+  if (deps.length > 0) insertDependencies(db, deps);
+  return [...changed];
 }
 
 function insertParsedResults(
@@ -538,6 +586,28 @@ export async function indexFiles(
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(parsedResults);
 
+    const parsedPaths = new Set(
+      parsedResults
+        .filter((parsed) => !parsed.error)
+        .map((parsed) => parsed.relPath),
+    );
+    const removedPaths = [
+      ...new Set([
+        ...readFailed,
+        ...(options?.deletedPaths ?? []),
+        ...parsedResults
+          .filter((parsed) => parsed.error)
+          .map((parsed) => parsed.relPath),
+      ]),
+    ].filter((path) => existingHashes.has(path) && !parsedPaths.has(path));
+    const fileSetChanged =
+      removedPaths.length > 0 ||
+      [...parsedPaths].some((path) => !existingHashes.has(path));
+    if (fileSetChanged) {
+      refreshModuleResolution();
+      for (const path of removedPaths) indexedPaths.delete(path);
+    }
+
     bindingScopePaths = expandBindingResolveScope(db, [
       ...toParse,
       ...readFailed,
@@ -555,13 +625,17 @@ export async function indexFiles(
         deleteFileData(db, parsed.relPath);
       }
       indexed += insertParsedResults(db, parsedResults, indexedPaths);
+      return fileSetChanged
+        ? refreshUnchangedImports(db, parsedPaths, removedPaths)
+        : [];
     });
 
-    transaction();
+    const refreshedImports = transaction();
     bindingScopePaths = [
       ...new Set([
         ...bindingScopePaths,
         ...expandBindingResolveScope(db, [
+          ...refreshedImports,
           ...toParse,
           ...readFailed,
           ...(options?.deletedPaths ?? []),
@@ -571,6 +645,7 @@ export async function indexFiles(
     heritageScopePaths = [
       ...new Set([
         ...filePaths,
+        ...refreshedImports,
         ...parsedResults.map((p) => p.relPath),
         ...(options?.deletedPaths ?? []),
       ]),

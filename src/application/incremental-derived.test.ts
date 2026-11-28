@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   unlinkSync,
   writeFileSync,
@@ -21,7 +23,7 @@ import { runCodemapIndex } from "./run-index";
 installCodemapTestTeardown();
 
 for (const mode of ["incremental", "files"] as const) {
-  test(`${mode}: recipes refresh cycles, barrel chains and added/deleted references; matches full`, async () => {
+  test(`${mode}: recipes refresh cycles, barrel chains and added/deleted references and late imports; matches full`, async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "derived-refresh-")));
     const db = openCodemapDatabase(":memory:");
     const put = (path: string, source: string) =>
@@ -54,6 +56,16 @@ for (const mode of ["incremental", "files"] as const) {
         JOIN "references" r ON r.id=b.reference_id LEFT JOIN symbols s ON s.id=b.resolved_symbol_id
         ORDER BY r.file_path, r.line_start, r.column_start, r.kind`)
         .all(),
+      imports: db
+        .query(
+          "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number",
+        )
+        .all(),
+      dependencies: db
+        .query(
+          "SELECT from_path, to_path FROM dependencies ORDER BY from_path, to_path",
+        )
+        .all(),
       cycles: recipe("circular-imports"),
       chains: recipe("barrel-chains"),
     });
@@ -75,10 +87,18 @@ for (const mode of ["incremental", "files"] as const) {
         "import { value } from './outer';\nexport const result = value;\n",
       );
       put("other.ts", "export const value = 2;\n");
+      put(
+        "tsconfig.json",
+        JSON.stringify({ compilerOptions: { paths: { "@local/*": ["./*"] } } }),
+      );
+      put(
+        "late-consumer.ts",
+        "import { late } from './late';\nimport { late as aliased } from '@local/late';\nimport external from 'missing-package';\nexport const result = [late, aliased, external];\n",
+      );
       git("add", ".");
       git("commit", "-qm", "fixture");
       initCodemap(resolveCodemapConfig(root, { include: ["**/*.ts"] }));
-      configureResolver(root, null);
+      configureResolver(root, join(root, "tsconfig.json"));
       await runCodemapIndex(db, { mode: "full", quiet: true });
       expect(recipe("circular-imports")).toEqual([]);
       put("a.ts", "import { b } from './b';\nexport const value = b;\n");
@@ -136,11 +156,46 @@ for (const mode of ["incremental", "files"] as const) {
         "import { value } from './a';\nexport const b = value + 0;\n",
       );
       await update("a.ts", "b.ts");
+      expect(snapshot().imports).toContainEqual({
+        file_path: "late-consumer.ts",
+        source: "./late",
+        resolved_path: null,
+      });
+      put("late.ts", "export const late = 1;\n");
+      git("add", "late.ts");
+      git("commit", "-qm", "add late module");
+      await update("late.ts");
+      expect(snapshot().imports).toContainEqual({
+        file_path: "late-consumer.ts",
+        source: "./late",
+        resolved_path: "late.ts",
+      });
+      expect(snapshot().imports).toContainEqual({
+        file_path: "late-consumer.ts",
+        source: "@local/late",
+        resolved_path: "late.ts",
+      });
       const withCycle = snapshot();
       await runCodemapIndex(db, { mode: "full", quiet: true });
       expect(withCycle).toEqual(snapshot());
+
+      mkdirSync(join(root, "late"));
+      renameSync(join(root, "late.ts"), join(root, "late/index.ts"));
+      git("add", "-A");
+      git("commit", "-qm", "rename late module");
+      await update("late.ts", "late/index.ts");
+      const afterRename = snapshot();
+      expect(afterRename.dependencies).toContainEqual({
+        from_path: "late-consumer.ts",
+        to_path: "late/index.ts",
+      });
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(afterRename).toEqual(snapshot());
       unlinkSync(join(root, "other.ts"));
-      await update("other.ts");
+      unlinkSync(join(root, "late/index.ts"));
+      git("add", "-A");
+      git("commit", "-qm", "delete modules");
+      await update("other.ts", "late/index.ts");
       const incremental = snapshot();
       await runCodemapIndex(db, { mode: "full", quiet: true });
       expect(incremental).toEqual(snapshot());

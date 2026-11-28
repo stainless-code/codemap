@@ -76,9 +76,14 @@ function getResolver(kind: ImporterKind): ResolverFactory {
       "Codemap: configureResolver() must run before resolving imports",
     );
   }
-  let resolver = _resolvers[kind];
-  if (!resolver) {
-    const options: ConstructorParameters<typeof ResolverFactory>[0] = {
+  return (_resolvers[kind] ??= new ResolverFactory(resolverOptions(kind)));
+}
+
+function resolverOptions(
+  kind: ImporterKind,
+): NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> {
+  const options: NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> =
+    {
       conditionNames: ["node", "import"],
       extensions: [
         ".ts",
@@ -95,13 +100,10 @@ function getResolver(kind: ImporterKind): ResolverFactory {
       extensionAlias: EXTENSION_ALIAS[kind],
       mainFields: ["module", "main"],
     };
-    if (_tsconfigPath) {
-      options.tsconfig = { configFile: _tsconfigPath };
-    }
-    resolver = new ResolverFactory(options);
-    _resolvers[kind] = resolver;
+  if (_tsconfigPath) {
+    options.tsconfig = { configFile: _tsconfigPath };
   }
-  return resolver;
+  return options;
 }
 
 /**
@@ -144,8 +146,19 @@ export function resolveModuleSpecifier(
   absoluteFilePath: string,
   source: string,
 ): string | null {
+  return resolveSpecifier(
+    getResolver(importerKind(absoluteFilePath)),
+    absoluteFilePath,
+    source,
+  );
+}
+
+function resolveSpecifier(
+  resolver: ResolverFactory,
+  absoluteFilePath: string,
+  source: string,
+): string | null {
   const root = _projectRoot!;
-  const resolver = getResolver(importerKind(absoluteFilePath));
   try {
     const result = resolver.resolveFileSync(absoluteFilePath, source);
     if (!result.path) return null;
@@ -153,4 +166,24 @@ export function resolveModuleSpecifier(
   } catch {
     return null;
   }
+}
+
+/** Refresh filesystem lookups before resolving imports after a file-set change. */
+export function refreshModuleResolution(): void {
+  for (const resolver of Object.values(_resolvers)) resolver?.clearCache();
+}
+
+/** Retry relative paths and tsconfig aliases without package lookup. */
+export function createLocalModuleResolver() {
+  const local: Partial<Record<ImporterKind, ResolverFactory>> = {};
+  return (absoluteFilePath: string, source: string) => {
+    const kind = importerKind(absoluteFilePath);
+    const resolver = (local[kind] ??= new ResolverFactory({
+      ...resolverOptions(kind),
+      modules: [],
+      exportsFields: [],
+      importsFields: [],
+    }));
+    return resolveSpecifier(resolver, absoluteFilePath, source);
+  };
 }
