@@ -37,7 +37,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, resolve, sep } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 
 import { hashContent } from "../hash";
 import {
@@ -363,7 +363,10 @@ type ApplyTarget =
   | { ok: false; path: string; reason: ConflictReason };
 
 function isGitMetadata(path: string): boolean {
-  return path.split(sep).some((segment) => segment.toLowerCase() === ".git");
+  // Either separator: callers may pass resolve() output or POSIX-style rows.
+  return path
+    .split(/[\\/]/)
+    .some((segment) => segment.toLowerCase() === ".git");
 }
 
 function resolveApplyTarget(
