@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 actions:
   - type: review-deep-nesting
     auto_fixable: false

@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 actions:
   - type: review-test-status
     description: "Every test block flagged as `.skip`, `.only`, or `.todo`. `.only` rows are red-flag (would silently skip everything else in CI). `.skip` and `.todo` accumulate as tech debt — track over time."

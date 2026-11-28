@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 actions:
   - type: review-import-cycle
     auto_fixable: false

@@ -13,7 +13,7 @@ import {
 import {
   getQueryRecipeParams,
   getQueryRecipeSql,
-  listQueryRecipeIds,
+  unknownQueryRecipeMessage,
 } from "../application/query-recipes";
 import {
   mergeParams,
@@ -326,9 +326,8 @@ async function runRecipeApply(opts: {
   projectRoot: string;
 }): Promise<void> {
   if (getQueryRecipeSql(opts.recipeId) === undefined) {
-    const known = listQueryRecipeIds().join(", ");
     emitError(
-      `codemap apply: unknown recipe "${opts.recipeId}". Known: ${known}.`,
+      unknownQueryRecipeMessage(opts.recipeId, "codemap apply"),
       opts.json,
     );
     return;

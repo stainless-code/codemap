@@ -1,4 +1,5 @@
 ---
+category: Apply / migrate
 params:
   - name: old
     type: string

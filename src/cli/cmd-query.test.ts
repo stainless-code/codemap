@@ -614,7 +614,7 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     expect(r.kind).toBe("error");
     if (r.kind === "error") {
       expect(r.message).toContain("unknown recipe");
-      expect(r.message).toContain("codemap query --recipes-json");
+      expect(r.message).toContain("codemap recipes <term>");
     }
   });
 

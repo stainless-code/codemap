@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 actions:
   - type: review-cleanup-priority
     auto_fixable: false

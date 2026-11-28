@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 actions:
   - type: review-refactor-impact
     auto_fixable: false

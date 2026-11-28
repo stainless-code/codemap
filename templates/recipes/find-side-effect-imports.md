@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 params: []
 actions:
   - type: navigate-to-definition

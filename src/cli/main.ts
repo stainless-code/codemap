@@ -132,6 +132,12 @@ Copies bundled agent templates into .agents/ under the project root.
     return;
   }
 
+  if (rest[0] === "recipes") {
+    const { runRecipesCmd } = await import("./cmd-recipes.js");
+    runRecipesCmd({ root, stateDir }, rest.slice(1));
+    return;
+  }
+
   validateIndexModeArgs(rest);
 
   if (rest[0] === "context") {
@@ -659,7 +665,6 @@ Copies bundled agent templates into .agents/ under the project root.
     const {
       parseQueryRest,
       printQueryCmdHelp,
-      printRecipesCatalogJson,
       printRecipeSqlToStdout,
       runDropBaselineCmd,
       runListBaselinesCmd,
@@ -677,6 +682,7 @@ Copies bundled agent templates into .agents/ under the project root.
       process.exit(1);
     }
     if (parsed.kind === "recipesCatalog") {
+      const { printRecipesCatalogJson } = await import("./cmd-recipes.js");
       printRecipesCatalogJson({ root, stateDir });
       return;
     }

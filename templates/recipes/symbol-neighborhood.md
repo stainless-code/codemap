@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 params:
   - name: name
     type: string

@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 actions:
   - type: review-for-deletion
     auto_fixable: false

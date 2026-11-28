@@ -1,4 +1,5 @@
 ---
+category: Smells & quality
 actions:
   - type: review-large-function
     auto_fixable: false

@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 actions:
   - type: split-barrel
     description: "Confirm this is an intentional public-API surface; if it's accidental fan-out, consider splitting into smaller barrels."

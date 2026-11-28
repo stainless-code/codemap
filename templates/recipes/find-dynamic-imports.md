@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 params: []
 actions:
   - type: navigate-to-reference

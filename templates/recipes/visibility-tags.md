@@ -1,4 +1,5 @@
 ---
+category: Symbol & reference lookup
 actions:
   - type: flag-non-public
     description: "Treat as not part of the public API unless visibility = 'public': don't import from package consumers; check the visibility tag before extending re-exports."

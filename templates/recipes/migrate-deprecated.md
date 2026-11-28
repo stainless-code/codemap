@@ -1,4 +1,5 @@
 ---
+category: Apply / migrate
 params:
   - name: symbol
     type: string

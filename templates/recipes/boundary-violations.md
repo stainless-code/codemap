@@ -1,4 +1,5 @@
 ---
+category: CI / dead code / boundaries
 actions:
   - type: review-boundary-violation
     description: "Either move the import to satisfy the rule, broaden the rule, or document the exception. Codemap never auto-fixes."

@@ -1367,6 +1367,8 @@ describe("MCP server — resources", () => {
       expect(parsed[0]).toMatchObject({
         id: expect.any(String),
         description: expect.any(String),
+        category: expect.any(String),
+        example: expect.stringContaining("codemap query --recipe"),
         sql: expect.any(String),
       });
     } finally {

@@ -1,4 +1,5 @@
 ---
+category: Coverage & churn risk
 actions:
   - type: review-test-coverage
     auto_fixable: false

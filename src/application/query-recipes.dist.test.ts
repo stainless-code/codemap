@@ -38,4 +38,21 @@ describe("resolveBundledRecipesDir — published artifact path resolution", () =
     expect(catalog.length).toBeGreaterThan(0);
     expect(catalog.some((r) => r.source === "bundled")).toBe(true);
   });
+
+  it("assigns every bundled recipe a catalog category", () => {
+    const categories = [
+      "Apply / migrate",
+      "CI / dead code / boundaries",
+      "Coverage & churn risk",
+      "Graphs & types",
+      "Index / ops",
+      "Smells & quality",
+      "Symbol & reference lookup",
+    ];
+    for (const recipe of listQueryRecipeCatalog()) {
+      if (recipe.source === "bundled") {
+        expect(categories).toContain(recipe.category);
+      }
+    }
+  });
 });

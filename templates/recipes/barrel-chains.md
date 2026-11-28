@@ -1,4 +1,5 @@
 ---
+category: Graphs & types
 actions:
   - type: review-barrel-chain
     description: "Each row resolves one re-export to its terminal definition site. `hops > 1` means the export travels through multiple barrel files before landing — common in monorepos, sometimes a sign of over-aggregated index.ts files. `truncated = 1` indicates the walk could not establish a terminal binding. Star exports with distinct terminal bindings for the same name are omitted."
