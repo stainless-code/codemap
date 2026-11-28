@@ -14,7 +14,10 @@ import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
+import { computeIndexFreshness } from "./index-freshness";
 import { runCodemapIndex } from "./run-index";
+import { computeValidateRows } from "./validate-engine";
 
 let projectRoot: string;
 
@@ -44,6 +47,23 @@ function commitAll(message: string): string {
 }
 
 describe("runCodemapIndex", () => {
+  const inheritedGitEnv = new Map<string, string>();
+
+  beforeEach(() => {
+    // Git hooks export an index path belonging to the outer checkout.
+    for (const [key, value] of Object.entries(process.env)) {
+      if (key.startsWith("GIT_") && value !== undefined) {
+        inheritedGitEnv.set(key, value);
+        delete process.env[key];
+      }
+    }
+  });
+
+  afterEach(() => {
+    for (const [key, value] of inheritedGitEnv) process.env[key] = value;
+    inheritedGitEnv.clear();
+  });
+
   test("incremental on empty DB creates schema first (no missing meta table)", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-run-index-"));
     writeFileSync(join(root, "package.json"), "{}");
@@ -55,8 +75,12 @@ describe("runCodemapIndex", () => {
       await expect(
         runCodemapIndex(db, { mode: "incremental", quiet: true }),
       ).resolves.toBeDefined();
+      expect(db.query("SELECT path FROM files").all()).toEqual([
+        { path: "package.json" },
+      ]);
     } finally {
       db.close();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -73,6 +97,131 @@ describe("runCodemapIndex", () => {
 
     afterEach(() => {
       rmSync(projectRoot, { recursive: true, force: true });
+    });
+
+    test("full indexing with an explicit commit honors Git ignores, negations, and tracked files", async () => {
+      mkdirSync(join(projectRoot, "generated"));
+      writeFileSync(join(projectRoot, "tracked.ts"), "export const x = 1;");
+      const commit = commitAll("add tracked source");
+      writeFileSync(
+        join(projectRoot, ".gitignore"),
+        "tracked.ts\ngenerated/*\n!generated/keep.ts\n",
+      );
+      writeFileSync(
+        join(projectRoot, "generated/keep.ts"),
+        "export const y = 1;",
+      );
+      writeFileSync(
+        join(projectRoot, "generated/dead.ts"),
+        "export function dead() {}",
+      );
+
+      const db = openDb();
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true, commit });
+        expect(db.query("SELECT path FROM files ORDER BY path").all()).toEqual([
+          { path: "generated/keep.ts" },
+          { path: "tracked.ts" },
+        ]);
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    test("a Git-ignored secret is absent from full-text search", async () => {
+      initCodemap(resolveCodemapConfig(projectRoot, { fts5: true }));
+      writeFileSync(join(projectRoot, ".gitignore"), "secrets.json\n");
+      writeFileSync(
+        join(projectRoot, "secrets.json"),
+        '{"token":"mocksecrettoken"}',
+      );
+      writeFileSync(
+        join(projectRoot, "package.json"),
+        '{"name":"publictoken"}',
+      );
+
+      const db = openDb();
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        const search = db.query(
+          "SELECT file_path AS path FROM source_fts WHERE source_fts MATCH ?",
+        );
+        expect(search.all("publictoken")).toEqual([{ path: "package.json" }]);
+        expect(search.all("mocksecrettoken")).toEqual([]);
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    test.each(["full", "incremental"] as const)(
+      "%s indexing purges a file that became Git-ignored",
+      async (mode) => {
+        initCodemap(resolveCodemapConfig(projectRoot, { fts5: true }));
+        writeFileSync(join(projectRoot, "package.json"), "{}");
+        commitAll("add package");
+        writeFileSync(
+          join(projectRoot, "secrets.json"),
+          '{"token":"mocksecrettoken"}',
+        );
+
+        const db = openDb();
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          const search = () =>
+            db
+              .query(
+                "SELECT file_path AS path FROM source_fts WHERE source_fts MATCH 'mocksecrettoken'",
+              )
+              .all();
+          expect(search()).toEqual([{ path: "secrets.json" }]);
+          writeFileSync(join(projectRoot, ".gitignore"), "secrets.json\n");
+          if (mode === "incremental") {
+            expect(
+              computeIndexFreshness(db, { include_disk_drift: true })
+                .disk_ahead_of_index,
+            ).toBe(true);
+          }
+
+          expect((await runCodemapIndex(db, { mode, quiet: true })).mode).toBe(
+            mode,
+          );
+          expect(db.query("SELECT path FROM files").all()).toEqual([
+            { path: "package.json" },
+          ]);
+          expect(search()).toEqual([]);
+          expect(computeValidateRows(db, projectRoot, [])).toEqual([]);
+          expect(
+            computeIndexFreshness(db, { include_disk_drift: true })
+              .disk_ahead_of_index,
+          ).toBe(false);
+        } finally {
+          closeDb(db);
+        }
+      },
+    );
+
+    test("audit --base indexes Git archives under the parent's ignored cache", async () => {
+      writeFileSync(join(projectRoot, ".gitignore"), ".codemap/audit-cache/\n");
+      writeFileSync(join(projectRoot, "base.ts"), "export const x = 1;");
+      const base = commitAll("add base source");
+      git(["rm", "base.ts"]);
+      commitAll("delete base source");
+
+      const db = openDb();
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        const audit = await runAuditFromRef({
+          db,
+          ref: base,
+          projectRoot,
+          reindex: makeWorktreeReindex(),
+        });
+        expect(audit).toMatchObject({
+          deltas: { files: { removed: [{ path: "base.ts" }] } },
+        });
+      } finally {
+        closeDb(db);
+      }
     });
 
     test("deletes and re-indexes in one incremental run when both change", async () => {
