@@ -1,7 +1,7 @@
 [
   {
-    "total_calls": 70,
-    "resolved_calls": 45,
+    "total_calls": 71,
+    "resolved_calls": 46,
     "method_calls_deferred": 23,
     "unresolved_queue": 2,
     "residual_meta": "2"

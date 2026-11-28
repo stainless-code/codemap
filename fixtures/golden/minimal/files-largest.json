@@ -118,11 +118,5 @@
     "line_count": 11,
     "size": 238,
     "language": "json"
-  },
-  {
-    "path": "src/bench/method-call-sites.ts",
-    "line_count": 11,
-    "size": 204,
-    "language": "ts"
   }
 ]

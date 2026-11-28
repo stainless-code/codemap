@@ -38,9 +38,5 @@
   {
     "from_path": "src/bench/jsx-synthesis/PageShell.tsx",
     "deps": 1
-  },
-  {
-    "from_path": "src/bench/stale-multi-import.ts",
-    "deps": 1
   }
 ]

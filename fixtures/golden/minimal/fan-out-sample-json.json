@@ -48,10 +48,5 @@
     "from_path": "src/bench/jsx-synthesis/PageShell.tsx",
     "deps": 1,
     "sample_targets": "[\"src/bench/jsx-synthesis/ChildCard.tsx\"]"
-  },
-  {
-    "from_path": "src/bench/stale-multi-import.ts",
-    "deps": 1,
-    "sample_targets": "[\"src/bench/stale-multi-helpers.ts\"]"
   }
 ]
