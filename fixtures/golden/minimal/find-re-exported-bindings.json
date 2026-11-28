@@ -1,30 +1,44 @@
 [
   {
     "file_path": "src/consumer.ts",
-    "name": "ProductCard",
+    "name": "ApiBridge",
     "line_start": 3,
     "column_start": 9,
     "resolution_kind": "re-exported"
   },
   {
     "file_path": "src/consumer.ts",
-    "name": "ShopButton",
+    "name": "ProductCard",
     "line_start": 3,
-    "column_start": 22,
+    "column_start": 20,
     "resolution_kind": "re-exported"
   },
   {
     "file_path": "src/consumer.ts",
     "name": "ShopButton",
+    "line_start": 3,
+    "column_start": 33,
+    "resolution_kind": "re-exported"
+  },
+  {
+    "file_path": "src/consumer.ts",
+    "name": "ApiBridge",
     "line_start": 26,
     "column_start": 23,
     "resolution_kind": "re-exported"
   },
   {
     "file_path": "src/consumer.ts",
+    "name": "ShopButton",
+    "line_start": 26,
+    "column_start": 34,
+    "resolution_kind": "re-exported"
+  },
+  {
+    "file_path": "src/consumer.ts",
     "name": "ProductCard",
     "line_start": 26,
-    "column_start": 35,
+    "column_start": 46,
     "resolution_kind": "re-exported"
   }
 ]

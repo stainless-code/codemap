@@ -100,16 +100,6 @@
     "reason": "no_callers_and_coverage_unmeasured"
   },
   {
-    "name": "ApiBridge",
-    "kind": "function",
-    "file_path": "src/components/shop/ApiBridge.tsx",
-    "line_start": 4,
-    "coverage_pct": 0,
-    "caller_count": 0,
-    "confidence": "medium",
-    "reason": "no_callers_and_coverage_unmeasured"
-  },
-  {
     "name": "FormatPrice",
     "kind": "function",
     "file_path": "src/components/shop/ShopButton.tsx",
