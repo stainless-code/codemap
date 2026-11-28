@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 import { getDatabasePath } from "./runtime";
 import { retrySqliteBusy } from "./sqlite-busy";
+import { hasMultipleStatements } from "./sqlite-statements";
 
 const require = createRequire(import.meta.url);
 
@@ -48,7 +49,7 @@ function runSql(inner: SqliteInner, sql: string, params?: BindValues): void {
     };
     // A transaction may need to restart from its original snapshot. A batch
     // may have already committed earlier statements.
-    if (inner.inTransaction || statement.includes(";")) {
+    if (inner.inTransaction || hasMultipleStatements(statement)) {
       run();
     } else {
       retrySqliteBusy("statement execution", run);
