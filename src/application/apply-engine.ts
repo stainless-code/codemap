@@ -30,7 +30,13 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
 import {
@@ -324,10 +330,12 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 
     const newContent = fileLines.join("\n");
     const absPath = resolve(resolvedRoot, filePath);
+    const mode = lstatSync(absPath).mode & 0o7777;
     // POSIX-atomic when src + dst share a filesystem (true for siblings) —
     // concurrent readers see pre- or post-rename content, never a torn write.
     const tempPath = `${absPath}.codemap-apply-${randomBytes(6).toString("hex")}.tmp`;
     writeFileSync(tempPath, newContent, "utf8");
+    chmodSync(tempPath, mode);
     renameSync(tempPath, absPath);
 
     writtenFiles.push({ file_path: filePath, rows_applied: edits.length });
