@@ -4,6 +4,7 @@ import {
   resolveStateDir,
 } from "../application/state-dir";
 import { loadUserConfig, resolveCodemapConfig } from "../config";
+import { canonicalFsPath } from "../path-containment";
 import { configureResolver } from "../resolver";
 import {
   getProjectRoot,
@@ -35,13 +36,18 @@ export async function bootstrapCodemap(
   // <state-dir>/config.json from `ensureStateConfig` doesn't miss a
   // first-run consumer's read. State-dir is resolved upfront via the
   // same precedence config will use.
-  const stateDir = resolveStateDir({ root: opts.root, cliFlag: opts.stateDir });
+  // Canonical spellings up front so the sanity check below compares like with
+  // like on symlinked roots (resolveCodemapConfig canonicalizes too).
+  const root = canonicalFsPath(opts.root);
+  const stateDir = canonicalFsPath(
+    resolveStateDir({ root, cliFlag: opts.stateDir }),
+  );
   ensureStateGitignore(stateDir);
   ensureStateConfig(stateDir);
 
-  const user = await loadUserConfig(opts.root, opts.configFile, { stateDir });
+  const user = await loadUserConfig(root, opts.configFile, { stateDir });
   initCodemap(
-    resolveCodemapConfig(opts.root, user, {
+    resolveCodemapConfig(root, user, {
       stateDir,
       fts5Cli: opts.fts5Cli,
       churnSinceCli: opts.churnSinceCli,
