@@ -65,7 +65,7 @@ export function resolveEffectiveSnippetBudget(
 export interface SourceCharBudgetResult<
   T extends { source?: string | undefined },
 > {
-  items: T[];
+  items: (T & { source_truncated?: boolean })[];
   truncated: boolean;
 }
 
@@ -79,6 +79,23 @@ export function applySourceCharBudget<
   for (const item of items) {
     const len = item.source?.length ?? 0;
     if (used + len > budget) {
+      if (out.length === 0 && item.source !== undefined) {
+        let end = Math.floor(budget);
+        const before = item.source.charCodeAt(end - 1);
+        const after = item.source.charCodeAt(end);
+        if (
+          before >= 0xd800 &&
+          before <= 0xdbff &&
+          after >= 0xdc00 &&
+          after <= 0xdfff
+        )
+          end--;
+        out.push({
+          ...item,
+          source: item.source.slice(0, end),
+          source_truncated: true,
+        });
+      }
       return { items: out, truncated: true };
     }
     out.push(item);

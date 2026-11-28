@@ -155,6 +155,27 @@ describe("applySourceCharBudget", () => {
     expect(r.truncated).toBe(true);
   });
 
+  it("cuts and marks an oversized first item", () => {
+    expect(applySourceCharBudget([{ source: "abcdef" }], 4)).toEqual({
+      items: [{ source: "abcd", source_truncated: true }],
+      truncated: true,
+    });
+  });
+
+  it("returns no items for a zero budget", () => {
+    expect(applySourceCharBudget([{ source: "abc" }], 0)).toEqual({
+      items: [],
+      truncated: true,
+    });
+  });
+
+  it("does not split a surrogate pair", () => {
+    expect(applySourceCharBudget([{ source: "ab😀cd" }], 3)).toEqual({
+      items: [{ source: "ab", source_truncated: true }],
+      truncated: true,
+    });
+  });
+
   it("defaults budget constant is 15k", () => {
     expect(DEFAULT_OUTPUT_CHAR_BUDGET).toBe(15_000);
   });

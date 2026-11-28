@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
@@ -179,6 +180,32 @@ describe("CLI parity e2e — fixtures/minimal", () => {
     expect(payload.center.matches.length).toBeGreaterThan(0);
     expect(Array.isArray(payload.neighborhood)).toBe(true);
   });
+
+  it("returns a marked partial snippet for an oversized function", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-large-snippet-"));
+    try {
+      writeFileSync(
+        join(root, "large.ts"),
+        `export function enormous() {\n${"  console.log('a deliberately long line of source code');\n".repeat(800)}}\n`,
+      );
+      const env = { CODEMAP_ROOT: root };
+      expect((await runCli(["--full"], { env })).exitCode).toBe(0);
+      const result = await runCli(
+        ["node", "enormous", "--include-snippets", "--compact"],
+        { env },
+      );
+      expect(result.exitCode).toBe(0);
+      const payload = JSON.parse(result.out) as {
+        truncated: boolean;
+        snippets: { source: string; source_truncated: boolean }[];
+      };
+      expect(payload.truncated).toBe(true);
+      expect(payload.snippets[0]?.source.length).toBeGreaterThan(0);
+      expect(payload.snippets[0]?.source_truncated).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it("context --include-snippets returns start_here with hub leaders", async () => {
     const r = await runCli(["context", "--include-snippets"], {

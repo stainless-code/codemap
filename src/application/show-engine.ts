@@ -216,6 +216,7 @@ export function buildShowResult(matches: SymbolMatch[]): ShowResult {
  * `missing` (true when the file no longer exists on disk).
  */
 export interface SnippetMatch extends SymbolMatch {
+  source_truncated?: boolean;
   source: string | undefined;
   stale: boolean;
   missing: boolean;
