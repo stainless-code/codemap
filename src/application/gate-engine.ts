@@ -9,9 +9,9 @@ import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { makeWorktreeReindex } from "./audit-engine";
 import {
-  getOrPopulateWorktree,
   gitSpawnEnv,
   resolveMergeBase,
+  withWorktreeSnapshot,
 } from "./audit-worktree";
 import { attachActions, executeQuery } from "./query-engine";
 import {
@@ -110,44 +110,7 @@ export async function runGates(
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = introduced ?? changed;
   let changedFiles: Set<string> | undefined;
-  let baseDb: CodemapDatabase | undefined;
-  try {
-    if (scoped !== undefined) {
-      if (base === undefined) {
-        throw new Error(
-          `Gate "${scoped.name}" scope "${scoped.scope}" requires --base <ref>.`,
-        );
-      }
-      const resolved = resolveMergeBase(base, root);
-      if ("error" in resolved) {
-        throw new Error(
-          `Gate "${scoped.name}": ${resolved.error.replace(/^codemap audit: /, "")}`,
-        );
-      }
-      if (changed !== undefined) {
-        const files = getFilesChangedSince(resolved.sha, root, gitSpawnEnv());
-        if (!files.ok)
-          throw new Error(
-            `Gate "${changed.name}": ${files.error.replace(/^--changed-since/, "--base")}`,
-          );
-        changedFiles = files.files;
-      }
-      if (introduced !== undefined) {
-        const entry = await getOrPopulateWorktree({
-          projectRoot: root,
-          sha: resolved.sha,
-          reindex: makeWorktreeReindex({ pinDatabaseToCache: true }),
-        });
-        if ("error" in entry) {
-          throw new Error(
-            `Gate "${introduced.name}" --base: ${entry.error.replace(/^codemap audit: /, "")}`,
-          );
-        }
-        baseDb = openCodemapDatabase(entry.dbPath);
-        baseDb.run("PRAGMA query_only = 1");
-      }
-    }
-
+  function evaluate(baseDb?: CodemapDatabase) {
     const gates = config.map((gate) =>
       evaluateGate(gate, root, baseDb, changedFiles),
     );
@@ -158,7 +121,50 @@ export async function runGates(
         ? "warn"
         : "pass";
     return { status, gates };
-  } finally {
-    baseDb?.close();
   }
+
+  if (scoped === undefined) return evaluate();
+  if (base === undefined) {
+    throw new Error(
+      `Gate "${scoped.name}" scope "${scoped.scope}" requires --base <ref>.`,
+    );
+  }
+  const resolved = resolveMergeBase(base, root);
+  if ("error" in resolved) {
+    throw new Error(
+      `Gate "${scoped.name}": ${resolved.error.replace(/^codemap audit: /, "")}`,
+    );
+  }
+  if (changed !== undefined) {
+    const files = getFilesChangedSince(resolved.sha, root, gitSpawnEnv());
+    if (!files.ok)
+      throw new Error(
+        `Gate "${changed.name}": ${files.error.replace(/^--changed-since/, "--base")}`,
+      );
+    changedFiles = files.files;
+  }
+  if (introduced === undefined) return evaluate();
+
+  const result = await withWorktreeSnapshot(
+    {
+      projectRoot: root,
+      sha: resolved.sha,
+      reindex: makeWorktreeReindex({ pinDatabaseToCache: true }),
+    },
+    (entry) => {
+      const baseDb = openCodemapDatabase(entry.dbPath);
+      try {
+        baseDb.run("PRAGMA query_only = 1");
+        return evaluate(baseDb);
+      } finally {
+        baseDb.close();
+      }
+    },
+  );
+  if ("error" in result) {
+    throw new Error(
+      `Gate "${introduced.name}" --base: ${result.error.replace(/^codemap audit: /, "")}`,
+    );
+  }
+  return result;
 }

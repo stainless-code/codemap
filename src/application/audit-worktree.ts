@@ -155,10 +155,22 @@ export interface PopulateOpts extends WorktreeCacheOpts {
   reindex: (worktreePath: string, commit: string) => Promise<void>;
 }
 
-export async function getOrPopulateWorktree(
+/**
+ * Use a cache entry synchronously on a hit or immediately after publication,
+ * before another population can evict it.
+ */
+export async function withWorktreeSnapshot<T>(
+  opts: PopulateOpts,
+  use: (entry: PopulatedCacheEntry) => T,
+): Promise<T | WorktreeError> {
+  const hit = lookupCacheEntry(opts.sha, opts);
+  return hit === undefined ? populateWorktreeAndUse(opts, use) : use(hit);
+}
+
+export function populateWorktree(
   opts: PopulateOpts,
 ): Promise<PopulatedCacheEntry | WorktreeError> {
-  return lookupCacheEntry(opts.sha, opts) ?? populateWorktree(opts);
+  return populateWorktreeAndUse(opts, (entry) => entry);
 }
 
 /**
@@ -168,9 +180,10 @@ export async function getOrPopulateWorktree(
  * dirs are removed in `finally` so `.codemap/audit-cache/.tmp.*` never
  * accumulates.
  */
-export async function populateWorktree(
+async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
-): Promise<PopulatedCacheEntry | WorktreeError> {
+  use: (entry: PopulatedCacheEntry) => T,
+): Promise<T | WorktreeError> {
   const cacheRoot = join(opts.projectRoot, CACHE_DIR_NAME);
   mkdirSync(cacheRoot, { recursive: true });
 
@@ -235,7 +248,7 @@ export async function populateWorktree(
       // entry and fall through to cache-hit. The temp dir is removed in
       // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
-      if (winner !== undefined) return winner;
+      if (winner !== undefined) return use(winner);
       // Unexpected: rename failed AND no winner present. Surface a clean
       // error rather than poisoning subsequent runs.
       return {
@@ -254,12 +267,12 @@ export async function populateWorktree(
   // re-populate and return-dead-path).
   evictIfOverLimits(opts.projectRoot, finalPath);
 
-  return {
+  return use({
     worktreePath: finalPath,
     dbPath: worktreeDatabasePath(finalPath),
     sha: opts.sha,
     indexedAt: Date.now(),
-  };
+  });
 }
 
 /**

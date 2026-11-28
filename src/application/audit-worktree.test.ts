@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -404,6 +405,51 @@ describe("runAuditFromRef — end-to-end against a fixture repo", () => {
       reindex: countingReindex,
     });
     expect(reindexCalls).toBe(1);
+  });
+
+  it("reads a cache hit before a concurrent ref can evict it", async () => {
+    const cached = await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: fakeReindex,
+    });
+    if ("error" in cached) throw new Error(cached.error);
+
+    // Fill the default cache budget and make the cached base the oldest entry.
+    for (let i = 0; i < 5; i += 1) {
+      mkdirSync(join(cached.worktreePath, "..", `filler-${i}`));
+    }
+    utimesSync(cached.worktreePath, 0, 0);
+
+    const ready = Promise.withResolvers<void>();
+    const publish = Promise.withResolvers<void>();
+    const population = populateWorktree({
+      projectRoot,
+      sha: headSha,
+      reindex: (worktreePath) => {
+        void fakeReindex(worktreePath).then(ready.resolve, ready.reject);
+        return publish.promise;
+      },
+    });
+    await ready.promise;
+
+    // Queue publication while the audit starts on the cached base.
+    publish.resolve();
+    const [result, populated] = await Promise.all([
+      runAuditFromRef({
+        db: db(),
+        ref: baseSha,
+        projectRoot,
+        reindex: fakeReindex,
+      }),
+      population,
+    ]);
+
+    expect(populated).toMatchObject({ sha: headSha });
+    expect(existsSync(cached.dbPath)).toBe(false);
+    expect(result).toMatchObject({
+      deltas: { files: { removed: [{ path: "src/a.ts" }] } },
+    });
   });
 
   it("per-delta override uses query_baselines for that delta only", async () => {

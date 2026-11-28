@@ -12,9 +12,9 @@ import {
 import { enterRuntimeSwap, exitRuntimeSwap } from "../runtime-swap";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
-  getOrPopulateWorktree,
   isGitRepo,
   resolveSha,
+  withWorktreeSnapshot,
   worktreeDatabasePath,
 } from "./audit-worktree";
 import { getCurrentCommit } from "./index-engine";
@@ -510,63 +510,62 @@ export async function runAuditFromRef(
   if ("error" in resolved) return { error: resolved.error };
   const sha = resolved.sha;
 
-  const entry = await getOrPopulateWorktree({
-    projectRoot: opts.projectRoot,
-    sha,
-    reindex: opts.reindex,
-  });
-  if ("error" in entry) return { error: entry.error };
+  const result = await withWorktreeSnapshot(
+    { projectRoot: opts.projectRoot, sha, reindex: opts.reindex },
+    (entry): AuditEnvelope | AuditError => {
+      const baseDb = openCodemapDatabase(entry.dbPath);
+      try {
+        const deltas: Record<string, AuditDelta> = {};
+        const overrides = opts.perDeltaOverrides ?? {};
+        for (const spec of V1_DELTAS) {
+          const overrideName = overrides[spec.key];
+          if (overrideName !== undefined) {
+            const baselineDelta = computeDeltaFromBaseline(
+              opts.db,
+              overrideName,
+              spec,
+            );
+            if ("error" in baselineDelta) return baselineDelta;
+            deltas[spec.key] = baselineDelta;
+            continue;
+          }
 
-  const baseDb = openCodemapDatabase(entry.dbPath);
-  try {
-    const deltas: Record<string, AuditDelta> = {};
-    const overrides = opts.perDeltaOverrides ?? {};
-    for (const spec of V1_DELTAS) {
-      const overrideName = overrides[spec.key];
-      if (overrideName !== undefined) {
-        const baselineDelta = computeDeltaFromBaseline(
-          opts.db,
-          overrideName,
-          spec,
-        );
-        if ("error" in baselineDelta) return baselineDelta;
-        deltas[spec.key] = baselineDelta;
-        continue;
+          const baseRows = baseDb.query(spec.sql).all() as unknown[];
+          const projectedBase = baseRows.map((row) =>
+            projectRow(row, spec.requiredColumns),
+          );
+          const headRows = opts.db.query(spec.sql).all() as unknown[];
+          const projectedHead = headRows.map((row) =>
+            projectRow(row, spec.requiredColumns),
+          );
+          const diff = diffRows(projectedBase, projectedHead);
+          const baseKeySet = buildFindingKeySet(projectedBase, spec);
+
+          deltas[spec.key] = {
+            base: {
+              source: "ref",
+              ref: opts.ref,
+              sha,
+              indexed_at: entry.indexedAt,
+            },
+            added: tagAddedWithAttribution(diff.added, baseKeySet, spec),
+            removed: diff.removed,
+          };
+        }
+
+        return {
+          head: {
+            sha: tryGetGitRef(),
+            indexed_at: Date.now(),
+          },
+          deltas,
+        };
+      } finally {
+        baseDb.close();
       }
-
-      const baseRows = baseDb.query(spec.sql).all() as unknown[];
-      const projectedBase = baseRows.map((row) =>
-        projectRow(row, spec.requiredColumns),
-      );
-      const headRows = opts.db.query(spec.sql).all() as unknown[];
-      const projectedHead = headRows.map((row) =>
-        projectRow(row, spec.requiredColumns),
-      );
-      const diff = diffRows(projectedBase, projectedHead);
-      const baseKeySet = buildFindingKeySet(projectedBase, spec);
-
-      deltas[spec.key] = {
-        base: {
-          source: "ref",
-          ref: opts.ref,
-          sha,
-          indexed_at: entry.indexedAt,
-        },
-        added: tagAddedWithAttribution(diff.added, baseKeySet, spec),
-        removed: diff.removed,
-      };
-    }
-
-    return {
-      head: {
-        sha: tryGetGitRef(),
-        indexed_at: Date.now(),
-      },
-      deltas,
-    };
-  } finally {
-    baseDb.close();
-  }
+    },
+  );
+  return "error" in result ? { error: result.error } : result;
 }
 
 /**
