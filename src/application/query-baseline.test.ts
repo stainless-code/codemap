@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -132,6 +132,17 @@ describe("compareQueryBaseline", () => {
     });
   });
 
+  it("rejects ATTACH in the compared SQL without creating a file", () => {
+    const target = join(projectRoot, "attached.db");
+    const r = compareQueryBaseline({
+      baselineName: "symbols",
+      sql: `ATTACH DATABASE '${target}' AS extra`,
+    });
+    expect(r).toMatchObject({
+      error: expect.stringContaining("ATTACH is not allowed in queries"),
+    });
+    expect(existsSync(target)).toBe(false);
+  });
   it("errors on invalid SQL", () => {
     const payload = compareQueryBaseline({
       baselineName: "symbols",

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -35,6 +41,80 @@ afterEach(() => {
 });
 
 describe("executeQuery", () => {
+  it("rejects ATTACH without creating a file", () => {
+    const target = join(benchDir, "attached.db");
+    expect(
+      executeQuery({
+        sql: `ATTACH DATABASE '${target}' AS extra`,
+        root: benchDir,
+      }),
+    ).toHaveProperty("error");
+    expect(existsSync(target)).toBe(false);
+  });
+  it("rejects VACUUM INTO without creating a file", () => {
+    const target = join(benchDir, "copy.db");
+    expect(
+      executeQuery({
+        sql: `/* note */ VACUUM INTO '${target}'`,
+        root: benchDir,
+      }),
+    ).toMatchObject({
+      error: expect.stringContaining("VACUUM is not allowed in queries"),
+    });
+    expect(existsSync(target)).toBe(false);
+  });
+  it("rejects ATTACH hidden behind a block-comment opener in a line comment", () => {
+    const target = join(benchDir, "hidden.db");
+    expect(
+      executeQuery({
+        sql: `-- /*\nATTACH DATABASE '${target}' AS extra; -- */`,
+        root: benchDir,
+      }),
+    ).toMatchObject({
+      error: expect.stringContaining("ATTACH is not allowed in queries"),
+    });
+    expect(existsSync(target)).toBe(false);
+  });
+  it("rejects ATTACH after a leading empty statement", () => {
+    const target = join(benchDir, "leading.db");
+    expect(
+      executeQuery({
+        sql: `; ATTACH DATABASE '${target}' AS extra`,
+        root: benchDir,
+      }),
+    ).toMatchObject({
+      error: expect.stringContaining("ATTACH is not allowed in queries"),
+    });
+    expect(existsSync(target)).toBe(false);
+  });
+  it("allows SELECT preceded by line and block comments", () => {
+    expect(
+      executeQuery({
+        sql: "-- note\n/* ATTACH */ SELECT 1 AS ok",
+        root: benchDir,
+      }),
+    ).toEqual([{ ok: 1 }]);
+  });
+  it("rejects a write that passes the allow-list at the SQLite layer", () => {
+    const r = executeQuery({
+      sql: "WITH x AS (SELECT 1) DELETE FROM files",
+      root: benchDir,
+    });
+    expect(r).toMatchObject({ error: expect.any(String) });
+    expect(
+      executeQuery({ sql: "SELECT COUNT(*) AS n FROM files", root: benchDir }),
+    ).toEqual([{ n: 3 }]);
+  });
+  it("returns per-statement errors for a fully rejected batch without opening the index", () => {
+    rmSync(join(benchDir, ".codemap"), { recursive: true, force: true });
+    const r = executeQueryBatch({
+      statements: [{ sql: "ATTACH DATABASE 'x.db' AS e" }, { sql: "VACUUM" }],
+      root: benchDir,
+    });
+    expect(r).toHaveLength(2);
+    expect(r.every((x) => "error" in (x as object))).toBe(true);
+    expect(existsSync(join(benchDir, ".codemap", "index.db"))).toBe(false);
+  });
   it("returns rows array by default", () => {
     const r = executeQuery({
       sql: "SELECT path FROM files ORDER BY path",

@@ -208,16 +208,56 @@ const DML_DDL_DENY = new Set([
 ]);
 
 /**
- * First identifier-shaped token in `sql` after stripping `--` line
- * comments and leading whitespace. Returns the upper-cased keyword
- * (SQLite is case-insensitive for keywords) or `undefined` if no token
- * exists. Doesn't try to be clever about strings or block-style comments
- * (those are rare in recipes; the runtime backstop catches what slips by).
+ * Ad-hoc SQL (CLI, MCP, HTTP) must start with a read statement. An allow-list
+ * fails closed: statements that touch the filesystem even on a read-only,
+ * `query_only` connection (ATTACH, DETACH, `VACUUM INTO`) are rejected, and so
+ * is anything the keyword scanner cannot classify.
+ */
+const AD_HOC_READ_KEYWORDS = new Set([
+  "SELECT",
+  "WITH",
+  "VALUES",
+  "EXPLAIN",
+  // Writing pragmas (e.g. `PRAGMA journal_mode = DELETE`) still fail: the
+  // connection is read-only and `query_only` is set.
+  "PRAGMA",
+]);
+
+export function assertAdHocSqlAllowed(sql: string): void {
+  const keyword = firstSqlKeyword(sql);
+  if (keyword === undefined || !AD_HOC_READ_KEYWORDS.has(keyword)) {
+    throw new Error(
+      `${keyword ?? "This statement"} is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)`,
+    );
+  }
+}
+
+/**
+ * First keyword of `sql`, upper-cased (SQLite keywords are case-insensitive),
+ * or `undefined` when the text holds only whitespace and comments. Scans in
+ * lexical order the way SQLite does, so a `/*` inside a `--` line comment
+ * cannot hide the statement that follows it.
  */
 function firstSqlKeyword(sql: string): string | undefined {
-  const stripped = stripLineComments(sql);
-  const match = stripped.match(/[A-Za-z_][A-Za-z0-9_]*/);
-  return match === null ? undefined : match[0].toUpperCase();
+  let i = 0;
+  while (i < sql.length) {
+    // `;` separates statements; a leading empty statement still runs the next one.
+    if (/\s/.test(sql[i]!) || sql[i] === ";") {
+      i++;
+    } else if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i);
+      if (end === -1) return undefined;
+      i = end + 1;
+    } else if (sql.startsWith("/*", i)) {
+      const end = sql.indexOf("*/", i + 2);
+      if (end === -1) return undefined;
+      i = end + 2;
+    } else {
+      const match = sql.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+      return match === null ? undefined : match[0].toUpperCase();
+    }
+  }
+  return undefined;
 }
 
 function stripLineComments(sql: string): string {

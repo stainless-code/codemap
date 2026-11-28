@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+
+import { getDatabasePath } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
@@ -19,6 +22,19 @@ export type { CodemapDatabase };
 
 export function openDb(): CodemapDatabase {
   return openCodemapDatabase();
+}
+
+/**
+ * Read-only handle for query paths. A missing index file is created empty
+ * first (read-write, then closed) so querying an unindexed root keeps its
+ * old behaviour: `SELECT 1` works and real tables report "no such table".
+ */
+export function openReadonlyDb(): CodemapDatabase {
+  const path = getDatabasePath();
+  // SQLite cannot open an anonymous in-memory database read-only.
+  if (path === ":memory:") return openDb();
+  if (!existsSync(path)) closeDb(openDb());
+  return openCodemapDatabase(path, true);
 }
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {

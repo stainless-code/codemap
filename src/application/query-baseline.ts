@@ -1,8 +1,9 @@
-import { closeDb, getQueryBaseline, openDb } from "../db";
+import { closeDb, getQueryBaseline, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
+import { assertAdHocSqlAllowed } from "./recipes-loader";
 
 export interface QueryBaselineMeta {
   name: string;
@@ -45,7 +46,12 @@ export function compareQueryBaseline(opts: {
   | QueryBaselineDiffPayload
   | QueryBaselineDiffSummaryPayload
   | QueryBaselineError {
-  const db = openDb();
+  try {
+    assertAdHocSqlAllowed(opts.sql);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+  const db = openReadonlyDb();
   let baselineRow: ReturnType<typeof getQueryBaseline>;
   try {
     db.run("PRAGMA query_only = 1");

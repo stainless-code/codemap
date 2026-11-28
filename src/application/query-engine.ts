@@ -1,4 +1,4 @@
-import { closeDb, openDb } from "../db";
+import { closeDb, openReadonlyDb } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import {
   discoverWorkspaceRoots,
@@ -9,6 +9,7 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
+import { assertAdHocSqlAllowed } from "./recipes-loader";
 
 /**
  * SQLite bind value — the union accepted by `db.query(sql).all(...values)`
@@ -77,21 +78,21 @@ export interface ExecuteQueryError {
 /**
  * Run one SQL statement and return the JSON envelope that `--json`
  * would print. Caller owns DB lifecycle decisions only insofar as the
- * shared `openDb()` / `closeDb()` pair is used inside; this matches
+ * shared read-only open / `closeDb()` pair is used inside; this matches
  * `printQueryResult`'s self-contained connection management.
  */
 export function executeQuery(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
-  const db = openDb();
+  // Validate before opening, so a rejected statement touches nothing on disk.
   try {
-    // SQLite-level read-only enforcement — rejects DML / DDL (DELETE, DROP,
-    // UPDATE, ATTACH, …) on this connection regardless of the SQL the caller
-    // passes. Defence in depth: every consumer of `executeQuery` (MCP `query`,
-    // `query_recipe`, `query_batch`, `save_baseline`'s row capture) is
-    // contractually read-only; this guard turns the contract into a parser-
-    // proof boundary. Doesn't bleed across calls — `closeDb()` discards the
-    // connection.
+    assertAdHocSqlAllowed(opts.sql);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+  const db = openReadonlyDb();
+  try {
+    // Keep query_only as an additional guard on the read-only connection.
     db.run("PRAGMA query_only = 1");
     return executeQueryOnDb(db, opts);
   } finally {
@@ -101,7 +102,7 @@ export function executeQuery(
 
 /**
  * One statement on an already-open, already-`query_only`-enforced handle.
- * Caller owns `openDb()` + `PRAGMA query_only = 1` + `closeDb({readonly:true})`;
+ * Caller owns the read-only connection + `PRAGMA query_only = 1` + `closeDb({readonly:true})`;
  * try/catch preserves the `{error}` envelope per call so siblings keep running.
  */
 function executeQueryOnDb(
@@ -109,6 +110,7 @@ function executeQueryOnDb(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
   try {
+    assertAdHocSqlAllowed(opts.sql);
     let rows = db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[];
 
     if (opts.changedFiles !== undefined) {
@@ -169,11 +171,21 @@ export function executeQueryBatch(opts: {
   statements: BatchStatementResolved[];
   root: string;
 }): Array<QueryResultPayload | ExecuteQueryError> {
-  const db = openDb();
+  // A batch whose statements are all rejected never opens the index.
+  const rejected = opts.statements.map((s) => {
+    try {
+      assertAdHocSqlAllowed(s.sql);
+      return undefined;
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  if (rejected.every((r) => r !== undefined)) return rejected;
+  const db = openReadonlyDb();
   try {
     db.run("PRAGMA query_only = 1");
-    return opts.statements.map((s) =>
-      executeQueryOnDb(db, { ...s, root: opts.root }),
+    return opts.statements.map(
+      (s, i) => rejected[i] ?? executeQueryOnDb(db, { ...s, root: opts.root }),
     );
   } finally {
     closeDb(db, { readonly: true });

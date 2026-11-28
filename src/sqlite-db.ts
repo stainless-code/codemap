@@ -60,17 +60,23 @@ function runSql(inner: SqliteInner, sql: string, params?: BindValues): void {
   }
 }
 
-function openRaw(path: string): SqliteInner {
+function openRaw(path: string, readonly: boolean): SqliteInner {
   if (typeof Bun !== "undefined") {
     const { Database } = require("bun:sqlite") as {
-      Database: new (path: string, opts?: { create?: boolean }) => unknown;
+      Database: new (
+        path: string,
+        opts?: { create?: boolean; readonly?: boolean },
+      ) => unknown;
     };
-    return new Database(path, { create: true }) as SqliteInner;
+    return new Database(
+      path,
+      readonly ? { readonly: true } : { create: true },
+    ) as SqliteInner;
   }
 
   type BetterSqlite = typeof import("better-sqlite3");
   const BetterSqlite = require("better-sqlite3") as BetterSqlite;
-  const rawDb = new BetterSqlite(path);
+  const rawDb = new BetterSqlite(path, { readonly });
   const stmtCache = new Map<string, any>();
 
   function cachedPrepare(sql: string) {
@@ -137,14 +143,19 @@ function wrap(inner: SqliteInner): CodemapDatabase {
   };
 }
 
-export function openCodemapDatabase(path?: string): CodemapDatabase {
+export function openCodemapDatabase(
+  path?: string,
+  readonly = false,
+): CodemapDatabase {
   const p = path ?? getDatabasePath();
   // Auto-create parent dir — <state-dir> may not exist on first run.
-  if (p !== ":memory:") mkdirSync(dirname(p), { recursive: true });
-  const db = wrap(openRaw(p));
+  if (!readonly && p !== ":memory:") mkdirSync(dirname(p), { recursive: true });
+  const db = wrap(openRaw(p, readonly));
 
-  db.run("PRAGMA journal_mode = WAL");
-  db.run("PRAGMA synchronous = NORMAL");
+  if (!readonly) {
+    db.run("PRAGMA journal_mode = WAL");
+    db.run("PRAGMA synchronous = NORMAL");
+  }
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA case_sensitive_like = ON");
   db.run("PRAGMA temp_store = MEMORY");

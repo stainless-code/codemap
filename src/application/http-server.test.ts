@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -240,6 +241,15 @@ describe("http-server — managed watch session", () => {
 });
 
 describe("http-server — POST /tool/query", () => {
+  it("rejects ATTACH without creating a file", async () => {
+    serverHandle = await startServer();
+    const target = join(benchDir, "attached.db");
+    const r = await postTool(serverHandle.port, "query", {
+      sql: `ATTACH DATABASE '${target}' AS extra`,
+    });
+    expect(r.status).toBe(400);
+    expect(existsSync(target)).toBe(false);
+  });
   it("returns row array for ad-hoc SQL", async () => {
     serverHandle = await startServer();
     const r = await postTool(serverHandle.port, "query", {
