@@ -1,8 +1,13 @@
 import { resolve } from "node:path";
 
+import { z } from "zod";
+
+import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
+import { gateArgsSchema, handleGate } from "./application/tool-handlers";
+import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
 import type { CodemapUserConfig } from "./config";
@@ -20,6 +25,8 @@ export type {
   IndexRunStats,
   IndexTableStats,
 } from "./application/types";
+export type { GateEnvelope, GateFormat } from "./application/gate-engine";
+export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
 
 /**
@@ -74,7 +81,7 @@ export async function createCodemap(
 }
 
 /**
- * Handle for SQL queries and index runs after {@link createCodemap}.
+ * Handle for SQL queries, gates, and index runs after {@link createCodemap}.
  *
  * Each {@link query} opens the database for that call; {@link index} manages its own open/close lifecycle.
  */
@@ -102,6 +109,19 @@ export class Codemap {
    */
   query(sql: string): unknown[] {
     return queryRows(sql);
+  }
+
+  /**
+   * Evaluate configured gates. JSON returns the same verdict as `codemap gate --json`.
+   * A failed gate is part of the verdict. Invalid inputs or queries throw.
+   */
+  gate(options?: GateArgs & { format?: "json" }): Promise<GateEnvelope>;
+  gate(options: GateArgs & { format: GateFormat }): Promise<string>;
+  gate(options: GateArgs): Promise<GateEnvelope | string>;
+  async gate(options: GateArgs = {}): Promise<GateEnvelope | string> {
+    const result = await handleGate(z.object(gateArgsSchema).parse(options));
+    if (!result.ok) throw new Error(result.error);
+    return result.payload;
   }
 
   /**

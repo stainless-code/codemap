@@ -8,6 +8,7 @@ export const MCP_TOOL_NAMES = [
   "query_batch",
   "query_recipe",
   "audit",
+  "gate",
   "context",
   "validate",
   "save_baseline",

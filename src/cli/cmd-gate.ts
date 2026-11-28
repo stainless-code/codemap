@@ -1,10 +1,7 @@
 import { parseArgs } from "node:util";
 
-import {
-  formatGateResult,
-  GATE_FORMATS,
-  runGates,
-} from "../application/gate-engine";
+import { GATE_FORMATS } from "../application/gate-engine";
+import { handleGate } from "../application/tool-handlers";
 import { getCodemapConfig } from "../runtime";
 import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
@@ -51,7 +48,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
       throw new Error("--format cannot be combined with --json or --list.");
 
     await bootstrapCodemap(opts);
-    const { gates, root } = getCodemapConfig();
+    const { gates } = getCodemapConfig();
 
     if (list) {
       const entries = gates.map(({ name, recipe, sql }) =>
@@ -70,15 +67,20 @@ An error-level gate exits 1 when its row count exceeds its max.`);
       return;
     }
 
-    const result = await runGates(gates, root, values.base);
+    const result = await handleGate({ base: values.base, format });
+    if (!result.ok) throw new Error(result.error);
+    if (result.format !== "json") {
+      if (result.payload !== "") console.log(result.payload);
+      if (result.status === "fail") process.exitCode = 1;
+      return;
+    }
+
+    const envelope = result.payload;
     if (json) {
-      emitJsonPayload(result);
-    } else if (format !== undefined) {
-      const text = formatGateResult(result, format);
-      if (text !== "") console.log(text);
+      emitJsonPayload(envelope);
     } else {
-      console.log(`Gates: ${result.status}`);
-      for (const [index, gate] of result.gates.entries()) {
+      console.log(`Gates: ${envelope.status}`);
+      for (const [index, gate] of envelope.gates.entries()) {
         console.log(
           `${gate.status}  ${gate.name} (${gate.level})  ${gate.count}/${gate.max}`,
         );
@@ -87,7 +89,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
           console.log(`  ${message}`);
       }
     }
-    if (result.status === "fail") process.exitCode = 1;
+    if (envelope.status === "fail") process.exitCode = 1;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (json) emitJsonError(message);

@@ -96,7 +96,7 @@ codemap pr-comment <file|->
 codemap gate --list
 codemap gate --json
 codemap gate --base origin/main --json
-codemap gate --format sarif|annotations|markdown
+codemap gate --format sarif
 ```
 
 Use `--format sarif` for SARIF 2.1.0 findings with each failed gate’s name and level. Use `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary that lists failed gates first.

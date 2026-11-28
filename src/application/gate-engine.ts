@@ -26,6 +26,18 @@ import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
+export interface GateEnvelope {
+  status: "pass" | "warn" | "fail";
+  gates: {
+    name: string;
+    level: "error" | "warning" | "note";
+    status: "pass" | "fail";
+    count: number;
+    max: number;
+    rows: Record<string, unknown>[];
+  }[];
+}
+
 function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
 }
@@ -35,7 +47,7 @@ function evaluateGate(
   root: string,
   baseDb: CodemapDatabase | undefined,
   changedFiles: Set<string> | undefined,
-) {
+): GateEnvelope["gates"][number] {
   const { name, level, recipe, params } = gate;
   const max = gate.max ?? 0;
   const sql = recipe === undefined ? gate.sql : getQueryRecipeSql(recipe);
@@ -113,7 +125,7 @@ export async function runGates(
   config: readonly GateConfig[],
   root: string,
   base?: string,
-) {
+): Promise<GateEnvelope> {
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = introduced ?? changed;
@@ -177,10 +189,12 @@ export async function runGates(
   return result;
 }
 
-export type GateEnvelope = Awaited<ReturnType<typeof runGates>>;
-
-export const GATE_FORMATS = ["sarif", "annotations", "markdown"] as const;
-export type GateFormat = (typeof GATE_FORMATS)[number];
+export type GateFormat = "sarif" | "annotations" | "markdown";
+export const GATE_FORMATS: readonly [GateFormat, ...GateFormat[]] = [
+  "sarif",
+  "annotations",
+  "markdown",
+];
 
 export function formatGateResult(
   result: GateEnvelope,

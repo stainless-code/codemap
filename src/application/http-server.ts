@@ -38,6 +38,7 @@ import {
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
   auditArgsSchema,
+  gateArgsSchema,
   contextArgsSchema,
   dropBaselineArgsSchema,
   exploreArgsSchema,
@@ -45,6 +46,7 @@ import {
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
+  handleGate,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -514,6 +516,12 @@ async function dispatchTool(
       const r = validate(queryBatchArgsSchema, args, "query_batch");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
       result = handleQueryBatch(r.value, opts.root);
+      break;
+    }
+    case "gate": {
+      const r = validate(gateArgsSchema, args, "gate");
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      result = await handleGate(r.value);
       break;
     }
     case "audit": {
