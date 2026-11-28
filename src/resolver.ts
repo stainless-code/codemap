@@ -12,7 +12,16 @@ import { isRuntimeSwapActive } from "./runtime-swap";
 let _projectRoot: string | null = null;
 let _tsconfigPath: string | null = null;
 type ImporterKind = "typescript" | "javascript";
-let _resolvers: Partial<Record<ImporterKind, ResolverFactory>> = {};
+/** ESM `import` vs CommonJS `require()`: selects the package `exports` condition. */
+type ImportKind = "import" | "require";
+let _resolvers: Partial<
+  Record<`${ImporterKind}:${ImportKind}`, ResolverFactory>
+> = {};
+
+export interface ResolvableImport extends ImportRow {
+  /** Omitted for ESM. Used before the import row is persisted. */
+  kind?: "require";
+}
 
 /**
  * TypeScript sources import siblings by their emitted name (`./a.js` for
@@ -70,21 +79,27 @@ export function resetResolverForTest(): void {
   _resolvers = {};
 }
 
-function getResolver(kind: ImporterKind): ResolverFactory {
+function getResolver(
+  kind: ImporterKind,
+  importKind: ImportKind = "import",
+): ResolverFactory {
   if (!_projectRoot) {
     throw new Error(
       "Codemap: configureResolver() must run before resolving imports",
     );
   }
-  return (_resolvers[kind] ??= new ResolverFactory(resolverOptions(kind)));
+  return (_resolvers[`${kind}:${importKind}`] ??= new ResolverFactory(
+    resolverOptions(kind, importKind),
+  ));
 }
 
 function resolverOptions(
   kind: ImporterKind,
+  importKind: ImportKind = "import",
 ): NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> {
   const options: NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> =
     {
-      conditionNames: ["node", "import"],
+      conditionNames: ["node", importKind],
       extensions: [
         ".ts",
         ".tsx",
@@ -112,14 +127,15 @@ function resolverOptions(
  */
 export function resolveImports(
   absoluteFilePath: string,
-  imports: ImportRow[],
+  imports: ResolvableImport[],
   indexedPaths: Set<string>,
 ): DependencyRow[] {
   const root = _projectRoot!;
-  const resolver = getResolver(importerKind(absoluteFilePath));
+  const kind = importerKind(absoluteFilePath);
   const deps: DependencyRow[] = [];
 
   for (const imp of imports) {
+    const resolver = getResolver(kind, imp.kind ?? "import");
     try {
       const result = resolver.resolveFileSync(absoluteFilePath, imp.source);
       if (result.path) {

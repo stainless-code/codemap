@@ -11,7 +11,6 @@ import type {
 
 import type {
   SymbolRow,
-  ImportRow,
   ImportSpecifierRow,
   ExportRow,
   ComponentRow,
@@ -30,6 +29,7 @@ import type {
 import { behavioralExtractor } from "./extractors/behavioral";
 import { bodyHashExtractor } from "./extractors/body-hash";
 import { callsExtractor } from "./extractors/calls";
+import { commonjsRequireExtractor } from "./extractors/commonjs-require";
 import {
   complexityExtractor,
   createComplexityTracker,
@@ -50,6 +50,7 @@ import { createScopeTracker, scopesExtractor } from "./extractors/scopes";
 import { symbolsExtractor } from "./extractors/symbols";
 import { testsExtractor } from "./extractors/tests";
 import type { ExtractContext, TierExtractor } from "./extractors/types";
+import type { ResolvableImport } from "./resolver";
 
 // Re-export for parser.test.ts compatibility — implementation in extractors/jsdoc.ts.
 export { extractVisibility };
@@ -57,7 +58,7 @@ export { extractVisibility };
 interface ExtractedData {
   parseErrors: import("./db").ParseErrorRow[];
   symbols: SymbolRow[];
-  imports: ImportRow[];
+  imports: ResolvableImport[];
   importSpecifiers: ImportSpecifierRow[];
   exports: ExportRow[];
   components: ComponentRow[];
@@ -125,6 +126,7 @@ const EXTRACTORS: readonly TierExtractor[] = [
   referencesExtractor,
   jsxExtractor,
   dynamicImportsExtractor,
+  commonjsRequireExtractor,
   behavioralExtractor,
   moduleSideEffectsExtractor,
   runtimeMarkersExtractor,
@@ -154,7 +156,7 @@ export function extractFileData(
   const mod = result.module;
 
   const symbols: SymbolRow[] = [];
-  const imports: ImportRow[] = [];
+  const imports: ResolvableImport[] = [];
   const importSpecifiers: ImportSpecifierRow[] = [];
   const exports: ExportRow[] = [];
   const components: ComponentRow[] = [];
@@ -360,7 +362,7 @@ function staticImportToRow(
   filePath: string,
   imp: StaticImport,
   lineMap: number[],
-): ImportRow {
+): ResolvableImport {
   const specifiers: string[] = [];
   let isTypeOnly = true;
 
@@ -469,9 +471,14 @@ function exportEntryToRow(
 ): ExportRow {
   const exportName = entry.exportName;
   const isDefault = exportName.kind === ("Default" as ExportExportNameKind);
+  // `export * from "./mod"` has no name token; `*` keeps the star barrel
+  // distinguishable from anonymous/default rows (was `unknown`).
+  const isStar = exportName.kind === ("None" as ExportExportNameKind);
   const name = isDefault
     ? "default"
-    : (exportName.name ?? entry.localName.name ?? "unknown");
+    : isStar
+      ? "*"
+      : (exportName.name ?? entry.localName.name ?? "unknown");
 
   let kind = "value";
   if (entry.isType) kind = "type";
@@ -490,6 +497,12 @@ function exportEntryToRow(
     kind,
     is_default: isDefault ? 1 : 0,
     re_export_source: entry.moduleRequest?.value ?? null,
+    // The source-side name also identifies the declaration behind a local export alias.
+    re_export_imported_name: entry.moduleRequest
+      ? entry.importName.name
+      : !isDefault && entry.localName.name !== name
+        ? entry.localName.name
+        : null,
     line_start: lineStart,
     line_end: offsetToLine(lineMap, entry.end),
     column_start: nameStart - lineStartOffset,

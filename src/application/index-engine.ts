@@ -46,7 +46,13 @@ import {
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
-import type { CodemapDatabase, DynamicImportRow, ImportRow } from "../db";
+import type {
+  CodemapDatabase,
+  DependencyRow,
+  DynamicImportRow,
+  ExportRow,
+  ImportRow,
+} from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
@@ -197,14 +203,15 @@ function persistDynamicImports(
   db: CodemapDatabase,
   absPath: string,
   rows: DynamicImportRow[] | undefined,
-): void {
-  if (!rows?.length) return;
+): DynamicImportRow[] {
+  if (!rows?.length) return [];
   for (const row of rows) {
     if (row.source_kind === "literal" && row.source_text) {
       row.resolved_path = resolveModuleSpecifier(absPath, row.source_text);
     }
   }
   insertDynamicImports(db, rows);
+  return rows;
 }
 
 // Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
@@ -414,6 +421,34 @@ function refreshUnchangedImports(
   return [...changed];
 }
 
+/**
+ * `dependencies` edges for `export … from` rows. Re-export sources resolve
+ * through the same oxc resolver as imports (tsconfig aliases included), and
+ * only land when the target is another indexed file. One edge per distinct
+ * source — a barrel re-exporting three names from one module adds one edge.
+ */
+function resolveReExportDependencies(
+  absoluteFilePath: string,
+  relPath: string,
+  exports: readonly ExportRow[],
+  indexedPaths: Set<string>,
+): DependencyRow[] {
+  const sources = new Set<string>();
+  for (const row of exports) {
+    if (row.is_re_export !== 1 || !row.re_export_source) continue;
+    sources.add(row.re_export_source);
+  }
+  const deps: DependencyRow[] = [];
+  for (const source of sources) {
+    const resolved = resolveModuleSpecifier(absoluteFilePath, source);
+    if (!resolved || resolved === relPath || !indexedPaths.has(resolved)) {
+      continue;
+    }
+    deps.push({ from_path: relPath, to_path: resolved });
+  }
+  return deps;
+}
+
 function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
@@ -493,16 +528,18 @@ function insertParsedResults(
           const absPath = join(root, parsed.relPath);
           if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
 
+          const deps: DependencyRow[] = [];
           if (parsed.imports?.length || parsed.importSpecifiers?.length) {
-            const deps = parsed.imports?.length
-              ? resolveImports(absPath, parsed.imports, indexedPaths)
-              : [];
+            if (parsed.imports?.length) {
+              deps.push(
+                ...resolveImports(absPath, parsed.imports, indexedPaths),
+              );
+            }
             insertImportsWithSpecifiers(
               db,
               parsed.imports ?? [],
               parsed.importSpecifiers ?? [],
             );
-            if (deps.length) insertDependencies(db, deps);
           }
           if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
           if (parsed.references?.length)
@@ -515,7 +552,18 @@ function insertParsedResults(
           if (parsed.testSuites?.length)
             insertTestSuites(db, parsed.testSuites);
 
-          if (parsed.exports?.length) insertExports(db, parsed.exports);
+          if (parsed.exports?.length) {
+            deps.push(
+              ...resolveReExportDependencies(
+                absPath,
+                parsed.relPath,
+                parsed.exports,
+                indexedPaths,
+              ),
+            );
+            insertExports(db, parsed.exports);
+          }
+          if (deps.length) insertDependencies(db, deps);
           if (parsed.components?.length) {
             insertComponents(db, parsed.components);
           }
@@ -527,7 +575,23 @@ function insertParsedResults(
             insertTypeHeritage(db, parsed.typeHeritage);
           }
           if (parsed.calls?.length) insertCalls(db, parsed.calls);
-          persistDynamicImports(db, absPath, parsed.dynamicImports);
+          const dynamicRows = persistDynamicImports(
+            db,
+            absPath,
+            parsed.dynamicImports,
+          );
+          const dynamicDeps: DependencyRow[] = [];
+          for (const row of dynamicRows) {
+            if (row.source_kind !== "literal" || !row.resolved_path) continue;
+            if (row.resolved_path === parsed.relPath) continue;
+            if (!indexedPaths.has(row.resolved_path)) continue;
+            dynamicDeps.push({
+              from_path: parsed.relPath,
+              to_path: row.resolved_path,
+              kind: "dynamic",
+            });
+          }
+          if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
           persistTierSubstrate(db, parsed.relPath, parsed);
         }
         if (parsed.suppressions?.length)

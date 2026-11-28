@@ -80,6 +80,14 @@
     "risk_score": 200
   },
   {
+    "file_path": "src/components/shop/ApiBridge.tsx",
+    "exported_count": 1,
+    "fan_in": 1,
+    "avg_coverage_pct": 0,
+    "measured_symbols": 0,
+    "risk_score": 200
+  },
+  {
     "file_path": "src/lib/store.ts",
     "exported_count": 2,
     "fan_in": 1,
@@ -94,6 +102,14 @@
     "avg_coverage_pct": 0,
     "measured_symbols": 0,
     "risk_score": 200
+  },
+  {
+    "file_path": "src/utils/format.ts",
+    "exported_count": 2,
+    "fan_in": 2,
+    "avg_coverage_pct": 50,
+    "measured_symbols": 2,
+    "risk_score": 150
   },
   {
     "file_path": "src/bench/duplicate-body-a.ts",
@@ -160,11 +176,11 @@
     "risk_score": 100
   },
   {
-    "file_path": "src/components/shop/ApiBridge.tsx",
-    "exported_count": 1,
-    "fan_in": 0,
-    "avg_coverage_pct": 0,
-    "measured_symbols": 0,
+    "file_path": "src/components/shop/ShopButton.tsx",
+    "exported_count": 2,
+    "fan_in": 2,
+    "avg_coverage_pct": 66.7,
+    "measured_symbols": 3,
     "risk_score": 100
   },
   {
@@ -222,21 +238,5 @@
     "avg_coverage_pct": 0,
     "measured_symbols": 0,
     "risk_score": 100
-  },
-  {
-    "file_path": "src/utils/format.ts",
-    "exported_count": 2,
-    "fan_in": 1,
-    "avg_coverage_pct": 50,
-    "measured_symbols": 2,
-    "risk_score": 100
-  },
-  {
-    "file_path": "src/components/shop/ShopButton.tsx",
-    "exported_count": 2,
-    "fan_in": 1,
-    "avg_coverage_pct": 66.7,
-    "measured_symbols": 3,
-    "risk_score": 66.7
   }
 ]

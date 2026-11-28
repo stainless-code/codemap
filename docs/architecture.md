@@ -379,7 +379,9 @@ Bundled recipes: `unresolved-call-sites`, `call-resolution-stats`.
 
 Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path` / `base_symbol_id` after bindings on full rebuild. Incremental `--files` re-resolves rows in changed files plus importers and consumers pointing at changed base files. Powers `type-ancestors` and `type-descendants` recipes.
 
-### `imports` — Import statements (`STRICT`)
+### `imports` — Import statements and static CommonJS `require()` (`STRICT`)
+
+Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable.
 
 | Column        | Type       | Description                                            |
 | ------------- | ---------- | ------------------------------------------------------ |
@@ -393,19 +395,20 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 ### `exports` — Export declarations (`STRICT`)
 
-| Column           | Type       | Description                                                                         |
-| ---------------- | ---------- | ----------------------------------------------------------------------------------- |
-| id               | INTEGER PK | Auto-increment row id                                                               |
-| file_path        | TEXT FK    | File containing the export                                                          |
-| name             | TEXT       | Exported name                                                                       |
-| kind             | TEXT       | `value`, `type`, `re-export`                                                        |
-| is_default       | INTEGER    | 1 if default export                                                                 |
-| re_export_source | TEXT       | Source module if re-exported (suffix `.default` for `export { default as X } from`) |
-| is_re_export     | INTEGER    | 1 when `kind = 're-export'`                                                         |
-| line_start       | INTEGER    | 1-based line of the export-name token (per [R.6])                                   |
-| line_end         | INTEGER    | 1-based last line of the export declaration                                         |
-| column_start     | INTEGER    | 0-based byte column of the name token                                               |
-| column_end       | INTEGER    | One-past-last column                                                                |
+| Column                  | Type       | Description                                                  |
+| ----------------------- | ---------- | ------------------------------------------------------------ |
+| id                      | INTEGER PK | Auto-increment row id                                        |
+| file_path               | TEXT FK    | File containing the export                                   |
+| name                    | TEXT       | Exported name (`*` for `export * from`)                      |
+| kind                    | TEXT       | `value`, `type`, `re-export`                                 |
+| is_default              | INTEGER    | 1 if default export                                          |
+| re_export_source        | TEXT       | Literal module specifier from the re-export                  |
+| re_export_imported_name | TEXT       | Source-side name for a named re-export or local export alias |
+| is_re_export            | INTEGER    | 1 when `kind = 're-export'`                                  |
+| line_start              | INTEGER    | 1-based line of the export-name token (per [R.6])            |
+| line_end                | INTEGER    | 1-based last line of the export declaration                  |
+| column_start            | INTEGER    | 0-based byte column of the name token                        |
+| column_end              | INTEGER    | One-past-last column                                         |
 
 ### `components` — React components (detected by PascalCase + JSX return or hook usage) (`STRICT`)
 
@@ -420,10 +423,15 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 ### `dependencies` — Resolved file-to-file dependency graph (`STRICT, WITHOUT ROWID`)
 
-| Column    | Type    | Description                |
-| --------- | ------- | -------------------------- |
-| from_path | TEXT FK | Importing file (PK part 1) |
-| to_path   | TEXT    | Imported file (PK part 2)  |
+One row per distinct resolved edge. Sources: static `import` rows, `export … from` re-export sources (run through the same resolver as imports, so tsconfig aliases apply), and resolved literal dynamic `import()`. Self-edges and unresolved specifiers are excluded.
+
+| Column    | Type    | Description                                                      |
+| --------- | ------- | ---------------------------------------------------------------- |
+| from_path | TEXT FK | Importing / re-exporting file (PK part 1)                        |
+| to_path   | TEXT    | Imported / re-exported file (PK part 2)                          |
+| kind      | TEXT    | `static` (import / re-export) or `dynamic` (resolved `import()`) |
+
+Static edges are inserted before dynamic ones, so a pair that is both statically and dynamically imported keeps `kind = 'static'` (`INSERT OR IGNORE` on the composite PK). Every consumer — `affected`, `impact --via dependencies`, `fan-in` / `fan-out`, cycles, boundary rules — walks both kinds; filter with `WHERE kind = 'dynamic'` when provenance matters.
 
 ### `import_specifiers` — Per-specifier breakdown of `imports.specifiers` (`STRICT`)
 
@@ -541,16 +549,16 @@ One row per indexed TS/JS file. Line classification is regex-light (blank if `/^
 
 ### `re_export_chains` — Materialised re-export resolution (`STRICT, WITHOUT ROWID`)
 
-One row per `(from_file, from_name)` re-export, walked through barrel files to the terminal definition site. Bounded at 10 hops with cycle detection. Powers `barrel-chains` recipe.
+One row per `(from_file, from_name)` re-export. Local and explicit exports take precedence over star exports, and stars exclude `default`. When star paths reach different terminal bindings for the same name, the row is omitted. Paths to the same binding produce one row with the shortest hop count. Name discovery and chain resolution stop at 10 hops. A star barrel with no indexed target retains a truncated `*` row. Named default re-exports resolve with `to_name = 'default'`. Powers the `barrel-chains` recipe.
 
-| Column    | Type    | Description                                                    |
-| --------- | ------- | -------------------------------------------------------------- |
-| from_file | TEXT FK | Re-exporting file (PK part 1)                                  |
-| from_name | TEXT    | Name as exported from `from_file` (PK part 2)                  |
-| to_file   | TEXT    | Terminal definition site (or last reachable file)              |
-| to_name   | TEXT    | Name at the terminal                                           |
-| hops      | INTEGER | Chain length walked                                            |
-| truncated | INTEGER | 1 if the walk hit the depth cap or an unindexed file mid-chain |
+| Column    | Type    | Description                                          |
+| --------- | ------- | ---------------------------------------------------- |
+| from_file | TEXT FK | Re-exporting file (PK part 1)                        |
+| from_name | TEXT    | Name as exported from `from_file` (PK part 2)        |
+| to_file   | TEXT    | Terminal definition site (or last reachable file)    |
+| to_name   | TEXT    | Name at the terminal                                 |
+| hops      | INTEGER | Chain length walked                                  |
+| truncated | INTEGER | 1 if the walk could not establish a terminal binding |
 
 ### `module_cycles` — Files participating in import cycles (`STRICT`)
 
@@ -936,6 +944,8 @@ During full rebuild the tables are empty (just created), so the per-file `delete
 | `.yml`, `.yaml`               | yaml     | regex          | Markers only                                         |
 | `.sh`                         | sh       | regex          | Markers only                                         |
 | `.txt`                        | txt      | regex          | Markers only                                         |
+
+CommonJS files get import edges from static `require("<string>")` calls (the `commonjs-require` extractor); non-literal `require(expr)` is skipped because the target cannot be resolved statically.
 
 ### Parse diagnostics
 

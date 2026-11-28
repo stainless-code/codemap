@@ -36,17 +36,6 @@ const SOURCE_EXTS = [
   ".cjs",
 ];
 
-function parseReExportSource(raw: string, fallbackName: string): ReExportEntry {
-  const dotIdx = raw.lastIndexOf(".");
-  const sourceTail = raw.split("/").pop() ?? "";
-  const hasNameSuffix =
-    !sourceTail.startsWith(".") && dotIdx > raw.lastIndexOf("/") && dotIdx > 0;
-  return {
-    source: hasNameSuffix ? raw.slice(0, dotIdx) : raw,
-    imported_name: hasNameSuffix ? raw.slice(dotIdx + 1) : fallbackName,
-  };
-}
-
 function resolveReExport(
   fromFile: string,
   source: string,
@@ -240,15 +229,16 @@ export function expandHeritageResolveScope(
   for (const r of db
     .query<{
       file_path: string;
-      is_re_export: number;
-      re_export_source: string | null;
-      name: string;
+      re_export_source: string;
     }>(
-      "SELECT file_path, is_re_export, re_export_source, name FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
+      "SELECT file_path, re_export_source FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
     )
     .all()) {
-    const entry = parseReExportSource(r.re_export_source!, r.name);
-    const target = resolveReExport(r.file_path, entry.source, indexedPaths);
+    const target = resolveReExport(
+      r.file_path,
+      r.re_export_source,
+      indexedPaths,
+    );
     if (target && changedSet.has(target)) {
       for (const imp of db
         .query<{ file_path: string }>(
@@ -351,7 +341,10 @@ export function resolveTypeHeritage(
       name: string;
       is_re_export: number;
       re_export_source: string | null;
-    }>("SELECT file_path, name, is_re_export, re_export_source FROM exports")
+      re_export_imported_name: string | null;
+    }>(
+      "SELECT file_path, name, is_re_export, re_export_source, re_export_imported_name FROM exports",
+    )
     .all()) {
     let s = exportsByFile.get(r.file_path);
     if (!s) {
@@ -365,7 +358,10 @@ export function resolveTypeHeritage(
         re = new Map();
         reExportsByFile.set(r.file_path, re);
       }
-      re.set(r.name, parseReExportSource(r.re_export_source, r.name));
+      re.set(r.name, {
+        source: r.re_export_source,
+        imported_name: r.re_export_imported_name ?? r.name,
+      });
     }
   }
 

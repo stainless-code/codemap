@@ -7,3 +7,6 @@ export function ignoredExport(): string {
 export function orphanHelper(): string {
   return "orphan";
 }
+
+/** Dynamic-only edge — `dependencies.kind = 'dynamic'` golden target. */
+void import("./utils/format");

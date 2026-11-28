@@ -504,6 +504,26 @@
       "recipe": "barrel-chains"
     },
     {
+      "id": "re-export-forms",
+      "prompt": "Barrel export rows: star `*`, named, and default-as source names.",
+      "sql": "SELECT name, re_export_source, re_export_imported_name, is_re_export FROM exports WHERE file_path = 'src/components/shop/index.ts' ORDER BY name, re_export_source"
+    },
+    {
+      "id": "dependencies-from-barrel",
+      "prompt": "Re-export edges from the shop barrel file.",
+      "sql": "SELECT from_path, to_path FROM dependencies WHERE from_path = 'src/components/shop/index.ts' ORDER BY to_path"
+    },
+    {
+      "id": "dependencies-dynamic",
+      "prompt": "Dynamic-import edges distinguishable from static ones.",
+      "sql": "SELECT from_path, to_path, kind FROM dependencies WHERE kind = 'dynamic' ORDER BY from_path, to_path"
+    },
+    {
+      "id": "cjs-require-imports",
+      "prompt": "CommonJS require() yields an imports row and a dependencies edge.",
+      "sql": "SELECT i.file_path, i.source, i.resolved_path, d.to_path AS dependency_target FROM imports i LEFT JOIN dependencies d ON d.from_path = i.file_path AND d.to_path = i.resolved_path WHERE i.source LIKE '%cjs-helper%' ORDER BY i.file_path"
+    },
+    {
       "id": "find-by-param-type",
       "prompt": "Every fn that takes a ClientConfig param.",
       "recipe": "find-by-param-type",

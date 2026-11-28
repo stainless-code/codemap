@@ -96,6 +96,12 @@
     "language": "ts"
   },
   {
+    "path": "src/orphan.ts",
+    "line_count": 13,
+    "size": 347,
+    "language": "ts"
+  },
+  {
     "path": ".codemap/config.json",
     "line_count": 11,
     "size": 151,
@@ -112,11 +118,5 @@
     "line_count": 11,
     "size": 204,
     "language": "ts"
-  },
-  {
-    "path": "src/notes.md",
-    "line_count": 11,
-    "size": 418,
-    "language": "md"
   }
 ]

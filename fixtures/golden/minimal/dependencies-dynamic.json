@@ -1,0 +1,7 @@
+[
+  {
+    "from_path": "src/orphan.ts",
+    "to_path": "src/utils/format.ts",
+    "kind": "dynamic"
+  }
+]

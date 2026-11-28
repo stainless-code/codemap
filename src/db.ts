@@ -6,7 +6,7 @@ import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
 /** Bump only on rebuild-forcing DDL changes (NOT on additive tables/columns).
  *  See `docs/architecture.md` § Schema Versioning. */
-export const SCHEMA_VERSION = 40;
+export const SCHEMA_VERSION = 41;
 
 /** Moat-A: default call-graph surfaces exclude callback-synthesis edges. */
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
@@ -146,6 +146,7 @@ export function createTables(db: CodemapDatabase) {
       kind TEXT NOT NULL,
       is_default INTEGER NOT NULL DEFAULT 0,
       re_export_source TEXT,
+      re_export_imported_name TEXT,
       line_start INTEGER NOT NULL,
       line_end INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
@@ -165,6 +166,10 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS dependencies (
       from_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       to_path TEXT NOT NULL,
+      -- Edge provenance: 'static' for import / re-export, 'dynamic' for a
+      -- resolved literal import(). Composite PK keeps one row per pair and
+      -- static edges insert first, so they win collisions (INSERT OR IGNORE).
+      kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic')),
       PRIMARY KEY (from_path, to_path)
     ) STRICT, WITHOUT ROWID;
 
@@ -1165,6 +1170,8 @@ export interface ExportRow {
   kind: string;
   is_default: number;
   re_export_source: string | null;
+  /** Source-side name for a named re-export, including `default`. */
+  re_export_imported_name?: string | null;
   /** 1-based line of the exported name token (per [R.6]). */
   line_start: number;
   /** 1-based line of the export statement end (for multi-line exports). */
@@ -1181,8 +1188,8 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   batchInsert(
     db,
     exports,
-    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, line_start, line_end, column_start, column_end, is_re_export)",
-    "(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_imported_name, line_start, line_end, column_start, column_end, is_re_export)",
+    "(?,?,?,?,?,?,?,?,?,?,?)",
     (e, v) =>
       v.push(
         e.file_path,
@@ -1190,6 +1197,7 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
         e.kind,
         e.is_default,
         e.re_export_source,
+        e.re_export_imported_name ?? null,
         e.line_start,
         e.line_end,
         e.column_start,
@@ -1233,21 +1241,27 @@ export function insertComponents(
 }
 
 /**
- * Resolved file-to-file edge derived from `imports.resolved_path`. Composite
- * PK `(from_path, to_path)`; self-edges and unresolved imports are excluded.
+ * Resolved file-to-file edge derived from `imports.resolved_path`,
+ * `exports.re_export_source`, or a resolved literal dynamic `import()`.
+ * Composite PK `(from_path, to_path)`; self-edges and unresolved imports are
+ * excluded. `kind` separates static edges (imports + re-exports) from dynamic
+ * ones; a static edge wins when a file both imports and dynamically imports
+ * the same target.
  */
 export interface DependencyRow {
   from_path: string;
   to_path: string;
+  /** Defaults to `static` when omitted. */
+  kind?: "static" | "dynamic";
 }
 
 export function insertDependencies(db: CodemapDatabase, deps: DependencyRow[]) {
   batchInsert(
     db,
     deps,
-    "INSERT OR IGNORE INTO dependencies (from_path, to_path)",
-    "(?,?)",
-    (d, v) => v.push(d.from_path, d.to_path),
+    "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind)",
+    "(?,?,?)",
+    (d, v) => v.push(d.from_path, d.to_path, d.kind ?? "static"),
   );
 }
 
@@ -1981,7 +1995,7 @@ export interface ReExportChainRow {
   to_file: string;
   to_name: string;
   hops: number;
-  /** 1 if the walk hit MAX_REEXPORT_DEPTH without finding a non-re-export terminal. */
+  /** 1 if the walk could not establish a terminal binding. */
   truncated: number;
 }
 
