@@ -41,11 +41,15 @@ function suggestions(input: string, names: string[]): string {
     : "";
 }
 
-/** Scan SQLite tokens in lexical order, counting only nonempty statements. */
+/**
+ * Scan SQLite tokens in lexical order, counting only nonempty statements.
+ * Line comments end only at LF (as in SQLite); `$name(...)` style parameter
+ * tokens may contain `;`.
+ */
 export function assertSingleQueryStatement(sql: string): void {
   const tokens =
     sql.match(
-      /--[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|;|[^\s]/g,
+      /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[$:@][\w]+(?:::[\w]+)*(?:\([^)]*\))?|;|[^\s]/g,
     ) ?? [];
   let ended = false;
   let content = false;

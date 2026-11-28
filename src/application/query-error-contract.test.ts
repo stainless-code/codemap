@@ -100,16 +100,24 @@ for (const sql of [
   "SELECT 'it''s;a'",
   "SELECT 1 AS [a;b]",
   "SELECT 1 AS `a;b`",
+  "SELECT 1; -- comment\rstill a comment",
 ]) {
   it(`allows one SQLite statement: ${sql}`, () => {
     expect(handleQuery({ sql }, root).ok).toBe(true);
   });
 }
 
+it("allows a ;-containing $name(...) parameter token", () => {
+  expect(handleQuery({ sql: "SELECT $value(a;b) AS result" }, root).ok).toBe(
+    true,
+  );
+});
+
 for (const sql of [
   "SELECT 1; -- comment\n SELECT 2",
   "SELECT 1; /* ; */ SELECT 2",
   "SELECT 'a;b'; SELECT 2",
+  "SELECT $value(a;b); SELECT 2",
 ]) {
   it(`rejects a second statement: ${sql}`, () => {
     const result = handleQuery({ sql }, root);
