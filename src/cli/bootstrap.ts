@@ -33,6 +33,9 @@ Context (project snapshot envelope for any agent):
 Audit (structural drift — baseline snapshots or git ref):
   codemap audit [--baseline <prefix>] [--base <ref>] [--json] [--ci] ...
 
+Gates (evaluate configured SQL and recipe thresholds):
+  codemap gate [--json] [--list]
+
 Agents:
   codemap agents init [--force] [--interactive|-i] [--mcp] [--targets <ids>] [--link-mode symlink|copy] [--git-hooks] [--no-git-hooks]
   codemap skill · codemap rule              # live full markdown (pointer protocol)
@@ -144,6 +147,7 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "validate") return;
   if (rest[0] === "context") return;
   if (rest[0] === "audit") return;
+  if (rest[0] === "gate") return;
   if (rest[0] === "mcp") return;
   if (rest[0] === "serve") return;
   if (rest[0] === "watch") return;

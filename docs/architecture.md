@@ -250,6 +250,8 @@ Optional **`<state-dir>/config.{ts,js,json}`** (default `.codemap/config.*`; def
 
 **`synthesis.heuristicCalls`** (optional, default `false`) — when `true`, runs JSX parent→child callback-synthesis after each `resolveCalls` pass (`deleteHeuristicCalls` → `resolveCalls` → `synthesizeCallbackCalls`). When `false`, every resolve pass deletes all `provenance = 'heuristic'` rows index-wide before resolving. Opt-in recipe: `calls-including-heuristic`. Shipped [#164](https://github.com/stainless-code/codemap/pull/164). **Deferred (separate design):** EventEmitter and class `setState`→render callback heuristics. See [§ `calls`](#calls--function-scoped-call-edges-deduped-per-file-strict).
 
+**Gates.** The optional `gates` array defines CI thresholds over queries. `codemap gate` resolves recipe IDs and params through the recipe registry and executes both recipe and inline SQL via the shared query engine. It compares each result count to the configured `max`, which defaults to zero. Scope defaults to `all`. Only an exceeded `error` threshold makes a completed evaluation fail CI. Audit reports structural deltas independently of gate config.
+
 ## Schema
 
 > **Schema-growth principle:** schema breadth is the substrate every recipe layers on. Slimming a column for theoretical perf / simplicity is a regression unless empirically unread. See [`roadmap.md § Non-goals (v1) → Moats`](./roadmap.md#moats-load-bearing) — Moat B is the canonical home for this discipline.

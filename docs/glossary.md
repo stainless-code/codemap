@@ -284,6 +284,10 @@ Index mode that drops every table and rebuilds from scratch — `codemap --full`
 
 ## G
 
+### gate
+
+A user-configured recipe or read-only SQL query with a maximum allowed row count and a level. `codemap gate` evaluates these thresholds. An exceeded `error` gate fails CI.
+
 ### `getMeta` / `setMeta`
 
 Read/write helpers for the `meta` key-value table. Stores `schema_version`, `last_indexed_commit`, `indexed_at`, etc.

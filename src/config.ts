@@ -55,12 +55,50 @@ export const DEFAULT_EXCLUDE_DIR_NAMES = [
   "vendor",
 ] as const;
 
+const gateConfigSchema = z
+  .strictObject({
+    name: z.string().trim().min(1),
+    recipe: z.string().trim().min(1).optional(),
+    params: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+      .optional(),
+    sql: z.string().trim().min(1).optional(),
+    scope: z
+      .literal("all", {
+        error:
+          'Only scope "all" is supported. Scopes "introduced" and "changed" are not yet supported.',
+      })
+      .optional(),
+    max: z.number().int().nonnegative().optional(),
+    level: z.enum(["error", "warning", "note"]),
+    message: z.string().optional(),
+  })
+  .superRefine((gate, ctx) => {
+    if ((gate.recipe === undefined) === (gate.sql === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["recipe"],
+        message: "Specify exactly one of recipe or sql.",
+      });
+    }
+    if (gate.params !== undefined && gate.recipe === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["params"],
+        message: "Params require a recipe.",
+      });
+    }
+  });
+
+export type GateConfig = z.infer<typeof gateConfigSchema>;
+
 /**
  * Zod schema for user config (`<state-dir>/config.{ts,js,json}`, `defineConfig`, API).
  * Unknown keys are rejected (`.strict()`).
  */
 export const codemapUserConfigSchema = z
   .object({
+    gates: z.array(gateConfigSchema).optional(),
     root: z
       .string()
       .optional()
@@ -197,11 +235,31 @@ export const codemapUserConfigSchema = z
  */
 export type CodemapUserConfig = z.infer<typeof codemapUserConfigSchema>;
 
-function formatCodemapConfigError(error: z.ZodError): string {
+function formatCodemapConfigError(error: z.ZodError, config: unknown): string {
   return error.issues
     .map((issue) => {
       const path =
         issue.path.length > 0 ? issue.path.map(String).join(".") : "(root)";
+      const [key, index] = issue.path;
+      if (
+        key === "gates" &&
+        typeof index === "number" &&
+        typeof config === "object" &&
+        config !== null &&
+        "gates" in config &&
+        Array.isArray(config.gates)
+      ) {
+        const gate: unknown = config.gates[index];
+        if (
+          typeof gate === "object" &&
+          gate !== null &&
+          "name" in gate &&
+          typeof gate.name === "string" &&
+          gate.name.trim() !== ""
+        ) {
+          return `${path} (gate "${gate.name}"): ${issue.message}`;
+        }
+      }
       return `${path}: ${issue.message}`;
     })
     .join("; ");
@@ -214,6 +272,7 @@ function formatCodemapConfigError(error: z.ZodError): string {
 export interface ResolvedCodemapConfig {
   /** Absolute project root (from CLI `--root`, env, or `process.cwd()`). */
   readonly root: string;
+  readonly gates: readonly GateConfig[];
   /**
    * Absolute path to the codemap state directory (`<root>/.codemap` by default).
    * Overridable via `--state-dir <path>` or `CODEMAP_STATE_DIR`. Holds every
@@ -283,7 +342,7 @@ export function parseCodemapUserConfig(config: unknown): CodemapUserConfig {
   const result = codemapUserConfigSchema.safeParse(config);
   if (!result.success) {
     throw new TypeError(
-      `Codemap config: ${formatCodemapConfigError(result.error)}`,
+      `Codemap config: ${formatCodemapConfigError(result.error, config)}`,
     );
   }
   return result.data;
@@ -402,6 +461,7 @@ export function resolveCodemapConfig(
 
   return {
     root: absRoot,
+    gates: parsed?.gates ?? [],
     stateDir,
     databasePath,
     include,

@@ -76,9 +76,7 @@ export interface AuditHead {
  * its own `base` (per-delta baseline; see {@link AuditDelta}). Deltas the user
  * didn't request (no baseline → no entry) are absent from the map.
  *
- * v1 ships no `verdict` field; consumers compose `--json` + `jq` for CI exit
- * codes. v1.x adds `verdict: "pass" | "warn" | "fail"` driven by an
- * `audit` field on the config object (`.codemap/config.{ts,js,json}`).
+ * CI verdicts come from config-declared gates via `codemap gate`.
  */
 export interface AuditEnvelope {
   head: AuditHead;
