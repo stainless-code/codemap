@@ -8,8 +8,6 @@ import {
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
-import { getBoundaryRules, getFts5Enabled } from "../runtime";
-import { getStateDir } from "../runtime";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import {
@@ -17,8 +15,10 @@ import {
   fetchTableStats,
   getChangedFiles,
   indexFiles,
+  runtimeIndexContext,
   targetedReindex,
 } from "./index-engine";
+import type { IndexContext } from "./index-engine";
 import { acquireIndexLock } from "./index-lock";
 import {
   computeResolutionCoverage,
@@ -37,8 +37,11 @@ import type {
  * run to a full rebuild (`docs/plans/fts5-mermaid.md` Q3). First-run
  * (`undefined` meta) seeds the value silently.
  */
-function detectFts5ToggleChange(db: CodemapDatabase, mode: IndexMode): boolean {
-  const wantEnabled = getFts5Enabled();
+function detectFts5ToggleChange(
+  db: CodemapDatabase,
+  mode: IndexMode,
+  wantEnabled: boolean,
+): boolean {
   const lastValue = getMeta(db, META_FTS5_ENABLED_KEY);
   if (lastValue === undefined) {
     setMeta(db, META_FTS5_ENABLED_KEY, wantEnabled ? "1" : "0");
@@ -174,6 +177,15 @@ export interface RunIndexOptions {
   commit?: string;
 }
 
+let indexRunChain: Promise<unknown> = Promise.resolve();
+
+/** @internal Run against an explicit project context, such as a Git archive. */
+export function runCodemapIndex(
+  db: CodemapDatabase,
+  options: RunIndexOptions,
+  context: IndexContext,
+): Promise<IndexResult>;
+
 /**
  * Core indexing pipeline (CLI and `Codemap#index`).
  *
@@ -182,19 +194,23 @@ export interface RunIndexOptions {
  * @returns Row counts and timing; see {@link IndexResult}.
  *
  * @remarks
- * Call `initCodemap()` and `configureResolver()` for this project before invoking (same as CLI bootstrap).
  * Serialises in-process and via `<state-dir>/index.lock` for cross-process safety.
  */
-let indexRunChain: Promise<unknown> = Promise.resolve();
+export function runCodemapIndex(
+  db: CodemapDatabase,
+  options?: RunIndexOptions,
+): Promise<IndexResult>;
 
 export async function runCodemapIndex(
   db: CodemapDatabase,
   options: RunIndexOptions = {},
+  context?: IndexContext,
 ): Promise<IndexResult> {
   const run = indexRunChain.then(async () => {
-    const release = acquireIndexLock(getStateDir());
+    const indexContext = context ?? runtimeIndexContext();
+    const release = acquireIndexLock(indexContext.config.stateDir);
     try {
-      return await runCodemapIndexBody(db, options);
+      return await runCodemapIndexBody(db, options, indexContext);
     } finally {
       release();
     }
@@ -203,13 +219,15 @@ export async function runCodemapIndex(
     () => {},
     () => {},
   );
-  return run as Promise<IndexResult>;
+  return run;
 }
 
 async function runCodemapIndexBody(
   db: CodemapDatabase,
-  options: RunIndexOptions = {},
+  options: RunIndexOptions,
+  context: IndexContext,
 ): Promise<IndexResult> {
+  const { config } = context;
   const quiet = options.quiet ?? false;
   let mode: IndexMode = options.mode ?? "incremental";
 
@@ -218,9 +236,9 @@ async function runCodemapIndexBody(
   // createSchema is idempotent; needed up-front so `meta` exists for the
   // toggle read.
   createSchema(db);
-  if (detectFts5ToggleChange(db, mode)) {
+  if (detectFts5ToggleChange(db, mode, config.fts5)) {
     mode = "full";
-    setMeta(db, META_FTS5_ENABLED_KEY, getFts5Enabled() ? "1" : "0");
+    setMeta(db, META_FTS5_ENABLED_KEY, config.fts5 ? "1" : "0");
   }
 
   // Boundary rules track the resolved config exactly. The reconciler runs in
@@ -235,14 +253,21 @@ async function runCodemapIndexBody(
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       const collectStart = performance.now();
-      const files = collectFiles(options.commit);
+      const files = collectFiles(context);
       const collectMs = performance.now() - collectStart;
-      const run = await indexFiles(db, files, true, undefined, {
-        quiet,
-        performance: wantPerformance,
-        collectMs,
-        commit: options.commit,
-      });
+      const run = await indexFiles(
+        db,
+        files,
+        true,
+        undefined,
+        {
+          quiet,
+          performance: wantPerformance,
+          collectMs,
+          commit: options.commit,
+        },
+        context,
+      );
       result = {
         mode: "full",
         indexed: run.indexed,
@@ -265,7 +290,7 @@ async function runCodemapIndexBody(
       } else {
         churnMode = "incremental";
         churnChangedPaths = targetFiles;
-        const run = await targetedReindex(db, targetFiles, quiet);
+        const run = await targetedReindex(db, targetFiles, quiet, context);
         result = {
           mode: "files",
           indexed: run.indexed,
@@ -276,7 +301,7 @@ async function runCodemapIndexBody(
       }
     } else {
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
-      const diff = getChangedFiles(db);
+      const diff = getChangedFiles(db, config);
       if (diff) {
         if (!quiet) {
           console.log(
@@ -288,12 +313,19 @@ async function runCodemapIndexBody(
           churnChangedPaths = diff.changed;
           const indexedPaths = diff.existingPaths;
           for (const f of diff.changed) indexedPaths.add(f);
-          const run = await indexFiles(db, diff.changed, false, indexedPaths, {
-            quiet,
-            sourceCache: diff.sourceCache,
-            existingHashes: diff.existingHashes,
-            deletedPaths: diff.deleted,
-          });
+          const run = await indexFiles(
+            db,
+            diff.changed,
+            false,
+            indexedPaths,
+            {
+              quiet,
+              sourceCache: diff.sourceCache,
+              existingHashes: diff.existingHashes,
+              deletedPaths: diff.deleted,
+            },
+            context,
+          );
           result = {
             mode: "incremental",
             indexed: run.indexed,
@@ -322,13 +354,20 @@ async function runCodemapIndexBody(
           );
         }
         const fallbackCollectStart = performance.now();
-        const files = collectFiles();
+        const files = collectFiles(context);
         const fallbackCollectMs = performance.now() - fallbackCollectStart;
-        const run = await indexFiles(db, files, true, undefined, {
-          quiet,
-          performance: wantPerformance,
-          collectMs: fallbackCollectMs,
-        });
+        const run = await indexFiles(
+          db,
+          files,
+          true,
+          undefined,
+          {
+            quiet,
+            performance: wantPerformance,
+            collectMs: fallbackCollectMs,
+          },
+          context,
+        );
         result = {
           mode: "full",
           indexed: run.indexed,
@@ -339,19 +378,23 @@ async function runCodemapIndexBody(
       }
     }
   } finally {
-    reconcileBoundaryRules(db, getBoundaryRules());
+    reconcileBoundaryRules(db, config.boundaries);
   }
 
   const churn = refreshFileChurn(db, {
     quiet,
     mode: churnMode,
     changedPaths: churnChangedPaths,
+    projectRoot: config.root,
+    halfLifeDays: config.churn.halfLifeDays,
+    since: config.churn.since,
+    churnFile: config.churn.file,
   });
   patchPerformanceJsonWithChurn(churn.elapsedMs);
   if (wantPerformance && !quiet && churn.elapsedMs > 0) {
     console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
   }
-  const resolutionCoverage = computeResolutionCoverage(db);
+  const resolutionCoverage = computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);

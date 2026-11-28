@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 
 import type { ResolvedCodemapConfig } from "./config";
-import { isRuntimeSwapActive } from "./runtime-swap";
 
 let _config: ResolvedCodemapConfig | null = null;
 
@@ -9,16 +8,15 @@ let _config: ResolvedCodemapConfig | null = null;
  * Store resolved config for the current process (`getProjectRoot`, `openDb`, etc.).
  * Must run before indexing or `openDb()`; typically via `createCodemap` or the CLI.
  *
- * Throws when switching to a different `root` mid-process (audit worktree reindex
- * is the only exempt path — bracketed via `runtime-swap.ts`).
+ * Throws when switching to a different `root` mid-process.
  */
 export function initCodemap(config: ResolvedCodemapConfig): void {
-  if (_config !== null && !isRuntimeSwapActive()) {
+  if (_config !== null) {
     const current = resolve(_config.root);
     const next = resolve(config.root);
     if (current !== next) {
       throw new Error(
-        `Codemap: cannot switch project root from ${current} to ${next} in the same process (use a fresh process or audit --base worktree reindex)`,
+        `Codemap: cannot switch project root from ${current} to ${next} in the same process (use a fresh process)`,
       );
     }
   }
@@ -96,13 +94,15 @@ export function getChurnFilePath(): string | null {
 }
 
 /** True if any path segment matches an excluded directory name (e.g. `node_modules`). */
-export function isPathExcluded(relPath: string): boolean {
-  const set = getExcludeDirNames();
+export function isPathExcluded(
+  relPath: string,
+  excludedNames = getExcludeDirNames(),
+): boolean {
   let start = 0;
   for (let i = 0; i <= relPath.length; i++) {
     const ch = i < relPath.length ? relPath.charCodeAt(i) : 0;
     if (ch === 47 || ch === 92 || i === relPath.length) {
-      if (i > start && set.has(relPath.slice(start, i))) return true;
+      if (i > start && excludedNames.has(relPath.slice(start, i))) return true;
       start = i + 1;
     }
   }

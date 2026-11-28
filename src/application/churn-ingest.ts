@@ -257,13 +257,8 @@ function tryConfigChurnFallback(
   projectRoot: string,
   quiet: boolean,
   finish: (partial: Omit<ChurnIngestResult, "elapsedMs">) => ChurnIngestResult,
+  churnFile: string | null,
 ): ChurnIngestResult | null {
-  let churnFile: string | null = null;
-  try {
-    churnFile = getChurnFilePath();
-  } catch {
-    return null;
-  }
   if (!churnFile) return null;
   const loaded = ingestChurnFromConfigPath(db, {
     projectRoot,
@@ -278,6 +273,14 @@ function tryConfigChurnFallback(
   return finish({ ok: true, rowCount: loaded.ingested });
 }
 
+function optionalRuntimeChurnFile(): string | null {
+  try {
+    return getChurnFilePath();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Populate `file_churn` from `git log --numstat` scoped to indexed paths.
  */
@@ -287,6 +290,7 @@ export function ingestFileChurnFromGit(
     projectRoot: string;
     halfLifeDays?: number;
     since?: string | null;
+    churnFile?: string | null;
     quiet?: boolean;
     /** When set, only these indexed paths are recomputed (merge, not full replace). */
     scopePaths?: string[];
@@ -298,6 +302,10 @@ export function ingestFileChurnFromGit(
   const since = options.since?.trim() || null;
   const quiet = options.quiet ?? false;
   const scopePaths = options.scopePaths;
+  const churnFile =
+    options.churnFile === undefined
+      ? optionalRuntimeChurnFile()
+      : options.churnFile;
   const merge = scopePaths !== undefined && scopePaths.length > 0;
 
   const finish = (
@@ -313,7 +321,13 @@ export function ingestFileChurnFromGit(
       if (!merge) replaceFileChurn(db, []);
       const reason = "skipped: not a git repository (file_churn empty)";
       if (!quiet) console.error(`[churn] ${reason}`);
-      const fallback = tryConfigChurnFallback(db, projectRoot, quiet, finish);
+      const fallback = tryConfigChurnFallback(
+        db,
+        projectRoot,
+        quiet,
+        finish,
+        churnFile,
+      );
       return fallback ?? finish({ ok: false, rowCount: 0, reason });
     }
   }
@@ -323,7 +337,13 @@ export function ingestFileChurnFromGit(
     if (!merge) replaceFileChurn(db, []);
     const reason = "skipped: git unavailable (file_churn empty)";
     if (!quiet) console.error(`[churn] ${reason}`);
-    const fallback = tryConfigChurnFallback(db, projectRoot, quiet, finish);
+    const fallback = tryConfigChurnFallback(
+      db,
+      projectRoot,
+      quiet,
+      finish,
+      churnFile,
+    );
     return fallback ?? finish({ ok: false, rowCount: 0, reason });
   }
 
@@ -369,7 +389,13 @@ export function ingestFileChurnFromGit(
   if (log.status !== 0) {
     const reason = `skipped: git log failed (${log.stderr?.toString().trim() || "unknown"})`;
     if (!quiet) console.error(`[churn] ${reason}`);
-    const fallback = tryConfigChurnFallback(db, projectRoot, quiet, finish);
+    const fallback = tryConfigChurnFallback(
+      db,
+      projectRoot,
+      quiet,
+      finish,
+      churnFile,
+    );
     return fallback ?? finish({ ok: false, rowCount: 0, reason });
   }
 
@@ -407,6 +433,7 @@ export function refreshFileChurn(
     projectRoot?: string;
     halfLifeDays?: number;
     since?: string | null;
+    churnFile?: string | null;
     mode?: ChurnRefreshMode;
     changedPaths?: string[];
   },
@@ -418,12 +445,10 @@ export function refreshFileChurn(
   const halfLifeDays = options?.halfLifeDays ?? getChurnHalfLifeDays();
   const since = options?.since !== undefined ? options.since : getChurnSince();
 
-  let configChurnFile: string | null = null;
-  try {
-    configChurnFile = getChurnFilePath();
-  } catch {
-    configChurnFile = null;
-  }
+  const configChurnFile =
+    options?.churnFile === undefined
+      ? optionalRuntimeChurnFile()
+      : options.churnFile;
   if (configChurnFile) {
     const loaded = ingestChurnFromConfigPath(db, {
       projectRoot,
@@ -484,6 +509,7 @@ export function refreshFileChurn(
     projectRoot,
     halfLifeDays,
     since: since ?? null,
+    churnFile: configChurnFile,
     quiet,
   };
 

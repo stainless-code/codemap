@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
+import type { ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
   openReadonlyDb,
@@ -56,22 +57,14 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
+import { getRuntimeModuleResolver } from "../resolver";
+import type { ModuleResolver } from "../resolver";
 import {
-  createLocalModuleResolver,
-  refreshModuleResolution,
-  resolveImports,
-  resolveModuleSpecifier,
-} from "../resolver";
-import {
-  getExcludeDirNames,
-  getFts5Enabled,
+  getCodemapConfig,
   getHeuristicCallsEnabled,
-  getIncludePatterns,
   getProjectRoot,
-  getStateDir,
   isPathExcluded,
 } from "../runtime";
-import { isRuntimeSwapActive } from "../runtime-swap";
 import { parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
@@ -99,6 +92,17 @@ import type {
   IndexRunStats,
   IndexTableStats,
 } from "./types";
+
+export interface IndexContext {
+  readonly config: ResolvedCodemapConfig;
+  readonly resolver: ModuleResolver;
+  /** Skip Git file discovery for an extracted archive inside another checkout. */
+  readonly fromArchive?: boolean;
+}
+
+export function runtimeIndexContext(): IndexContext {
+  return { config: getCodemapConfig(), resolver: getRuntimeModuleResolver() };
+}
 
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
 
@@ -175,20 +179,19 @@ function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
 }
 
 /** A Git archive has no working tree of its own, even inside another checkout. */
-export function collectFiles(commitOverride?: string): string[] {
-  const root = getProjectRoot();
-  const fromArchive = commitOverride !== undefined && isRuntimeSwapActive();
+export function collectFiles({ config, fromArchive }: IndexContext): string[] {
+  const { root, include, excludeDirNames } = config;
   const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
   // tinyglobby prunes those subtrees up-front instead of walking + post-
   // filtering. isPathExcluded stays as defense-in-depth for paths that
   // somehow slip through (e.g. a future glob backend that ignores `ignore`).
   const ignore: string[] = [];
-  for (const name of getExcludeDirNames()) ignore.push(`**/${name}/**`);
-  const matches = globSync([...getIncludePatterns()], root, { ignore });
+  for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
+  const matches = globSync([...include], root, { ignore });
   const files: string[] = [];
   for (const path of matches) {
-    if (isPathExcluded(path)) continue;
+    if (isPathExcluded(path, excludeDirNames)) continue;
     if (gitFiles !== undefined && !gitFiles.has(path)) continue;
     files.push(path);
   }
@@ -202,11 +205,15 @@ function persistDynamicImports(
   db: CodemapDatabase,
   absPath: string,
   rows: DynamicImportRow[] | undefined,
+  resolver: ModuleResolver,
 ): DynamicImportRow[] {
   if (!rows?.length) return [];
   for (const row of rows) {
     if (row.source_kind === "literal" && row.source_text) {
-      row.resolved_path = resolveModuleSpecifier(absPath, row.source_text);
+      row.resolved_path = resolver.resolveModuleSpecifier(
+        absPath,
+        row.source_text,
+      );
     }
   }
   insertDynamicImports(db, rows);
@@ -217,7 +224,10 @@ function persistDynamicImports(
 // history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
 // since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
 // Filter to extensions we index and check for indexed paths that disappeared.
-export function getChangedFiles(db: CodemapDatabase): {
+export function getChangedFiles(
+  db: CodemapDatabase,
+  config?: ResolvedCodemapConfig,
+): {
   changed: string[];
   deleted: string[];
   existingPaths: Set<string>;
@@ -230,7 +240,7 @@ export function getChangedFiles(db: CodemapDatabase): {
   if (!lastCommit) return null;
 
   try {
-    const root = getProjectRoot();
+    const { root, excludeDirNames } = config ?? getCodemapConfig();
     const isAncestor = spawnSync(
       "git",
       ["merge-base", "--is-ancestor", lastCommit, "HEAD"],
@@ -281,7 +291,7 @@ export function getChangedFiles(db: CodemapDatabase): {
     const existingHashes = getAllFileHashes(db);
     const allCandidates = [...new Set([...diffFiles, ...statusFiles])].filter(
       (f) => {
-        if (isPathExcluded(f)) return false;
+        if (isPathExcluded(f, excludeDirNames)) return false;
         const ext = extname(f).toLowerCase();
         return ext in LANG_MAP || existingHashes.has(f);
       },
@@ -296,7 +306,7 @@ export function getChangedFiles(db: CodemapDatabase): {
     for (const path of existingHashes.keys()) {
       if (
         ignored.has(path) ||
-        isPathExcluded(path) ||
+        isPathExcluded(path, excludeDirNames) ||
         !existsSync(join(root, path))
       )
         deleted.add(path);
@@ -335,17 +345,21 @@ export function getChangedFiles(db: CodemapDatabase): {
   }
 }
 
-export function getCurrentCommit(): string {
+export function getCurrentCommit(root = getProjectRoot()): string {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: getProjectRoot(),
+    cwd: root,
   });
   return result.stdout.toString().trim();
 }
 
-function reportParseError(relPath: string, reason: string): void {
+function reportParseError(
+  stateDir: string,
+  relPath: string,
+  reason: string,
+): void {
   console.error(`  Parse error in ${relPath}: ${reason}`);
   try {
-    appendIndexError(getStateDir(), relPath, reason);
+    appendIndexError(stateDir, relPath, reason);
   } catch {
     // logging must not fail the index run
   }
@@ -366,6 +380,7 @@ function refreshUnchangedModuleEdges(
   removedPaths: string[],
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
+  { config: { root }, resolver }: IndexContext,
 ): string[] {
   const changed = new Set<string>();
   for (const path of removedPaths) {
@@ -380,8 +395,7 @@ function refreshUnchangedModuleEdges(
     }
   }
 
-  const root = getProjectRoot();
-  const resolveLocal = createLocalModuleResolver();
+  const resolveLocal = resolver.createLocalModuleResolver();
   for (const { candidates, update, resolve } of [
     {
       // CSS @imports use line zero and are always stored unresolved.
@@ -394,7 +408,7 @@ function refreshUnchangedModuleEdges(
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
                    WHERE source_kind = 'literal' AND source_text <> '' AND (resolved_path IS NULL OR ?)`,
       update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
-      resolve: resolveModuleSpecifier,
+      resolve: resolver.resolveModuleSpecifier,
     },
   ]) {
     const rows = db
@@ -435,6 +449,7 @@ function refreshUnchangedModuleEdges(
       join(root, row.file_path),
       row.re_export_source,
       indexedPaths,
+      resolver,
     );
     if (target === row.re_export_resolved_path) continue;
     db.run(
@@ -476,8 +491,9 @@ function resolveIndexedReExport(
   absoluteFilePath: string,
   source: string,
   indexedPaths: Set<string>,
+  resolver: ModuleResolver,
 ): string | null {
-  const target = resolveModuleSpecifier(absoluteFilePath, source);
+  const target = resolver.resolveModuleSpecifier(absoluteFilePath, source);
   return target && indexedPaths.has(target) ? target : null;
 }
 
@@ -485,19 +501,23 @@ function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
   indexedPaths: Set<string>,
+  { config: { root, stateDir }, resolver }: IndexContext,
 ) {
   let indexed = 0;
-  const root = getProjectRoot();
 
   const transaction = db.transaction(() => {
     for (const parsed of results) {
       if (parsed.error) {
-        reportParseError(parsed.relPath, "file read failed");
+        reportParseError(stateDir, parsed.relPath, "file read failed");
         continue;
       }
 
       if (parsed.parseError) {
-        reportParseError(parsed.relPath, "parser threw: " + parsed.parseError);
+        reportParseError(
+          stateDir,
+          parsed.relPath,
+          "parser threw: " + parsed.parseError,
+        );
       }
 
       if (parsed.hasSideEffects) {
@@ -508,6 +528,7 @@ function insertParsedResults(
       const diagnostics = parsed.parseErrors ?? [];
       if (diagnostics.length > 0) {
         reportParseError(
+          stateDir,
           parsed.relPath,
           "syntax error: " + diagnostics[0].message,
         );
@@ -564,7 +585,11 @@ function insertParsedResults(
           if (parsed.imports?.length || parsed.importSpecifiers?.length) {
             if (parsed.imports?.length) {
               deps.push(
-                ...resolveImports(absPath, parsed.imports, indexedPaths),
+                ...resolver.resolveImports(
+                  absPath,
+                  parsed.imports,
+                  indexedPaths,
+                ),
               );
             }
             insertImportsWithSpecifiers(
@@ -592,7 +617,12 @@ function insertParsedResults(
               if (!targets.has(source)) {
                 targets.set(
                   source,
-                  resolveIndexedReExport(absPath, source, indexedPaths),
+                  resolveIndexedReExport(
+                    absPath,
+                    source,
+                    indexedPaths,
+                    resolver,
+                  ),
                 );
               }
               row.re_export_resolved_path = targets.get(source) ?? null;
@@ -620,6 +650,7 @@ function insertParsedResults(
             db,
             absPath,
             parsed.dynamicImports,
+            resolver,
           );
           const dynamicDeps: DependencyRow[] = [];
           for (const row of dynamicRows) {
@@ -639,6 +670,7 @@ function insertParsedResults(
           insertSuppressions(db, parsed.suppressions);
       } catch (err) {
         reportParseError(
+          stateDir,
           parsed.relPath,
           err instanceof Error ? err.message : String(err),
         );
@@ -704,7 +736,10 @@ export async function indexFiles(
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
   },
+  context = runtimeIndexContext(),
 ): Promise<IndexRunStats> {
+  const { config, resolver } = context;
+  const { root, fts5 } = config;
   const quiet = options?.quiet ?? false;
   const wantPerformance = options?.performance === true;
   const startTime = performance.now();
@@ -727,13 +762,12 @@ export async function indexFiles(
     db.run("PRAGMA journal_mode = OFF");
     // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
     // next run's toggle-change detection has a reference point.
-    setMeta(db, META_FTS5_ENABLED_KEY, getFts5Enabled() ? "1" : "0");
+    setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
     setMeta(db, "schema_version", String(SCHEMA_VERSION));
   } else {
     createSchema(db);
   }
-  const fts5WasEmpty =
-    fullRebuild && getFts5Enabled() && !quiet && countFts5Rows(db) === 0;
+  const fts5WasEmpty = fullRebuild && fts5 && !quiet && countFts5Rows(db) === 0;
 
   const indexedPaths = knownIndexedPaths ?? new Set(filePaths);
 
@@ -745,7 +779,7 @@ export async function indexFiles(
 
   if (fullRebuild) {
     const parseStart = performance.now();
-    const results = await parseFilesParallel(filePaths);
+    const results = await parseFilesParallel(filePaths, config);
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(results);
     // relPath is always POSIX-normalized ASCII (toRelativePosix upstream); byte order suffices
@@ -761,12 +795,11 @@ export async function indexFiles(
         .slice(0, 10);
     }
     const insertStart = performance.now();
-    indexed = insertParsedResults(db, results, indexedPaths);
+    indexed = insertParsedResults(db, results, indexedPaths, context);
     insertMs = performance.now() - insertStart;
     heritageScopePaths = undefined;
   } else {
     const existingHashes = options?.existingHashes ?? getAllFileHashes(db);
-    const root = getProjectRoot();
     const sourceCache = options?.sourceCache;
     const toParse: string[] = [];
     const readFailed: string[] = [];
@@ -794,7 +827,7 @@ export async function indexFiles(
     }
 
     const parseStart = performance.now();
-    const parsedResults = await parseFilesParallel(toParse);
+    const parsedResults = await parseFilesParallel(toParse, config);
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(parsedResults);
 
@@ -817,7 +850,7 @@ export async function indexFiles(
     );
     const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
     if (fileSetChanged) {
-      refreshModuleResolution();
+      resolver.refreshModuleResolution();
       for (const path of removedPaths) indexedPaths.delete(path);
     }
 
@@ -837,7 +870,7 @@ export async function indexFiles(
       for (const parsed of parsedResults) {
         deleteFileData(db, parsed.relPath);
       }
-      indexed += insertParsedResults(db, parsedResults, indexedPaths);
+      indexed += insertParsedResults(db, parsedResults, indexedPaths, context);
       return fileSetChanged
         ? refreshUnchangedModuleEdges(
             db,
@@ -845,6 +878,7 @@ export async function indexFiles(
             removedPaths,
             addedPaths,
             indexedPaths,
+            context,
           )
         : [];
     });
@@ -882,13 +916,13 @@ export async function indexFiles(
     setMeta(db, "schema_version", String(SCHEMA_VERSION));
   }
 
-  setMeta(db, "last_indexed_commit", options?.commit ?? getCurrentCommit());
+  setMeta(db, "last_indexed_commit", options?.commit ?? getCurrentCommit(root));
   setMeta(db, "indexed_at", new Date().toISOString());
   const fileCount = db
     .query<{ c: number }>("SELECT COUNT(*) as c FROM files")
     .get()!.c;
   setMeta(db, "file_count", String(fileCount));
-  setMeta(db, "project_root", getProjectRoot());
+  setMeta(db, "project_root", root);
 
   persistFileBarrelFlags(db);
 
@@ -932,7 +966,11 @@ export async function indexFiles(
       : undefined;
   if (fullRebuild || (callResolveScope && callResolveScope.length > 0)) {
     const callScopePaths = callResolveScope ? callResolveScope : undefined;
-    runCallResolveAndSynthesis(db, callScopePaths);
+    runCallResolveAndSynthesis(
+      db,
+      callScopePaths,
+      config.synthesis.heuristicCalls,
+    );
   }
 
   const elapsed = Math.round(performance.now() - startTime);
@@ -979,7 +1017,7 @@ export async function indexFiles(
     }
   }
 
-  if (fts5WasEmpty && getFts5Enabled()) {
+  if (fts5WasEmpty && fts5) {
     const fts5Rows = countFts5Rows(db);
     if (fts5Rows > 0) {
       console.error(
@@ -1049,8 +1087,9 @@ export async function indexFiles(
 export function runCallResolveAndSynthesis(
   db: CodemapDatabase,
   filePaths?: string[],
+  heuristicCalls = getHeuristicCallsEnabled(),
 ): void {
-  if (getHeuristicCallsEnabled()) {
+  if (heuristicCalls) {
     deleteHeuristicCalls(db, filePaths);
     resolveCalls(db, filePaths ? { filePaths } : undefined);
     synthesizeCallbackCalls(db, filePaths ? { filePaths } : undefined);
@@ -1083,6 +1122,7 @@ export async function targetedReindex(
   db: CodemapDatabase,
   targetFiles: string[],
   quiet?: boolean,
+  context = runtimeIndexContext(),
 ) {
   const startTime = performance.now();
   createSchema(db);
@@ -1097,7 +1137,7 @@ export async function targetedReindex(
     );
   }
 
-  return indexFiles(db, targetFiles, false, existingPaths, { quiet });
+  return indexFiles(db, targetFiles, false, existingPaths, { quiet }, context);
 }
 
 /**
