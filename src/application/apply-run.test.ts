@@ -96,11 +96,7 @@ describe("gitCommitAfterApplyIfEligible", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-apply-commit-"));
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-    const gitEnv = git("rev-parse", "--local-env-vars")
-      .split(/\r?\n/)
-      .map((key) => ({ key, value: process.env[key] }));
     try {
-      for (const { key } of gitEnv) delete process.env[key];
       git("init", "--quiet", "--template=");
       git("config", "user.name", "Codemap Test");
       git("config", "user.email", "test@codemap.test");
@@ -148,9 +144,6 @@ describe("gitCommitAfterApplyIfEligible", () => {
         "ran",
       );
     } finally {
-      for (const { key, value } of gitEnv) {
-        if (value !== undefined) process.env[key] = value;
-      }
       rmSync(root, { recursive: true, force: true });
     }
   });
