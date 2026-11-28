@@ -1,4 +1,5 @@
 import type { GateConfig } from "../config";
+import { diffRows } from "../diff-rows";
 import {
   filterRowsByChangedFiles,
   getFilesChangedSince,
@@ -67,10 +68,9 @@ function evaluateGate(
       const identity =
         recipe === undefined ? undefined : getQueryRecipeIdentity(recipe);
       const baseRows = baseDb.query(sql).all(...(bindValues ?? []));
-      const baseKeys = new Set(
-        baseRows.map((row) => queryRowKey(row, identity)),
-      );
-      rows = rows.filter((row) => !baseKeys.has(queryRowKey(row, identity)));
+      rows = diffRows(baseRows, rows, (row) =>
+        queryRowKey(row, identity),
+      ).added;
     } catch (error) {
       throw new Error(
         `Gate "${name}" comparison: ${error instanceof Error ? error.message : String(error)}`,

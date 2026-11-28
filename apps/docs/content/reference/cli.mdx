@@ -40,7 +40,7 @@ codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
 
-`--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns.
+`--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns. Multiple rows can share a key by design. If your recipe needs to identify individual occurrences, declare an `identity` with stable result columns that distinguish each occurrence.
 
 N statements, one bootstrap (MCP `query_batch`):
 
@@ -123,7 +123,7 @@ Add a `gates` array to your Codemap config. Each gate takes a recipe ID and opti
 `--list` prints each name and its recipe ID or SQL without running the query. `--json` prints `{status, gates}`, with `{name, level, status, count, max, rows}` for each gate.
 
 - `all` (default) counts every row the query returns.
-- `introduced` counts rows whose identity key is absent at the base. It runs the same SQL with the same parameters on both indexes and uses the same identity rules as `query --with-row-keys`. For inline SQL, project stable identifiers such as a file path and symbol name.
+- `introduced` counts head rows that exceed the base count for their identity key. If a key occurs once at the base and twice at head, one row counts as introduced. It runs the same SQL with the same parameters on both indexes and uses the same identity rules as `query --with-row-keys`. For inline SQL, project stable identifiers such as a file path and symbol name.
 - `changed` counts rows with a matching project-relative path in `path`, `file_path`, `from_path`, `to_path`, or `resolved_path`. It includes files changed on the branch and working-tree changes.
 
 Both `introduced` and `changed` require `--base <ref>`. Codemap uses the merge base of that ref and `HEAD`. In a shallow clone, fetch enough history for Git to find their common ancestor.

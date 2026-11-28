@@ -193,7 +193,8 @@ function history(
   {
     addFile = false,
     baseDatabasePath,
-  }: { addFile?: boolean; baseDatabasePath?: string } = {},
+    baseSource = "export function findingA() {}\n",
+  }: { addFile?: boolean; baseDatabasePath?: string; baseSource?: string } = {},
 ) {
   git("init");
   if (baseDatabasePath !== undefined) {
@@ -201,7 +202,7 @@ function history(
     writeFileSync(config, JSON.stringify({ databasePath: baseDatabasePath }));
     git("add", "-f", "--", ".codemap/config.json");
   }
-  writeFileSync(join(root, "entry.ts"), "export function findingA() {}\n");
+  writeFileSync(join(root, "entry.ts"), baseSource);
   writeFileSync(join(root, "other.ts"), "export function findingB() {}\n");
   const base = commit("base");
   writeFileSync(join(root, "entry.ts"), headSource);
@@ -239,6 +240,34 @@ it("fails introduced scope only for the finding added at head", () => {
     status: "fail",
     count: 1,
     rows: [{ path: "entry.ts", name: "findingC", line_start: 2 }],
+  });
+});
+
+const duplicateFindingsSql =
+  "SELECT file_path AS path, name, kind, line_start FROM symbols WHERE name = 'findingA' ORDER BY line_start";
+const duplicateFindings =
+  "export function outerA() { function findingA() {} }\n" +
+  "export function outerB() { function findingA() {} }\n";
+
+it("counts one introduced occurrence when two head rows share one base key", () => {
+  const base = history(duplicateFindings);
+  expect(scopedGate("introduced", base, duplicateFindingsSql)).toMatchObject({
+    code: 1,
+    status: "fail",
+    count: 1,
+    rows: [{ path: "entry.ts", name: "findingA", line_start: 2 }],
+  });
+});
+
+it("passes introduced scope when both snapshots have two rows with the same key", () => {
+  const base = history(`\n${duplicateFindings}`, {
+    baseSource: duplicateFindings,
+  });
+  expect(scopedGate("introduced", base, duplicateFindingsSql)).toMatchObject({
+    code: 0,
+    status: "pass",
+    count: 0,
+    rows: [],
   });
 });
 
