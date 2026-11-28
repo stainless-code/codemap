@@ -1,0 +1,14 @@
+{
+  "total": 14,
+  "resolved": 2,
+  "external": 2,
+  "unresolved": 10,
+  "unresolved_ratio": 0.833,
+  "top_unresolved": [
+    { "specifier": "./missing-a", "count": 2 },
+    { "specifier": "./missing-b.js", "count": 2 },
+    { "specifier": "./missing-c", "count": 2 },
+    { "specifier": "./missing-d", "count": 1 },
+    { "specifier": "./missing-e", "count": 1 }
+  ]
+}

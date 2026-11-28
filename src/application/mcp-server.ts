@@ -29,6 +29,7 @@ import {
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { listQueryRecipeCatalog } from "./query-recipes";
+import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
 import { readResource } from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import {
@@ -142,6 +143,12 @@ function wrapToolResult(r: ToolResult) {
       content.push({
         type: "text",
         text: formatIndexFreshnessMcpBlock(freshness),
+      });
+    }
+    if (r.warning !== undefined) {
+      content.push({
+        type: "text",
+        text: `${GRAPH_WARNING_MCP_PREFIX}${r.warning}`,
       });
     }
     return { content };

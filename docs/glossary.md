@@ -509,6 +509,10 @@ Per-recipe `last_run_at` (epoch ms) + `run_count` for agent-host ranking — sur
 
 A snapshot-style note under `docs/research/` capturing a competitive scan or evaluation. Closed per [README § Closing research](./README.md#closing-research) — **default lift + delete**; rejected-only keep with a status header.
 
+### resolution coverage / `resolution_coverage`
+
+Per-index split of `imports` rows into **resolved** (`resolved_path` points at an indexed file), **external** (bare specifier that is not relative/absolute/`#`/tsconfig path alias/package self-reference — builtins, URL schemes, packages expected outside the project), and **unresolved** (relative, alias, `#`, or self-reference that failed to resolve), plus `unresolved_ratio = unresolved / (resolved + unresolved)` and `top_unresolved` (five specifiers, count desc). Derived by `computeResolutionCoverage` from existing rows — no extra table; the snapshot is stamped into `meta.resolution_coverage` at the end of every index run. Surfaces as `IndexResult.resolution_coverage`, `codemap context` (`resolution_coverage`) and `index_freshness.resolution_coverage` on CLI / MCP / HTTP. When an `impact` / `affected` / `trace` result is empty and `unresolved_ratio ≥ 0.2` over at least five local specifiers, the payload carries a `warning` naming the ratio (array `affected` payloads carry it out-of-band: stderr on CLI, `@codemap/graph_warning` MCP block, `X-Codemap-Graph-Warning` HTTP header). Aliases are read from the configured tsconfig only — `extends` chains are not walked, which can under-count unresolved alias misses but never raises a false warning.
+
 ### resolver
 
 `oxc-resolver`, configured by `src/resolver.ts`. Maps import specifiers to absolute file paths using `tsconfig` aliases.

@@ -438,6 +438,9 @@ function writeToolResult(
       : readCheapIndexFreshness()
     : null;
   applyIndexFreshnessHeaders(res, freshness);
+  if (result.ok && result.format === "json" && result.warning !== undefined) {
+    res.setHeader("X-Codemap-Graph-Warning", result.warning);
+  }
 
   if (!result.ok) {
     return writeJson(

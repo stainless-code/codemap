@@ -3,6 +3,7 @@
  * `codemap affected` (CLI) and the MCP/HTTP `affected` tool.
  */
 
+import { closeDb, openDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
 import { executeQuery } from "./query-engine";
 import {
@@ -11,6 +12,10 @@ import {
   getQueryRecipeSql,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
+import {
+  graphEmptyWarning,
+  readResolutionCoverage,
+} from "./resolution-coverage";
 
 /** Delimiter for `affected-tests.changed_files` (ASCII RS). */
 export const CHANGED_PATH_DELIM = "\u001e";
@@ -78,7 +83,7 @@ export function executeAffectedTests(opts: {
   testGlob?: string | undefined;
   maxDepth?: number | undefined;
 }):
-  | { ok: true; rows: unknown[] }
+  | { ok: true; rows: unknown[]; warning?: string }
   | { ok: false; error: string; kind: AffectedTestsFailureKind } {
   const changedRaw = joinChangedPaths(opts.changedPaths);
   if (changedRaw.length === 0) {
@@ -128,5 +133,13 @@ export function executeAffectedTests(opts: {
     };
   }
 
-  return { ok: true, rows: payload as unknown[] };
+  const rows = payload as unknown[];
+  if (rows.length > 0) return { ok: true, rows };
+  const db = openDb();
+  try {
+    const warning = graphEmptyWarning(readResolutionCoverage(db));
+    return warning === null ? { ok: true, rows } : { ok: true, rows, warning };
+  } finally {
+    closeDb(db, { readonly: true });
+  }
 }

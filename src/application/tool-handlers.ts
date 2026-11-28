@@ -111,7 +111,7 @@ import { isWatchActive } from "./watcher";
  * unparseable / invalid input was always the assumption.
  */
 export type ToolResult =
-  | { ok: true; format: "json"; payload: unknown }
+  | { ok: true; format: "json"; payload: unknown; warning?: string }
   | { ok: true; format: "sarif"; payload: string }
   | { ok: true; format: "annotations"; payload: string }
   | { ok: true; format: "mermaid"; payload: string }
@@ -121,10 +121,11 @@ export type ToolResult =
   | { ok: true; format: "badge"; payload: string; badgeStyle: BadgeStyle }
   | { ok: false; error: string; status?: 400 | 404 | 500 };
 
-const ok = (payload: unknown): ToolResult => ({
+const ok = (payload: unknown, warning?: string): ToolResult => ({
   ok: true,
   format: "json",
   payload,
+  ...(warning !== undefined ? { warning } : {}),
 });
 const err = (error: string, status: 400 | 404 | 500 = 400): ToolResult => ({
   ok: false,
@@ -864,7 +865,7 @@ export function handleAffected(args: AffectedArgs, root: string): ToolResult {
     if (pathsResult.paths.length > 0) {
       tryRecordRecipeRun("affected-tests");
     }
-    return ok(result.rows);
+    return ok(result.rows, result.warning);
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }

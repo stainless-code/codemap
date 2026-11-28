@@ -20,6 +20,11 @@ import {
   targetedReindex,
 } from "./index-engine";
 import { acquireIndexLock } from "./index-lock";
+import {
+  computeResolutionCoverage,
+  persistResolutionCoverage,
+} from "./resolution-coverage";
+import type { ResolutionCoverage } from "./resolution-coverage";
 import type {
   IndexPerformanceReport,
   IndexResult,
@@ -79,6 +84,28 @@ function emptyStats(): IndexTableStats {
     file_metrics: 0,
     file_churn: 0,
   };
+}
+
+function printResolutionCoverage(coverage: ResolutionCoverage): void {
+  console.log(`  Resolution coverage`);
+  console.log(`  ───────────────────────────────────`);
+  console.log(`  ${"resolved:".padEnd(14)}${coverage.resolved}`);
+  console.log(`  ${"external:".padEnd(14)}${coverage.external}`);
+  const percent =
+    coverage.resolved + coverage.unresolved === 0
+      ? "0.0"
+      : (coverage.unresolved_ratio * 100).toFixed(1);
+  console.log(
+    `  ${"unresolved:".padEnd(14)}${coverage.unresolved}  (${percent}% of local imports)`,
+  );
+  if (coverage.top_unresolved.length > 0) {
+    console.log(`  ───────────────────────────────────`);
+    console.log(`  Top unresolved specifiers`);
+    for (const row of coverage.top_unresolved) {
+      console.log(`    ${row.specifier.padEnd(30)}${row.count}`);
+    }
+  }
+  console.log();
 }
 
 function patchPerformanceJsonWithChurn(churnMs: number): void {
@@ -196,7 +223,7 @@ async function runCodemapIndexBody(
   // `finally` because full rebuild calls `dropAll` inside `indexFiles` which
   // wipes `boundary_rules` (config-derived); reconciling AFTER the index
   // pipeline returns survives that drop on every code path.
-  let result: IndexResult;
+  let result: Omit<IndexResult, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   try {
@@ -320,5 +347,14 @@ async function runCodemapIndexBody(
   if (wantPerformance && !quiet && churn.elapsedMs > 0) {
     console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
   }
-  return { ...result, stats: fetchTableStats(db) };
+  const resolutionCoverage = computeResolutionCoverage(db);
+  persistResolutionCoverage(db, resolutionCoverage);
+  if (!quiet && result.idle !== true) {
+    printResolutionCoverage(resolutionCoverage);
+  }
+  return {
+    ...result,
+    stats: fetchTableStats(db),
+    resolution_coverage: resolutionCoverage,
+  };
 }

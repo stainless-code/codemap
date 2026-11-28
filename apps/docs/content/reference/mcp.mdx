@@ -58,7 +58,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Coverage / churn ingest      | `ingest_coverage` / `ingest_churn` | —                              |
 | Apply recipe / rows / diff   | `apply` / `apply_rows` / `apply_diff_input` | — (writes need `yes: true`) |
 
-Output shapes match CLI `--json` envelopes (snake_case). Array tools append a second content block prefixed `@codemap/index_freshness`; object tools merge freshness inline.
+Output shapes match CLI `--json` envelopes (snake_case). Array tools append a second content block prefixed `@codemap/index_freshness`; object tools merge freshness inline. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header).
 
 Baselines workflow: [Audit & baselines](/guides/audit-baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
 

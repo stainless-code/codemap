@@ -1,3 +1,5 @@
+import type { ResolutionCoverage } from "./resolution-coverage";
+
 /**
  * Row counts per table after an index run (mirrors CLI summary output). Keys
  * use the **SQLite table names** (snake_case: `type_members`, `css_vars`,
@@ -99,6 +101,12 @@ export interface IndexResult {
   elapsedMs: number;
   /** Row counts per table after the run completed. */
   stats: IndexTableStats;
+  /**
+   * Import resolution coverage for the index after the run: resolved /
+   * external / unresolved counts plus the highest-count unresolved
+   * specifiers. Same snapshot as `context` and `index_freshness`.
+   */
+  resolution_coverage: ResolutionCoverage;
   /** Set when no file bodies were indexed (already fresh, empty `files` list, or deletions-only pass). */
   idle?: boolean;
 }
