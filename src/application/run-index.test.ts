@@ -224,6 +224,68 @@ describe("runCodemapIndex", () => {
       }
     });
 
+    test.each(["untracked deletion", "commit then rename"] as const)(
+      "incremental indexing removes stale rows after %s",
+      async (scenario) => {
+        const oldPath = "scratch.ts";
+        const renamed = scenario === "commit then rename";
+        git(["commit", "--allow-empty", "-m", "base"]);
+        writeFileSync(
+          join(projectRoot, oldPath),
+          "export function scratch() {}",
+        );
+
+        const db = openDb();
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          const paths = db.query("SELECT path FROM files ORDER BY path");
+          const symbols = db.query(
+            "SELECT file_path FROM symbols WHERE name = 'scratch'",
+          );
+          expect(paths.all()).toEqual([{ path: oldPath }]);
+          expect(symbols.all()).toEqual([{ file_path: oldPath }]);
+
+          if (renamed) {
+            git(["add", oldPath]);
+            git(["commit", "-m", "add scratch"]);
+            git(["mv", oldPath, "renamed.ts"]);
+            git(["commit", "-m", "rename scratch"]);
+          } else {
+            rmSync(join(projectRoot, oldPath));
+          }
+
+          const freshnessBefore = computeIndexFreshness(db, {
+            include_disk_drift: true,
+          });
+          expect(computeValidateRows(db, projectRoot, [])).toEqual([
+            { path: oldPath, status: "missing" },
+          ]);
+          const result = await runCodemapIndex(db, {
+            mode: "incremental",
+            quiet: true,
+          });
+          expect(result.mode).toBe("incremental");
+          expect(paths.all()).toEqual(renamed ? [{ path: "renamed.ts" }] : []);
+          expect(symbols.all()).toEqual(
+            renamed ? [{ file_path: "renamed.ts" }] : [],
+          );
+          expect(freshnessBefore).toMatchObject({
+            disk_ahead_of_index: true,
+            unindexed_change_count: renamed ? 2 : 1,
+          });
+          expect(computeValidateRows(db, projectRoot, [])).toEqual([]);
+          expect(
+            computeIndexFreshness(db, { include_disk_drift: true }),
+          ).toMatchObject({
+            disk_ahead_of_index: false,
+            unindexed_change_count: 0,
+          });
+        } finally {
+          closeDb(db);
+        }
+      },
+    );
+
     test("deletes and re-indexes in one incremental run when both change", async () => {
       mkdirSync(join(projectRoot, "src"), { recursive: true });
       writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { LANG_MAP } from "../constants";
@@ -207,7 +207,7 @@ function persistDynamicImports(
 // Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
 // history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
 // since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
-// Filter to extensions we index; `stat` splits live files vs deletions.
+// Filter to extensions we index and check for indexed paths that disappeared.
 export function getChangedFiles(db: CodemapDatabase): {
   changed: string[];
   deleted: string[];
@@ -282,7 +282,10 @@ export function getChangedFiles(db: CodemapDatabase): {
     );
 
     const changed: string[] = [];
-    const deleted = [...ignored].filter((path) => existingHashes.has(path));
+    const deleted = new Set(diffDeletedFromCommit);
+    for (const path of existingHashes.keys()) {
+      if (ignored.has(path) || !existsSync(join(root, path))) deleted.add(path);
+    }
     const sourceCache: ChangedSourceCache = new Map();
 
     for (const f of allCandidates) {
@@ -292,7 +295,7 @@ export function getChangedFiles(db: CodemapDatabase): {
       try {
         source = readFileSync(absPath, "utf-8");
       } catch {
-        deleted.push(f);
+        deleted.add(f);
         continue;
       }
       const hash = hashContent(source);
@@ -302,13 +305,12 @@ export function getChangedFiles(db: CodemapDatabase): {
       }
     }
 
-    const deletedAll = [...new Set([...deleted, ...diffDeletedFromCommit])];
     const existingPaths = new Set(existingHashes.keys());
-    for (const path of deletedAll) existingPaths.delete(path);
+    for (const path of deleted) existingPaths.delete(path);
 
     return {
       changed,
-      deleted: deletedAll,
+      deleted: [...deleted],
       existingPaths,
       sourceCache,
       existingHashes,
