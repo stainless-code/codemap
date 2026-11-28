@@ -1,0 +1,3 @@
+[test]
+# Strip repository-local GIT_* variables inherited from hooks (#361).
+preload = ["./src/test-helpers/git-env-preload.ts"]
