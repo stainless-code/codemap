@@ -39,7 +39,7 @@ Default `mode: audit` uses `github.base_ref` when `audit-base` is empty. On non-
 | --------- | ------------------------------------------------------------------------ |
 | `audit`   | `codemap audit --base <ref> --format <format>` (default on PRs)          |
 | `recipe`  | `codemap query --recipe <id>` — set `recipe` (+ optional `params`)       |
-| `command` | Escape hatch — raw CLI args; overrides mode/recipe inputs                |
+| `command` | Escape hatch — raw CLI args (split on whitespace, not shell-evaluated) |
 
 `mode: aggregate` is reserved and currently rejected.
 
@@ -63,7 +63,7 @@ Default `mode: audit` uses `github.base_ref` when `audit-base` is empty. On non-
 | `group-by`          | `owner` / `directory` / `package`                                      |
 | `state-dir`         | Override `.codemap/`                                                   |
 | `token`             | SARIF upload + PR comment; empty → `github.token`                      |
-| `command`           | Raw CLI args (overrides mode / recipe / baseline / …)                  |
+| `command`           | Raw CLI args, whitespace-split (overrides mode / recipe / …)           |
 
 ## Outputs
 
