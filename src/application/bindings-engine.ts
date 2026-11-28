@@ -627,14 +627,18 @@ export function expandBindingResolveScope(
     if (!paths) consumers.set(target, (paths = new Set()));
     paths.add(consumer);
   };
-  // Re-exports are not dependency edges. Use the binding resolver's path rules.
+  // Re-exports are not dependency edges. Use the binding resolver's path rules
+  // on the literal specifier; the parser never emits the `.default` suffix.
   for (const row of db
-    .query<{ file_path: string; name: string; re_export_source: string }>(
-      "SELECT file_path, name, re_export_source FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
+    .query<{ file_path: string; re_export_source: string }>(
+      "SELECT file_path, re_export_source FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
     )
     .all()) {
-    const entry = parseReExportSource(row.re_export_source, row.name);
-    const target = resolveReExport(row.file_path, entry.source, indexedPaths);
+    const target = resolveReExport(
+      row.file_path,
+      row.re_export_source,
+      indexedPaths,
+    );
     if (target) add(target, row.file_path);
   }
   const scope = new Set(changedPaths);
