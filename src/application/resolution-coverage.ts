@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+
+import { ResolverFactory } from "oxc-resolver";
+import { z } from "zod";
 
 import type { CodemapDatabase } from "../db";
 import { getMeta, setMeta } from "../db";
@@ -19,8 +22,8 @@ import { getProjectRoot, getTsconfigPath } from "../runtime";
  *
  * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
  * aliases, and package self-references count as unresolved. Other bare
- * specifiers count as external. Aliases come from the configured tsconfig,
- * which can miss aliases inherited through `extends`.
+ * specifiers count as external. Aliases include those inherited through
+ * the configured tsconfig's `extends` chain.
  */
 
 export interface UnresolvedSpecifier {
@@ -284,17 +287,80 @@ function readPackageName(root: string): string | null {
   }
 }
 
-/** Keys of `compilerOptions.paths` from the configured tsconfig (no `extends` walk). */
+const tsconfigSchema = z.object({
+  extends: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .catch(undefined),
+  compilerOptions: z
+    .object({ paths: z.record(z.string(), z.unknown()).optional() })
+    .optional(),
+});
+
+/** Keys of the effective `compilerOptions.paths` after tsconfig inheritance. */
 function readTsconfigPathAliases(tsconfigPath: string | null): string[] {
-  if (tsconfigPath === null) return [];
+  return tsconfigPath === null
+    ? []
+    : (findTsconfigPathAliases(resolve(tsconfigPath), new Set()) ?? []);
+}
+
+function findTsconfigPathAliases(
+  configPath: string,
+  active: Set<string>,
+): string[] | undefined {
+  let identity: string;
+  let config: z.infer<typeof tsconfigSchema>;
   try {
-    const parsed = JSON.parse(
-      stripJsonCommentsAndTrailingCommas(readFileSync(tsconfigPath, "utf8")),
-    ) as { compilerOptions?: { paths?: Record<string, unknown> } };
-    return Object.keys(parsed.compilerOptions?.paths ?? {});
+    identity = realpathSync(configPath);
+    if (active.has(identity)) return undefined;
+    const parsed = tsconfigSchema.safeParse(
+      JSON.parse(
+        stripJsonCommentsAndTrailingCommas(readFileSync(configPath, "utf8")),
+      ),
+    );
+    if (!parsed.success) return undefined;
+    config = parsed.data;
   } catch {
-    return [];
+    return undefined;
   }
+
+  // TypeScript replaces the entire paths map, including with an empty map.
+  if (config.compilerOptions?.paths !== undefined) {
+    return Object.keys(config.compilerOptions.paths);
+  }
+  const bases =
+    typeof config.extends === "string"
+      ? [config.extends]
+      : (config.extends ?? []);
+  active.add(identity);
+  try {
+    for (const base of bases.toReversed()) {
+      const basePath = resolveTsconfigBase(dirname(configPath), base);
+      if (basePath === undefined) continue;
+      const aliases = findTsconfigPathAliases(basePath, active);
+      if (aliases !== undefined) return aliases;
+    }
+    return undefined;
+  } finally {
+    active.delete(identity);
+  }
+}
+
+function resolveTsconfigBase(
+  directory: string,
+  specifier: string,
+): string | undefined {
+  const base = specifier.replaceAll("\\", "/");
+  if (isAbsolute(base) || base.startsWith("./") || base.startsWith("../")) {
+    const path = resolve(directory, base);
+    return existsSync(path) || path.endsWith(".json") ? path : `${path}.json`;
+  }
+  return new ResolverFactory({
+    extensions: [".json"],
+    mainFields: ["tsconfig"],
+    mainFiles: ["tsconfig.json"],
+    conditionNames: ["node", "require"],
+  }).sync(directory, base).path;
 }
 
 /**
@@ -380,5 +446,9 @@ function stripJsonCommentsAndTrailingCommas(text: string): string {
     }
     out += char;
   }
-  return out.replace(/,\s*([}\]])/g, "$1");
+  return out
+    .trimStart()
+    .replace(/"(?:\\.|[^"\\])*"|,\s*(?=[}\]])/g, (token) =>
+      token.startsWith(",") ? "" : token,
+    );
 }

@@ -511,7 +511,7 @@ A snapshot-style note under `docs/research/` capturing a competitive scan or eva
 
 ### resolution coverage / `resolution_coverage`
 
-Per-index classification of imports. **Resolved** imports target an indexed local file. **Not indexed** imports target a file within the project root that the index omitted. **External** imports target `node_modules` or are bare specifiers that do not match a configured alias or package self-reference. **Unresolved** imports are local references whose resolution produced no in-root target. These include relative and absolute paths, `#` subpaths, tsconfig aliases, and package self-references. Only aliases in the configured tsconfig count.
+Per-index classification of imports. **Resolved** imports target an indexed local file. **Not indexed** imports target a file within the project root that the index omitted. **External** imports target `node_modules` or are bare specifiers that do not match a configured alias or package self-reference. **Unresolved** imports are local references whose resolution produced no in-root target. These include relative and absolute paths, `#` subpaths, tsconfig aliases, and package self-references. Alias matching uses the effective `compilerOptions.paths` map, including inheritance through `extends`.
 
 `unresolved_ratio = (unresolved + not_indexed) / (resolved + unresolved + not_indexed)`. The ratio is zero when there are no local imports. `top_unresolved` and `top_not_indexed` each list up to five specifiers by descending count, with ties sorted by specifier.
 

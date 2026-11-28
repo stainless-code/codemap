@@ -137,6 +137,83 @@ describe("resolution coverage — index result", () => {
 });
 
 describe("resolution coverage — empty graph warnings", () => {
+  test("failed inherited tsconfig aliases warn on an empty impact walk", async () => {
+    const root = copyFixture("unresolvable-imports");
+    writeFileSync(
+      join(root, "tsconfig.base.json"),
+      '{ /* Local aliases */ "compilerOptions": { "paths": { "@app/*": ["./src/*"], }, }, }',
+    );
+    writeFileSync(join(root, "tsconfig.json"), '{"extends":"./tsconfig.base"}');
+    rmSync(join(root, "src"), { recursive: true });
+    mkdirSync(join(root, "src"));
+    writeFileSync(
+      join(root, "src/entry.ts"),
+      ["a", "b", "c", "d", "e"]
+        .map((name) => `import "@app/${name}";\n`)
+        .join(""),
+    );
+    writeFileSync(
+      join(root, "src/isolated.ts"),
+      "export function isolatedFn() {}",
+    );
+
+    const cm = await createCodemap({ root });
+    const result = await cm.index({ mode: "full", quiet: true });
+    expect(result.resolution_coverage).toMatchObject({
+      total: 5,
+      resolved: 0,
+      external: 0,
+      unresolved: 5,
+      unresolved_ratio: 1,
+    });
+
+    const db = openDb();
+    try {
+      const impact = findImpact(db, { target: "isolatedFn" });
+      expect(impact.matches).toEqual([]);
+      expect(impact.warning).toContain("5 of 5");
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  });
+
+  test("later base paths replace earlier ones even with a cyclic base", async () => {
+    const root = copyFixture("unresolvable-imports");
+    const shared = join(root, "node_modules/shared-config");
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(join(shared, "package.json"), '{"tsconfig":"base.json"}');
+    writeFileSync(
+      join(shared, "base.json"),
+      '{"compilerOptions":{"paths":{"@shared/*":["./src/*"]}}}',
+    );
+    writeFileSync(
+      join(root, "tsconfig.earlier.json"),
+      '{"compilerOptions":{"paths":{"@earlier/*":["./src/*"]}}}',
+    );
+    writeFileSync(
+      join(root, "tsconfig.cycle.json"),
+      '{"extends":"./tsconfig.json"}',
+    );
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      '{"extends":["./tsconfig.earlier.json","shared-config","./tsconfig.cycle.json"]}',
+    );
+    rmSync(join(root, "src"), { recursive: true });
+    mkdirSync(join(root, "src"));
+    writeFileSync(
+      join(root, "src/entry.ts"),
+      'import "@earlier/missing";\nimport "@shared/missing";\n',
+    );
+
+    const cm = await createCodemap({ root });
+    const result = await cm.index({ mode: "full", quiet: true });
+    expect(result.resolution_coverage).toMatchObject({
+      external: 1,
+      unresolved: 1,
+      top_unresolved: [{ specifier: "@shared/missing", count: 1 }],
+    });
+  });
+
   test("unresolvable fixture warns on an empty impact walk", async () => {
     const { root } = await indexFixture("unresolvable-imports");
     const db = openDb();
