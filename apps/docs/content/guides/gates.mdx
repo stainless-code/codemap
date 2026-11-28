@@ -1,0 +1,89 @@
+---
+title: Write your own gates
+description: Turn recipe or SQL rows into CI thresholds you choose.
+search:
+  tags: ["guide", "gates", "ci", "sql"]
+related:
+  - /reference/cli
+  - /guides/config
+  - /guides/audit-baselines
+---
+
+Codemap ships no default gates and no built-in policy. You choose the queries, limits, and levels. These presets are examples to copy and adapt, never enabled automatically.
+
+## Try a preset
+
+Copy one JSON object below into `.codemap/config.json`, or merge its `gates` array into your existing config. To combine presets, put their gate objects in one array. Refresh the index before evaluating:
+
+```bash
+codemap
+codemap gate --list
+codemap gate --base origin/main --json
+```
+
+Fetch `origin/main` and enough history to resolve its merge base with `HEAD`. Both `introduced` and `changed` require `--base`; an `all` gate can run without it. Scope defaults to `all`, and `max` defaults to zero.
+
+## Block introduced circular imports
+
+```json
+{
+  "gates": [
+    {
+      "name": "No introduced circular imports",
+      "recipe": "circular-imports",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error"
+    }
+  ]
+}
+```
+
+This counts recipe rows absent at the base, not cycles. The recipe returns participating files with cycle metadata. Inspect its rows before adopting this policy, since regrouping cycles can change row identity. Inherited rows do not count toward the limit.
+
+## Allow a dead-code budget
+
+```json
+{
+  "gates": [
+    {
+      "name": "Dead-code review budget",
+      "recipe": "untested-and-dead",
+      "scope": "all",
+      "max": 20,
+      "level": "warning",
+      "message": "Review unused exports and adjust the budget deliberately."
+    }
+  ]
+}
+```
+
+The limit counts returned rows. This bundled recipe returns at most 100 rows, so a budget of 100 or more would never be exceeded. Missing coverage counts as zero coverage, and caller matching is name-based. Treat results as review candidates, not proof that deletion is safe. Choose a budget after inspecting `codemap query --recipe untested-and-dead --json` on your project.
+
+## Review complex functions in changed files
+
+```json
+{
+  "gates": [
+    {
+      "name": "Complex functions in changed files",
+      "sql": "SELECT name, file_path, line_start FROM symbols WHERE complexity >= 10",
+      "scope": "changed",
+      "max": 0,
+      "level": "warning"
+    }
+  ]
+}
+```
+
+This includes existing complex functions when their file changes. It does not mean the function itself changed. The projected `file_path` lets Codemap match rows to changed files. Rows without a recognized path column are excluded from `changed` scope.
+
+## Build a gate from a query
+
+Start with `codemap query --recipes-json` to find a recipe, then inspect its rows with `codemap query --recipe <id> --json`. A gate's `recipe` can also name a project-local recipe. Supply its declared parameters in `params`, for example `"params": { "name": "entry" }` for a recipe declaring a `name` parameter. See [config and local recipes](/guides/config).
+
+For a project-specific predicate, run `codemap query '<SQL>' --json` first, then copy that SQL into `sql`. Each gate needs a unique descriptive `name`, exactly one of `recipe` or `sql`, and a `level`. `params` requires a recipe. Inline SQL must be read-only. Project stable identifiers such as file path and symbol name for `introduced` comparisons; line numbers are excluded from default row identity so line shifts alone do not introduce findings.
+
+Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
+
+Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
