@@ -20,6 +20,11 @@ import {
   targetedReindex,
 } from "./index-engine";
 import { acquireIndexLock } from "./index-lock";
+import {
+  computeResolutionCoverage,
+  persistResolutionCoverage,
+} from "./resolution-coverage";
+import type { ResolutionCoverage } from "./resolution-coverage";
 import type {
   IndexPerformanceReport,
   IndexResult,
@@ -79,6 +84,32 @@ function emptyStats(): IndexTableStats {
     file_metrics: 0,
     file_churn: 0,
   };
+}
+
+function printResolutionCoverage(coverage: ResolutionCoverage): void {
+  console.log(`  Resolution coverage`);
+  console.log(`  ───────────────────────────────────`);
+  console.log(`  ${"resolved:".padEnd(14)}${coverage.resolved}`);
+  console.log(`  ${"external:".padEnd(14)}${coverage.external}`);
+  console.log(`  ${"not_indexed:".padEnd(14)}${coverage.not_indexed}`);
+  console.log(`  ${"unresolved:".padEnd(14)}${coverage.unresolved}`);
+  const percent = (coverage.unresolved_ratio * 100).toFixed(1);
+  console.log(`  ${percent}% of local imports lack graph edges`);
+  printTopSpecifiers("Top unresolved specifiers", coverage.top_unresolved);
+  printTopSpecifiers("Top non-indexed specifiers", coverage.top_not_indexed);
+  console.log();
+}
+
+function printTopSpecifiers(
+  label: string,
+  rows: ResolutionCoverage["top_unresolved"],
+): void {
+  if (rows.length === 0) return;
+  console.log(`  ───────────────────────────────────`);
+  console.log(`  ${label}`);
+  for (const row of rows) {
+    console.log(`    ${row.specifier.padEnd(30)}${row.count}`);
+  }
 }
 
 function patchPerformanceJsonWithChurn(churnMs: number): void {
@@ -196,7 +227,7 @@ async function runCodemapIndexBody(
   // `finally` because full rebuild calls `dropAll` inside `indexFiles` which
   // wipes `boundary_rules` (config-derived); reconciling AFTER the index
   // pipeline returns survives that drop on every code path.
-  let result: IndexResult;
+  let result: Omit<IndexResult, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   try {
@@ -320,5 +351,14 @@ async function runCodemapIndexBody(
   if (wantPerformance && !quiet && churn.elapsedMs > 0) {
     console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
   }
-  return { ...result, stats: fetchTableStats(db) };
+  const resolutionCoverage = computeResolutionCoverage(db);
+  persistResolutionCoverage(db, resolutionCoverage);
+  if (!quiet && result.idle !== true) {
+    printResolutionCoverage(resolutionCoverage);
+  }
+  return {
+    ...result,
+    stats: fetchTableStats(db),
+    resolution_coverage: resolutionCoverage,
+  };
 }

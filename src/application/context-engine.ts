@@ -9,6 +9,7 @@ import { CODEMAP_VERSION } from "../version";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import { QUERY_RECIPES, getQueryRecipeSql } from "./query-recipes";
+import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
 /** Max recipe cards in `start_here.recipes`. */
@@ -121,6 +122,12 @@ export interface ContextEnvelope {
   /** Routing card: top hub paths + codemap CLI/MCP entry hints (omit when compact / opt-out). */
   codebase_map?: ContextCodebaseMap;
   recipes: { id: string; description: string }[];
+  /**
+   * Import resolution coverage at the last index run (also mirrored in
+   * `index_freshness.resolution_coverage`). Graph queries degrade when
+   * unresolved imports dominate — see `top_unresolved`.
+   */
+  resolution_coverage: ResolutionCoverage | null;
   index_freshness: IndexFreshness;
   intent?: {
     input: string;
@@ -412,6 +419,9 @@ export function buildContextEnvelope(
       .all() as { language: string; files: number }[]
   ).map((r) => ({ language: r.language, files: r.files }));
 
+  const indexFreshness = computeIndexFreshness(db, {
+    include_disk_drift: true,
+  });
   const envelope: ContextEnvelope = {
     codemap: {
       cli_version: CODEMAP_VERSION,
@@ -427,7 +437,8 @@ export function buildContextEnvelope(
       id,
       description: meta.description,
     })),
-    index_freshness: computeIndexFreshness(db, { include_disk_drift: true }),
+    resolution_coverage: indexFreshness.resolution_coverage ?? null,
+    index_freshness: indexFreshness,
   };
 
   if (!opts.compact) {

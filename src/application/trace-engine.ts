@@ -18,6 +18,10 @@ import {
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import {
+  graphEmptyWarning,
+  readResolutionCoverage,
+} from "./resolution-coverage";
+import {
   buildShowResult,
   buildSnippetResult,
   findSymbolsByName,
@@ -329,6 +333,11 @@ export interface TraceComposeResult {
   truncated: boolean;
   truncation?: TraceTruncation;
   snippets_skipped_reason?: string;
+  /**
+   * Set when the call path is empty and the index's unresolved import ratio
+   * is high enough to explain it. Omitted for non-empty paths and healthy graphs.
+   */
+  warning?: string;
 }
 
 export function composeTraceResult(opts: {
@@ -365,6 +374,10 @@ export function composeTraceResult(opts: {
       opts.path,
       budgeted.items.length,
     );
+    const warning =
+      opts.path.length === 0
+        ? graphEmptyWarning(readResolutionCoverage(db))
+        : null;
     return {
       from: opts.from,
       to: opts.to,
@@ -378,6 +391,7 @@ export function composeTraceResult(opts: {
       ...(snippetsSkippedReason !== undefined
         ? { snippets_skipped_reason: snippetsSkippedReason }
         : {}),
+      ...(warning !== null ? { warning } : {}),
     };
   } finally {
     closeDb(db, { readonly: true });

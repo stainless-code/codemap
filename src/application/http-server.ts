@@ -427,6 +427,13 @@ function applyIndexFreshnessHeaders(
   }
 }
 
+// Escape unsafe characters and literal percent signs so the header can be decoded.
+function asciiHeaderValue(value: string): string {
+  return value
+    .toWellFormed()
+    .replace(/[^ -~]|%/gu, (character) => encodeURIComponent(character));
+}
+
 function writeToolResult(
   res: ServerResponse,
   result: ToolResult,
@@ -438,6 +445,9 @@ function writeToolResult(
       : readCheapIndexFreshness()
     : null;
   applyIndexFreshnessHeaders(res, freshness);
+  if (result.ok && result.format === "json" && result.warning !== undefined) {
+    res.setHeader("X-Codemap-Graph-Warning", asciiHeaderValue(result.warning));
+  }
 
   if (!result.ok) {
     return writeJson(

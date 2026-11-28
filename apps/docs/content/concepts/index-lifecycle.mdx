@@ -32,8 +32,11 @@ Session bootstrap (`codemap context` / MCP `context`) exposes `index_freshness`:
 | --------------- | ---------------------------------------------------- |
 | `pending_sync`  | Debounce queue or in-flight reindex                  |
 | `commit_drift`  | `HEAD` ≠ `last_indexed_commit`                       |
+| `resolution_coverage` | Resolved / external / unresolved import counts + ratio |
 | `warning`       | Single agent-readable line when something is off     |
 
 If `pending_sync`, wait briefly and retry (or call `validate`). If `commit_drift` / `warning`, run `codemap` (or rely on watch) before trusting structural queries. Snippet rows may set `stale: true` when disk drifted past indexed line ranges.
+
+`resolution_coverage` explains empty graph results: when most local imports fail to resolve, `impact` / `affected` / `trace` carry a `warning` naming the unresolved ratio instead of silently returning nothing. The same snapshot sits at the top level of `codemap context`; the index summary prints the counts and top unresolved specifiers.
 
 State dir details: [Config](/guides/config). Env knobs: [Env](/reference/env).

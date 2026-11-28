@@ -1,4 +1,8 @@
 import type { CodemapDatabase } from "../db";
+import {
+  graphEmptyWarning,
+  readResolutionCoverage,
+} from "./resolution-coverage";
 import { looksLikeDirectory } from "./show-engine";
 
 /** Walk direction. `up` = callers/dependents, `down` = callees/dependencies. */
@@ -71,6 +75,11 @@ export interface ImpactResult {
    * Matches are empty; tells the agent why the scope filter yielded no graph.
    */
   skipped_scope?: { reason: string };
+  /**
+   * Set on an empty walk when the index's unresolved import ratio is high
+   * enough to explain it. Omitted for non-empty results and healthy graphs.
+   */
+  warning?: string;
 }
 
 export interface FindImpactOpts {
@@ -123,7 +132,7 @@ export function findImpact(
   ) {
     const scoped = filterMatchedInByInPath(target.matched_in, opts.inPath);
     if (scoped.length === 0) {
-      return emptyImpactResult({
+      const empty = emptyImpactResult({
         target: { ...target, matched_in: scoped },
         direction,
         backends,
@@ -135,6 +144,9 @@ export function findImpact(
           reason: `inPath "${opts.inPath}" does not match any defining file for symbol "${target.name}"`,
         },
       });
+      const warning = graphEmptyWarning(readResolutionCoverage(db));
+      if (warning !== null) empty.warning = warning;
+      return empty;
     }
     target = { ...target, matched_in: scoped };
   }
@@ -229,6 +241,10 @@ export function findImpact(
     },
   };
   if (skipped.length > 0) result.skipped_backends = skipped;
+  if (matches.length === 0) {
+    const warning = graphEmptyWarning(readResolutionCoverage(db));
+    if (warning !== null) result.warning = warning;
+  }
   return result;
 }
 

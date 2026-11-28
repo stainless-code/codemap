@@ -18,6 +18,10 @@ export {
   type CodemapUserConfig,
   type ResolvedCodemapConfig,
 } from "./config";
+export type {
+  ResolutionCoverage,
+  UnresolvedSpecifier,
+} from "./application/resolution-coverage";
 export type { ParsedFile } from "./parsed-types";
 export { CODEMAP_VERSION } from "./version";
 

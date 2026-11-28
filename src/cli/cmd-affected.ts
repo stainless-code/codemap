@@ -219,6 +219,9 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
     }
 
     const rows = result.rows;
+    if (result.warning !== undefined) {
+      console.error(result.warning);
+    }
 
     if (opts.json) {
       console.log(JSON.stringify(rows));

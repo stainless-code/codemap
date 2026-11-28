@@ -2,6 +2,8 @@ import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { countParseErrorFiles, getMeta } from "../db";
 import { getChangedFiles, getCurrentCommit } from "./index-engine";
+import { readResolutionCoverage } from "./resolution-coverage";
+import type { ResolutionCoverage } from "./resolution-coverage";
 import { getWatchSyncState, isWatchActive } from "./watcher";
 
 /**
@@ -21,6 +23,11 @@ export interface IndexFreshness {
   disk_ahead_of_index?: boolean;
   unindexed_change_count?: number;
   history_incompatible?: boolean;
+  /**
+   * Import resolution coverage at the last index run. Empty `impact` /
+   * `affected` / `trace` results warn when the unresolved ratio is high.
+   */
+  resolution_coverage?: ResolutionCoverage;
   warning: string | null;
 }
 
@@ -76,6 +83,7 @@ export function computeIndexFreshness(
   }
 
   freshness.warning = buildFreshnessWarning(freshness, lastIndexed);
+  freshness.resolution_coverage = readResolutionCoverage(db);
   return freshness;
 }
 
