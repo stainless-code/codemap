@@ -2,6 +2,7 @@ import { extname } from "node:path";
 
 import { parseSync, Visitor } from "oxc-parser";
 import type {
+  Node,
   StaticImport,
   StaticExportEntry,
   ExportExportNameKind,
@@ -91,25 +92,36 @@ export function buildMultiplexedVisitor(
   extractors: readonly TierExtractor[],
   ctx: ExtractContext,
 ): VisitorObject {
-  const merged: Record<string, Array<(node: any) => void>> = {};
+  type Handler = (...args: never[]) => void;
+  const merged: Record<string, Handler[]> = {};
   for (const extractor of extractors) {
     const scratch: VisitorObject = {};
     extractor.register(scratch, ctx);
     for (const [key, fn] of Object.entries(scratch)) {
       if (typeof fn !== "function") continue;
-      (merged[key] ??= []).push(fn as (node: any) => void);
+      (merged[key] ??= []).push(fn);
     }
   }
 
   const out: VisitorObject = {};
   for (const [key, fns] of Object.entries(merged)) {
     if (fns.length === 1) {
-      (out as Record<string, (node: any) => void>)[key] = fns[0]!;
+      Object.defineProperty(out, key, {
+        value: fns[0],
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
       continue;
     }
-    (out as Record<string, (node: any) => void>)[key] = (node: any) => {
-      for (const fn of fns) fn(node);
-    };
+    Object.defineProperty(out, key, {
+      enumerable: true,
+      writable: true,
+      configurable: true,
+      value: (node: Node) => {
+        for (const fn of fns) Reflect.apply(fn, undefined, [node]);
+      },
+    });
   }
   return out;
 }

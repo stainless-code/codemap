@@ -2,8 +2,24 @@
  * JSX elements + attributes substrate (Tier 3).
  */
 
+import type {
+  JSXAttributeValue,
+  JSXChild,
+  JSXElement,
+  JSXElementName,
+  JSXIdentifier,
+  JSXFragment,
+  JSXOpeningElement,
+  JSXOpeningFragment,
+  VisitorObject,
+} from "oxc-parser";
+
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
 
 export interface ParsedJsxElement {
   file_path: string;
@@ -23,7 +39,7 @@ export interface ParsedJsxElement {
 
 export interface ParsedJsxAttribute {
   element_local_id: number;
-  name: string;
+  name: string | JSXIdentifier;
   line: number;
   column_start: number;
   column_end: number;
@@ -31,7 +47,7 @@ export interface ParsedJsxAttribute {
   value_text: string | null;
 }
 
-function jsxElementName(node: any): {
+function jsxElementName(node: JSXElementName | null | undefined): {
   component_name: string;
   namespace_prefix: string | null;
   is_lowercase: number;
@@ -66,7 +82,7 @@ function jsxElementName(node: any): {
   return { component_name: "", namespace_prefix: null, is_lowercase: 0 };
 }
 
-function countJsxChildren(children: any[] | undefined): number {
+function countJsxChildren(children: JSXChild[] | undefined): number {
   if (!children?.length) return 0;
   let n = 0;
   for (const child of children) {
@@ -77,7 +93,7 @@ function countJsxChildren(children: any[] | undefined): number {
 
 function attributeValue(
   source: string,
-  value: any,
+  value: JSXAttributeValue | null | undefined,
 ): { value_kind: ParsedJsxAttribute["value_kind"]; value_text: string | null } {
   if (value == null) {
     return { value_kind: "boolean", value_text: null };
@@ -118,7 +134,10 @@ export const jsxExtractor: TierExtractor = {
     const stack: number[] = [];
     let nextLocalId = 0;
 
-    function recordAttributes(opening: any, elementLocalId: number) {
+    function recordAttributes(
+      opening: JSXOpeningElement,
+      elementLocalId: number,
+    ) {
       for (const attr of opening.attributes ?? []) {
         if (attr.type === "JSXSpreadAttribute") {
           const line = offsetToLine(lineMap, attr.start);
@@ -154,9 +173,9 @@ export const jsxExtractor: TierExtractor = {
     }
 
     function pushElement(
-      node: any,
-      nameNode: any,
-      opening: any,
+      node: JSXElement | JSXFragment,
+      nameNode: JSXElementName | null,
+      opening: JSXOpeningElement | JSXOpeningFragment | null | undefined,
       isFragment: number,
     ) {
       const localId = nextLocalId++;
@@ -164,12 +183,8 @@ export const jsxExtractor: TierExtractor = {
       const { component_name, namespace_prefix, is_lowercase } = isFragment
         ? { component_name: "", namespace_prefix: null, is_lowercase: 0 }
         : jsxElementName(nameNode);
-      const tokenStart = isFragment
-        ? (node.openingFragment?.start ?? node.start)
-        : (opening.name?.start ?? opening.start);
-      const tokenEnd = isFragment
-        ? (node.openingFragment?.end ?? node.end)
-        : (opening.name?.end ?? opening.end);
+      const tokenStart = nameNode?.start ?? opening?.start ?? node.start;
+      const tokenEnd = nameNode?.end ?? opening?.end ?? node.end;
       const lineStart = offsetToLine(lineMap, node.start);
       const lineEnd = offsetToLine(lineMap, node.end);
       const lineStartOffset = lineMap[lineStart - 1] ?? 0;
@@ -180,7 +195,8 @@ export const jsxExtractor: TierExtractor = {
         line_end: lineEnd,
         column_start: tokenStart - lineStartOffset,
         column_end: tokenEnd - lineStartOffset,
-        is_self_closing: opening?.selfClosing ? 1 : 0,
+        is_self_closing:
+          opening && "selfClosing" in opening && opening.selfClosing ? 1 : 0,
         is_fragment: isFragment,
         namespace_prefix,
         children_count: countJsxChildren(node.children),
@@ -188,20 +204,20 @@ export const jsxExtractor: TierExtractor = {
         _local_id: localId,
         _parent_local_id: parentLocalId,
       });
-      if (!isFragment && opening) {
+      if (!isFragment && opening?.type === "JSXOpeningElement") {
         recordAttributes(opening, localId);
       }
       stack.push(localId);
     }
 
     Object.assign(visitor, {
-      JSXElement(node: any) {
+      JSXElement(node: VisitorNode<"JSXElement">) {
         pushElement(node, node.openingElement?.name, node.openingElement, 0);
       },
       "JSXElement:exit"() {
         stack.pop();
       },
-      JSXFragment(node: any) {
+      JSXFragment(node: VisitorNode<"JSXFragment">) {
         pushElement(node, null, node.openingFragment, 1);
       },
       "JSXFragment:exit"() {

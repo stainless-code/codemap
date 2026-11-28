@@ -9,16 +9,20 @@
  * the `calls` extractor and is a documented limitation.
  */
 
+import type { VisitorObject } from "oxc-parser";
+
 import type { ImportRow } from "../db";
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
+
+type CallNode = Parameters<NonNullable<VisitorObject["CallExpression"]>>[0];
 
 export const commonjsRequireExtractor: TierExtractor = {
   tierId: "commonjs-require",
   register(visitor, ctx) {
     const { imports, relPath, lineMap } = ctx;
     Object.assign(visitor, {
-      CallExpression(node: any) {
+      CallExpression(node: CallNode) {
         if (
           node.callee?.type !== "Identifier" ||
           node.callee.name !== "require"

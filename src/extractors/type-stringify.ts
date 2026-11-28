@@ -5,14 +5,28 @@
  * for `function_params.type_text` / `generic_params.constraint_text`.
  */
 
+import type {
+  ArrowFunctionExpression,
+  Expression,
+  Function,
+  ParamPattern,
+  TSQualifiedName,
+  TSType,
+  TSTypeParameterDeclaration,
+  TSTypeName,
+  TSTupleElement,
+  TSTypeQueryExprName,
+} from "oxc-parser";
+
 /**
  * Resolve a TSQualifiedName chain to its full dot-joined identifier.
  * `tn.left` is itself a TSQualifiedName for ≥3-segment chains (`A.B.C`).
  */
-function qualifiedNameOf(tn: any): string | null {
+function qualifiedNameOf(
+  tn: TSTypeName | TSQualifiedName | TSTypeQueryExprName,
+): string | null {
   if (!tn) return null;
   if (tn.type === "Identifier") return tn.name;
-  if (typeof tn.name === "string") return tn.name;
   if (tn.type === "TSQualifiedName") {
     const left = qualifiedNameOf(tn.left);
     const right = tn.right?.name;
@@ -22,13 +36,15 @@ function qualifiedNameOf(tn: any): string | null {
   return null;
 }
 
-export function stringifyTypeNode(node: any): string | null {
+export function stringifyTypeNode(
+  node: TSType | TSTupleElement | null | undefined,
+): string | null {
   if (!node) return null;
   switch (node.type) {
     case "TSTypeReference": {
       const name = qualifiedNameOf(node.typeName);
       if (!name) return null;
-      const ta = node.typeArguments ?? node.typeParameters;
+      const ta = node.typeArguments;
       if (ta?.params?.length) {
         const args = ta.params.map(stringifyTypeNode).filter(Boolean);
         if (args.length) return `${name}<${args.join(", ")}>`;
@@ -84,14 +100,12 @@ export function stringifyTypeNode(node: any): string | null {
       return types?.length ? types.join(" & ") : null;
     }
     case "TSTupleType": {
-      const elems = node.elementTypes?.map(stringifyTypeNode).filter(Boolean);
+      const elems = node.elementTypes
+        ?.map((item) => stringifyTypeNode(item))
+        .filter(Boolean);
       return `[${elems?.join(", ") ?? ""}]`;
     }
     case "TSLiteralType": {
-      const lit = node.literal;
-      if (lit?.type === "StringLiteral") return `"${lit.value}"`;
-      if (lit?.type === "NumericLiteral") return String(lit.value);
-      if (lit?.type === "BooleanLiteral") return String(lit.value);
       return null;
     }
     case "TSTypeQuery": {
@@ -111,11 +125,13 @@ export function stringifyTypeNode(node: any): string | null {
   }
 }
 
-export function stringifyTypeParams(typeParameters: any): string {
+export function stringifyTypeParams(
+  typeParameters: TSTypeParameterDeclaration | null | undefined,
+): string {
   const params = typeParameters?.params;
   if (!params?.length) return "";
-  const parts = params.map((p: any) => {
-    const name = typeof p.name === "string" ? p.name : (p.name?.name ?? "?");
+  const parts = params.map((p) => {
+    const name = p.name.name;
     let s = name;
     if (p.constraint) {
       const c = stringifyTypeNode(p.constraint);
@@ -130,14 +146,15 @@ export function stringifyTypeParams(typeParameters: any): string {
   return `<${parts.join(", ")}>`;
 }
 
-export function buildFunctionSignature(name: string, node: any): string {
+export function buildFunctionSignature(
+  name: string,
+  node: Function | ArrowFunctionExpression,
+): string {
   const typeParams = stringifyTypeParams(node?.typeParameters);
   const params = node?.params;
   let paramStr = "";
   if (params?.length) {
-    paramStr = params
-      .map((p: any) => p.name ?? p.left?.name ?? p.argument?.name ?? "...")
-      .join(", ");
+    paramStr = params.map(parameterName).join(", ");
   }
   let sig = `${name}${typeParams}(${paramStr})`;
   const returnType = node?.returnType?.typeAnnotation;
@@ -149,7 +166,9 @@ export function buildFunctionSignature(name: string, node: any): string {
 }
 
 /** Structured function-shape columns for Tier 4 (`symbols.return_type`, etc.). */
-export function functionShapeColumns(node: any): {
+export function functionShapeColumns(
+  node: Function | ArrowFunctionExpression,
+): {
   return_type: string | null;
   is_async: number;
   is_generator: number;
@@ -168,7 +187,9 @@ export function functionShapeColumns(node: any): {
  * `TSAsExpression` / `TSSatisfiesExpression`; handles unary `-N` and
  * interpolation-free template literals; returns `null` otherwise.
  */
-export function extractLiteralValue(init: any): string | null {
+export function extractLiteralValue(
+  init: Expression | null | undefined,
+): string | null {
   if (!init) return null;
   let node = init;
   if (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression") {
@@ -194,4 +215,15 @@ export function extractLiteralValue(init: any): string | null {
     return node.quasis[0].value?.cooked ?? null;
   }
   return null;
+}
+
+function parameterName(param: ParamPattern): string {
+  if (param.type === "Identifier") return param.name;
+  if (param.type === "AssignmentPattern") {
+    return param.left.type === "Identifier" ? param.left.name : "...";
+  }
+  if (param.type === "RestElement") {
+    return param.argument.type === "Identifier" ? param.argument.name : "...";
+  }
+  return "...";
 }

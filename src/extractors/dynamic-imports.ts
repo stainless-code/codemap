@@ -2,12 +2,22 @@
  * Dynamic `import()` sites — module specifier kind, text, and async-fn context.
  */
 
+import type { VisitorObject } from "oxc-parser";
+
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
 
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
+type AsyncFunctionNode =
+  | VisitorNode<"FunctionDeclaration">
+  | VisitorNode<"FunctionExpression">
+  | VisitorNode<"ArrowFunctionExpression">;
+
 function classifySource(
   source: string,
-  node: any,
+  node: VisitorNode<"ImportExpression">,
 ): {
   source_kind: "literal" | "template" | "expression";
   source_text: string;
@@ -31,7 +41,7 @@ function classifySource(
   return { source_kind: "expression", source_text: "" };
 }
 
-function isAsyncFnNode(node: any): boolean {
+function isAsyncFnNode(node: AsyncFunctionNode): boolean {
   return Boolean(node?.async);
 }
 
@@ -41,10 +51,10 @@ export const dynamicImportsExtractor: TierExtractor = {
     const { dynamicImports, relPath, lineMap, source, scopes } = ctx;
     let asyncDepth = 0;
 
-    const enterAsync = (node: any) => {
+    const enterAsync = (node: AsyncFunctionNode) => {
       if (isAsyncFnNode(node)) asyncDepth++;
     };
-    const exitAsync = (node: any) => {
+    const exitAsync = (node: AsyncFunctionNode) => {
       if (isAsyncFnNode(node)) asyncDepth--;
     };
 
@@ -55,14 +65,14 @@ export const dynamicImportsExtractor: TierExtractor = {
       "FunctionExpression:exit": exitAsync,
       ArrowFunctionExpression: enterAsync,
       "ArrowFunctionExpression:exit": exitAsync,
-      MethodDefinition(node: any) {
+      MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         enterAsync(node.value);
       },
-      "MethodDefinition:exit"(node: any) {
+      "MethodDefinition:exit"(node: VisitorNode<"MethodDefinition:exit">) {
         exitAsync(node.value);
       },
 
-      ImportExpression(node: any) {
+      ImportExpression(node: VisitorNode<"ImportExpression">) {
         const tokenStart = node.source?.start ?? node.start;
         const lineStart = offsetToLine(lineMap, tokenStart);
         const lineStartOffset = lineMap[lineStart - 1] ?? 0;

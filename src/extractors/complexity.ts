@@ -9,8 +9,14 @@
  * at the tracked index.
  */
 
+import type { VisitorObject } from "oxc-parser";
+
 import type { SymbolRow } from "../db";
 import type { ComplexityTracker, TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
 
 interface StackFrame {
   symbolIndex: number;
@@ -108,7 +114,7 @@ export const complexityExtractor: TierExtractor = {
       complexity.exitCognitiveNest();
       complexity.exitNest();
     };
-    const nestIf = (node: any) => {
+    const nestIf = (node: VisitorNode<"IfStatement">) => {
       if (node.alternate?.type === "IfStatement") {
         elseIfNodes.add(node.alternate);
       }
@@ -118,7 +124,7 @@ export const complexityExtractor: TierExtractor = {
       complexity.enterNest();
       complexity.increment();
     };
-    const unnestIf = (node: any) => {
+    const unnestIf = (node: VisitorNode<"IfStatement">) => {
       if (!elseIfNodes.has(node)) complexity.exitCognitiveNest();
       elseIfNodes.delete(node);
       complexity.exitNest();
@@ -128,13 +134,13 @@ export const complexityExtractor: TierExtractor = {
       // `symbolsExtractor`'s VariableDeclaration populates the arrow
       // WeakMap; anonymous nodes (callbacks, IIFEs) get `-1` → counted
       // but never written back to a symbol row.
-      ArrowFunctionExpression(node: any) {
+      ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
         complexity.pushFor(complexity.getArrowSymbol(node) ?? -1);
       },
       "ArrowFunctionExpression:exit"() {
         complexity.popTop();
       },
-      FunctionExpression(node: any) {
+      FunctionExpression(node: VisitorNode<"FunctionExpression">) {
         complexity.pushFor(complexity.getArrowSymbol(node) ?? -1);
       },
       "FunctionExpression:exit"() {
@@ -160,7 +166,7 @@ export const complexityExtractor: TierExtractor = {
       "ConditionalExpression:exit": unnest,
       CatchClause: nest,
       "CatchClause:exit": unnest,
-      SwitchCase(node: any) {
+      SwitchCase(node: VisitorNode<"SwitchCase">) {
         // `default:` is the fall-through arm, not a decision point — only
         // count `case X:` arms. SwitchCase is a child of SwitchStatement;
         // we count the cases, not the switch wrapper, for cyclomatic. No
@@ -170,7 +176,7 @@ export const complexityExtractor: TierExtractor = {
           complexity.cognitiveFlat();
         }
       },
-      LogicalExpression(node: any) {
+      LogicalExpression(node: VisitorNode<"LogicalExpression">) {
         // `&&`, `||`, `??` introduce branching paths; `&` / `|` are bitwise
         // (not decision points; AST shapes them as BinaryExpression).
         if (

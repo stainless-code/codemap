@@ -9,7 +9,13 @@
  * Chained with `callsExtractor` on CallExpression.
  */
 
+import type { Expression, VisitorObject } from "oxc-parser";
+
 import type { TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
 
 const RE_COMPONENT = /^[A-Z]/;
 const RE_HOOK = /^use[A-Z]/;
@@ -68,7 +74,7 @@ export const componentsExtractor: TierExtractor = {
   register(visitor, ctx) {
     const { componentDetector, components, relPath, isTsx } = ctx;
 
-    function maybeAddComponent(name: string, fnNode: any) {
+    function maybeAddComponent(name: string, fnNode: Expression | null) {
       if (!isTsx || !RE_COMPONENT.test(name)) return;
       if (!componentDetector.hasJsxOrHooks(name)) return;
 
@@ -76,12 +82,19 @@ export const componentsExtractor: TierExtractor = {
       const isDefault = ctx.defaultExportedNames.has(name);
 
       let propsType: string | null = null;
-      const params = fnNode?.params;
-      if (params?.length > 0) {
+      const params = fnNode && "params" in fnNode ? fnNode.params : undefined;
+      if (params && params.length > 0) {
         const firstParam = params[0];
-        if (firstParam.typeAnnotation?.typeAnnotation) {
+        if (
+          "typeAnnotation" in firstParam &&
+          firstParam.typeAnnotation?.typeAnnotation
+        ) {
           const ta = firstParam.typeAnnotation.typeAnnotation;
-          if (ta.type === "TSTypeReference" && ta.typeName?.name) {
+          if (
+            ta.type === "TSTypeReference" &&
+            "name" in ta.typeName &&
+            ta.typeName.name
+          ) {
             propsType = ta.typeName.name;
           }
         }
@@ -105,7 +118,7 @@ export const componentsExtractor: TierExtractor = {
       },
 
       // Hook detection: chained with `callsExtractor`'s CallExpression.
-      CallExpression(node: any) {
+      CallExpression(node: VisitorNode<"CallExpression">) {
         if (!componentDetector.current()) return;
         const callee = node.callee;
         if (callee?.type === "Identifier" && RE_HOOK.test(callee.name)) {
@@ -113,20 +126,24 @@ export const componentsExtractor: TierExtractor = {
         }
       },
 
-      "FunctionDeclaration:exit"(node: any) {
+      "FunctionDeclaration:exit"(
+        node: VisitorNode<"FunctionDeclaration:exit">,
+      ) {
         const name = node.id?.name;
         if (name && componentDetector.current() === name) {
           maybeAddComponent(name, node);
           componentDetector.exit();
         }
       },
-      "VariableDeclaration:exit"(node: any) {
+      "VariableDeclaration:exit"(
+        node: VisitorNode<"VariableDeclaration:exit">,
+      ) {
         // Reverse iteration matches `symbolsExtractor`'s scope-pop order
         // for multi-declarator `const A = () => …, B = () => …`.
         const decls = node.declarations;
         for (let i = decls.length - 1; i >= 0; i--) {
           const decl = decls[i];
-          const name = decl.id?.name;
+          const name = "name" in decl.id ? decl.id.name : undefined;
           if (!name) continue;
           if (componentDetector.current() === name) {
             maybeAddComponent(name, decl.init);

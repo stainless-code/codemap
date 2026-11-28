@@ -5,10 +5,26 @@
  * inserted; nested pushes increment. See [R.11].
  */
 
+import type { VisitorObject } from "oxc-parser";
+
 import type { ScopeRow } from "../db";
 import { buildJsDocIndex } from "./jsdoc";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
 import type { ScopeTracker, TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
+
+function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
+  if (!node || typeof node !== "object" || !("loc" in node)) return 0;
+  const loc = node.loc;
+  if (!loc || typeof loc !== "object") return 0;
+  const position = Reflect.get(loc, edge);
+  if (!position || typeof position !== "object") return 0;
+  const line = Reflect.get(position, "line");
+  return typeof line === "number" ? line : 0;
+}
 
 export function createScopeTracker(filePath: string): ScopeTracker {
   const stack: { name: string; localId: number }[] = [];
@@ -85,11 +101,14 @@ export const scopesExtractor: TierExtractor = {
     const { scopes, comments, source } = ctx;
     const jsDocComments = buildJsDocIndex(comments);
     Object.assign(visitor, {
-      MethodDefinition(node: any) {
-        const name = node.key?.name;
+      MethodDefinition(node: VisitorNode<"MethodDefinition">) {
+        const name =
+          node.key && "name" in node.key && typeof node.key.name === "string"
+            ? node.key.name
+            : undefined;
         if (!name) return;
-        const lineStart = node.loc?.start?.line ?? 0;
-        const lineEnd = node.loc?.end?.line ?? 0;
+        const lineStart = nodeLocationLine(node, "start");
+        const lineEnd = nodeLocationLine(node, "end");
         scopes.push(name, "method", lineStart, lineEnd);
         ctx.claimedScopeNodes.add(node);
         // Method bodies are FunctionExpression — mark them too so the
@@ -121,8 +140,11 @@ export const scopesExtractor: TierExtractor = {
           );
         }
       },
-      "MethodDefinition:exit"(node: any) {
-        const name = node.key?.name;
+      "MethodDefinition:exit"(node: VisitorNode<"MethodDefinition:exit">) {
+        const name =
+          node.key && "name" in node.key && typeof node.key.name === "string"
+            ? node.key.name
+            : undefined;
         if (name && scopes.top() === name) {
           scopes.pop();
         }
@@ -131,7 +153,7 @@ export const scopesExtractor: TierExtractor = {
       // scope so params don't collide with the enclosing function's.
       // VariableDeclaration / MethodDefinition / FunctionDeclaration
       // claim their arrows in `claimedScopeNodes` so we don't double-push.
-      ArrowFunctionExpression(node: any) {
+      ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
         const declarator = ctx.declaratorArrowScopes.get(node);
         if (declarator !== undefined) {
           scopes.push(
@@ -158,8 +180,8 @@ export const scopesExtractor: TierExtractor = {
           return;
         }
         if (ctx.claimedScopeNodes.has(node)) return;
-        const lineStart = node.loc?.start?.line ?? 0;
-        const lineEnd = node.loc?.end?.line ?? 0;
+        const lineStart = nodeLocationLine(node, "start");
+        const lineEnd = nodeLocationLine(node, "end");
         scopes.push("", "arrow", lineStart, lineEnd);
         if (node.params?.length) {
           pushParams(
@@ -172,7 +194,9 @@ export const scopesExtractor: TierExtractor = {
           );
         }
       },
-      "ArrowFunctionExpression:exit"(node: any) {
+      "ArrowFunctionExpression:exit"(
+        node: VisitorNode<"ArrowFunctionExpression:exit">,
+      ) {
         const declarator = ctx.declaratorArrowScopes.get(node);
         if (declarator !== undefined) {
           if (scopes.top() === declarator.name) scopes.pop();
@@ -181,7 +205,7 @@ export const scopesExtractor: TierExtractor = {
         if (ctx.claimedScopeNodes.has(node)) return;
         if (scopes.top() === "") scopes.pop();
       },
-      FunctionExpression(node: any) {
+      FunctionExpression(node: VisitorNode<"FunctionExpression">) {
         const declarator = ctx.declaratorArrowScopes.get(node);
         if (declarator === undefined) return;
         scopes.push(
@@ -206,7 +230,7 @@ export const scopesExtractor: TierExtractor = {
           "function",
         );
       },
-      "FunctionExpression:exit"(node: any) {
+      "FunctionExpression:exit"(node: VisitorNode<"FunctionExpression:exit">) {
         const declarator = ctx.declaratorArrowScopes.get(node);
         if (declarator !== undefined && scopes.top() === declarator.name) {
           scopes.pop();
@@ -215,12 +239,12 @@ export const scopesExtractor: TierExtractor = {
       // `try { … } catch (err) { … }` — `err` is bound in the catch
       // body's own scope. Bindingless `catch { … }` (TS 4.4+) has no
       // param, no symbol needed.
-      CatchClause(node: any) {
+      CatchClause(node: VisitorNode<"CatchClause">) {
         scopes.push(
           "",
           "catch",
-          node.loc?.start?.line ?? 0,
-          node.loc?.end?.line ?? 0,
+          nodeLocationLine(node, "start"),
+          nodeLocationLine(node, "end"),
         );
         if (node.param) {
           pushParams(
@@ -240,34 +264,38 @@ export const scopesExtractor: TierExtractor = {
       // resolve via the standard walk inside the body. Symbol row for
       // the interface itself was emitted by symbolsExtractor at the
       // parent scope (ran first per the EXTRACTORS array order).
-      TSInterfaceDeclaration(node: any) {
+      TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
         const name = node.id?.name ?? "";
         scopes.push(
           name,
           "interface",
-          node.loc?.start?.line ?? 0,
-          node.loc?.end?.line ?? 0,
+          nodeLocationLine(node, "start"),
+          nodeLocationLine(node, "end"),
         );
         ctx.claimedScopeNodes.add(node);
         pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
       },
-      "TSInterfaceDeclaration:exit"(node: any) {
+      "TSInterfaceDeclaration:exit"(
+        node: VisitorNode<"TSInterfaceDeclaration:exit">,
+      ) {
         const name = node.id?.name;
         if (name && scopes.top() === name) scopes.pop();
         else if (!name && scopes.top() === "") scopes.pop();
       },
-      TSTypeAliasDeclaration(node: any) {
+      TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
         const name = node.id?.name ?? "";
         scopes.push(
           name,
           "type-alias",
-          node.loc?.start?.line ?? 0,
-          node.loc?.end?.line ?? 0,
+          nodeLocationLine(node, "start"),
+          nodeLocationLine(node, "end"),
         );
         ctx.claimedScopeNodes.add(node);
         pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
       },
-      "TSTypeAliasDeclaration:exit"(node: any) {
+      "TSTypeAliasDeclaration:exit"(
+        node: VisitorNode<"TSTypeAliasDeclaration:exit">,
+      ) {
         const name = node.id?.name;
         if (name && scopes.top() === name) scopes.pop();
         else if (!name && scopes.top() === "") scopes.pop();
@@ -275,13 +303,13 @@ export const scopesExtractor: TierExtractor = {
       // `for (const x of …)` / `for (const x in …)` — `x` is bound in
       // the for body's own scope. ForStatement (C-style) deferred — its
       // init is a regular VariableDeclaration already handled.
-      ForOfStatement(node: any) {
+      ForOfStatement(node: VisitorNode<"ForOfStatement">) {
         pushForScope(node);
       },
       "ForOfStatement:exit"() {
         if (scopes.top() === "") scopes.pop();
       },
-      ForInStatement(node: any) {
+      ForInStatement(node: VisitorNode<"ForInStatement">) {
         pushForScope(node);
       },
       "ForInStatement:exit"() {
@@ -289,19 +317,21 @@ export const scopesExtractor: TierExtractor = {
       },
     });
 
-    function pushForScope(node: any) {
+    function pushForScope(
+      node: VisitorNode<"ForOfStatement"> | VisitorNode<"ForInStatement">,
+    ) {
       scopes.push(
         "",
         "for",
-        node.loc?.start?.line ?? 0,
-        node.loc?.end?.line ?? 0,
+        nodeLocationLine(node, "start"),
+        nodeLocationLine(node, "end"),
       );
       const left = node.left;
       // VariableDeclaration form: `for (const x of …)` — emit each leaf
       // as a binding at the for-scope. Identifier form: `for (x of …)`
       // is reassignment, not a new binding — skip.
       if (left?.type === "VariableDeclaration") {
-        const varKind = left.kind as "const" | "let" | "var";
+        const varKind = left.kind;
         for (const decl of left.declarations ?? []) {
           // walkPattern in pushDestructuredVars handles Identifier,
           // ObjectPattern, ArrayPattern uniformly — and crucially

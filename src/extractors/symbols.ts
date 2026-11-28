@@ -9,7 +9,17 @@
  * that depend on them (`callsExtractor`, `componentsExtractor`).
  */
 
-import type { VisitorObject } from "oxc-parser";
+import type {
+  ArrowFunctionExpression,
+  ClassElement,
+  Expression,
+  Function,
+  ParamPattern,
+  PropertyKey,
+  Span,
+  TSSignature,
+  VisitorObject,
+} from "oxc-parser";
 
 import type { SymbolRow, TypeMemberRow } from "../db";
 import { isComponentCandidate } from "./components";
@@ -27,6 +37,49 @@ import {
 } from "./type-stringify";
 import type { ExtractContext, TierExtractor } from "./types";
 
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
+
+function identifierKeyName(key: PropertyKey): string | null {
+  if (key.type === "Identifier" || key.type === "PrivateIdentifier") {
+    return key.name;
+  }
+  return null;
+}
+
+function propertyKeyName(key: PropertyKey): string | number | null {
+  const identifierName = identifierKeyName(key);
+  if (identifierName) return identifierName;
+  if (
+    key.type === "Literal" &&
+    (typeof key.value === "string" || typeof key.value === "number")
+  ) {
+    return key.value;
+  }
+  return null;
+}
+
+function parameterName(param: ParamPattern): string {
+  if (param.type === "Identifier") return param.name;
+  if (param.type === "AssignmentPattern") {
+    return param.left.type === "Identifier" ? param.left.name : "...";
+  }
+  if (param.type === "RestElement") {
+    return param.argument.type === "Identifier" ? param.argument.name : "...";
+  }
+  return "...";
+}
+
+function isFunctionInit(
+  init: Expression | null,
+): init is Function | ArrowFunctionExpression {
+  return (
+    init?.type === "FunctionExpression" ||
+    init?.type === "ArrowFunctionExpression"
+  );
+}
+
 export const symbolsExtractor: TierExtractor = {
   tierId: "symbols",
   register(visitor, ctx) {
@@ -41,11 +94,11 @@ export const symbolsExtractor: TierExtractor = {
  * data so the column-precise contract degrades gracefully.
  */
 function nameTokenColumns(
-  idNode: any,
+  idNode: Span | null | undefined,
   lineStart: number,
   lineMap: number[],
 ): { name_column_start: number; name_column_end: number } {
-  if (!idNode || idNode.start === undefined || idNode.end === undefined) {
+  if (!idNode) {
     return { name_column_start: 0, name_column_end: 0 };
   }
   const lineStartOffset = lineMap[lineStart - 1] ?? 0;
@@ -75,7 +128,7 @@ function registerSymbolHandlers(
   } = ctx;
 
   Object.assign(visitor, {
-    FunctionDeclaration(node: any) {
+    FunctionDeclaration(node: VisitorNode<"FunctionDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
       const lineStart = offsetToLine(lineMap, node.start);
@@ -123,7 +176,7 @@ function registerSymbolHandlers(
         componentDetector.enter(name);
       }
     },
-    "FunctionDeclaration:exit"(node: any) {
+    "FunctionDeclaration:exit"(node: VisitorNode<"FunctionDeclaration:exit">) {
       const name = node.id?.name;
       if (name && scopes.top() === name) {
         scopes.pop();
@@ -132,10 +185,10 @@ function registerSymbolHandlers(
       // ComponentRow push happens in `componentsExtractor` exit (chained).
     },
 
-    VariableDeclaration(node: any) {
-      const varKind = node.kind as "const" | "let" | "var";
+    VariableDeclaration(node: VisitorNode<"VariableDeclaration">) {
+      const varKind = node.kind;
       for (const decl of node.declarations) {
-        const name = decl.id?.name;
+        const name = decl.id.type === "Identifier" ? decl.id.name : null;
         if (!name) {
           // Destructuring pattern: `const { a, b } = ...` or `let [x] = ...`.
           // Emit each leaf as a kind=varKind symbol at the current scope.
@@ -162,9 +215,7 @@ function registerSymbolHandlers(
           exportedNames.has(name) || defaultExportedNames.has(name);
         const isDefault = defaultExportedNames.has(name);
 
-        const isArrowOrFn =
-          init?.type === "ArrowFunctionExpression" ||
-          init?.type === "FunctionExpression";
+        const isArrowOrFn = isFunctionInit(init);
 
         const symbolIndex = symbols.length;
         symbols.push({
@@ -216,7 +267,7 @@ function registerSymbolHandlers(
       // ComponentRow push happens in `componentsExtractor` exit (chained).
     },
 
-    TSTypeAliasDeclaration(node: any) {
+    TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
       const isExported = exportedNames.has(name);
@@ -249,7 +300,7 @@ function registerSymbolHandlers(
       }
     },
 
-    TSInterfaceDeclaration(node: any) {
+    TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
       const isExported = exportedNames.has(name);
@@ -257,10 +308,11 @@ function registerSymbolHandlers(
       let sig = `interface ${name}${tp}`;
       if (node.extends?.length) {
         const bases = node.extends
-          .map((e: any) => {
-            const base = e.expression?.name ?? e.typeName?.name ?? "";
+          .map((e) => {
+            const base =
+              e.expression.type === "Identifier" ? e.expression.name : "";
             if (!base) return null;
-            const ta = e.typeArguments ?? e.typeParameters;
+            const ta = e.typeArguments;
             if (ta?.params?.length) {
               const args = ta.params.map(stringifyTypeNode).filter(Boolean);
               if (args.length) return `${base}<${args.join(", ")}>`;
@@ -299,21 +351,28 @@ function registerSymbolHandlers(
       );
     },
 
-    TSEnumDeclaration(node: any) {
+    TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
       const isExported = exportedNames.has(name);
       const enumMembers = node.body?.members;
       let members: string | null = null;
       if (enumMembers?.length) {
-        const extracted = enumMembers.map((m: any) => {
-          const mName = m.id?.name ?? m.id?.value;
+        const extracted = enumMembers.map((m) => {
+          const mName = propertyKeyName(m.id);
           if (!mName) return null;
           const init = m.initializer;
-          let mValue: string | number | null = null;
-          if (init?.type === "Literal" || init?.type === "StringLiteral")
-            mValue = init.value;
-          else if (init?.type === "NumericLiteral") mValue = init.value;
+          let mValue: string | number | boolean | null = null;
+          if (init?.type === "Literal") {
+            if (
+              typeof init.value === "string" ||
+              typeof init.value === "number"
+            ) {
+              mValue = init.value;
+            } else if (typeof init.value === "boolean") {
+              mValue = init.value;
+            }
+          }
           return mValue !== null && mValue !== undefined
             ? { name: mName, value: mValue }
             : { name: mName };
@@ -340,16 +399,16 @@ function registerSymbolHandlers(
       });
     },
 
-    ClassDeclaration(node: any) {
+    ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
       const isExported =
         exportedNames.has(name) || defaultExportedNames.has(name);
       const tp = stringifyTypeParams(node.typeParameters);
       let sig = `class ${name}${tp}`;
-      if (node.superClass?.name) {
+      if (node.superClass?.type === "Identifier") {
         sig += ` extends ${node.superClass.name}`;
-        const sta = node.superTypeArguments ?? node.superTypeParameters;
+        const sta = node.superTypeArguments;
         if (sta?.params?.length) {
           const args = sta.params.map(stringifyTypeNode).filter(Boolean);
           if (args.length) sig += `<${args.join(", ")}>`;
@@ -357,10 +416,11 @@ function registerSymbolHandlers(
       }
       if (node.implements?.length) {
         const impls = node.implements
-          .map((i: any) => {
-            const n = i.expression?.name ?? "";
+          .map((i) => {
+            const n =
+              i.expression.type === "Identifier" ? i.expression.name : "";
             if (!n) return null;
-            const ta = i.typeArguments ?? i.typeParameters;
+            const ta = i.typeArguments;
             if (ta?.params?.length) {
               const args = ta.params.map(stringifyTypeNode).filter(Boolean);
               if (args.length) return `${n}<${args.join(", ")}>`;
@@ -402,10 +462,11 @@ function registerSymbolHandlers(
       // method but its params with `public`/`private` modifiers also
       // become class properties — TSParameterProperty handled in
       // `pushParams`).
-      const ctor = node.body?.body?.find(
-        (m: any) => m.type === "MethodDefinition" && m.kind === "constructor",
+      const ctor = node.body.body.find(
+        (member) =>
+          member.type === "MethodDefinition" && member.kind === "constructor",
       );
-      if (ctor?.value?.params?.length) {
+      if (ctor?.type === "MethodDefinition" && ctor.value.params.length) {
         pushParams(
           ctor.value.params,
           classScopeLocalId,
@@ -428,7 +489,7 @@ function registerSymbolHandlers(
         complexity,
       );
     },
-    "ClassDeclaration:exit"(node: any) {
+    "ClassDeclaration:exit"(node: VisitorNode<"ClassDeclaration:exit">) {
       const name = node.id?.name;
       if (name && scopes.top() === name) {
         scopes.pop();
@@ -442,7 +503,7 @@ function registerSymbolHandlers(
 // ClassDeclaration before children visit, so the scope stack hasn't
 // pushed yet.
 function extractClassMembers(
-  members: any[] | undefined,
+  members: ClassElement[] | undefined,
   filePath: string,
   className: string,
   classScopeLocalId: number,
@@ -454,7 +515,9 @@ function extractClassMembers(
 ) {
   if (!members?.length) return;
   for (const m of members) {
-    const name = m.key?.name;
+    if (m.type !== "MethodDefinition" && m.type !== "PropertyDefinition")
+      continue;
+    const name = identifierKeyName(m.key);
     if (!name) continue;
 
     if (m.type === "MethodDefinition") {
@@ -493,10 +556,7 @@ function extractClassMembers(
       });
       // Method bodies are FunctionExpression nodes — mark for the same
       // push/pop bridge as named arrow inits (see complexityExtractor).
-      if (
-        fn?.type === "FunctionExpression" ||
-        fn?.type === "ArrowFunctionExpression"
-      ) {
+      if (fn?.type === "FunctionExpression") {
         complexity.markArrowSymbol(fn, symbolIndex);
       }
     } else if (m.type === "PropertyDefinition") {
@@ -535,14 +595,16 @@ function extractClassMembers(
 // method-signature path here). Method signatures stringify their
 // full callable shape into `type`.
 function extractObjectMembers(
-  members: any[] | undefined,
+  members: TSSignature[] | undefined,
   filePath: string,
   symbolName: string,
   out: TypeMemberRow[],
 ) {
   if (!members?.length) return;
   for (const m of members) {
-    const name = m.key?.name ?? m.key?.value;
+    if (m.type !== "TSMethodSignature" && m.type !== "TSPropertySignature")
+      continue;
+    const name = propertyKeyName(m.key);
     if (!name) continue;
     let type: string | null = null;
     if (m.type === "TSMethodSignature") {
@@ -551,8 +613,12 @@ function extractObjectMembers(
       const params = m.params;
       let paramStr = "";
       if (params?.length) {
+        // Preserve the base extractor's formatting: it cannot name a rest
+        // parameter and records it as "...".
         paramStr = params
-          .map((p: any) => p.name ?? p.left?.name ?? "...")
+          .map((param) =>
+            param.type === "RestElement" ? "..." : parameterName(param),
+          )
           .join(", ");
       }
       type = `(${paramStr})${rtStr ? ` => ${rtStr}` : ""}`;
@@ -563,7 +629,7 @@ function extractObjectMembers(
     out.push({
       file_path: filePath,
       symbol_name: symbolName,
-      name,
+      name: name as string,
       type,
       is_optional: m.optional ? 1 : 0,
       is_readonly: m.readonly ? 1 : 0,
