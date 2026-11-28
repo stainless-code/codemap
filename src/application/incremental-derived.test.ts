@@ -23,7 +23,7 @@ import { runCodemapIndex } from "./run-index";
 installCodemapTestTeardown();
 
 for (const mode of ["incremental", "files"] as const) {
-  test(`${mode}: recipes refresh cycles, barrel chains and added/deleted references and late imports; matches full`, async () => {
+  test(`${mode}: recipes refresh cycles, barrel chains and added/deleted references and late imports, re-exports and dynamic imports; matches full`, async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "derived-refresh-")));
     const db = openCodemapDatabase(":memory:");
     const put = (path: string, source: string) =>
@@ -65,9 +65,14 @@ for (const mode of ["incremental", "files"] as const) {
           "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number",
         )
         .all(),
+      dynamicImports: db
+        .query(
+          "SELECT file_path, source_text, resolved_path FROM dynamic_imports ORDER BY file_path, line_start",
+        )
+        .all(),
       dependencies: db
         .query(
-          "SELECT from_path, to_path FROM dependencies ORDER BY from_path, to_path",
+          "SELECT from_path, to_path, kind FROM dependencies ORDER BY from_path, to_path, kind",
         )
         .all(),
       cycles: recipe("circular-imports"),
@@ -109,6 +114,19 @@ for (const mode of ["incremental", "files"] as const) {
         "resolution-consumer.ts",
         "import { value } from './lib';\nimport { late } from '#late';\nexport const result = [value, late];\n",
       );
+      put("late-barrel.ts", "export * from './late';\n");
+      put(
+        "loader.ts",
+        "import './a';\nexport const load = () => import('./late');\n",
+      );
+      put(
+        "precedence.ts",
+        "export * from './lib';\nexport const load = () => import('./lib');\n",
+      );
+      put(
+        "barrel-consumer.ts",
+        "import { late } from './late-barrel';\nexport const result = late;\n",
+      );
       git("add", ".");
       git("commit", "-qm", "fixture");
       initCodemap(resolveCodemapConfig(root, { include: ["**/*.ts"] }));
@@ -147,7 +165,9 @@ for (const mode of ["incremental", "files"] as const) {
       ).toHaveLength(0);
       put("barrel.ts", "export { value } from './other';\n");
       await update("barrel.ts");
-      expect(recipe("barrel-chains")).toEqual([
+      expect(
+        recipe("barrel-chains").filter((row) => row.to_file === "other.ts"),
+      ).toEqual([
         expect.objectContaining({
           from_file: "outer.ts",
           to_file: "other.ts",
@@ -233,6 +253,7 @@ for (const mode of ["incremental", "files"] as const) {
       expect(afterRename.dependencies).toContainEqual({
         from_path: "late-consumer.ts",
         to_path: "late/index.ts",
+        kind: "static",
       });
       await runCodemapIndex(db, { mode: "full", quiet: true });
       expect(afterRename).toEqual(snapshot());

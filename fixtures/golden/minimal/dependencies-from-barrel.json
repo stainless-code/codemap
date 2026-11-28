@@ -1,0 +1,18 @@
+[
+  {
+    "from_path": "src/components/shop/index.ts",
+    "to_path": "src/components/shop/ApiBridge.tsx"
+  },
+  {
+    "from_path": "src/components/shop/index.ts",
+    "to_path": "src/components/shop/ProductCard.tsx"
+  },
+  {
+    "from_path": "src/components/shop/index.ts",
+    "to_path": "src/components/shop/ShopButton.default.ts"
+  },
+  {
+    "from_path": "src/components/shop/index.ts",
+    "to_path": "src/components/shop/ShopButton.tsx"
+  }
+]

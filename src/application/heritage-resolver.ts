@@ -11,7 +11,7 @@ interface ImportSpec {
 }
 
 interface ReExportEntry {
-  source: string;
+  target: string | null;
   imported_name: string;
 }
 
@@ -25,63 +25,10 @@ const TYPE_SYMBOL_KINDS = new Set(["class", "interface", "type"]);
 
 const MAX_REEXPORT_DEPTH = 10;
 
-const SOURCE_EXTS = [
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mts",
-  ".cts",
-  ".mjs",
-  ".cjs",
-];
-
-function parseReExportSource(raw: string, fallbackName: string): ReExportEntry {
-  const dotIdx = raw.lastIndexOf(".");
-  const sourceTail = raw.split("/").pop() ?? "";
-  const hasNameSuffix =
-    !sourceTail.startsWith(".") && dotIdx > raw.lastIndexOf("/") && dotIdx > 0;
-  return {
-    source: hasNameSuffix ? raw.slice(0, dotIdx) : raw,
-    imported_name: hasNameSuffix ? raw.slice(dotIdx + 1) : fallbackName,
-  };
-}
-
-function resolveReExport(
-  fromFile: string,
-  source: string,
-  indexedPaths: Set<string>,
-): string | null {
-  if (!source.startsWith(".")) return null;
-  const fromDir = fromFile.includes("/")
-    ? fromFile.slice(0, fromFile.lastIndexOf("/"))
-    : "";
-  const segs: string[] = fromDir ? fromDir.split("/") : [];
-  for (const part of source.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      segs.pop();
-      continue;
-    }
-    segs.push(part);
-  }
-  const base = segs.join("/");
-  if (indexedPaths.has(base)) return base;
-  for (const ext of SOURCE_EXTS) {
-    if (indexedPaths.has(base + ext)) return base + ext;
-  }
-  for (const ext of SOURCE_EXTS) {
-    const idx = `${base}/index${ext}`;
-    if (indexedPaths.has(idx)) return idx;
-  }
-  return null;
-}
-
 function followReExportChain(
   startFile: string,
   startName: string,
   reExportsByFile: Map<string, Map<string, ReExportEntry>>,
-  indexedPaths: Set<string>,
 ): { file: string; name: string } | null {
   let file = startFile;
   let name = startName;
@@ -92,9 +39,8 @@ function followReExportChain(
     visited.add(key);
     const entry = reExportsByFile.get(file)?.get(name);
     if (!entry) return { file, name };
-    const nextFile = resolveReExport(file, entry.source, indexedPaths);
-    if (!nextFile) return null;
-    file = nextFile;
+    if (!entry.target) return null;
+    file = entry.target;
     name = entry.imported_name;
   }
   return null;
@@ -140,7 +86,6 @@ function resolveHeritageRow(
   depsByFile: Map<string, Map<string, string>>,
   exportsByFile: Map<string, Set<string>>,
   reExportsByFile: Map<string, Map<string, ReExportEntry>>,
-  indexedPaths: Set<string>,
 ): TypeHeritageRow {
   if (row.resolution_kind === "qualified-unresolved") {
     return row;
@@ -175,7 +120,6 @@ function resolveHeritageRow(
           targetFile,
           exportName,
           reExportsByFile,
-          indexedPaths,
         ) ?? { file: targetFile, name: exportName };
         const sym = findResolvedSymbol(
           resolved.file,
@@ -231,25 +175,12 @@ export function expandHeritageResolveScope(
     .all(...changedPaths)) {
     scope.add(row.child_file_path);
   }
-  const indexedPaths = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
   for (const r of db
-    .query<{
-      file_path: string;
-      is_re_export: number;
-      re_export_source: string | null;
-      name: string;
-    }>(
-      "SELECT file_path, is_re_export, re_export_source, name FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
+    .query<{ file_path: string; re_export_resolved_path: string }>(
+      "SELECT file_path, re_export_resolved_path FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL",
     )
     .all()) {
-    const entry = parseReExportSource(r.re_export_source!, r.name);
-    const target = resolveReExport(r.file_path, entry.source, indexedPaths);
-    if (target && changedSet.has(target)) {
+    if (changedSet.has(r.re_export_resolved_path)) {
       for (const imp of db
         .query<{ file_path: string }>(
           "SELECT DISTINCT file_path FROM imports WHERE resolved_path = ?",
@@ -351,7 +282,11 @@ export function resolveTypeHeritage(
       name: string;
       is_re_export: number;
       re_export_source: string | null;
-    }>("SELECT file_path, name, is_re_export, re_export_source FROM exports")
+      re_export_resolved_path: string | null;
+      re_export_imported_name: string | null;
+    }>(
+      "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports",
+    )
     .all()) {
     let s = exportsByFile.get(r.file_path);
     if (!s) {
@@ -365,16 +300,12 @@ export function resolveTypeHeritage(
         re = new Map();
         reExportsByFile.set(r.file_path, re);
       }
-      re.set(r.name, parseReExportSource(r.re_export_source, r.name));
+      re.set(r.name, {
+        target: r.re_export_resolved_path,
+        imported_name: r.re_export_imported_name ?? r.name,
+      });
     }
   }
-
-  const indexedPaths = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
 
   const where =
     filePaths && filePaths.length > 0
@@ -399,7 +330,6 @@ export function resolveTypeHeritage(
       depsByFile,
       exportsByFile,
       reExportsByFile,
-      indexedPaths,
     ),
   );
 }

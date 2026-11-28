@@ -30,6 +30,7 @@ import type {
 import { behavioralExtractor } from "./extractors/behavioral";
 import { bodyHashExtractor } from "./extractors/body-hash";
 import { callsExtractor } from "./extractors/calls";
+import { commonjsRequireExtractor } from "./extractors/commonjs-require";
 import {
   complexityExtractor,
   createComplexityTracker,
@@ -125,6 +126,7 @@ const EXTRACTORS: readonly TierExtractor[] = [
   referencesExtractor,
   jsxExtractor,
   dynamicImportsExtractor,
+  commonjsRequireExtractor,
   behavioralExtractor,
   moduleSideEffectsExtractor,
   runtimeMarkersExtractor,
@@ -469,9 +471,14 @@ function exportEntryToRow(
 ): ExportRow {
   const exportName = entry.exportName;
   const isDefault = exportName.kind === ("Default" as ExportExportNameKind);
+  // `export * from "./mod"` has no name token; `*` keeps the star barrel
+  // distinguishable from anonymous/default rows (was `unknown`).
+  const isStar = exportName.kind === ("None" as ExportExportNameKind);
   const name = isDefault
     ? "default"
-    : (exportName.name ?? entry.localName.name ?? "unknown");
+    : isStar
+      ? "*"
+      : (exportName.name ?? entry.localName.name ?? "unknown");
 
   let kind = "value";
   if (entry.isType) kind = "type";
@@ -490,6 +497,12 @@ function exportEntryToRow(
     kind,
     is_default: isDefault ? 1 : 0,
     re_export_source: entry.moduleRequest?.value ?? null,
+    // The source-side name also identifies the declaration behind a local export alias.
+    re_export_imported_name: entry.moduleRequest
+      ? entry.importName.name
+      : !isDefault && entry.localName.name !== name
+        ? entry.localName.name
+        : null,
     line_start: lineStart,
     line_end: offsetToLine(lineMap, entry.end),
     column_start: nameStart - lineStartOffset,

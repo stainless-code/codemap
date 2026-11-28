@@ -99,3 +99,22 @@ test("JS importers keep the named .js file when a same-named .ts sibling exists"
     { from_path: "consumer.ts", to_path: "worker.ts" },
   ]);
 });
+
+test("legacy package entry points use main for require and module for import", async () => {
+  const root = temporaryDirectory();
+  mkdirSync(join(root, "pkg"));
+  writeFileSync(
+    join(root, "pkg/package.json"),
+    '{"module":"./esm.js","main":"./cjs.js"}',
+  );
+  writeFileSync(join(root, "pkg/esm.js"), "export const value = 1;\n");
+  writeFileSync(join(root, "pkg/cjs.js"), "module.exports = 2;\n");
+  writeFileSync(
+    join(root, "consumer.ts"),
+    'import "./pkg";\nconst legacy = require("./pkg");\n',
+  );
+  expect((await indexGraph(root)).imports).toEqual([
+    { file_path: "consumer.ts", source: "./pkg", resolved_path: "pkg/esm.js" },
+    { file_path: "consumer.ts", source: "./pkg", resolved_path: "pkg/cjs.js" },
+  ]);
+});

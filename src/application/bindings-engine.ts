@@ -363,13 +363,7 @@ interface SymbolEntry {
 interface ImportSpec {
   source: string;
   imported_name: string;
-}
-
-interface ReExportEntry {
-  /** Raw source string from `export { x } from '...'`. */
-  source: string;
-  /** Original local name in the source module. `'default'` for star/default. */
-  imported_name: string;
+  resolved_path?: string | null;
 }
 
 /** In-memory indexes shared by reference binding and call-site resolution. */
@@ -378,72 +372,7 @@ export interface BindingIndexContext {
   scopeParents: Map<string, Map<number, number | null>>;
   importsByFile: Map<string, Map<string, ImportSpec>>;
   depsByFile: Map<string, Map<string, string>>;
-  exportsByFile: Map<string, Set<string>>;
-  reExportsByFile: Map<string, Map<string, ReExportEntry>>;
-  indexedPaths: Set<string>;
-}
-
-/**
- * Split parser output `'./Foo.default'` into `{ source: './Foo', imported_name:
- * 'default' }` — the `.default` suffix encodes `export { default as X } from
- * './Foo'`. Without a suffix the export name binds to itself.
- */
-function parseReExportSource(raw: string, fallbackName: string): ReExportEntry {
-  const dotIdx = raw.lastIndexOf(".");
-  const sourceTail = raw.split("/").pop() ?? "";
-  const hasNameSuffix =
-    !sourceTail.startsWith(".") && dotIdx > raw.lastIndexOf("/") && dotIdx > 0;
-  return {
-    source: hasNameSuffix ? raw.slice(0, dotIdx) : raw,
-    imported_name: hasNameSuffix ? raw.slice(dotIdx + 1) : fallbackName,
-  };
-}
-
-const SOURCE_EXTS = [
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mts",
-  ".cts",
-  ".mjs",
-  ".cjs",
-];
-
-/**
- * Resolve a relative-path re-export source (`./foo`, `../bar`) against the
- * indexed-paths set. Returns the first matching file path. Bare specifiers
- * (`react`, `lodash`) return null — those are external.
- */
-function resolveReExport(
-  fromFile: string,
-  source: string,
-  indexedPaths: Set<string>,
-): string | null {
-  if (!source.startsWith(".")) return null;
-  const fromDir = fromFile.includes("/")
-    ? fromFile.slice(0, fromFile.lastIndexOf("/"))
-    : "";
-  // Posix-join — strip './' / '../' segments without OS-specific helpers.
-  const segs: string[] = fromDir ? fromDir.split("/") : [];
-  for (const part of source.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      segs.pop();
-      continue;
-    }
-    segs.push(part);
-  }
-  const base = segs.join("/");
-  if (indexedPaths.has(base)) return base;
-  for (const ext of SOURCE_EXTS) {
-    if (indexedPaths.has(base + ext)) return base + ext;
-  }
-  for (const ext of SOURCE_EXTS) {
-    const idx = `${base}/index${ext}`;
-    if (indexedPaths.has(idx)) return idx;
-  }
-  return null;
+  exportGraph: ReturnType<typeof loadExportGraph>;
 }
 
 export function loadBindingIndexContext(
@@ -496,8 +425,12 @@ export function loadBindingIndexContext(
       source: string;
       imported_name: string;
       local_name: string;
+      linked_import_id: number | null;
+      resolved_path: string | null;
     }>(
-      "SELECT file_path, source, imported_name, local_name FROM import_specifiers",
+      `SELECT s.file_path, s.source, s.imported_name, s.local_name,
+              i.id AS linked_import_id, i.resolved_path
+       FROM import_specifiers s LEFT JOIN imports i ON i.id = s.import_id`,
     )
     .all();
   for (const r of impRows) {
@@ -506,7 +439,11 @@ export function loadBindingIndexContext(
       m = new Map();
       importsByFile.set(r.file_path, m);
     }
-    m.set(r.local_name, { source: r.source, imported_name: r.imported_name });
+    m.set(r.local_name, {
+      source: r.source,
+      imported_name: r.imported_name,
+      resolved_path: r.linked_import_id === null ? undefined : r.resolved_path,
+    });
   }
 
   // Read resolved_path from `imports`, not `dependencies` — the latter
@@ -527,51 +464,12 @@ export function loadBindingIndexContext(
     m.set(r.source, r.resolved_path);
   }
 
-  const exportsByFile = new Map<string, Set<string>>();
-  // Re-export chain: (file, exported_name) → {source, imported_name}.
-  // Resolved in step 2 by walking the chain until we hit a non-re-export.
-  const reExportsByFile = new Map<string, Map<string, ReExportEntry>>();
-  const expRows = db
-    .query<{
-      file_path: string;
-      name: string;
-      is_re_export: number;
-      re_export_source: string | null;
-    }>("SELECT file_path, name, is_re_export, re_export_source FROM exports")
-    .all();
-  for (const r of expRows) {
-    let s = exportsByFile.get(r.file_path);
-    if (!s) {
-      s = new Set();
-      exportsByFile.set(r.file_path, s);
-    }
-    s.add(r.name);
-    if (r.is_re_export === 1 && r.re_export_source) {
-      let re = reExportsByFile.get(r.file_path);
-      if (!re) {
-        re = new Map();
-        reExportsByFile.set(r.file_path, re);
-      }
-      re.set(r.name, parseReExportSource(r.re_export_source, r.name));
-    }
-  }
-
-  // Indexed-paths set for re-export resolution.
-  const indexedPaths = new Set<string>(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
-
   return {
     symbolsByFile,
     scopeParents,
     importsByFile,
     depsByFile,
-    exportsByFile,
-    reExportsByFile,
-    indexedPaths,
+    exportGraph: loadExportGraph(db),
   };
 }
 
@@ -593,13 +491,7 @@ export function resolveNameAtSite(
       scope_local_id: site.scope_local_id,
       kind: site.kind ?? "value",
     },
-    ctx.symbolsByFile,
-    ctx.scopeParents,
-    ctx.importsByFile,
-    ctx.depsByFile,
-    ctx.exportsByFile,
-    ctx.reExportsByFile,
-    ctx.indexedPaths,
+    ctx,
   );
   return {
     resolved_symbol_id: binding.resolved_symbol_id,
@@ -614,32 +506,18 @@ export function expandBindingResolveScope(
   changedPaths: string[],
 ): string[] {
   if (changedPaths.length === 0) return [];
-  const indexedPaths = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
-  for (const path of changedPaths) indexedPaths.add(path);
   const consumers = new Map<string, Set<string>>();
   const add = (target: string, consumer: string) => {
     let paths = consumers.get(target);
     if (!paths) consumers.set(target, (paths = new Set()));
     paths.add(consumer);
   };
-  // Re-exports are not dependency edges. Use the binding resolver's path rules
-  // on the literal specifier; the parser never emits the `.default` suffix.
   for (const row of db
-    .query<{ file_path: string; re_export_source: string }>(
-      "SELECT file_path, re_export_source FROM exports WHERE is_re_export = 1 AND re_export_source IS NOT NULL",
+    .query<{ file_path: string; re_export_resolved_path: string }>(
+      "SELECT file_path, re_export_resolved_path FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL",
     )
     .all()) {
-    const target = resolveReExport(
-      row.file_path,
-      row.re_export_source,
-      indexedPaths,
-    );
-    if (target) add(target, row.file_path);
+    add(row.re_export_resolved_path, row.file_path);
   }
   const scope = new Set(changedPaths);
   for (const path of scope) {
@@ -679,54 +557,10 @@ export function resolveBindings(
           db.query<ReferenceSite>(`${sql} AND file_path = ?`).all(path),
         );
 
-  const out: BindingRow[] = [];
-  for (const r of refs) {
-    out.push(
-      resolveOne(
-        r,
-        ctx.symbolsByFile,
-        ctx.scopeParents,
-        ctx.importsByFile,
-        ctx.depsByFile,
-        ctx.exportsByFile,
-        ctx.reExportsByFile,
-        ctx.indexedPaths,
-      ),
-    );
-  }
-  return out;
+  return refs.map((ref) => resolveOne(ref, ctx));
 }
 
 const MAX_REEXPORT_DEPTH = 10;
-
-/**
- * Follow re-export chains starting at (file, name). Returns the final
- * non-re-export {file, name} pair, or null on cycle/unresolvable. Bounded
- * by `MAX_REEXPORT_DEPTH` to break pathological circulars.
- */
-function followReExportChain(
-  startFile: string,
-  startName: string,
-  reExportsByFile: Map<string, Map<string, ReExportEntry>>,
-  indexedPaths: Set<string>,
-): { file: string; name: string } | null {
-  let file = startFile;
-  let name = startName;
-  const visited = new Set<string>();
-  for (let i = 0; i < MAX_REEXPORT_DEPTH; i++) {
-    const key = `${file}|${name}`;
-    if (visited.has(key)) return null;
-    visited.add(key);
-    const fileReExports = reExportsByFile.get(file);
-    const entry = fileReExports?.get(name);
-    if (!entry) return { file, name };
-    const nextFile = resolveReExport(file, entry.source, indexedPaths);
-    if (!nextFile) return null;
-    file = nextFile;
-    name = entry.imported_name;
-  }
-  return null;
-}
 
 function resolveOne(
   ref: {
@@ -736,14 +570,15 @@ function resolveOne(
     scope_local_id: number;
     kind: string;
   },
-  symbolsByFile: Map<string, Map<string, SymbolEntry[]>>,
-  scopeParents: Map<string, Map<number, number | null>>,
-  importsByFile: Map<string, Map<string, ImportSpec>>,
-  depsByFile: Map<string, Map<string, string>>,
-  exportsByFile: Map<string, Set<string>>,
-  reExportsByFile: Map<string, Map<string, ReExportEntry>>,
-  indexedPaths: Set<string>,
+  ctx: BindingIndexContext,
 ): BindingRow {
+  const {
+    symbolsByFile,
+    scopeParents,
+    importsByFile,
+    depsByFile,
+    exportGraph,
+  } = ctx;
   // Same-file scope walk — innermost match wins (shadow-correct).
   const fileSymbols = symbolsByFile.get(ref.file_path);
   const candidates = fileSymbols?.get(ref.name);
@@ -769,28 +604,34 @@ function resolveOne(
   const fileImports = importsByFile.get(ref.file_path);
   const imp = fileImports?.get(ref.name);
   if (imp) {
-    const targetFile = depsByFile.get(ref.file_path)?.get(imp.source);
+    const targetFile =
+      imp.resolved_path === undefined
+        ? depsByFile.get(ref.file_path)?.get(imp.source)
+        : imp.resolved_path;
     if (targetFile) {
-      const targetExports = exportsByFile.get(targetFile);
-      const exportName =
-        imp.imported_name === "default" ? "default" : imp.imported_name;
-      if (targetExports?.has(exportName)) {
-        // Follow re-export chain to the actual definition site.
-        const resolved = followReExportChain(
-          targetFile,
-          exportName,
-          reExportsByFile,
-          indexedPaths,
-        ) ?? { file: targetFile, name: exportName };
-        const viaReExport =
-          resolved.file !== targetFile || resolved.name !== exportName;
-        const targetSymbols = symbolsByFile.get(resolved.file);
-        const symList = targetSymbols?.get(resolved.name);
+      const exportName = imp.imported_name;
+      const localName = exportGraph.localNames.get(targetFile)?.get(exportName);
+      const explicit = exportGraph.named.get(targetFile)?.has(exportName);
+      const chain =
+        localName === undefined &&
+        (explicit || exportGraph.starTargets.has(targetFile))
+          ? exportGraph.resolve(targetFile, exportName)
+          : null;
+      const resolved = chain?.truncated === 0 ? chain : null;
+      if (localName !== undefined || explicit || resolved) {
+        const targetSymbols = resolved
+          ? symbolsByFile.get(resolved.to_file)
+          : localName !== undefined
+            ? symbolsByFile.get(targetFile)
+            : undefined;
+        const symList = targetSymbols?.get(
+          resolved?.to_name ?? localName ?? exportName,
+        );
         const targetSym = symList?.find((s) => s.scope_local_id === 0);
         return {
           reference_id: ref.id,
           resolved_symbol_id: targetSym?.id ?? null,
-          resolution_kind: viaReExport ? "re-exported" : "imported",
+          resolution_kind: resolved ? "re-exported" : "imported",
           is_external: 0,
         };
       }
@@ -829,73 +670,164 @@ function resolveOne(
   };
 }
 
-/**
- * Materialise every (file, exported_name) re-export entry into a row
- * resolved at its terminal definition site. Re-walks the same engine
- * used by bindings-resolve, but separately so consumers querying barrel
- * files don't have to chase bindings.
- */
-export function resolveReExportChains(db: CodemapDatabase): ReExportChainRow[] {
-  const reExportsByFile = new Map<string, Map<string, ReExportEntry>>();
+function loadExportGraph(db: CodemapDatabase) {
+  const localNames = new Map<string, Map<string, string>>();
+  const named = new Map<
+    string,
+    Map<string, { file: string | null; name: string }>
+  >();
+  const starTargets = new Map<string, Set<string>>();
   const expRows = db
     .query<{
       file_path: string;
       name: string;
       is_re_export: number;
       re_export_source: string | null;
-    }>("SELECT file_path, name, is_re_export, re_export_source FROM exports")
+      re_export_resolved_path: string | null;
+      re_export_imported_name: string | null;
+    }>(
+      "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports",
+    )
     .all();
-  for (const r of expRows) {
-    if (r.is_re_export !== 1 || !r.re_export_source) continue;
-    let re = reExportsByFile.get(r.file_path);
-    if (!re) {
-      re = new Map();
-      reExportsByFile.set(r.file_path, re);
+  for (const row of expRows) {
+    const file = row.file_path;
+    if (row.is_re_export !== 1 || !row.re_export_source) {
+      const names = localNames.get(file) ?? new Map<string, string>();
+      names.set(row.name, row.re_export_imported_name ?? row.name);
+      localNames.set(file, names);
+      continue;
     }
-    re.set(r.name, parseReExportSource(r.re_export_source, r.name));
+
+    const target = row.re_export_resolved_path;
+    if (row.name === "*") {
+      const targets = starTargets.get(file) ?? new Set<string>();
+      if (target) targets.add(target);
+      starTargets.set(file, targets);
+    } else {
+      const names = named.get(file) ?? new Map();
+      names.set(row.name, {
+        file: target,
+        name: row.re_export_imported_name ?? row.name,
+      });
+      named.set(file, names);
+    }
   }
 
-  const indexedPaths = new Set<string>(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
+  const resolve = (
+    fromFile: string,
+    fromName: string,
+  ): ReExportChainRow | null => {
+    const queue = [{ file: fromFile, name: fromName, hops: 0 }];
+    const visited = new Set<string>();
+    let terminal: (typeof queue)[number] | undefined;
+    let incomplete: (typeof queue)[number] | undefined;
+    for (const step of queue) {
+      const { file, name, hops } = step;
+      const key = `${file}\0${name}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+
+      const localName = localNames.get(file)?.get(name);
+      if (localName !== undefined) {
+        if (
+          terminal &&
+          (terminal.file !== file || terminal.name !== localName)
+        ) {
+          return null;
+        }
+        terminal ??= { file, name: localName, hops };
+        continue;
+      }
+
+      const entry = named.get(file)?.get(name);
+      const targets = name === "default" ? undefined : starTargets.get(file);
+      if (entry) {
+        if (entry.file && hops < MAX_REEXPORT_DEPTH) {
+          queue.push({ file: entry.file, name: entry.name, hops: hops + 1 });
+        } else {
+          incomplete ??= step;
+        }
+      } else if (targets?.size) {
+        if (hops < MAX_REEXPORT_DEPTH) {
+          for (const target of targets) {
+            queue.push({ file: target, name, hops: hops + 1 });
+          }
+        } else {
+          incomplete ??= step;
+        }
+      }
+    }
+
+    const end = incomplete ?? terminal ?? queue.at(-1);
+    if (!end) return null;
+    return {
+      from_file: fromFile,
+      from_name: fromName,
+      to_file: end.file,
+      to_name: end.name,
+      hops: end.hops,
+      truncated: terminal && !incomplete ? 0 : 1,
+    };
+  };
+
+  return { localNames, named, starTargets, resolve };
+}
+
+/** Materialise named re-exports and unambiguous names exposed by star barrels. */
+export function resolveReExportChains(db: CodemapDatabase): ReExportChainRow[] {
+  const { localNames, named, starTargets, resolve } = loadExportGraph(db);
+
+  // Breadth-first discovery visits each file once at its shortest star distance.
+  const discoverStarNames = (fromFile: string): Set<string> => {
+    const names = new Set<string>();
+    const visited = new Set([fromFile]);
+    let frontier = [fromFile];
+    for (
+      let depth = 1;
+      depth <= MAX_REEXPORT_DEPTH && frontier.length;
+      depth++
+    ) {
+      const next: string[] = [];
+      for (const file of frontier) {
+        for (const target of starTargets.get(file) ?? []) {
+          if (visited.has(target)) continue;
+          visited.add(target);
+          next.push(target);
+          for (const name of localNames.get(target)?.keys() ?? [])
+            names.add(name);
+          for (const name of named.get(target)?.keys() ?? []) names.add(name);
+        }
+      }
+      frontier = next;
+    }
+    names.delete("default");
+    return names;
+  };
 
   const out: ReExportChainRow[] = [];
-  for (const [fromFile, names] of reExportsByFile) {
-    for (const fromName of names.keys()) {
-      let file = fromFile;
-      let name = fromName;
-      const visited = new Set<string>();
-      let hops = 0;
-      let truncated = 0;
-      for (; hops < MAX_REEXPORT_DEPTH; hops++) {
-        const key = `${file}|${name}`;
-        if (visited.has(key)) {
-          truncated = 1;
-          break;
-        }
-        visited.add(key);
-        const entry = reExportsByFile.get(file)?.get(name);
-        if (!entry) break;
-        const nextFile = resolveReExport(file, entry.source, indexedPaths);
-        if (!nextFile) {
-          truncated = 1;
-          break;
-        }
-        file = nextFile;
-        name = entry.imported_name;
-      }
-      if (hops >= MAX_REEXPORT_DEPTH) truncated = 1;
+  for (const [file, names] of named) {
+    for (const name of names.keys()) {
+      const chain = resolve(file, name);
+      if (chain) out.push(chain);
+    }
+  }
+  for (const [file, targets] of starTargets) {
+    if (targets.size === 0) {
       out.push({
-        from_file: fromFile,
-        from_name: fromName,
+        from_file: file,
+        from_name: "*",
         to_file: file,
-        to_name: name,
-        hops,
-        truncated,
+        to_name: "*",
+        hops: 0,
+        truncated: 1,
       });
+      continue;
+    }
+    for (const name of discoverStarNames(file)) {
+      if (localNames.get(file)?.has(name) || named.get(file)?.has(name))
+        continue;
+      const chain = resolve(file, name);
+      if (chain) out.push(chain);
     }
   }
   return out;

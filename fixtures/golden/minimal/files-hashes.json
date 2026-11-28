@@ -151,9 +151,9 @@
   },
   {
     "path": "src/components/shop/index.ts",
-    "content_hash": "824c09d50df619c90500baad1489075e9fe501090aeeb7afa39e335d41ce52c2",
+    "content_hash": "9b85c99ccce587ef9fd0c8423956e7172d555d8eefcc7a7624a9b2e25b8ab166",
     "language": "ts",
-    "line_count": 8
+    "line_count": 10
   },
   {
     "path": "src/consumer.ts",
@@ -180,6 +180,18 @@
     "line_count": 27
   },
   {
+    "path": "src/lib/cjs-helper.cjs",
+    "content_hash": "43057de7ab3b086a2241835bf2822f2047101344d5807894d5a6de0b27d35476",
+    "language": "cjs",
+    "line_count": 3
+  },
+  {
+    "path": "src/lib/cjs-require.cjs",
+    "content_hash": "a24622b18c8ce4da12299c0dd9545b44ead82787e570d1e7dfd2eb964c1d0f38",
+    "language": "cjs",
+    "line_count": 5
+  },
+  {
     "path": "src/lib/complexity-fixture.ts",
     "content_hash": "6002e60fb440df4dbaeb5840e6090bcdc1a0c6416bd3c2aebfaa6661c51cc16f",
     "language": "ts",
@@ -199,9 +211,9 @@
   },
   {
     "path": "src/orphan.ts",
-    "content_hash": "2c1516b82d9ad1c65f3827701f6adf6c9a246bc71b9b8eab486717e40e6e0e58",
+    "content_hash": "3673e91f236b8bd1e90e712dd97d9c4ad0aae8ec3177f884645751ca8171212a",
     "language": "ts",
-    "line_count": 10
+    "line_count": 13
   },
   {
     "path": "src/polyfill.ts",

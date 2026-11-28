@@ -12,7 +12,7 @@ codemap query --json --recipe fan-in
 codemap hotspots --json   # outcome alias → same recipe
 ```
 
-No params. The `dependencies` table aggregates static imports, dynamic imports, and resolved module-graph edges.
+No params. The `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges. Provenance lives in `dependencies.kind` (`static` / `dynamic`); a static edge wins when both exist for the same pair.
 
 :::note
 `hotspots` / `fan-in` rank **import hubs**. Change-frequency × complexity is a different recipe: `churn-complexity-hotspots`.

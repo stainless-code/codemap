@@ -4,6 +4,10 @@
     "deps": 8
   },
   {
+    "from_path": "src/components/shop/index.ts",
+    "deps": 4
+  },
+  {
     "from_path": "src/components/shop/ProductCard.tsx",
     "deps": 2
   },
@@ -33,10 +37,6 @@
   },
   {
     "from_path": "src/bench/stale-multi-import.ts",
-    "deps": 1
-  },
-  {
-    "from_path": "src/components/shop/ApiBridge.tsx",
     "deps": 1
   }
 ]

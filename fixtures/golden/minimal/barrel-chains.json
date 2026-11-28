@@ -1,6 +1,14 @@
 [
   {
     "from_file": "src/components/shop/index.ts",
+    "from_name": "ApiBridge",
+    "to_file": "src/components/shop/ApiBridge.tsx",
+    "to_name": "ApiBridge",
+    "hops": 1,
+    "truncated": 0
+  },
+  {
+    "from_file": "src/components/shop/index.ts",
     "from_name": "FormatPrice",
     "to_file": "src/components/shop/ShopButton.tsx",
     "to_name": "FormatPrice",
@@ -10,7 +18,7 @@
   {
     "from_file": "src/components/shop/index.ts",
     "from_name": "PrimaryShopButton",
-    "to_file": "src/components/shop/ShopButton.tsx",
+    "to_file": "src/components/shop/ShopButton.default.ts",
     "to_name": "default",
     "hops": 1,
     "truncated": 0

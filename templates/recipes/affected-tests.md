@@ -20,7 +20,7 @@ actions:
 
 Tests that transitively import changed files when selecting a test run after edits.
 
-Reverse BFS on `dependencies` from changed source files → test files that transitively import them (or match test detection).
+Reverse BFS on `dependencies` from changed source files → test files that transitively import them (or match test detection). Every resolved edge counts: static imports, `export … from` re-export sources (barrel files), and resolved dynamic `import()`. So a test that reaches a file only through a barrel or a lazy `import()` is still returned.
 
 **Test detection:** always includes indexed `test_suites.file_path`. When `test_glob` is omitted, also matches default `*.test.*` / `*.spec.*` suffix globs (SQLite `GLOB`; `*` matches `/`). When `test_glob` is set, it **replaces** those default suffix globs (not additive). Empty `test_glob=""` disables suffix matching but keeps `test_suites`.
 

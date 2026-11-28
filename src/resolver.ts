@@ -2,7 +2,7 @@ import { extname } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
-import type { ImportRow, DependencyRow } from "./db";
+import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -12,7 +12,9 @@ import { isRuntimeSwapActive } from "./runtime-swap";
 let _projectRoot: string | null = null;
 let _tsconfigPath: string | null = null;
 type ImporterKind = "typescript" | "javascript";
-let _resolvers: Partial<Record<ImporterKind, ResolverFactory>> = {};
+let _resolvers: Partial<
+  Record<`${ImporterKind}:${ImportKind}`, ResolverFactory>
+> = {};
 
 /**
  * TypeScript sources import siblings by their emitted name (`./a.js` for
@@ -70,21 +72,27 @@ export function resetResolverForTest(): void {
   _resolvers = {};
 }
 
-function getResolver(kind: ImporterKind): ResolverFactory {
+function getResolver(
+  kind: ImporterKind,
+  importKind: ImportKind = "import",
+): ResolverFactory {
   if (!_projectRoot) {
     throw new Error(
       "Codemap: configureResolver() must run before resolving imports",
     );
   }
-  return (_resolvers[kind] ??= new ResolverFactory(resolverOptions(kind)));
+  return (_resolvers[`${kind}:${importKind}`] ??= new ResolverFactory(
+    resolverOptions(kind, importKind),
+  ));
 }
 
 function resolverOptions(
   kind: ImporterKind,
+  importKind: ImportKind = "import",
 ): NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> {
   const options: NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> =
     {
-      conditionNames: ["node", "import"],
+      conditionNames: ["node", importKind],
       extensions: [
         ".ts",
         ".tsx",
@@ -98,7 +106,7 @@ function resolverOptions(
         ".css",
       ],
       extensionAlias: EXTENSION_ALIAS[kind],
-      mainFields: ["module", "main"],
+      mainFields: importKind === "require" ? ["main"] : ["module", "main"],
     };
   if (_tsconfigPath) {
     options.tsconfig = { configFile: _tsconfigPath };
@@ -116,10 +124,11 @@ export function resolveImports(
   indexedPaths: Set<string>,
 ): DependencyRow[] {
   const root = _projectRoot!;
-  const resolver = getResolver(importerKind(absoluteFilePath));
+  const kind = importerKind(absoluteFilePath);
   const deps: DependencyRow[] = [];
 
   for (const imp of imports) {
+    const resolver = getResolver(kind, imp.kind ?? "import");
     try {
       const result = resolver.resolveFileSync(absoluteFilePath, imp.source);
       if (result.path) {
@@ -175,11 +184,11 @@ export function refreshModuleResolution(): void {
 
 /** Resolve local imports without searching node_modules. */
 export function createLocalModuleResolver() {
-  const local: Partial<Record<ImporterKind, ResolverFactory>> = {};
-  return (absoluteFilePath: string, source: string) => {
+  const local: typeof _resolvers = {};
+  return (absoluteFilePath: string, source: string, importKind: ImportKind) => {
     const kind = importerKind(absoluteFilePath);
-    const resolver = (local[kind] ??= new ResolverFactory({
-      ...resolverOptions(kind),
+    const resolver = (local[`${kind}:${importKind}`] ??= new ResolverFactory({
+      ...resolverOptions(kind, importKind),
       modules: [],
     }));
     return resolveSpecifier(resolver, absoluteFilePath, source);

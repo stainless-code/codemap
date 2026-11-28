@@ -133,7 +133,7 @@ Strongly-connected components of the import dependency graph computed via Tarjan
 
 ### `re_export_chains` (table)
 
-Materialised re-export resolution. One row per `(from_file, from_name)` walked through barrel files to the terminal definition site. Bounded at 10 hops with cycle detection. `truncated = 1` flags chains that hit the cap or an unindexed file mid-walk. Powers `barrel-chains` recipe.
+Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. Powers the `barrel-chains` recipe. An unindexed star target contributes no known names, so an indexed star target can resolve a name that would be ambiguous if both targets were indexed.
 
 ### `components` (table)
 
@@ -222,7 +222,7 @@ Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src
 
 ### `dependencies` (table)
 
-Resolved file-to-file edges derived from `imports.resolved_path`. Composite primary key `(from_path, to_path)`. Self-edges and unresolved imports are excluded. `STRICT, WITHOUT ROWID`. See `DependencyRow`.
+Resolved file-to-file edges derived from `imports.resolved_path`, `exports.re_export_resolved_path`, and resolved literal dynamic `import()` rows (`kind = 'dynamic'`). Composite primary key `(from_path, to_path)`; static edges are inserted first and win collisions. Self-edges and unresolved imports are excluded. `STRICT, WITHOUT ROWID`. See `DependencyRow`.
 
 ### `DependencyRow`
 
@@ -230,7 +230,7 @@ TS shape for one row of the `dependencies` table.
 
 ### `dynamic_imports` (table)
 
-One row per `import()` expression. `source_kind` is `literal` / `template` / `expression`; `resolved_path` filled when literal and resolvable. `in_async_fn` flags dynamic imports inside async functions. Powers `find-dynamic-imports`.
+One row per `import()` expression. `source_kind` is `literal` / `template` / `expression`; `resolved_path` filled when literal and resolvable. Resolved literals also insert a `dependencies` edge with `kind = 'dynamic'`. `in_async_fn` flags dynamic imports inside async functions. Powers `find-dynamic-imports`.
 
 ---
 
@@ -242,7 +242,7 @@ The 4-criterion gate for whether a doc earns its place — see [README § Existe
 
 ### `exports` (table)
 
-Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` is non-null only for `re-export` rows. See `ExportRow`.
+Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_resolved_path` holds the indexed target selected by the configured resolver. Dependency edges, re-export chains, and bindings use this target. `re_export_imported_name` holds the source-side name for a named re-export or local export alias. See `ExportRow`.
 
 ### `ExportRow`
 
@@ -334,7 +334,7 @@ Per-specifier breakdown of the `imports.specifiers` JSON blob. One row per impor
 
 ### `imports` (table)
 
-Raw `import` statements. `specifiers` is JSON-encoded; `resolved_path` is non-null only when the resolver could map `source` to an indexed file. See `ImportRow` and the resolved view `dependencies`.
+Raw `import` statements plus static `require("<string>")` calls (non-literal `require(expr)` skipped). `kind` stores `import` or `require` so refresh uses the original package conditions and entry fields. `specifiers` is JSON-encoded; `resolved_path` is non-null only when the resolver could map `source` to an indexed file. See `ImportRow` and the resolved view `dependencies`.
 
 ### `ImportRow`
 

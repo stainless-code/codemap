@@ -306,6 +306,62 @@ describe("runCodemapIndex", () => {
       },
     );
 
+    test.each(["incremental", "files"] as const)(
+      "%s preserves require resolution when the package main disappears",
+      async (mode) => {
+        mkdirSync(join(projectRoot, "pkg"));
+        writeFileSync(
+          join(projectRoot, "consumer.cjs"),
+          'const pkg = require("./pkg"); void pkg;',
+        );
+        writeFileSync(
+          join(projectRoot, "pkg/package.json"),
+          '{"module":"./esm.js","main":"./cjs.cjs"}',
+        );
+        writeFileSync(
+          join(projectRoot, "pkg/esm.js"),
+          "export const value = 1;",
+        );
+        writeFileSync(join(projectRoot, "pkg/cjs.cjs"), "exports.value = 2;");
+        commitAll("add CommonJS consumer and local package");
+
+        const db = openDb();
+        const importTarget = () =>
+          db
+            .query(
+              "SELECT resolved_path FROM imports WHERE file_path = 'consumer.cjs'",
+            )
+            .get();
+        const edges = () =>
+          db
+            .query(
+              "SELECT to_path FROM dependencies WHERE from_path = 'consumer.cjs'",
+            )
+            .all();
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(importTarget()).toEqual({ resolved_path: "pkg/cjs.cjs" });
+          expect(edges()).toEqual([{ to_path: "pkg/cjs.cjs" }]);
+
+          git(["rm", "pkg/cjs.cjs"]);
+          const result = await runCodemapIndex(db, {
+            mode,
+            files: ["pkg/cjs.cjs"],
+            quiet: true,
+          });
+          expect(result.mode).toBe(mode);
+          const refreshed = { target: importTarget(), edges: edges() };
+
+          configureResolver(projectRoot, null);
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(importTarget()).toEqual({ resolved_path: null });
+          expect(refreshed).toEqual({ target: importTarget(), edges: edges() });
+        } finally {
+          closeDb(db);
+        }
+      },
+    );
+
     test("deletes and re-indexes in one incremental run when both change", async () => {
       mkdirSync(join(projectRoot, "src"), { recursive: true });
       writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");

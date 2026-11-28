@@ -1,6 +1,7 @@
 SELECT
   d.from_path AS file_path,
   d.to_path,
+  d.kind AS dependency_kind,
   b.name AS rule_name,
   b.from_glob AS rule_from_glob,
   b.to_glob AS rule_to_glob,

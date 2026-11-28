@@ -1,0 +1,624 @@
+/**
+ * Module-graph edge coverage for #271 (re-exports), #272 (dynamic imports),
+ * #273 (CommonJS require). Each suite indexes a throwaway project end-to-end
+ * and asserts through the same recipe engines the CLI / MCP / HTTP transports
+ * dispatch, so the assertions cover the shipped surfaces, not just helpers.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
+
+import { resolveCodemapConfig } from "../config";
+import { closeDb, openDb } from "../db";
+import { configureResolver } from "../resolver";
+import { initCodemap } from "../runtime";
+import { executeAffectedTests } from "./affected-engine";
+import { executeQuery } from "./query-engine";
+import type { QueryBindValue } from "./query-engine";
+import { getQueryRecipeSql } from "./query-recipes";
+import { runCodemapIndex } from "./run-index";
+
+let projectRoot: string;
+
+function write(relPath: string, content: string): void {
+  const absPath = join(projectRoot, relPath);
+  mkdirSync(dirname(absPath), { recursive: true });
+  writeFileSync(absPath, content);
+}
+
+async function indexProject(): Promise<void> {
+  const db = openDb();
+  try {
+    await runCodemapIndex(db, { mode: "full", quiet: true });
+  } finally {
+    closeDb(db);
+  }
+}
+
+function query<T>(sql: string, bindValues?: QueryBindValue[]): T[] {
+  const payload = executeQuery({ sql, root: projectRoot, bindValues });
+  if (!Array.isArray(payload)) {
+    throw new Error(`query failed: ${JSON.stringify(payload)}`);
+  }
+  return payload as T[];
+}
+
+function affected(changedPaths: string[]): string[] {
+  const result = executeAffectedTests({ root: projectRoot, changedPaths });
+  if (!result.ok) throw new Error(`affected failed: ${result.error}`);
+  return (result.rows as Array<{ test_path: string }>).map((r) => r.test_path);
+}
+
+beforeEach(() => {
+  projectRoot = realpathSync(mkdtempSync(join(tmpdir(), "graph-edges-")));
+  writeFileSync(join(projectRoot, "package.json"), "{}");
+  initCodemap(resolveCodemapConfig(projectRoot, {}));
+  configureResolver(projectRoot, null);
+});
+
+afterEach(() => {
+  rmSync(projectRoot, { recursive: true, force: true });
+});
+
+describe("#272 resolved dynamic import() creates dependency edges", () => {
+  beforeEach(() => {
+    write("src/lazy-child.ts", "export const child = 1;\n");
+    write(
+      "src/lazy-parent.ts",
+      'export const load = () => import("./lazy-child");\n',
+    );
+    write(
+      "src/static-parent.ts",
+      'import { child } from "./lazy-child";\nexport const value = child;\n',
+    );
+    write(
+      "src/both-parent.ts",
+      'import { child } from "./lazy-child";\nexport const lazy = () => import("./lazy-child");\nvoid child;\n',
+    );
+    write(
+      "src/lazy.test.ts",
+      'import { load } from "./lazy-parent";\nvoid load;\n',
+    );
+  });
+
+  it("affected follows a resolved dynamic import", async () => {
+    await indexProject();
+    // No static edge from lazy-parent to lazy-child: only the dynamic edge
+    // connects them, so a static-only graph returns [].
+    expect(affected(["src/lazy-child.ts"])).toEqual(["src/lazy.test.ts"]);
+  });
+
+  it("marks dynamic edges so they are distinguishable from static ones", async () => {
+    await indexProject();
+    const rows = query<{ from_path: string; to_path: string; kind: string }>(
+      `SELECT from_path, to_path, kind FROM dependencies
+       WHERE to_path = 'src/lazy-child.ts'
+       ORDER BY from_path`,
+    );
+    expect(rows).toEqual([
+      {
+        from_path: "src/both-parent.ts",
+        to_path: "src/lazy-child.ts",
+        kind: "static",
+      },
+      {
+        from_path: "src/lazy-parent.ts",
+        to_path: "src/lazy-child.ts",
+        kind: "dynamic",
+      },
+      {
+        from_path: "src/static-parent.ts",
+        to_path: "src/lazy-child.ts",
+        kind: "static",
+      },
+    ]);
+  });
+
+  it("fan-in counts dynamic edges (recipe docs claim matches behaviour)", async () => {
+    await indexProject();
+    const sql = getQueryRecipeSql("fan-in");
+    expect(sql).toBeDefined();
+    const rows = query<{ to_path: string; fan_in: number }>(sql!);
+    expect(rows.find((r) => r.to_path === "src/lazy-child.ts")).toEqual({
+      to_path: "src/lazy-child.ts",
+      fan_in: 3,
+    });
+  });
+});
+
+describe("#273 static CommonJS require() is extracted", () => {
+  beforeEach(() => {
+    write("lib/helper.cjs", "exports.helper = () => 'helper';\n");
+    write(
+      "lib/cjs.cjs",
+      'const h = require("./helper.cjs");\nmodule.exports = { h };\n',
+    );
+    write(
+      "lib/expr.cjs",
+      'const name = "./helper.cjs";\nconst h = require(name);\nmodule.exports = { h };\n',
+    );
+    write(
+      "lib/template.cjs",
+      "const name = './helper.cjs';\nconst h = require(`${name}`);\nmodule.exports = { h };\n",
+    );
+  });
+
+  it("require('./helper.cjs') produces an imports row and a dependencies edge", async () => {
+    await indexProject();
+    const imports = query<{
+      file_path: string;
+      source: string;
+      resolved_path: string | null;
+      is_type_only: number;
+    }>(
+      `SELECT file_path, source, resolved_path, is_type_only FROM imports
+       WHERE file_path = 'lib/cjs.cjs'`,
+    );
+    expect(imports).toEqual([
+      {
+        file_path: "lib/cjs.cjs",
+        source: "./helper.cjs",
+        resolved_path: "lib/helper.cjs",
+        is_type_only: 0,
+      },
+    ]);
+    const edges = query<{ from_path: string; to_path: string }>(
+      "SELECT from_path, to_path FROM dependencies WHERE from_path = 'lib/cjs.cjs'",
+    );
+    expect(edges).toEqual([
+      { from_path: "lib/cjs.cjs", to_path: "lib/helper.cjs" },
+    ]);
+  });
+
+  it("uses require and import export conditions for the same package self-reference", async () => {
+    write(
+      "package.json",
+      JSON.stringify({
+        name: "graph-edges-fixture",
+        exports: {
+          "./sub": { import: "./lib/import.mjs", require: "./lib/require.cjs" },
+        },
+      }),
+    );
+    write("lib/import.mjs", "export const target = 1;");
+    write("lib/require.cjs", "exports.target = 2;");
+    write(
+      "lib/mixed.ts",
+      'import { target } from "graph-edges-fixture/sub";\n' +
+        'const required = require("graph-edges-fixture/sub");\n' +
+        "void [target, required];",
+    );
+    await indexProject();
+    expect(
+      query(
+        "SELECT resolved_path FROM imports WHERE file_path = 'lib/mixed.ts' ORDER BY line_number",
+      ),
+    ).toEqual([
+      { resolved_path: "lib/import.mjs" },
+      { resolved_path: "lib/require.cjs" },
+    ]);
+    expect(
+      query(
+        "SELECT to_path, kind FROM dependencies WHERE from_path = 'lib/mixed.ts' ORDER BY to_path",
+      ),
+    ).toEqual([
+      { to_path: "lib/import.mjs", kind: "static" },
+      { to_path: "lib/require.cjs", kind: "static" },
+    ]);
+    expect(
+      query(
+        `SELECT DISTINCT s.file_path FROM bindings b
+         JOIN "references" r ON r.id = b.reference_id
+         JOIN symbols s ON s.id = b.resolved_symbol_id
+         WHERE r.file_path = 'lib/mixed.ts' AND r.name = 'target'`,
+      ),
+    ).toEqual([{ file_path: "lib/import.mjs" }]);
+  });
+
+  it("skips non-literal require(expr) and template require()", async () => {
+    await indexProject();
+    const rows = query<{ file_path: string; source: string }>(
+      "SELECT file_path, source FROM imports WHERE file_path LIKE 'lib/%.cjs' ORDER BY file_path",
+    );
+    expect(rows).toEqual([
+      { file_path: "lib/cjs.cjs", source: "./helper.cjs" },
+    ]);
+  });
+});
+
+describe("#271 barrel re-exports create dependency edges", () => {
+  beforeEach(() => {
+    write("src/a.ts", "export const a = 1;\n");
+    write("src/thing.ts", "export default function thing() { return 2; }\n");
+    write("src/star-barrel.ts", 'export * from "./a";\n');
+    write("src/nested-barrel.ts", 'export * from "./star-barrel";\n');
+    write(
+      "src/named-barrel.ts",
+      'export { a } from "./a";\nexport { default as Thing } from "./thing";\n',
+    );
+    write(
+      "src/star.test.ts",
+      'import { a } from "./nested-barrel";\nvoid a;\n',
+    );
+    write(
+      "src/named.test.ts",
+      'import { a, Thing } from "./named-barrel";\nvoid a;\nvoid Thing;\n',
+    );
+    write(
+      "src/default-barrel.ts",
+      'export { default as Thing } from "./thing";\n',
+    );
+  });
+
+  it("affected follows named and star re-export edges", async () => {
+    await indexProject();
+    expect(affected(["src/a.ts"]).sort()).toEqual([
+      "src/named.test.ts",
+      "src/star.test.ts",
+    ]);
+  });
+
+  it.each(["@local/a", "./a.js"])(
+    "resolves star barrel chains and bindings for %s",
+    async (source) => {
+      write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            module: "NodeNext",
+            paths: { "@local/*": ["./src/*"] },
+          },
+        }),
+      );
+      configureResolver(projectRoot, join(projectRoot, "tsconfig.json"));
+      write("src/configured-barrel.ts", `export * from "${source}";`);
+      write(
+        "src/consumer.ts",
+        'import { a } from "./configured-barrel"; void a;',
+      );
+      const expectResolved = () => {
+        expect(
+          query(
+            "SELECT to_path FROM dependencies WHERE from_path = 'src/configured-barrel.ts'",
+          ),
+        ).toEqual([{ to_path: "src/a.ts" }]);
+        expect(
+          query(
+            "SELECT from_name, to_file, to_name, truncated FROM re_export_chains WHERE from_file = 'src/configured-barrel.ts'",
+          ),
+        ).toEqual([
+          { from_name: "a", to_file: "src/a.ts", to_name: "a", truncated: 0 },
+        ]);
+        expect(
+          query(
+            `SELECT DISTINCT s.file_path, b.is_external FROM bindings b
+           JOIN "references" r ON r.id = b.reference_id
+           LEFT JOIN symbols s ON s.id = b.resolved_symbol_id
+           WHERE r.file_path = 'src/consumer.ts' AND r.name = 'a'`,
+          ),
+        ).toEqual([{ file_path: "src/a.ts", is_external: 0 }]);
+      };
+      await indexProject();
+      expectResolved();
+
+      const db = openDb();
+      try {
+        rmSync(join(projectRoot, "src/a.ts"));
+        await runCodemapIndex(db, {
+          mode: "files",
+          files: ["src/a.ts"],
+          quiet: true,
+        });
+        expect(
+          query(
+            "SELECT from_name, truncated FROM re_export_chains WHERE from_file = 'src/configured-barrel.ts'",
+          ),
+        ).toEqual([{ from_name: "*", truncated: 1 }]);
+        write("src/a.ts", "export const a = 2;");
+        await runCodemapIndex(db, {
+          mode: "files",
+          files: ["src/a.ts"],
+          quiet: true,
+        });
+        expectResolved();
+      } finally {
+        closeDb(db);
+      }
+    },
+  );
+
+  it("resolves reference bindings through star barrels with export precedence", async () => {
+    write(
+      "src/conflict.ts",
+      'export * from "./a"; export * from "./override";',
+    );
+    write("src/override.ts", 'export const a = 2; export * from "./a";');
+    write(
+      "src/explicit.ts",
+      'export { a } from "./a"; export * from "./override";',
+    );
+    write(
+      "src/consumer.ts",
+      'import { a as nested } from "./nested-barrel";\n' +
+        'import { a as conflict } from "./conflict";\n' +
+        'import { a as local } from "./override";\n' +
+        'import { a as explicit } from "./explicit";\n' +
+        "void [nested, conflict, local, explicit];",
+    );
+    await indexProject();
+    expect(
+      query(
+        `SELECT DISTINCT r.name, s.file_path, b.is_external FROM bindings b
+         JOIN "references" r ON r.id = b.reference_id
+         LEFT JOIN symbols s ON s.id = b.resolved_symbol_id
+         WHERE r.file_path = 'src/consumer.ts'
+           AND r.name IN ('conflict', 'explicit', 'local', 'nested')
+         ORDER BY r.name`,
+      ),
+    ).toEqual([
+      { name: "conflict", file_path: null, is_external: 1 },
+      { name: "explicit", file_path: "src/a.ts", is_external: 0 },
+      { name: "local", file_path: "src/override.ts", is_external: 0 },
+      { name: "nested", file_path: "src/a.ts", is_external: 0 },
+    ]);
+  });
+
+  it("keeps calls when an import and a re-export produce the same static edge", async () => {
+    write("src/helper.ts", "export function helper() {}");
+    write(
+      "src/duplicate-edge.ts",
+      'import { helper } from "./helper"; export { helper } from "./helper"; export function run() { helper(); }',
+    );
+    await indexProject();
+    expect(
+      query(
+        "SELECT to_path, kind FROM dependencies WHERE from_path = 'src/duplicate-edge.ts'",
+      ),
+    ).toEqual([{ to_path: "src/helper.ts", kind: "static" }]);
+    expect(
+      query(
+        "SELECT callee_name FROM calls WHERE file_path = 'src/duplicate-edge.ts'",
+      ),
+    ).toEqual([{ callee_name: "helper" }]);
+  });
+
+  it("resolves dotted specifiers literally in edges and chains", async () => {
+    write("src/foo.ts", "export const x = 0;");
+    write("src/foo.test.ts", "export const x = 1;");
+    write("src/foo.default.ts", "export const x = 2;");
+    write(
+      "src/dotted.ts",
+      'export { x } from "./foo.test"; export { x as y } from "./foo.default";',
+    );
+    await indexProject();
+    expect(
+      query(
+        "SELECT to_path FROM dependencies WHERE from_path = 'src/dotted.ts' ORDER BY to_path",
+      ),
+    ).toEqual([
+      { to_path: "src/foo.default.ts" },
+      { to_path: "src/foo.test.ts" },
+    ]);
+    expect(
+      query(
+        "SELECT to_file, to_name FROM re_export_chains WHERE from_file = 'src/dotted.ts' ORDER BY from_name",
+      ),
+    ).toEqual([
+      { to_file: "src/foo.test.ts", to_name: "x" },
+      { to_file: "src/foo.default.ts", to_name: "x" },
+    ]);
+  });
+
+  it("keeps local and explicit exports ahead of star exports", async () => {
+    write("src/override.ts", 'export const a = 2; export * from "./a";');
+    write(
+      "src/explicit.ts",
+      'export { a } from "./a"; export * from "./override";',
+    );
+    write("src/outer.ts", 'export * from "./override";');
+    await indexProject();
+    expect(
+      query(
+        "SELECT from_file, to_file FROM re_export_chains WHERE from_file IN ('src/override.ts', 'src/explicit.ts', 'src/outer.ts') ORDER BY from_file",
+      ),
+    ).toEqual([
+      { from_file: "src/explicit.ts", to_file: "src/a.ts" },
+      { from_file: "src/outer.ts", to_file: "src/override.ts" },
+    ]);
+  });
+
+  it("omits distinct star bindings and keeps shared terminal bindings", async () => {
+    write("src/b.ts", "export const a = 2;");
+    write("src/other-path.ts", 'export { a } from "./a";');
+    write("src/conflict.ts", 'export * from "./a"; export * from "./b";');
+    write(
+      "src/shared.ts",
+      'export * from "./a"; export * from "./other-path";',
+    );
+    write(
+      "src/upstream.ts",
+      'export * from "./conflict"; export * from "./a";',
+    );
+    await indexProject();
+    expect(
+      query(
+        "SELECT from_file, to_file, hops FROM re_export_chains WHERE from_file IN ('src/conflict.ts', 'src/shared.ts', 'src/upstream.ts') ORDER BY from_file",
+      ),
+    ).toEqual([{ from_file: "src/shared.ts", to_file: "src/a.ts", hops: 1 }]);
+  });
+
+  describe("star paths through aliases of the same declaration", () => {
+    beforeEach(() => {
+      write("src/alias-source.ts", "const x = 1; export { x, x as y };");
+      write("src/left.ts", 'export { y as z } from "./alias-source";');
+      write("src/right.ts", 'export { x as z } from "./alias-source";');
+      write(
+        "src/alias-barrel.ts",
+        'export * from "./left"; export * from "./right";',
+      );
+      write(
+        "src/alias-consumer.ts",
+        'import { z } from "./alias-barrel"; void z;',
+      );
+    });
+
+    it("indexes one re-export chain to the underlying declaration", async () => {
+      await indexProject();
+      expect(
+        query(
+          "SELECT to_file, to_name, hops, truncated FROM re_export_chains WHERE from_file = 'src/alias-barrel.ts' AND from_name = 'z'",
+        ),
+      ).toEqual([
+        { to_file: "src/alias-source.ts", to_name: "x", hops: 2, truncated: 0 },
+      ]);
+    });
+
+    it("keeps conflicting aliases of distinct declarations unresolved", async () => {
+      write(
+        "src/alias-source.ts",
+        "const x = 1, other = 2; export { x, other as y };",
+      );
+      await indexProject();
+      expect(
+        query(
+          "SELECT to_name FROM re_export_chains WHERE from_file = 'src/alias-barrel.ts' AND from_name = 'z'",
+        ),
+      ).toEqual([]);
+      expect(
+        query(
+          `SELECT DISTINCT b.resolved_symbol_id, b.is_external
+         FROM bindings b JOIN "references" r ON r.id = b.reference_id
+         WHERE r.file_path = 'src/alias-consumer.ts' AND r.name = 'z'`,
+        ),
+      ).toEqual([{ resolved_symbol_id: null, is_external: 1 }]);
+    });
+
+    it("binds the consumer reference to the underlying declaration", async () => {
+      await indexProject();
+      expect(
+        query(
+          `SELECT DISTINCT s.file_path, s.name, b.resolution_kind, b.is_external
+         FROM bindings b JOIN "references" r ON r.id = b.reference_id
+         LEFT JOIN symbols s ON s.id = b.resolved_symbol_id
+         WHERE r.file_path = 'src/alias-consumer.ts' AND r.name = 'z'`,
+        ),
+      ).toEqual([
+        {
+          file_path: "src/alias-source.ts",
+          name: "x",
+          resolution_kind: "re-exported",
+          is_external: 0,
+        },
+      ]);
+    });
+  });
+
+  it("bounds name discovery over a 200-barrel chain", async () => {
+    for (let i = 0; i < 200; i++) {
+      write(`src/deep-${i}.ts`, `export * from "./deep-${i + 1}";`);
+    }
+    write("src/deep-200.ts", "export const leaf = 1;");
+    await indexProject();
+    expect(
+      query<{ hops: number; truncated: number }>(
+        "SELECT hops, truncated FROM re_export_chains WHERE from_file GLOB 'src/deep-*.ts' AND from_name = 'leaf' ORDER BY hops",
+      ),
+    ).toEqual(
+      Array.from({ length: 10 }, (_, i) => ({ hops: i + 1, truncated: 0 })),
+    );
+  });
+
+  it("resolves heritage through a renamed default re-export from a dotted path", async () => {
+    write("src/base.default.ts", "export default class Base {}");
+    write(
+      "src/base-barrel.ts",
+      'export { default as Renamed } from "./base.default";',
+    );
+    write(
+      "src/child.ts",
+      'import { Renamed } from "./base-barrel"; export class Child extends Renamed {}',
+    );
+    await indexProject();
+    expect(
+      query(
+        "SELECT base_file_path, base_symbol_id IS NOT NULL AS resolved, resolution_kind FROM type_heritage WHERE child_file_path = 'src/child.ts'",
+      ),
+    ).toEqual([
+      {
+        base_file_path: "src/base.default.ts",
+        resolved: 1,
+        resolution_kind: "imported",
+      },
+    ]);
+  });
+
+  it("stores export * as `*` and default-as with a separate imported name", async () => {
+    await indexProject();
+    const star = query<{ name: string; re_export_source: string }>(
+      "SELECT name, re_export_source FROM exports WHERE file_path = 'src/star-barrel.ts'",
+    );
+    expect(star).toEqual([{ name: "*", re_export_source: "./a" }]);
+
+    const named = query(
+      "SELECT name, re_export_source, re_export_imported_name FROM exports WHERE file_path = 'src/default-barrel.ts'",
+    );
+    expect(named).toEqual([
+      {
+        name: "Thing",
+        re_export_source: "./thing",
+        re_export_imported_name: "default",
+      },
+    ]);
+  });
+
+  it("re_export_chains resolves star barrels and default sources", async () => {
+    await indexProject();
+    const chains = query<{
+      from_file: string;
+      from_name: string;
+      to_file: string;
+      to_name: string;
+      hops: number;
+    }>(
+      `SELECT from_file, from_name, to_file, to_name, hops
+       FROM re_export_chains
+       WHERE from_file IN ('src/star-barrel.ts', 'src/nested-barrel.ts', 'src/default-barrel.ts')
+       ORDER BY from_file, from_name`,
+    );
+    expect(chains).toEqual([
+      {
+        from_file: "src/default-barrel.ts",
+        from_name: "Thing",
+        to_file: "src/thing.ts",
+        to_name: "default",
+        hops: 1,
+      },
+      {
+        from_file: "src/nested-barrel.ts",
+        from_name: "a",
+        to_file: "src/a.ts",
+        to_name: "a",
+        hops: 2,
+      },
+      {
+        from_file: "src/star-barrel.ts",
+        from_name: "a",
+        to_file: "src/a.ts",
+        to_name: "a",
+        hops: 1,
+      },
+    ]);
+  });
+});

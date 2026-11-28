@@ -46,7 +46,12 @@ import {
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
-import type { CodemapDatabase, DynamicImportRow, ImportRow } from "../db";
+import type {
+  CodemapDatabase,
+  DependencyRow,
+  DynamicImportRow,
+  ImportKind,
+} from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
@@ -197,14 +202,15 @@ function persistDynamicImports(
   db: CodemapDatabase,
   absPath: string,
   rows: DynamicImportRow[] | undefined,
-): void {
-  if (!rows?.length) return;
+): DynamicImportRow[] {
+  if (!rows?.length) return [];
   for (const row of rows) {
     if (row.source_kind === "literal" && row.source_text) {
       row.resolved_path = resolveModuleSpecifier(absPath, row.source_text);
     }
   }
   insertDynamicImports(db, rows);
+  return rows;
 }
 
 // Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
@@ -354,50 +360,87 @@ function countParseFailures(results: readonly ParsedFile[]): number {
   return failures;
 }
 
-function refreshUnchangedImports(
+function refreshUnchangedModuleEdges(
   db: CodemapDatabase,
   parsedPaths: Set<string>,
   removedPaths: string[],
   addedPaths: Set<string>,
+  indexedPaths: Set<string>,
 ): string[] {
   const changed = new Set<string>();
   for (const path of removedPaths) {
-    const stale = db
-      .query<{ file_path: string }>(
-        "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
-      )
-      .all(path);
-    for (const row of stale) changed.add(row.file_path);
-    db.run("DELETE FROM dependencies WHERE to_path = ?", [path]);
+    for (const sql of [
+      "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      "DELETE FROM dependencies WHERE to_path = ? RETURNING from_path AS file_path",
+    ]) {
+      for (const row of db.query<{ file_path: string }>(sql).all(path)) {
+        changed.add(row.file_path);
+      }
+    }
   }
-
-  // CSS @imports use line zero and are always stored unresolved.
-  const candidates = db
-    .query<
-      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & { id: number }
-    >(
-      `SELECT id, file_path, source, resolved_path FROM imports
-       WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
-    )
-    .all(Number(addedPaths.size > 0));
 
   const root = getProjectRoot();
   const resolveLocal = createLocalModuleResolver();
-  const targetExists = db.query("SELECT 1 FROM files WHERE path = ?");
-  for (const row of candidates) {
-    if (parsedPaths.has(row.file_path)) continue;
-    const target = resolveLocal(join(root, row.file_path), row.source);
-    if (target === null) continue;
-    if (
-      row.resolved_path === null
-        ? !targetExists.get(target)
-        : !addedPaths.has(target)
+  for (const { candidates, update, resolve } of [
+    {
+      // CSS @imports use line zero and are always stored unresolved.
+      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
+                   WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
+      update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
+      resolve: resolveLocal,
+    },
+    {
+      candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
+                   WHERE source_kind = 'literal' AND source_text <> '' AND (resolved_path IS NULL OR ?)`,
+      update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
+      resolve: resolveModuleSpecifier,
+    },
+  ]) {
+    const rows = db
+      .query<{
+        id: number;
+        file_path: string;
+        source: string;
+        resolved_path: string | null;
+        kind: ImportKind;
+      }>(candidates)
+      .all(Number(addedPaths.size > 0));
+    for (const row of rows) {
+      if (parsedPaths.has(row.file_path)) continue;
+      const target = resolve(join(root, row.file_path), row.source, row.kind);
+      if (!target) continue;
+      if (
+        !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
+      ) {
+        continue;
+      }
+      if (target !== row.resolved_path) db.run(update, [target, row.id]);
+      changed.add(row.file_path);
+    }
+  }
+
+  for (const row of db
+    .query<{
+      file_path: string;
+      re_export_source: string;
+      re_export_resolved_path: string | null;
+    }>(
+      `SELECT DISTINCT file_path, re_export_source, re_export_resolved_path FROM exports
+       WHERE is_re_export = 1 AND re_export_source <> ''`,
     )
-      continue;
-    db.run("UPDATE imports SET resolved_path = ? WHERE id = ?", [
-      target,
-      row.id,
-    ]);
+    .all()) {
+    if (parsedPaths.has(row.file_path)) continue;
+    const target = resolveIndexedReExport(
+      join(root, row.file_path),
+      row.re_export_source,
+      indexedPaths,
+    );
+    if (target === row.re_export_resolved_path) continue;
+    db.run(
+      "UPDATE exports SET re_export_resolved_path = ? WHERE file_path = ? AND re_export_source = ? AND is_re_export = 1",
+      [target, row.file_path, row.re_export_source],
+    );
     changed.add(row.file_path);
   }
 
@@ -410,8 +453,32 @@ function refreshUnchangedImports(
        WHERE imports.file_path = ?`,
       [file],
     );
+    db.run(
+      `INSERT OR IGNORE INTO dependencies (from_path, to_path)
+       SELECT DISTINCT file_path, re_export_resolved_path FROM exports
+       WHERE file_path = ? AND is_re_export = 1 AND re_export_resolved_path <> file_path`,
+      [file],
+    );
+    db.run(
+      `INSERT OR IGNORE INTO dependencies (from_path, to_path, kind)
+       SELECT DISTINCT dynamic_imports.file_path, dynamic_imports.resolved_path, 'dynamic'
+       FROM dynamic_imports JOIN files ON files.path = dynamic_imports.resolved_path
+       WHERE dynamic_imports.file_path = ? AND source_kind = 'literal'
+         AND dynamic_imports.file_path <> dynamic_imports.resolved_path`,
+      [file],
+    );
   }
   return [...changed];
+}
+
+/** Re-export graph targets must be indexed project files. */
+function resolveIndexedReExport(
+  absoluteFilePath: string,
+  source: string,
+  indexedPaths: Set<string>,
+): string | null {
+  const target = resolveModuleSpecifier(absoluteFilePath, source);
+  return target && indexedPaths.has(target) ? target : null;
 }
 
 function insertParsedResults(
@@ -493,16 +560,18 @@ function insertParsedResults(
           const absPath = join(root, parsed.relPath);
           if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
 
+          const deps: DependencyRow[] = [];
           if (parsed.imports?.length || parsed.importSpecifiers?.length) {
-            const deps = parsed.imports?.length
-              ? resolveImports(absPath, parsed.imports, indexedPaths)
-              : [];
+            if (parsed.imports?.length) {
+              deps.push(
+                ...resolveImports(absPath, parsed.imports, indexedPaths),
+              );
+            }
             insertImportsWithSpecifiers(
               db,
               parsed.imports ?? [],
               parsed.importSpecifiers ?? [],
             );
-            if (deps.length) insertDependencies(db, deps);
           }
           if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
           if (parsed.references?.length)
@@ -515,7 +584,27 @@ function insertParsedResults(
           if (parsed.testSuites?.length)
             insertTestSuites(db, parsed.testSuites);
 
-          if (parsed.exports?.length) insertExports(db, parsed.exports);
+          if (parsed.exports?.length) {
+            const targets = new Map<string, string | null>();
+            for (const row of parsed.exports) {
+              const source = row.re_export_source;
+              if (row.is_re_export !== 1 || !source) continue;
+              if (!targets.has(source)) {
+                targets.set(
+                  source,
+                  resolveIndexedReExport(absPath, source, indexedPaths),
+                );
+              }
+              row.re_export_resolved_path = targets.get(source) ?? null;
+            }
+            for (const target of targets.values()) {
+              if (target && target !== parsed.relPath) {
+                deps.push({ from_path: parsed.relPath, to_path: target });
+              }
+            }
+            insertExports(db, parsed.exports);
+          }
+          if (deps.length) insertDependencies(db, deps);
           if (parsed.components?.length) {
             insertComponents(db, parsed.components);
           }
@@ -527,7 +616,23 @@ function insertParsedResults(
             insertTypeHeritage(db, parsed.typeHeritage);
           }
           if (parsed.calls?.length) insertCalls(db, parsed.calls);
-          persistDynamicImports(db, absPath, parsed.dynamicImports);
+          const dynamicRows = persistDynamicImports(
+            db,
+            absPath,
+            parsed.dynamicImports,
+          );
+          const dynamicDeps: DependencyRow[] = [];
+          for (const row of dynamicRows) {
+            if (row.source_kind !== "literal" || !row.resolved_path) continue;
+            if (row.resolved_path === parsed.relPath) continue;
+            if (!indexedPaths.has(row.resolved_path)) continue;
+            dynamicDeps.push({
+              from_path: parsed.relPath,
+              to_path: row.resolved_path,
+              kind: "dynamic",
+            });
+          }
+          if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
           persistTierSubstrate(db, parsed.relPath, parsed);
         }
         if (parsed.suppressions?.length)
@@ -734,16 +839,22 @@ export async function indexFiles(
       }
       indexed += insertParsedResults(db, parsedResults, indexedPaths);
       return fileSetChanged
-        ? refreshUnchangedImports(db, parsedPaths, removedPaths, addedPaths)
+        ? refreshUnchangedModuleEdges(
+            db,
+            parsedPaths,
+            removedPaths,
+            addedPaths,
+            indexedPaths,
+          )
         : [];
     });
 
-    const refreshedImports = transaction();
+    const refreshedModulePaths = transaction();
     bindingScopePaths = [
       ...new Set([
         ...bindingScopePaths,
         ...expandBindingResolveScope(db, [
-          ...refreshedImports,
+          ...refreshedModulePaths,
           ...toParse,
           ...readFailed,
           ...(options?.deletedPaths ?? []),
@@ -753,7 +864,7 @@ export async function indexFiles(
     heritageScopePaths = [
       ...new Set([
         ...filePaths,
-        ...refreshedImports,
+        ...refreshedModulePaths,
         ...parsedResults.map((p) => p.relPath),
         ...(options?.deletedPaths ?? []),
       ]),

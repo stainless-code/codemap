@@ -6,7 +6,7 @@ actions:
 
 Imports matching declared deny rules when checking architectural boundaries.
 
-Surfaces resolved import edges from `dependencies` that match a `deny` rule declared under `boundaries:` in `.codemap/config.ts`. Each row is one violation: a `from_path` file (matching `rule_from_glob`) imports a `to_path` file (matching `rule_to_glob`).
+Surfaces resolved edges from `dependencies` that match a `deny` rule declared under `boundaries:` in `.codemap/config.ts`. Each row is one violation: a `from_path` file (matching `rule_from_glob`) depends on a `to_path` file (matching `rule_to_glob`). Static imports, barrel re-exports, and resolved dynamic `import()` all create edges — each row carries `dependency_kind` (`static` | `dynamic`), so a gate or ad-hoc query can keep only static imports (e.g. a SQL gate with `WHERE d.kind = 'static'`).
 
 Rows include **`reason`** (`boundary_deny_match`) and **`evidence_json`** (JSON array with the matched rule tuple) so agents can cite why the edge fired without re-querying `boundary_rules`.
 

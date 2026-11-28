@@ -17,4 +17,4 @@ List every export site of a named binding — both direct exports and re-exports
 codemap query --recipe find-export-sites --params name=ProductCard
 ```
 
-`is_re_export = 1` rows carry `re_export_source` (the `from` module); `is_re_export = 0` rows are direct exports where the name binds locally.
+`is_re_export = 1` rows carry the literal `re_export_source`. Named re-exports also carry `re_export_imported_name`, the name in the source module. `is_re_export = 0` identifies direct exports where the name binds locally.

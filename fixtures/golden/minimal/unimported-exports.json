@@ -131,8 +131,8 @@
     "file_path": "src/components/shop/ApiBridge.tsx",
     "is_default": 0,
     "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
+    "reason": "reexport_chain_possible",
+    "evidence_json": "[{\"kind\":\"reexport\",\"from_file\":\"src/components/shop/index.ts\",\"to_file\":\"src/components/shop/ApiBridge.tsx\",\"hops\":1,\"truncated\":0}]"
   },
   {
     "name": "ProductCard",
