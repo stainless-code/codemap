@@ -63,28 +63,36 @@ describe("gitCommitAfterApplyIfEligible", () => {
     ).toContain("git");
   });
 
-  test.each([
-    [
-      "commits only applied files and preserves unrelated staged changes",
-      true,
-      "src/my module.ts",
-      "notes.txt",
-    ],
-    [
-      "commits applied files with no unrelated staged changes",
-      false,
-      "src/my module.ts",
-      "notes.txt",
-    ],
-    // Without --literal-pathspecs, `src/*.ts` is a glob that also matches the
-    // unrelated staged `src/other.ts` and sweeps it into the commit.
-    [
-      "treats a glob-named applied file literally",
-      true,
-      "src/*.ts",
-      "src/other.ts",
-    ],
-  ])("%s", (_name, stageUnrelated, filePath, unrelatedPath) => {
+  test.each(
+    (
+      [
+        [
+          "commits only applied files and preserves unrelated staged changes",
+          true,
+          "src/my module.ts",
+          "notes.txt",
+        ],
+        [
+          "commits applied files with no unrelated staged changes",
+          false,
+          "src/my module.ts",
+          "notes.txt",
+        ],
+        // Without --literal-pathspecs, `src/*.ts` is a glob that also matches the
+        // unrelated staged `src/other.ts` and sweeps it into the commit.
+        [
+          "treats a glob-named applied file literally",
+          true,
+          "src/*.ts",
+          "src/other.ts",
+        ],
+      ] as const
+    ).filter(
+      // Windows filenames cannot contain `*`.
+      ([, , filePath]) =>
+        process.platform !== "win32" || !filePath.includes("*"),
+    ),
+  )("%s", (_name, stageUnrelated, filePath, unrelatedPath) => {
     const root = mkdtempSync(join(tmpdir(), "codemap-apply-commit-"));
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
