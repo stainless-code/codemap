@@ -1,5 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -521,7 +521,7 @@ describe("makeWorktreeReindex", () => {
     } as IndexResult);
     try {
       await makeWorktreeReindex()(wtRoot);
-      expect(getProjectRoot()).toBe(liveRoot);
+      expect(getProjectRoot()).toBe(realpathSync(liveRoot));
       expect(() =>
         initCodemap(resolveCodemapConfig("/other-root", {})),
       ).toThrow(/cannot switch project root/);

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -328,7 +328,8 @@ export function resolveCodemapConfig(
   opts: ResolveCodemapConfigOpts = {},
 ): ResolvedCodemapConfig {
   const parsed = user !== undefined ? parseCodemapUserConfig(user) : undefined;
-  const absRoot = resolve(root);
+  // Match resolver real paths while retaining config support for absent roots.
+  const absRoot = existsSync(root) ? realpathSync(root) : resolve(root);
   const stateDir = opts.stateDir
     ? resolve(opts.stateDir)
     : resolveStateDir({ root: absRoot });

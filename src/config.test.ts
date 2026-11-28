@@ -1,5 +1,11 @@
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -49,7 +55,7 @@ describe("parseCodemapUserConfig / defineConfig", () => {
 describe("resolveCodemapConfig", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "codemap-cfg-"));
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "codemap-cfg-")));
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
