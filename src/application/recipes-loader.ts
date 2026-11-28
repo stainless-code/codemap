@@ -208,13 +208,6 @@ const DML_DDL_DENY = new Set([
 ]);
 
 /**
- * First identifier-shaped token in `sql` after stripping `--` line
- * comments and leading whitespace. Returns the upper-cased keyword
- * (SQLite is case-insensitive for keywords) or `undefined` if no token
- * exists. Doesn't try to be clever about strings or block-style comments
- * (those are rare in recipes; the runtime backstop catches what slips by).
- */
-/**
  * Statements that reach the filesystem even on a read-only, `query_only`
  * connection: ATTACH/DETACH open other database files and `VACUUM INTO`
  * creates one. Ad-hoc SQL (CLI, MCP, HTTP) rejects them up front.
@@ -228,10 +221,31 @@ export function assertAdHocSqlAllowed(sql: string): void {
   }
 }
 
+/**
+ * First keyword of `sql`, upper-cased (SQLite keywords are case-insensitive),
+ * or `undefined` when the text holds only whitespace and comments. Scans in
+ * lexical order the way SQLite does, so a `/*` inside a `--` line comment
+ * cannot hide the statement that follows it.
+ */
 function firstSqlKeyword(sql: string): string | undefined {
-  const stripped = stripLineComments(sql);
-  const match = stripped.match(/[A-Za-z_][A-Za-z0-9_]*/);
-  return match === null ? undefined : match[0].toUpperCase();
+  let i = 0;
+  while (i < sql.length) {
+    if (/\s/.test(sql[i]!)) {
+      i++;
+    } else if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i);
+      if (end === -1) return undefined;
+      i = end + 1;
+    } else if (sql.startsWith("/*", i)) {
+      const end = sql.indexOf("*/", i + 2);
+      if (end === -1) return undefined;
+      i = end + 2;
+    } else {
+      const match = sql.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+      return match === null ? undefined : match[0].toUpperCase();
+    }
+  }
+  return undefined;
 }
 
 function stripLineComments(sql: string): string {

@@ -61,6 +61,24 @@ describe("executeQuery", () => {
     ).toEqual({ error: "VACUUM is not allowed in queries" });
     expect(existsSync(target)).toBe(false);
   });
+  it("rejects ATTACH hidden behind a block-comment opener in a line comment", () => {
+    const target = join(benchDir, "hidden.db");
+    expect(
+      executeQuery({
+        sql: `-- /*\nATTACH DATABASE '${target}' AS extra; -- */`,
+        root: benchDir,
+      }),
+    ).toEqual({ error: "ATTACH is not allowed in queries" });
+    expect(existsSync(target)).toBe(false);
+  });
+  it("allows SELECT preceded by line and block comments", () => {
+    expect(
+      executeQuery({
+        sql: "-- note\n/* ATTACH */ SELECT 1 AS ok",
+        root: benchDir,
+      }),
+    ).toEqual([{ ok: 1 }]);
+  });
   it("returns rows array by default", () => {
     const r = executeQuery({
       sql: "SELECT path FROM files ORDER BY path",
