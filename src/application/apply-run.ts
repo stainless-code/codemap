@@ -313,17 +313,30 @@ export function gitCommitAppliedFiles(opts: {
   filePaths: string[];
 }): string | undefined {
   if (opts.filePaths.length === 0) return undefined;
-  const add = spawnSync("git", ["add", "--", ...opts.filePaths], {
-    cwd: opts.projectRoot,
-    encoding: "utf8",
-  });
+  const add = spawnSync(
+    "git",
+    ["--literal-pathspecs", "add", "--", ...opts.filePaths],
+    {
+      cwd: opts.projectRoot,
+      encoding: "utf8",
+    },
+  );
   if (add.status !== 0) {
     return `git add failed: ${add.stderr || add.stdout || "unknown error"}`;
   }
-  const commit = spawnSync("git", ["commit", "-m", opts.message], {
-    cwd: opts.projectRoot,
-    encoding: "utf8",
-  });
+  const commit = spawnSync(
+    "git",
+    [
+      "--literal-pathspecs",
+      "commit",
+      "--only",
+      "-m",
+      opts.message,
+      "--",
+      ...opts.filePaths,
+    ],
+    { cwd: opts.projectRoot, encoding: "utf8" },
+  );
   if (commit.status !== 0) {
     return `git commit failed: ${commit.stderr || commit.stdout || "unknown error"}`;
   }

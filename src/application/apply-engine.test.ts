@@ -340,6 +340,33 @@ describe("applyDiffPayload", () => {
   });
 
   describe("apply-mode (phase-2 writes)", () => {
+    it.skipIf(process.platform === "win32")(
+      "preserves a rewritten script's 0755 mode",
+      () => {
+        const root = tmpProject();
+        const scriptPath = join(root, "run.sh");
+        writeSource(root, "run.sh", "#!/bin/sh\necho before\n");
+        chmodSync(scriptPath, 0o755);
+
+        const result = applyDiffPayload({
+          rows: [
+            {
+              file_path: "run.sh",
+              line_start: 2,
+              before_pattern: "echo before",
+              after_pattern: "echo after",
+            },
+          ],
+          projectRoot: root,
+          dryRun: false,
+        });
+
+        expect(result.applied).toBe(true);
+        expect(readSource(root, "run.sh")).toBe("#!/bin/sh\necho after\n");
+        expect(lstatSync(scriptPath).mode & 0o7777).toBe(0o755);
+      },
+    );
+
     it("writes the transformed content to disk and reports applied=true", () => {
       const root = tmpProject();
       writeSource(root, "a.ts", "const foo = 1;\n");
