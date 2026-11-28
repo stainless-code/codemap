@@ -26,6 +26,7 @@ codemap unlock                  # clear stale index.lock
 ```bash
 codemap query --json "<SQL>"
 codemap query --json --recipe <id> [--params k=v,…]
+codemap query --json --with-row-keys "<SQL>"
 codemap query --recipes-json
 codemap query --print-sql <id>
 codemap query --summary
@@ -38,6 +39,8 @@ codemap query --drop-baseline <name>
 codemap query --format <fmt>
 codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
+
+`--with-row-keys` adds a `row_key` string to every row in a flat JSON result. Keys omit line and column positions by default. A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns.
 
 N statements, one bootstrap (MCP `query_batch`):
 
@@ -86,6 +89,39 @@ codemap ingest-coverage <path> [--runtime] [--json]
 codemap ingest-churn <path> [--json]
 codemap pr-comment <file|->
 ```
+
+## gate
+
+```bash
+codemap gate --list
+codemap gate --json
+```
+
+Add a `gates` array to your Codemap config. Each gate takes a recipe ID and optional `params`, or an inline SQL query. Run `codemap` to refresh the index before evaluating gates.
+
+```json
+{
+  "gates": [
+    {
+      "name": "Deprecated symbols",
+      "recipe": "deprecated-symbols",
+      "scope": "all",
+      "level": "error",
+      "max": 2
+    },
+    {
+      "name": "Large files",
+      "sql": "SELECT path FROM files WHERE line_count > 1000",
+      "level": "warning",
+      "message": "Review files over 1000 lines."
+    }
+  ]
+}
+```
+
+`--list` prints each name and its recipe ID or SQL without running the query. `--json` prints `{status, gates}`, with `{name, level, status, count, max, rows}` for each gate.
+
+Scope defaults to `all`, the only supported scope. A gate passes when its row count is at most `max`, which defaults to `0`. The overall status is `fail` when an `error` gate exceeds its limit, `warn` when only `warning` or `note` gates exceed their limits, and `pass` otherwise. A completed run exits with code `1` for `fail` and `0` for `pass` or `warn`. Config and query errors also exit with code `1`. An optional `message` appears in terminal output when the gate exceeds its limit.
 
 ## Agents & transports
 

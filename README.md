@@ -32,6 +32,7 @@ bun add @stainless-code/codemap
 codemap                                                      # incremental index
 codemap query --json --recipe find-symbol-definitions --params name=foo
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
+codemap gate --json                                          # evaluate configured gates
 codemap show foo
 codemap agents init --mcp                                    # agent templates + MCP
 ```

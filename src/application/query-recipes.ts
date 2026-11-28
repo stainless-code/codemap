@@ -308,3 +308,9 @@ export function unknownQueryRecipeMessage(id: string): string {
     : "";
   return `codemap: unknown recipe "${id}".${hint} Run \`codemap query --recipes-json\` to list all recipes.`;
 }
+
+export function getQueryRecipeIdentity(
+  id: string,
+): readonly string[] | undefined {
+  return getRegistry().find((recipe) => recipe.id === id)?.identity;
+}

@@ -284,6 +284,10 @@ Index mode that drops every table and rebuilds from scratch — `codemap --full`
 
 ## G
 
+### gate
+
+A user-configured recipe or read-only SQL query with a maximum allowed row count and a level. `codemap gate` evaluates these thresholds. An exceeded `error` gate fails CI.
+
 ### `getMeta` / `setMeta`
 
 Read/write helpers for the `meta` key-value table. Stores `schema_version`, `last_indexed_commit`, `indexed_at`, etc.
@@ -534,6 +538,10 @@ TS shape after `resolveCodemapConfig()` fills defaults and absolutifies paths. S
 One record in a SQLite table. Each table has a corresponding TS interface (`FileRow`, `SymbolRow`, …) so reads via `db.query<RowType>(sql).all()` are typed.
 
 ---
+
+### row identity
+
+The projection of a query row onto its identity columns, serialized as `row_key` with `codemap query --json --with-row-keys`. Recipes can declare the columns in frontmatter. The default skips line and column positions so a location shift alone keeps the key.
 
 ## S
 

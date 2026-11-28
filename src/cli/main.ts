@@ -382,6 +382,12 @@ Copies bundled agent templates into .agents/ under the project root.
     return;
   }
 
+  if (rest[0] === "gate") {
+    const { runGateCmd } = await import("./cmd-gate.js");
+    await runGateCmd({ root, configFile, stateDir }, rest.slice(1));
+    return;
+  }
+
   if (rest[0] === "audit") {
     const { parseAuditRest, printAuditCmdHelp, runAuditCmd } =
       await import("./cmd-audit.js");
@@ -715,6 +721,7 @@ Copies bundled agent templates into .agents/ under the project root.
       saveBaseline: parsed.saveBaseline,
       baseline: parsed.baseline,
       recipeParams: parsed.recipeParams,
+      withRowKeys: parsed.withRowKeys,
     });
     return;
   }
