@@ -1047,6 +1047,12 @@ All DDL and PRAGMA statements use `Database.run()`. The `sqlite-db.ts` wrapper a
 | `mmap_size`           | `268435456` | 256 MB memory-mapped I/O — fewer copies vs reading through the VFS alone |
 | `cache_size`          | `-16384`    | 16 MB page cache (default ~2 MB), keeps working set in memory            |
 
+### SQLite concurrency
+
+The index lock serializes Codemap indexers. WAL lets read-only queries continue against a committed snapshot while an indexer writes. Each connection sets a 100 ms `busy_timeout` before the other PRAGMAs so the timeout also applies during connection setup.
+
+Codemap retries transient busy errors on standalone statements and when acquiring the write lock with `BEGIN IMMEDIATE`. It tries up to three times after the initial failure, with jittered delays of 20–39, 40–79, and 80–159 ms. Retries stop before replaying a transaction body or a batch that may have partially executed. Set `NODE_DEBUG=codemap-sqlite` to log each retry to stderr.
+
 ### On close (`closeDb()`)
 
 | PRAGMA           | Value | Why                                                                |
