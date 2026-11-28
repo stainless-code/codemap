@@ -52,20 +52,87 @@ describe("createCodemap", () => {
     }
   });
 
-  test("drains queued watcher edits before querying", async () => {
+  test("queryAsync waits for another process holding the index lock", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-lock-"));
+    const holder = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `import { acquireIndexLock } from "./src/application/index-lock";
+         const release = acquireIndexLock(process.argv[1]);
+         console.log("ready");
+         await new Response(Bun.stdin.stream()).text();
+         release();`,
+        join(root, ".codemap"),
+      ],
+      { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
+    );
+    try {
+      const ready = holder.stdout.getReader();
+      expect(new TextDecoder().decode((await ready.read()).value)).toBe(
+        "ready\n",
+      );
+      ready.releaseLock();
+
+      writeFileSync(join(root, "source.ts"), "export const First = 1;");
+      const cm = await createCodemap({ root });
+      const release = setTimeout(() => holder.stdin.end(), 200);
+      try {
+        expect((await cm.queryAsync("SELECT name FROM symbols")).rows).toEqual([
+          { name: "First" },
+        ]);
+        expect(await holder.exited).toBe(0);
+      } finally {
+        clearTimeout(release);
+      }
+    } finally {
+      holder.kill();
+      await holder.exited;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("queryAsync rebuilds when FTS5 changes without source edits", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-fts-"));
+    try {
+      writeFileSync(join(root, "source.ts"), "export const First = 1;");
+      const sql =
+        "SELECT file_path FROM source_fts WHERE source_fts MATCH 'First'";
+      const cm = await createCodemap({ root, config: { fts5: false } });
+      expect((await cm.queryAsync(sql)).rows).toEqual([]);
+
+      const enabled = await createCodemap({ root, config: { fts5: true } });
+      expect(await enabled.queryAsync(sql)).toMatchObject({
+        rows: [{ file_path: "source.ts" }],
+        index_freshness: { auto_indexed: { mode: "full", files: 1 } },
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects queries while watcher edits exceed the sync timeout", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-watch-"));
     try {
       const file = join(root, "source.ts");
       writeFileSync(file, "export const Old = 1;");
-      const cm = await createCodemap({ root });
+      const cm = await createCodemap({
+        root,
+        config: { watchSyncTimeoutMs: 25 },
+      });
       const sql = "SELECT name FROM symbols";
       await cm.queryAsync(sql);
 
       let emit: Parameters<WatchBackend["start"]>[0]["onEvent"] | undefined;
+      const unblock = Promise.withResolvers<void>();
+      const reindex = createReindexOnChange({ quiet: true });
       const watcher = runWatchLoop({
         root,
         excludeDirNames: new Set(),
-        onChange: createReindexOnChange({ quiet: true }),
+        onChange: async (paths) => {
+          await unblock.promise;
+          await reindex(paths);
+        },
         debounceMs: 60_000,
         backend: {
           start({ onEvent }) {
@@ -77,11 +144,20 @@ describe("createCodemap", () => {
       try {
         writeFileSync(file, "export const New = 2;");
         emit?.("change", file);
+        await expect(cm.queryAsync(sql)).rejects.toThrow(
+          /25 ms.*Retry.*watcher/,
+        );
+        expect(await cm.queryAsync(sql, { noAutoIndex: true })).toMatchObject({
+          rows: [{ name: "Old" }],
+          index_freshness: { pending_sync: true },
+        });
+        unblock.resolve();
         expect(await cm.queryAsync(sql)).toMatchObject({
           rows: [{ name: "New" }],
           index_freshness: { pending_sync: false },
         });
       } finally {
+        unblock.resolve();
         await watcher.stop();
       }
     } finally {
@@ -180,6 +256,18 @@ describe("createCodemap", () => {
         rows: [{ name: "Committed" }],
         index_freshness: { auto_indexed: { mode: "incremental", files: 1 } },
       });
+
+      const configured = await createCodemap({
+        root,
+        config: { churn: { halfLifeDays: 30 } },
+      });
+      expect(
+        (
+          await configured.queryAsync(
+            "SELECT value FROM meta WHERE key = 'churn_config_fingerprint'",
+          )
+        ).rows,
+      ).toEqual([{ value: "30|" }]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

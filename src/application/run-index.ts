@@ -23,7 +23,11 @@ import {
   targetedReindex,
 } from "./index-engine";
 import type { IndexContext } from "./index-engine";
-import { acquireIndexLock } from "./index-lock";
+import {
+  acquireIndexLock,
+  indexLockPath,
+  waitForIndexLock,
+} from "./index-lock";
 import {
   computeResolutionCoverage,
   persistResolutionCoverage,
@@ -296,9 +300,18 @@ export function runCodemapIndexIfNeeded(
   selectMode: () => "full" | "incremental" | undefined,
 ): Promise<IndexResult | null> {
   return enqueueIndexRun(async () => {
-    if (selectMode() === undefined) return null;
     const context = runtimeIndexContext();
-    return withIndexLock(context, async () => {
+    const { stateDir } = context.config;
+    const lockPath = indexLockPath(stateDir);
+    if (
+      !existsSync(lockPath) &&
+      selectMode() === undefined &&
+      !existsSync(lockPath)
+    ) {
+      return null;
+    }
+    const release = await waitForIndexLock(stateDir);
+    try {
       const mode = selectMode();
       if (mode === undefined) return null;
       const db = openDb();
@@ -307,7 +320,9 @@ export function runCodemapIndexIfNeeded(
       } finally {
         closeDb(db);
       }
-    });
+    } finally {
+      release();
+    }
   });
 }
 

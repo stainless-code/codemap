@@ -132,6 +132,15 @@ export const codemapUserConfigSchema = z
       .boolean()
       .optional()
       .describe("Build or refresh the index before queries. Defaults to true."),
+    watchSyncTimeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .max(2_147_483_647)
+      .optional()
+      .describe(
+        "Maximum time in milliseconds an auto-indexing query waits for pending watcher work. Defaults to 30,000.",
+      ),
     recipeRecency: z
       .boolean()
       .optional()
@@ -295,6 +304,7 @@ export interface ResolvedCodemapConfig {
    */
   readonly fts5: boolean;
   readonly autoIndex: boolean;
+  readonly watchSyncTimeoutMs: number;
   /**
    * Recipe-recency tracking toggle. `true` (default) populates the
    * `recipe_recency` table on every successful recipe run and inlines
@@ -470,6 +480,7 @@ export function resolveCodemapConfig(
     fts5,
     boundaries,
     autoIndex: parsed?.autoIndex !== false,
+    watchSyncTimeoutMs: parsed?.watchSyncTimeoutMs ?? 30_000,
     recipeRecency,
     churn: {
       halfLifeDays: churnHalfLifeDays,

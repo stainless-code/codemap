@@ -1045,7 +1045,8 @@ describe("handleContext", () => {
   });
 });
 
-it("returns pending freshness when the recipe query outlasts the watcher wait", async () => {
+it("returns an error when a recipe query outlasts the watcher wait", async () => {
+  initCodemap(resolveCodemapConfig(projectRoot, { watchSyncTimeoutMs: 25 }));
   rmSync(getDatabasePath());
   const file = join(projectRoot, "src", "query.ts");
   writeFileSync(file, "/** @deprecated */\nexport const old = 1;");
@@ -1080,13 +1081,9 @@ it("returns pending freshness when the recipe query outlasts the watcher wait", 
     writeFileSync(file, "export const updated = 2;");
     queueEdit();
     expect(await withPreparedQuery(query)).toMatchObject({
-      ok: true,
-      payload: [{ name: "old" }],
-      queryFreshness: {
-        pending_sync: true,
-        pending_paths: 0,
-        reindex_in_flight: true,
-      },
+      ok: false,
+      status: 500,
+      error: expect.stringMatching(/25 ms.*Retry.*watcher/),
     });
   } finally {
     batch.resolve();

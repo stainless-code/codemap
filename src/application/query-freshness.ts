@@ -1,7 +1,16 @@
 import { existsSync } from "node:fs";
 
-import { closeDb, getMeta, inspectIndexSchema, openReadonlyDb } from "../db";
+import type { ResolvedCodemapConfig } from "../config";
+import {
+  closeDb,
+  getMeta,
+  inspectIndexSchema,
+  META_CHURN_CONFIG_FINGERPRINT,
+  META_FTS5_ENABLED_KEY,
+  openReadonlyDb,
+} from "../db";
 import { getCodemapConfig } from "../runtime";
+import { churnConfigFingerprint } from "./churn-ingest";
 import {
   computeIndexFreshness,
   readCheapIndexFreshness,
@@ -10,8 +19,10 @@ import type { IndexFreshness } from "./index-freshness";
 import { runCodemapIndexIfNeeded } from "./run-index";
 import { drainWatchSync, getWatchSyncState } from "./watcher";
 
-function inspectIndex(path: string): "full" | "incremental" | undefined {
-  if (!existsSync(path)) return "full";
+function inspectIndex(
+  config: ResolvedCodemapConfig,
+): "full" | "incremental" | undefined {
+  if (!existsSync(config.databasePath)) return "full";
   const db = openReadonlyDb();
   try {
     if (
@@ -20,6 +31,19 @@ function inspectIndex(path: string): "full" | "incremental" | undefined {
     ) {
       return "full";
     }
+    const fts5Enabled = getMeta(db, META_FTS5_ENABLED_KEY) === "1";
+    if (fts5Enabled !== config.fts5) return "full";
+
+    const churnFingerprint = getMeta(db, META_CHURN_CONFIG_FINGERPRINT);
+    if (
+      config.churn.file === null &&
+      churnFingerprint !== undefined &&
+      churnFingerprint !==
+        churnConfigFingerprint(config.churn.halfLifeDays, config.churn.since)
+    ) {
+      return "incremental";
+    }
+
     const freshness = computeIndexFreshness(db, { include_disk_drift: true });
     return freshness.disk_ahead_of_index === true ? "incremental" : undefined;
   } finally {
@@ -43,12 +67,30 @@ export async function prepareQueryIndex(
   )
     return null;
   const started = performance.now();
-  if (watcherHasWork()) await drainWatchSync();
-  const result = watcherHasWork()
-    ? null
-    : await runCodemapIndexIfNeeded(() =>
-        watcherHasWork() ? undefined : inspectIndex(config.databasePath),
-      );
+  let watchDeadline: number | undefined;
+  let result = null;
+  let deferredToWatcher: boolean;
+  do {
+    if (watcherHasWork()) {
+      watchDeadline ??= performance.now() + config.watchSyncTimeoutMs;
+      await drainWatchSync(watchDeadline - performance.now());
+      if (watcherHasWork()) {
+        throw new Error(
+          `Timed out waiting for index sync after ${config.watchSyncTimeoutMs} ms. Retry after the watcher finishes.`,
+        );
+      }
+    }
+
+    deferredToWatcher = false;
+    const refresh = await runCodemapIndexIfNeeded(() => {
+      if (!watcherHasWork()) return inspectIndex(config);
+      deferredToWatcher = true;
+      watchDeadline ??= performance.now() + config.watchSyncTimeoutMs;
+      return undefined;
+    });
+    result = refresh ?? result;
+  } while (deferredToWatcher || watcherHasWork());
+
   if (result !== null && result.mode !== "files") {
     const freshness = readCheapIndexFreshness();
     if (freshness === null)
@@ -61,14 +103,6 @@ export async function prepareQueryIndex(
         elapsed_ms: Math.round(performance.now() - started),
       },
     };
-  }
-  if (watcherHasWork()) {
-    const freshness = readCheapIndexFreshness();
-    if (freshness === null)
-      throw new Error(
-        "Index sync is pending. Retry after the watcher finishes.",
-      );
-    return freshness;
   }
   return null;
 }
