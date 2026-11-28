@@ -331,7 +331,7 @@ All base tables use `STRICT` mode; **`source_fts`** is an FTS5 virtual table (no
 
 Edges are deduped by lexical scope ID, callee name, and call kind within each file. If `foo` calls `bar` three times in the same lexical scope, only one row is stored. Calls in distinct lexical scopes can share the `<module>` label and still produce separate rows. `foo()` and `new Foo()` with the same callee name remain distinct rows. Same-named methods in different classes get distinct `caller_scope` values.
 
-**Call resolution:** `src/application/call-resolver.ts` runs after bindings on full rebuild and after incremental file updates. Incremental scope is `expandHeritageResolveScope` over changed/requested paths **and** deletion-only paths (includes importers). Named import aliases bind through `import_specifiers`. A direct `namespace.member()` binds when its receiver is an unshadowed namespace import and the target is a direct export in an indexed module. Other member calls keep NULL resolution and stay out of the queue. The callee spelling is preserved. Unresolved sites are staged in `unresolved_calls`; `meta.unresolved_calls_residual` is the global queue `COUNT(*)`.
+**Call resolution:** `src/application/call-resolver.ts` runs after bindings on full rebuild and after incremental file updates. Incremental call resolution uses the union of the heritage and binding refresh scopes. Named import aliases bind through `import_specifiers`. A direct `namespace.member()` binds when its receiver is an unshadowed namespace import and the member resolves to an indexed export. Other member calls keep NULL resolution and stay out of the queue. The callee spelling is preserved. Unresolved sites are staged in `unresolved_calls`; `meta.unresolved_calls_residual` is the global queue `COUNT(*)`.
 
 ### `unresolved_calls` — Staging queue for unresolved call sites (`STRICT`)
 
@@ -483,7 +483,7 @@ Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / o
 
 ### `bindings` — Per-reference resolution to the originating symbol (`STRICT, WITHOUT ROWID`)
 
-Per [R.12]. One row per non-`member`-kind `references` row. Resolved after files+symbols+imports settle. Incremental and targeted runs replace bindings for changed files, transitive re-export barrels and their direct importers. The scope is collected before row replacement and expanded again afterward, so deleted symbols and retargeted barrels refresh unchanged consumers. Cycles and re-export chains are recomputed on every changed pass, including deletion-only runs. No-change runs retain the existing fast path.
+Per [R.12]. One row per non-`member`-kind `references` row. Resolved after files+symbols+imports settle. Incremental and targeted runs replace bindings for changed files, transitive re-export barrels and their direct importers. The two scope expansions share a reverse-edge cache that is refreshed for files whose module edges changed. This preserves consumers from before and after row replacement. The scoped resolver reads lexical rows for those consumers and loads export rows and target symbols as resolution reaches them. Cycles and re-export chains are recomputed on every changed pass, including deletion-only runs. No-change runs retain the existing fast path.
 
 | Column             | Type    | Description                                                                     |
 | ------------------ | ------- | ------------------------------------------------------------------------------- |
