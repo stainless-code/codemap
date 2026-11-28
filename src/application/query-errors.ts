@@ -64,6 +64,27 @@ export function assertSingleQueryStatement(sql: string): void {
   }
 }
 
+const NAME = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|\w+)`;
+const QUALIFIED = String.raw`(?:${NAME}\s*\.\s*)?${NAME}`;
+const SOURCE = new RegExp(
+  String.raw`\b(?:FROM|JOIN)\s+(${QUALIFIED}(?:\s+(?:AS\s+)?\w+)?(?:\s*,\s*${QUALIFIED}(?:\s+(?:AS\s+)?\w+)?)*)`,
+  "gi",
+);
+
+/** Table names after FROM/JOIN, including `schema.table` and comma joins. */
+function referencedTables(sql: string): string[] {
+  const names: string[] = [];
+  for (const match of sql.matchAll(SOURCE)) {
+    for (const part of match[1]!.split(",")) {
+      const qualified = part.trim().match(new RegExp(`^${QUALIFIED}`))?.[0];
+      if (qualified === undefined) continue;
+      const last = qualified.split(".").at(-1)!.trim();
+      names.push(last.replace(/^["`\[]|["`\]]$/g, ""));
+    }
+  }
+  return names;
+}
+
 export function enrichQueryError(
   message: string,
   db?: CodemapDatabase,
@@ -86,11 +107,7 @@ export function enrichQueryError(
     if (missing[1]!.toLowerCase() === "table")
       return `${message}.${suggestions(name, tables)} Use \`codemap schema\` to list tables.`;
     const column = name.split(".").at(-1)!;
-    const referenced = [
-      ...sql.matchAll(
-        /\b(?:FROM|JOIN)\s+(?:"([^"]+)"|\`([^\`]+)\`|\[([^\]]+)\]|([\w]+))/gi,
-      ),
-    ].map((match) => match[1] ?? match[2] ?? match[3] ?? match[4]);
+    const referenced = referencedTables(sql);
     const sourceTables = tables.filter((table) =>
       referenced.some((name) => name?.toLowerCase() === table.toLowerCase()),
     );

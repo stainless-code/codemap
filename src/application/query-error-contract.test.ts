@@ -31,6 +31,18 @@ const cases = [
     built: true,
   },
   {
+    name: "unknown column in a schema-qualified table",
+    sql: "SELECT paht FROM main.files",
+    hint: "path",
+    built: true,
+  },
+  {
+    name: "unknown column in a comma join",
+    sql: "SELECT naem FROM files, symbols",
+    hint: "name",
+    built: true,
+  },
+  {
     name: "unknown table",
     sql: "SELECT * FROM symbls",
     hint: "symbols",
