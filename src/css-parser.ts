@@ -1,4 +1,5 @@
 import { transform } from "lightningcss";
+import type { CssColor, SelectorList, TokenOrValue } from "lightningcss";
 
 import type {
   CssVariableRow,
@@ -40,13 +41,13 @@ export function extractCssData(
       },
       visitor: {
         Declaration: {
-          custom(property: any) {
+          custom(property) {
             variables.push({
               file_path: relPath,
               name: property.name,
               value: stringifyCssValue(property.value),
               scope: ":root",
-              line_number: property.loc?.line ?? 0,
+              line_number: locationLine(property),
             });
             return undefined;
           },
@@ -85,17 +86,17 @@ export function extractCssData(
             theme(rule) {
               const decls = rule.body?.value;
               if (decls && typeof decls === "object") {
-                const declarations = (decls as any).declarations ?? [];
+                if (!("declarations" in decls)) return undefined;
+                const declarations = decls.declarations;
                 for (const decl of declarations) {
-                  if (decl.property === "custom" && decl.value?.name) {
-                    variables.push({
-                      file_path: relPath,
-                      name: decl.value.name,
-                      value: stringifyCssValue(decl.value.value),
-                      scope: "@theme",
-                      line_number: decl.value.loc?.line ?? 0,
-                    });
-                  }
+                  if (!isThemeDeclaration(decl)) continue;
+                  variables.push({
+                    file_path: relPath,
+                    name: decl.value.name,
+                    value: stringifyCssValue(decl.value.value),
+                    scope: "@theme",
+                    line_number: locationLine(decl.value),
+                  });
                 }
               }
               return undefined;
@@ -120,7 +121,27 @@ export function extractCssData(
   return { variables, classes, keyframes, markers, importSources };
 }
 
-function stringifyCssValue(value: any): string {
+interface ThemeDeclaration {
+  property: "custom";
+  value: { name: string };
+}
+
+export function isThemeDeclaration(value: unknown): value is ThemeDeclaration {
+  if (!value || typeof value !== "object" || !("property" in value)) {
+    return false;
+  }
+  if (value.property !== "custom" || !("value" in value)) return false;
+  const customValue = value.value;
+  return (
+    !!customValue &&
+    typeof customValue === "object" &&
+    "name" in customValue &&
+    typeof customValue.name === "string" &&
+    customValue.name.length > 0
+  );
+}
+
+function stringifyCssValue(value: TokenOrValue[] | string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
   if (Array.isArray(value)) {
@@ -129,13 +150,12 @@ function stringifyCssValue(value: any): string {
   return JSON.stringify(value);
 }
 
-function stringifyToken(token: any): string {
+function stringifyToken(token: TokenOrValue): string {
   if (!token) return "";
   if (typeof token === "string") return token;
   if (token.type === "length") {
-    return `${token.value?.value ?? 0}${token.value?.unit ?? ""}`;
+    return `${token.value.value}${token.value.unit}`;
   }
-  if (token.type === "percentage") return `${token.value ?? 0}%`;
   if (token.type === "color") return stringifyColor(token.value);
   if (token.type === "token") {
     const t = token.value;
@@ -144,24 +164,61 @@ function stringifyToken(token: any): string {
     if (t?.type === "dimension") return `${t.value}${t.unit ?? ""}`;
     if (t?.type === "comma") return ",";
     if (t?.type === "string") return `"${t.value}"`;
-    return t?.value ?? "";
+    return "value" in t ? String(t.value) : "";
   }
-  if (token.type === "var") return `var(${token.value?.name ?? ""})`;
-  if (token.type === "env") return `env(${token.value?.name ?? ""})`;
+  if (token.type === "var") return `var(${token.value.name})`;
+  if (token.type === "env") return `env(${token.value.name})`;
   return "";
 }
 
-function stringifyColor(color: any): string {
-  if (!color) return "";
-  if (color.type === "rgb") return `rgb(${color.r}, ${color.g}, ${color.b})`;
-  if (color.type === "rgba") {
+function stringifyColor(color: CssColor): string {
+  if (typeof color !== "string" && color.type === "rgb") {
+    return `rgb(${color.r}, ${color.g}, ${color.b})`;
+  }
+  if (isLegacyRgbaColor(color)) {
     return `rgba(${color.r}, ${color.g}, ${color.b}, ${color.alpha})`;
   }
   return JSON.stringify(color);
 }
 
+interface LegacyRgbaColor {
+  type: "rgba";
+  r: number;
+  g: number;
+  b: number;
+  alpha: number;
+}
+
+function isLegacyRgbaColor(value: unknown): value is LegacyRgbaColor {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "type" in value &&
+    value.type === "rgba" &&
+    "r" in value &&
+    typeof value.r === "number" &&
+    "g" in value &&
+    typeof value.g === "number" &&
+    "b" in value &&
+    typeof value.b === "number" &&
+    "alpha" in value &&
+    typeof value.alpha === "number"
+  );
+}
+
+function locationLine(value: unknown): number {
+  if (!value || typeof value !== "object" || !("loc" in value)) return 0;
+  const { loc } = value;
+  return loc &&
+    typeof loc === "object" &&
+    "line" in loc &&
+    typeof loc.line === "number"
+    ? loc.line
+    : 0;
+}
+
 function extractClassNames(
-  selectors: any[][],
+  selectors: SelectorList,
   filePath: string,
   isModule: boolean,
   line: number,

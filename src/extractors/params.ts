@@ -7,6 +7,17 @@
  * / ArrayPattern recursively.
  */
 
+import type {
+  BindingPattern,
+  BindingIdentifier,
+  BindingRestElement,
+  FormalParameterRest,
+  ParamPattern,
+  TSParameterProperty,
+  TSType,
+  TSTypeParameterDeclaration,
+} from "oxc-parser";
+
 import type { JsDocEntry } from "./jsdoc";
 import { findJsDoc } from "./jsdoc";
 import { offsetToLine } from "./offsets";
@@ -14,8 +25,8 @@ import { stringifyTypeNode } from "./type-stringify";
 import type { ExtractContext } from "./types";
 
 interface PatternBinding {
-  id: { name: string; start: number; end: number };
-  typeAnnotation: any;
+  id: BindingIdentifier;
+  typeAnnotation: TSType | null;
   isRest: boolean;
   isOptional: boolean;
 }
@@ -25,14 +36,26 @@ interface PatternBinding {
  * pattern. Handles `function f(a, { b, c: x } = {}, ...rest)`-style
  * destructuring + TS parameter properties.
  */
-function* walkPattern(p: any): Generator<PatternBinding> {
+type Pattern =
+  | BindingPattern
+  | BindingRestElement
+  | TSParameterProperty
+  | FormalParameterRest;
+
+function hasOptionalMarker(pattern: Pattern): boolean {
+  return "optional" in pattern && Reflect.get(pattern, "optional") === true;
+}
+
+function* walkPattern(
+  p: Pattern | null | undefined,
+): Generator<PatternBinding> {
   if (!p) return;
   if (p.type === "Identifier") {
     yield {
       id: p,
-      typeAnnotation: p.typeAnnotation?.typeAnnotation,
+      typeAnnotation: p.typeAnnotation?.typeAnnotation ?? null,
       isRest: false,
-      isOptional: p.optional === true,
+      isOptional: hasOptionalMarker(p),
     };
     return;
   }
@@ -80,7 +103,7 @@ function* walkPattern(p: any): Generator<PatternBinding> {
  * `interface B<T>`) can't be disambiguated. Tracked as follow-up.
  */
 export function pushTypeParams(
-  typeParameters: any,
+  typeParameters: TSTypeParameterDeclaration | null | undefined,
   scopeLocalId: number,
   parentName: string | null,
   ctx: ExtractContext,
@@ -126,7 +149,7 @@ export function pushTypeParams(
 }
 
 export function pushParams(
-  params: any[] | undefined,
+  params: ParamPattern[] | undefined,
   scopeLocalId: number,
   parentName: string | null,
   ctx: ExtractContext,
@@ -200,10 +223,10 @@ export function pushParams(
  * pushed function scope.
  */
 export function pushDestructuredVars(
-  pattern: any,
+  pattern: Pattern | null | undefined,
   scopeLocalId: number,
   parentName: string | null,
-  varKind: "const" | "let" | "var",
+  varKind: string,
   ctx: ExtractContext,
 ) {
   if (!pattern) return;

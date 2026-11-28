@@ -5,8 +5,21 @@
  * in `templates/recipes/find-references.md`.
  */
 
+import type {
+  AssignmentTarget,
+  AssignmentTargetMaybeDefault,
+  AssignmentTargetRest,
+  BindingPattern,
+  BindingRestElement,
+  VisitorObject,
+} from "oxc-parser";
+
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
 
 export const referencesExtractor: TierExtractor = {
   tierId: "references",
@@ -15,7 +28,17 @@ export const referencesExtractor: TierExtractor = {
     const writePositions = new Set<number>();
     const suppressedReads = new Set<number>();
     // `suppressRead` only on simple `=` — compound `+=` etc. read first.
-    function markPatternWrites(node: any, suppressRead: boolean): void {
+    function markPatternWrites(
+      node:
+        | AssignmentTarget
+        | AssignmentTargetMaybeDefault
+        | AssignmentTargetRest
+        | BindingPattern
+        | BindingRestElement
+        | null
+        | undefined,
+      suppressRead: boolean,
+    ): void {
       if (!node) return;
       if (node.type === "Identifier") {
         writePositions.add(node.start);
@@ -82,16 +105,16 @@ export const referencesExtractor: TierExtractor = {
     Object.assign(visitor, {
       // oxc walks parents before children — pre-marks land before the
       // Identifier handler fires on the same node.
-      AssignmentExpression(node: any) {
+      AssignmentExpression(node: VisitorNode<"AssignmentExpression">) {
         const isSimple = node.operator === "=";
         markPatternWrites(node.left, isSimple);
       },
-      UpdateExpression(node: any) {
+      UpdateExpression(node: VisitorNode<"UpdateExpression">) {
         if (node.argument?.type === "Identifier") {
           writePositions.add(node.argument.start);
         }
       },
-      UnaryExpression(node: any) {
+      UnaryExpression(node: VisitorNode<"UnaryExpression">) {
         if (
           node.operator === "delete" &&
           node.argument?.type === "Identifier"
@@ -99,7 +122,7 @@ export const referencesExtractor: TierExtractor = {
           writePositions.add(node.argument.start);
         }
       },
-      VariableDeclarator(node: any) {
+      VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
         if (node.id?.type === "Identifier") {
           if (node.init) {
             writePositions.add(node.id.start);
@@ -113,7 +136,7 @@ export const referencesExtractor: TierExtractor = {
           markPatternWrites(node.id, false);
         }
       },
-      ForOfStatement(node: any) {
+      ForOfStatement(node: VisitorNode<"ForOfStatement">) {
         if (node.left?.type === "VariableDeclaration") {
           for (const decl of node.left.declarations ?? []) {
             if (decl.init) markPatternWrites(decl.id, true);
@@ -125,7 +148,7 @@ export const referencesExtractor: TierExtractor = {
           writePositions.add(node.left.start);
         }
       },
-      ForInStatement(node: any) {
+      ForInStatement(node: VisitorNode<"ForInStatement">) {
         if (node.left?.type === "VariableDeclaration") {
           for (const decl of node.left.declarations ?? []) {
             if (decl.init) markPatternWrites(decl.id, true);
@@ -137,33 +160,33 @@ export const referencesExtractor: TierExtractor = {
           writePositions.add(node.left.start);
         }
       },
-      AssignmentPattern(node: any) {
+      AssignmentPattern(node: VisitorNode<"AssignmentPattern">) {
         if (node.left?.type === "Identifier") {
           writePositions.add(node.left.start);
         }
       },
       // Declaration `.id` lives in `symbols.name_column_start/end` — fully
       // suppress so it isn't duplicated in `references`.
-      FunctionDeclaration(node: any) {
+      FunctionDeclaration(node: VisitorNode<"FunctionDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
-      ClassDeclaration(node: any) {
+      ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
-      TSInterfaceDeclaration(node: any) {
+      TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
-      TSTypeAliasDeclaration(node: any) {
+      TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
-      TSEnumDeclaration(node: any) {
+      TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
-      TSModuleDeclaration(node: any) {
+      TSModuleDeclaration(node: VisitorNode<"TSModuleDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
 
-      Identifier(node: any) {
+      Identifier(node: VisitorNode<"Identifier">) {
         const name = node.name;
         if (typeof name !== "string" || name.length === 0) return;
         const start = node.start;
@@ -177,14 +200,14 @@ export const referencesExtractor: TierExtractor = {
           pushRef(name, start, end, "value", 1);
         }
       },
-      JSXIdentifier(node: any) {
+      JSXIdentifier(node: VisitorNode<"JSXIdentifier">) {
         if (suppressedJsx.has(node.start)) return;
         const name = node.name;
         if (typeof name !== "string" || name.length === 0) return;
         pushRef(name, node.start, node.end, "jsx", 0);
       },
       // Pre-mark JSX positions that AREN'T bindings.
-      JSXOpeningElement(node: any) {
+      JSXOpeningElement(node: VisitorNode<"JSXOpeningElement">) {
         const nameNode = node.name;
         // Lowercase tag = native HTML element, not a binding.
         if (
@@ -206,7 +229,7 @@ export const referencesExtractor: TierExtractor = {
           }
         }
       },
-      JSXClosingElement(node: any) {
+      JSXClosingElement(node: VisitorNode<"JSXClosingElement">) {
         if (
           node.name?.type === "JSXIdentifier" &&
           typeof node.name.name === "string" &&
@@ -215,13 +238,13 @@ export const referencesExtractor: TierExtractor = {
           suppressedJsx.add(node.name.start);
         }
       },
-      JSXMemberExpression(node: any) {
+      JSXMemberExpression(node: VisitorNode<"JSXMemberExpression">) {
         // `<Foo.Bar />` — Bar is a member access, not a binding.
         if (node.property?.type === "JSXIdentifier") {
           suppressedJsx.add(node.property.start);
         }
       },
-      TSTypeReference(node: any) {
+      TSTypeReference(node: VisitorNode<"TSTypeReference">) {
         const tn = node.typeName;
         if (tn?.type === "Identifier" && typeof tn.name === "string") {
           // `as const` / `<const T>` — TS keyword in type position, not
@@ -235,7 +258,7 @@ export const referencesExtractor: TierExtractor = {
       // `A.B` / `A.B.C` in type position — `A` is a real type ref (the
       // namespace), `.B` / `.C` are member accesses. Walker descends to
       // children after this handler, so pre-mark them.
-      TSQualifiedName(node: any) {
+      TSQualifiedName(node: VisitorNode<"TSQualifiedName">) {
         if (node.left?.type === "Identifier") {
           suppressedReads.add(node.left.start);
           pushRef(node.left.name, node.left.start, node.left.end, "type", 0);
@@ -254,7 +277,7 @@ export const referencesExtractor: TierExtractor = {
       // Non-computed property access (`obj.foo`) — the property identifier
       // is a member name, not a binding. Suppress the default value-row
       // and emit as kind='member' so consumers can opt in.
-      MemberExpression(node: any) {
+      MemberExpression(node: VisitorNode<"MemberExpression">) {
         if (node.computed || node.property?.type !== "Identifier") return;
         const p = node.property;
         suppressedReads.add(p.start);
@@ -263,26 +286,26 @@ export const referencesExtractor: TierExtractor = {
       // Object-literal property keys (`{ foo: 1 }`). Skip shorthand
       // (`{ foo }`) — there the key IS the binding ref. Also skip
       // computed (`{ [expr]: 1 }`) — `expr` is a real value ref.
-      Property(node: any) {
+      Property(node: VisitorNode<"Property">) {
         if (node.shorthand || node.computed) return;
         if (node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },
       // Class method / property name (`class { foo() {} }` / `foo = 1;`).
-      MethodDefinition(node: any) {
+      MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },
-      PropertyDefinition(node: any) {
+      PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },
       // TS interface / type-literal member signatures (`{ foo: T }`).
-      TSPropertySignature(node: any) {
+      TSPropertySignature(node: VisitorNode<"TSPropertySignature">) {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },
-      TSMethodSignature(node: any) {
+      TSMethodSignature(node: VisitorNode<"TSMethodSignature">) {
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
       },

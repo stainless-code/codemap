@@ -8,10 +8,21 @@
  * NOT the surrounding `CallExpression`.
  */
 
+import type {
+  CallExpression,
+  Expression,
+  NewExpression,
+  VisitorObject,
+} from "oxc-parser";
+
 import { buildJsDocIndex } from "./jsdoc";
 import { offsetToLine } from "./offsets";
 import { pushParams } from "./params";
 import type { TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
 
 function argsCount(
   args: readonly { type?: string }[] | undefined,
@@ -21,7 +32,7 @@ function argsCount(
   return args.length;
 }
 
-function calleeFromNode(callee: any): {
+function calleeFromNode(callee: Expression): {
   calleeName: string | null;
   tokenStart: number | undefined;
   tokenEnd: number | undefined;
@@ -43,7 +54,7 @@ function calleeFromNode(callee: any): {
   ) {
     isMethodCall = true;
     const segments: string[] = [callee.property.name];
-    let cursor: any = callee.object;
+    let cursor: Expression = callee.object;
     while (
       cursor?.type === "MemberExpression" &&
       !cursor.computed &&
@@ -66,8 +77,14 @@ function calleeFromNode(callee: any): {
   return { calleeName, tokenStart, tokenEnd, isMethodCall };
 }
 
-function isOptionalChain(node: any, callee: any): boolean {
-  return Boolean(node.optional || callee?.optional);
+function isOptionalChain(
+  node: CallExpression | NewExpression,
+  callee: Expression,
+): boolean {
+  return Boolean(
+    ("optional" in node && node.optional) ||
+    ("optional" in callee && callee.optional),
+  );
 }
 
 export const callsExtractor: TierExtractor = {
@@ -96,8 +113,8 @@ export const callsExtractor: TierExtractor = {
     };
 
     const recordCall = (
-      node: any,
-      callee: any,
+      node: CallExpression | NewExpression,
+      callee: Expression,
       args: readonly { type?: string }[] | undefined,
       isConstructorCall: boolean,
     ) => {
@@ -132,7 +149,7 @@ export const callsExtractor: TierExtractor = {
     };
 
     Object.assign(visitor, {
-      FunctionExpression(node: any) {
+      FunctionExpression(node: VisitorNode<"FunctionExpression">) {
         if (
           ctx.declaratorArrowScopes.has(node) ||
           ctx.claimedScopeNodes.has(node)
@@ -154,13 +171,13 @@ export const callsExtractor: TierExtractor = {
           ctx.source,
         );
       },
-      "FunctionExpression:exit"(node: any) {
+      "FunctionExpression:exit"(node: VisitorNode<"FunctionExpression:exit">) {
         if (anonymousExpressions.has(node)) scopes.pop();
       },
-      CallExpression(node: any) {
+      CallExpression(node: VisitorNode<"CallExpression">) {
         recordCall(node, node.callee, node.arguments, false);
       },
-      NewExpression(node: any) {
+      NewExpression(node: VisitorNode<"NewExpression">) {
         recordCall(node, node.callee, node.arguments, true);
       },
     });

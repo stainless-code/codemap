@@ -2,8 +2,20 @@
  * Behavioral substrate — async/await sites, try/catch, decorators (Tier 5).
  */
 
+import type {
+  BlockStatement,
+  CatchClause,
+  Decorator,
+  Expression,
+  VisitorObject,
+} from "oxc-parser";
+
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
+
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
 
 export interface ParsedAsyncCall {
   file_path: string;
@@ -49,7 +61,9 @@ export interface ParsedJsdocTag {
   description: string | null;
 }
 
-function calleeNameFromExpression(expr: any): string | null {
+function calleeNameFromExpression(
+  expr: Expression | null | undefined,
+): string | null {
   if (expr?.type === "CallExpression") {
     const callee = expr.callee;
     if (callee?.type === "Identifier") return callee.name;
@@ -64,7 +78,7 @@ function calleeNameFromExpression(expr: any): string | null {
   return null;
 }
 
-function decoratorName(node: any, source: string): string {
+function decoratorName(node: Decorator, source: string): string {
   const expr = node.expression;
   if (expr?.type === "Identifier") return expr.name;
   if (expr?.type === "CallExpression") {
@@ -81,48 +95,68 @@ function decoratorName(node: any, source: string): string {
   return source.slice(node.start, node.end);
 }
 
-function catchParamName(param: any): string | null {
+function catchParamName(
+  param: CatchClause["param"] | undefined,
+): string | null {
   if (!param) return null;
   if (param.type === "Identifier") return param.name;
   return null;
 }
 
-function bodyHasThrow(body: any, catchParam: string | null): boolean {
-  if (!body?.body?.length) return false;
-  const stack: any[] = [...body.body];
+function bodyHasThrow(
+  body: BlockStatement | null | undefined,
+  catchParam: string | null,
+): boolean {
+  if (!body?.body.length) return false;
+  const stack: unknown[] = [...body.body];
   while (stack.length) {
-    const node = stack.pop();
-    if (!node) continue;
+    const value = stack.pop();
+    if (!value || typeof value !== "object" || !("type" in value)) continue;
+    if (typeof value.type !== "string") continue;
+    const nodeType = value.type;
     if (
-      node.type === "FunctionDeclaration" ||
-      node.type === "FunctionExpression" ||
-      node.type === "ArrowFunctionExpression" ||
-      node.type === "ClassDeclaration" ||
-      node.type === "ClassExpression"
+      nodeType === "FunctionDeclaration" ||
+      nodeType === "FunctionExpression" ||
+      nodeType === "ArrowFunctionExpression" ||
+      nodeType === "ClassDeclaration" ||
+      nodeType === "ClassExpression"
     ) {
       continue;
     }
-    if (node.type === "ThrowStatement") {
-      const arg = node.argument;
+    if (nodeType === "ThrowStatement") {
+      const arg: unknown = Reflect.get(value, "argument");
       if (!arg) return true;
-      if (arg.type === "Identifier" && catchParam && arg.name === catchParam) {
+      if (
+        typeof arg === "object" &&
+        "type" in arg &&
+        arg.type === "Identifier" &&
+        catchParam &&
+        "name" in arg &&
+        arg.name === catchParam
+      ) {
         return true;
       }
-      if (arg.type === "Identifier" && !catchParam) return true;
+      if (
+        typeof arg === "object" &&
+        "type" in arg &&
+        arg.type === "Identifier" &&
+        !catchParam
+      )
+        return true;
     }
-    for (const key of Object.keys(node)) {
-      const val = node[key];
+    for (const key of Object.keys(value)) {
+      const val: unknown = Reflect.get(value, key);
       if (val && typeof val === "object") {
         if (Array.isArray(val)) stack.push(...val);
-        else if (val.type) stack.push(val);
+        else if ("type" in val && typeof val.type === "string") stack.push(val);
       }
     }
   }
   return false;
 }
 
-function isLogsOnlyCatch(body: any): boolean {
-  if (!body?.body?.length) return false;
+function isLogsOnlyCatch(body: BlockStatement | null | undefined): boolean {
+  if (!body?.body.length) return false;
   for (const stmt of body.body) {
     if (stmt.type === "ThrowStatement") return false;
     if (stmt.type === "ExpressionStatement") {
@@ -222,15 +256,29 @@ export const behavioralExtractor: TierExtractor = {
     let loopDepth = 0;
     let tryDepth = 0;
 
-    const enterLoop = (node: any) => {
+    const enterLoop = (
+      node:
+        | VisitorNode<"ForStatement">
+        | VisitorNode<"ForInStatement">
+        | VisitorNode<"ForOfStatement">
+        | VisitorNode<"WhileStatement">
+        | VisitorNode<"DoWhileStatement">,
+    ) => {
       if (isLoopNode(node.type)) loopDepth++;
     };
-    const exitLoop = (node: any) => {
+    const exitLoop = (
+      node:
+        | VisitorNode<"ForStatement">
+        | VisitorNode<"ForInStatement">
+        | VisitorNode<"ForOfStatement">
+        | VisitorNode<"WhileStatement">
+        | VisitorNode<"DoWhileStatement">,
+    ) => {
       if (isLoopNode(node.type)) loopDepth--;
     };
 
     function recordDecorator(
-      dec: any,
+      dec: Decorator,
       targetKind: ParsedDecorator["target_kind"],
       targetLineStart: number,
     ) {
@@ -264,7 +312,7 @@ export const behavioralExtractor: TierExtractor = {
       DoWhileStatement: enterLoop,
       "DoWhileStatement:exit": exitLoop,
 
-      TryStatement(node: any) {
+      TryStatement(node: VisitorNode<"TryStatement">) {
         tryDepth++;
         const handler = node.handler;
         const catchParam = catchParamName(handler?.param);
@@ -286,7 +334,7 @@ export const behavioralExtractor: TierExtractor = {
         tryDepth--;
       },
 
-      AwaitExpression(node: any) {
+      AwaitExpression(node: VisitorNode<"AwaitExpression">) {
         const lineStart = offsetToLine(lineMap, node.start);
         const lineStartOffset = lineMap[lineStart - 1] ?? 0;
         asyncCalls.push({
@@ -302,14 +350,14 @@ export const behavioralExtractor: TierExtractor = {
         });
       },
 
-      ClassDeclaration(node: any) {
+      ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
         const targetLine = offsetToLine(lineMap, node.id?.start ?? node.start);
         for (const dec of node.decorators ?? []) {
           recordDecorator(dec, "class", targetLine);
         }
       },
 
-      MethodDefinition(node: any) {
+      MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         const targetLine = offsetToLine(lineMap, node.key.start);
         const kind =
           node.kind === "get" || node.kind === "set" ? "accessor" : "method";
@@ -318,7 +366,7 @@ export const behavioralExtractor: TierExtractor = {
         }
       },
 
-      PropertyDefinition(node: any) {
+      PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
         const targetLine = offsetToLine(lineMap, node.key.start);
         for (const dec of node.decorators ?? []) {
           recordDecorator(dec, "property", targetLine);

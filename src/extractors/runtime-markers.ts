@@ -7,10 +7,16 @@
  * `new Error(...)` distinguishable without re-stringifying the AST.
  */
 
+import type { Expression, VisitorObject } from "oxc-parser";
+
 import { offsetToLine } from "./offsets";
 import type { ExtractContext, TierExtractor } from "./types";
 
-function isProcessEnv(node: any): boolean {
+type VisitorNode<K extends keyof VisitorObject> = Parameters<
+  NonNullable<VisitorObject[K]>
+>[0];
+
+function isProcessEnv(node: Expression | null | undefined): boolean {
   return (
     node?.type === "MemberExpression" &&
     !node.computed &&
@@ -48,7 +54,7 @@ export const runtimeMarkersExtractor: TierExtractor = {
 
     Object.assign(visitor, {
       // console.<method>(...)
-      CallExpression(node: any) {
+      CallExpression(node: VisitorNode<"CallExpression">) {
         const callee = node.callee;
         if (
           callee?.type === "MemberExpression" &&
@@ -60,10 +66,10 @@ export const runtimeMarkersExtractor: TierExtractor = {
           emit("console", callee.start, callee.end, callee.property.name);
         }
       },
-      DebuggerStatement(node: any) {
+      DebuggerStatement(node: VisitorNode<"DebuggerStatement">) {
         emit("debugger", node.start, node.end, null);
       },
-      ThrowStatement(node: any) {
+      ThrowStatement(node: VisitorNode<"ThrowStatement">) {
         const arg = node.argument;
         const text = arg ? source.slice(arg.start, arg.end) : null;
         // Truncate long throw expressions — keep audit rows readable.
@@ -74,13 +80,13 @@ export const runtimeMarkersExtractor: TierExtractor = {
       // process.env.X — emit the MemberExpression's outer (process.env.X),
       // detail is X. `process.env` bare without `.X` is a less common
       // pattern (object iteration) — caught by the inner check.
-      VariableDeclarator(node: any) {
+      VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
         const init = node.init;
         if (init && isProcessEnv(init)) {
           emit("process-env", init.start, init.end, null);
         }
       },
-      MemberExpression(node: any) {
+      MemberExpression(node: VisitorNode<"MemberExpression">) {
         if (
           isProcessEnv(node.object) &&
           !node.computed &&

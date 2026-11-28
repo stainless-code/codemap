@@ -3,6 +3,19 @@
  * edge from class / interface AST nodes. Resolution runs in heritage-resolver.
  */
 
+import { Visitor } from "oxc-parser";
+import type {
+  Class,
+  Expression,
+  Program,
+  TSClassImplements,
+  TSInterfaceDeclaration,
+  TSInterfaceHeritage,
+  TSQualifiedName,
+  TSTypeParameterInstantiation,
+  TSTypeReference,
+} from "oxc-parser";
+
 import type { TypeHeritageRow } from "../db";
 import { offsetToLine } from "./offsets";
 import { stringifyTypeNode } from "./type-stringify";
@@ -10,10 +23,22 @@ import type { ExtractContext } from "./types";
 
 export type HeritageRelation = "extends" | "implements";
 
-function qualifiedNameOf(node: any): string | null {
+type HeritageContext = Pick<ExtractContext, "typeHeritage">;
+type HeritageReference = Expression | TSQualifiedName | TSTypeReference;
+type HeritageNode =
+  | TSInterfaceHeritage
+  | TSClassImplements
+  | {
+      start?: number;
+      end?: number;
+      expression: Expression;
+      typeArguments?: TSTypeParameterInstantiation | null;
+      typeParameters?: TSTypeParameterInstantiation | null;
+    };
+
+function qualifiedNameOf(node: Expression | TSQualifiedName): string | null {
   if (!node) return null;
   if (node.type === "Identifier") return node.name ?? null;
-  if (typeof node.name === "string") return node.name;
   if (node.type === "MemberExpression" && !node.computed) {
     const obj = qualifiedNameOf(node.object);
     const prop = node.property?.name;
@@ -29,14 +54,17 @@ function qualifiedNameOf(node: any): string | null {
   return null;
 }
 
-function unwrapExpression(node: any): any {
+function unwrapExpression(node: Expression): Expression {
   let cur = node;
   while (cur?.type === "ParenthesizedExpression") cur = cur.expression;
   return cur;
 }
 
 /** oxc 0.146+ recovers invalid interface `extends` as a zero-span `ThisExpression`. */
-function isRecoveredDummyExpression(expr: any, heritageNode: any): boolean {
+function isRecoveredDummyExpression(
+  expr: Expression | null,
+  heritageNode: HeritageNode,
+): boolean {
   if (!expr) return true;
   const start = expr.start;
   const end = expr.end;
@@ -51,7 +79,7 @@ function isRecoveredDummyExpression(expr: any, heritageNode: any): boolean {
   return false;
 }
 
-function bestEffortSimpleName(node: any): string | null {
+function bestEffortSimpleName(node: Expression): string | null {
   const unwrapped = unwrapExpression(node);
   if (!unwrapped) return null;
   if (unwrapped.type === "Identifier") return unwrapped.name ?? null;
@@ -65,15 +93,15 @@ function bestEffortSimpleName(node: any): string | null {
 }
 
 function heritageBaseFromTypeRef(
-  node: any,
-  heritageNode?: any,
+  node: HeritageReference,
+  heritageNode?: HeritageNode,
 ): {
   simpleName: string;
   qualifiedName: string | null;
   typeArgs: string | null;
 } | null {
   if (!node) return null;
-  let typeNameNode: any = null;
+  let typeNameNode: Expression | TSQualifiedName | null = null;
   if (node.type === "TSTypeReference") {
     typeNameNode = node.typeName;
   } else if (node.type === "Identifier" || node.type === "TSQualifiedName") {
@@ -97,9 +125,7 @@ function heritageBaseFromTypeRef(
     : qualifiedName;
   const typeArgsNode =
     heritageNode?.typeArguments ??
-    heritageNode?.typeParameters ??
-    node.typeArguments ??
-    node.typeParameters;
+    ("typeArguments" in node ? node.typeArguments : null);
   let typeArgs: string | null = null;
   if (typeArgsNode?.params?.length) {
     const args = typeArgsNode.params.map(stringifyTypeNode).filter(Boolean);
@@ -119,7 +145,7 @@ function initialResolutionKind(
 }
 
 function pushHeritageRow(
-  ctx: ExtractContext,
+  ctx: HeritageContext,
   row: Omit<
     TypeHeritageRow,
     "base_file_path" | "base_symbol_id" | "resolution_kind"
@@ -135,19 +161,17 @@ function pushHeritageRow(
 }
 
 function recordHeritageBase(
-  ctx: ExtractContext,
+  ctx: HeritageContext,
   child: {
     file_path: string;
     name: string;
     kind: string;
     line_start: number;
   },
-  heritageNode: any,
+  heritageNode: HeritageNode,
   relation: HeritageRelation,
 ) {
-  const expr = unwrapExpression(
-    heritageNode?.expression ?? heritageNode?.typeName ?? heritageNode,
-  );
+  const expr = unwrapExpression(heritageNode.expression);
   if (isRecoveredDummyExpression(expr, heritageNode)) return;
   const base = heritageBaseFromTypeRef(expr, heritageNode);
   if (!base) {
@@ -178,12 +202,12 @@ function recordHeritageBase(
 }
 
 export function recordInterfaceHeritage(
-  ctx: ExtractContext,
+  ctx: HeritageContext,
   relPath: string,
   name: string,
   kind: string,
   lineStart: number,
-  node: any,
+  node: TSInterfaceDeclaration,
 ) {
   const child = {
     file_path: relPath,
@@ -197,12 +221,12 @@ export function recordInterfaceHeritage(
 }
 
 export function recordClassHeritage(
-  ctx: ExtractContext,
+  ctx: HeritageContext,
   relPath: string,
   name: string,
   kind: string,
   lineStart: number,
-  node: any,
+  node: Class,
 ) {
   const child = {
     file_path: relPath,
@@ -216,7 +240,7 @@ export function recordClassHeritage(
       child,
       {
         expression: node.superClass,
-        typeArguments: node.superTypeArguments ?? node.superTypeParameters,
+        typeArguments: node.superTypeArguments,
       },
       "extends",
     );
@@ -229,44 +253,35 @@ export function recordClassHeritage(
 /** Parse heritage from a standalone snippet (unit tests). */
 export function extractHeritageFromSource(
   relPath: string,
-  program: any,
+  program: Program,
   lineMap: number[],
 ): TypeHeritageRow[] {
   const rows: TypeHeritageRow[] = [];
-  const ctx = {
+  const ctx: HeritageContext = {
     typeHeritage: rows,
-  } as Pick<ExtractContext, "typeHeritage">;
-  const visit = (node: any) => {
-    if (!node || typeof node !== "object") return;
-    if (node.type === "TSInterfaceDeclaration" && node.id?.name) {
+  };
+  new Visitor({
+    TSInterfaceDeclaration(node) {
       recordInterfaceHeritage(
-        ctx as ExtractContext,
+        ctx,
         relPath,
         node.id.name,
         "interface",
         offsetToLine(lineMap, node.start),
         node,
       );
-    }
-    if (node.type === "ClassDeclaration" && node.id?.name) {
+    },
+    ClassDeclaration(node) {
+      if (!node.id) return;
       recordClassHeritage(
-        ctx as ExtractContext,
+        ctx,
         relPath,
         node.id.name,
         "class",
         offsetToLine(lineMap, node.start),
         node,
       );
-    }
-    for (const key of Object.keys(node)) {
-      const val = node[key];
-      if (Array.isArray(val)) {
-        for (const item of val) visit(item);
-      } else if (val && typeof val === "object" && val.type) {
-        visit(val);
-      }
-    }
-  };
-  visit(program);
+    },
+  }).visit(program);
   return rows;
 }

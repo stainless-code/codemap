@@ -9,8 +9,15 @@
  * describe with no imports is common in older codebases).
  */
 
+import type { Argument, Expression, VisitorObject } from "oxc-parser";
+
 import { offsetToLine } from "./offsets";
 import type { ExtractContext, TierExtractor } from "./types";
+
+type CallNode = Parameters<NonNullable<VisitorObject["CallExpression"]>>[0];
+type CallExitNode = Parameters<
+  NonNullable<VisitorObject["CallExpression:exit"]>
+>[0];
 
 type TestKind = "describe" | "it" | "test" | "suite" | "context";
 type Framework =
@@ -21,13 +28,15 @@ type Framework =
   | "mocha"
   | "unknown";
 
-const TEST_KINDS = new Set<TestKind>([
-  "describe",
-  "it",
-  "test",
-  "suite",
-  "context",
-]);
+function isTestKind(value: string): value is TestKind {
+  return (
+    value === "describe" ||
+    value === "it" ||
+    value === "test" ||
+    value === "suite" ||
+    value === "context"
+  );
+}
 
 function detectFramework(ctx: ExtractContext): Framework {
   const sources = new Set<string>();
@@ -46,12 +55,12 @@ function detectFramework(ctx: ExtractContext): Framework {
  * test entrypoint. `.each` variants count as their base kind; we don't
  * multiply rows for parametrised cases (one row per template).
  */
-function parseTestCallee(callee: any): {
+function parseTestCallee(callee: Expression): {
   kind: TestKind;
   modifier: "skip" | "only" | "todo" | null;
 } | null {
   if (callee?.type === "Identifier") {
-    if (TEST_KINDS.has(callee.name)) {
+    if (isTestKind(callee.name)) {
       return { kind: callee.name, modifier: null };
     }
     return null;
@@ -60,7 +69,7 @@ function parseTestCallee(callee: any): {
     const obj = callee.object;
     const prop = callee.property;
     if (obj?.type !== "Identifier" || prop?.type !== "Identifier") return null;
-    if (!TEST_KINDS.has(obj.name)) return null;
+    if (!isTestKind(obj.name)) return null;
     if (prop.name === "skip") return { kind: obj.name, modifier: "skip" };
     if (prop.name === "only") return { kind: obj.name, modifier: "only" };
     if (prop.name === "todo") return { kind: obj.name, modifier: "todo" };
@@ -70,12 +79,9 @@ function parseTestCallee(callee: any): {
   return null;
 }
 
-function extractName(arg: any): string | null {
-  if (!arg) return null;
+function extractName(arg: Argument | null | undefined): string | null {
+  if (!arg || arg.type === "SpreadElement") return null;
   if (arg.type === "Literal" && typeof arg.value === "string") return arg.value;
-  if (arg.type === "StringLiteral" && typeof arg.value === "string") {
-    return arg.value;
-  }
   if (arg.type === "TemplateLiteral") {
     // Use the cooked text of all quasis joined; expressions become `${…}`
     // markers so the audit row is human-readable.
@@ -100,7 +106,7 @@ export const testsExtractor: TierExtractor = {
     const parentStack: number[] = [];
 
     Object.assign(visitor, {
-      CallExpression(node: any) {
+      CallExpression(node: CallNode) {
         let parsed = parseTestCallee(node.callee);
         if (!parsed && node.callee?.type === "CallExpression") {
           parsed = parseTestCallee(node.callee.callee);
@@ -158,7 +164,7 @@ export const testsExtractor: TierExtractor = {
           parentStack.push(idx);
         }
       },
-      "CallExpression:exit"(node: any) {
+      "CallExpression:exit"(node: CallExitNode) {
         let parsed = parseTestCallee(node.callee);
         if (!parsed && node.callee?.type === "CallExpression") {
           parsed = parseTestCallee(node.callee.callee);
