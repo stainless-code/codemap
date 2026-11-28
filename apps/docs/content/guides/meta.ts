@@ -9,6 +9,7 @@ export default defineMeta({
     "agents-mcp",
     "apply",
     "audit-baselines",
+    "gates",
     "coverage-churn",
     "config",
     "github-action",
