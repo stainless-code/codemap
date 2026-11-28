@@ -33,6 +33,7 @@ export interface ParsedFile {
   error?: boolean;
   /** Parser threw but the file was read; the `files` row is still inserted. */
   parseError?: string;
+  parseErrors?: import("./db").ParseErrorRow[];
   fileRow: FileRow;
   /** Extraction path: `ts` (oxc), `css` (lightningcss), or `text` (markers-only). */
   category: "ts" | "css" | "text";

@@ -18,6 +18,7 @@ function parseTsJs(ctx: ParseContext): ParsedFilePayload {
   const data = extractFileData(ctx.absPath, ctx.source, ctx.relPath);
   return {
     category: "ts",
+    parseErrors: data.parseErrors,
     symbols: data.symbols,
     imports: data.imports,
     exports: data.exports,

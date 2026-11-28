@@ -55,6 +55,7 @@ import type { ExtractContext, TierExtractor } from "./extractors/types";
 export { extractVisibility };
 
 interface ExtractedData {
+  parseErrors: import("./db").ParseErrorRow[];
   symbols: SymbolRow[];
   imports: ImportRow[];
   importSpecifiers: ImportSpecifierRow[];
@@ -256,6 +257,16 @@ export function extractFileData(
   for (const s of symbols) s.visibility = extractVisibility(s.doc_comment);
 
   return {
+    parseErrors: result.errors.map((error) => {
+      const offset = error.labels[0]?.start;
+      const line = offset === undefined ? 0 : offsetToLine(lineMap, offset);
+      return {
+        file_path: relPath,
+        line,
+        column: offset === undefined ? 0 : offset - lineMap[line - 1] + 1,
+        message: error.message,
+      };
+    }),
     symbols,
     imports,
     importSpecifiers,

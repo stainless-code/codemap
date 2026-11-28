@@ -52,6 +52,7 @@
     "src/db.ts:RuntimeMarkerRow",
     "src/db.ts:TestSuiteRow",
     "src/db.ts:DynamicImportRow",
+    "src/db.ts:ParseErrorRow",
     "src/db.ts:CssVariableRow",
     "src/db.ts:CssClassRow",
     "src/db.ts:CssKeyframeRow",

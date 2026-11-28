@@ -62,6 +62,14 @@ export function createTables(db: CodemapDatabase) {
       has_side_effects INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS parse_errors (
+      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      line INTEGER NOT NULL,
+      column INTEGER NOT NULL,
+      message TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_parse_errors_file ON parse_errors(file_path);
+
     CREATE TABLE IF NOT EXISTS symbols (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -779,6 +787,7 @@ export function createSchema(db: CodemapDatabase) {
 
 export function dropAll(db: CodemapDatabase) {
   db.run(`
+    DROP TABLE IF EXISTS parse_errors;
     DROP TABLE IF EXISTS jsdoc_tags;
     DROP TABLE IF EXISTS decorators;
     DROP TABLE IF EXISTS try_catch;
@@ -891,6 +900,42 @@ export interface FileRow {
   indexed_at: number;
   is_barrel?: number;
   has_side_effects?: number;
+}
+
+export interface ParseErrorRow {
+  file_path: string;
+  /** One-based position; zero means unavailable for a thrown parser error. */
+  line: number;
+  column: number;
+  message: string;
+}
+
+export function insertParseErrors(db: CodemapDatabase, rows: ParseErrorRow[]) {
+  for (const row of rows) {
+    db.run(
+      "INSERT INTO parse_errors (file_path, line, column, message) VALUES (?, ?, ?, ?)",
+      [row.file_path, row.line, row.column, row.message],
+    );
+  }
+}
+
+/**
+ * Files with parse diagnostics. 0 when the table is absent: indexes built
+ * before `parse_errors` existed keep the same SCHEMA_VERSION and gain the
+ * table on their next index run, while reads may use a read-only handle.
+ */
+export function countParseErrorFiles(db: CodemapDatabase): number {
+  const present = db
+    .query<{ name: string }>(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'parse_errors'",
+    )
+    .get();
+  if (!present) return 0;
+  return db
+    .query<{ count: number }>(
+      "SELECT COUNT(DISTINCT file_path) AS count FROM parse_errors",
+    )
+    .get()!.count;
 }
 
 export function insertFile(db: CodemapDatabase, file: FileRow) {

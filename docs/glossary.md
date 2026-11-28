@@ -440,6 +440,10 @@ Rust-based formatter. Run via `bun run format` / `format:check`.
 
 TS shape returned by parse workers and built up by language adapters. Header (`relPath`, `fileRow`, `category`, `parseMs?`) plus optional row arrays per category (TS / CSS / text). Subset that adapters populate is `ParsedFilePayload`.
 
+### parse error
+
+A syntax diagnostic returned by a parser, or a failure thrown during parsing. Stored in `parse_errors` per file; `index_freshness.parse_error_files` counts affected files. A file may retain extracted symbols alongside diagnostics.
+
 ### parser
 
 Code that turns source bytes into structured rows. Three implementations: `parser.ts` (oxc), `css-parser.ts` (lightningcss), `markers.ts` (regex). Distinct from **adapter** — an adapter wires a parser to a set of file extensions.

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import {
   closeDb,
+  countParseErrorFiles,
   createIndexes,
   createSchema,
   createTables,
@@ -542,6 +543,19 @@ describe("SQLite layer (in-memory)", () => {
 
       expect(listQueryBaselines(db).map((b) => b.name)).toEqual(["fan-out"]);
       expect(getQueryBaseline(db, "fan-out")?.recipe_id).toBe("fan-out");
+    } finally {
+      closeDb(db);
+    }
+  });
+});
+
+describe("countParseErrorFiles", () => {
+  it("returns 0 for an index created before the parse_errors table existed", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      db.run("DROP TABLE parse_errors");
+      expect(countParseErrorFiles(db)).toBe(0);
     } finally {
       closeDb(db);
     }

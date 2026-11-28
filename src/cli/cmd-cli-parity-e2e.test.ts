@@ -216,7 +216,9 @@ describe("CLI parity e2e — fixtures/minimal", () => {
     expect(r.err).toBe("");
     const payload = JSON.parse(r.out) as {
       start_here: { hub_leaders: unknown[] };
+      index_freshness: { parse_error_files: number };
     };
+    expect(payload.index_freshness.parse_error_files).toBe(0);
     expect(Array.isArray(payload.start_here.hub_leaders)).toBe(true);
     expect(payload.start_here.hub_leaders.length).toBeGreaterThan(0);
   });
