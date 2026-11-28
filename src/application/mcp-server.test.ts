@@ -20,6 +20,7 @@ import {
   openDb,
   upsertQueryBaseline,
 } from "../db";
+import { hashContent } from "../hash";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { assembleMcpInstructions } from "./agent-content";
@@ -2529,7 +2530,8 @@ describe("MCP server — apply tools", () => {
     try {
       db.run(
         `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-         VALUES ('src/rename-target.ts', 'hrt', 30, 1, 'typescript', 1, 1)`,
+         VALUES ('src/rename-target.ts', ?, 30, 1, 'typescript', 1, 1)`,
+        [hashContent("export function runQuery() {}\n")],
       );
       db.run(
         `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)

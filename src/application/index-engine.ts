@@ -1200,12 +1200,34 @@ export function queryRows(
   sql: string,
   bindValues?: QueryBindValue[] | undefined,
 ): unknown[] {
+  return withReadonlyQuery(sql, (db) =>
+    db.query(sql).all(...(bindValues ?? [])),
+  );
+}
+
+/** Consume query results and their associated index metadata from one snapshot. */
+export function withQueryRows<T>(
+  sql: string,
+  bindValues: QueryBindValue[] | undefined,
+  consume: (rows: Record<string, unknown>[], db: CodemapDatabase) => T,
+): T {
+  return withReadonlyQuery(sql, (db) =>
+    db.transaction(() =>
+      consume(
+        db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
+        db,
+      ),
+    )(),
+  );
+}
+
+function withReadonlyQuery<T>(sql: string, run: (db: CodemapDatabase) => T): T {
   assertAdHocSqlAllowed(sql);
   const db = openReadonlyDb();
   try {
     db.run("PRAGMA query_only = 1");
     assertSingleQueryStatement(sql);
-    return db.query(sql).all(...(bindValues ?? []));
+    return run(db);
   } catch (err) {
     throw new Error(
       enrichQueryError(

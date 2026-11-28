@@ -26,10 +26,13 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { gitSpawnEnv } from "../application/audit-worktree";
 
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
@@ -52,7 +55,7 @@ async function runCli(
     cwd: repoRoot,
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, ...envOverride },
+    env: { ...gitSpawnEnv(), ...envOverride },
   });
   const exitCode = await proc.exited;
   const out = await new Response(proc.stdout).text();
@@ -108,6 +111,97 @@ function readFile(rel: string): string {
 }
 
 describe("codemap apply <recipe-id> — CLI integration", () => {
+  it("refuses escaping directory symlinks and Git metadata without applying safe rows", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "codemap-apply-outside-"));
+    try {
+      writeFileSync(join(outside, "outside.ts"), helperSource);
+      symlinkSync(outside, join(projectRoot, "linked"), "junction");
+      mkdirSync(join(projectRoot, ".git", "hooks"), { recursive: true });
+      writeFileSync(join(projectRoot, ".git", "hooks", "test"), helperSource);
+      symlinkSync(
+        join(projectRoot, ".git", "hooks"),
+        join(projectRoot, "hooks-alias"),
+        "junction",
+      );
+      const rows = [
+        "src/helper.ts",
+        "linked/outside.ts",
+        "linked/missing.ts",
+        ".git/hooks/test",
+        "hooks-alias/test",
+        ".GiT/hooks/test",
+      ].map((file_path) => ({
+        file_path,
+        line_start: 1,
+        before_pattern: "helper",
+        after_pattern: "worker",
+      }));
+      const rowsPath = join(projectRoot, "rows.json");
+      writeFileSync(rowsPath, JSON.stringify(rows));
+      const result = await runCli(
+        ["apply", "--rows", rowsPath, "--yes", "--json"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(JSON.parse(result.out)).toMatchObject({
+        applied: false,
+        conflicts: [
+          {
+            file_path: "linked/outside.ts",
+            reason: "path escapes project root",
+          },
+          {
+            file_path: "linked/missing.ts",
+            reason: "path escapes project root",
+          },
+          { file_path: ".git/hooks/test", reason: "path targets Git metadata" },
+          {
+            file_path: "hooks-alias/test",
+            reason: "path targets Git metadata",
+          },
+          { file_path: ".GiT/hooks/test", reason: "path targets Git metadata" },
+        ],
+        summary: { rows_applied: 0 },
+      });
+      expect(readFile("src/helper.ts")).toBe(helperSource);
+      expect(readFile(".git/hooks/test")).toBe(helperSource);
+      expect(readFileSync(join(outside, "outside.ts"), "utf8")).toBe(
+        helperSource,
+      );
+      expect(existsSync(join(outside, "missing.ts"))).toBe(false);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a recipe when an untargeted line changed after the index was built", async () => {
+    const args = [
+      "apply",
+      "rename-preview",
+      "--params",
+      "old=helper,new=worker",
+      "--json",
+    ];
+    const env = { CODEMAP_ROOT: projectRoot };
+    const preview = await runCli([...args, "--dry-run"], env);
+    expect(preview.exitCode).toBe(0);
+    const changed = helperSource + "// local edit\n";
+    writeFileSync(join(projectRoot, "src/helper.ts"), changed);
+    const result = await runCli([...args, "--yes"], env);
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.out)).toMatchObject({
+      applied: false,
+      conflicts: [
+        {
+          file_path: "src/helper.ts",
+          reason: "file content changed since rows were computed",
+        },
+      ],
+    });
+    expect(readFile("src/helper.ts")).toBe(changed);
+    expect(readFile("src/entry.ts")).toBe(tinySource);
+  });
+
   describe("--dry-run", () => {
     it("emits the dry-run envelope without touching disk", async () => {
       const before = readFile("src/helper.ts");
@@ -782,18 +876,29 @@ export function staleOne(): number { return 2; }
 
   describe("--commit", () => {
     beforeEach(() => {
-      execSync("git init", { cwd: projectRoot, stdio: "ignore" });
+      execSync("git init", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
       execSync("git config user.email test@codemap.test", {
         cwd: projectRoot,
+        env: gitSpawnEnv(),
         stdio: "ignore",
       });
       execSync("git config user.name Codemap Test", {
         cwd: projectRoot,
+        env: gitSpawnEnv(),
         stdio: "ignore",
       });
-      execSync("git add -A", { cwd: projectRoot, stdio: "ignore" });
+      execSync("git add -A", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
       execSync('git commit -m "initial"', {
         cwd: projectRoot,
+        env: gitSpawnEnv(),
         stdio: "ignore",
       });
     });
@@ -857,6 +962,7 @@ export function staleOne(): number { return 2; }
       expect(env.error).toContain("cap");
       const log = execSync("git log --oneline", {
         cwd: projectRoot,
+        env: gitSpawnEnv(),
         encoding: "utf8",
       });
       expect(log.trim().split("\n").length).toBe(1);
@@ -891,6 +997,7 @@ export function staleOne(): number { return 2; }
       expect(env.applied).toBe(true);
       const log = execSync("git log -1 --format=%s", {
         cwd: projectRoot,
+        env: gitSpawnEnv(),
         encoding: "utf8",
       });
       expect(log.trim()).toBe("codemap: migrate FIXME markers");
@@ -914,6 +1021,7 @@ export function staleOne(): number { return 2; }
       expect(r.exitCode).toBe(0);
       const log = execSync("git log -1 --format=%s", {
         cwd: projectRoot,
+        env: gitSpawnEnv(),
         encoding: "utf8",
       });
       expect(log.trim()).toBe("codemap: rename helper to worker");
