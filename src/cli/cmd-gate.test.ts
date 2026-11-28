@@ -385,6 +385,14 @@ function setOutputGates() {
   expect(run("--full").code).toBe(0);
 }
 
+it("accepts --format json as the --json envelope", () => {
+  setOutputGates();
+  const viaFormat = run("gate", "--format", "json");
+  const viaFlag = run("gate", "--json");
+  expect(viaFormat.code).toBe(1);
+  expect(JSON.parse(viaFormat.out)).toEqual(JSON.parse(viaFlag.out));
+});
+
 it("reports each failed gate's name and level in SARIF", () => {
   setOutputGates();
   const result = run("gate", "--format", "sarif");

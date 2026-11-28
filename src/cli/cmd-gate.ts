@@ -17,14 +17,19 @@ export async function runGateCmd(
 Evaluate recipe or SQL gates declared in config.
   --base <ref>  Compare introduced or changed gates against the merge base with HEAD.
   --json   Print the result as JSON.
-  --format <format>  Print SARIF, GitHub annotations, or PR comment markdown.
+  --format <format>  json (same as --json), sarif, annotations, or markdown.
   --list   List configured gates and their recipe ID or SQL without running them.
 
 An error-level gate exits 1 when its row count exceeds its max.`);
     return;
   }
 
-  const json = args.includes("--json");
+  // `--format json` is the same envelope as `--json`.
+  const formatJson = args.some(
+    (arg, i) =>
+      arg === "--format=json" || (arg === "--format" && args[i + 1] === "json"),
+  );
+  const json = args.includes("--json") || formatJson;
   const list = args.includes("--list");
   try {
     const { values } = parseArgs({
@@ -42,8 +47,10 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     const format = GATE_FORMATS.find(
       (candidate) => candidate === values.format,
     );
-    if (values.format !== undefined && format === undefined)
-      throw new Error("--format requires sarif, annotations, or markdown.");
+    if (values.format !== undefined && !formatJson && format === undefined)
+      throw new Error(
+        "--format requires json, sarif, annotations, or markdown.",
+      );
     if (format !== undefined && (json || list))
       throw new Error("--format cannot be combined with --json or --list.");
 
