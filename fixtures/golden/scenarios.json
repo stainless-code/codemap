@@ -575,6 +575,11 @@
       "sql": "SELECT file_path, name, hit_statements, total_statements, coverage_pct FROM coverage ORDER BY file_path, line_start"
     },
     {
+      "id": "call-attribution",
+      "prompt": "Direct calls keep their source spelling and bind to exported symbols",
+      "sql": "SELECT c.caller_name, c.caller_scope, c.callee_name, s.name AS resolved_name, c.callee_resolution_kind, COALESCE(c.provenance, 'ast') AS provenance FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id WHERE c.file_path = 'src/bench/call-attribution/usage.tsx' ORDER BY c.line_start, c.column_start"
+    },
+    {
       "id": "untested-and-dead",
       "prompt": "Exported functions with no callers AND zero coverage (the killer recipe)",
       "recipe": "untested-and-dead"

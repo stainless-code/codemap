@@ -93,11 +93,13 @@ Synchronous Node.js SQLite binding. The Node-side counterpart to `bun:sqlite`. A
 
 ### `calls` (table)
 
-Function-scoped call edges, deduped per `(caller_scope, callee_name, call_kind)` per file (`call` vs `new`). **`caller_scope`** is dot-joined enclosing scope (e.g. `UserService.run`). Module-level calls are excluded. Columns include `args_count` (NULL when a spread argument is present), `is_method_call`, `is_constructor_call`, `is_optional_chain`, and **`provenance`** (`NULL` = parse-resolved; `heuristic` = callback-synthesis). After bindings, **`resolveCalls`** (`src/application/call-resolver.ts`) fills **`callee_symbol_id`** and **`callee_resolution_kind`** on ast-only rows; method calls (`is_method_call = 1`) stay NULL and are not queued. Moat-A recipes and walks filter `NULL`/`ast`; **`calls-including-heuristic`** lists heuristic rows only. Optional **`synthesis.heuristicCalls`** in config (default `false`) runs **`callback-synthesis`** after resolve. See [`architecture.md` § `calls`](./architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict), `CallRow`, `unresolved_calls`.
+Call expressions and constructor calls, deduped by lexical scope ID, callee name, and call kind within each file. `caller_name` is the enclosing function or method name, `<anonymous>` for an unnamed callback, or `<module>` outside functions. `caller_scope` is a dot-joined path such as `UserService.run`, with `$anon_<localId>` segments for unnamed scopes and `<module>` for module calls.
+
+`provenance` is `ast` for extracted calls, `NULL` for legacy AST rows, or `heuristic` for opt-in callback synthesis. Named import aliases and direct namespace member calls can bind to a symbol while preserving `callee_name` as written. Function values and JSX tags provide reference evidence for dead-code recipes. See [the calls schema and resolver](./architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict).
 
 ### `CallRow`
 
-TS shape for one row of the `calls` table. Maps 1:1 to the SQLite columns, including optional **`provenance`** (`null` | `'heuristic'`).
+TS shape for one row of the `calls` table. Maps 1:1 to the SQLite columns, including optional **`provenance`** (`'ast'` | `null` | `'heuristic'`).
 
 ### category
 
@@ -242,7 +244,7 @@ The 4-criterion gate for whether a doc earns its place — see [README § Existe
 
 ### `exports` (table)
 
-Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_resolved_path` holds the indexed target selected by the configured resolver. Dependency edges, re-export chains, and bindings use this target. `re_export_imported_name` holds the source-side name for a named re-export or local export alias. See `ExportRow`.
+Named, default, and re-exports. `kind` is `value` / `type` / `re-export`; `re_export_source` holds the literal module specifier. `re_export_resolved_path` holds the indexed target selected by the configured resolver. Dependency edges, re-export chains, and bindings use this target. `re_export_imported_name` holds the source-side name for a named re-export or local export alias, including the local name of a named default declaration. See `ExportRow`.
 
 ### `ExportRow`
 

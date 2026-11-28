@@ -25,7 +25,7 @@ async function indexFixtureMinimal() {
 }
 
 describe("high-crap-score measured override", () => {
-  it("uses coverage_source measured when coverage row exists (now @ 100%)", async () => {
+  it("uses coverage_source measured when coverage row exists (ProductCard @ 100%)", async () => {
     await indexFixtureMinimal();
     const result =
       await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
@@ -33,12 +33,14 @@ describe("high-crap-score measured override", () => {
         .quiet();
     expect(result.exitCode).toBe(0);
     const rows = JSON.parse(result.stdout.toString());
-    const nowRow = rows.find(
-      (r) => r.name === "now" && r.file_path === "src/utils/date.ts",
+    const productCard = rows.find(
+      (r) =>
+        r.name === "ProductCard" &&
+        r.file_path === "src/components/shop/ProductCard.tsx",
     );
-    expect(nowRow).toBeDefined();
-    expect(nowRow.coverage_source).toBe("measured");
-    expect(nowRow.effective_coverage_pct).toBe(100);
+    expect(productCard).toBeDefined();
+    expect(productCard.coverage_source).toBe("measured");
+    expect(productCard.effective_coverage_pct).toBe(100);
   });
 
   it("measured 0% overrides graph estimated tier (labyrinth @ 85% without ingest)", async () => {

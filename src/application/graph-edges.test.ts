@@ -192,13 +192,14 @@ describe("#273 static CommonJS require() is extracted", () => {
         },
       }),
     );
-    write("lib/import.mjs", "export const target = 1;");
-    write("lib/require.cjs", "exports.target = 2;");
+    write("lib/import.mjs", "export function target() {}");
+    write("lib/require.cjs", "exports.target = function target() {};");
     write(
       "lib/mixed.ts",
       'import { target } from "graph-edges-fixture/sub";\n' +
+        'import * as NS from "graph-edges-fixture/sub";\n' +
         'const required = require("graph-edges-fixture/sub");\n' +
-        "void [target, required];",
+        "void [target, required];\nNS.target();",
     );
     await indexProject();
     expect(
@@ -206,6 +207,7 @@ describe("#273 static CommonJS require() is extracted", () => {
         "SELECT resolved_path FROM imports WHERE file_path = 'lib/mixed.ts' ORDER BY line_number",
       ),
     ).toEqual([
+      { resolved_path: "lib/import.mjs" },
       { resolved_path: "lib/import.mjs" },
       { resolved_path: "lib/require.cjs" },
     ]);
@@ -223,6 +225,13 @@ describe("#273 static CommonJS require() is extracted", () => {
          JOIN "references" r ON r.id = b.reference_id
          JOIN symbols s ON s.id = b.resolved_symbol_id
          WHERE r.file_path = 'lib/mixed.ts' AND r.name = 'target'`,
+      ),
+    ).toEqual([{ file_path: "lib/import.mjs" }]);
+    expect(
+      query(
+        `SELECT s.file_path FROM calls c
+         LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+         WHERE c.file_path = 'lib/mixed.ts' AND c.callee_name = 'NS.target'`,
       ),
     ).toEqual([{ file_path: "lib/import.mjs" }]);
   });
@@ -583,6 +592,42 @@ describe("#271 barrel re-exports create dependency edges", () => {
     ]);
   });
 
+  it.each([
+    ["function", "function thing() {}", ""],
+    ["class", "class thing {}", "new "],
+  ])(
+    "binds a named default %s through direct and barrel imports",
+    async (_kind, declaration, prefix) => {
+      write("src/thing.ts", `export default ${declaration}\n`);
+      write(
+        "src/consumer.ts",
+        `import def from "./thing";\nimport { Thing } from "./default-barrel";\n${prefix}def();\n${prefix}Thing();\n`,
+      );
+      await indexProject();
+      expect(
+        query(
+          `SELECT DISTINCT r.name, s.name AS target FROM bindings b
+         JOIN "references" r ON r.id = b.reference_id
+         LEFT JOIN symbols s ON s.id = b.resolved_symbol_id
+         WHERE r.file_path = 'src/consumer.ts' ORDER BY r.name`,
+        ),
+      ).toEqual([
+        { name: "Thing", target: "thing" },
+        { name: "def", target: "thing" },
+      ]);
+      expect(
+        query(
+          `SELECT c.callee_name, s.name AS target FROM calls c
+           LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+           WHERE c.file_path = 'src/consumer.ts' ORDER BY c.line_start`,
+        ),
+      ).toEqual([
+        { callee_name: "def", target: "thing" },
+        { callee_name: "Thing", target: "thing" },
+      ]);
+    },
+  );
+
   it("re_export_chains resolves star barrels and default sources", async () => {
     await indexProject();
     const chains = query<{
@@ -602,7 +647,7 @@ describe("#271 barrel re-exports create dependency edges", () => {
         from_file: "src/default-barrel.ts",
         from_name: "Thing",
         to_file: "src/thing.ts",
-        to_name: "default",
+        to_name: "thing",
         hops: 1,
       },
       {

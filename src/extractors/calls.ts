@@ -1,15 +1,16 @@
 /**
- * Calls — one row per (caller, callee) edge, deduped per
- * `(caller_scope, callee_name, call_kind)` per file. Module-level calls
- * skipped (`caller` must be non-null). Chained with `componentsExtractor`'s
- * CallExpression handler (hook detection).
+ * Calls are deduped by lexical scope ID, callee name, and call kind per file.
+ * The CallExpression handler is chained with hook detection in
+ * `componentsExtractor`.
  *
  * Per [R.6]: `line_start` / `column_*` record the callee **identifier
  * token** position (`foo` in `foo()`; `.property` in `obj.property()`),
  * NOT the surrounding `CallExpression`.
  */
 
+import { buildJsDocIndex } from "./jsdoc";
 import { offsetToLine } from "./offsets";
+import { pushParams } from "./params";
 import type { TierExtractor } from "./types";
 
 function argsCount(
@@ -74,6 +75,25 @@ export const callsExtractor: TierExtractor = {
   register(visitor, ctx) {
     const { scopes, calls, relPath, lineMap } = ctx;
     const seenCalls = new Set<string>();
+    const anonymousExpressions = new WeakSet<object>();
+    const jsDocComments = buildJsDocIndex(ctx.comments);
+
+    const currentCaller = () => {
+      const recorded = scopes.getRecorded();
+      let localId = scopes.currentLocalId();
+      while (localId !== 0) {
+        const scope = recorded[localId]!;
+        if (
+          scope.kind === "function" ||
+          scope.kind === "arrow" ||
+          scope.kind === "method"
+        ) {
+          return scope.owner_symbol_name ?? "<anonymous>";
+        }
+        localId = scope.parent_local_id ?? 0;
+      }
+      return "<module>";
+    };
 
     const recordCall = (
       node: any,
@@ -81,23 +101,22 @@ export const callsExtractor: TierExtractor = {
       args: readonly { type?: string }[] | undefined,
       isConstructorCall: boolean,
     ) => {
-      const caller = scopes.currentParent();
-      if (!caller) return;
-
       const { calleeName, tokenStart, tokenEnd, isMethodCall } =
         calleeFromNode(callee);
       if (calleeName && tokenStart !== undefined && tokenEnd !== undefined) {
-        const scope = scopes.currentScope();
         const callKind = isConstructorCall ? "new" : "call";
-        const key = `${scope}>>${calleeName}>>${callKind}`;
+        const key = `${scopes.currentLocalId()}>>${calleeName}>>${callKind}`;
         if (!seenCalls.has(key)) {
           seenCalls.add(key);
+          const caller = currentCaller();
+          const callerScope =
+            caller === "<module>" ? caller : scopes.currentScope();
           const lineStart = offsetToLine(lineMap, tokenStart);
           const lineStartOffset = lineMap[lineStart - 1]!;
           calls.push({
             file_path: relPath,
             caller_name: caller,
-            caller_scope: scope,
+            caller_scope: callerScope,
             callee_name: calleeName,
             line_start: lineStart,
             column_start: tokenStart - lineStartOffset,
@@ -106,12 +125,38 @@ export const callsExtractor: TierExtractor = {
             is_method_call: isMethodCall ? 1 : 0,
             is_constructor_call: isConstructorCall ? 1 : 0,
             is_optional_chain: isOptionalChain(node, callee) ? 1 : 0,
+            provenance: "ast",
           });
         }
       }
     };
 
     Object.assign(visitor, {
+      FunctionExpression(node: any) {
+        if (
+          ctx.declaratorArrowScopes.has(node) ||
+          ctx.claimedScopeNodes.has(node)
+        )
+          return;
+        anonymousExpressions.add(node);
+        scopes.push(
+          "",
+          "function",
+          offsetToLine(lineMap, node.start),
+          offsetToLine(lineMap, node.end),
+        );
+        pushParams(
+          node.params,
+          scopes.currentLocalId(),
+          null,
+          ctx,
+          jsDocComments,
+          ctx.source,
+        );
+      },
+      "FunctionExpression:exit"(node: any) {
+        if (anonymousExpressions.has(node)) scopes.pop();
+      },
       CallExpression(node: any) {
         recordCall(node, node.callee, node.arguments, false);
       },

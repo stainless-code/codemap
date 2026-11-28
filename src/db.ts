@@ -153,6 +153,8 @@ export function createTables(db: CodemapDatabase) {
       line_end INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
+      local_line INTEGER,
+      local_column INTEGER,
       is_re_export INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
@@ -1179,7 +1181,7 @@ export interface ExportRow {
   re_export_source: string | null;
   /** Indexed target selected by the module resolver. */
   re_export_resolved_path?: string | null;
-  /** Source-side name for a named re-export, including `default`. */
+  /** Source-side name for a named re-export or a local export under another name. */
   re_export_imported_name?: string | null;
   /** 1-based line of the exported name token (per [R.6]). */
   line_start: number;
@@ -1189,6 +1191,10 @@ export interface ExportRow {
   column_start: number;
   /** 0-based byte column one past the exported name token end. */
   column_end: number;
+  /** 1-based line of the local export identifier. */
+  local_line?: number | null;
+  /** 0-based byte column of the local export identifier. */
+  local_column?: number | null;
   /** 1 when the export is `export … from 'mod'` (has `re_export_source`). */
   is_re_export: number;
 }
@@ -1197,8 +1203,8 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   batchInsert(
     db,
     exports,
-    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, is_re_export)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (e, v) =>
       v.push(
         e.file_path,
@@ -1212,6 +1218,8 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
         e.line_end,
         e.column_start,
         e.column_end,
+        e.local_line ?? null,
+        e.local_column ?? null,
         e.is_re_export,
       ),
   );

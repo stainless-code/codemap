@@ -19,7 +19,7 @@
     "from_file": "src/components/shop/index.ts",
     "from_name": "PrimaryShopButton",
     "to_file": "src/components/shop/ShopButton.default.ts",
-    "to_name": "default",
+    "to_name": "ShopButton",
     "hops": 1,
     "truncated": 0
   },

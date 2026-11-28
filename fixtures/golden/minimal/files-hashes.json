@@ -48,6 +48,18 @@
     "line_count": 5
   },
   {
+    "path": "src/bench/call-attribution/exports.tsx",
+    "content_hash": "5b6fd494de5018ad388036447cb054f5196ebc79767cbee0075990d0f2d5a21a",
+    "language": "tsx",
+    "line_count": 10
+  },
+  {
+    "path": "src/bench/call-attribution/usage.tsx",
+    "content_hash": "a5a0ea8b63467e69c800d571e2bd73cfb3692917bb96cb0355c1872a98646f96",
+    "language": "tsx",
+    "line_count": 23
+  },
+  {
     "path": "src/bench/duplicate-body-a.ts",
     "content_hash": "4cb1486e1d487fecbc40344655d815604d9b7c5da792b9871c967ebff5a14c76",
     "language": "ts",

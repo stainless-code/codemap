@@ -7,5 +7,14 @@
     "skipped": 1,
     "only_marks": 1,
     "todos": 1
+  },
+  {
+    "file_path": "src/bench/call-attribution/usage.tsx",
+    "framework": "unknown",
+    "describes": 1,
+    "tests": 1,
+    "skipped": 0,
+    "only_marks": 0,
+    "todos": 0
   }
 ]

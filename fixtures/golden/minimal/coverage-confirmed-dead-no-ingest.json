@@ -10,6 +10,16 @@
     "reason": "no_callers_and_coverage_unmeasured"
   },
   {
+    "name": "unusedCallFixture",
+    "kind": "function",
+    "file_path": "src/bench/call-attribution/exports.tsx",
+    "line_start": 9,
+    "coverage_pct": 0,
+    "caller_count": 0,
+    "confidence": "medium",
+    "reason": "no_callers_and_coverage_unmeasured"
+  },
+  {
     "name": "duplicateAlpha",
     "kind": "function",
     "file_path": "src/bench/duplicate-body-a.ts",
@@ -60,16 +70,6 @@
     "reason": "no_callers_and_coverage_unmeasured"
   },
   {
-    "name": "ChildCard",
-    "kind": "function",
-    "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
-    "line_start": 5,
-    "coverage_pct": 0,
-    "caller_count": 0,
-    "confidence": "medium",
-    "reason": "no_callers_and_coverage_unmeasured"
-  },
-  {
     "name": "PageShell",
     "kind": "function",
     "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
@@ -83,16 +83,6 @@
     "name": "UiPanel",
     "kind": "function",
     "file_path": "src/bench/jsx-ui-namespace.ts",
-    "line_start": 1,
-    "coverage_pct": 0,
-    "caller_count": 0,
-    "confidence": "medium",
-    "reason": "no_callers_and_coverage_unmeasured"
-  },
-  {
-    "name": "keepMe",
-    "kind": "function",
-    "file_path": "src/bench/stale-multi-helpers.ts",
     "line_start": 1,
     "coverage_pct": 0,
     "caller_count": 0,
@@ -120,30 +110,10 @@
     "reason": "no_callers_and_coverage_unmeasured"
   },
   {
-    "name": "ProductCard",
-    "kind": "function",
-    "file_path": "src/components/shop/ProductCard.tsx",
-    "line_start": 10,
-    "coverage_pct": 0,
-    "caller_count": 0,
-    "confidence": "medium",
-    "reason": "no_callers_and_coverage_unmeasured"
-  },
-  {
     "name": "FormatPrice",
     "kind": "function",
     "file_path": "src/components/shop/ShopButton.tsx",
     "line_start": 4,
-    "coverage_pct": 0,
-    "caller_count": 0,
-    "confidence": "medium",
-    "reason": "no_callers_and_coverage_unmeasured"
-  },
-  {
-    "name": "ShopButton",
-    "kind": "function",
-    "file_path": "src/components/shop/ShopButton.tsx",
-    "line_start": 8,
     "coverage_pct": 0,
     "caller_count": 0,
     "confidence": "medium",

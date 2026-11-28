@@ -54,6 +54,12 @@
     "language": "tsx"
   },
   {
+    "path": "src/bench/call-attribution/usage.tsx",
+    "line_count": 23,
+    "size": 455,
+    "language": "tsx"
+  },
+  {
     "path": "src/types/hierarchy.ts",
     "line_count": 20,
     "size": 338,
@@ -112,11 +118,5 @@
     "line_count": 11,
     "size": 238,
     "language": "json"
-  },
-  {
-    "path": "src/bench/method-call-sites.ts",
-    "line_count": 11,
-    "size": 204,
-    "language": "ts"
   }
 ]
