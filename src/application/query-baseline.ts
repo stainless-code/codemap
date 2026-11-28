@@ -46,6 +46,11 @@ export function compareQueryBaseline(opts: {
   | QueryBaselineDiffPayload
   | QueryBaselineDiffSummaryPayload
   | QueryBaselineError {
+  try {
+    assertAdHocSqlAllowed(opts.sql);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
   const db = openReadonlyDb();
   let baselineRow: ReturnType<typeof getQueryBaseline>;
   try {
@@ -74,7 +79,6 @@ export function compareQueryBaseline(opts: {
 
     let currentRows: unknown[];
     try {
-      assertAdHocSqlAllowed(opts.sql);
       currentRows = db
         .query(opts.sql)
         .all(...(opts.bindValues ?? [])) as unknown[];

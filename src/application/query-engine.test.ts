@@ -95,6 +95,16 @@ describe("executeQuery", () => {
       }),
     ).toEqual([{ ok: 1 }]);
   });
+  it("rejects a write that passes the allow-list at the SQLite layer", () => {
+    const r = executeQuery({
+      sql: "WITH x AS (SELECT 1) DELETE FROM files",
+      root: benchDir,
+    });
+    expect(r).toMatchObject({ error: expect.any(String) });
+    expect(
+      executeQuery({ sql: "SELECT COUNT(*) AS n FROM files", root: benchDir }),
+    ).toEqual([{ n: 3 }]);
+  });
   it("returns rows array by default", () => {
     const r = executeQuery({
       sql: "SELECT path FROM files ORDER BY path",

@@ -810,8 +810,8 @@ export function printQueryResult(
   const recipeActions = opts?.recipeActions;
   let db: CodemapDatabase | undefined;
   try {
-    db = openReadonlyDb();
     assertAdHocSqlAllowed(sql);
+    db = openReadonlyDb();
     db.run("PRAGMA query_only = 1");
     let rows = db.query(sql).all(...(opts?.bindValues ?? []));
     if (changedFiles !== undefined) {
@@ -887,9 +887,9 @@ export function queryRows(
   sql: string,
   bindValues?: QueryBindValue[] | undefined,
 ): unknown[] {
+  assertAdHocSqlAllowed(sql);
   const db = openReadonlyDb();
   try {
-    assertAdHocSqlAllowed(sql);
     db.run("PRAGMA query_only = 1");
     return db.query(sql).all(...(bindValues ?? []));
   } finally {

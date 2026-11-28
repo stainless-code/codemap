@@ -84,6 +84,12 @@ export interface ExecuteQueryError {
 export function executeQuery(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
+  // Validate before opening, so a rejected statement touches nothing on disk.
+  try {
+    assertAdHocSqlAllowed(opts.sql);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
   const db = openReadonlyDb();
   try {
     // Keep query_only as an additional guard on the read-only connection.
