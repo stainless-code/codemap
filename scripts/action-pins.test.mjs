@@ -5,6 +5,12 @@
  * Tags and branches are mutable, so an unpinned action can change under us
  * without review. Local (`./`) and `docker://` references are exempt.
  *
+ * Files are parsed with `Bun.YAML` so multiline scalars (`- uses:` on one line,
+ * the ref on the next) and reusable-workflow `jobs.*.uses` are covered. Version
+ * comments are read from the raw line that carries each value, and the count of
+ * raw `uses:` entries must match the parsed walk — unsupported syntax (e.g. a
+ * flow mapping) fails instead of being skipped.
+ *
  * Runs as part of `bun run test:scripts` (CI `test` job), so an unpinned
  * `uses:` fails CI.
  */
@@ -15,34 +21,129 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 const SHA_REF = /^[^@\s]+@[0-9a-f]{40}$/;
-const USES_LINE = /(?:^|\s)uses:\s*(\S+)(?:\s+#\s*(.+?))?\s*$/;
 const EXEMPT_PREFIXES = ["./", "../", "docker://"];
+
+/**
+ * @typedef {object} RawUses
+ * @property {number} line 1-based line carrying the ref
+ * @property {string} ref
+ * @property {string | null} comment trailing `# ...` comment, if any
+ */
+
+/**
+ * Ordered `uses:` occurrences, inline or multiline, skipping comment lines.
+ * @param {string} text
+ * @returns {RawUses[]}
+ */
+function rawUses(text) {
+  const lines = text.split("\n");
+  /** @type {RawUses[]} */
+  const out = [];
+  for (const [index, line] of lines.entries()) {
+    if (line.trimStart().startsWith("#")) continue;
+    const match = /^\s*(?:-\s+)?uses:\s*(.*)$/.exec(line);
+    if (!match) continue;
+
+    let rest = match[1].trim();
+    let lineNumber = index + 1;
+    if (rest === "" || rest.startsWith("#")) {
+      let next = index + 1;
+      while (next < lines.length && lines[next].trim() === "") next++;
+      if (next < lines.length && !lines[next].trimStart().startsWith("#")) {
+        rest = lines[next].trim();
+        lineNumber = next + 1;
+      }
+    }
+
+    /** @type {string | null} */
+    let comment = null;
+    const hash = rest.search(/\s#/);
+    if (hash !== -1) {
+      comment = rest
+        .slice(hash + 1)
+        .replace(/^#\s*/, "")
+        .trim();
+      rest = rest.slice(0, hash).trim();
+    } else if (rest.startsWith("#")) {
+      comment = rest.replace(/^#\s*/, "").trim();
+      rest = "";
+    }
+    out.push({ line: lineNumber, ref: rest, comment });
+  }
+  return out;
+}
+
+/**
+ * Every `uses:` value the workflow/action schema can carry, in document order:
+ * step refs plus reusable-workflow `jobs.<id>.uses`.
+ * @param {unknown} doc
+ * @returns {string[]}
+ */
+function parsedUses(doc) {
+  /** @type {string[]} */
+  const values = [];
+  /** @param {unknown} steps */
+  const walkSteps = (steps) => {
+    if (!Array.isArray(steps)) return;
+    for (const step of steps) {
+      if (step && typeof step === "object" && "uses" in step) {
+        values.push(String(step.uses));
+      }
+    }
+  };
+
+  if (doc && typeof doc === "object") {
+    const root = /** @type {{ runs?: { steps?: unknown } }} */ (doc);
+    walkSteps(root.runs?.steps);
+
+    const jobs = /** @type {{ jobs?: Record<string, unknown> }} */ (doc).jobs;
+    for (const job of Object.values(jobs ?? {})) {
+      if (!job || typeof job !== "object") continue;
+      if ("uses" in job) values.push(String(job.uses));
+      walkSteps(/** @type {{ steps?: unknown }} */ (job).steps);
+    }
+  }
+  return values;
+}
 
 /**
  * @param {string} text
  * @returns {Array<{ line: number; ref: string; reason: string }>}
  */
 export function findUnpinnedUses(text) {
+  const parsed = parsedUses(Bun.YAML.parse(text));
+  const raw = rawUses(text);
+  /** @type {Array<{ line: number; ref: string; reason: string }>} */
   const violations = [];
-  const lines = text.split("\n");
-  for (const [index, line] of lines.entries()) {
-    const trimmed = line.trimStart();
-    if (trimmed.startsWith("#")) continue; // prose / commented-out examples
-    const match = USES_LINE.exec(line);
-    if (!match) continue;
-    const [, ref, comment] = match;
+
+  if (parsed.length !== raw.length) {
+    return [
+      {
+        line: 0,
+        ref: raw.map((entry) => entry.ref).join(", ") || "(none)",
+        reason: `found ${raw.length} raw uses: entries for ${parsed.length} parsed ones`,
+      },
+    ];
+  }
+
+  for (const [index, expected] of parsed.entries()) {
+    const { line, ref, comment } = raw[index];
+    if (ref !== expected) {
+      violations.push({
+        line,
+        ref,
+        reason: `raw/parsed mismatch (parsed \`${expected}\`)`,
+      });
+      continue;
+    }
     if (EXEMPT_PREFIXES.some((prefix) => ref.startsWith(prefix))) continue;
     if (!SHA_REF.test(ref)) {
-      violations.push({
-        line: index + 1,
-        ref,
-        reason: "not a 40-hex commit SHA",
-      });
+      violations.push({ line, ref, reason: "not a 40-hex commit SHA" });
       continue;
     }
     if (!comment || !/^v?\d/.test(comment)) {
       violations.push({
-        line: index + 1,
+        line,
         ref,
         reason: "missing `# <version>` comment",
       });
@@ -70,27 +171,90 @@ const TARGETS = [
 describe("GitHub Actions pins", () => {
   it("flags tag, branch, and uncommented refs", () => {
     const fixture = [
-      "steps:",
-      "  - uses: actions/checkout@v7",
-      "  - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7",
-      "  - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
-      "  - uses: ./.github/actions/setup",
-      "  - uses: docker://alpine:3.20",
-      "  # - uses: actions/checkout@v4",
+      "jobs:",
+      "  test:",
+      "    runs-on: ubuntu-latest",
+      "    steps:",
+      "      - uses: actions/checkout@v7",
+      "      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7",
+      "      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+      "      - uses: ./.github/actions/setup",
+      "      - uses: docker://alpine:3.20",
+      "      # - uses: actions/checkout@v4",
     ].join("\n");
 
     expect(findUnpinnedUses(fixture)).toEqual([
       {
-        line: 2,
+        line: 5,
         ref: "actions/checkout@v7",
         reason: "not a 40-hex commit SHA",
       },
       {
-        line: 4,
+        line: 7,
         ref: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
         reason: "missing `# <version>` comment",
       },
     ]);
+  });
+
+  it("flags a tag on the continuation line of a multiline uses:", () => {
+    const fixture = [
+      "jobs:",
+      "  test:",
+      "    steps:",
+      "      - uses:",
+      "          actions/checkout@v7",
+    ].join("\n");
+
+    expect(findUnpinnedUses(fixture)).toEqual([
+      {
+        line: 5,
+        ref: "actions/checkout@v7",
+        reason: "not a 40-hex commit SHA",
+      },
+    ]);
+  });
+
+  it("accepts a pinned multiline uses: with a version comment", () => {
+    const fixture = [
+      "jobs:",
+      "  test:",
+      "    steps:",
+      "      - uses:",
+      "          actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7",
+    ].join("\n");
+
+    expect(findUnpinnedUses(fixture)).toEqual([]);
+  });
+
+  it("flags unpinned reusable-workflow jobs.<id>.uses", () => {
+    const fixture = [
+      "jobs:",
+      "  call-unpinned:",
+      "    uses: owner/repo/.github/workflows/ci.yml@v1",
+      "  call-pinned:",
+      "    uses: owner/repo/.github/workflows/ci.yml@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v1",
+    ].join("\n");
+
+    expect(findUnpinnedUses(fixture)).toEqual([
+      {
+        line: 3,
+        ref: "owner/repo/.github/workflows/ci.yml@v1",
+        reason: "not a 40-hex commit SHA",
+      },
+    ]);
+  });
+
+  it("fails on flow-style steps instead of skipping them", () => {
+    const fixture = [
+      "jobs:",
+      "  test:",
+      "    steps: [{uses: actions/checkout@v7}]",
+    ].join("\n");
+
+    const violations = findUnpinnedUses(fixture);
+    expect(violations.length).toBe(1);
+    expect(violations[0].reason).toContain("raw uses");
   });
 
   it("pins every remote uses: to a SHA with a version comment", () => {
