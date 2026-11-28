@@ -46,13 +46,29 @@ codemap rename --params old=foo,new=bar,define_in=lib/a.ts --dry-run
 Skip the recipe when you already have rows (agent / codemod / audit `added`):
 
 ```bash
-codemap query --recipe stale-imports --format diff-json > rows.json
+codemap query --recipe stale-imports --json > rows.json
 codemap apply --rows rows.json --dry-run
 codemap apply --rows - --yes < rows.json
 
 codemap apply --diff-input edits.patch --dry-run
 codemap apply --diff-input edits.patch --yes --commit "chore: drop stale imports"
 ```
+
+## Path and content checks
+
+Apply reports a conflict for each row that targets Git metadata or resolves
+outside the project, including through a symlinked directory. Any conflict
+stops the batch before it writes files.
+
+Apply compares the current file with its indexed SHA-256 hash when available.
+A change anywhere in the file can trigger a conflict, even if the line being
+edited still matches. Refresh the index and regenerate the edits when this
+happens.
+
+For saved rows, include an optional `if_hash` with the SHA-256 hex digest of
+the file contents when you computed the row. That digest takes precedence
+over the index and still protects the row after a reindex. Unified diffs and
+rows without a digest use line validation for unindexed files.
 
 ## Fixpoint and commit
 

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb } from "../db";
 import { upsertQueryBaseline } from "../db";
+import { hashContent } from "../hash";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
@@ -41,7 +42,8 @@ beforeEach(() => {
   try {
     createTables(db);
     db.run(
-      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/query.ts', 'h1', 10, 1, 'typescript', 1, 1)",
+      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/query.ts', ?, 10, 1, 'typescript', 1, 1)",
+      [hashContent("export function runQuery() {}\n")],
     );
     db.run(
       "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity) VALUES ('src/query.ts', 'runQuery', 'function', 1, 1, 'runQuery()', 1, 0, NULL, NULL, NULL, NULL, NULL, 1)",
@@ -775,6 +777,40 @@ describe("handleApply", () => {
 });
 
 describe("handleApplyRows", () => {
+  it("refuses a stale explicit row even when the target line still matches", async () => {
+    const source = "export function runQuery() {}\n";
+    const changed = source + "// local edit\n";
+    const path = join(projectRoot, "src/query.ts");
+    writeFileSync(path, changed);
+    const args = {
+      yes: true,
+      rows: [
+        {
+          file_path: "src/query.ts",
+          line_start: 1,
+          before_pattern: "runQuery",
+          after_pattern: "runQry",
+          if_hash: hashContent(source),
+        },
+      ],
+    };
+    expect(await handleApplyRows(args, projectRoot)).toMatchObject({
+      ok: true,
+      payload: {
+        applied: false,
+        conflicts: [
+          { reason: "file content changed since rows were computed" },
+        ],
+      },
+    });
+    expect(readFileSync(path, "utf8")).toBe(changed);
+    writeFileSync(path, source);
+    expect(await handleApplyRows(args, projectRoot)).toMatchObject({
+      ok: true,
+      payload: { applied: true, conflicts: [] },
+    });
+  });
+
   it("rejects a write request without yes", async () => {
     const result = await handleApplyRows(
       {

@@ -1105,6 +1105,10 @@ export const applyRowSchema = z.object({
   line_start: z.number().int().positive(),
   before_pattern: z.string().min(1),
   after_pattern: z.string(),
+  if_hash: z
+    .string()
+    .optional()
+    .describe("SHA-256 hex of the file contents when the row was computed"),
 });
 
 export const applyArgsSchema = {
@@ -1158,6 +1162,7 @@ export interface ApplyRowsArgs {
     line_start: number;
     before_pattern: string;
     after_pattern: string;
+    if_hash?: string | undefined;
   }>;
   dry_run?: boolean;
   yes?: boolean;

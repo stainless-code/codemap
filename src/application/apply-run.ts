@@ -1,16 +1,23 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
-import { closeDb, openDb } from "../db";
-import { getApplyAutoApplyRecipes } from "../runtime";
+import { closeDb, openDb, openReadonlyDb } from "../db";
+import type { CodemapDatabase } from "../db";
+import { getApplyAutoApplyRecipes, getDatabasePath } from "../runtime";
 import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
-import type { ApplyFile, ApplyJsonPayload } from "./apply-engine";
+import type {
+  ApplyDiffPayloadOpts,
+  ApplyFile,
+  ApplyJsonPayload,
+} from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
-import { queryRows } from "./index-engine";
+import { withQueryRows } from "./index-engine";
 import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type { RecipeParamValues } from "./recipe-params";
 import { runCodemapIndex } from "./run-index";
+import { getIndexedContentHash } from "./show-engine";
 
 export type ApplyTerminatedBy = "empty" | "cap" | "conflicts" | "complete";
 
@@ -63,13 +70,12 @@ export function runApplyFromRecipe(opts: ApplyFromRecipeOpts): ApplyRunResult {
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
-  const rows = queryRows(sql, resolved.values);
-  const payload = applyDiffPayload({
-    rows: rows as Record<string, unknown>[],
-    projectRoot: opts.projectRoot,
-    dryRun: opts.dryRun,
-  });
-  return { payload };
+  return withQueryRows(sql, resolved.values, (rows, db) =>
+    applyWithIndex(
+      { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
+      db,
+    ),
+  );
 }
 
 export interface ApplyFromRowsOpts {
@@ -79,12 +85,38 @@ export interface ApplyFromRowsOpts {
 }
 
 export function runApplyFromRows(opts: ApplyFromRowsOpts): ApplyRunResult {
-  const payload = applyDiffPayload({
-    rows: opts.rows,
-    projectRoot: opts.projectRoot,
-    dryRun: opts.dryRun,
-  });
-  return { payload };
+  const databasePath = getDatabasePath();
+  if (databasePath !== ":memory:" && !existsSync(databasePath)) {
+    return { payload: applyDiffPayload(opts) };
+  }
+  const db = openReadonlyDb();
+  try {
+    return db.transaction(() => applyWithIndex(opts, db))();
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+function applyWithIndex(
+  opts: ApplyDiffPayloadOpts,
+  db: CodemapDatabase,
+): ApplyRunResult {
+  const hasFiles =
+    db
+      .query(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files'",
+      )
+      .get() != null;
+  return {
+    payload: applyDiffPayload(
+      hasFiles
+        ? {
+            ...opts,
+            indexedContentHash: (path) => getIndexedContentHash(db, path),
+          }
+        : opts,
+    ),
+  };
 }
 
 export function runApplyFromDiffText(opts: {

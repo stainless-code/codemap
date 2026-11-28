@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -18,6 +19,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createCodemap } from "../api";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, upsertQueryBaseline } from "../db";
+import { hashContent } from "../hash";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { handleRequest } from "./http-server";
@@ -41,7 +43,8 @@ beforeEach(() => {
   try {
     createTables(db);
     db.run(
-      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/a.ts', 'h1', 10, 1, 'typescript', 1, 1), ('src/b.ts', 'h2', 10, 1, 'typescript', 1, 1)",
+      "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/a.ts', ?, 10, 1, 'typescript', 1, 1), ('src/b.ts', 'h2', 10, 1, 'typescript', 1, 1)",
+      [hashContent("export const A = 1;\n")],
     );
     db.run(
       "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, doc_comment) VALUES ('src/a.ts', 'foo', 'function', 1, 5, 'function foo()', NULL), ('src/a.ts', 'bar', 'const', 7, 7, 'const bar = 1', '/** @deprecated */')",
@@ -1448,6 +1451,175 @@ describe("http-server — --token auth", () => {
 });
 
 describe("http-server — apply tools", () => {
+  it("refuses Git metadata and escaping symlinks over HTTP and MCP", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "codemap-http-apply-outside-"));
+    const server = createMcpServer({
+      version: "0.0.0-test",
+      root: benchDir,
+      env: {},
+    });
+    const client = new Client({ name: "apply-test", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    try {
+      writeFileSync(join(outside, "outside.ts"), "export const A = 1;\n");
+      symlinkSync(outside, join(benchDir, "linked"), "junction");
+      writeFileSync(join(benchDir, ".git"), "gitdir: elsewhere\n");
+      const args = {
+        yes: true,
+        rows: [
+          {
+            file_path: "src/a.ts",
+            line_start: 1,
+            before_pattern: "A",
+            after_pattern: "B",
+          },
+          {
+            file_path: "linked/outside.ts",
+            line_start: 1,
+            before_pattern: "A",
+            after_pattern: "B",
+          },
+          {
+            file_path: ".git",
+            line_start: 1,
+            before_pattern: "elsewhere",
+            after_pattern: "another",
+          },
+        ],
+      };
+      const expected = {
+        applied: false,
+        conflicts: [
+          {
+            file_path: "linked/outside.ts",
+            reason: "path escapes project root",
+          },
+          { file_path: ".git", reason: "path targets Git metadata" },
+        ],
+        summary: { rows_applied: 0 },
+      };
+      serverHandle = await startServer();
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
+      const mcp = await client.callTool({
+        name: "apply_rows",
+        arguments: args,
+      });
+      expect(mcp.isError).not.toBe(true);
+      if (!Array.isArray(mcp.content) || mcp.content[0]?.type !== "text")
+        throw new Error("Expected MCP text content");
+      const http = await postTool(serverHandle.port, "apply_rows", args);
+      expect(http.status).toBe(200);
+      expect(http.json).toMatchObject(expected);
+      expect(JSON.parse(mcp.content[0].text)).toMatchObject(expected);
+      expect(readFileSync(join(benchDir, "src/a.ts"), "utf8")).toBe(
+        "export const A = 1;\n",
+      );
+      expect(readFileSync(join(benchDir, ".git"), "utf8")).toBe(
+        "gitdir: elsewhere\n",
+      );
+      expect(readFileSync(join(outside, "outside.ts"), "utf8")).toBe(
+        "export const A = 1;\n",
+      );
+    } finally {
+      await client.close();
+      await server.close();
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("checks explicit row hashes over HTTP and MCP even after the index refreshes", async () => {
+    const source = "export const A = 1;\n";
+    const changed = source + "// local edit\n";
+    const path = join(benchDir, "src/a.ts");
+    writeFileSync(path, changed);
+    const db = openDb();
+    try {
+      db.run("UPDATE files SET content_hash = ? WHERE path = 'src/a.ts'", [
+        hashContent(changed),
+      ]);
+    } finally {
+      closeDb(db);
+    }
+    const args = {
+      yes: true,
+      rows: [
+        {
+          file_path: "src/a.ts",
+          line_start: 1,
+          before_pattern: "A",
+          after_pattern: "B",
+          if_hash: hashContent(source),
+        },
+      ],
+    };
+    const expected = {
+      applied: false,
+      conflicts: [
+        {
+          file_path: "src/a.ts",
+          reason: "file content changed since rows were computed",
+        },
+      ],
+    };
+    serverHandle = await startServer();
+    const server = createMcpServer({
+      version: "0.0.0-test",
+      root: benchDir,
+      env: {},
+    });
+    const client = new Client({ name: "apply-hash-test", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    try {
+      await Promise.all([
+        server.connect(serverTransport),
+        client.connect(clientTransport),
+      ]);
+      const mcp = await client.callTool({
+        name: "apply_rows",
+        arguments: args,
+      });
+      expect(mcp.isError).not.toBe(true);
+      if (!Array.isArray(mcp.content) || mcp.content[0]?.type !== "text")
+        throw new Error("Expected MCP text content");
+      expect(JSON.parse(mcp.content[0].text)).toMatchObject(expected);
+      const http = await postTool(serverHandle.port, "apply_rows", args);
+      expect(http.status).toBe(200);
+      expect(http.json).toMatchObject(expected);
+      expect(readFileSync(path, "utf8")).toBe(changed);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("refuses a diff if the indexed file changed outside the hunk", async () => {
+    const changed = "export const A = 1;\n// local edit\n";
+    const path = join(benchDir, "src/a.ts");
+    writeFileSync(path, changed);
+    serverHandle = await startServer();
+    const result = await postTool(serverHandle.port, "apply_diff_input", {
+      yes: true,
+      diff_text:
+        "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-export const A = 1;\n+export const B = 1;\n",
+    });
+    expect(result.status).toBe(200);
+    expect(result.json).toMatchObject({
+      applied: false,
+      conflicts: [
+        {
+          file_path: "src/a.ts",
+          reason: "file content changed since rows were computed",
+        },
+      ],
+    });
+    expect(readFileSync(path, "utf8")).toBe(changed);
+  });
+
   function seedRenameApplyTarget(): void {
     writeFileSync(
       join(benchDir, "src", "rename-target.ts"),
@@ -1458,7 +1630,8 @@ describe("http-server — apply tools", () => {
     try {
       db.run(
         `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-         VALUES ('src/rename-target.ts', 'hrt', 30, 1, 'typescript', 1, 1)`,
+         VALUES ('src/rename-target.ts', ?, 30, 1, 'typescript', 1, 1)`,
+        [hashContent("export function runQuery() {}\n")],
       );
       db.run(
         `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)

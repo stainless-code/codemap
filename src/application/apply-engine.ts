@@ -39,9 +39,12 @@ import {
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
+import { hashContent } from "../hash";
 import {
+  canonicalFsPath,
   canonicalizeProjectFilePath,
   isWithinProjectRoot,
+  pathTraversesSymlinkOutsideRoot,
 } from "../path-containment";
 
 /** Required input columns on every recipe row. */
@@ -50,6 +53,7 @@ export interface ApplyInputRow extends Record<string, unknown> {
   line_start: number;
   before_pattern: string;
   after_pattern: string;
+  if_hash?: string;
 }
 
 export interface ApplyDiffPayloadOpts {
@@ -59,6 +63,7 @@ export interface ApplyDiffPayloadOpts {
   projectRoot: string;
   /** `true` previews; `false` writes (gated on a clean phase 1). */
   dryRun: boolean;
+  indexedContentHash?: (filePath: string) => string | undefined;
 }
 
 /**
@@ -89,6 +94,9 @@ export type ConflictReason =
   | "line content drifted"
   | "path escapes project root"
   | "path is a symlink"
+  | "path targets Git metadata"
+  | "file content changed since rows were computed"
+  | "invalid if_hash"
   | "duplicate edit on same line";
 
 /** Q5 envelope shape — single shape across `dry-run` and `apply` modes. */
@@ -133,10 +141,9 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   const conflicts: ConflictRow[] = [];
   const pending = new Map<string, PendingEdit[]>();
   // Phase-1 reads each file at most once; phase 2 reuses the cached source.
-  const sourceCache = new Map<string, string>();
-  // No `realpath` — same `resolve` semantics on both sides keep symlinked
-  // roots from false-positiving on their own descendants.
+  const sourceCache = new Map<string, { source: string; hash: string }>();
   const resolvedRoot = resolve(projectRoot);
+  const realRoot = canonicalFsPath(resolvedRoot);
   // Tracks `(file_path, line_start)` tuples already collected so the
   // duplicate-edit conflict fires in phase 1 — without it the second row
   // would split phase 2 mid-loop and leak Q2 (c) all-or-nothing.
@@ -161,62 +168,55 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
       continue;
     }
     validRows++;
-    distinctInputFiles.add(
-      isAbsolute(filePath) || !isWithinProjectRoot(resolvedRoot, filePath)
-        ? filePath
-        : canonicalizeProjectFilePath(resolvedRoot, filePath),
-    );
-
-    // Path-containment guard — without it `file_path: "../escape.ts"` would
-    // write sibling-of-root files (CLI + MCP + HTTP all share this engine).
-    if (isAbsolute(filePath) || !isWithinProjectRoot(resolvedRoot, filePath)) {
+    const target = resolveApplyTarget(resolvedRoot, realRoot, filePath);
+    const canonicalPath = target.path;
+    distinctInputFiles.add(canonicalPath);
+    const conflict = (reason: ConflictReason, actual_at_line = "") => {
       conflicts.push({
-        file_path: filePath,
+        file_path: target.ok ? canonicalPath : filePath,
         line_start: lineStart,
         before_pattern: before,
-        actual_at_line: "",
-        reason: "path escapes project root",
+        actual_at_line,
+        reason,
       });
+    };
+    if (!target.ok) {
+      conflict(target.reason);
       continue;
     }
 
-    // Canonicalise to a single key so `a.ts`, `./a.ts`, and `src/../a.ts`
-    // all dedup into the same cache + pending entry. Without this, two
-    // rows naming the same disk file via different spellings would race in
-    // phase 2 — second writeFileSync clobbers the first edit.
-    const canonicalPath = canonicalizeProjectFilePath(resolvedRoot, filePath);
-
-    let source = sourceCache.get(canonicalPath);
-    if (source === undefined) {
-      const absPath = resolve(resolvedRoot, canonicalPath);
+    let cached = sourceCache.get(canonicalPath);
+    if (cached === undefined) {
       try {
-        if (lstatSync(absPath).isSymbolicLink()) {
-          conflicts.push({
-            file_path: canonicalPath,
-            line_start: lineStart,
-            before_pattern: before,
-            actual_at_line: "",
-            reason: "path is a symlink",
-          });
-          continue;
-        }
+        const source = readFileSync(resolve(realRoot, canonicalPath), "utf8");
+        cached = { source, hash: hashContent(source) };
       } catch {
-        // Missing path — readFileSync below reports "file missing".
-      }
-      try {
-        source = readFileSync(absPath, "utf8");
-      } catch {
-        conflicts.push({
-          file_path: canonicalPath,
-          line_start: lineStart,
-          before_pattern: before,
-          actual_at_line: "",
-          reason: "file missing",
-        });
+        conflict("file missing");
         continue;
       }
-      sourceCache.set(canonicalPath, source);
+      sourceCache.set(canonicalPath, cached);
     }
+
+    const explicitHash = row.if_hash;
+    if (
+      explicitHash !== undefined &&
+      (typeof explicitHash !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(explicitHash))
+    ) {
+      conflict("invalid if_hash");
+      continue;
+    }
+    const expectedHash =
+      explicitHash?.toLowerCase() ??
+      opts.indexedContentHash?.(target.inputPath) ??
+      (canonicalPath === target.inputPath
+        ? undefined
+        : opts.indexedContentHash?.(canonicalPath));
+    if (expectedHash !== undefined && expectedHash !== cached.hash) {
+      conflict("file content changed since rows were computed");
+      continue;
+    }
+    const { source } = cached;
     // Phase-1 splits on `/\r?\n/` so `actual_at_line` is `\r`-free; phase-2
     // re-splits on raw `\n` for round-trip-safe writes (module docstring § EOL).
     const lines = source.split(/\r?\n/);
@@ -307,7 +307,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   let appliedRows = 0;
   for (const filePath of [...pending.keys()].sort()) {
     const edits = pending.get(filePath)!;
-    const cachedSource = sourceCache.get(filePath)!;
+    const cachedSource = sourceCache.get(filePath)!.source;
     const fileLines = cachedSource.split("\n");
     // Descending order is a defensive default — single-line replacements
     // are index-stable today, but multi-line transforms aren't.
@@ -329,7 +329,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     }
 
     const newContent = fileLines.join("\n");
-    const absPath = resolve(resolvedRoot, filePath);
+    const absPath = resolve(realRoot, filePath);
     const mode = lstatSync(absPath).mode & 0o7777;
     // POSIX-atomic when src + dst share a filesystem (true for siblings) —
     // concurrent readers see pre- or post-rename content, never a torn write.
@@ -356,6 +356,60 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
       files_with_conflicts: 0,
     },
   };
+}
+
+type ApplyTarget =
+  | { ok: true; path: string; inputPath: string }
+  | { ok: false; path: string; reason: ConflictReason };
+
+function isGitMetadata(path: string): boolean {
+  // Either separator: callers may pass resolve() output or POSIX-style rows.
+  return path
+    .split(/[\\/]/)
+    .some((segment) => segment.toLowerCase() === ".git");
+}
+
+function resolveApplyTarget(
+  root: string,
+  realRoot: string,
+  filePath: string,
+): ApplyTarget {
+  if (isAbsolute(filePath) || !isWithinProjectRoot(root, filePath)) {
+    return { ok: false, path: filePath, reason: "path escapes project root" };
+  }
+  const inputPath = canonicalizeProjectFilePath(root, filePath);
+  if (isGitMetadata(inputPath)) {
+    return { ok: false, path: inputPath, reason: "path targets Git metadata" };
+  }
+
+  const absPath = resolve(root, inputPath);
+  if (pathTraversesSymlinkOutsideRoot(root, absPath)) {
+    return { ok: false, path: inputPath, reason: "path escapes project root" };
+  }
+  try {
+    const realPath = canonicalFsPath(absPath);
+    if (!isWithinProjectRoot(realRoot, realPath)) {
+      return {
+        ok: false,
+        path: inputPath,
+        reason: "path escapes project root",
+      };
+    }
+    const path = canonicalizeProjectFilePath(realRoot, realPath);
+    if (isGitMetadata(path)) {
+      return {
+        ok: false,
+        path: inputPath,
+        reason: "path targets Git metadata",
+      };
+    }
+    if (lstatSync(absPath).isSymbolicLink()) {
+      return { ok: false, path: inputPath, reason: "path is a symlink" };
+    }
+    return { ok: true, path, inputPath };
+  } catch {
+    return { ok: false, path: inputPath, reason: "file missing" };
+  }
 }
 
 function readString(
