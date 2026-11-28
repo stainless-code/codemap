@@ -224,6 +224,26 @@ describe("runCodemapIndex", () => {
       }
     });
 
+    test("incremental indexing skips new files under excluded directories", async () => {
+      writeFileSync(join(projectRoot, "app.ts"), "export const app = 1;");
+      commitAll("add app");
+      const db = openDb();
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        mkdirSync(join(projectRoot, "dist"));
+        writeFileSync(
+          join(projectRoot, "dist", "new.ts"),
+          "export const built = 1;",
+        );
+        await runCodemapIndex(db, { mode: "incremental", quiet: true });
+        expect(db.query("SELECT path FROM files ORDER BY path").all()).toEqual([
+          { path: "app.ts" },
+        ]);
+      } finally {
+        closeDb(db);
+      }
+    });
+
     test.each(["untracked deletion", "commit then rename"] as const)(
       "incremental indexing removes stale rows after %s",
       async (scenario) => {

@@ -272,6 +272,7 @@ export function getChangedFiles(db: CodemapDatabase): {
     const existingHashes = getAllFileHashes(db);
     const allCandidates = [...new Set([...diffFiles, ...statusFiles])].filter(
       (f) => {
+        if (isPathExcluded(f)) return false;
         const ext = extname(f).toLowerCase();
         return ext in LANG_MAP || existingHashes.has(f);
       },
@@ -284,7 +285,12 @@ export function getChangedFiles(db: CodemapDatabase): {
     const changed: string[] = [];
     const deleted = new Set(diffDeletedFromCommit);
     for (const path of existingHashes.keys()) {
-      if (ignored.has(path) || !existsSync(join(root, path))) deleted.add(path);
+      if (
+        ignored.has(path) ||
+        isPathExcluded(path) ||
+        !existsSync(join(root, path))
+      )
+        deleted.add(path);
     }
     const sourceCache: ChangedSourceCache = new Map();
 
