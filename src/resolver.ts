@@ -113,7 +113,7 @@ function resolverOptions(
         ".css",
       ],
       extensionAlias: EXTENSION_ALIAS[kind],
-      mainFields: ["module", "main"],
+      mainFields: importKind === "require" ? ["main"] : ["module", "main"],
     };
   if (_tsconfigPath) {
     options.tsconfig = { configFile: _tsconfigPath };

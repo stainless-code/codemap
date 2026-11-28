@@ -32,3 +32,5 @@ WHERE to_file = 'src/components/Button.tsx' AND to_name = 'Button';
 ```
 
 Chain depth is bounded at 10 hops (defensive against cycles). Resolution uses `imports.resolved_path` and the indexed-files set; bare specifiers (`react`, etc.) don't form chains.
+
+An unindexed star target contributes no known names. If a barrel has both `export * from "./local"` and `export * from "some-unindexed-pkg"`, the recipe can report a name from `./local` even when the package also exports that name.

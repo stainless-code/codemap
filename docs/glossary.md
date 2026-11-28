@@ -133,7 +133,7 @@ Strongly-connected components of the import dependency graph computed via Tarjan
 
 ### `re_export_chains` (table)
 
-Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. Powers the `barrel-chains` recipe.
+Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. Powers the `barrel-chains` recipe. An unindexed star target contributes no known names, so an indexed star target can resolve a name that would be ambiguous if both targets were indexed.
 
 ### `components` (table)
 
