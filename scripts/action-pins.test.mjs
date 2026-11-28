@@ -41,7 +41,19 @@ function rawUses(text) {
   const lines = text.split("\n");
   /** @type {RawUses[]} */
   const out = [];
+  /** Indent of the key that opened a `|` / `>` block scalar, or -1 outside one. */
+  let blockIndent = -1;
   for (const [index, line] of lines.entries()) {
+    const indent = line.length - line.trimStart().length;
+    if (blockIndent !== -1) {
+      // Block scalar content (e.g. a `run: |` heredoc) is text, not YAML keys.
+      if (line.trim() === "" || indent > blockIndent) continue;
+      blockIndent = -1;
+    }
+    if (/^\s*(?:-\s+)?[\w-]+:\s*[|>][-+0-9]*\s*(?:#.*)?$/.test(line)) {
+      blockIndent = indent;
+      continue;
+    }
     if (line.trimStart().startsWith("#")) continue;
     const match = /^\s*(?:-\s+)?uses:\s*(.*)$/.exec(line);
     if (!match) continue;
@@ -70,6 +82,9 @@ function rawUses(text) {
       comment = rest.replace(/^#\s*/, "").trim();
       rest = "";
     }
+    // Quoted scalars parse to the unquoted ref.
+    const quoted = /^(["'])(.*)\1$/.exec(rest);
+    if (quoted) rest = quoted[2];
     out.push({ line: lineNumber, ref: rest, comment });
   }
   return out;
@@ -211,6 +226,28 @@ describe("GitHub Actions pins", () => {
         line: 9,
         ref: "docker://alpine:3.20",
         reason: "docker image not pinned to a sha256 digest",
+      },
+    ]);
+  });
+
+  it("accepts quoted pinned refs and ignores uses: text inside run blocks", () => {
+    const fixture = [
+      "jobs:",
+      "  test:",
+      "    steps:",
+      '      - uses: "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0" # v7',
+      "      - run: |",
+      "          cat <<'EOF'",
+      "          uses: example/not-a-step@v1",
+      "          EOF",
+      "      - uses: actions/checkout@v7",
+    ].join("\n");
+
+    expect(findUnpinnedUses(fixture)).toEqual([
+      {
+        line: 9,
+        ref: "actions/checkout@v7",
+        reason: "not a 40-hex commit SHA",
       },
     ]);
   });
