@@ -222,8 +222,8 @@ export interface RunIndexOptions {
    */
   quiet?: boolean;
   /**
-   * Emits a per-phase timing breakdown and the top-10 slowest files (full
-   * rebuild only). Off by default — wired by the CLI's `--performance` flag.
+   * Emits a per-phase timing breakdown. Full rebuilds also include the ten
+   * slowest files. Off by default — wired by the CLI's `--performance` flag.
    */
   performance?: boolean;
   /**
@@ -349,7 +349,13 @@ async function runCodemapIndexBody(
       } else {
         churnMode = "incremental";
         churnChangedPaths = targetFiles;
-        const run = await targetedReindex(db, targetFiles, quiet, context);
+        const run = await targetedReindex(
+          db,
+          targetFiles,
+          quiet,
+          context,
+          wantPerformance,
+        );
         result = {
           mode: "files",
           indexed: run.indexed,
@@ -382,6 +388,7 @@ async function runCodemapIndexBody(
               quiet,
               sourceCache: diff.sourceCache,
               existingHashes: diff.existingHashes,
+              performance: wantPerformance,
               deletedPaths: diff.deleted,
             },
             context,

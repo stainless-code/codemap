@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,7 +8,8 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
 
-import { resolveCodemapConfig } from "../config";
+import { loadUserConfig, resolveCodemapConfig } from "../config";
+import type { CodemapDatabase } from "../db";
 import { closeDb, createTables, getMeta, openDb, setMeta } from "../db";
 import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
@@ -16,6 +17,7 @@ import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
+import * as bindingsEngine from "./bindings-engine";
 import { computeIndexFreshness } from "./index-freshness";
 import {
   formatBytes,
@@ -51,6 +53,36 @@ function commitAll(message: string): string {
   git(["add", "."]);
   git(["commit", "-m", message, "--no-gpg-sign"]);
   return git(["rev-parse", "HEAD"]);
+}
+
+// Surrogate IDs differ across rebuilds. Compare reference and symbol locations.
+function resolutionSnapshot(db: CodemapDatabase) {
+  const symbol =
+    "s.file_path AS symbol_file, s.name AS symbol_name, s.kind AS symbol_kind, s.line_start AS symbol_line, s.scope_local_id AS symbol_scope";
+  return {
+    bindings: db
+      .query(
+        `SELECT r.file_path, r.name, r.kind, r.line_start, r.column_start, r.column_end,
+              r.scope_local_id, r.is_write, b.resolution_kind, b.is_external, ${symbol}
+       FROM bindings b JOIN "references" r ON r.id = b.reference_id
+       LEFT JOIN symbols s ON s.id = b.resolved_symbol_id
+       ORDER BY 1, 4, 5, 6, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15`,
+      )
+      .all(),
+    calls: db
+      .query(
+        `SELECT c.file_path, c.caller_name, c.caller_scope, c.callee_name, c.line_start,
+              c.column_start, c.column_end, c.args_count, c.is_method_call,
+              c.is_constructor_call, c.is_optional_chain, c.callee_resolution_kind,
+              c.provenance, ${symbol}
+       FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+       ORDER BY 1, 5, 6, 7, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18`,
+      )
+      .all(),
+    reExports: db
+      .query("SELECT * FROM re_export_chains ORDER BY from_file, from_name")
+      .all(),
+  };
 }
 
 describe("runCodemapIndex", () => {
@@ -562,6 +594,245 @@ describe("runCodemapIndex", () => {
         closeDb(db);
       }
     });
+
+    test("files mode prints the requested performance breakdown", async () => {
+      writeFileSync(join(projectRoot, "leaf.ts"), "export const leaf = 1;");
+      const db = openCodemapDatabase(":memory:");
+      const log = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const result = await runCodemapIndex(db, {
+          mode: "files",
+          files: ["leaf.ts"],
+          performance: true,
+        });
+
+        expect(result.indexed).toBe(1);
+        expect(log.mock.calls.flat().join("\n")).toMatch(
+          /Performance breakdown \(ms\)[\s\S]*bindings:\s+\d+/,
+        );
+      } finally {
+        log.mockRestore();
+        db.close();
+      }
+    });
+
+    test("a leaf type edit refreshes consumers through named and star re-exports", async () => {
+      for (const [file, source] of Object.entries({
+        "leaf.ts": "export interface T { old: string }",
+        "types.ts": 'export type { T } from "./leaf";',
+        "barrel.ts": 'export * from "./types";',
+        "consumer.ts":
+          'import type { T } from "./barrel"; export type Used = T;',
+      })) {
+        writeFileSync(join(projectRoot, file), source);
+      }
+      commitAll("index type re-export chain");
+      const db = openCodemapDatabase(":memory:");
+      const fresh = openCodemapDatabase(":memory:");
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        expect(
+          db
+            .query(
+              "SELECT from_path, to_path, kind FROM dependencies WHERE from_path IN ('barrel.ts', 'types.ts') ORDER BY from_path",
+            )
+            .all(),
+        ).toEqual([
+          { from_path: "barrel.ts", to_path: "types.ts", kind: "static" },
+          { from_path: "types.ts", to_path: "leaf.ts", kind: "static" },
+        ]);
+        const before = resolutionSnapshot(db);
+        expect(before.bindings).toContainEqual(
+          expect.objectContaining({
+            file_path: "consumer.ts",
+            name: "T",
+            symbol_file: "leaf.ts",
+            symbol_line: 1,
+          }),
+        );
+
+        writeFileSync(
+          join(projectRoot, "leaf.ts"),
+          "\nexport interface T { current: number }",
+        );
+        commitAll("move and edit the leaf type");
+        await runCodemapIndex(db, { mode: "incremental", quiet: true });
+        await runCodemapIndex(fresh, { mode: "full", quiet: true });
+
+        const after = resolutionSnapshot(db);
+        expect(after.bindings).toContainEqual(
+          expect.objectContaining({
+            file_path: "consumer.ts",
+            name: "T",
+            symbol_file: "leaf.ts",
+            symbol_line: 2,
+          }),
+        );
+        expect(after).toEqual(resolutionSnapshot(fresh));
+      } finally {
+        fresh.close();
+        db.close();
+      }
+    });
+
+    test("reverse scope refresh updates cached importer hits and misses after retargeting", async () => {
+      for (const [file, source] of Object.entries({
+        "old.ts": "export const value = 1;",
+        "new.ts": "export const value = 2;",
+        "importer.ts":
+          'import { value } from "./old"; export const used = value;',
+      })) {
+        writeFileSync(join(projectRoot, file), source);
+      }
+
+      const db = openCodemapDatabase(":memory:");
+      const createScope = bindingsEngine.createBindingResolveScope;
+      const snapshots: { old: string[]; next: string[] }[] = [];
+      const createScopeSpy = spyOn(
+        bindingsEngine,
+        "createBindingResolveScope",
+      ).mockImplementation((database) => {
+        const scope = createScope(database);
+        return {
+          ...scope,
+          expand(paths) {
+            snapshots.push({
+              old: scope.expand(["old.ts"]),
+              next: scope.expand(["new.ts"]),
+            });
+            return scope.expand(paths);
+          },
+        };
+      });
+
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        writeFileSync(
+          join(projectRoot, "importer.ts"),
+          'import { value } from "./new"; export const used = value;',
+        );
+        writeFileSync(join(projectRoot, "new.ts"), "export const value = 3;");
+        await runCodemapIndex(db, {
+          mode: "files",
+          files: ["importer.ts", "new.ts"],
+          quiet: true,
+        });
+
+        expect(snapshots).toEqual([
+          { old: ["old.ts", "importer.ts"], next: ["new.ts"] },
+          { old: ["old.ts"], next: ["new.ts", "importer.ts"] },
+        ]);
+        expect(resolutionSnapshot(db).bindings).toContainEqual(
+          expect.objectContaining({
+            file_path: "importer.ts",
+            name: "value",
+            symbol_file: "new.ts",
+          }),
+        );
+      } finally {
+        createScopeSpy.mockRestore();
+        db.close();
+      }
+    });
+
+    test.each(["minimal", "wide barrel"])(
+      "%s resolutions match a fresh index after each update mode",
+      async (fixture) => {
+        if (fixture === "minimal") {
+          for (const path of [
+            "src",
+            "package.json",
+            "tsconfig.json",
+            ".codemap/config.json",
+          ]) {
+            mkdirSync(join(projectRoot, ".codemap"), { recursive: true });
+            cpSync(
+              join(import.meta.dir, "../../fixtures/minimal", path),
+              join(projectRoot, path),
+              { recursive: true },
+            );
+          }
+        }
+        mkdirSync(join(projectRoot, "src"), { recursive: true });
+        const leaf = "src/leaf.ts";
+        const width = fixture === "wide barrel" ? 64 : 1;
+        const stars = [];
+        for (let i = 0; i < width; i++) {
+          const path = `src/branch-${i}.ts`;
+          writeFileSync(
+            join(projectRoot, path),
+            i === 0
+              ? 'export { leaf as run } from "./leaf";'
+              : `export function branch${i}() {}`,
+          );
+          stars.push(`export * from "./branch-${i}";`);
+        }
+        writeFileSync(join(projectRoot, "src/wide.ts"), stars.join("\n"));
+        writeFileSync(
+          join(projectRoot, "src/outer.ts"),
+          'export * from "./wide";',
+        );
+        writeFileSync(
+          join(projectRoot, "src/use-leaf.ts"),
+          'import { run } from "./outer"; import * as api from "./outer"; run(); api.run();',
+        );
+        writeFileSync(
+          join(projectRoot, leaf),
+          "export function leaf() { return 1; }",
+        );
+        commitAll("initial fixture");
+        if (fixture === "minimal") {
+          initCodemap(
+            resolveCodemapConfig(
+              projectRoot,
+              await loadUserConfig(projectRoot),
+            ),
+          );
+        }
+        // The minimal fixture adds its tsconfig after the git-suite setup.
+        configureResolver(
+          projectRoot,
+          fixture === "minimal" ? join(projectRoot, "tsconfig.json") : null,
+        );
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          for (const mode of ["incremental", "files", "deletion"] as const) {
+            if (mode === "deletion") {
+              git(["rm", leaf]);
+            } else {
+              const padding = mode === "incremental" ? "\n" : "\n\n";
+              writeFileSync(
+                join(projectRoot, leaf),
+                `${padding}export function leaf() { return 2; }`,
+              );
+            }
+            commitAll(mode);
+            await runCodemapIndex(
+              db,
+              mode === "files"
+                ? { mode, files: [leaf], quiet: true }
+                : { mode: "incremental", quiet: true },
+            );
+
+            const full = openCodemapDatabase(":memory:");
+            try {
+              await runCodemapIndex(full, { mode: "full", quiet: true });
+              const actual = resolutionSnapshot(db);
+              const expected = resolutionSnapshot(full);
+              expect(actual.bindings).toEqual(expected.bindings);
+              expect(actual.calls).toEqual(expected.calls);
+              expect(actual.reExports).toEqual(expected.reExports);
+            } finally {
+              full.close();
+            }
+          }
+        } finally {
+          db.close();
+        }
+      },
+    );
 
     test("incremental deletion-only run clears deleted file and runs call resolve", async () => {
       mkdirSync(join(projectRoot, "src"), { recursive: true });

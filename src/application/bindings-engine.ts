@@ -368,47 +368,77 @@ interface ImportSpec {
 
 /** In-memory indexes shared by reference binding and call-site resolution. */
 export interface BindingIndexContext {
-  symbolsByFile: Map<string, Map<string, SymbolEntry[]>>;
+  symbolsInFile: (file: string) => Map<string, SymbolEntry[]> | undefined;
   scopeParents: Map<string, Map<number, number | null>>;
   importsByFile: Map<string, Map<string, ImportSpec>>;
   depsByFile: Map<string, Map<string, string>>;
   exportGraph: ReturnType<typeof loadExportGraph>;
 }
 
+function bindingRows<T>(
+  db: CodemapDatabase,
+  sql: string,
+  filePaths: readonly string[] | undefined,
+  fileColumn = "file_path",
+  order = "",
+): T[] {
+  if (!filePaths) return db.query<T>(sql + order).all();
+  const rows = db.query<T>(sql + ` AND ${fileColumn} = ?` + order);
+  return filePaths.flatMap((path) => rows.all(path));
+}
+
 export function loadBindingIndexContext(
   db: CodemapDatabase,
+  filePaths?: readonly string[],
 ): BindingIndexContext {
   const symbolsByFile = new Map<string, Map<string, SymbolEntry[]>>();
-  const symbolRows = db
-    .query<{
+  const loadedSymbols = new Set<string>();
+  const loadSymbols = (paths?: readonly string[]) => {
+    const rows = bindingRows<{
       id: number;
       file_path: string;
       name: string;
       scope_local_id: number;
-    }>("SELECT id, file_path, name, scope_local_id FROM symbols")
-    .all();
-  for (const s of symbolRows) {
-    let byName = symbolsByFile.get(s.file_path);
-    if (!byName) {
-      byName = new Map();
-      symbolsByFile.set(s.file_path, byName);
+    }>(
+      db,
+      "SELECT id, file_path, name, scope_local_id FROM symbols WHERE 1",
+      paths,
+      "file_path",
+      " ORDER BY id",
+    );
+    for (const s of rows) {
+      let byName = symbolsByFile.get(s.file_path);
+      if (!byName) {
+        byName = new Map();
+        symbolsByFile.set(s.file_path, byName);
+      }
+      let list = byName.get(s.name);
+      if (!list) {
+        list = [];
+        byName.set(s.name, list);
+      }
+      list.push({ id: s.id, scope_local_id: s.scope_local_id });
     }
-    let list = byName.get(s.name);
-    if (!list) {
-      list = [];
-      byName.set(s.name, list);
+  };
+  if (!filePaths) loadSymbols();
+  const symbolsInFile = (file: string) => {
+    if (filePaths && !loadedSymbols.has(file)) {
+      loadSymbols([file]);
+      loadedSymbols.add(file);
     }
-    list.push({ id: s.id, scope_local_id: s.scope_local_id });
-  }
+    return symbolsByFile.get(file);
+  };
 
   const scopeParents = new Map<string, Map<number, number | null>>();
-  const scopeRows = db
-    .query<{
-      file_path: string;
-      local_id: number;
-      parent_local_id: number | null;
-    }>("SELECT file_path, local_id, parent_local_id FROM scopes")
-    .all();
+  const scopeRows = bindingRows<{
+    file_path: string;
+    local_id: number;
+    parent_local_id: number | null;
+  }>(
+    db,
+    "SELECT file_path, local_id, parent_local_id FROM scopes WHERE 1",
+    filePaths,
+  );
   for (const s of scopeRows) {
     let m = scopeParents.get(s.file_path);
     if (!m) {
@@ -419,20 +449,22 @@ export function loadBindingIndexContext(
   }
 
   const importsByFile = new Map<string, Map<string, ImportSpec>>();
-  const impRows = db
-    .query<{
-      file_path: string;
-      source: string;
-      imported_name: string;
-      local_name: string;
-      linked_import_id: number | null;
-      resolved_path: string | null;
-    }>(
-      `SELECT s.file_path, s.source, s.imported_name, s.local_name,
+  const impRows = bindingRows<{
+    file_path: string;
+    source: string;
+    imported_name: string;
+    local_name: string;
+    linked_import_id: number | null;
+    resolved_path: string | null;
+  }>(
+    db,
+    `SELECT s.file_path, s.source, s.imported_name, s.local_name,
               i.id AS linked_import_id, i.resolved_path
-       FROM import_specifiers s LEFT JOIN imports i ON i.id = s.import_id`,
-    )
-    .all();
+       FROM import_specifiers s LEFT JOIN imports i ON i.id = s.import_id WHERE 1`,
+    filePaths,
+    "s.file_path",
+    " ORDER BY s.id",
+  );
   for (const r of impRows) {
     let m = importsByFile.get(r.file_path);
     if (!m) {
@@ -449,11 +481,17 @@ export function loadBindingIndexContext(
   // Read resolved_path from `imports`, not `dependencies` — the latter
   // is (from_path, to_path)-only, no module specifier.
   const depsByFile = new Map<string, Map<string, string>>();
-  const depRows = db
-    .query<{ file_path: string; source: string; resolved_path: string | null }>(
-      "SELECT file_path, source, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
-    )
-    .all();
+  const depRows = bindingRows<{
+    file_path: string;
+    source: string;
+    resolved_path: string | null;
+  }>(
+    db,
+    "SELECT file_path, source, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
+    filePaths,
+    "file_path",
+    " ORDER BY id",
+  );
   for (const r of depRows) {
     if (!r.resolved_path) continue;
     let m = depsByFile.get(r.file_path);
@@ -465,11 +503,11 @@ export function loadBindingIndexContext(
   }
 
   return {
-    symbolsByFile,
+    symbolsInFile,
     scopeParents,
     importsByFile,
     depsByFile,
-    exportGraph: loadExportGraph(db),
+    exportGraph: loadExportGraph(db, filePaths !== undefined),
   };
 }
 
@@ -500,45 +538,87 @@ export function resolveNameAtSite(
   };
 }
 
-/** Include transitive barrels and their direct importers, including deleted targets. */
-export function expandBindingResolveScope(
-  db: CodemapDatabase,
-  changedPaths: string[],
-): string[] {
-  if (changedPaths.length === 0) return [];
-  const consumers = new Map<string, Set<string>>();
-  const add = (target: string, consumer: string) => {
-    let paths = consumers.get(target);
-    if (!paths) consumers.set(target, (paths = new Set()));
-    paths.add(consumer);
+/** Track reverse edges across source row replacement within a single index pass. */
+export function createBindingResolveScope(db: CodemapDatabase) {
+  const barrels = new Map<string, Set<string>>();
+  const importers = new Map<string, Set<string>>();
+  const exportSql = `SELECT re_export_resolved_path AS target
+    FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL`;
+  interface Target {
+    target: string;
+  }
+
+  // Re-export targets are indexed static dependencies. Exports distinguish
+  // barrels from ordinary importers sharing the same dependency index.
+  const findBarrels = db.query<{ file_path: string }>(
+    `SELECT d.from_path AS file_path FROM dependencies d
+     WHERE d.to_path = ? AND d.kind = 'static' AND EXISTS (
+       SELECT 1 FROM exports e WHERE e.file_path = d.from_path
+         AND e.is_re_export = 1 AND e.re_export_resolved_path = d.to_path
+     )`,
+  );
+  const findImporters = db.query<{ file_path: string }>(
+    "SELECT DISTINCT file_path FROM imports WHERE resolved_path = ?",
+  );
+  const expand = (changedPaths: readonly string[]): string[] => {
+    const scope = new Set(changedPaths);
+    for (const path of scope) {
+      let sources = barrels.get(path);
+      if (!sources) {
+        sources = new Set(findBarrels.all(path).map((row) => row.file_path));
+        barrels.set(path, sources);
+      }
+      for (const barrel of sources) scope.add(barrel);
+    }
+    for (const path of [...scope]) {
+      let sources = importers.get(path);
+      if (!sources) {
+        sources = new Set(findImporters.all(path).map((row) => row.file_path));
+        importers.set(path, sources);
+      }
+      for (const source of sources) scope.add(source);
+    }
+    return [...scope];
   };
-  for (const row of db
-    .query<{ file_path: string; re_export_resolved_path: string }>(
-      "SELECT file_path, re_export_resolved_path FROM exports WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL",
-    )
-    .all()) {
-    add(row.re_export_resolved_path, row.file_path);
-  }
-  const scope = new Set(changedPaths);
-  for (const path of scope) {
-    for (const consumer of consumers.get(path) ?? []) scope.add(consumer);
-  }
-  const targets = new Set(scope);
-  for (const row of db
-    .query<{ file_path: string; resolved_path: string }>(
-      "SELECT file_path, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
-    )
-    .all())
-    if (targets.has(row.resolved_path)) scope.add(row.file_path);
-  return [...scope];
+
+  // Preserve cached incoming edges from untouched files. A cache miss after
+  // replacement reads the current graph directly.
+  const refresh = (changedSources: readonly string[]) => {
+    const changed = new Set(changedSources);
+    if (!changed.size) return;
+    const removeChanged = (edges: Map<string, Set<string>>) => {
+      for (const sources of edges.values()) {
+        for (const source of sources) {
+          if (changed.has(source)) sources.delete(source);
+        }
+      }
+    };
+    removeChanged(barrels);
+    removeChanged(importers);
+
+    const findBarrelTargets = db.query<Target>(
+      `${exportSql} AND file_path = ?`,
+    );
+    const findTargets = db.query<Target>(
+      "SELECT resolved_path AS target FROM imports WHERE file_path = ? AND resolved_path IS NOT NULL",
+    );
+    for (const source of changed) {
+      for (const edge of findBarrelTargets.all(source)) {
+        barrels.get(edge.target)?.add(source);
+      }
+      for (const edge of findTargets.all(source)) {
+        importers.get(edge.target)?.add(source);
+      }
+    }
+  };
+
+  return { expand, refresh };
 }
 
 export function resolveBindings(
   db: CodemapDatabase,
   filePaths?: string[],
 ): BindingRow[] {
-  const ctx = loadBindingIndexContext(db);
-
   // Skip kind='member' refs — property access RHS isn't a binding.
   // Consumers querying for member usage filter `kind='member'` directly.
   if (filePaths?.length === 0) return [];
@@ -557,6 +637,7 @@ export function resolveBindings(
           db.query<ReferenceSite>(`${sql} AND file_path = ?`).all(path),
         );
 
+  const ctx = loadBindingIndexContext(db, filePaths);
   return refs.map((ref) => resolveOne(ref, ctx));
 }
 
@@ -572,9 +653,9 @@ function resolveOne(
   },
   ctx: BindingIndexContext,
 ): BindingRow {
-  const { symbolsByFile, scopeParents, importsByFile, depsByFile } = ctx;
+  const { symbolsInFile, scopeParents, importsByFile, depsByFile } = ctx;
   // Same-file scope walk — innermost match wins (shadow-correct).
-  const fileSymbols = symbolsByFile.get(ref.file_path);
+  const fileSymbols = symbolsInFile(ref.file_path);
   const candidates = fileSymbols?.get(ref.name);
   if (candidates?.length) {
     const parents = scopeParents.get(ref.file_path);
@@ -661,7 +742,8 @@ export function resolveExportedSymbol(
   targetFile: string,
   exportName: string,
 ): { symbol: SymbolEntry | undefined; reExported: boolean } | null {
-  const { exportGraph, symbolsByFile } = ctx;
+  const { exportGraph, symbolsInFile } = ctx;
+  exportGraph.loadFile(targetFile);
   const localName = exportGraph.localNames.get(targetFile)?.get(exportName);
   const explicit = exportGraph.named.get(targetFile)?.has(exportName);
   const chain =
@@ -672,9 +754,9 @@ export function resolveExportedSymbol(
   const resolved = chain?.truncated === 0 ? chain : null;
   if (localName === undefined && !explicit && !resolved) return null;
   const targetSymbols = resolved
-    ? symbolsByFile.get(resolved.to_file)
+    ? symbolsInFile(resolved.to_file)
     : localName !== undefined
-      ? symbolsByFile.get(targetFile)
+      ? symbolsInFile(targetFile)
       : undefined;
   const symbol = targetSymbols
     ?.get(resolved?.to_name ?? localName ?? exportName)
@@ -682,15 +764,15 @@ export function resolveExportedSymbol(
   return { symbol, reExported: resolved !== null };
 }
 
-function loadExportGraph(db: CodemapDatabase) {
+function loadExportGraph(db: CodemapDatabase, scoped = false) {
   const localNames = new Map<string, Map<string, string>>();
   const named = new Map<
     string,
     Map<string, { file: string | null; name: string }>
   >();
   const starTargets = new Map<string, Set<string>>();
-  const expRows = db
-    .query<{
+  const load = (paths?: readonly string[]) => {
+    const expRows = bindingRows<{
       file_path: string;
       name: string;
       is_re_export: number;
@@ -698,32 +780,43 @@ function loadExportGraph(db: CodemapDatabase) {
       re_export_resolved_path: string | null;
       re_export_imported_name: string | null;
     }>(
-      "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports",
-    )
-    .all();
-  for (const row of expRows) {
-    const file = row.file_path;
-    if (row.is_re_export !== 1 || !row.re_export_source) {
-      const names = localNames.get(file) ?? new Map<string, string>();
-      names.set(row.name, row.re_export_imported_name ?? row.name);
-      localNames.set(file, names);
-      continue;
-    }
+      db,
+      "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports WHERE 1",
+      paths,
+      "file_path",
+      " ORDER BY id",
+    );
+    for (const row of expRows) {
+      const file = row.file_path;
+      if (row.is_re_export !== 1 || !row.re_export_source) {
+        const names = localNames.get(file) ?? new Map<string, string>();
+        names.set(row.name, row.re_export_imported_name ?? row.name);
+        localNames.set(file, names);
+        continue;
+      }
 
-    const target = row.re_export_resolved_path;
-    if (row.name === "*") {
-      const targets = starTargets.get(file) ?? new Set<string>();
-      if (target) targets.add(target);
-      starTargets.set(file, targets);
-    } else {
-      const names = named.get(file) ?? new Map();
-      names.set(row.name, {
-        file: target,
-        name: row.re_export_imported_name ?? row.name,
-      });
-      named.set(file, names);
+      const target = row.re_export_resolved_path;
+      if (row.name === "*") {
+        const targets = starTargets.get(file) ?? new Set<string>();
+        if (target) targets.add(target);
+        starTargets.set(file, targets);
+      } else {
+        const names = named.get(file) ?? new Map();
+        names.set(row.name, {
+          file: target,
+          name: row.re_export_imported_name ?? row.name,
+        });
+        named.set(file, names);
+      }
     }
-  }
+  };
+  if (!scoped) load();
+  const loadedFiles = new Set<string>();
+  const loadFile = (file: string) => {
+    if (!scoped || loadedFiles.has(file)) return;
+    load([file]);
+    loadedFiles.add(file);
+  };
 
   const resolve = (
     fromFile: string,
@@ -739,6 +832,7 @@ function loadExportGraph(db: CodemapDatabase) {
       if (visited.has(key)) continue;
       visited.add(key);
 
+      loadFile(file);
       const localName = localNames.get(file)?.get(name);
       if (localName !== undefined) {
         if (
@@ -782,7 +876,7 @@ function loadExportGraph(db: CodemapDatabase) {
     };
   };
 
-  return { localNames, named, starTargets, resolve };
+  return { localNames, named, starTargets, resolve, loadFile };
 }
 
 /** Materialise named re-exports and unambiguous names exposed by star barrels. */

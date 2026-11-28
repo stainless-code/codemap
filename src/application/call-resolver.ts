@@ -175,7 +175,10 @@ export function resolveCalls(
     clearAllCallResolutions(db);
   }
 
-  const ctx = loadBindingIndexContext(db);
+  const ctx = loadBindingIndexContext(
+    db,
+    filePaths?.length ? filePaths : undefined,
+  );
   const createdAt = new Date().toISOString();
 
   let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, is_method_call FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;

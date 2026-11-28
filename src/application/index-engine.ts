@@ -68,7 +68,7 @@ import {
 import { parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
-  expandBindingResolveScope,
+  createBindingResolveScope,
   persistBindings,
   persistReExportChains,
   resolveBindings,
@@ -860,11 +860,15 @@ export async function indexFiles(
       for (const path of removedPaths) indexedPaths.delete(path);
     }
 
-    bindingScopePaths = expandBindingResolveScope(db, [
+    const changedBindingPaths = [
       ...toParse,
       ...readFailed,
       ...(options?.deletedPaths ?? []),
-    ]);
+    ];
+    const bindingScope = changedBindingPaths.length
+      ? createBindingResolveScope(db)
+      : undefined;
+    const oldBindingPaths = bindingScope?.expand(changedBindingPaths) ?? [];
     const transaction = db.transaction(() => {
       const deleted = options?.deletedPaths ?? [];
       if (deleted.length > 0) {
@@ -890,15 +894,15 @@ export async function indexFiles(
     });
 
     const refreshedModulePaths = transaction();
+    const changedModulePaths = [
+      ...changedBindingPaths,
+      ...refreshedModulePaths,
+    ];
+    bindingScope?.refresh(changedModulePaths);
     bindingScopePaths = [
       ...new Set([
-        ...bindingScopePaths,
-        ...expandBindingResolveScope(db, [
-          ...refreshedModulePaths,
-          ...toParse,
-          ...readFailed,
-          ...(options?.deletedPaths ?? []),
-        ]),
+        ...oldBindingPaths,
+        ...(bindingScope?.expand(changedModulePaths) ?? []),
       ]),
     ];
     heritageScopePaths = [
@@ -948,6 +952,7 @@ export async function indexFiles(
     reExportChainsMs = performance.now() - reExportStart;
   }
 
+  let callResolveScope: string[] | undefined;
   if (fullRebuild) {
     const heritageStart = performance.now();
     const heritageRows = resolveTypeHeritage(db);
@@ -960,16 +965,12 @@ export async function indexFiles(
   } else if (heritageScopePaths && heritageScopePaths.length > 0) {
     const heritageStart = performance.now();
     const scope = expandHeritageResolveScope(db, heritageScopePaths);
+    callResolveScope = [...new Set([...scope, ...(bindingScopePaths ?? [])])];
     const heritageRows = resolveTypeHeritage(db, scope);
     persistTypeHeritageResolution(db, heritageRows);
     heritageMs = performance.now() - heritageStart;
   }
 
-  const callResolveScope = fullRebuild
-    ? undefined
-    : heritageScopePaths && heritageScopePaths.length > 0
-      ? expandHeritageResolveScope(db, heritageScopePaths)
-      : undefined;
   if (fullRebuild || (callResolveScope && callResolveScope.length > 0)) {
     const callScopePaths = callResolveScope ? callResolveScope : undefined;
     runCallResolveAndSynthesis(
@@ -1129,6 +1130,7 @@ export async function targetedReindex(
   targetFiles: string[],
   quiet?: boolean,
   context = runtimeIndexContext(),
+  performanceReport?: boolean,
 ) {
   const startTime = performance.now();
   createSchema(db);
@@ -1143,7 +1145,14 @@ export async function targetedReindex(
     );
   }
 
-  return indexFiles(db, targetFiles, false, existingPaths, { quiet }, context);
+  return indexFiles(
+    db,
+    targetFiles,
+    false,
+    existingPaths,
+    { quiet, performance: performanceReport },
+    context,
+  );
 }
 
 /**
