@@ -64,13 +64,30 @@ describe("gitCommitAfterApplyIfEligible", () => {
   });
 
   test.each([
-    ["commits only applied files and preserves unrelated staged changes", true],
-    ["commits applied files with no unrelated staged changes", false],
-  ])("%s", (_name, stageUnrelated) => {
+    [
+      "commits only applied files and preserves unrelated staged changes",
+      true,
+      "src/my module.ts",
+      "notes.txt",
+    ],
+    [
+      "commits applied files with no unrelated staged changes",
+      false,
+      "src/my module.ts",
+      "notes.txt",
+    ],
+    // Without --literal-pathspecs, `src/*.ts` is a glob that also matches the
+    // unrelated staged `src/other.ts` and sweeps it into the commit.
+    [
+      "treats a glob-named applied file literally",
+      true,
+      "src/*.ts",
+      "src/other.ts",
+    ],
+  ])("%s", (_name, stageUnrelated, filePath, unrelatedPath) => {
     const root = mkdtempSync(join(tmpdir(), "codemap-apply-commit-"));
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-    const filePath = "src/my module.ts";
     const gitEnv = git("rev-parse", "--local-env-vars")
       .split(/\r?\n/)
       .map((key) => ({ key, value: process.env[key] }));
@@ -91,9 +108,9 @@ describe("gitCommitAfterApplyIfEligible", () => {
       writeFileSync(hookPath, "#!/bin/sh\nprintf ran > .git/apply-hook-ran\n");
       chmodSync(hookPath, 0o755);
       if (stageUnrelated) {
-        writeFileSync(join(root, "notes.txt"), "staged notes\n");
-        git("add", "--", "notes.txt");
-        writeFileSync(join(root, "notes.txt"), "unstaged notes\n");
+        writeFileSync(join(root, unrelatedPath), "staged notes\n");
+        git("add", "--", unrelatedPath);
+        writeFileSync(join(root, unrelatedPath), "unstaged notes\n");
       }
       writeFileSync(join(root, filePath), "export const value = 2;\n");
 
@@ -111,11 +128,11 @@ describe("gitCommitAfterApplyIfEligible", () => {
       ).toBe(filePath);
       expect(git("show", `HEAD:${filePath}`)).toBe("export const value = 2;");
       expect(git("diff", "--cached", "--name-only")).toBe(
-        stageUnrelated ? "notes.txt" : "",
+        stageUnrelated ? unrelatedPath : "",
       );
       if (stageUnrelated) {
-        expect(git("show", ":notes.txt")).toBe("staged notes");
-        expect(readFileSync(join(root, "notes.txt"), "utf8")).toBe(
+        expect(git("show", `:${unrelatedPath}`)).toBe("staged notes");
+        expect(readFileSync(join(root, unrelatedPath), "utf8")).toBe(
           "unstaged notes\n",
         );
       }
