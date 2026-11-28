@@ -85,3 +85,17 @@ test("NodeNext runtime extensions and package self-reference match the import gr
     );
   }
 });
+
+test("JS importers keep the named .js file when a same-named .ts sibling exists", async () => {
+  const root = temporaryDirectory();
+  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  writeFileSync(join(root, "worker.js"), "export const runtime = 1;\n");
+  writeFileSync(join(root, "worker.ts"), "export const source = 1;\n");
+  writeFileSync(join(root, "consumer.js"), 'import "./worker.js";\n');
+  writeFileSync(join(root, "consumer.ts"), 'import "./worker.js";\n');
+  const graph = await indexGraph(root);
+  expect(graph.dependencies).toEqual([
+    { from_path: "consumer.js", to_path: "worker.js" },
+    { from_path: "consumer.ts", to_path: "worker.ts" },
+  ]);
+});

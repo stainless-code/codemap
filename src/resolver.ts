@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { extname, resolve } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
@@ -8,7 +8,35 @@ import { isRuntimeSwapActive } from "./runtime-swap";
 
 let _projectRoot: string | null = null;
 let _tsconfigPath: string | null = null;
-let _resolver: ResolverFactory | null = null;
+type ImporterKind = "typescript" | "javascript";
+let _resolvers: Partial<Record<ImporterKind, ResolverFactory>> = {};
+
+/**
+ * TypeScript sources import siblings by their emitted name (`./a.js` for
+ * `a.ts`), so TS importers try the TS extensions first. A JavaScript importer
+ * means the file it names: when `worker.js` and `worker.ts` both exist, Node
+ * loads `worker.js`, so JS importers keep the literal extension first.
+ */
+const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
+  typescript: {
+    ".js": [".ts", ".tsx", ".js"],
+    ".mjs": [".mts", ".mjs"],
+    ".cjs": [".cts", ".cjs"],
+  },
+  javascript: {
+    ".js": [".js", ".ts", ".tsx"],
+    ".mjs": [".mjs", ".mts"],
+    ".cjs": [".cjs", ".cts"],
+  },
+};
+
+const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
+
+function importerKind(absoluteFilePath: string): ImporterKind {
+  return JS_IMPORTER_EXTENSIONS.has(extname(absoluteFilePath).toLowerCase())
+    ? "javascript"
+    : "typescript";
+}
 
 /**
  * Wire oxc-resolver to the project root and optional `tsconfig.json`.
@@ -29,23 +57,24 @@ export function configureResolver(
   }
   _projectRoot = projectRoot;
   _tsconfigPath = tsconfigPath;
-  _resolver = null;
+  _resolvers = {};
 }
 
 /** Maintainer test helper — clears resolver singleton between test cases. */
 export function resetResolverForTest(): void {
   _projectRoot = null;
   _tsconfigPath = null;
-  _resolver = null;
+  _resolvers = {};
 }
 
-function getResolver(): ResolverFactory {
+function getResolver(kind: ImporterKind): ResolverFactory {
   if (!_projectRoot) {
     throw new Error(
       "Codemap: configureResolver() must run before resolving imports",
     );
   }
-  if (!_resolver) {
+  let resolver = _resolvers[kind];
+  if (!resolver) {
     const options: ConstructorParameters<typeof ResolverFactory>[0] = {
       conditionNames: ["node", "import"],
       extensions: [
@@ -60,19 +89,16 @@ function getResolver(): ResolverFactory {
         ".json",
         ".css",
       ],
-      extensionAlias: {
-        ".js": [".ts", ".tsx", ".js"],
-        ".mjs": [".mts", ".mjs"],
-        ".cjs": [".cts", ".cjs"],
-      },
+      extensionAlias: EXTENSION_ALIAS[kind],
       mainFields: ["module", "main"],
     };
     if (_tsconfigPath) {
       options.tsconfig = { configFile: _tsconfigPath };
     }
-    _resolver = new ResolverFactory(options);
+    resolver = new ResolverFactory(options);
+    _resolvers[kind] = resolver;
   }
-  return _resolver;
+  return resolver;
 }
 
 /**
@@ -85,7 +111,7 @@ export function resolveImports(
   indexedPaths: Set<string>,
 ): DependencyRow[] {
   const root = _projectRoot!;
-  const resolver = getResolver();
+  const resolver = getResolver(importerKind(absoluteFilePath));
   const deps: DependencyRow[] = [];
 
   for (const imp of imports) {
@@ -116,7 +142,7 @@ export function resolveModuleSpecifier(
   source: string,
 ): string | null {
   const root = _projectRoot!;
-  const resolver = getResolver();
+  const resolver = getResolver(importerKind(absoluteFilePath));
   try {
     const result = resolver.resolveFileSync(absoluteFilePath, source);
     if (!result.path) return null;
