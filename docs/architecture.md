@@ -467,7 +467,7 @@ Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / o
 
 ### `bindings` — Per-reference resolution to the originating symbol (`STRICT, WITHOUT ROWID`)
 
-Per [R.12]. One row per non-`member`-kind `references` row. Resolved after files+symbols+imports settle. Incremental and targeted runs replace bindings for changed files and their transitive import/re-export consumers. The scope is collected before row replacement and expanded again afterward, so deleted symbols and retargeted barrels refresh unchanged consumers. Cycles and re-export chains are recomputed on every changed pass, including deletion-only runs. No-change runs retain the existing fast path.
+Per [R.12]. One row per non-`member`-kind `references` row. Resolved after files+symbols+imports settle. Incremental and targeted runs replace bindings for changed files, transitive re-export barrels and their direct importers. The scope is collected before row replacement and expanded again afterward, so deleted symbols and retargeted barrels refresh unchanged consumers. Cycles and re-export chains are recomputed on every changed pass, including deletion-only runs. No-change runs retain the existing fast path.
 
 | Column             | Type    | Description                                                                     |
 | ------------------ | ------- | ------------------------------------------------------------------------------- |

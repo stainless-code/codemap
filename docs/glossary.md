@@ -73,7 +73,7 @@ The shared `batchInsert<T>()` helper in `src/db.ts`. Splits inserts into multi-r
 
 ### `bindings` (table) / bindings resolver
 
-Per-reference resolution to the originating symbol per [R.12]. One row per non-`member`-kind `references` row, with `resolution_kind` in `{same-file, imported, re-exported, global, unresolved}` and a nullable `resolved_symbol_id` joining `symbols(id)`. Resolved in a single in-memory pass (`src/application/bindings-engine.ts`) after files/symbols/imports settle. Full-rebuild only — targeted reindex skips per [R.10]. Powers `find-symbol-references` and `find-re-exported-bindings`.
+Per-reference resolution to the originating symbol per [R.12]. One row per non-`member`-kind `references` row, with `resolution_kind` in `{same-file, imported, re-exported, global, unresolved}` and a nullable `resolved_symbol_id` joining `symbols(id)`. Resolved in a single in-memory pass (`src/application/bindings-engine.ts`) after files/symbols/imports settle. Full rebuilds resolve all references. Incremental and targeted runs replace bindings for changed files, transitive re-export barrels and their direct importers, including deletion-only changes. Powers `find-symbol-references` and `find-re-exported-bindings`.
 
 ### `boundaries` (config) / `boundary_rules` (table) / `boundary-violations` (recipe)
 

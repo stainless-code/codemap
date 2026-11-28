@@ -703,13 +703,13 @@ export async function indexFiles(
         `    index_create:   ${perf.index_create_ms}  (B-tree build)`,
       );
       console.log(
-        `    bindings:       ${perf.bindings_ms}  (resolveBindings + persist, full only)`,
+        `    bindings:       ${perf.bindings_ms}  (resolveBindings + persist)`,
       );
       console.log(
-        `    module_cycles:  ${perf.module_cycles_ms}  (persistModuleCycles, full only)`,
+        `    module_cycles:  ${perf.module_cycles_ms}  (persistModuleCycles)`,
       );
       console.log(
-        `    re_exports:     ${perf.re_export_chains_ms}  (persistReExportChains, full only)`,
+        `    re_exports:     ${perf.re_export_chains_ms}  (persistReExportChains)`,
       );
       console.log(
         `    heritage:       ${perf.heritage_ms}  (resolveTypeHeritage + persist)`,

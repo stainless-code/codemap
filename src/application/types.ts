@@ -46,11 +46,11 @@ export interface IndexPerformanceReport {
   insert_ms: number;
   /** Deferred B-tree build via `CREATE INDEX` (full rebuild only). */
   index_create_ms: number;
-  /** `resolveBindings` + `persistBindings` wall (full rebuild only; `0` otherwise). */
+  /** `resolveBindings` + `persistBindings` wall; scoped to affected files on incremental runs. */
   bindings_ms: number;
-  /** `persistModuleCycles` wall (full rebuild only; `0` otherwise). */
+  /** `persistModuleCycles` wall; recomputes cycles on full rebuilds and changed incremental runs. */
   module_cycles_ms: number;
-  /** `persistReExportChains` wall (full rebuild only; `0` otherwise). */
+  /** `persistReExportChains` wall; recomputes chains on full rebuilds and changed incremental runs. */
   re_export_chains_ms: number;
   /** `resolveTypeHeritage` + persist wall. */
   heritage_ms: number;
