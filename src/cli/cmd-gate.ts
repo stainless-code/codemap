@@ -1,6 +1,10 @@
 import { parseArgs } from "node:util";
 
-import { runGates } from "../application/gate-engine";
+import {
+  formatGateResult,
+  GATE_FORMATS,
+  runGates,
+} from "../application/gate-engine";
 import { getCodemapConfig } from "../runtime";
 import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
@@ -11,11 +15,12 @@ export async function runGateCmd(
   args: string[],
 ): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log(`Usage: codemap gate [--base <ref>] [--json] [--list]
+    console.log(`Usage: codemap gate [--base <ref>] [--json | --format sarif|annotations|markdown] [--list]
 
 Evaluate recipe or SQL gates declared in config.
   --base <ref>  Compare introduced or changed gates against the merge base with HEAD.
   --json   Print the result as JSON.
+  --format <format>  Print SARIF, GitHub annotations, or PR comment markdown.
   --list   List configured gates and their recipe ID or SQL without running them.
 
 An error-level gate exits 1 when its row count exceeds its max.`);
@@ -31,10 +36,19 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         base: { type: "string" },
         json: { type: "boolean" },
         list: { type: "boolean" },
+        format: { type: "string" },
       },
     });
     if (values.base?.trim() === "")
       throw new Error("--base requires a non-empty ref.");
+
+    const format = GATE_FORMATS.find(
+      (candidate) => candidate === values.format,
+    );
+    if (values.format !== undefined && format === undefined)
+      throw new Error("--format requires sarif, annotations, or markdown.");
+    if (format !== undefined && (json || list))
+      throw new Error("--format cannot be combined with --json or --list.");
 
     await bootstrapCodemap(opts);
     const { gates, root } = getCodemapConfig();
@@ -59,6 +73,9 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     const result = await runGates(gates, root, values.base);
     if (json) {
       emitJsonPayload(result);
+    } else if (format !== undefined) {
+      const text = formatGateResult(result, format);
+      if (text !== "") console.log(text);
     } else {
       console.log(`Gates: ${result.status}`);
       for (const [index, gate] of result.gates.entries()) {

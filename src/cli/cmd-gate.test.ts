@@ -372,3 +372,62 @@ it("keeps the base reindex separate from the live database configured at the bas
     { path: "entry.ts", name: "findingC", line_start: 2 },
   ]);
 });
+
+function setOutputGates() {
+  const sql =
+    "SELECT file_path, name, line_start FROM symbols WHERE name = 'entry'";
+  setGates(
+    { name: "within limit", sql, level: "error", max: 1 },
+    { name: "review entry", sql, level: "warning" },
+    { name: "block entry", sql, level: "error" },
+    { name: "mention entry", sql: "SELECT 1 AS total", level: "note" },
+  );
+  expect(run("--full").code).toBe(0);
+}
+
+it("reports each failed gate's name and level in SARIF", () => {
+  setOutputGates();
+  const result = run("gate", "--format", "sarif");
+  expect(result.code).toBe(1);
+  const sarif = JSON.parse(result.out);
+  expect(sarif.version).toBe("2.1.0");
+  expect(sarif.runs[0].results).toMatchObject([
+    {
+      ruleId: "codemap.gate.review entry",
+      level: "warning",
+      message: { text: "review entry: entry" },
+    },
+    {
+      ruleId: "codemap.gate.block entry",
+      level: "error",
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: "entry.ts" },
+            region: { startLine: 1 },
+          },
+        },
+      ],
+    },
+    { ruleId: "codemap.gate.mention entry", level: "note" },
+  ]);
+});
+
+it("annotates failed gates in config order and lists them first in markdown", () => {
+  setOutputGates();
+  const annotations = run("gate", "--format", "annotations");
+  expect(annotations.code).toBe(1);
+  expect(annotations.out.trim().split("\n")).toEqual([
+    "::warning file=entry.ts,line=1::review entry: entry",
+    "::error file=entry.ts,line=1::block entry: entry",
+    "::notice::mention entry: total=1",
+  ]);
+  const markdown = run("gate", "--format", "markdown");
+  expect(markdown.code).toBe(1);
+  expect(markdown.out.match(/^### .+$/gm)).toEqual([
+    "### review entry",
+    "### block entry",
+    "### mention entry",
+    "### within limit",
+  ]);
+});

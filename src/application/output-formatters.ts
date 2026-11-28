@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import type { GateConfig } from "../config";
 import {
   canonicalizeProjectFilePath,
   pathEscapesProjectRoot,
@@ -308,50 +309,93 @@ export interface AuditSarifDelta {
  * a location field omit `locations` per SARIF spec.
  */
 export function formatAuditSarif(deltas: AuditSarifDelta[]): string {
-  const rules = deltas.map((d) => ({
-    id: `codemap.audit.${d.key}-added`,
-    name: `audit-${d.key}-added`,
-    shortDescription: { text: `New ${d.key} since baseline` },
-    defaultConfiguration: { level: "warning" },
+  return formatFindingSarif(
+    deltas.map(({ key, added }) => ({
+      id: `codemap.audit.${key}-added`,
+      name: `audit-${key}-added`,
+      description: `New ${key} since baseline`,
+      level: "warning",
+      rows: added,
+      fallback: `new ${key}`,
+    })),
+  );
+}
+
+interface SarifFindingGroup {
+  id: string;
+  name: string;
+  description: string;
+  level: GateConfig["level"];
+  rows: Record<string, unknown>[];
+  fallback?: string;
+  messagePrefix?: string;
+}
+
+export function formatGateSarif(gates: GateFindingGroup[]): string {
+  return formatFindingSarif(
+    gates.map(({ name, level, rows }) => ({
+      id: `codemap.gate.${name}`,
+      name,
+      description: name,
+      level,
+      rows,
+      messagePrefix: name,
+    })),
+  );
+}
+
+function formatFindingSarif(groups: SarifFindingGroup[]): string {
+  const rules = groups.map(({ id, name, description, level }) => ({
+    id,
+    name,
+    shortDescription: { text: description },
+    defaultConfiguration: { level },
   }));
 
-  const results = deltas.flatMap((d) =>
-    d.added.map((row) => {
-      const ruleId = `codemap.audit.${d.key}-added`;
-      const locCol = detectLocationColumn(row);
-      // Files-added rows have only `path` (in the skip-set), so
-      // buildMessageText returns "(no message)". Fall back to "new <key>: <uri>".
-      const builtText = buildMessageText(row);
-      const messageText =
-        builtText === "(no message)" && locCol !== null
-          ? `new ${d.key}: ${row[locCol] as string}`
-          : builtText;
-      const result: Record<string, unknown> = {
-        ruleId,
-        level: "warning",
-        message: { text: messageText },
-      };
-      if (locCol !== null) {
-        const uri = row[locCol] as string;
-        const lineStartRaw = row["line_start"];
-        const lineEndRaw = row["line_end"];
-        const region: Record<string, number> = {};
-        if (typeof lineStartRaw === "number" && lineStartRaw > 0) {
-          region["startLine"] = lineStartRaw;
-        }
-        if (typeof lineEndRaw === "number" && lineEndRaw > 0) {
-          region["endLine"] = lineEndRaw;
-        }
-        const physicalLocation: Record<string, unknown> = {
-          artifactLocation: { uri },
+  const results = groups.flatMap(
+    ({ id, level, rows, fallback, messagePrefix }) =>
+      rows.map((row) => {
+        const locCol = detectLocationColumn(row);
+        // Files-added rows have only `path` (in the skip-set), so
+        // buildMessageText returns "(no message)". Fall back to "new <key>: <uri>".
+        const builtText = buildMessageText(row);
+        const messageText =
+          builtText === "(no message)" &&
+          locCol !== null &&
+          fallback !== undefined
+            ? `${fallback}: ${row[locCol] as string}`
+            : builtText;
+        const result: Record<string, unknown> = {
+          ruleId: id,
+          level,
+          message: {
+            text:
+              messagePrefix === undefined
+                ? messageText
+                : `${messagePrefix}: ${messageText}`,
+          },
         };
-        if (Object.keys(region).length > 0) {
-          physicalLocation["region"] = region;
+        if (locCol !== null) {
+          const uri = row[locCol] as string;
+          const lineStartRaw = row["line_start"];
+          const lineEndRaw = row["line_end"];
+          const region: Record<string, number> = {};
+          if (typeof lineStartRaw === "number" && lineStartRaw > 0) {
+            region["startLine"] = lineStartRaw;
+          }
+          if (typeof lineEndRaw === "number" && lineEndRaw > 0) {
+            region["endLine"] = lineEndRaw;
+          }
+          const physicalLocation: Record<string, unknown> = {
+            artifactLocation: { uri },
+          };
+          if (Object.keys(region).length > 0) {
+            physicalLocation["region"] = region;
+          }
+          result["locations"] = [{ physicalLocation }];
         }
-        result["locations"] = [{ physicalLocation }];
-      }
-      return result;
-    }),
+        return result;
+      }),
   );
 
   const sarif = {
@@ -375,7 +419,29 @@ export function formatAuditSarif(deltas: AuditSarifDelta[]): string {
   return JSON.stringify(sarif, null, 2);
 }
 
+interface GateFindingGroup {
+  name: string;
+  level: GateConfig["level"];
+  rows: Record<string, unknown>[];
+}
+
+export function formatGateAnnotations(gates: GateFindingGroup[]): string {
+  return gates
+    .map(({ name, level, rows }) =>
+      formatAnnotations({
+        rows,
+        recipeId: undefined,
+        level: level === "note" ? "notice" : level,
+        messagePrefix: name,
+      }),
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
 export interface AnnotationsOpts {
+  /** Prefix each message and allow annotations without a file location. */
+  messagePrefix?: string;
   rows: Record<string, unknown>[];
   /** Same `recipeId` shape as {@link FormatOpts}; not currently rendered (annotation lines don't carry rule id). */
   recipeId: string | undefined;
@@ -797,22 +863,28 @@ export function formatAnnotations(opts: AnnotationsOpts): string {
   const lines: string[] = [];
   for (const row of opts.rows) {
     const locCol = detectLocationColumn(row);
-    if (locCol === null) continue;
-    const file = row[locCol] as string;
+    if (locCol === null && opts.messagePrefix === undefined) continue;
     const lineStartRaw = row["line_start"];
     const lineN =
       typeof lineStartRaw === "number" && lineStartRaw > 0
         ? lineStartRaw
         : undefined;
-    const params: string[] = [`file=${escapeAnnotationProperty(file)}`];
-    if (lineN !== undefined) params.push(`line=${lineN}`);
+    const params: string[] = [];
+    if (locCol !== null) {
+      params.push(`file=${escapeAnnotationProperty(row[locCol] as string)}`);
+      if (lineN !== undefined) params.push(`line=${lineN}`);
+    }
     // Collapse internal whitespace runs into a single space so the message
     // is one logical line; THEN escape so the GH runner reads it back as
     // a single annotation (escaped %0A still terminates the command).
-    const message = escapeAnnotationData(
-      buildMessageText(row).replace(/\s+/g, " ").trim(),
-    );
-    lines.push(`::${level} ${params.join(",")}::${message}`);
+    const rowMessage = buildMessageText(row);
+    const text =
+      opts.messagePrefix === undefined
+        ? rowMessage
+        : `${opts.messagePrefix}: ${rowMessage}`;
+    const message = escapeAnnotationData(text.replace(/\s+/g, " ").trim());
+    const properties = params.length === 0 ? "" : ` ${params.join(",")}`;
+    lines.push(`::${level}${properties}::${message}`);
   }
   return lines.join("\n");
 }

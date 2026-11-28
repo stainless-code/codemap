@@ -13,6 +13,8 @@ import {
   resolveMergeBase,
   withWorktreeSnapshot,
 } from "./audit-worktree";
+import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
+import { renderGateComment } from "./pr-comment-engine";
 import { attachActions, executeQuery } from "./query-engine";
 import {
   getQueryRecipeActionsRendered,
@@ -23,6 +25,10 @@ import {
 import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
+
+function isGateRow(row: unknown): row is Record<string, unknown> {
+  return typeof row === "object" && row !== null && !Array.isArray(row);
+}
 
 function evaluateGate(
   gate: GateConfig,
@@ -96,6 +102,8 @@ function evaluateGate(
       rows = rows.map((row) => attachActions(row, actions));
     }
   }
+  if (!rows.every(isGateRow))
+    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
   const count = rows.length;
   const status = count > max ? "fail" : "pass";
   return { name, level, status, count, max, rows };
@@ -167,4 +175,30 @@ export async function runGates(
     );
   }
   return result;
+}
+
+export type GateEnvelope = Awaited<ReturnType<typeof runGates>>;
+
+export const GATE_FORMATS = ["sarif", "annotations", "markdown"] as const;
+export type GateFormat = (typeof GATE_FORMATS)[number];
+
+export function formatGateResult(
+  result: GateEnvelope,
+  format: GateFormat,
+): string {
+  const failed = result.gates.filter((gate) => gate.status === "fail");
+  switch (format) {
+    case "sarif": {
+      return formatGateSarif(failed);
+    }
+    case "annotations": {
+      return formatGateAnnotations(failed);
+    }
+    case "markdown": {
+      return renderGateComment(result.status, [
+        ...failed,
+        ...result.gates.filter((gate) => gate.status === "pass"),
+      ]);
+    }
+  }
 }
