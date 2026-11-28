@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { join } from "node:path";
 
 import { createCodemap } from "../api";
+import { isolatedMinimalFixture } from "../test-helpers/minimal-fixture";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
 
-const MINIMAL_ROOT = join(import.meta.dir, "../../fixtures/minimal");
+const MINIMAL_ROOT = isolatedMinimalFixture();
 const JSX_PATHS = [
   "src/bench/jsx-synthesis/PageShell.tsx",
   "src/bench/jsx-synthesis/ChildCard.tsx",

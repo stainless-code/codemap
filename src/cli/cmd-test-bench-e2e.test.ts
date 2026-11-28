@@ -6,9 +6,11 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { isolatedMinimalFixture } from "../test-helpers/minimal-fixture";
+
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
-const benchRoot = join(repoRoot, "fixtures", "minimal");
+const benchRoot = isolatedMinimalFixture();
 let bunBin: string | null = null;
 
 async function runCli(

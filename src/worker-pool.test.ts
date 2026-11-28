@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
+import { isolatedMinimalFixture } from "./test-helpers/minimal-fixture";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -15,7 +16,7 @@ import {
 } from "./worker-pool";
 
 const repoRoot = join(import.meta.dir, "..");
-const minimalRoot = join(repoRoot, "fixtures", "minimal");
+const minimalRoot = isolatedMinimalFixture();
 /** Mirrors `INLINE_PARSE_MAX` in `worker-pool.ts`. */
 const WORKER_POOL_INLINE_PARSE_MAX = 12;
 

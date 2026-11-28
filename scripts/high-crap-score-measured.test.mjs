@@ -9,16 +9,17 @@ import { join } from "node:path";
  */
 import { $ } from "bun";
 
+import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";
+
 const REPO_ROOT = join(import.meta.dir, "..");
+const fixtureRoot = isolatedMinimalFixture();
 
 async function indexFixtureMinimal() {
-  await $`rm -f fixtures/minimal/.codemap/index.db fixtures/minimal/.codemap/index.db-shm fixtures/minimal/.codemap/index.db-wal`
+  await $`rm -f ${fixtureRoot}/.codemap/index.db ${fixtureRoot}/.codemap/index.db-shm ${fixtureRoot}/.codemap/index.db-wal`
     .cwd(REPO_ROOT)
     .quiet();
-  await $`bun src/index.ts --full --root fixtures/minimal`
-    .cwd(REPO_ROOT)
-    .quiet();
-  await $`bun src/index.ts ingest-coverage coverage/coverage-final.json --root fixtures/minimal`
+  await $`bun src/index.ts --full --root ${fixtureRoot}`.cwd(REPO_ROOT).quiet();
+  await $`bun src/index.ts ingest-coverage coverage/coverage-final.json --root ${fixtureRoot}`
     .cwd(REPO_ROOT)
     .quiet();
 }
@@ -27,7 +28,7 @@ describe("high-crap-score measured override", () => {
   it("uses coverage_source measured when coverage row exists (now @ 100%)", async () => {
     await indexFixtureMinimal();
     const result =
-      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(result.exitCode).toBe(0);
@@ -41,15 +42,15 @@ describe("high-crap-score measured override", () => {
   });
 
   it("measured 0% overrides graph estimated tier (labyrinth @ 85% without ingest)", async () => {
-    await $`rm -f fixtures/minimal/.codemap/index.db fixtures/minimal/.codemap/index.db-shm fixtures/minimal/.codemap/index.db-wal`
+    await $`rm -f ${fixtureRoot}/.codemap/index.db ${fixtureRoot}/.codemap/index.db-shm ${fixtureRoot}/.codemap/index.db-wal`
       .cwd(REPO_ROOT)
       .quiet();
-    await $`bun src/index.ts --full --root fixtures/minimal`
+    await $`bun src/index.ts --full --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
 
     const before =
-      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(before.exitCode).toBe(0);
@@ -64,8 +65,8 @@ describe("high-crap-score measured override", () => {
     expect(labBefore.effective_coverage_pct).toBe(85);
 
     const overlayPath = join(
-      REPO_ROOT,
-      "fixtures/minimal/coverage/coverage-labyrinth-zero.json",
+      fixtureRoot,
+      "coverage/coverage-labyrinth-zero.json",
     );
     writeFileSync(
       overlayPath,
@@ -82,12 +83,12 @@ describe("high-crap-score measured override", () => {
         },
       }),
     );
-    await $`bun src/index.ts ingest-coverage coverage/coverage-labyrinth-zero.json --root fixtures/minimal`
+    await $`bun src/index.ts ingest-coverage coverage/coverage-labyrinth-zero.json --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
 
     const after =
-      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root fixtures/minimal`
+      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(after.exitCode).toBe(0);
@@ -102,13 +103,13 @@ describe("high-crap-score measured override", () => {
     expect(labAfter.effective_coverage_pct).toBe(0);
 
     unlinkSync(overlayPath);
-    await $`rm -f fixtures/minimal/.codemap/index.db fixtures/minimal/.codemap/index.db-shm fixtures/minimal/.codemap/index.db-wal`
+    await $`rm -f ${fixtureRoot}/.codemap/index.db ${fixtureRoot}/.codemap/index.db-shm ${fixtureRoot}/.codemap/index.db-wal`
       .cwd(REPO_ROOT)
       .quiet();
-    await $`bun src/index.ts --full --root fixtures/minimal`
+    await $`bun src/index.ts --full --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
-    await $`bun src/index.ts ingest-coverage coverage/coverage-final.json --root fixtures/minimal`
+    await $`bun src/index.ts ingest-coverage coverage/coverage-final.json --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
   });
