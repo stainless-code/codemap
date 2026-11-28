@@ -932,8 +932,9 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
       }
     }
 
-    // An unresolved chain records the last visited step of the full walk.
-    if (!terminal && !incomplete && skippedBranch) {
+    // Pruning can delay a visit to the same file and name through an alias cycle.
+    // Replay the full walk before returning a truncated chain.
+    if (skippedBranch && (incomplete || !terminal)) {
       return resolve(fromFile, fromName, false);
     }
     const end = incomplete ?? terminal ?? queue.at(-1);
