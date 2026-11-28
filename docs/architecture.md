@@ -824,13 +824,15 @@ Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.s
 
 ## Incremental Updates
 
+Full index runs apply the configured include globs and excluded directory names. In a Git worktree, those matches must also be tracked by Git or be untracked files accepted by `git ls-files --exclude-standard`. Outside a worktree, including when indexing an audit archive, discovery uses the configured patterns alone.
+
 The indexer uses git to detect changes since the last indexed commit:
 
 1. **Stores `last_indexed_commit`** (HEAD SHA) in the `meta` table after each run
 2. On next run, computes `git diff --name-only <last_commit>..HEAD` + `git status --porcelain`
-3. Filters changed files to those with a known extension **or** already present in the `files` table (so custom-extension files indexed during `--full` are re-indexed on subsequent incremental runs)
+3. Filters changed files to those with a known extension **or** already present in the `files` table (so custom-extension files indexed during `--full` are re-indexed on subsequent incremental runs). Git ignore rules exclude untracked candidates and remove previously indexed files that have become ignored.
 4. Only re-indexes changed files (SHA-256 content comparison), using DB-sourced `indexedPaths` for import resolution (skips full `collectFiles()` glob scan)
-5. Deleting a file cascades to rows owned by that file. The indexer also clears incoming import targets and removes incoming dependency edges.
+5. Deleting a file cascades to rows owned by that file. The indexer also clears incoming import targets and removes incoming dependency edges. Checks each indexed path for existence, including untracked files that disappear without a Git diff or status entry. Deleting from `files` cascades to related tables. Full-text rows are removed explicitly.
 6. Falls back to full rebuild if commit history is incompatible (e.g. force push, branch switch)
 
 When an incremental or targeted pass adds or removes files, the indexer retries unresolved local imports in unchanged files. On additions it also checks whether a newly indexed file takes precedence over an existing target. These lookups support relative paths, tsconfig aliases, and package-local imports and self-references while skipping the `node_modules` search. The indexer updates import targets and replaces affected dependency edges in the same transaction as the file changes, then includes affected importers in the binding refresh.

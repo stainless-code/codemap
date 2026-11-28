@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { LANG_MAP } from "../constants";
@@ -64,6 +64,7 @@ import {
   getStateDir,
   isPathExcluded,
 } from "../runtime";
+import { isRuntimeSwapActive } from "../runtime-swap";
 import { parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
@@ -119,8 +120,57 @@ function persistTierSubstrate(
   if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
 }
 
-export function collectFiles(): string[] {
+const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
+
+function listGitFiles(root: string): Set<string> | undefined {
+  const result = spawnSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+      maxBuffer: GIT_PATH_BUFFER_BYTES,
+    },
+  );
+  if (result.status === 0)
+    return new Set(result.stdout.split("\0").filter(Boolean));
+  if (
+    (result.error &&
+      "code" in result.error &&
+      result.error.code === "ENOENT") ||
+    result.stderr?.includes("not a git repository") ||
+    result.stderr?.includes("this operation must be run in a work tree")
+  ) {
+    return undefined;
+  }
+  throw (
+    result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
+  );
+}
+
+function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
+  if (paths.size === 0) return new Set();
+  const result = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    input: [...paths].join("\0") + "\0",
+    maxBuffer: GIT_PATH_BUFFER_BYTES,
+  });
+  if (result.status === 1) return new Set();
+  if (result.status === 0)
+    return new Set(result.stdout.split("\0").filter(Boolean));
+  throw (
+    result.error ??
+    new Error(`git check-ignore failed: ${result.stderr.trim()}`)
+  );
+}
+
+/** A Git archive has no working tree of its own, even inside another checkout. */
+export function collectFiles(commitOverride?: string): string[] {
   const root = getProjectRoot();
+  const fromArchive = commitOverride !== undefined && isRuntimeSwapActive();
+  const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
   // tinyglobby prunes those subtrees up-front instead of walking + post-
   // filtering. isPathExcluded stays as defense-in-depth for paths that
@@ -131,6 +181,7 @@ export function collectFiles(): string[] {
   const files: string[] = [];
   for (const path of matches) {
     if (isPathExcluded(path)) continue;
+    if (gitFiles !== undefined && !gitFiles.has(path)) continue;
     files.push(path);
   }
   return [...new Set(files)].sort();
@@ -156,7 +207,7 @@ function persistDynamicImports(
 // Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
 // history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
 // since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
-// Filter to extensions we index; `stat` splits live files vs deletions.
+// Filter to extensions we index and check for indexed paths that disappeared.
 export function getChangedFiles(db: CodemapDatabase): {
   changed: string[];
   deleted: string[];
@@ -189,11 +240,13 @@ export function getChangedFiles(db: CodemapDatabase): {
     );
     const statusResult = spawnSync(
       "git",
-      ["status", "--porcelain", "-z", "--no-renames"],
+      ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"],
       {
         cwd: root,
+        maxBuffer: GIT_PATH_BUFFER_BYTES,
       },
     );
+    if (diffResult.status !== 0 || statusResult.status !== 0) return null;
 
     const diffDeletedFromCommit: string[] = [];
     const diffFiles: string[] = [];
@@ -219,22 +272,36 @@ export function getChangedFiles(db: CodemapDatabase): {
     const existingHashes = getAllFileHashes(db);
     const allCandidates = [...new Set([...diffFiles, ...statusFiles])].filter(
       (f) => {
+        if (isPathExcluded(f)) return false;
         const ext = extname(f).toLowerCase();
         return ext in LANG_MAP || existingHashes.has(f);
       },
     );
+    const ignored = getGitIgnoredPaths(
+      root,
+      new Set([...existingHashes.keys(), ...allCandidates]),
+    );
 
     const changed: string[] = [];
-    const deleted: string[] = [];
+    const deleted = new Set(diffDeletedFromCommit);
+    for (const path of existingHashes.keys()) {
+      if (
+        ignored.has(path) ||
+        isPathExcluded(path) ||
+        !existsSync(join(root, path))
+      )
+        deleted.add(path);
+    }
     const sourceCache: ChangedSourceCache = new Map();
 
     for (const f of allCandidates) {
+      if (ignored.has(f)) continue;
       const absPath = join(root, f);
       let source: string;
       try {
         source = readFileSync(absPath, "utf-8");
       } catch {
-        deleted.push(f);
+        deleted.add(f);
         continue;
       }
       const hash = hashContent(source);
@@ -244,12 +311,13 @@ export function getChangedFiles(db: CodemapDatabase): {
       }
     }
 
-    const deletedAll = [...new Set([...deleted, ...diffDeletedFromCommit])];
+    const existingPaths = new Set(existingHashes.keys());
+    for (const path of deleted) existingPaths.delete(path);
 
     return {
       changed,
-      deleted: deletedAll,
-      existingPaths: new Set(existingHashes.keys()),
+      deleted: [...deleted],
+      existingPaths,
       sourceCache,
       existingHashes,
     };

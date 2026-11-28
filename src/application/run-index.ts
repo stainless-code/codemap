@@ -204,7 +204,7 @@ async function runCodemapIndexBody(
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       const collectStart = performance.now();
-      const files = collectFiles();
+      const files = collectFiles(options.commit);
       const collectMs = performance.now() - collectStart;
       const run = await indexFiles(db, files, true, undefined, {
         quiet,
