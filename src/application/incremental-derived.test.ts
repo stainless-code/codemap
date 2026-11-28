@@ -1,0 +1,152 @@
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { resolveCodemapConfig } from "../config";
+import { configureResolver } from "../resolver";
+import { initCodemap } from "../runtime";
+import { openCodemapDatabase } from "../sqlite-db";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { runCodemapIndex } from "./run-index";
+
+installCodemapTestTeardown();
+
+for (const mode of ["incremental", "files"] as const) {
+  test(`${mode}: recipes refresh cycles, barrel chains and added/deleted references; matches full`, async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "derived-refresh-")));
+    const db = openCodemapDatabase(":memory:");
+    const put = (path: string, source: string) =>
+      writeFileSync(join(root, path), source);
+    const git = (...args: string[]) => {
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([key]) => !key.startsWith("GIT_") && !key.startsWith("HUSKY"),
+        ),
+      );
+      const result = spawnSync("git", args, { cwd: root, env });
+      if (result.status !== 0) throw new Error(result.stderr.toString());
+    };
+    const recipe = (id: string, ...params: string[]) =>
+      db
+        .query<Record<string, unknown>>(
+          readFileSync(
+            new URL(`../../templates/recipes/${id}.sql`, import.meta.url),
+            "utf8",
+          ),
+        )
+        .all(...params);
+    const snapshot = () => ({
+      bindings: db
+        .query<
+          Record<string, unknown>
+        >(`SELECT r.file_path, r.line_start, r.column_start, r.name, r.kind,
+        s.file_path AS target_file, s.name AS target_name, s.line_start AS target_line,
+        b.resolution_kind, b.is_external FROM bindings b
+        JOIN "references" r ON r.id=b.reference_id LEFT JOIN symbols s ON s.id=b.resolved_symbol_id
+        ORDER BY r.file_path, r.line_start, r.column_start, r.kind`)
+        .all(),
+      cycles: recipe("circular-imports"),
+      chains: recipe("barrel-chains"),
+    });
+    const update = async (...files: string[]) => {
+      await runCodemapIndex(db, { mode, files, quiet: true });
+    };
+    try {
+      git("init", "-q");
+      git("config", "user.email", "test@example.com");
+      git("config", "user.name", "Test");
+      git("config", "commit.gpgsign", "false");
+      put(".gitignore", ".codemap/\n");
+      put("a.ts", "export const value = 1;\n");
+      put("b.ts", "import { value } from './a';\nexport const b = value;\n");
+      put("barrel.ts", "export { value } from './a';\n");
+      put("outer.ts", "export { value } from './barrel';\n");
+      put(
+        "consumer.ts",
+        "import { value } from './outer';\nexport const result = value;\n",
+      );
+      put("other.ts", "export const value = 2;\n");
+      git("add", ".");
+      git("commit", "-qm", "fixture");
+      initCodemap(resolveCodemapConfig(root, { include: ["**/*.ts"] }));
+      configureResolver(root, null);
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(recipe("circular-imports")).toEqual([]);
+      put("a.ts", "import { b } from './b';\nexport const value = b;\n");
+      await update("a.ts");
+      expect(recipe("circular-imports")).toHaveLength(2);
+      put("a.ts", "export const value = 3;\n");
+      await update("a.ts");
+      expect(recipe("circular-imports")).toEqual([]);
+      // Unchanged importers must bind to the replacement symbol id.
+      expect(recipe("find-symbol-references", "value", "a.ts")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ file_path: "b.ts" }),
+          expect.objectContaining({ file_path: "consumer.ts" }),
+        ]),
+      );
+      put(
+        "b.ts",
+        "import { value } from './a';\nexport const b = value + value;\n",
+      );
+      await update("b.ts");
+      expect(
+        recipe("find-symbol-references", "value", "a.ts").filter(
+          (r) => r.file_path === "b.ts" && r.line_start === 2,
+        ),
+      ).toHaveLength(2);
+      put("b.ts", "export const b = 0;\n");
+      await update("b.ts");
+      expect(
+        recipe("find-symbol-references", "value", "a.ts").filter(
+          (r) => r.file_path === "b.ts" && r.line_start === 2,
+        ),
+      ).toHaveLength(0);
+      put("barrel.ts", "export { value } from './other';\n");
+      await update("barrel.ts");
+      expect(recipe("barrel-chains")).toEqual([
+        expect.objectContaining({
+          from_file: "outer.ts",
+          to_file: "other.ts",
+          hops: 2,
+        }),
+        expect.objectContaining({
+          from_file: "barrel.ts",
+          to_file: "other.ts",
+          hops: 1,
+        }),
+      ]);
+      expect(recipe("find-symbol-references", "value", "other.ts")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ file_path: "consumer.ts" }),
+        ]),
+      );
+      put("a.ts", "import { b } from './b';\nexport const value = b;\n");
+      put(
+        "b.ts",
+        "import { value } from './a';\nexport const b = value + 0;\n",
+      );
+      await update("a.ts", "b.ts");
+      const withCycle = snapshot();
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(withCycle).toEqual(snapshot());
+      unlinkSync(join(root, "other.ts"));
+      await update("other.ts");
+      const incremental = snapshot();
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(incremental).toEqual(snapshot());
+    } finally {
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}

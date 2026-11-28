@@ -4,7 +4,7 @@
  * SCCs with a self-edge are also cycles. Other size-1 SCCs are filtered
  * out — the table only contains cyclic files.
  *
- * Runs once after the full index pass, reading from `dependencies` and
+ * Runs after each changed index pass, reading from `dependencies` and
  * writing to `module_cycles`. O(V + E) — handles 10k+ files in <100ms.
  */
 

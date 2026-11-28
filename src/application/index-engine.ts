@@ -62,6 +62,7 @@ import {
 import { parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
+  expandBindingResolveScope,
   persistBindings,
   persistReExportChains,
   resolveBindings,
@@ -480,6 +481,7 @@ export async function indexFiles(
   let skipped = 0;
   let parseFailures = 0;
   let heritageScopePaths: string[] | undefined;
+  let bindingScopePaths: string[] | undefined;
 
   if (fullRebuild) {
     const parseStart = performance.now();
@@ -536,6 +538,11 @@ export async function indexFiles(
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(parsedResults);
 
+    bindingScopePaths = expandBindingResolveScope(db, [
+      ...toParse,
+      ...readFailed,
+      ...(options?.deletedPaths ?? []),
+    ]);
     const transaction = db.transaction(() => {
       const deleted = options?.deletedPaths ?? [];
       if (deleted.length > 0) {
@@ -551,6 +558,16 @@ export async function indexFiles(
     });
 
     transaction();
+    bindingScopePaths = [
+      ...new Set([
+        ...bindingScopePaths,
+        ...expandBindingResolveScope(db, [
+          ...toParse,
+          ...readFailed,
+          ...(options?.deletedPaths ?? []),
+        ]),
+      ]),
+    ];
     heritageScopePaths = [
       ...new Set([
         ...filePaths,
@@ -581,12 +598,11 @@ export async function indexFiles(
 
   persistFileBarrelFlags(db);
 
-  // Pass-2 binding resolution per R.12 — full-rebuild only to honor
-  // R.10's <100ms targeted contract. Orphan-cleared until next full.
-  if (fullRebuild) {
+  // Refresh both old and new consumers after replacing the source rows.
+  if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
     const bindingsStart = performance.now();
-    const bindings = resolveBindings(db);
-    persistBindings(db, bindings);
+    const bindings = resolveBindings(db, bindingScopePaths);
+    persistBindings(db, bindings, bindingScopePaths);
     bindingsMs = performance.now() - bindingsStart;
 
     const cyclesStart = performance.now();
@@ -596,7 +612,9 @@ export async function indexFiles(
     const reExportStart = performance.now();
     persistReExportChains(db);
     reExportChainsMs = performance.now() - reExportStart;
+  }
 
+  if (fullRebuild) {
     const heritageStart = performance.now();
     const heritageRows = resolveTypeHeritage(db);
     persistTypeHeritageResolution(db, heritageRows);
