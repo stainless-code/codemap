@@ -309,11 +309,9 @@ jobs:
     needs: skip-ci
     if: needs['skip-ci'].outputs.skip != 'true'
     runs-on: ubuntu-latest
-    # Non-blocking until we've published codemap@<v1> matching the Action.
-    # Today the Action pulls codemap@latest from npm (currently 0.8.x), which works
-    # for `--version` but doesn't validate v1.x flags. Promote to a hard
-    # gate when v1.0.0 ships.
-    continue-on-error: true
+    # Hard gate since #291: `command: --version` exercises the composite
+    # plumbing + npm-pulled CLI without depending on v1-only flags, and the
+    # job has passed on every recent run. A failure blocks merge via ci-complete.
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -344,6 +342,7 @@ jobs:
         audit,
         dedupe,
         benchmark,
+        action-smoke,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -360,7 +359,8 @@ jobs:
             needs.docs.result != 'success' ||
             needs.audit.result != 'success' ||
             needs.dedupe.result != 'success' ||
-            needs.benchmark.result != 'success'
+            needs.benchmark.result != 'success' ||
+            needs['action-smoke'].result != 'success'
           )
         run: exit 1
 
