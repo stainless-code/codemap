@@ -310,15 +310,23 @@ jobs:
     if: needs['skip-ci'].outputs.skip != 'true'
     runs-on: ubuntu-latest
     # Hard gate since #291: `command: --version` exercises the composite
-    # plumbing + npm-pulled CLI without depending on v1-only flags, and the
-    # job has passed on every recent run. A failure blocks merge via ci-complete.
-    # `fail-on: any` (not `never`, as in the original non-blocking version) so a
-    # non-zero CLI exit actually fails the step.
+    # plumbing + package-manager-resolved CLI without depending on v1-only
+    # flags. A failure blocks merge via ci-complete. `fail-on: any` (not
+    # `never`, as in the original non-blocking version) so a non-zero CLI exit
+    # fails the step; `never` had hidden that the runner had no Bun, so the
+    # resolved `bunx` invocation never ran.
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+
+      # This repo has bun.lock, so the action resolves `bunx`; consumers that
+      # detect as Bun set up Bun the same way before `uses:`.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
 
       - name: Run the local-path action
         uses: ./
