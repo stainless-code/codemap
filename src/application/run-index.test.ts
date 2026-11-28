@@ -10,7 +10,14 @@ installCodemapTestTeardown();
 
 import { loadUserConfig, resolveCodemapConfig } from "../config";
 import type { CodemapDatabase } from "../db";
-import { closeDb, createTables, getMeta, openDb, setMeta } from "../db";
+import {
+  closeDb,
+  createSchema,
+  createTables,
+  getMeta,
+  openDb,
+  setMeta,
+} from "../db";
 import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
 import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
@@ -119,6 +126,92 @@ describe("runCodemapIndex", () => {
       ]);
     } finally {
       db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("ingest-churn refuses an older v41 index and preserves indexed files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-old-churn-index-"));
+    try {
+      writeFileSync(join(root, "source.ts"), "export const value = 1;");
+      writeFileSync(join(root, "churn.json"), "[]");
+      initCodemap(resolveCodemapConfig(root, {}));
+      configureResolver(root, null);
+      const db = openDb();
+      try {
+        await runCodemapIndex(db, { mode: "full", quiet: true });
+        db.run("ALTER TABLE import_specifiers DROP COLUMN imported_column");
+        db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line");
+
+        const ingest = Bun.spawnSync([
+          process.execPath,
+          "src/index.ts",
+          "--root",
+          root,
+          "ingest-churn",
+          "churn.json",
+          "--json",
+        ]);
+        expect(ingest.exitCode).toBe(1);
+        expect(
+          db.query("SELECT path FROM files WHERE path = 'source.ts'").all(),
+        ).toEqual([{ path: "source.ts" }]);
+        expect(ingest.stderr.toString()).toContain(
+          "index is from an older build",
+        );
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rebuilds an older v41 index once even when targeting files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-old-targeted-index-"));
+    try {
+      writeFileSync(join(root, "a.ts"), "export const a = 1;");
+      writeFileSync(join(root, "b.ts"), 'export { a } from "./a";');
+      initCodemap(resolveCodemapConfig(root, {}));
+      configureResolver(root, null);
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line");
+        const run = spyOn(db, "run");
+        const result = await runCodemapIndex(db, {
+          mode: "files",
+          files: ["b.ts"],
+          quiet: true,
+        });
+        expect(result.mode).toBe("full");
+        expect(
+          run.mock.calls.filter(([sql]) =>
+            sql.includes("DROP TABLE IF EXISTS files;"),
+          ),
+        ).toHaveLength(1);
+        expect(db.query("SELECT path FROM files ORDER BY path").all()).toEqual([
+          { path: "a.ts" },
+          { path: "b.ts" },
+        ]);
+        expect(
+          (
+            await runCodemapIndex(db, {
+              mode: "files",
+              files: ["b.ts"],
+              quiet: true,
+            })
+          ).mode,
+        ).toBe("files");
+        expect(
+          run.mock.calls.filter(([sql]) =>
+            sql.includes("DROP TABLE IF EXISTS files;"),
+          ),
+        ).toHaveLength(1);
+      } finally {
+        closeDb(db);
+      }
+    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });

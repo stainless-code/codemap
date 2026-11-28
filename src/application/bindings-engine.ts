@@ -764,7 +764,11 @@ export function resolveExportedSymbol(
   return { symbol, reExported: resolved !== null };
 }
 
-function loadExportGraph(db: CodemapDatabase, scoped = false) {
+function loadExportGraph(
+  db: CodemapDatabase,
+  scoped = false,
+  onWalk?: (queuedSteps: number) => void,
+) {
   const localNames = new Map<string, Map<string, string>>();
   const named = new Map<
     string,
@@ -875,6 +879,33 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
     return routes;
   }
 
+  const starCycleReachability = new Map<string, boolean>();
+  function reachesStarCycle(start: string, maxHops: number): boolean {
+    const key = `${start}\0${maxHops}`;
+    const cached = starCycleReachability.get(key);
+    if (cached !== undefined) return cached;
+
+    const ancestors = new Set<string>();
+    const remainingByFile = new Map<string, number>();
+    function visit(file: string, remaining: number): boolean {
+      if (ancestors.has(file)) return true;
+      if (remaining === 0 || (remainingByFile.get(file) ?? 0) >= remaining) {
+        return false;
+      }
+      remainingByFile.set(file, remaining);
+      ancestors.add(file);
+      loadFile(file);
+      for (const target of starTargets.get(file) ?? []) {
+        if (visit(target, remaining - 1)) return true;
+      }
+      ancestors.delete(file);
+      return false;
+    }
+    const reachesCycle = visit(start, maxHops);
+    starCycleReachability.set(key, reachesCycle);
+    return reachesCycle;
+  }
+
   const resolve = (
     fromFile: string,
     fromName: string,
@@ -884,7 +915,8 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
     const visited = new Set<string>();
     let terminal: (typeof queue)[number] | undefined;
     let incomplete: (typeof queue)[number] | undefined;
-    let skippedBranch = false;
+    const prunedSteps: typeof queue = [];
+    let hitDepthCutoff = false;
     for (const step of queue) {
       const { file, name, hops } = step;
       const key = `${file}\0${name}`;
@@ -898,6 +930,7 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
           terminal &&
           (terminal.file !== file || terminal.name !== localName)
         ) {
+          onWalk?.(queue.length);
           return null;
         }
         terminal ??= { file, name: localName, hops };
@@ -911,6 +944,7 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
           queue.push({ file: entry.file, name: entry.name, hops: hops + 1 });
         } else {
           incomplete ??= step;
+          if (entry.file) hitDepthCutoff = true;
         }
       } else if (targets?.size) {
         if (hops < MAX_REEXPORT_DEPTH) {
@@ -921,20 +955,30 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
               ? (routes.byName.get(name) ?? [])
               : targets;
           if (Array.isArray(branches) && branches.length < targets.size) {
-            skippedBranch = true;
+            prunedSteps.push(step);
           }
           for (const target of branches) {
             queue.push({ file: target, name, hops: hops + 1 });
           }
         } else {
           incomplete ??= step;
+          hitDepthCutoff = true;
         }
       }
     }
 
-    // Pruning can delay a visit to the same file and name through an alias cycle.
-    // Replay the full walk before returning a truncated chain.
-    if (skippedBranch && (incomplete || !terminal)) {
+    onWalk?.(queue.length);
+    // A pruned shortcut can delay a visit past the depth limit. A walk with
+    // only a star cycle left also needs the full queue to report its endpoint.
+    if (
+      prunedSteps.length > 0 &&
+      (hitDepthCutoff ||
+        (!incomplete &&
+          !terminal &&
+          prunedSteps.some(({ file, hops }) =>
+            reachesStarCycle(file, MAX_REEXPORT_DEPTH - hops),
+          )))
+    ) {
       return resolve(fromFile, fromName, false);
     }
     const end = incomplete ?? terminal ?? queue.at(-1);
@@ -953,9 +997,12 @@ function loadExportGraph(db: CodemapDatabase, scoped = false) {
 }
 
 /** Materialise named re-exports and unambiguous names exposed by star barrels. */
-export function resolveReExportChains(db: CodemapDatabase): ReExportChainRow[] {
+export function resolveReExportChains(
+  db: CodemapDatabase,
+  onWalk?: (queuedSteps: number) => void,
+): ReExportChainRow[] {
   const { localNames, named, starTargets, resolve, getStarRoutes } =
-    loadExportGraph(db);
+    loadExportGraph(db, false, onWalk);
 
   const out: ReExportChainRow[] = [];
   for (const [file, names] of named) {

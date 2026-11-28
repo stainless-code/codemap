@@ -773,32 +773,34 @@ export function createIndexes(db: CodemapDatabase) {
   `);
 }
 
-export function createSchema(db: CodemapDatabase) {
+const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
+  // Earlier v41 builds lack imported token positions.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column')",
+      )
+      .all().length !== 2,
+];
+
+export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   const hasMeta = db
-    .query<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='meta'",
-    )
+    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
     .get();
-  if (hasMeta) {
-    const row = db
-      .query<{ value: string }>("SELECT value FROM meta WHERE key = ?")
-      .get("schema_version");
-    if (row && row.value !== String(SCHEMA_VERSION)) {
-      console.log(
-        `  Schema version mismatch (${row.value} -> ${SCHEMA_VERSION}), rebuilding...`,
-      );
-      dropAll(db);
-    } else if (
-      row &&
-      !db
-        .query(
-          "SELECT 1 FROM pragma_table_info('import_specifiers') WHERE name = 'imported_column'",
-        )
-        .get()
-    ) {
-      // Earlier builds of this unreleased schema lack imported token positions.
-      dropAll(db);
-    }
+  if (!hasMeta) return false;
+
+  const version = getMeta(db, "schema_version");
+  if (version === undefined) return false;
+
+  return (
+    version !== String(SCHEMA_VERSION) ||
+    schemaRebuildChecks.some((check) => check(db))
+  );
+}
+
+export function createSchema(db: CodemapDatabase) {
+  if (schemaNeedsRebuild(db)) {
+    throw new Error("The index is from an older build. Run `codemap --full`.");
   }
 
   createTables(db);

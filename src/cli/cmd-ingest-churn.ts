@@ -117,6 +117,9 @@ export async function runIngestChurnCmd(opts: IngestChurnOpts): Promise<void> {
             : ""),
       );
     }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
   } finally {
     closeDb(db);
   }

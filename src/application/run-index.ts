@@ -5,6 +5,7 @@ import {
   getMeta,
   META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
+  schemaNeedsRebuild,
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
@@ -39,7 +40,6 @@ import type {
  */
 function detectFts5ToggleChange(
   db: CodemapDatabase,
-  mode: IndexMode,
   wantEnabled: boolean,
 ): boolean {
   const lastValue = getMeta(db, META_FTS5_ENABLED_KEY);
@@ -49,10 +49,6 @@ function detectFts5ToggleChange(
   }
   const lastEnabled = lastValue === "1";
   if (lastEnabled === wantEnabled) return false;
-  if (mode === "full") {
-    setMeta(db, META_FTS5_ENABLED_KEY, wantEnabled ? "1" : "0");
-    return false;
-  }
   console.error(
     `[fts5] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so source_fts is consistently populated.`,
   );
@@ -291,12 +287,13 @@ async function runCodemapIndexBody(
 
   const wantPerformance = options.performance === true;
 
-  // createSchema is idempotent; needed up-front so `meta` exists for the
-  // toggle read.
-  createSchema(db);
-  if (detectFts5ToggleChange(db, mode, config.fts5)) {
+  if (schemaNeedsRebuild(db)) {
     mode = "full";
-    setMeta(db, META_FTS5_ENABLED_KEY, config.fts5 ? "1" : "0");
+    if (!quiet) console.log("  Index schema changed, rebuilding...");
+  } else if (mode !== "full") {
+    // The toggle check reads meta, which may not exist on a fresh database.
+    createSchema(db);
+    if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
   }
 
   // Boundary rules track the resolved config exactly. The reconciler runs in

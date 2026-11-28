@@ -18,6 +18,7 @@ import {
   insertSymbols,
   listQueryBaselines,
   SCHEMA_VERSION,
+  schemaNeedsRebuild,
   setMeta,
   upsertQueryBaseline,
   upsertSourceFts,
@@ -61,7 +62,7 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("rebuilds earlier indexes missing imported token positions", () => {
+  it("refuses earlier indexes missing imported token positions", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createSchema(db);
@@ -69,9 +70,9 @@ describe("SQLite layer (in-memory)", () => {
       db.run("ALTER TABLE import_specifiers DROP COLUMN imported_column");
       setMeta(db, "last_indexed_commit", "stale");
 
-      createSchema(db);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
 
-      expect(getMeta(db, "last_indexed_commit")).toBeUndefined();
+      expect(getMeta(db, "last_indexed_commit")).toBe("stale");
       expect(getMeta(db, "schema_version")).toBe(String(SCHEMA_VERSION));
       expect(
         db
@@ -79,7 +80,7 @@ describe("SQLite layer (in-memory)", () => {
             "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column') ORDER BY name",
           )
           .all(),
-      ).toEqual([{ name: "imported_column" }, { name: "imported_line" }]);
+      ).toEqual([]);
     } finally {
       closeDb(db);
     }
@@ -448,7 +449,7 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("v27 on-disk schema rebuilds to 36 and preserves user-data tables", () => {
+  it("detects a v27 schema and preserves user-data tables across rebuild", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       const v27Sql = readFileSync(
@@ -491,6 +492,8 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).toBeNull();
 
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      dropAll(db);
       createSchema(db);
 
       expect(getMeta(db, "schema_version")).toBe(String(SCHEMA_VERSION));

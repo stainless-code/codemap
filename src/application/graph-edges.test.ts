@@ -27,6 +27,7 @@ import type { ReExportChainRow } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { executeAffectedTests } from "./affected-engine";
+import { resolveReExportChains } from "./bindings-engine";
 import { executeQuery } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeSql } from "./query-recipes";
@@ -1035,6 +1036,34 @@ describe("#366 barrel and import aliases", () => {
         "SELECT COUNT(*) AS count FROM re_export_chains WHERE from_file = 'wide.ts' AND truncated = 0",
       ),
     ).toEqual([{ count: 4_000 }]);
+  });
+
+  it("resolves a wide barrel of external re-exports without replaying each branch", async () => {
+    const exports = [];
+    for (let i = 0; i < 200; i++) {
+      exports.push(`export * from "./external${i}";`);
+      write(
+        `external${i}.ts`,
+        `export { ${Array.from({ length: 20 }, (_, j) => `n${i}_${j}`).join(", ")} } from "external-package";`,
+      );
+    }
+    write("wide.ts", exports.join("\n"));
+    await indexProject();
+
+    const db = openDb();
+    try {
+      let queuedSteps = 0;
+      const chains = resolveReExportChains(db, (steps) => {
+        queuedSteps += steps;
+      });
+      expect(
+        chains.filter((chain) => chain.from_file === "wide.ts"),
+      ).toHaveLength(4_000);
+      expect(chains.every((chain) => chain.truncated === 1)).toBe(true);
+      expect(queuedSteps).toBe(12_000);
+    } finally {
+      closeDb(db);
+    }
   });
 
   it.each(["untested-and-dead", "coverage-confirmed-dead"])(
