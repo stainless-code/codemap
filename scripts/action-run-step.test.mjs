@@ -24,8 +24,59 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ACTION_YML = join(import.meta.dirname, "..", "action.yml");
-const STEPS = Bun.YAML.parse(readFileSync(ACTION_YML, "utf8")).runs.steps;
+const CI_YML = join(
+  import.meta.dirname,
+  "..",
+  ".github",
+  "workflows",
+  "ci.yml",
+);
+const ACTION = Bun.YAML.parse(readFileSync(ACTION_YML, "utf8"));
+const ACTION_INPUTS = ACTION.inputs ?? {};
+const STEPS = ACTION.runs.steps;
+const CI = Bun.YAML.parse(readFileSync(CI_YML, "utf8"));
 const RUN_STEP = STEPS.find((step) => step.name === "Run codemap");
+
+/** The job's invocation of this repo's own Action (`uses: ./`). */
+const SMOKE_STEP = CI.jobs["action-smoke"].steps.find(
+  (step) => step.uses === "./",
+);
+
+/** Action input name → env var consumed by the run step. */
+const INPUT_TO_ENV = {
+  mode: "MODE",
+  recipe: "RECIPE",
+  params: "PARAMS",
+  baseline: "BASELINE",
+  "audit-base": "AUDIT_BASE",
+  "changed-since": "CHANGED_SINCE",
+  "group-by": "GROUP_BY",
+  command: "COMMAND",
+  format: "FORMAT",
+  "output-path": "OUTPUT_PATH",
+  "fail-on": "FAIL_ON",
+  "state-dir": "STATE_DIR",
+};
+
+/**
+ * Env the run step would see under the `action-smoke` job: action defaults
+ * overlaid with the job's `with:` block.
+ * @returns {Record<string, string>}
+ */
+function smokeEnv() {
+  if (!SMOKE_STEP) {
+    throw new Error("ci.yml action-smoke job has no step with `uses: ./`");
+  }
+  /** @type {Record<string, string>} */
+  const env = {};
+  for (const [input, key] of Object.entries(INPUT_TO_ENV)) {
+    env[key] = String(
+      SMOKE_STEP.with?.[input] ?? ACTION_INPUTS[input]?.default ?? "",
+    );
+  }
+  env.BASE_REF = "";
+  return env;
+}
 
 const STUB_EXEC = `#!/usr/bin/env bash
 : > "$ARGV_OUT"
@@ -222,6 +273,18 @@ describe("action.yml `Run codemap` step", () => {
       FAIL_ON: "any",
     });
 
+    expect(result.status).not.toBe(0);
+  });
+
+  it("fails when the CLI fails under the action-smoke job settings", () => {
+    // `fail-on: never` made the smoke job green even when codemap exited
+    // non-zero; derive the settings from ci.yml so that regression fails here.
+    const result = runCodemapStep({
+      ...smokeEnv(),
+      EXEC: Bun.which("false") ?? "/bin/false",
+    });
+
+    expect(result.stdout).toContain("--version");
     expect(result.status).not.toBe(0);
   });
 });
