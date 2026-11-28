@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +10,7 @@ import {
   STATE_CONFIG_BASENAMES,
   STATE_DB_NAME,
 } from "./application/state-dir";
+import { canonicalFsPath } from "./path-containment";
 
 async function readJsonFile(filePath: string): Promise<unknown> {
   if (typeof Bun !== "undefined") {
@@ -328,10 +329,10 @@ export function resolveCodemapConfig(
   opts: ResolveCodemapConfigOpts = {},
 ): ResolvedCodemapConfig {
   const parsed = user !== undefined ? parseCodemapUserConfig(user) : undefined;
-  // Match resolver real paths while retaining config support for absent roots.
-  const absRoot = existsSync(root) ? realpathSync(root) : resolve(root);
+  // Real paths, so root and state dir agree with oxc-resolver output.
+  const absRoot = canonicalFsPath(root);
   const stateDir = opts.stateDir
-    ? resolve(opts.stateDir)
+    ? canonicalFsPath(opts.stateDir)
     : resolveStateDir({ root: absRoot });
   const databasePath = parsed?.databasePath
     ? resolve(absRoot, parsed.databasePath)

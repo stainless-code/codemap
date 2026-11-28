@@ -4,10 +4,11 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import {
   DEFAULT_EXCLUDE_DIR_NAMES,
@@ -18,6 +19,7 @@ import {
   resolveCodemapConfig,
 } from "./config";
 import type { CodemapUserConfig } from "./config";
+import { canCreateSymlinks } from "./test/symlink-capable";
 
 describe("parseCodemapUserConfig / defineConfig", () => {
   it("accepts an empty object", () => {
@@ -69,6 +71,23 @@ describe("resolveCodemapConfig", () => {
     expect(r.include.length).toBe(DEFAULT_INCLUDE_PATTERNS.length);
     expect(r.excludeDirNames.has("node_modules")).toBe(true);
   });
+
+  it.skipIf(!canCreateSymlinks())(
+    "canonicalizes a symlinked state dir passed through by the bootstrap",
+    () => {
+      symlinkSync(dir, join(dir, "..", `${basename(dir)}-link`), "dir");
+      const linked = join(dir, "..", `${basename(dir)}-link`);
+      try {
+        const r = resolveCodemapConfig(linked, undefined, {
+          stateDir: join(linked, ".codemap"),
+        });
+        expect(r.root).toBe(dir);
+        expect(r.stateDir).toBe(join(dir, ".codemap"));
+      } finally {
+        rmSync(linked, { force: true });
+      }
+    },
+  );
 
   it("sets tsconfigPath when tsconfig.json exists", () => {
     writeFileSync(join(dir, "tsconfig.json"), "{}");

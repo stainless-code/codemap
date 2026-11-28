@@ -1,9 +1,12 @@
-import { extname, resolve } from "node:path";
+import { extname } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
 import type { ImportRow, DependencyRow } from "./db";
-import { projectRelativePathFromResolved } from "./path-containment";
+import {
+  canonicalFsPath,
+  projectRelativePathFromResolved,
+} from "./path-containment";
 import { isRuntimeSwapActive } from "./runtime-swap";
 
 let _projectRoot: string | null = null;
@@ -47,15 +50,15 @@ export function configureResolver(
   tsconfigPath: string | null,
 ): void {
   if (_projectRoot !== null && !isRuntimeSwapActive()) {
-    const current = resolve(_projectRoot);
-    const next = resolve(projectRoot);
+    const current = _projectRoot;
+    const next = canonicalFsPath(projectRoot);
     if (current !== next) {
       throw new Error(
         `Codemap: cannot switch resolver root from ${current} to ${next} in the same process`,
       );
     }
   }
-  _projectRoot = projectRoot;
+  _projectRoot = canonicalFsPath(projectRoot);
   _tsconfigPath = tsconfigPath;
   _resolvers = {};
 }

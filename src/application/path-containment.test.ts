@@ -1,9 +1,16 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  canonicalFsPath,
   pathRealpathEscapesProjectRoot,
   pathTraversesSymlinkOutsideRoot,
   projectRelativePathFromResolved,
@@ -181,6 +188,24 @@ describe("resolvePathWithinRoot", () => {
       writeFileSync(join(outside, "secret.ts"), "export const s = 1;\n");
       symlinkSync(join(outside, "secret.ts"), join(root, "escape.ts"));
       expect(resolvePathWithinRoot(root, "escape.ts")).toBeNull();
+    },
+  );
+});
+
+describe("canonicalFsPath", () => {
+  it.skipIf(!canCreateSymlinks())(
+    "resolves an existing path and a not-yet-created child through a symlinked ancestor to the same real path",
+    () => {
+      const base = realpathSync(mkdtempSync(join(tmpdir(), "codemap-canon-")));
+      mkdirSync(join(base, "real"));
+      symlinkSync(join(base, "real"), join(base, "alias"), "dir");
+      expect(canonicalFsPath(join(base, "alias"))).toBe(join(base, "real"));
+      const before = canonicalFsPath(join(base, "alias", "new", "deeper"));
+      expect(before).toBe(join(base, "real", "new", "deeper"));
+      mkdirSync(join(base, "real", "new", "deeper"), { recursive: true });
+      expect(canonicalFsPath(join(base, "alias", "new", "deeper"))).toBe(
+        before,
+      );
     },
   );
 });
