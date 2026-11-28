@@ -330,12 +330,18 @@ export function getChangedFiles(
       }
     }
 
+    // Only indexed paths can be deleted. `git status` keeps listing an
+    // uncommitted deletion after an earlier run removed it (#369), and commits
+    // can delete paths that were never indexed.
+    const deletedIndexed = [...deleted].filter((path) =>
+      existingHashes.has(path),
+    );
     const existingPaths = new Set(existingHashes.keys());
-    for (const path of deleted) existingPaths.delete(path);
+    for (const path of deletedIndexed) existingPaths.delete(path);
 
     return {
       changed,
-      deleted: [...deleted],
+      deleted: deletedIndexed,
       existingPaths,
       sourceCache,
       existingHashes,

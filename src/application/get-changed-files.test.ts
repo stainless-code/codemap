@@ -54,6 +54,35 @@ afterEach(() => {
 });
 
 describe("getChangedFiles", () => {
+  it("reports a deletion only while the path is still indexed (#369)", () => {
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/kept.ts"), "export const k = 1;\n");
+    writeFileSync(join(projectRoot, "src/gone.ts"), "export const g = 1;\n");
+    writeFileSync(join(projectRoot, "src/never.ts"), "export const n = 1;\n");
+    const base = commitAll("add files");
+    // Uncommitted deletion (git status ` D`) and one committed after `base`.
+    rmSync(join(projectRoot, "src/gone.ts"));
+    git(["rm", "-q", "src/never.ts"]);
+    git(["commit", "-q", "-m", "drop never", "--no-gpg-sign"]);
+
+    const db = openDb();
+    try {
+      createTables(db);
+      // gone.ts was removed by an earlier incremental run; never.ts was never indexed.
+      db.run(
+        "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/kept.ts', 'old', 1, 1, 'typescript', 1, 1)",
+      );
+      setMeta(db, "last_indexed_commit", base);
+
+      const delta = getChangedFiles(db);
+      expect(delta).not.toBeNull();
+      expect(delta!.deleted).toEqual([]);
+      expect(delta!.changed).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("treats committed renames as delete old path + change new path", () => {
     mkdirSync(join(projectRoot, "src"), { recursive: true });
     writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
