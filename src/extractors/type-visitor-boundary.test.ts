@@ -106,6 +106,8 @@ function extractCorpus(): Record<string, unknown> {
 
 describe("typed visitor boundary extraction compatibility", () => {
   it("matches every base extractor table for fixtures and edge cases", () => {
+    // For intentional extraction changes, temporarily write actual as JSON (two-space indent)
+    // to the baseline above, then rerun this test and review every changed field.
     const actual = extractCorpus();
     expect(Object.keys(actual).sort()).toEqual(Object.keys(baseline).sort());
     expect(actual).toEqual(baseline);
