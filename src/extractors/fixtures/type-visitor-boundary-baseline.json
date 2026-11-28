@@ -1642,6 +1642,186 @@
     "markers": [],
     "importSources": []
   },
+  "__edge__/rest-parameters.ts": {
+    "parseErrors": [],
+    "symbols": [
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "RestParamShapes",
+        "kind": "interface",
+        "line_start": 1,
+        "line_end": 7,
+        "signature": "interface RestParamShapes",
+        "is_exported": 1,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": null,
+        "visibility": null,
+        "name_column_start": 17,
+        "name_column_end": 32,
+        "scope_local_id": 0
+      }
+    ],
+    "imports": [],
+    "importSpecifiers": [],
+    "exports": [
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "RestParamShapes",
+        "kind": "type",
+        "is_default": 0,
+        "re_export_source": null,
+        "re_export_imported_name": null,
+        "line_start": 1,
+        "line_end": 7,
+        "column_start": 17,
+        "column_end": 32,
+        "local_line": 1,
+        "local_column": 17,
+        "is_re_export": 0
+      }
+    ],
+    "components": [],
+    "markers": [],
+    "typeMembers": [
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "symbol_name": "RestParamShapes",
+        "name": "call",
+        "type": "(...) => void",
+        "is_optional": 0,
+        "is_readonly": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "symbol_name": "RestParamShapes",
+        "name": "after",
+        "type": "(value, ...) => void",
+        "is_optional": 0,
+        "is_readonly": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "symbol_name": "RestParamShapes",
+        "name": "f",
+        "type": null,
+        "is_optional": 0,
+        "is_readonly": 0
+      }
+    ],
+    "typeHeritage": [],
+    "calls": [],
+    "scopes": [
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "local_id": 0,
+        "kind": "module",
+        "parent_local_id": null,
+        "line_start": 1,
+        "line_end": 1,
+        "owner_symbol_name": null
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "local_id": 1,
+        "kind": "interface",
+        "parent_local_id": 0,
+        "line_start": 0,
+        "line_end": 0,
+        "owner_symbol_name": "RestParamShapes"
+      }
+    ],
+    "references": [
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "args",
+        "line_start": 2,
+        "column_start": 10,
+        "column_end": 14,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "value",
+        "line_start": 3,
+        "column_start": 8,
+        "column_end": 22,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "rest",
+        "line_start": 3,
+        "column_start": 27,
+        "column_end": 31,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "args",
+        "line_start": 4,
+        "column_start": 6,
+        "column_end": 10,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "values",
+        "line_start": 5,
+        "column_start": 10,
+        "column_end": 16,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 0
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "xs",
+        "line_start": 6,
+        "column_start": 9,
+        "column_end": 11,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 0
+      }
+    ],
+    "fileMetrics": {
+      "file_path": "__edge__/rest-parameters.ts",
+      "total_lines": 8,
+      "code_lines": 7,
+      "blank_lines": 1,
+      "comment_lines": 0,
+      "let_count": 0,
+      "const_count": 0,
+      "var_count": 0,
+      "function_count": 0,
+      "arrow_count": 0,
+      "class_count": 0,
+      "interface_count": 1,
+      "export_count": 1
+    },
+    "functionParams": [],
+    "runtimeMarkers": [],
+    "testSuites": [],
+    "dynamicImports": [],
+    "jsxElements": [],
+    "jsxAttributes": [],
+    "asyncCalls": [],
+    "tryCatchRows": [],
+    "decorators": [],
+    "jsdocTags": [],
+    "hasSideEffects": 0
+  },
   "src/__tests__/smoke.test.ts": {
     "parseErrors": [],
     "symbols": [],

@@ -55,6 +55,14 @@ export class Decorated {
   "__edge__/class-arrow-complexity.ts": `export class ArrowHolder { handler = (n: number) => { if (n > 0) return n; return 0; }; }
 `,
   "__edge__/numeric-type-key.ts": `export type NumericKeys = { 1: string; "named": number; };\n`,
+  "__edge__/rest-parameters.ts": `export interface RestParamShapes {
+  call(...args: string[]): void;
+  after(value: boolean, ...rest: number[]): void;
+  (...args: string[]): void;
+  new (...values: number[]): object;
+  f: (...xs: number[]) => void;
+}
+`,
   "__edge__/percentage.css": `:root { --width: 50%; }
 `,
 };

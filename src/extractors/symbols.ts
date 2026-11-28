@@ -613,7 +613,13 @@ function extractObjectMembers(
       const params = m.params;
       let paramStr = "";
       if (params?.length) {
-        paramStr = params.map(parameterName).join(", ");
+        // Preserve the base extractor's formatting: it cannot name a rest
+        // parameter and records it as "...".
+        paramStr = params
+          .map((param) =>
+            param.type === "RestElement" ? "..." : parameterName(param),
+          )
+          .join(", ");
       }
       type = `(${paramStr})${rtStr ? ` => ${rtStr}` : ""}`;
     } else {
