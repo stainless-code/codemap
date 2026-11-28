@@ -130,7 +130,7 @@ export async function runGates(
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = introduced ?? changed;
   let changedFiles: Set<string> | undefined;
-  function evaluate(baseDb?: CodemapDatabase) {
+  function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const gates = config.map((gate) =>
       evaluateGate(gate, root, baseDb, changedFiles),
     );
