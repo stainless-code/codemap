@@ -91,21 +91,25 @@ function printResolutionCoverage(coverage: ResolutionCoverage): void {
   console.log(`  ───────────────────────────────────`);
   console.log(`  ${"resolved:".padEnd(14)}${coverage.resolved}`);
   console.log(`  ${"external:".padEnd(14)}${coverage.external}`);
-  const percent =
-    coverage.resolved + coverage.unresolved === 0
-      ? "0.0"
-      : (coverage.unresolved_ratio * 100).toFixed(1);
-  console.log(
-    `  ${"unresolved:".padEnd(14)}${coverage.unresolved}  (${percent}% of local imports)`,
-  );
-  if (coverage.top_unresolved.length > 0) {
-    console.log(`  ───────────────────────────────────`);
-    console.log(`  Top unresolved specifiers`);
-    for (const row of coverage.top_unresolved) {
-      console.log(`    ${row.specifier.padEnd(30)}${row.count}`);
-    }
-  }
+  console.log(`  ${"not_indexed:".padEnd(14)}${coverage.not_indexed}`);
+  console.log(`  ${"unresolved:".padEnd(14)}${coverage.unresolved}`);
+  const percent = (coverage.unresolved_ratio * 100).toFixed(1);
+  console.log(`  ${percent}% of local imports lack graph edges`);
+  printTopSpecifiers("Top unresolved specifiers", coverage.top_unresolved);
+  printTopSpecifiers("Top non-indexed specifiers", coverage.top_not_indexed);
   console.log();
+}
+
+function printTopSpecifiers(
+  label: string,
+  rows: ResolutionCoverage["top_unresolved"],
+): void {
+  if (rows.length === 0) return;
+  console.log(`  ───────────────────────────────────`);
+  console.log(`  ${label}`);
+  for (const row of rows) {
+    console.log(`    ${row.specifier.padEnd(30)}${row.count}`);
+  }
 }
 
 function patchPerformanceJsonWithChurn(churnMs: number): void {

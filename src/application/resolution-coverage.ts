@@ -12,23 +12,15 @@ import { getProjectRoot, getTsconfigPath } from "../runtime";
  * so the counts and the top unresolved specifiers are surfaced after indexing,
  * in `context` / index freshness, and as a warning on empty graph results.
  *
- * Classification (every `imports` row with `resolved_path IS NULL`):
+ * The resolver records the target path before checking whether it is indexed.
+ * Join that path to `files` to count graph-resolvable imports. Targets in
+ * `node_modules` are external. Other in-root targets missing from the index
+ * count as `not_indexed`.
  *
- * - **external** — a bare specifier that is not a project-local reference:
- *   not relative (`./`, `../`), not absolute (`/`), not a Node subpath import
- *   (`#...`), not a configured tsconfig `compilerOptions.paths` alias, and
- *   not the `package.json` self-reference (`name` or `name/...`). Node/Bun
- *   builtins (`node:fs`), URL schemes, and installed/uninstalled packages land
- *   here. Path aliases are read from the configured tsconfig only — aliases
- *   inherited through `extends` are not inspected, which can under-count
- *   unresolved alias misses but never produces a false alarm.
- * - **unresolved** — everything else: relative/absolute specifiers, `#`
- *   subpath imports, tsconfig aliases, and package self-references that the
- *   resolver could not map to an indexed file.
- *
- * `resolved` counts rows with a non-null `resolved_path`. `unresolved_ratio`
- * is `unresolved / (resolved + unresolved)` — external imports are expected
- * not to resolve and stay out of the denominator.
+ * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
+ * aliases, and package self-references count as unresolved. Other bare
+ * specifiers count as external. Aliases come from the configured tsconfig,
+ * which can miss aliases inherited through `extends`.
  */
 
 export interface UnresolvedSpecifier {
@@ -39,16 +31,20 @@ export interface UnresolvedSpecifier {
 export interface ResolutionCoverage {
   /** Total `imports` rows inspected. */
   total: number;
-  /** Rows with a `resolved_path` pointing at an indexed file. */
+  /** Rows that resolved to an indexed local file. */
   resolved: number;
-  /** Bare specifiers that are expected to live outside the project. */
+  /** Bare specifiers expected outside the project, or targets under `node_modules`. */
   external: number;
-  /** Local specifiers (relative / alias / self-reference) that failed. */
+  /** Local specifiers that resolved to a root path outside the indexed set. */
+  not_indexed: number;
+  /** Local specifiers (relative / alias / self-reference) that failed to resolve. */
   unresolved: number;
-  /** `unresolved / (resolved + unresolved)`, rounded to 3 decimals; 0 when no local candidates. */
+  /** `(unresolved + not_indexed) / (resolved + unresolved + not_indexed)`, rounded to 3 decimals; 0 when no local candidates. */
   unresolved_ratio: number;
   /** Highest-count unresolved specifiers, `count` desc then `specifier` asc. */
   top_unresolved: UnresolvedSpecifier[];
+  /** Highest-count not-indexed specifiers, same ordering. */
+  top_not_indexed: UnresolvedSpecifier[];
 }
 
 export interface ResolutionCoverageContext {
@@ -85,8 +81,9 @@ interface SpecifierClassifierContext {
 }
 
 /**
- * Compute coverage from the existing `imports` rows — no new table, no
- * resolver changes. Reads `source` + `resolved_path` for every import.
+ * Compute coverage from the existing `imports` rows joined to `files` — no
+ * new table, no resolver changes. `resolved_path` alone over-counts: the
+ * resolver records it before checking whether the target is indexed.
  */
 export function computeResolutionCoverage(
   db: CodemapDatabase,
@@ -100,19 +97,32 @@ export function computeResolutionCoverage(
   };
 
   const rows = db
-    .query<{ source: string; resolved_path: string | null }>(
-      "SELECT source, resolved_path FROM imports",
+    .query<{ source: string; resolved_path: string | null; indexed: number }>(
+      `SELECT i.source AS source,
+              i.resolved_path AS resolved_path,
+              CASE WHEN f.path IS NULL THEN 0 ELSE 1 END AS indexed
+         FROM imports i
+         LEFT JOIN files f ON f.path = i.resolved_path`,
     )
     .all();
 
   let resolved = 0;
   let external = 0;
+  let notIndexed = 0;
   let unresolved = 0;
   const unresolvedBySpecifier = new Map<string, number>();
+  const notIndexedBySpecifier = new Map<string, number>();
 
   for (const row of rows) {
     if (row.resolved_path !== null) {
-      resolved++;
+      if (isDependencyInstallPath(row.resolved_path)) {
+        external++;
+      } else if (row.indexed === 1) {
+        resolved++;
+      } else {
+        notIndexed++;
+        increment(notIndexedBySpecifier, row.source);
+      }
       continue;
     }
     if (isExternalImportSpecifier(row.source, classifier)) {
@@ -120,27 +130,39 @@ export function computeResolutionCoverage(
       continue;
     }
     unresolved++;
-    unresolvedBySpecifier.set(
-      row.source,
-      (unresolvedBySpecifier.get(row.source) ?? 0) + 1,
-    );
+    increment(unresolvedBySpecifier, row.source);
   }
 
-  const local = resolved + unresolved;
-  const topUnresolved = [...unresolvedBySpecifier.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, TOP_UNRESOLVED_LIMIT)
-    .map(([specifier, count]) => ({ specifier, count }));
-
+  const local = resolved + unresolved + notIndexed;
   return {
     total: rows.length,
     resolved,
     external,
+    not_indexed: notIndexed,
     unresolved,
     unresolved_ratio:
-      local === 0 ? 0 : Math.round((unresolved / local) * 1000) / 1000,
-    top_unresolved: topUnresolved,
+      local === 0
+        ? 0
+        : Math.round(((unresolved + notIndexed) / local) * 1000) / 1000,
+    top_unresolved: topSpecifiers(unresolvedBySpecifier),
+    top_not_indexed: topSpecifiers(notIndexedBySpecifier),
   };
+}
+
+function increment(counts: Map<string, number>, key: string): void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
+function topSpecifiers(counts: Map<string, number>): UnresolvedSpecifier[] {
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, TOP_UNRESOLVED_LIMIT)
+    .map(([specifier, count]) => ({ specifier, count }));
+}
+
+/** Installed-package targets live outside the local graph even under the root. */
+function isDependencyInstallPath(relativePath: string): boolean {
+  return /(^|\/)node_modules\//.test(relativePath);
 }
 
 /**
@@ -176,18 +198,19 @@ export function graphEmptyWarning(
   coverage: ResolutionCoverage | null,
 ): string | null {
   if (coverage === null) return null;
-  const local = coverage.resolved + coverage.unresolved;
+  const local = coverage.resolved + coverage.unresolved + coverage.not_indexed;
   if (local < GRAPH_UNRESOLVED_MIN_LOCAL_SPECIFIERS) return null;
   if (coverage.unresolved_ratio < GRAPH_UNRESOLVED_RATIO_WARNING_THRESHOLD) {
     return null;
   }
   const percent = Math.round(coverage.unresolved_ratio * 100);
-  const top = coverage.top_unresolved
+  const failed = coverage.unresolved + coverage.not_indexed;
+  const top = [...coverage.top_unresolved, ...coverage.top_not_indexed]
     .slice(0, 3)
     .map((row) => `${row.specifier} (${row.count})`)
     .join(", ");
-  const topSuffix = top.length > 0 ? `; top unresolved: ${top}` : "";
-  return `Graph result is empty, but ${coverage.unresolved} of ${local} local import specifiers (${percent}%) are unresolved in this index${topSuffix}. Fix tsconfig \`paths\`/\`include\` or the import paths, then run \`codemap --full\` to rebuild graph edges.`;
+  const topSuffix = top.length > 0 ? `; top: ${top}` : "";
+  return `Graph result is empty, but ${failed} of ${local} local import specifiers (${percent}%) do not produce dependency edges in this index (unresolved: ${coverage.unresolved}, not indexed: ${coverage.not_indexed})${topSuffix}. Fix tsconfig \`paths\`/\`include\` or the import paths, then run \`codemap --full\` to rebuild graph edges.`;
 }
 
 function parseResolutionCoverage(value: string): ResolutionCoverage | null {
@@ -197,9 +220,11 @@ function parseResolutionCoverage(value: string): ResolutionCoverage | null {
       typeof parsed.total !== "number" ||
       typeof parsed.resolved !== "number" ||
       typeof parsed.external !== "number" ||
+      typeof parsed.not_indexed !== "number" ||
       typeof parsed.unresolved !== "number" ||
       typeof parsed.unresolved_ratio !== "number" ||
-      !Array.isArray(parsed.top_unresolved)
+      !Array.isArray(parsed.top_unresolved) ||
+      !Array.isArray(parsed.top_not_indexed)
     ) {
       return null;
     }
@@ -207,19 +232,27 @@ function parseResolutionCoverage(value: string): ResolutionCoverage | null {
       total: parsed.total,
       resolved: parsed.resolved,
       external: parsed.external,
+      not_indexed: parsed.not_indexed,
       unresolved: parsed.unresolved,
       unresolved_ratio: parsed.unresolved_ratio,
-      top_unresolved: parsed.top_unresolved.filter(
-        (row): row is UnresolvedSpecifier =>
-          row !== null &&
-          typeof row === "object" &&
-          typeof (row as UnresolvedSpecifier).specifier === "string" &&
-          typeof (row as UnresolvedSpecifier).count === "number",
-      ),
+      top_unresolved: parseSpecifierRows(parsed.top_unresolved),
+      top_not_indexed: parseSpecifierRows(parsed.top_not_indexed),
     };
   } catch {
     return null;
   }
+}
+
+function parseSpecifierRows(value: unknown[]): UnresolvedSpecifier[] {
+  return value.filter(
+    (row): row is UnresolvedSpecifier =>
+      row !== null &&
+      typeof row === "object" &&
+      "specifier" in row &&
+      typeof row.specifier === "string" &&
+      "count" in row &&
+      typeof row.count === "number",
+  );
 }
 
 function optionalRuntimeRoot(): string | null {

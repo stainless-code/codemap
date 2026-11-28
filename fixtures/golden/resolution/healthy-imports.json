@@ -2,7 +2,9 @@
   "total": 2,
   "resolved": 2,
   "external": 0,
+  "not_indexed": 0,
   "unresolved": 0,
   "unresolved_ratio": 0,
-  "top_unresolved": []
+  "top_unresolved": [],
+  "top_not_indexed": []
 }

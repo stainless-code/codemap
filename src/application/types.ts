@@ -102,9 +102,9 @@ export interface IndexResult {
   /** Row counts per table after the run completed. */
   stats: IndexTableStats;
   /**
-   * Import resolution coverage for the index after the run: resolved /
-   * external / unresolved counts plus the highest-count unresolved
-   * specifiers. Same snapshot as `context` and `index_freshness`.
+   * Import resolution counts and the specifiers most often unresolved or
+   * resolved to files outside the index. Same snapshot as `context` and
+   * `index_freshness`.
    */
   resolution_coverage: ResolutionCoverage;
   /** Set when no file bodies were indexed (already fresh, empty `files` list, or deletions-only pass). */

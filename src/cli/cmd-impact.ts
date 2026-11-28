@@ -311,6 +311,9 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
   if (result.skipped_scope !== undefined) {
     console.error(`# skipped scope: ${result.skipped_scope.reason}`);
   }
+  if (result.warning !== undefined) {
+    console.error(`# warning: ${result.warning}`);
+  }
   if (!summaryOnly) {
     for (const m of result.matches) {
       const label =

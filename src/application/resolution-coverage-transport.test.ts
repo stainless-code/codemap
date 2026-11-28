@@ -96,7 +96,7 @@ async function postTool(
   port: number,
   name: string,
   body: unknown,
-): Promise<{ json: any; headers: Headers }> {
+): Promise<{ json: any; headers: Headers; status: number }> {
   await createCodemap({ root: httpRoot });
   const r = await fetch(`http://127.0.0.1:${port}/tool/${name}`, {
     method: "POST",
@@ -104,6 +104,7 @@ async function postTool(
     body: JSON.stringify(body),
   });
   return {
+    status: r.status,
     headers: r.headers,
     json: r.headers.get("content-type")?.includes("json")
       ? await r.json()
@@ -229,6 +230,24 @@ describe("HTTP resolution coverage — unresolvable fixture", () => {
     const r = await postTool(port, "affected", { paths: ["src/isolated.ts"] });
     expect(r.json).toEqual([]);
     expect(r.headers.get("x-codemap-graph-warning")).toContain("unresolved");
+  }, 60_000);
+});
+
+describe("HTTP resolution coverage — non-Latin specifiers", () => {
+  let port = 0;
+  beforeAll(async () => {
+    const root = await indexedFixture("non-latin-imports");
+    port = await startHttpServer(root);
+  }, 60_000);
+
+  it("returns an ASCII graph warning header for non-Latin specifiers", async () => {
+    const r = await postTool(port, "affected", { paths: ["src/isolated.ts"] });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual([]);
+    const header = r.headers.get("x-codemap-graph-warning");
+    expect(header).toMatch(/^[ -~]+$/);
+    const warning = decodeURIComponent(header ?? "");
+    expect(warning).toContain("./未生成-a");
   }, 60_000);
 });
 

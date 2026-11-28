@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -37,15 +44,6 @@ async function indexFixture(name: string) {
   return { root, cm, result };
 }
 
-interface CoverageShape {
-  total: number;
-  resolved: number;
-  external: number;
-  unresolved: number;
-  unresolved_ratio: number;
-  top_unresolved: Array<{ specifier: string; count: number }>;
-}
-
 function readImpactWarning(target: string): string | undefined {
   const db = openDb();
   try {
@@ -58,18 +56,83 @@ function readImpactWarning(target: string): string | undefined {
 describe("resolution coverage — index result", () => {
   test("unresolvable fixture matches the coverage golden", async () => {
     const { result } = await indexFixture("unresolvable-imports");
-    expect(
-      (result as unknown as { resolution_coverage?: CoverageShape })
-        .resolution_coverage,
-    ).toEqual(unresolvableGolden);
+    expect(result.resolution_coverage).toEqual(unresolvableGolden);
   });
 
   test("healthy fixture matches the coverage golden", async () => {
     const { result } = await indexFixture("healthy-imports");
-    expect(
-      (result as unknown as { resolution_coverage?: CoverageShape })
-        .resolution_coverage,
-    ).toEqual(healthyGolden);
+    expect(result.resolution_coverage).toEqual(healthyGolden);
+  });
+
+  test("excluded local files and node_modules targets are not counted as resolved", async () => {
+    const root = realpathSync(
+      mkdtempSync(join(tmpdir(), "codemap-excluded-imports-")),
+    );
+    temporaryDirs.push(root);
+    mkdirSync(join(root, "src"), { recursive: true });
+    mkdirSync(join(root, "vendor"), { recursive: true });
+    mkdirSync(join(root, "node_modules/pkg"), { recursive: true });
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ name: "excluded-imports-fixture" }),
+    );
+    const vendors = ["a", "b", "c", "d", "e", "f"];
+    for (const name of vendors) {
+      writeFileSync(
+        join(root, `vendor/${name}.ts`),
+        `export const ${name} = 1;\n`,
+      );
+    }
+    writeFileSync(
+      join(root, "src/entry.ts"),
+      [
+        ...vendors.map((name) => `import "../vendor/${name}";`),
+        `import "pkg";`,
+        `import "./isolated";`,
+        "export const entry = 1;",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(root, "src/isolated.ts"),
+      "export function isolatedFn(): number {\n  return 1;\n}\n",
+    );
+    writeFileSync(
+      join(root, "node_modules/pkg/package.json"),
+      JSON.stringify({ name: "pkg", main: "index.js" }),
+    );
+    writeFileSync(
+      join(root, "node_modules/pkg/index.js"),
+      "module.exports = 1;\n",
+    );
+
+    const cm = await createCodemap({ root });
+    const result = await cm.index({ mode: "full", quiet: true });
+    const coverage = result.resolution_coverage;
+    // 6 vendor imports (excluded dir), 1 installed package, 1 indexed sibling.
+    expect(coverage).toMatchObject({
+      total: 8,
+      resolved: 1,
+      external: 1,
+      not_indexed: 6,
+      unresolved: 0,
+      unresolved_ratio: 0.857,
+      top_unresolved: [],
+    });
+    expect(coverage.top_not_indexed.map((row) => row.specifier)).toEqual([
+      "../vendor/a",
+      "../vendor/b",
+      "../vendor/c",
+      "../vendor/d",
+      "../vendor/e",
+    ]);
+    const edges = cm.query(
+      "SELECT from_path, to_path FROM dependencies ORDER BY to_path",
+    ) as { from_path: string; to_path: string }[];
+    expect(edges).toEqual([
+      { from_path: "src/entry.ts", to_path: "src/isolated.ts" },
+    ]);
+    expect(readImpactWarning("isolatedFn")).toContain("6 of 7");
   });
 });
 

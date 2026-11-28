@@ -692,7 +692,7 @@ Parsed from `// codemap-ignore-next-line <recipe-id>` and `// codemap-ignore-fil
 | key    | TEXT PK | e.g. `schema_version`, `last_indexed_commit`, `indexed_at`, `fts5_enabled` |
 | value  | TEXT    | Stored value                                                               |
 
-The `fts5_enabled` key tracks the FTS5 toggle state at the last reindex; mismatch with the resolved config (config + `--with-fts` CLI) auto-upgrades the next incremental run to a full rebuild so `source_fts` is consistently populated. `resolution_coverage` holds the JSON import-resolution snapshot from the last index run (resolved / external / unresolved / ratio / top unresolved specifiers) so `context` and `index_freshness` read it without scanning `imports`.
+The `fts5_enabled` key tracks the FTS5 toggle state at the last reindex; mismatch with the resolved config (config + `--with-fts` CLI) auto-upgrades the next incremental run to a full rebuild so `source_fts` is consistently populated. `resolution_coverage` holds the JSON import-resolution snapshot from the last index run so `context` and `index_freshness` read it without scanning `imports`.
 
 ### `source_fts` — Opt-in FTS5 virtual table over file content
 
@@ -817,7 +817,7 @@ Uses the Rust-based `oxc-resolver` to resolve import specifiers to absolute file
 
 Only resolves to files within the indexed set (skips `node_modules` dependencies). Produces the `dependencies` table entries.
 
-**Coverage:** `computeResolutionCoverage` (`src/application/resolution-coverage.ts`) derives resolved / external / unresolved counts from the existing `imports` rows — `resolved_path IS NOT NULL` wins, otherwise the specifier shape decides: bare, non-alias, non-self-reference specifiers are **external** (builtins, URL schemes, packages), everything else (relative, absolute, `#` subpath, tsconfig alias, package self-reference) is **unresolved**. The ratio excludes external imports. Path aliases come from the configured tsconfig's `compilerOptions.paths` only (`extends` chains are not walked — conservative: it can under-count unresolved alias misses, never raise a false warning). The snapshot is persisted to `meta.resolution_coverage` at the end of every run, printed in the CLI index summary, and exposed as `context.resolution_coverage` + `index_freshness.resolution_coverage`. Empty `impact` / `affected` / `trace` results warn when the unresolved ratio is ≥ 20% across at least five local specifiers.
+**Coverage.** `computeResolutionCoverage` joins `imports.resolved_path` to `files.path` because the resolver records the path before checking the indexed set. The snapshot is persisted to `meta.resolution_coverage` after indexing, printed in the CLI summary, and returned in `context.resolution_coverage` and `index_freshness.resolution_coverage`. Readers recompute snapshots that predate the `not_indexed` fields from the existing index rows. See [Resolution coverage](glossary.md#resolution-coverage--resolution_coverage) for the categories and warning threshold.
 
 ### Generic text files
 

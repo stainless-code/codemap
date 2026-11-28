@@ -124,6 +124,16 @@ describe("CLI resolution coverage — unresolvable fixture", () => {
     expect(payload.warning).toContain("unresolved");
   }, 60_000);
 
+  it("impact prints the warning in the default terminal renderer", async () => {
+    const r = await runCli(["impact", "isolatedFn"], {
+      env: envFor(brokenRoot),
+    });
+    expect(r.exitCode).toBe(0);
+    expect(r.out).toContain("# impact symbol:isolatedFn");
+    expect(r.err).toContain("warning:");
+    expect(r.err).toContain("10 of 12");
+  }, 60_000);
+
   it("affected keeps the array contract and warns on stderr", async () => {
     const r = await runCli(["affected", "src/isolated.ts", "--json"], {
       env: envFor(brokenRoot),
