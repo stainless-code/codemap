@@ -208,11 +208,10 @@ it("builds a missing recipe index and honors both opt-outs", async () => {
   rmSync(config);
   const indexed = await runCli(args);
   expect(indexed.exitCode).toBe(0);
-  expect(indexed.err).toMatch(/Auto-indexed \(full\)/);
-  expect(JSON.parse(indexed.out)).toMatchObject({
-    rows: [{ name: "entry" }],
-    index_freshness: { auto_indexed: { mode: "full" } },
-  });
+  expect(indexed.err).toMatch(
+    /^Auto-indexed \(full\) \d+ file\(s\) in \d+ms\.\n$/,
+  );
+  expect(JSON.parse(indexed.out)).toMatchObject([{ name: "entry" }]);
   writeFileSync(
     join(projectRoot, "src", "entry.ts"),
     "export function replacement() {}",
@@ -222,18 +221,24 @@ it("builds a missing recipe index and honors both opt-outs", async () => {
     projectRoot,
     "query",
     "--json",
-    "SELECT name FROM symbols WHERE file_path = 'src/entry.ts'",
+    "SELECT name FROM symbols WHERE file_path = 'src/entry.ts' AND kind = 'function'",
   ];
   const old = await runCli([
     ...sql.slice(0, -1),
     "--no-auto-index",
     sql.at(-1)!,
   ]);
-  expect(JSON.parse(old.out)).toContainEqual({ name: "entry" });
+  expect(old.exitCode).toBe(0);
+  expect(old.out).toBe('[{"name":"entry"}]\n');
+  expect(old.err).toBe("");
   const refreshed = await runCli(sql);
   expect(refreshed.exitCode).toBe(0);
-  expect(JSON.parse(refreshed.out)).toMatchObject({
-    rows: [{ name: "replacement" }],
-    index_freshness: { auto_indexed: { mode: "incremental", files: 1 } },
-  });
+  expect(refreshed.out).toBe('[{"name":"replacement"}]\n');
+  expect(refreshed.err).toMatch(
+    /^Auto-indexed \(incremental\) 1 file\(s\) in \d+ms\.\n$/,
+  );
+  const fresh = await runCli(sql);
+  expect(fresh.exitCode).toBe(0);
+  expect(fresh.out).toBe(refreshed.out);
+  expect(fresh.err).toBe("");
 });

@@ -1224,7 +1224,6 @@ export function printQueryResult(
   sql: string,
   opts?: {
     json?: boolean;
-    formatJson?: (payload: unknown) => unknown;
     summary?: boolean;
     changedFiles?: Set<string> | undefined;
     recipeActions?: ReadonlyArray<unknown> | undefined;
@@ -1247,13 +1246,7 @@ export function printQueryResult(
     }
     if (summary) {
       if (json) {
-        console.log(
-          JSON.stringify(
-            opts?.formatJson?.({ count: rows.length }) ?? {
-              count: rows.length,
-            },
-          ),
-        );
+        console.log(JSON.stringify({ count: rows.length }));
       } else {
         console.log(`count: ${rows.length}`);
       }
@@ -1262,7 +1255,7 @@ export function printQueryResult(
         recipeActions !== undefined && recipeActions.length > 0
           ? rows.map((row) => attachRecipeActions(row, recipeActions))
           : rows;
-      console.log(JSON.stringify(opts?.formatJson?.(enriched) ?? enriched));
+      console.log(JSON.stringify(enriched));
     } else if (rows.length === 0) {
       console.log("(no results)");
     } else {

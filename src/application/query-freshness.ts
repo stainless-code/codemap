@@ -82,12 +82,15 @@ export function withQueryFreshness(
   payload: unknown,
   freshness: IndexFreshness | null,
 ): unknown {
-  if (freshness === null) return payload;
-  if (Array.isArray(payload))
-    return { rows: payload, index_freshness: freshness };
-  if (typeof payload === "object" && payload !== null)
+  if (
+    freshness !== null &&
+    typeof payload === "object" &&
+    payload !== null &&
+    !Array.isArray(payload)
+  ) {
     return { ...payload, index_freshness: freshness };
-  return { result: payload, index_freshness: freshness };
+  }
+  return payload;
 }
 
 export function reportQueryFreshness(freshness: IndexFreshness | null): void {

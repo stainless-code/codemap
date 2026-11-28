@@ -1795,19 +1795,50 @@ it("returns the same gate envelope over CLI, MCP, HTTP and API", async () => {
   }
 });
 
-it("builds a missing index over HTTP and refreshes edits over MCP", async () => {
+it("keeps query arrays stable across HTTP refreshes, opt-outs, and MCP refreshes", async () => {
   rmSync(getDatabasePath());
   await createCodemap({ root: benchDir });
   serverHandle = await startServer();
   const sql = "SELECT name FROM symbols";
   const http = await postTool(serverHandle.port, "query", { sql });
   expect(http.status).toBe(200);
-  expect(http.json).toMatchObject({
-    rows: [{ name: "A" }],
-    index_freshness: { auto_indexed: { mode: "full", files: 1 } },
-  });
+  expect(http.json).toEqual([{ name: "A" }]);
+  expect(http.headers.get("X-Codemap-Auto-Indexed")).toMatch(
+    /^\{"mode":"full","files":1,"elapsed_ms":\d+\}$/,
+  );
 
   writeFileSync(join(benchDir, "src", "a.ts"), "export const Updated = 1;");
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: false }));
+  const optedOut = await postTool(serverHandle.port, "query", { sql });
+  expect(optedOut.status).toBe(200);
+  expect(optedOut.json).toEqual([{ name: "A" }]);
+  expect(optedOut.headers.has("X-Codemap-Auto-Indexed")).toBe(false);
+
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+  const refreshed = await postTool(serverHandle.port, "query", { sql });
+  expect(refreshed.status).toBe(200);
+  expect(refreshed.json).toEqual([{ name: "Updated" }]);
+  expect(refreshed.headers.get("X-Codemap-Auto-Indexed")).toMatch(
+    /^\{"mode":"incremental","files":1,"elapsed_ms":\d+\}$/,
+  );
+
+  const fresh = await postTool(serverHandle.port, "query", { sql });
+  expect(fresh.status).toBe(200);
+  expect(fresh.json).toEqual(refreshed.json);
+  expect(fresh.headers.has("X-Codemap-Auto-Indexed")).toBe(false);
+
+  writeFileSync(join(benchDir, "src", "a.ts"), "export const Summarized = 1;");
+  const summary = await postTool(serverHandle.port, "query", {
+    sql,
+    summary: true,
+  });
+  expect(summary.status).toBe(200);
+  expect(summary.json).toMatchObject({
+    count: 1,
+    index_freshness: { auto_indexed: { mode: "incremental", files: 1 } },
+  });
+
+  writeFileSync(join(benchDir, "src", "a.ts"), "export const McpUpdated = 1;");
   const server = createMcpServer({ root: benchDir, version: "0.0.0-test" });
   const client = new Client({ name: "auto-index-test", version: "0.0.0" });
   const [clientTransport, serverTransport] =
@@ -1820,7 +1851,7 @@ it("builds a missing index over HTTP and refreshes edits over MCP", async () => 
     const mcp = await client.callTool({ name: "query", arguments: { sql } });
     expect(mcp.isError).not.toBe(true);
     expect(mcp.content).toMatchObject([
-      { type: "text", text: JSON.stringify([{ name: "Updated" }]) },
+      { type: "text", text: JSON.stringify([{ name: "McpUpdated" }]) },
       {
         type: "text",
         text: expect.stringContaining(

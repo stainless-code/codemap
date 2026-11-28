@@ -5,7 +5,6 @@ import { z } from "zod";
 import {
   prepareQueryIndex,
   reportQueryFreshness,
-  withQueryFreshness,
 } from "../application/query-freshness";
 import {
   handleQueryBatch,
@@ -254,12 +253,8 @@ export async function runQueryBatchCmd(
 
     await bootstrapCodemap(opts);
     const root = getProjectRoot();
-    const freshness = await prepareQueryIndex(opts.noAutoIndex);
-    reportQueryFreshness(freshness);
+    reportQueryFreshness(await prepareQueryIndex(opts.noAutoIndex));
     const result = handleQueryBatch(parsed, root);
-    if (result.ok && result.format === "json") {
-      result.payload = withQueryFreshness(result.payload, freshness);
-    }
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
