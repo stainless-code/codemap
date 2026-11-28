@@ -1,0 +1,12 @@
+import "./a.js";
+import "./view.js";
+import "./esm.mjs";
+import "./common.cjs";
+import "./legacy.js";
+import "./native.mjs";
+import "./native.cjs";
+import "codemap-resolution-fixture";
+import "codemap-resolution-fixture/v4";
+import "codemap-resolution-fixture/source";
+import "codemap-resolution-fixture/built";
+import "codemap-resolution-fixture/missing";

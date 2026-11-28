@@ -1,5 +1,30 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
+
+/**
+ * Absolute path with symlinks resolved, matching the real paths oxc-resolver
+ * returns. A path that does not exist yet resolves through its nearest
+ * existing ancestor, so the result stays the same once it is created.
+ */
+export function canonicalFsPath(path: string): string {
+  const missing: string[] = [];
+  let current = resolve(path);
+  while (!existsSync(current)) {
+    const parent = dirname(current);
+    if (parent === current) return resolve(path);
+    missing.unshift(basename(current));
+    current = parent;
+  }
+  return join(realpathSync(current), ...missing);
+}
 
 /** `true` iff `resolve(resolvedRoot, candidate)` lands inside `resolvedRoot`. */
 export function isWithinProjectRoot(

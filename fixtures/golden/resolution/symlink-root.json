@@ -1,0 +1,11 @@
+{
+  "imports": [
+    {
+      "file_path": "consumer.ts",
+      "source": "./index",
+      "resolved_path": "index.ts"
+    },
+    { "file_path": "consumer.ts", "source": "./escape", "resolved_path": null }
+  ],
+  "dependencies": [{ "from_path": "consumer.ts", "to_path": "index.ts" }]
+}

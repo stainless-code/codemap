@@ -1,0 +1,101 @@
+import { afterEach, expect, test } from "bun:test";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import nodenextGolden from "../fixtures/golden/resolution/nodenext.json";
+import symlinkGolden from "../fixtures/golden/resolution/symlink-root.json";
+import { createCodemap } from "./api";
+import { resolveModuleSpecifier } from "./resolver";
+import {
+  resetRuntimeForTest,
+  installCodemapTestTeardown,
+} from "./test-helpers/runtime-reset";
+import { canCreateSymlinks } from "./test/symlink-capable";
+
+installCodemapTestTeardown();
+const temporaryDirs: string[] = [];
+afterEach(() => {
+  for (const dir of temporaryDirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+function temporaryDirectory(): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "codemap-resolution-")));
+  temporaryDirs.push(dir);
+  return dir;
+}
+async function indexGraph(root: string) {
+  resetRuntimeForTest();
+  const cm = await createCodemap({ root });
+  await cm.index({ mode: "full", quiet: true });
+  return {
+    imports: cm.query(
+      "SELECT file_path, source, resolved_path FROM imports ORDER BY file_path, line_number",
+    ),
+    dependencies: cm.query(
+      "SELECT from_path, to_path FROM dependencies ORDER BY from_path, to_path",
+    ),
+  };
+}
+
+test.skipIf(!canCreateSymlinks())(
+  "symlinked and real roots match the import graph golden and reject escapes",
+  async () => {
+    const base = temporaryDirectory();
+    const root = join(base, "project");
+    mkdirSync(root);
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(root, "index.ts"), "export const value = 1;\n");
+    writeFileSync(
+      join(root, "consumer.ts"),
+      'import { value } from "./index";\nimport { secret } from "./escape";\nexport const result = value + secret;\n',
+    );
+    writeFileSync(join(base, "outside.ts"), "export const secret = 2;\n");
+    symlinkSync(join(base, "outside.ts"), join(root, "escape.ts"));
+    const linkedRoot = join(base, "linked-project");
+    symlinkSync(root, linkedRoot, "dir");
+    expect(await indexGraph(root)).toEqual(symlinkGolden);
+    expect(await indexGraph(linkedRoot)).toEqual(symlinkGolden);
+    const cm = await createCodemap({ root });
+    expect(cm.root).toBe(realpathSync(root));
+  },
+);
+
+test("NodeNext runtime extensions and package self-reference match the import graph golden", async () => {
+  const root = temporaryDirectory();
+  cpSync(
+    join(import.meta.dir, "../fixtures/golden/resolution/nodenext"),
+    root,
+    { recursive: true },
+  );
+  mkdirSync(join(root, "dist"));
+  writeFileSync(join(root, "dist/generated.js"), "export const built = 1;\n");
+  expect(await indexGraph(root)).toEqual(nodenextGolden);
+  for (const row of nodenextGolden.imports) {
+    expect(resolveModuleSpecifier(join(root, "consumer.ts"), row.source)).toBe(
+      row.resolved_path,
+    );
+  }
+});
+
+test("JS importers keep the named .js file when a same-named .ts sibling exists", async () => {
+  const root = temporaryDirectory();
+  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  writeFileSync(join(root, "worker.js"), "export const runtime = 1;\n");
+  writeFileSync(join(root, "worker.ts"), "export const source = 1;\n");
+  writeFileSync(join(root, "consumer.js"), 'import "./worker.js";\n');
+  writeFileSync(join(root, "consumer.ts"), 'import "./worker.js";\n');
+  const graph = await indexGraph(root);
+  expect(graph.dependencies).toEqual([
+    { from_path: "consumer.js", to_path: "worker.js" },
+    { from_path: "consumer.ts", to_path: "worker.ts" },
+  ]);
+});

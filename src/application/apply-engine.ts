@@ -36,7 +36,7 @@ import { isAbsolute, resolve } from "node:path";
 import {
   canonicalizeProjectFilePath,
   isWithinProjectRoot,
-} from "./path-containment";
+} from "../path-containment";
 
 /** Required input columns on every recipe row. */
 export interface ApplyInputRow extends Record<string, unknown> {

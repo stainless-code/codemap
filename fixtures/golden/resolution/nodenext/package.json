@@ -1,0 +1,13 @@
+{
+  "name": "codemap-resolution-fixture",
+  "type": "module",
+  "exports": {
+    ".": "./a.js",
+    "./v4": {
+      "import": "./a.js"
+    },
+    "./source": "./source.ts",
+    "./built": "./dist/generated.js",
+    "./missing": "./dist/missing.js"
+  }
+}

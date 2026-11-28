@@ -21,11 +21,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { CODEMAP_VERSION } from "../version";
 import {
   canonicalizeProjectFilePath,
   pathEscapesProjectRoot,
-} from "./path-containment";
+} from "../path-containment";
+import { CODEMAP_VERSION } from "../version";
 
 /** Priority-ordered column names that name a file path (D1). */
 const LOCATION_COLUMNS = ["file_path", "path", "to_path", "from_path"] as const;
