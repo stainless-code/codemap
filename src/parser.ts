@@ -252,6 +252,7 @@ export function extractFileData(
     defaultExportedNames,
     symbols,
     imports,
+    importSpecifiers,
     exports,
     components,
     markers,

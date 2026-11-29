@@ -194,3 +194,175 @@ describe("callback synthesis integration (fixtures/minimal)", () => {
     expect(rows).toEqual([]);
   });
 });
+
+/**
+ * Incremental parity corpus: one emitting file, two registering files. It gets
+ * its own isolated root so a focused re-index can be compared with a full one.
+ */
+const PARITY_FILES: Record<string, string> = {
+  "events.ts": `export type Listener = () => void;
+
+export const bus = {
+  on(_event: string, _handler: Listener): void {},
+  emit(_event: string): void {},
+};
+`,
+  "producer-b.ts": `import { bus } from "./events";
+
+export function onB(): void {}
+
+export function registerB(): void {
+  bus.on("tick", onB);
+}
+`,
+  "producer-c.ts": `import { bus } from "./events";
+
+export function onC(): void {}
+
+export function registerC(): void {
+  bus.on("tick", onC);
+}
+`,
+  "consumer.ts": `import { bus } from "./events";
+
+export function publishTick(): void {
+  bus.emit("tick");
+}
+`,
+};
+
+const PARITY_DIR = "src/bench/eventemitter-parity";
+
+function writeParityCorpus(
+  root: string,
+  overrides: Record<string, string> = {},
+) {
+  const dir = join(root, PARITY_DIR);
+  mkdirSync(dir, { recursive: true });
+  const files = { ...PARITY_FILES, ...overrides };
+  for (const [name, source] of Object.entries(files)) {
+    writeFileSync(join(dir, name), source);
+  }
+}
+
+const PARITY_EDGE_SQL = `SELECT file_path, caller_name, callee_name
+   FROM calls
+   WHERE provenance = 'heuristic' AND file_path LIKE '${PARITY_DIR}/%'
+   ORDER BY file_path, caller_name, callee_name`;
+
+const PARITY_ROOT = isolatedMinimalFixture();
+
+/** The handler in `producer-b.ts` is renamed after the first pass. */
+const PARITY_AFTER_EDIT: Record<string, string> = {
+  "producer-b.ts": `import { bus } from "./events";
+
+export function onB2(): void {}
+
+export function registerB(): void {
+  bus.on("tick", onB2);
+}
+`,
+};
+
+describe("callback synthesis integration — incremental parity", () => {
+  it("matches a fresh full index after re-indexing one registration file", async () => {
+    writeParityCorpus(PARITY_ROOT);
+
+    const cm = await createCodemap({
+      root: PARITY_ROOT,
+      config: { synthesis: { heuristicCalls: true } },
+    });
+    await cm.index({ mode: "full", quiet: true });
+    const before = (await cm.query(PARITY_EDGE_SQL)) as {
+      callee_name: string;
+    }[];
+    expect(before.map((row) => row.callee_name)).toEqual(["onB", "onC"]);
+
+    // Touch only the registering file; its handler is renamed.
+    writeParityCorpus(PARITY_ROOT, PARITY_AFTER_EDIT);
+    await cm.index({
+      mode: "files",
+      files: [`${PARITY_DIR}/producer-b.ts`],
+      quiet: true,
+    });
+    const incrementalRows = await cm.query(PARITY_EDGE_SQL);
+    expect(
+      (incrementalRows as { callee_name: string }[]).map(
+        (row) => row.callee_name,
+      ),
+    ).toEqual(["onB2", "onC"]);
+
+    // The incremental result must equal a fresh full build of the same tree.
+    await cm.index({ mode: "full", quiet: true });
+    const fullRows = await cm.query(PARITY_EDGE_SQL);
+    expect(incrementalRows).toEqual(fullRows);
+  });
+});
+
+const BINDING_FILES: Record<string, string> = {
+  "anonymous.ts": `import { bus } from "./local-emitter";
+
+export function onLate(): void {}
+
+export function wireLate(): void {
+  setTimeout(() => {
+    bus.on("late", () => onLate());
+  }, 0);
+}
+
+export function publishLate(): void {
+  bus.emit("late");
+}
+`,
+  "shadowed.ts": `import { bus } from "./local-emitter";
+
+export function handler(): void {}
+
+export function registerParam(handler: () => void): void {
+  bus.on("param", handler);
+}
+
+export function publishParam(): void {
+  bus.emit("param");
+}
+
+export function publishShadow(bus: { emit(event: string): void }): void {
+  bus.emit("shadow");
+}
+
+export function registerShadow(): void {
+  bus.on("shadow", handler);
+}
+`,
+};
+
+describe("callback synthesis integration — binding scope", () => {
+  it("skips anonymous-callback handlers, shadowed handlers and shadowed receivers", async () => {
+    const dir = join(MINIMAL_ROOT, EMITTER_DIR);
+    mkdirSync(dir, { recursive: true });
+    for (const [name, source] of Object.entries(BINDING_FILES)) {
+      writeFileSync(join(dir, name), source);
+    }
+    const bindingPaths = Object.keys(BINDING_FILES).map(
+      (name) => `${EMITTER_DIR}/${name}`,
+    );
+
+    const cm = await createCodemap({
+      root: MINIMAL_ROOT,
+      config: { synthesis: { heuristicCalls: true } },
+    });
+    await cm.index({
+      mode: "files",
+      files: [...EMITTER_PATHS, ...bindingPaths],
+      quiet: true,
+    });
+    const rows = (await cm.query(
+      `SELECT file_path, caller_name, callee_name
+       FROM calls WHERE provenance = 'heuristic'
+         AND file_path IN ('${bindingPaths.join("','")}')
+       ORDER BY file_path, callee_name`,
+    )) as { file_path: string; caller_name: string; callee_name: string }[];
+
+    expect(rows).toEqual([]);
+  });
+});

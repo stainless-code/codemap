@@ -109,6 +109,20 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("refuses earlier v41 indexes missing the receiver identity columns", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("DROP INDEX idx_evented_calls_key");
+      db.run("ALTER TABLE evented_calls DROP COLUMN receiver_key");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("getAllFileHashes is empty on fresh DB", () => {
     const db = openCodemapDatabase(":memory:");
     try {

@@ -240,7 +240,7 @@ One row per `import()` expression. `source_kind` is `literal` / `template` / `ex
 
 ### `evented_calls` (table)
 
-Statically resolvable EventEmitter dispatch substrate: one row per `on` / `addListener` / `once` / `prependListener` registration or `emit` site. `receiver` is the flattened callee path (`bus`, `this.events`); `event_name` is a resolved string literal or same-file `const` initializer; `handler_name` / `handler_kind` identify the registration handler (`identifier` vs `inline`). Dynamic event names, member-expression handlers, and non-path receivers are not recorded. Joins into heuristic `calls` rows under `synthesis.heuristicCalls` — see [the calls schema and synthesis rules](./architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict).
+Statically resolvable EventEmitter dispatch substrate: one row per `on` / `addListener` / `once` / `prependListener` registration or `emit` site. `receiver` is the flattened callee path (`bus`, `this.events`); `receiver_key` is its scope-qualified identity (declaring scope / enclosing class) and `receiver_import` the imported binding name when the receiver root _is_ a module import; `event_name` is a resolved string literal or `const` initializer visible from the call site's scope; `handler_name` / `handler_kind` identify the registration handler (`identifier` vs `inline`). Dynamic event names, member-expression handlers, unresolved handler identifiers, and non-path receivers are not recorded. Joins into heuristic `calls` rows under `synthesis.heuristicCalls` — see [the calls schema and synthesis rules](./architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict).
 
 ### existence test
 

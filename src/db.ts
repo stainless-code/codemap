@@ -467,6 +467,8 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       method TEXT NOT NULL CHECK (method IN ('on','addListener','once','prependListener','emit')),
       receiver TEXT NOT NULL,
+      receiver_key TEXT NOT NULL,
+      receiver_import TEXT,
       event_name TEXT NOT NULL,
       handler_name TEXT,
       handler_kind TEXT CHECK (handler_kind IS NULL OR handler_kind IN ('identifier','inline')),
@@ -737,6 +739,7 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_evented_calls_event ON evented_calls(event_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_evented_calls_file ON evented_calls(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_evented_calls_receiver ON evented_calls(receiver, event_name);
+    CREATE INDEX IF NOT EXISTS idx_evented_calls_key ON evented_calls(receiver_key, event_name);
 
     CREATE INDEX IF NOT EXISTS idx_try_catch_file ON try_catch(file_path, try_line_start);
     CREATE INDEX IF NOT EXISTS idx_try_catch_logs ON try_catch(catch_logs_only) WHERE catch_logs_only = 1;
@@ -811,6 +814,14 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evented_calls'",
       )
       .get() == null,
+  // Earlier v41 builds carry `evented_calls` without the scope-qualified
+  // receiver identity, so the same-file join cannot distinguish bindings.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
+      )
+      .all().length !== 1,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -1654,6 +1665,14 @@ export interface EventedCallRow {
   method: "on" | "addListener" | "once" | "prependListener" | "emit";
   /** Flattened callee receiver path (`bus`, `this.events`). */
   receiver: string;
+  /**
+   * Scope-qualified receiver identity used for same-file joins
+   * (`local:<declScopeId>:<root><path>`, `import:<root><path>`,
+   * `this@class:<classScopeId><path>`, `global:<root><path>`).
+   */
+  receiver_key: string;
+  /** Local import name when the receiver root is a bare imported binding. */
+  receiver_import: string | null;
   event_name: string;
   handler_name: string | null;
   handler_kind: "identifier" | "inline" | null;
@@ -1672,13 +1691,15 @@ export function insertEventedCalls(
   batchInsert(
     db,
     rows,
-    "INSERT INTO evented_calls (file_path, method, receiver, event_name, handler_name, handler_kind, caller_name, caller_scope, line_start, column_start, column_end, scope_local_id)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO evented_calls (file_path, method, receiver, receiver_key, receiver_import, event_name, handler_name, handler_kind, caller_name, caller_scope, line_start, column_start, column_end, scope_local_id)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
         r.method,
         r.receiver,
+        r.receiver_key,
+        r.receiver_import,
         r.event_name,
         r.handler_name,
         r.handler_kind,

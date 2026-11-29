@@ -7,6 +7,7 @@ import type {
   ExportRow,
   FunctionParamRow,
   ImportRow,
+  ImportSpecifierRow,
   MarkerRow,
   ReferenceRow,
   RuntimeMarkerRow,
@@ -139,6 +140,8 @@ export interface ExtractContext {
 
   readonly symbols: SymbolRow[];
   readonly imports: ImportRow[];
+  /** Per-specifier import rows — local binding names + kind. */
+  readonly importSpecifiers: ImportSpecifierRow[];
   readonly exports: ExportRow[];
   readonly components: ComponentRow[];
   readonly markers: MarkerRow[];

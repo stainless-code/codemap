@@ -140,4 +140,141 @@ describe("eventedCallsExtractor", () => {
 
     expect(rows).toEqual([]);
   });
+
+  it("unwraps TS wrappers and private receivers", () => {
+    const rows = extract(`
+      import type { Emitter, Listener } from "./types";
+      function onTick() {}
+      class Service {
+        #bus = makeBus();
+        wire() { this.#bus.on("tick", onTick as Listener); }
+        fire() { (this.#bus as Emitter).emit("tick"); }
+      }
+      function wireCast(bus: Emitter) { (bus as Emitter).on("tick", onTick); }
+    `);
+
+    expect(rows.map((row) => [row.method, row.receiver])).toEqual([
+      ["on", "this.#bus"],
+      ["emit", "this.#bus"],
+      ["on", "bus"],
+    ]);
+  });
+
+  it("binds same-file receiver identity to the declaration, not the receiver text", () => {
+    const rows = extract(`
+      function onTick() {}
+      const bus = makeBus();
+      class Alpha {
+        bus = makeBus();
+        wireAlpha() { this.bus.on("tick", onTick); }
+        fireAlpha() { this.bus.emit("tick"); }
+      }
+      class Beta {
+        bus = makeBus();
+        fireBeta() { this.bus.emit("tick"); }
+      }
+      function wireLocal() {
+        const emitter = makeBus();
+        emitter.on("tick", onTick);
+      }
+      function fireLocal() {
+        const emitter = makeBus();
+        emitter.emit("tick");
+      }
+      function outer() {
+        const emitter = makeBus();
+        function wireNested() { emitter.on("tick", onTick); }
+        function fireNested() { emitter.emit("tick"); }
+      }
+      function publishShared() { bus.emit("tick"); }
+    `);
+    const key = (caller: string) =>
+      rows.find((row) => row.caller_name === caller)?.receiver_key;
+
+    // `this.bus` in one class is the same declaration; another class is not.
+    expect(key("wireAlpha")).toBe(key("fireAlpha"));
+    expect(key("fireAlpha")).not.toBe(key("fireBeta"));
+    // Two function-local `emitter` bindings are distinct declarations…
+    expect(key("wireLocal")).not.toBe(key("fireLocal"));
+    expect(key("wireLocal")).toMatch(/^local:\d+:emitter$/);
+    // …while nested functions closing over one binding share it.
+    expect(key("wireNested")).toBe(key("fireNested"));
+    expect(key("publishShared")).toBe("local:0:bus");
+  });
+
+  it("marks import-bound receivers and refuses shadowing parameters", () => {
+    const rows = extract(`
+      import { bus } from "./events";
+      function onPing() {}
+      function registerShared() { bus.on("ping", onPing); }
+      function publishShared() { bus.emit("ping"); }
+      function publishShadow(bus: unknown) { (bus as Bus).emit("ping"); }
+    `);
+    const row = (caller: string) =>
+      rows.find((entry) => entry.caller_name === caller);
+
+    expect(row("registerShared")?.receiver_key).toBe("import:bus");
+    expect(row("registerShared")?.receiver_import).toBe("bus");
+    expect(row("publishShared")?.receiver_key).toBe("import:bus");
+    // The shadowing parameter is a local binding, never the import.
+    expect(row("publishShadow")?.receiver_key).toMatch(/^local:\d+:bus$/);
+    expect(row("publishShadow")?.receiver_import).toBeNull();
+  });
+
+  it("resolves event-name constants through the lexical scope", () => {
+    const rows = extract(`
+      const EVENT = "outer";
+      function onEvent() {}
+      function ownConst() {
+        const EVENT = "own";
+        bus.on(EVENT, onEvent);
+        bus.emit(EVENT);
+      }
+      function outerConst() { bus.emit(EVENT); }
+      function byParam(EVENT: string) { bus.emit(EVENT); }
+      function reassigned() { let EVENT = "reassigned"; bus.emit(EVENT); }
+    `);
+
+    expect(rows.map((row) => [row.caller_name, row.event_name])).toEqual([
+      ["ownConst", "own"],
+      ["ownConst", "own"],
+      ["outerConst", "outer"],
+    ]);
+  });
+
+  it("drops handlers that do not resolve to a function binding in scope", () => {
+    const rows = extract(`
+      import { importedHandler } from "./handlers";
+      function handler() {}
+      function registerKnown() { bus.on("known", handler); }
+      function registerImported() { bus.on("imported", importedHandler); }
+      function registerLocal() {
+        const cb = makeCallback();
+        bus.on("local", cb);
+      }
+      function registerParam(handler: () => void) { bus.on("param", handler); }
+      function registerGlobal() { bus.on("global", globalHandler); }
+    `);
+
+    expect(rows.map((row) => row.event_name)).toEqual([
+      "known",
+      "imported",
+      "local",
+    ]);
+  });
+
+  it("records an anonymous caller for registrations inside unnamed callbacks", () => {
+    const rows = extract(`
+      function onLate() {}
+      function wireLate() {
+        setTimeout(() => {
+          bus.on("late", () => onLate());
+        }, 0);
+      }
+    `);
+
+    expect(rows.map((row) => [row.method, row.caller_name])).toEqual([
+      ["on", "<anonymous>"],
+    ]);
+  });
 });
