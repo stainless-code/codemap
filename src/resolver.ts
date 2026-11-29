@@ -80,6 +80,7 @@ const unconfiguredModuleResolver: ModuleResolver = {
   resolveModuleSpecifier: unconfiguredResolver,
   createLocalModuleResolver: unconfiguredResolver,
   refreshModuleResolution: () => {},
+  syncResolverInputs: () => {},
 };
 
 export function getRuntimeModuleResolver(): ModuleResolver {
@@ -149,6 +150,8 @@ export function createModuleResolver(
 ) {
   const root = canonicalFsPath(projectRoot);
   const resolvers: ResolverCache = {};
+  /** Fingerprint of the resolver inputs the cached factories were built from. */
+  let inputsFingerprint: string | null = null;
 
   function getResolver(
     kind: ImporterKind,
@@ -227,6 +230,24 @@ export function createModuleResolver(
     }
   }
 
+  /**
+   * Rebuild the cached factories when `fingerprint` differs from the one they
+   * were built from. A long-running process (watch, MCP, HTTP) keeps its
+   * resolvers across runs: another process may have changed the tsconfig or a
+   * `package.json` and rebuilt the index, after which this process's own
+   * fingerprint check looks current. Its factories would then resolve with the
+   * old config and persist stale `resolved_path` values.
+   *
+   * Callers pass the snapshot {@link computeResolverInputFingerprint} returns
+   * for the run, so the factories and the fingerprint persisted by that run
+   * describe the same inputs.
+   */
+  function syncResolverInputs(fingerprint: string): void {
+    if (inputsFingerprint === fingerprint) return;
+    inputsFingerprint = fingerprint;
+    refreshModuleResolution();
+  }
+
   /** Resolve local imports without searching node_modules. */
   function createLocalModuleResolver() {
     const local: ResolverCache = {};
@@ -248,6 +269,7 @@ export function createModuleResolver(
     resolveImports,
     resolveModuleSpecifier,
     refreshModuleResolution,
+    syncResolverInputs,
     createLocalModuleResolver,
   };
 }

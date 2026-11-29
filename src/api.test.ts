@@ -11,6 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createCodemap, runCodemapIndex } from "./api";
+import {
+  computeIndexFingerprint,
+  readIndexFingerprint,
+} from "./application/index-fingerprint";
 import { readIndexFreshness } from "./application/index-freshness";
 import { readPreparedQuery } from "./application/query-freshness";
 import { getQueryRecipeSql } from "./application/query-recipes";
@@ -18,6 +22,8 @@ import { createReindexOnChange, runWatchLoop } from "./application/watcher";
 import type { WatchBackend } from "./application/watcher";
 import type { CodemapUserConfig } from "./config";
 import { closeDb, openDb, upsertQueryBaseline } from "./db";
+import { createModuleResolver } from "./resolver";
+import { getCodemapConfig } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import { fixtureGitEnv } from "./test-helpers/git-env";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
@@ -334,6 +340,28 @@ describe("createCodemap", () => {
       fresh: "new/target.ts",
     },
     {
+      input: "a root package.json exports map",
+      files: {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          exports: "./a.ts",
+        }),
+        "a.ts": "export const target = 'a';",
+        "b.ts": "export const target = 'b';",
+        "source.ts":
+          "import { target } from 'resolver-fixture';\nexport const use = target;",
+      },
+      change: {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          exports: "./b.ts",
+        }),
+      },
+      source: "resolver-fixture",
+      stale: "a.ts",
+      fresh: "b.ts",
+    },
+    {
       input: "a root package.json imports map",
       files: {
         "package.json": JSON.stringify({
@@ -423,6 +451,269 @@ describe("createCodemap", () => {
       expect((await cm.queryAsync(sql)).index_freshness?.auto_indexed).toBe(
         undefined,
       );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("refreshes imports when an extends base outside the project root changes", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "codemap-api-outside-"));
+    const root = join(parent, "app");
+    try {
+      writeFixtureFiles(parent, {
+        "base/tsconfig.base.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["../app/old/*"] } },
+        }),
+        "app/tsconfig.json": JSON.stringify({
+          extends: "../base/tsconfig.base.json",
+        }),
+        "app/old/target.ts": "export const target = 'old';",
+        "app/new/target.ts": "export const target = 'new';",
+        "app/source.ts":
+          "import { target } from '@local/target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "@local/target", resolved_path: "old/target.ts" },
+      ]);
+
+      // The resolver reads this file, so its paths map must be fingerprinted
+      // even though it lives above the project root.
+      writeFixtureFiles(parent, {
+        "base/tsconfig.base.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["../app/new/*"] } },
+        }),
+      });
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.rows).toEqual([
+        { source: "@local/target", resolved_path: "new/target.ts" },
+      ]);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps a resolver-irrelevant package.json edit out of the rebuild path", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-metadata-"));
+    try {
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          version: "1.0.0",
+          imports: { "#target": "./a.ts" },
+        }),
+        "a.ts": "export const target = 'a';",
+        "source.ts":
+          "import { target } from '#target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "#target", resolved_path: "a.ts" },
+      ]);
+
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          version: "2.0.0",
+          scripts: { test: "bun test" },
+          dependencies: { left: "1.0.0" },
+          imports: { "#target": "./a.ts" },
+        }),
+      });
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.rows).toEqual([
+        { source: "#target", resolved_path: "a.ts" },
+      ]);
+      // A version bump is not a resolver input: no full rebuild.
+      expect(automatic.index_freshness?.auto_indexed?.mode).not.toBe("full");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rebuilds when a package.json appears after the index was built", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-manifest-"));
+    try {
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./a.ts" },
+        }),
+        "a.ts": "export const target = 'a';",
+        "source.ts":
+          "import { target } from '#target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+
+      writeFixtureFiles(root, {
+        "packages/nested/package.json": JSON.stringify({
+          name: "nested",
+          imports: { "#inner": "./inner.ts" },
+        }),
+      });
+      const automatic = await cm.queryAsync("SELECT 1");
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rediscovers manifests that include patterns do not select", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-include-"));
+    try {
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({ name: "resolver-fixture" }),
+        "a.ts": "export const target = 'a';",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({
+        root,
+        config: { include: ["**/*.ts"] },
+      });
+      await cm.index({ mode: "full", quiet: true });
+
+      // `include` does not select manifests, so Git sees the new file but
+      // nothing is re-indexed: the next freshness check rediscovers the set.
+      writeFixtureFiles(root, {
+        "packages/nested/package.json": JSON.stringify({
+          name: "nested",
+          imports: { "#inner": "./inner.ts" },
+        }),
+      });
+      const first = await cm.queryAsync("SELECT 1");
+      expect(first.index_freshness?.auto_indexed).toBe(undefined);
+      const second = await cm.queryAsync("SELECT 1");
+      expect(second.index_freshness?.auto_indexed?.mode).toBe("full");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("re-syncs cached resolvers after another process rebuilt with new inputs", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-resync-"));
+    try {
+      writeFixtureFiles(root, {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./old/*"] } },
+        }),
+        "old/target.ts": "export const target = 'old';",
+        "new/target.ts": "export const target = 'new';",
+        "source.ts":
+          "import { target } from '@local/target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "@local/target", resolved_path: "old/target.ts" },
+      ]);
+
+      // Another process owns its own resolver factories and rebuilds after the
+      // config change; `cm` keeps the factories it built for the old paths.
+      writeFixtureFiles(root, {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./new/*"] } },
+        }),
+      });
+      const config = getCodemapConfig();
+      const db = openDb();
+      try {
+        await runCodemapIndex(
+          db,
+          { mode: "full", quiet: true },
+          {
+            config,
+            resolver: createModuleResolver(config.root, config.tsconfigPath),
+          },
+        );
+      } finally {
+        closeDb(db);
+      }
+
+      // `cm` only sees an edited source file, so its own fingerprint matches
+      // and the refresh is incremental: its factories must still follow the
+      // config another process already rebuilt with.
+      writeFileSync(
+        join(root, "source.ts"),
+        "import { target } from '@local/target';\nexport const use = target + 1;",
+      );
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("incremental");
+      expect(automatic.rows).toEqual([
+        { source: "@local/target", resolved_path: "new/target.ts" },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("does not certify a resolver input that changed mid-run", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-midrun-"));
+    try {
+      writeFixtureFiles(root, {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./old/*"] } },
+        }),
+        "old/target.ts": "export const target = 'old';",
+        "new/target.ts": "export const target = 'new';",
+        "source.ts":
+          "import { target } from '@local/target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+
+      const config = getCodemapConfig();
+      // The snapshot a rebuild with unchanged inputs should persist.
+      const expected = computeIndexFingerprint(config, "").extraction;
+      const workspace = createModuleResolver(config.root, config.tsconfigPath);
+      let refreshes = 0;
+      const resolver = {
+        ...workspace,
+        syncResolverInputs: (fingerprint: string) => {
+          workspace.syncResolverInputs(fingerprint);
+          refreshes++;
+          // The config changes after the run took its snapshot, while the run
+          // has not parsed anything yet: it must not certify that edit.
+          writeFileSync(
+            join(root, "tsconfig.json"),
+            JSON.stringify({
+              compilerOptions: { paths: { "@local/*": ["./new/*"] } },
+            }),
+          );
+        },
+      };
+      const db = openDb();
+      try {
+        await runCodemapIndex(
+          db,
+          { mode: "full", quiet: true },
+          { config, resolver },
+        );
+        expect(refreshes).toBe(1);
+        expect(readIndexFingerprint(db)?.extraction).toBe(expected);
+      } finally {
+        closeDb(db);
+      }
+
+      const next = await cm.queryAsync("SELECT 1");
+      expect(next.index_freshness?.auto_indexed?.mode).toBe("full");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

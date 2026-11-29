@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -56,6 +56,11 @@ import type {
   ImportKind,
 } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
+import {
+  getGitIgnoredPaths,
+  GIT_PATH_BUFFER_BYTES,
+  listGitFiles,
+} from "../git-files";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
@@ -85,6 +90,7 @@ import {
   resolveTypeHeritage,
   expandHeritageResolveScope,
 } from "./heritage-resolver";
+import { resetResolverInputDiscovery } from "./index-fingerprint";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -134,52 +140,6 @@ function persistTierSubstrate(
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length) insertDecorators(db, relPath, data.decorators);
   if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
-}
-
-const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
-
-function listGitFiles(root: string): Set<string> | undefined {
-  const result = spawnSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C" },
-      maxBuffer: GIT_PATH_BUFFER_BYTES,
-    },
-  );
-  if (result.status === 0)
-    return new Set(result.stdout.split("\0").filter(Boolean));
-  if (
-    (result.error &&
-      "code" in result.error &&
-      result.error.code === "ENOENT") ||
-    result.stderr?.includes("not a git repository") ||
-    result.stderr?.includes("this operation must be run in a work tree")
-  ) {
-    return undefined;
-  }
-  throw (
-    result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
-  );
-}
-
-function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
-  if (paths.size === 0) return new Set();
-  const result = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-    input: [...paths].join("\0") + "\0",
-    maxBuffer: GIT_PATH_BUFFER_BYTES,
-  });
-  if (result.status === 1) return new Set();
-  if (result.status === 0)
-    return new Set(result.stdout.split("\0").filter(Boolean));
-  throw (
-    result.error ??
-    new Error(`git check-ignore failed: ${result.stderr.trim()}`)
-  );
 }
 
 /** A Git archive has no working tree of its own, even inside another checkout. */
@@ -315,6 +275,18 @@ export function getChangedFiles(
         last_modified: number;
       }>("SELECT path, content_hash, last_modified FROM files")
       .all();
+    if (
+      [...diffFiles, ...diffDeletedFromCommit].some((path) => {
+        // Only a manifest appearing/disappearing or a `.gitignore` edit can
+        // change which manifests Git lists, so only those rediscover the set:
+        // an unrelated dirty file (or an un-ignored state directory) must not
+        // throw the cached listing away on every query.
+        const name = basename(path);
+        return name === "package.json" || name === ".gitignore";
+      })
+    ) {
+      resetResolverInputDiscovery();
+    }
     const existingHashes = new Map(
       indexedFiles.map((file) => [file.path, file.content_hash]),
     );

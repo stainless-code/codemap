@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -11,14 +12,27 @@ import { dirname, join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
+import { fixtureGitEnv } from "../test-helpers/git-env";
 import { canCreateSymlinks } from "../test/symlink-capable";
-import { computeIndexFingerprint } from "./index-fingerprint";
+import {
+  computeIndexFingerprint,
+  resetResolverInputDiscovery,
+} from "./index-fingerprint";
 
 function writeFixture(root: string, files: Record<string, string>): void {
   for (const [path, source] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), source);
   }
+}
+
+function initGit(root: string): void {
+  const result = spawnSync("git", ["init", "-q"], {
+    cwd: root,
+    encoding: "utf8",
+    env: fixtureGitEnv(),
+  });
+  expect(result.status, result.stderr).toBe(0);
 }
 
 function extractionFingerprint(
@@ -114,6 +128,38 @@ const resolverInputChanges: {
     },
   },
   {
+    input: "a root package.json exports map",
+    files: {
+      "package.json": JSON.stringify({ name: "fixture", exports: "./a.ts" }),
+    },
+    change: {
+      "package.json": JSON.stringify({ name: "fixture", exports: "./b.ts" }),
+    },
+  },
+  {
+    input: "a root package.json main and module fields",
+    files: {
+      "package.json": JSON.stringify({ main: "./a.ts", module: "./a.ts" }),
+    },
+    change: {
+      "package.json": JSON.stringify({ main: "./b.ts", module: "./b.ts" }),
+    },
+  },
+  {
+    input: "a tsconfig base whose directory name starts with dots",
+    files: {
+      "tsconfig.json": JSON.stringify({ extends: "./..shared/base.json" }),
+      "..shared/base.json": JSON.stringify({
+        compilerOptions: { paths: { "@local/*": ["./old/*"] } },
+      }),
+    },
+    change: {
+      "..shared/base.json": JSON.stringify({
+        compilerOptions: { paths: { "@local/*": ["./new/*"] } },
+      }),
+    },
+  },
+  {
     input: "a nested package.json imports map",
     files: {
       "package.json": JSON.stringify({}),
@@ -188,6 +234,32 @@ describe("computeIndexFingerprint", () => {
     },
   );
 
+  test("changes the extraction fingerprint when a tsconfig base outside the project root changes", () => {
+    const parent = mkdtempSync(join(tmpdir(), "codemap-fingerprint-parent-"));
+    const root = join(parent, "app");
+    try {
+      writeFixture(root, {
+        "tsconfig.json": JSON.stringify({
+          extends: "../base/tsconfig.base.json",
+        }),
+      });
+      writeFixture(parent, {
+        "base/tsconfig.base.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./old/*"] } },
+        }),
+      });
+      const before = extractionFingerprint(root);
+      writeFixture(parent, {
+        "base/tsconfig.base.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./new/*"] } },
+        }),
+      });
+      expect(extractionFingerprint(root)).not.toBe(before);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
   const ignoredInputs: {
     input: string;
     files: Record<string, string>;
@@ -233,6 +305,29 @@ describe("computeIndexFingerprint", () => {
         }),
       },
     },
+    {
+      input: "a package.json field the resolver never reads",
+      files: {
+        "package.json": JSON.stringify({
+          name: "fixture",
+          version: "1.0.0",
+          type: "module",
+          scripts: { test: "bun test" },
+          dependencies: { left: "1.0.0" },
+          browser: "./a.ts",
+        }),
+      },
+      change: {
+        "package.json": JSON.stringify({
+          name: "fixture",
+          version: "2.0.0",
+          type: "commonjs",
+          scripts: { test: "bun test --coverage" },
+          dependencies: { left: "2.0.0" },
+          browser: "./b.ts",
+        }),
+      },
+    },
   ];
 
   test.each(ignoredInputs)(
@@ -249,4 +344,53 @@ describe("computeIndexFingerprint", () => {
       }
     },
   );
+
+  test("keeps the extraction fingerprint when a gitignored manifest changes", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
+    try {
+      writeFixture(root, {
+        ".gitignore": "generated/\n",
+        "package.json": JSON.stringify({ name: "fixture" }),
+        "generated/package.json": JSON.stringify({
+          name: "generated",
+          exports: "./a.ts",
+        }),
+      });
+      initGit(root);
+      const before = extractionFingerprint(root);
+      writeFixture(root, {
+        "generated/package.json": JSON.stringify({
+          name: "generated",
+          exports: "./b.ts",
+        }),
+      });
+      expect(extractionFingerprint(root)).toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("discovers a manifest added after the Git listing was cached", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
+    try {
+      writeFixture(root, {
+        "package.json": JSON.stringify({ name: "fixture" }),
+      });
+      initGit(root);
+      const before = extractionFingerprint(root);
+      writeFixture(root, {
+        "packages/nested/package.json": JSON.stringify({
+          name: "nested",
+          imports: { "#target": "./a.ts" },
+        }),
+      });
+      // The per-process listing cache still describes the old file set: an
+      // index run (or any Git-visible change) clears it before the next check.
+      expect(extractionFingerprint(root)).toBe(before);
+      resetResolverInputDiscovery();
+      expect(extractionFingerprint(root)).not.toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -26,9 +26,11 @@ import {
 import type { IndexContext } from "./index-engine";
 import {
   computeIndexFingerprint,
+  computeResolverInputFingerprint,
   invalidateIndexFingerprint,
   persistIndexFingerprint,
   readIndexFingerprint,
+  resetResolverInputDiscovery,
 } from "./index-fingerprint";
 import { acquireIndexLock, waitForIndexLock } from "./index-lock";
 import {
@@ -346,7 +348,15 @@ async function runCodemapIndexBody(
   const needsSchemaRebuild = schemaNeedsRebuild(db);
   const commit = options.commit ?? getCurrentCommit(config.root);
   const head = context.fromArchive ? "" : commit;
-  const fingerprint = computeIndexFingerprint(config, head);
+  // The resolver and the persisted fingerprint must describe the same inputs,
+  // in that order: snapshot first, then let the shared resolver rebuild its
+  // factories from that snapshot. An edit made while this run parses then
+  // leaves the old snapshot behind — stale on the next check — instead of
+  // certifying resolution that used the new config as fresh.
+  resetResolverInputDiscovery();
+  const resolverInputs = computeResolverInputFingerprint(config);
+  const fingerprint = computeIndexFingerprint(config, head, resolverInputs);
+  context.resolver.syncResolverInputs(resolverInputs);
   let previous: ReturnType<typeof readIndexFingerprint>;
   if (needsSchemaRebuild) {
     mode = "full";
