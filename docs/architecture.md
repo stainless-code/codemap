@@ -437,19 +437,21 @@ Static edges are inserted before dynamic ones, so a pair that is both statically
 
 ### `import_specifiers` — Per-specifier breakdown of `imports.specifiers` (`STRICT`)
 
-| Column        | Type       | Description                                                                     |
-| ------------- | ---------- | ------------------------------------------------------------------------------- |
-| id            | INTEGER PK | Auto-increment row id                                                           |
-| file_path     | TEXT FK    | File containing the import                                                      |
-| source        | TEXT       | Module specifier                                                                |
-| line          | INTEGER    | Line number                                                                     |
-| column_start  | INTEGER    | 0-based column of the specifier token                                           |
-| column_end    | INTEGER    | One-past-last column                                                            |
-| imported_name | TEXT       | Original exported name (or `default` / `*`)                                     |
-| local_name    | TEXT       | Local binding name (different from `imported_name` for `import { foo as bar }`) |
-| kind          | TEXT       | `named` / `default` / `namespace` / `side-effect`                               |
-| is_type_only  | INTEGER    | 1 if this specifier is `type`-only                                              |
-| import_id     | INTEGER FK | Parent `imports.id`; populated for all specifier rows including side-effect     |
+| Column          | Type       | Description                                                                     |
+| --------------- | ---------- | ------------------------------------------------------------------------------- |
+| id              | INTEGER PK | Auto-increment row id                                                           |
+| file_path       | TEXT FK    | File containing the import                                                      |
+| source          | TEXT       | Module specifier                                                                |
+| line            | INTEGER    | Line number                                                                     |
+| column_start    | INTEGER    | 0-based column of the local binding token (module string for a bare import)     |
+| column_end      | INTEGER    | One-past-last column                                                            |
+| imported_name   | TEXT       | Original exported name (or `default` / `*`)                                     |
+| imported_line   | INTEGER    | 1-based line of the original named import token, NULL for other kinds           |
+| imported_column | INTEGER    | 0-based column of the original named import token, NULL for other kinds         |
+| local_name      | TEXT       | Local binding name (different from `imported_name` for `import { foo as bar }`) |
+| kind            | TEXT       | `named` / `default` / `namespace` / `side-effect`                               |
+| is_type_only    | INTEGER    | 1 if this specifier is `type`-only                                              |
+| import_id       | INTEGER FK | Parent `imports.id`; populated for all specifier rows including side-effect     |
 
 ### `scopes` — Lexical scope graph (`STRICT, WITHOUT ROWID`)
 

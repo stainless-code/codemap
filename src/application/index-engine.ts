@@ -759,6 +759,7 @@ export async function indexFiles(
   let slowest: { path: string; parse_ms: number }[] = [];
 
   if (fullRebuild) {
+    resolver.refreshModuleResolution();
     dropAll(db);
     createTables(db);
     db.run("PRAGMA synchronous = OFF");

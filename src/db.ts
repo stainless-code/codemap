@@ -493,6 +493,8 @@ export function createTables(db: CodemapDatabase) {
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
       imported_name TEXT NOT NULL,
+      imported_line INTEGER,
+      imported_column INTEGER,
       local_name TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('named','default','namespace','side-effect')),
       is_type_only INTEGER NOT NULL DEFAULT 0
@@ -771,22 +773,34 @@ export function createIndexes(db: CodemapDatabase) {
   `);
 }
 
-export function createSchema(db: CodemapDatabase) {
+const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
+  // Earlier v41 builds lack imported token positions.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column')",
+      )
+      .all().length !== 2,
+];
+
+export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   const hasMeta = db
-    .query<{ name: string }>(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='meta'",
-    )
+    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
     .get();
-  if (hasMeta) {
-    const row = db
-      .query<{ value: string }>("SELECT value FROM meta WHERE key = ?")
-      .get("schema_version");
-    if (row && row.value !== String(SCHEMA_VERSION)) {
-      console.log(
-        `  Schema version mismatch (${row.value} -> ${SCHEMA_VERSION}), rebuilding...`,
-      );
-      dropAll(db);
-    }
+  if (!hasMeta) return false;
+
+  const version = getMeta(db, "schema_version");
+  if (version === undefined) return false;
+
+  return (
+    version !== String(SCHEMA_VERSION) ||
+    schemaRebuildChecks.some((check) => check(db))
+  );
+}
+
+export function createSchema(db: CodemapDatabase) {
+  if (schemaNeedsRebuild(db)) {
+    throw new Error("The index is from an older build. Run `codemap --full`.");
   }
 
   createTables(db);
@@ -2089,11 +2103,14 @@ export interface ImportSpecifierRow {
   file_path: string;
   source: string;
   line: number;
-  /** 0-based byte column of the imported (or local) name token start (per [R.6]). */
+  /** 0-based byte column of the local binding token start (per [R.6]). */
   column_start: number;
   column_end: number;
   /** Name as written in the source module (`foo` in `import { foo as bar }`); equals `local_name` when no alias. */
   imported_name: string;
+  /** 1-based line and 0-based column of the original named import token. */
+  imported_line?: number | null;
+  imported_column?: number | null;
   /** Name as bound locally (`bar` in `import { foo as bar }`); equals `imported_name` when no alias. For default + namespace imports, this is the binding name. */
   local_name: string;
   kind: "named" | "default" | "namespace" | "side-effect";
@@ -2145,8 +2162,8 @@ export function insertImportSpecifiers(
   batchInsert(
     db,
     rows,
-    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, local_name, kind, is_type_only)",
-    "(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, imported_line, imported_column, local_name, kind, is_type_only)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2156,6 +2173,8 @@ export function insertImportSpecifiers(
         r.column_start,
         r.column_end,
         r.imported_name,
+        r.imported_line ?? null,
+        r.imported_column ?? null,
         r.local_name,
         r.kind,
         r.is_type_only,
