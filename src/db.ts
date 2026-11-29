@@ -266,7 +266,7 @@ export function createTables(db: CodemapDatabase) {
       export_count INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn). Derived rows only: rows ingested by hand live in file_churn_ingest and are restored into this table only when the pass has no derived churn source (restoreIngestedFileChurn).
+    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn). Derived rows plus manual gap fills: rows ingested by hand live in file_churn_ingest and are copied here only for indexed paths that have no derived row (fillIngestedChurnGaps) — manual rows fill gaps and never override.
     CREATE TABLE IF NOT EXISTS file_churn (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       commit_count INTEGER NOT NULL,
@@ -725,12 +725,12 @@ export function createTables(db: CodemapDatabase) {
     -- (or MCP/HTTP ingest_churn). Derived git/config churn lives in file_churn,
     -- which dropAll() drops on every --full / SCHEMA_VERSION rebuild. This copy
     -- has no FK (so DROP TABLE files cannot CASCADE it away) and is excluded
-    -- from dropAll() like query_baselines / coverage. It is restored into
-    -- file_churn only when a pass has no derived churn source
-    -- (restoreIngestedFileChurn) — otherwise derived rows win and this copy
-    -- stays untouched. It is never pruned against the files snapshot — the
-    -- restore filters to indexed paths instead, so a thin pass cannot destroy
-    -- user data. Config churn.file is re-read every pass, so it stays derived
+    -- from dropAll() like query_baselines / coverage. It fills file_churn
+    -- only where no derived row exists (fillIngestedChurnGaps): derived rows
+    -- always win and this copy stays untouched for paths that have one. It is
+    -- never pruned against the files snapshot — the fill filters to indexed
+    -- paths instead, so a thin pass cannot destroy user data. Config
+    -- churn.file is re-read every pass, so it stays derived
     -- and is deliberately NOT copied here. See docs/architecture.md
     -- § file_churn.
     CREATE TABLE IF NOT EXISTS file_churn_ingest (
@@ -2225,28 +2225,28 @@ function insertIngestedFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
 }
 
 /**
- * Restore the user-ingested churn copy into the derived `file_churn` table.
+ * Fill `file_churn` gaps from the user-ingested copy. One rule: **manual rows
+ * fill gaps and never override.**
  *
  * `file_churn_ingest` is user data (survives `dropAll()`, like query_baselines
- * / coverage) and is only reflected into `file_churn` when the pass has no
- * derived churn source to fill that table — the caller owns that decision
- * (`hasDerivedChurnSource` in `application/churn-ingest.ts`). With Git history
- * or a configured `churn.file`, derived rows win and the preserved copy is left
- * untouched: not applied, not deleted.
+ * / coverage). `INSERT OR IGNORE` keys on the `file_churn` PK, so every path a
+ * derived writer filled — git, config `churn.file`, golden seed — keeps its
+ * derived row, and a hand-ingested value appears only where nothing derived
+ * exists: an untracked file, a non-git project, or a pass whose git log failed.
+ *
+ * Callers run this after every derived write (`replaceFileChurn` /
+ * `mergeFileChurnForPaths` already do) and on the passes that write no derived
+ * rows at all (git absent, git log unusable). A derived write replaces the row
+ * first, so a path that later gains git history switches to derived.
  *
  * The preserved copy is never pruned against the current `files` snapshot — a
  * thin or empty pass (narrowed include globs, empty checkout) must not destroy
  * rows the user ingested by hand. Paths this pass does not index are filtered
- * here instead, so a later pass with the file back in scope restores them. The
- * PK on `file_path` keeps one row per file, so a restored row replaces any
- * leftover derived row for the same path.
+ * here instead, so a later pass with the file back in scope fills them again.
  */
-export function restoreIngestedFileChurn(db: CodemapDatabase) {
+export function fillIngestedChurnGaps(db: CodemapDatabase) {
   db.run(
-    "DELETE FROM file_churn WHERE file_path IN (SELECT file_path FROM file_churn_ingest)",
-  );
-  db.run(
-    `INSERT INTO file_churn (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn_ingest WHERE file_path IN (SELECT path FROM files)`,
+    `INSERT OR IGNORE INTO file_churn (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn_ingest WHERE file_path IN (SELECT path FROM files)`,
   );
 }
 
@@ -2257,10 +2257,11 @@ export function restoreIngestedFileChurn(db: CodemapDatabase) {
  * Legacy builds kept manual `ingest-churn` rows only in `file_churn`. A manual
  * ingest writes no marker of its own — in a non-Git project it does not even
  * stamp `churn_config_fingerprint` — so adoption cannot key on that marker. It
- * keys on the same predicate that decides whether the preserved copy is used
- * at all (`hasDerivedChurnSource`): only a pass with no usable Git history and
- * no configured `churn.file` can hold rows that are the user's alone; with a
- * derived source those rows are recomputable and stay derived.
+ * keys on `hasDerivedChurnSource` (`application/churn-ingest.ts`): only a pass
+ * with no usable Git history and no configured `churn.file` can hold rows that
+ * are the user's alone; with a derived source those rows are recomputable and
+ * stay derived. (`file_churn` itself now mixes derived rows with manual gap
+ * fills, but the fill never writes a row a derived source could produce.)
  *
  * `churn_source` closes the remaining ambiguity: rows last written by a
  * configured `churn.file` (or by git) are derived even after that source goes
@@ -2289,23 +2290,32 @@ export function adoptLegacyIngestedChurn(
 }
 
 /**
- * Replace the preserved user-ingested churn set and reflect it into
- * `file_churn`. `codemap ingest-churn` replaces the whole ingested set
- * (matching the pre-#380 replace semantics) so re-ingesting a smaller file
- * list cannot leave stale manual rows behind. Derived git rows for the previous
- * manual paths are cleared and repopulated by the next refresh pass.
+ * Replace the preserved user-ingested churn set, then fill `file_churn` gaps.
+ *
+ * `codemap ingest-churn` replaces the whole ingested set (matching the pre-#380
+ * replace semantics) so re-ingesting a smaller file list leaves no stale
+ * manual rows. Rows this set no longer covers are dropped from `file_churn`
+ * too — that is the one place a `file_churn` row is deleted for a path the
+ * ingest dropped; a derived row among them is recomputed by the next refresh
+ * pass, exactly as `replaceFileChurn` already promises. Rows the new set still
+ * covers are only filled where no derived row exists (manual never overrides).
  */
 export function replaceIngestedFileChurn(
   db: CodemapDatabase,
   rows: FileChurnRow[],
 ) {
+  const nextPaths = new Set(rows.map((r) => r.file_path));
   const persist = db.transaction(() => {
-    db.run(
-      "DELETE FROM file_churn WHERE file_path IN (SELECT file_path FROM file_churn_ingest)",
-    );
+    const previous = db
+      .query<{ file_path: string }>("SELECT file_path FROM file_churn_ingest")
+      .all();
+    for (const { file_path } of previous) {
+      if (nextPaths.has(file_path)) continue;
+      db.run("DELETE FROM file_churn WHERE file_path = ?", [file_path]);
+    }
     db.run("DELETE FROM file_churn_ingest");
     insertIngestedFileChurn(db, rows);
-    restoreIngestedFileChurn(db);
+    fillIngestedChurnGaps(db);
   });
   persist();
 }
@@ -2313,12 +2323,15 @@ export function replaceIngestedFileChurn(
 /**
  * Replace derived churn rows (full-rebuild git / config ingest, golden
  * seed-file-churn). Derived rows win: the preserved manual copy is not applied
- * here and stays untouched in `file_churn_ingest`.
+ * over them, and stays untouched in `file_churn_ingest`. Gaps left by the
+ * derived write are filled from it (`fillIngestedChurnGaps`), so a pass that
+ * produced no derived row for a path still shows its hand-ingested value.
  */
 export function replaceFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
   const persist = db.transaction(() => {
     db.run("DELETE FROM file_churn");
     insertFileChurn(db, rows);
+    fillIngestedChurnGaps(db);
   });
   persist();
 }
@@ -2334,7 +2347,13 @@ export const META_CHURN_CONFIG_FINGERPRINT = "churn_config_fingerprint";
  */
 export const META_CHURN_SOURCE = "churn_source";
 
-/** Replace derived churn rows for `scopePaths` only; other paths are unchanged. */
+/**
+ * Replace derived churn rows for `scopePaths` only; other paths are unchanged.
+ *
+ * Each scoped path is deleted and re-inserted, so a scoped path that produced
+ * no derived row loses its old row and gets the manual gap fill instead — the
+ * same rule as a full pass, applied to the scope.
+ */
 export function mergeFileChurnForPaths(
   db: CodemapDatabase,
   rows: FileChurnRow[],
@@ -2345,6 +2364,7 @@ export function mergeFileChurnForPaths(
       db.run("DELETE FROM file_churn WHERE file_path = ?", [p]);
     }
     insertFileChurn(db, rows);
+    fillIngestedChurnGaps(db);
   });
   persist();
 }
@@ -2353,8 +2373,8 @@ export function mergeFileChurnForPaths(
  * Drop derived churn rows whose `file_path` is no longer indexed.
  *
  * Deliberately does **not** prune `file_churn_ingest`: user data must survive a
- * thin pass. The restore filters to indexed paths instead (see
- * `restoreIngestedFileChurn`).
+ * thin pass. The gap fill filters to indexed paths instead (see
+ * `fillIngestedChurnGaps`).
  */
 export function pruneFileChurnOrphans(db: CodemapDatabase) {
   db.run(

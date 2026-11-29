@@ -839,8 +839,9 @@ export async function indexFiles(
     resolver.refreshModuleResolution();
     // Pre-#380 indexes can still hold manually ingested churn only in
     // `file_churn`; adopt it into the preserved copy before dropAll removes it.
-    // Same predicate as the restore: only a pass with no derived churn source
-    // can hold rows that are the user's alone.
+    // Only a pass with no derived churn source can hold rows that are the
+    // user's alone — with Git/config those rows are recomputable and stay
+    // derived (the gap fill never overrides them).
     adoptLegacyIngestedChurn(db, {
       derivedSourceAvailable: hasDerivedChurnSource({
         projectRoot: config.root,

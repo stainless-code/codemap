@@ -97,10 +97,11 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
  *
  * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
  * replaces the preserved set in `file_churn_ingest`, which survives schema
- * rebuilds and is restored into `file_churn` only on a pass with no derived
- * churn source. Config `churn.file` passes `false`: the file is re-read on every
- * index pass, so it rides the derived replace path and must never become
- * permanent user data.
+ * rebuilds and fills `file_churn` gaps on every refresh. Manual rows never
+ * override: for a path a derived source covers (Git, config `churn.file`) the
+ * derived row stays and only the preserved copy changes. Config `churn.file`
+ * passes `false`: the file is re-read on every index pass, so it rides the
+ * derived replace path and must never become permanent user data.
  *
  * Both paths stamp `churn_source`, so a later rebuild can tell a config-derived
  * row (never adoptable as user data) from a hand-ingested one.

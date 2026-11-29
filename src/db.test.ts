@@ -11,6 +11,7 @@ import {
   deleteFileData,
   deleteQueryBaseline,
   dropAll,
+  fillIngestedChurnGaps,
   getMeta,
   getAllFileHashes,
   getQueryBaseline,
@@ -20,7 +21,6 @@ import {
   META_CHURN_SOURCE,
   replaceFileChurn,
   replaceIngestedFileChurn,
-  restoreIngestedFileChurn,
   adoptLegacyIngestedChurn,
   pruneFileChurnOrphans,
   SCHEMA_VERSION,
@@ -519,7 +519,7 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("file_churn_ingest survives dropAll() and restores over a derived-less pass", () => {
+  it("file_churn_ingest survives dropAll() and fills only the gaps", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createTables(db);
@@ -575,16 +575,47 @@ describe("SQLite layer (in-memory)", () => {
         indexed_at: 0,
       });
 
-      // A derived pass owns file_churn: the manual copy is neither applied nor
-      // deleted.
+      // A derived pass writes only its own paths: everything it left empty is
+      // filled from the preserved copy.
       replaceFileChurn(db, []);
       expect(
-        db.query("SELECT 1 FROM file_churn WHERE file_path = 'a.ts'").get(),
-      ).toBeNull();
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 7 });
       expect(ingestCount()).toBe(1);
 
-      // No derived source: restore, filtered to indexed paths.
-      restoreIngestedFileChurn(db);
+      // A derived row for the same path wins over the preserved copy.
+      replaceFileChurn(db, [
+        {
+          file_path: "a.ts",
+          commit_count: 3,
+          weighted_commits: 2.5,
+          lines_added: 11,
+          lines_removed: 4,
+          last_commit_at: "2026-06-02T00:00:00Z",
+          churn_trend: null,
+          computed_at: "2026-06-11T00:00:00Z",
+        },
+      ]);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 3 });
+
+      // ... and a later gap fill never overrides it.
+      fillIngestedChurnGaps(db);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 3 });
+
+      // No derived row for the path: the gap fill applies, filtered to
+      // indexed paths.
+      replaceFileChurn(db, []);
+      fillIngestedChurnGaps(db);
       expect(
         db
           .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
@@ -632,10 +663,10 @@ describe("SQLite layer (in-memory)", () => {
       ]);
 
       // Empty index pass: prune drops the derived row, keeps the user row, and
-      // the restore has nothing to filter in because `files` is empty.
+      // the gap fill has nothing to filter in because `files` is empty.
       db.run("DELETE FROM files");
       pruneFileChurnOrphans(db);
-      restoreIngestedFileChurn(db);
+      fillIngestedChurnGaps(db);
       expect(
         db.query("SELECT 1 FROM file_churn WHERE file_path = 'a.ts'").get(),
       ).toBeNull();
@@ -645,7 +676,7 @@ describe("SQLite layer (in-memory)", () => {
           .get(),
       ).not.toBeNull();
 
-      // File back in scope: the preserved row restores again.
+      // File back in scope: the preserved row fills the gap again.
       insertFile(db, {
         path: "a.ts",
         content_hash: "h-a.ts",
@@ -655,7 +686,7 @@ describe("SQLite layer (in-memory)", () => {
         last_modified: 0,
         indexed_at: 0,
       });
-      restoreIngestedFileChurn(db);
+      fillIngestedChurnGaps(db);
       expect(db.query("SELECT commit_count FROM file_churn").get()).toEqual({
         commit_count: 7,
       });

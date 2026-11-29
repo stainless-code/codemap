@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import {
+  fillIngestedChurnGaps,
   getMeta,
   mergeFileChurnForPaths,
   META_CHURN_CONFIG_FINGERPRINT,
@@ -10,7 +11,6 @@ import {
   META_CHURN_SOURCE,
   pruneFileChurnOrphans,
   replaceFileChurn,
-  restoreIngestedFileChurn,
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
@@ -243,13 +243,14 @@ function stampChurnMeta(
 }
 
 /**
- * True when a pass has a derived churn source that fills `file_churn`: a
- * configured `churn.file`, or usable Git history (a resolvable `HEAD`).
+ * True when a pass has a derived churn source: a configured `churn.file`, or
+ * usable Git history (a resolvable `HEAD`).
  *
- * This one predicate gates both places the preserved manual copy is touched:
- * restoring it into `file_churn` (only when nothing derived can fill the table)
- * and legacy adoption before a rebuild drops `file_churn`. Keep them in sync —
- * a pass that reports a derived source must not also fall back to manual rows.
+ * `file_churn` itself no longer consults this — manual rows fill gaps and never
+ * override, so every path is decided per row by `fillIngestedChurnGaps`. The
+ * predicate survives for legacy adoption only: a pre-#380 index holding rows in
+ * `file_churn` shares them with a derived source, so they are recomputable and
+ * must not be promoted into user data.
  */
 export function hasDerivedChurnSource(options: {
   projectRoot: string;
@@ -350,8 +351,8 @@ export function ingestFileChurnFromGit(
       );
       if (fallback) return fallback;
       // No derived churn source this pass: the preserved manual rows are the
-      // only churn data available, so restore them over the emptied table.
-      restoreIngestedFileChurn(db);
+      // only churn data available, so they fill the emptied table's gaps.
+      fillIngestedChurnGaps(db);
       return finish({ ok: false, rowCount: countFileChurn(db), reason });
     }
   }
@@ -369,7 +370,7 @@ export function ingestFileChurnFromGit(
       churnFile,
     );
     if (fallback) return fallback;
-    restoreIngestedFileChurn(db);
+    fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
@@ -424,8 +425,9 @@ export function ingestFileChurnFromGit(
     );
     if (fallback) return fallback;
     // Unusable history this pass: keep existing derived rows (a transient git
-    // error must not wipe them) but make the preserved manual rows visible.
-    restoreIngestedFileChurn(db);
+    // error must not wipe them) and let the preserved manual rows fill only the
+    // gaps — they never replace a derived row that survived.
+    fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
