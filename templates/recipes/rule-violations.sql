@@ -35,15 +35,21 @@ LEFT JOIN suppressions sup
 WHERE sup.id IS NULL
 UNION ALL
 -- Barrel re-exports (`export … from "mod"`, `export * from "mod"`) never reach
--- `imports`, so read the specifier from `exports` directly. One row per
--- re-exporting statement, not per exported name.
+-- `imports`, so read the specifier from `exports` directly, matching the same
+-- `source OR resolved_path` pair the import branch above uses. `exports`
+-- carries one row per exported name (`line_start` is that name's line) and no
+-- statement-start column, so a wrapped `export {\n a,\n b,\n} from "mod"`
+-- still emits one row per name; `DISTINCT` only collapses identical rows.
 SELECT DISTINCT
   e.file_path,
   e.line_start AS line,
   e.line_start AS line_start,
   r.name,
   'banned-import',
-  e.re_export_source,
+  CASE
+    WHEN e.re_export_source GLOB r.source_glob THEN e.re_export_source
+    ELSE e.re_export_resolved_path
+  END,
   r.message,
   'banned_import_match',
   json_array(
@@ -51,14 +57,20 @@ SELECT DISTINCT
       'rule_name', r.name,
       'kind', 'banned-import',
       'source_glob', r.source_glob,
-      'matched_value', e.re_export_source,
+      'matched_value', CASE
+        WHEN e.re_export_source GLOB r.source_glob THEN e.re_export_source
+        ELSE e.re_export_resolved_path
+      END,
       'matched_via', 're-export'
     )
   )
 FROM exports e
 JOIN banned_import_rules r
   ON e.file_path GLOB r.from_glob
- AND e.re_export_source GLOB r.source_glob
+ AND (
+   e.re_export_source GLOB r.source_glob
+   OR e.re_export_resolved_path GLOB r.source_glob
+ )
 LEFT JOIN suppressions sup
   ON sup.file_path = e.file_path
  AND sup.recipe_id = 'rule-violations'

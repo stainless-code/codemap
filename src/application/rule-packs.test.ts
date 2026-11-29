@@ -718,6 +718,55 @@ describe("rule packs — index wiring", () => {
     }
   });
 
+  it("matches barrel re-exports by their resolved path", async () => {
+    writeFileSync(
+      join(projectRoot, "src", "secret.ts"),
+      "export const secret = 1;\n",
+    );
+    writeFileSync(
+      join(projectRoot, "src", "barrel.ts"),
+      'export { secret } from "./secret";\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-secret",
+            from: "src/**",
+            // Names the resolved file, not the `./secret` specifier.
+            source: "src/secret.ts",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      const rows = db
+        .query<{ file_path: string; line: number; matched_value: string }>(
+          recipeSql(),
+        )
+        .all();
+      expect(
+        rows.map(({ file_path, line, matched_value }) => ({
+          file_path,
+          line,
+          matched_value,
+        })),
+      ).toEqual([
+        {
+          file_path: "src/barrel.ts",
+          line: 1,
+          matched_value: "src/secret.ts",
+        },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("keeps rules in sync on an incremental run after a config change", async () => {
     initCodemap(
       resolveCodemapConfig(projectRoot, {

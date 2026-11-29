@@ -107,6 +107,43 @@ for (const c of cases) {
   });
 }
 
+it("sends an index built before rule packs to `codemap` instead of `codemap schema`", async () => {
+  const db = openDb();
+  createTables(db);
+  // Same SCHEMA_VERSION, no rule-pack tables: `schemaNeedsRebuild` says the
+  // index is current, so `--no-auto-index` reads it as-is.
+  db.run("DROP TABLE banned_import_rules");
+  db.run("DROP TABLE banned_call_rules");
+  closeDb(db);
+
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      join(import.meta.dir, "../index.ts"),
+      "query",
+      "--no-auto-index",
+      "--json",
+      "--recipe",
+      "rule-violations",
+    ],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, CODEMAP_ROOT: root },
+    },
+  );
+  const out = await new Response(proc.stdout).text();
+  expect(await proc.exited).toBe(1);
+  const payload = JSON.parse(out);
+  expect(payload.error).toContain("no such table: banned_");
+  expect(payload.error).toContain("Run `codemap` to rebuild the index");
+  expect(payload.error).not.toContain("codemap schema");
+
+  const result = handleQueryRecipe({ recipe: "rule-violations" }, root);
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.error).toBe(payload.error);
+});
+
 for (const sql of [
   "SELECT 1;",
   "SELECT 1; -- trailing ; comment",
