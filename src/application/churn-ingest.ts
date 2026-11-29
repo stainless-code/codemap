@@ -7,8 +7,10 @@ import {
   mergeFileChurnForPaths,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
+  META_CHURN_SOURCE,
   pruneFileChurnOrphans,
   replaceFileChurn,
+  restoreIngestedFileChurn,
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
@@ -237,6 +239,24 @@ function stampChurnMeta(
     META_CHURN_CONFIG_FINGERPRINT,
     churnConfigFingerprint(halfLifeDays, since),
   );
+  setMeta(db, META_CHURN_SOURCE, "git");
+}
+
+/**
+ * True when a pass has a derived churn source that fills `file_churn`: a
+ * configured `churn.file`, or usable Git history (a resolvable `HEAD`).
+ *
+ * This one predicate gates both places the preserved manual copy is touched:
+ * restoring it into `file_churn` (only when nothing derived can fill the table)
+ * and legacy adoption before a rebuild drops `file_churn`. Keep them in sync —
+ * a pass that reports a derived source must not also fall back to manual rows.
+ */
+export function hasDerivedChurnSource(options: {
+  projectRoot: string;
+  churnFile: string | null;
+}): boolean {
+  if (options.churnFile) return true;
+  return resolveGitHead(options.projectRoot) !== null;
 }
 
 function canIdleSkipChurn(
@@ -319,7 +339,7 @@ export function ingestFileChurnFromGit(
     const top = gitTopLevel(projectRoot);
     if (!top) {
       if (!merge) replaceFileChurn(db, []);
-      const reason = "skipped: not a git repository (file_churn empty)";
+      const reason = "skipped: not a git repository";
       if (!quiet) console.error(`[churn] ${reason}`);
       const fallback = tryConfigChurnFallback(
         db,
@@ -328,14 +348,18 @@ export function ingestFileChurnFromGit(
         finish,
         churnFile,
       );
-      return fallback ?? finish({ ok: false, rowCount: 0, reason });
+      if (fallback) return fallback;
+      // No derived churn source this pass: the preserved manual rows are the
+      // only churn data available, so restore them over the emptied table.
+      restoreIngestedFileChurn(db);
+      return finish({ ok: false, rowCount: countFileChurn(db), reason });
     }
   }
 
   const gitRootRaw = gitTopLevel(projectRoot);
   if (!gitRootRaw) {
     if (!merge) replaceFileChurn(db, []);
-    const reason = "skipped: git unavailable (file_churn empty)";
+    const reason = "skipped: git unavailable";
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
       db,
@@ -344,7 +368,9 @@ export function ingestFileChurnFromGit(
       finish,
       churnFile,
     );
-    return fallback ?? finish({ ok: false, rowCount: 0, reason });
+    if (fallback) return fallback;
+    restoreIngestedFileChurn(db);
+    return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
   const indexedPaths = new Set(
@@ -396,7 +422,11 @@ export function ingestFileChurnFromGit(
       finish,
       churnFile,
     );
-    return fallback ?? finish({ ok: false, rowCount: 0, reason });
+    if (fallback) return fallback;
+    // Unusable history this pass: keep existing derived rows (a transient git
+    // error must not wipe them) but make the preserved manual rows visible.
+    restoreIngestedFileChurn(db);
+    return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
   const computedAt = new Date().toISOString();

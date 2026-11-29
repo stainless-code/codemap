@@ -17,8 +17,12 @@ import {
   insertFile,
   insertSymbols,
   listQueryBaselines,
+  META_CHURN_SOURCE,
   replaceFileChurn,
   replaceIngestedFileChurn,
+  restoreIngestedFileChurn,
+  adoptLegacyIngestedChurn,
+  pruneFileChurnOrphans,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -515,7 +519,7 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("file_churn_ingest survives dropAll() and re-applies over derived churn", () => {
+  it("file_churn_ingest survives dropAll() and restores over a derived-less pass", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createTables(db);
@@ -549,17 +553,17 @@ describe("SQLite layer (in-memory)", () => {
       ).toEqual({ commit_count: 7 });
 
       // dropAll() is what --full / SCHEMA_VERSION rebuilds invoke. Derived
-      // churn is dropped; the user-data copy must survive and re-apply.
+      // churn is dropped; the user-data copy must survive.
       dropAll(db);
       createTables(db);
       createIndexes(db);
-      expect(
+      const ingestCount = () =>
         (
           db
             .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_ingest")
             .get() as { n: number }
-        ).n,
-      ).toBe(1);
+        ).n;
+      expect(ingestCount()).toBe(1);
 
       insertFile(db, {
         path: "a.ts",
@@ -571,9 +575,16 @@ describe("SQLite layer (in-memory)", () => {
         indexed_at: 0,
       });
 
-      // Git refresh with no history (the issue's non-git scenario): it clears
-      // derived rows, then the ingested overlay restores a.ts.
+      // A derived pass owns file_churn: the manual copy is neither applied nor
+      // deleted.
       replaceFileChurn(db, []);
+      expect(
+        db.query("SELECT 1 FROM file_churn WHERE file_path = 'a.ts'").get(),
+      ).toBeNull();
+      expect(ingestCount()).toBe(1);
+
+      // No derived source: restore, filtered to indexed paths.
+      restoreIngestedFileChurn(db);
       expect(
         db
           .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
@@ -590,6 +601,121 @@ describe("SQLite layer (in-memory)", () => {
       ).toBe(1);
     } finally {
       closeDb(db);
+    }
+  });
+
+  it("never prunes file_churn_ingest against a thin files snapshot", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      replaceIngestedFileChurn(db, [
+        {
+          file_path: "a.ts",
+          commit_count: 7,
+          weighted_commits: 6.5,
+          lines_added: 20,
+          lines_removed: 3,
+          last_commit_at: null,
+          churn_trend: null,
+          computed_at: "2026-06-10T00:00:00Z",
+        },
+      ]);
+
+      // Empty index pass: prune drops the derived row, keeps the user row, and
+      // the restore has nothing to filter in because `files` is empty.
+      db.run("DELETE FROM files");
+      pruneFileChurnOrphans(db);
+      restoreIngestedFileChurn(db);
+      expect(
+        db.query("SELECT 1 FROM file_churn WHERE file_path = 'a.ts'").get(),
+      ).toBeNull();
+      expect(
+        db
+          .query("SELECT 1 FROM file_churn_ingest WHERE file_path = 'a.ts'")
+          .get(),
+      ).not.toBeNull();
+
+      // File back in scope: the preserved row restores again.
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      restoreIngestedFileChurn(db);
+      expect(db.query("SELECT commit_count FROM file_churn").get()).toEqual({
+        commit_count: 7,
+      });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("adopts legacy file_churn rows only when no derived source exists", () => {
+    const legacyRow =
+      "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')";
+    const setup = () => {
+      const db = openCodemapDatabase(":memory:");
+      createTables(db);
+      createIndexes(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      db.run(legacyRow);
+      return db;
+    };
+
+    const derived = setup();
+    try {
+      adoptLegacyIngestedChurn(derived, { derivedSourceAvailable: true });
+      expect(derived.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+    } finally {
+      closeDb(derived);
+    }
+
+    const configWrote = setup();
+    try {
+      setMeta(configWrote, META_CHURN_SOURCE, "config");
+      adoptLegacyIngestedChurn(configWrote, { derivedSourceAvailable: false });
+      expect(
+        configWrote.query("SELECT 1 FROM file_churn_ingest").get(),
+      ).toBeNull();
+    } finally {
+      closeDb(configWrote);
+    }
+
+    // Pre-#380 manual ingest: no provenance key, no `json|` marker either.
+    const legacy = setup();
+    try {
+      adoptLegacyIngestedChurn(legacy, { derivedSourceAvailable: false });
+      expect(
+        legacy
+          .query(
+            "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'a.ts'",
+          )
+          .get(),
+      ).toEqual({ commit_count: 42 });
+    } finally {
+      closeDb(legacy);
     }
   });
 

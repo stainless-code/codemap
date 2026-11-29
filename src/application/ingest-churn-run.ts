@@ -5,6 +5,7 @@ import { isAbsolute, resolve } from "node:path";
 import {
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
+  META_CHURN_SOURCE,
   pruneFileChurnOrphans,
   replaceFileChurn,
   replaceIngestedFileChurn,
@@ -95,10 +96,14 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
  * Load churn rows from JSON and write them to `file_churn` (indexed paths only).
  *
  * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
- * persists the set in `file_churn_ingest`, which survives schema rebuilds and
- * is re-applied over derived churn on every refresh. Config `churn.file` passes
- * `false`: the file is re-read on every index pass, so it rides the derived
- * replace path and must not become permanent user data.
+ * replaces the preserved set in `file_churn_ingest`, which survives schema
+ * rebuilds and is restored into `file_churn` only on a pass with no derived
+ * churn source. Config `churn.file` passes `false`: the file is re-read on every
+ * index pass, so it rides the derived replace path and must never become
+ * permanent user data.
+ *
+ * Both paths stamp `churn_source`, so a later rebuild can tell a config-derived
+ * row (never adoptable as user data) from a hand-ingested one.
  */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
@@ -154,6 +159,7 @@ export function ingestChurnFromJsonFile(
     replaceFileChurn(db, kept);
   }
   pruneFileChurnOrphans(db);
+  setMeta(db, META_CHURN_SOURCE, options.manual ? "manual" : "config");
   const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: options.projectRoot,
     env: gitSpawnEnv(),

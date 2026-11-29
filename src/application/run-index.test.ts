@@ -17,6 +17,7 @@ import {
   createTables,
   getMeta,
   META_CHURN_CONFIG_FINGERPRINT,
+  META_CHURN_SOURCE,
   openDb,
   setMeta,
 } from "../db";
@@ -1196,7 +1197,7 @@ describe("runCodemapIndex", () => {
       },
     );
 
-    test("adopts legacy manual churn before the rebuild drops file_churn", async () => {
+    test("adopts legacy manual churn on a non-git root before the first rebuild", async () => {
       const root = mkdtempSync(join(tmpdir(), "codemap-adopt-legacy-churn-"));
       try {
         writeFileSync(join(root, "a.ts"), "export const a = 1;");
@@ -1208,15 +1209,19 @@ describe("runCodemapIndex", () => {
         try {
           await runCodemapIndex(db, { mode: "full", quiet: true });
 
-          // Pre-#380 index: manual rows live only in `file_churn`, the marker
-          // says the last JSON ingest was manual, and there is no preserved copy.
+          // Pre-#380 manual ingest on a non-git root leaves exactly this state:
+          // rows only in `file_churn`, no preserved table, and no marker at all
+          // (the old code stamped `churn_config_fingerprint` only when
+          // `git rev-parse HEAD` succeeded).
           db.run("DROP TABLE file_churn_ingest");
+          db.run("DELETE FROM file_churn");
           db.run(
             "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
           );
-          setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "json|");
-          db.run("DROP TABLE evented_calls");
+          expect(getMeta(db, META_CHURN_CONFIG_FINGERPRINT)).toBeUndefined();
+          expect(getMeta(db, META_CHURN_SOURCE)).toBeUndefined();
 
+          db.run("DROP TABLE evented_calls");
           await runCodemapIndex(db, {
             mode: "files",
             files: ["b.ts"],
@@ -1230,6 +1235,135 @@ describe("runCodemapIndex", () => {
               )
               .get(),
           ).toEqual({ commit_count: 42, lines_added: 7 });
+          expect(
+            db
+              .query(
+                "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42 });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("does not adopt config-derived churn after churn.file is removed", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-no-adopt-config-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "b.ts"), "export const b = 1;");
+        writeFileSync(
+          join(root, "churn.json"),
+          JSON.stringify([
+            {
+              file_path: "a.ts",
+              commit_count: 77,
+              weighted_commits: 70,
+              lines_added: 9,
+              lines_removed: 1,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            },
+          ]),
+        );
+        initCodemap(
+          resolveCodemapConfig(root, { churn: { file: "churn.json" } }),
+        );
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(
+            db
+              .query(
+                "SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 77 });
+          expect(getMeta(db, META_CHURN_SOURCE)).toBe("config");
+
+          // Config key removed: the pass now has no derived source, but these
+          // rows were never the user's — they must not become user data.
+          initCodemap(resolveCodemapConfig(root, {}));
+          db.run("DROP TABLE evented_calls");
+          await runCodemapIndex(db, {
+            mode: "files",
+            files: ["b.ts"],
+            quiet: true,
+          });
+
+          expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+          expect(db.query("SELECT 1 FROM file_churn").get()).toBeNull();
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("a --full include that matches nothing keeps file_churn_ingest intact", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-thin-full-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          writeFileSync(
+            join(root, "churn.json"),
+            JSON.stringify([
+              {
+                file_path: "a.ts",
+                commit_count: 42,
+                weighted_commits: 40.5,
+                lines_added: 7,
+                lines_removed: 2,
+                last_commit_at: null,
+                churn_trend: null,
+                computed_at: "2026-06-10T00:00:00Z",
+              },
+            ]),
+          );
+          expect(
+            ingestChurnFromJsonFile(db, {
+              projectRoot: root,
+              path: "churn.json",
+              manual: true,
+            }).ok,
+          ).toBe(true);
+
+          // Include globs that match nothing: the pass indexes zero files.
+          initCodemap(resolveCodemapConfig(root, { include: ["src/**/*.ts"] }));
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(
+            db.query<{ n: number }>("SELECT COUNT(*) AS n FROM files").get(),
+          ).toEqual({ n: 0 });
+          expect(
+            db
+              .query<{ n: number }>(
+                "SELECT COUNT(*) AS n FROM file_churn_ingest",
+              )
+              .get(),
+          ).toEqual({ n: 1 });
+
+          // The thin pass only hid the row; it comes back with the file scope.
+          initCodemap(resolveCodemapConfig(root, {}));
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(
+            db
+              .query(
+                "SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42 });
         } finally {
           closeDb(db);
         }

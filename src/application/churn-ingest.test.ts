@@ -500,15 +500,15 @@ describe("refreshFileChurn", () => {
   });
 });
 
-// #380: manually ingested churn lives in `file_churn_ingest` and is re-applied
-// over derived `file_churn` rows after every refresh, so it survives rebuilds
-// and non-git passes without freezing git-derived values.
+// #380: `file_churn_ingest` is user data that survives every rebuild, but it
+// only fills `file_churn` on a pass with no derived churn source. Git history or
+// a configured `churn.file` wins, and the preserved rows are left untouched.
 describe("ingested churn preservation", () => {
   afterEach(() => {
     rmSync(projectRoot, { recursive: true, force: true });
   });
 
-  it("git refresh replaces derived rows and keeps manually ingested rows", () => {
+  it("git refresh wins and leaves the manually ingested rows preserved", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-git-"));
     git(["init", "-q", "-b", "main"]);
     git(["config", "user.email", "t@example.com"]);
@@ -544,9 +544,9 @@ describe("ingested churn preservation", () => {
 
       writeFileSync(
         join(projectRoot, "manual.json"),
-        JSON.stringify([
-          {
-            file_path: "src/manual.ts",
+        JSON.stringify(
+          ["src/manual.ts", "src/a.ts"].map((file_path) => ({
+            file_path,
             commit_count: 42,
             weighted_commits: 40.5,
             lines_added: 7,
@@ -554,8 +554,8 @@ describe("ingested churn preservation", () => {
             last_commit_at: "2026-06-01T00:00:00Z",
             churn_trend: "stable",
             computed_at: "2026-06-10T00:00:00Z",
-          },
-        ]),
+          })),
+        ),
       );
       const ingest = ingestChurnFromJsonFile(db, {
         projectRoot,
@@ -563,9 +563,18 @@ describe("ingested churn preservation", () => {
         manual: true,
       });
       expect(ingest.ok).toBe(true);
+      // Explicit ingest is visible immediately, even for the git-tracked file.
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = ?")
+          .get("src/a.ts"),
+      ).toEqual({ commit_count: 42 });
 
       writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
-      commitAll("edit a");
+      // Stage a.ts only: src/manual.ts must stay untracked so git has no churn
+      // row for it (the case `codemap ingest-churn` exists for).
+      git(["add", "src/a.ts"]);
+      git(["commit", "-m", "edit a", "--no-gpg-sign"]);
       const refreshed = refreshFileChurn(db, {
         projectRoot,
         mode: "full",
@@ -574,6 +583,8 @@ describe("ingested churn preservation", () => {
         quiet: true,
       });
       expect(refreshed.ok).toBe(true);
+      // Git is the derived source: its row wins for the tracked file, and the
+      // untracked file has no derived row at all.
       expect(
         db
           .query("SELECT commit_count FROM file_churn WHERE file_path = ?")
@@ -581,9 +592,9 @@ describe("ingested churn preservation", () => {
       ).toEqual({ commit_count: 2 });
       expect(
         db
-          .query("SELECT commit_count FROM file_churn WHERE file_path = ?")
+          .query("SELECT 1 FROM file_churn WHERE file_path = ?")
           .get("src/manual.ts"),
-      ).toEqual({ commit_count: 42 });
+      ).toBeNull();
       expect(
         (
           db
@@ -592,7 +603,97 @@ describe("ingested churn preservation", () => {
             n: number;
           }
         ).n,
-      ).toBe(2);
+      ).toBe(1);
+      // Preserved, not applied and not deleted.
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 42 },
+        { file_path: "src/manual.ts", commit_count: 42 },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("config churn.file wins over manually ingested rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-config-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      for (const path of ["src/a.ts", "src/manual.ts"]) {
+        insertFile(db, {
+          path,
+          content_hash: path,
+          size: 10,
+          line_count: 1,
+          language: "typescript",
+          last_modified: 1,
+          indexed_at: 1,
+        });
+      }
+      const churnRow = (file_path: string, commit_count: number) => ({
+        file_path,
+        commit_count,
+        weighted_commits: commit_count / 2,
+        lines_added: 1,
+        lines_removed: 0,
+        last_commit_at: null,
+        churn_trend: null,
+        computed_at: "2026-06-10T00:00:00Z",
+      });
+      writeFileSync(
+        join(projectRoot, "manual.json"),
+        JSON.stringify([
+          churnRow("src/a.ts", 42),
+          churnRow("src/manual.ts", 42),
+        ]),
+      );
+      expect(
+        ingestChurnFromJsonFile(db, {
+          projectRoot,
+          path: "manual.json",
+          manual: true,
+        }).ok,
+      ).toBe(true);
+
+      writeFileSync(
+        join(projectRoot, "config-churn.json"),
+        JSON.stringify([churnRow("src/a.ts", 5)]),
+      );
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: join(projectRoot, "config-churn.json"),
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(true);
+      expect(refreshed.reason).toBe("config churn.file");
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "src/a.ts", commit_count: 5 }]);
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 42 },
+        { file_path: "src/manual.ts", commit_count: 42 },
+      ]);
     } finally {
       closeDb(db);
     }
