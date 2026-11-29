@@ -50,6 +50,18 @@ const resolverInputChanges: {
   config?: CodemapUserConfig;
 }[] = [
   {
+    // The resolver can reach an excluded directory (e.g. a `dist` main target)
+    // even though its files are not indexed, so its manifest is an input.
+    input: "a manifest in an excluded directory",
+    files: {
+      "package.json": JSON.stringify({ name: "fixture" }),
+      "dist/package.json": JSON.stringify({ main: "./a.ts" }),
+    },
+    change: {
+      "dist/package.json": JSON.stringify({ main: "./b.ts" }),
+    },
+  },
+  {
     input: "an inherited tsconfig file",
     files: {
       "tsconfig.json": JSON.stringify({ extends: "./tsconfig.base.json" }),
@@ -516,16 +528,6 @@ describe("computeIndexFingerprint", () => {
           name: "dependency",
           exports: "./b.ts",
         }),
-      },
-    },
-    {
-      input: "a manifest in an excluded directory",
-      files: {
-        "package.json": JSON.stringify({ name: "fixture" }),
-        "dist/package.json": JSON.stringify({ main: "./a.ts" }),
-      },
-      change: {
-        "dist/package.json": JSON.stringify({ main: "./b.ts" }),
       },
     },
     {

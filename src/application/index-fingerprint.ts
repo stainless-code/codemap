@@ -114,11 +114,10 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
   paths: string[];
   readable: boolean;
 } {
-  const { root, excludeDirNames } = config;
-  const ignore = [
-    "**/node_modules/**",
-    ...[...excludeDirNames].map((name) => `**/${name}/**`),
-  ];
+  const { root } = config;
+  // Excluded directories still count: the resolver can resolve into them
+  // (a `dist` main target) although their files are not indexed.
+  const ignore = ["**/node_modules/**", "**/.git/**"];
   try {
     return {
       paths: globSync(["**/package.json"], root, { ignore }),
