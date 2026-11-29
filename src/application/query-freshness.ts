@@ -38,9 +38,10 @@ function inspectIndex(
     getCurrentCommit(config.root),
   );
   // Resolver inputs — the configured tsconfig, every file it `extends`, and
-  // project package manifests — live in `extraction`. Any refresh re-syncs the
-  // module resolver from that same snapshot before resolving imports, so the
-  // `resolved_path` values match the fingerprint that is persisted.
+  // the nearest package manifest of each indexed directory — live in
+  // `extraction`. Any refresh re-syncs the module resolver from that same
+  // snapshot before resolving imports, so the `resolved_path` values match the
+  // fingerprint that is persisted.
   if (previous?.extraction !== current.extraction) return "full";
 
   const diff = getChangedFiles(db, config);

@@ -543,6 +543,47 @@ describe("createCodemap", () => {
     }
   });
 
+  test("keeps a shadowed ancestor manifest out of the rebuild path", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "codemap-api-shadowed-"));
+    const root = join(parent, "app");
+    try {
+      writeFixtureFiles(parent, {
+        "package.json": JSON.stringify({
+          name: "monorepo",
+          imports: { "#lib/*": "./app/old/*" },
+        }),
+        // `app/package.json` is the nearest scope of every indexed file, so the
+        // ancestor map above can never resolve `#lib/*` here.
+        "app/package.json": JSON.stringify({ name: "app" }),
+        "app/src/a.ts":
+          "import { target } from '#lib/target';\nexport const use = target;",
+      });
+      fixtureGit(parent, "init", "-q");
+      commitFixture(parent, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "#lib/target", resolved_path: null },
+      ]);
+
+      writeFixtureFiles(parent, {
+        "package.json": JSON.stringify({
+          name: "renamed",
+          imports: { "#lib/*": "./app/new/*" },
+        }),
+      });
+      const automatic = await cm.queryAsync(sql);
+      // The shadowed map cannot reach any indexed file: no full rebuild.
+      expect(automatic.index_freshness?.auto_indexed?.mode).not.toBe("full");
+      expect(automatic.rows).toEqual([
+        { source: "#lib/target", resolved_path: null },
+      ]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
   test("keeps a resolver-irrelevant package.json edit out of the rebuild path", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-metadata-"));
     try {
@@ -701,12 +742,12 @@ describe("createCodemap", () => {
     }
   });
 
-  test("rebuilds when a manifest appears in a project without Git", async () => {
+  test("rebuilds when a nearest manifest appears in a project without Git", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-nogit-manifest-"));
     try {
       writeFixtureFiles(root, {
-        "package.json": JSON.stringify({ name: "resolver-fixture" }),
         "a.ts": "export const target = 'a';",
+        "packages/nested/source.ts": "export const nested = 'a';",
       });
       const cm = await createCodemap({
         root,
@@ -714,8 +755,9 @@ describe("createCodemap", () => {
       });
       await cm.index({ mode: "full", quiet: true });
 
-      // `include` keeps the new manifest out of the indexed set and there is no
-      // Git listing to consult: only a fresh walk sees it.
+      // The new manifest is the nearest scope of `packages/nested/source.ts`,
+      // and `include` keeps it out of the indexed set: only a fresh walk sees
+      // it, and there is no Git listing to consult either.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
@@ -729,12 +771,13 @@ describe("createCodemap", () => {
     }
   });
 
-  test("discovers manifests that include patterns do not select on the next query", async () => {
+  test("discovers a nearest manifest that include patterns do not select on the next query", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-include-"));
     try {
       writeFixtureFiles(root, {
         "package.json": JSON.stringify({ name: "resolver-fixture" }),
         "a.ts": "export const target = 'a';",
+        "packages/nested/source.ts": "export const nested = 'a';",
       });
       fixtureGit(root, "init", "-q");
       commitFixture(root, ".");
@@ -744,8 +787,8 @@ describe("createCodemap", () => {
       });
       await cm.index({ mode: "full", quiet: true });
 
-      // `include` does not select manifests, so no indexed file changes: the
-      // very next freshness check must still rediscover the input set.
+      // `include` does not select the manifest, so no indexed file changes: the
+      // very next freshness check must still rediscover the nearest-scope set.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
