@@ -2,7 +2,10 @@ import { resolve } from "node:path";
 
 import { z } from "zod";
 
-import { ensureEphemeralIndex } from "./application/ephemeral";
+import {
+  ensureEphemeralIndex,
+  resetEphemeralIndexState,
+} from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
@@ -224,7 +227,9 @@ export class Codemap {
    * No-op for a persistent handle. The next call builds a fresh in-memory index.
    */
   close(): void {
-    if (this.#ephemeral) closeEphemeralDatabase();
+    if (!this.#ephemeral) return;
+    closeEphemeralDatabase();
+    resetEphemeralIndexState();
   }
 }
 

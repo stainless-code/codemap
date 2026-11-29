@@ -288,6 +288,19 @@ describe("--ephemeral parity and no writes", () => {
     closeEphemeralDatabase();
     rmSync(root, { recursive: true, force: true });
   }, 120_000);
+
+  test("rebuilds the in-memory index after close()", async () => {
+    const root = fixtureCopy();
+    const ephemeral = await createCodemap({ root, ephemeral: true });
+    const sql = "SELECT COUNT(*) AS n FROM symbols";
+    const before = (await ephemeral.queryAsync(sql)).rows;
+    ephemeral.close();
+    const after = (await ephemeral.queryAsync(sql)).rows;
+    expect(after).toEqual(before);
+
+    ephemeral.close();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
 });
 
 describe("codemap query --ephemeral (CLI)", () => {
