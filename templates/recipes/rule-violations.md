@@ -11,9 +11,9 @@ Surfaces rows for the `rules:` entries declared in `.codemap/config.ts`. Each ro
 
 Rows include **`line`** (also aliased as **`line_start`** for the SARIF / annotation formatters), **`matched_value`** (the specifier, resolved path, or callee that matched), **`message`** (the rule's configured message, or `NULL`), **`reason`** (`banned_import_match` | `banned_call_match`), and **`evidence_json`** (the matched rule tuple) so agents can cite why the row fired without re-querying the rule tables. `banned-import` evidence carries `matched_via` — `import` for an import statement, `re-export` for a barrel.
 
-`banned-import` reads every import statement in `imports`, so bare specifiers (`import x from "lodash"`) are matched even when they never resolve to a project file. It also reads barrel re-exports — `export { default } from "lodash"` and `export * from "lodash"` live in `exports.re_export_source`, not `imports`, and are matched from there with the re-exporting statement's line. `banned-call` reads AST call edges in `calls` only — callback-synthesis edges (`provenance = 'heuristic'`) are excluded.
+`banned-import` reads every import statement in `imports`, so bare specifiers (`import x from "lodash"`) are matched even when they never resolve to a project file. It also reads barrel re-exports — `export { default } from "lodash"` and `export * from "lodash"` live in `exports.re_export_source`, not `imports`, and are matched from there. A re-export row carries the line of each exported name, so a re-export wrapped over several lines yields one row per name. `banned-call` reads AST call edges in `calls` only — callback-synthesis edges (`provenance = 'heuristic'`) are excluded.
 
-Both `// codemap-ignore-next-line rule-violations` and `codemap-ignore-file rule-violations` directives are honored; a suppressed match never becomes a row.
+Both `// codemap-ignore-next-line rule-violations` and `codemap-ignore-file rule-violations` directives are honored; a suppressed match never becomes a row. One exception: a `codemap-ignore-next-line` above a wrapped multi-line `export { … } from` doesn't reach names on later lines. Use `codemap-ignore-file` there.
 
 ## Configure
 
@@ -49,7 +49,7 @@ WHERE file_path GLOB 'src/ui/*'
   AND file_path NOT GLOB 'src/ui/*/*';
 ```
 
-A `rule` is one glob per field, so a rule that must stay at one level needs one entry per directory (or an acceptably wide `from` plus a gate that reads `file_path`).
+A rule's `from` is one glob and can't stop at one directory level, because every `*` crosses `/`. For a single-level rule, keep `from` wide and filter `file_path` in the gate or in ad-hoc SQL as above.
 
 Rules are reconciled on the next index pass. Editing `rules` alone is enough to trigger one: the auto-index freshness check hashes the resolved rule set, so an auto-indexing query refreshes the tables before it reads.
 
