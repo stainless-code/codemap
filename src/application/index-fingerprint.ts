@@ -98,135 +98,111 @@ function manifestFingerprint(path: string): string | null {
 }
 
 /**
- * Project-relative directory of a glob match (POSIX separators, `""` at the
- * project root).
- */
-function posixDirname(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut === -1 ? "" : path.slice(0, cut);
-}
-
-/**
- * Directories that hold at least one indexed file — the importer directories
- * whose `package.json` scope the resolver can read.
+ * Every `package.json` under the project root, minus `node_modules` and
+ * `excludeDirNames`. Globbed fresh on every call: the resolver reads a manifest
+ * whether or not Git tracks it, and only a walk sees one that appeared since
+ * the last query.
  *
- * Derived from the include globs on every call, not from the index: the
- * fingerprint must describe the tree as it is now, before a run has parsed
- * anything, and a file in a new directory has no row yet. `node_modules` and
- * `excludeDirNames` are pruned by the glob layer, so a dependency manifest and
- * a build-output manifest are never a scope here.
+ * The patterns are root-relative, so a root that itself lives under a
+ * `node_modules` path still matches its own in-root manifests: the ignore
+ * patterns only see path segments *below* the root. Every in-root manifest
+ * counts, including one in a directory that holds no indexed file — a
+ * directory import (`import "../tools"`) resolves through `tools/package.json`
+ * `main` without `tools/` being indexed.
  */
-function discoverImporterDirectories(config: ResolvedCodemapConfig): {
-  directories: string[];
+function discoverManifestPaths(config: ResolvedCodemapConfig): {
+  paths: string[];
   readable: boolean;
 } {
-  const { root, include, excludeDirNames } = config;
+  const { root, excludeDirNames } = config;
   const ignore = [
     "**/node_modules/**",
     ...[...excludeDirNames].map((name) => `**/${name}/**`),
   ];
   try {
-    const directories = new Set<string>();
-    for (const path of globSync([...include], root, { ignore })) {
-      directories.add(posixDirname(path));
-    }
-    return { directories: [...directories].sort(), readable: true };
+    return {
+      paths: globSync(["**/package.json"], root, { ignore }),
+      readable: true,
+    };
   } catch {
     // A partially unreadable tree must not fail every query, but it must not
-    // look like a project with no sources either: the flag flips the
+    // look like a project with no manifests either: the flag flips the
     // fingerprint so the next readable run rebuilds resolution.
-    return { directories: [], readable: false };
+    return { paths: [], readable: false };
   }
 }
 
 /**
- * `package.json` inside a dependency tree is dependency state, not project
- * state: `codemap --full` stays the remedy after it changes. The project root's
- * own manifest is the exception — when the indexed root itself lives under
- * `node_modules`, its own files are still project files.
- */
-function isScopeCandidate(directory: string, root: string): boolean {
-  return directory === root || !isDependencyPath(directory);
-}
-
-/**
- * Nearest-enclosing `package.json` lookup for one fingerprint computation.
+ * `package.json` manifests above the project root, up to the filesystem root.
  *
- * `oxc-resolver` resolves an `imports` (`#x`) map, and a self-reference
- * (`name` + `exports`) match, against the nearest `package.json` at or above
- * the importing file's directory. Nothing else in the chain applies: a nearer
- * manifest shadows every ancestor, and the walk continues to the filesystem
- * root, `.git` or not.
+ * The resolver walks *up* from an importer and reads every manifest it passes:
+ * an ancestor `imports` map (`#lib/*`), a parent package's self-reference
+ * `name` / `exports`, a parent `main` / `module` for a directory import that
+ * climbs out of the root. `oxc-resolver` exposes no file-dependency API, so
+ * there is no way to ask which of those it actually read; the set here is a
+ * conservative **superset**: an edit can force a rebuild the resolution did not
+ * need, but no edit can leave `resolved_path` stale. `.git` decides nothing
+ * about resolution, so the walk has no repository stop.
  *
- * Results are memoised per visited directory, so sibling importers share one
- * walk and a deep tree costs one `stat` per directory. The memo is local to a
- * call: correctness beats a cross-call cache when a manifest appears, and the
- * caller's next query must see it.
+ * The exact dependency rule: an ancestor whose path contains a `node_modules`
+ * segment is skipped when the root itself sits outside `node_modules`
+ * (dependency state, not project state; `codemap --full` stays the remedy after
+ * it changes). When the root *is* under `node_modules`, nothing is skipped —
+ * that root is being indexed as a project, so its surrounding tree is treated
+ * as project state rather than guessed at.
  */
-function createNearestManifestLookup(
-  root: string,
-): (directory: string) => string | null {
-  const cache = new Map<string, string | null>();
-  return (directory) => {
-    const walk: string[] = [];
-    let nearest: string | null = null;
-    for (let dir = directory; ;) {
-      const known = cache.get(dir);
-      if (known !== undefined) {
-        nearest = known;
-        break;
-      }
-      walk.push(dir);
-      if (isScopeCandidate(dir, root)) {
-        const manifest = join(dir, "package.json");
-        if (existsSync(manifest)) {
-          nearest = manifest;
-          break;
-        }
-      }
-      const parent = dirname(dir);
-      // At the filesystem root `dirname` returns itself: nothing above it.
-      if (parent === dir) break;
-      dir = parent;
+function discoverAncestorManifestPaths(root: string): string[] {
+  const manifests: string[] = [];
+  const rootIsDependency = isDependencyPath(root);
+  // From the root's parent upwards; the root's own manifest is the glob's.
+  for (let dir = dirname(root); ;) {
+    if (dir !== root && (rootIsDependency || !isDependencyPath(dir))) {
+      const manifest = join(dir, "package.json");
+      if (existsSync(manifest)) manifests.push(manifest);
     }
-    // Every directory on the walk shares this answer: the nearest manifest
-    // above a directory is the same as above its descendants.
-    for (const visited of walk) cache.set(visited, nearest);
-    return nearest;
-  };
+    const parent = dirname(dir);
+    // At the filesystem root `dirname` returns itself: nothing above it.
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return manifests;
 }
 
 /**
- * Every file the import resolver reads for this project: the configured config
- * file (default `tsconfig.json`, or any explicitly configured path such as
- * `jsconfig.json`) and its recursive `extends` chain — including bases outside
- * the project root — plus the nearest `package.json` of every directory that
- * holds an indexed file.
+ * Every file the import resolver might read for this project: the configured
+ * config file (default `tsconfig.json`, or any explicitly configured path such
+ * as `jsconfig.json`) and its recursive `extends` chain — including bases
+ * outside the project root — plus every `package.json` under the project root
+ * and every ancestor `package.json` up to the filesystem root.
  *
- * The manifest set is exactly the resolver's own scope set, not a guess about
- * which manifests look relevant. `oxc-resolver` reads `imports` (`#x`),
- * self-reference `name` + `exports`, and the `main` / `module` entry points of
- * the *nearest* `package.json` above the importing file and ignores nothing
- * above it, so:
+ * Predicting exactly which manifest `oxc-resolver` reads is not possible from
+ * the outside: a directory import follows a `main` target in a directory that
+ * holds no indexed file, an `#imports` map or a self-reference `name` + `exports`
+ * comes from the nearest manifest above the importer, and the walk does not stop
+ * at `.git`. So the manifest set is a conservative **superset** of what the
+ * resolver can read: a manifest nearer *and* further away is hashed, and an
+ * occasional rebuild that the resolution did not need is accepted so that a
+ * freshness check never certifies a stale index.
  *
- * - a manifest above the checkout still applies (it is the nearest scope when
- *   no closer one exists) and is an input here for the same reason;
- * - an ancestor shadowed by a nearer manifest can never apply to the files
- *   beneath that nearer manifest, so editing it forces no rebuild;
- * - an in-root manifest that is nobody's nearest scope is equally inert, and
- *   is not hashed (it cannot reach any indexed file's resolution);
- * - a manifest inside `node_modules` is dependency state, not project state.
+ * Consequences of the superset, all deliberate:
  *
- * The walk has no upper bound but the filesystem root — `.git` decides nothing
- * about resolution — so a manifest above the repository still counts.
+ * - an in-root manifest in a directory with no indexed file is hashed: a
+ *   directory import can resolve through its `main` / `module`;
+ * - an ancestor manifest shadowed by a nearer one is hashed too: proving it
+ *   inert would mean re-implementing the resolver's scope walk;
+ * - a manifest above the repository still counts (`node_modules` ancestors of a
+ *   root outside `node_modules` are the one exception — see
+ *   {@link discoverAncestorManifestPaths});
+ * - a manifest inside the root's `node_modules` is not hashed: dependency
+ *   state, where `codemap --full` remains the remedy.
  *
  * The resolver is constructed with that explicit config path, or with tsconfig
  * support off, and never discovers a config on its own: a sibling
  * `jsconfig.json` that the project config does not name is not an input.
  * A manifest is an input whether or not Git tracks it: a gitignored or
  * generated `package.json` still supplies `imports` / `exports` maps.
- * Dependencies under `node_modules` are not inputs either: `codemap --full`
- * remains the remedy after they change.
+ * Discovery runs fresh on every call, with no cross-call cache: a manifest that
+ * appeared since the last query must be seen by the next one.
  */
 export function computeResolverInputFingerprint(
   config: ResolvedCodemapConfig,
@@ -241,36 +217,22 @@ export function computeResolverInputFingerprint(
     }
   }
 
-  const importerDirectories = discoverImporterDirectories(config);
-  const nearestManifest = createNearestManifestLookup(root);
-  /** Nearest scope of at least one importer, keyed like {@link inputKey}. */
-  const manifests = new Map<string, string | null>();
-  for (const directory of importerDirectories.directories) {
-    const scope = nearestManifest(
-      directory === "" ? root : join(root, directory),
-    );
-    if (scope === null) continue;
-    const key = inputKey(root, scope);
-    if (!manifests.has(key)) manifests.set(key, manifestFingerprint(scope));
+  // In-root manifests keep their project-relative key; ancestors are keyed by
+  // absolute path, which no in-root name can collide with. Presence and content
+  // both enter the fingerprint, so creating or deleting a manifest counts.
+  const manifests = discoverManifestPaths(config);
+  for (const manifest of manifests.paths) {
+    const path = join(root, manifest);
+    files.set(manifest.split(sep).join("/"), manifestFingerprint(path));
   }
-  const manifestEntries: (readonly [string, string | null])[] = [
-    ...[...manifests].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  ];
-  // Importer directories below the root inherit the root's own scope at the
-  // latest, so the root's walk answers "is there a manifest at all". Recording
-  // that explicitly — instead of letting an empty set imply it — means a
-  // manifest appearing anywhere above a project that had none changes the
-  // fingerprint, and it stays out of the file count: a project with no manifest
-  // anywhere above it must not rebuild on every new directory.
-  if (nearestManifest(root) === null) {
-    manifestEntries.push(["<no-nearest-manifest>", null]);
+  for (const manifest of discoverAncestorManifestPaths(root)) {
+    files.set(manifest.split(sep).join("/"), manifestFingerprint(manifest));
   }
 
   return hashContent(
     JSON.stringify([
       [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-      manifestEntries,
-      importerDirectories.readable,
+      manifests.readable,
     ]),
   );
 }

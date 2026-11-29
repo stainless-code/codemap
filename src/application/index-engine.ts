@@ -829,8 +829,8 @@ export async function indexFiles(
   let slowest: { path: string; parse_ms: number }[] = [];
 
   if (fullRebuild) {
-    // Resolver inputs (the tsconfig chain, the nearest package manifest of each
-    // indexed directory) are part of the extraction fingerprint, so a forced
+    // Resolver inputs (the tsconfig chain, every in-root and ancestor
+    // package.json) are part of the extraction fingerprint, so a forced
     // rebuild must resolve imports from the contents the new fingerprint
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.

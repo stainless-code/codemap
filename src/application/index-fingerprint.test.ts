@@ -163,6 +163,28 @@ const resolverInputChanges: {
     },
   },
   {
+    input: "a manifest in a directory with no indexed file",
+    // `include` selects only `src/**/*.ts`, so `tools/` is not indexed: the
+    // directory import still resolves through `tools/package.json` `main`.
+    files: {
+      "src/a.ts":
+        'import { target } from "../tools";\nexport const use = target;',
+      "tools/package.json": JSON.stringify({
+        name: "tools",
+        main: "./a.ts",
+      }),
+      "tools/a.ts": "export const target = 'a';",
+      "tools/b.ts": "export const target = 'b';",
+    },
+    change: {
+      "tools/package.json": JSON.stringify({
+        name: "tools",
+        main: "./b.ts",
+      }),
+    },
+    config: { include: ["src/**/*.ts"] },
+  },
+  {
     input: "a nested package.json imports map",
     files: {
       "package.json": JSON.stringify({}),
@@ -180,7 +202,7 @@ const resolverInputChanges: {
     },
   },
   {
-    input: "a manifest that becomes the nearest scope between computations",
+    input: "a manifest that appears between computations",
     files: {
       "package.json": JSON.stringify({ name: "fixture" }),
       "src/source.ts": "export const source = 1;",
@@ -250,7 +272,7 @@ describe("computeIndexFingerprint", () => {
     }
   });
 
-  test("ignores a manifest shadowed by the nearest scope of every importer", () => {
+  test("changes the extraction fingerprint when a shadowed ancestor manifest changes", () => {
     const parent = mkdtempSync(join(tmpdir(), "codemap-fingerprint-shadow-"));
     const root = join(parent, "project");
     try {
@@ -260,8 +282,11 @@ describe("computeIndexFingerprint", () => {
           exports: { ".": "./old.ts" },
         }),
       });
-      // Every indexed file sits under `app/`, whose own manifest is the nearest
-      // scope: the ancestor above can never supply `name` / `exports` to them.
+      // Every indexed file sits under `app/`, whose own manifest shadows the
+      // ancestor: the resolver cannot read the ancestor for those files. The
+      // superset rule hashes it anyway — proving it inert would mean
+      // re-implementing the resolver's scope walk, and one unnecessary rebuild
+      // is cheaper than a stale index.
       writeFixture(root, {
         "app/package.json": JSON.stringify({ name: "app", exports: "a.ts" }),
         "app/source.ts": "export const source = 1;",
@@ -273,13 +298,45 @@ describe("computeIndexFingerprint", () => {
           exports: { ".": "./new.ts" },
         }),
       });
-      expect(extractionFingerprint(root)).toBe(before);
+      expect(extractionFingerprint(root)).not.toBe(before);
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }
   });
 
-  test("changes the extraction fingerprint when the nearest manifest is deleted", () => {
+  test("changes the extraction fingerprint when an ancestor manifest above a `.git` boundary changes", () => {
+    const parent = mkdtempSync(join(tmpdir(), "codemap-fingerprint-boundary-"));
+    const repository = join(parent, "repo");
+    const root = join(repository, "app");
+    try {
+      // The repository boundary sits between the manifest and the importer;
+      // `.git` says nothing about which manifest the resolver reads. The root's
+      // own manifest is nearer, so no nearest-scope walk would ever reach it.
+      writeFixture(repository, { ".git/HEAD": "ref: refs/heads/main\n" });
+      writeFixture(parent, {
+        "package.json": JSON.stringify({
+          name: "workspace",
+          imports: { "#lib/*": "./repo/app/old/*" },
+        }),
+      });
+      writeFixture(root, {
+        "package.json": JSON.stringify({ name: "app" }),
+        "source.ts": "export const source = 1;",
+      });
+      const before = extractionFingerprint(root);
+      writeFixture(parent, {
+        "package.json": JSON.stringify({
+          name: "workspace",
+          imports: { "#lib/*": "./repo/app/new/*" },
+        }),
+      });
+      expect(extractionFingerprint(root)).not.toBe(before);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  test("changes the extraction fingerprint when an in-root manifest is deleted", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-delete-"));
     try {
       writeFixture(root, {
@@ -297,7 +354,7 @@ describe("computeIndexFingerprint", () => {
     }
   });
 
-  test("changes the extraction fingerprint when the nearest manifest is created", () => {
+  test("changes the extraction fingerprint when an in-root manifest is created", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-create-"));
     try {
       writeFixture(root, { "src/source.ts": "export const source = 1;" });
@@ -337,7 +394,7 @@ describe("computeIndexFingerprint", () => {
     }
   });
 
-  test("excludes dependency manifests when the root itself sits under node_modules", () => {
+  test("hashes a root under node_modules as project state", () => {
     const parent = mkdtempSync(
       join(tmpdir(), "codemap-fingerprint-dependency-"),
     );
@@ -352,19 +409,35 @@ describe("computeIndexFingerprint", () => {
         "node_modules/app/source.ts": "export const source = 1;",
       });
       const before = extractionFingerprint(root);
-      // A manifest in the dependency tree above the root is not project state.
+      // The glob is root-relative, so the root's own manifests match even
+      // though every path above them runs through `node_modules`.
+      writeFixture(root, {
+        "src/package.json": JSON.stringify({
+          name: "inner",
+          imports: { "#target": "./a.ts" },
+        }),
+        "src/source.ts": "export const source = 1;",
+      });
+      const created = extractionFingerprint(root);
+      expect(created).not.toBe(before);
+      writeFixture(root, {
+        "src/package.json": JSON.stringify({
+          name: "inner",
+          imports: { "#target": "./b.ts" },
+        }),
+      });
+      expect(extractionFingerprint(root)).not.toBe(created);
+
+      const stable = extractionFingerprint(root);
+      // The dependency-tree ancestor is hashed too: when the root itself is
+      // under `node_modules`, nothing above it is skipped (superset rule).
       writeFixture(parent, {
         "node_modules/package.json": JSON.stringify({
           name: "dependency-tree",
           imports: { "#dep": "./b.ts" },
         }),
       });
-      expect(extractionFingerprint(root)).toBe(before);
-      // The root's own manifest is, even though its path runs through it.
-      writeFixture(root, {
-        "package.json": JSON.stringify({ name: "renamed" }),
-      });
-      expect(extractionFingerprint(root)).not.toBe(before);
+      expect(extractionFingerprint(root)).not.toBe(stable);
     } finally {
       rmSync(parent, { recursive: true, force: true });
     }
@@ -468,23 +541,6 @@ describe("computeIndexFingerprint", () => {
           compilerOptions: { paths: { "@local/*": ["./new/*"] } },
         }),
       },
-    },
-    {
-      input: "a manifest in a directory with no indexed file",
-      files: {
-        "src/source.ts": "export const source = 1;",
-        "tools/package.json": JSON.stringify({
-          name: "tools",
-          main: "./a.ts",
-        }),
-      },
-      change: {
-        "tools/package.json": JSON.stringify({
-          name: "tools",
-          main: "./b.ts",
-        }),
-      },
-      config: { include: ["**/*.ts"] },
     },
     {
       input: "a package.json field the resolver never reads",

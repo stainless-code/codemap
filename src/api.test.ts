@@ -543,7 +543,50 @@ describe("createCodemap", () => {
     }
   });
 
-  test("keeps a shadowed ancestor manifest out of the rebuild path", async () => {
+  test("refreshes imports when a directory import's main target changes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-directory-import-"));
+    try {
+      writeFixtureFiles(root, {
+        "src/a.ts":
+          'import { target } from "../tools";\nexport const use = target;',
+        // `include` keeps `tools/` out of the index, so no indexed file ever
+        // changes: only `tools/package.json` `main` decides the target.
+        "tools/package.json": JSON.stringify({
+          name: "tools",
+          main: "./a.ts",
+        }),
+        "tools/a.ts": "export const target = 'a';",
+        "tools/b.ts": "export const target = 'b';",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({
+        root,
+        config: { include: ["src/**/*.ts"] },
+      });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "../tools", resolved_path: "tools/a.ts" },
+      ]);
+
+      writeFixtureFiles(root, {
+        "tools/package.json": JSON.stringify({
+          name: "tools",
+          main: "./b.ts",
+        }),
+      });
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+      expect(automatic.rows).toEqual([
+        { source: "../tools", resolved_path: "tools/b.ts" },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rebuilds conservatively when a shadowed ancestor manifest changes", async () => {
     const parent = mkdtempSync(join(tmpdir(), "codemap-api-shadowed-"));
     const root = join(parent, "app");
     try {
@@ -552,8 +595,11 @@ describe("createCodemap", () => {
           name: "monorepo",
           imports: { "#lib/*": "./app/old/*" },
         }),
-        // `app/package.json` is the nearest scope of every indexed file, so the
-        // ancestor map above can never resolve `#lib/*` here.
+        // Both targets exist, so the ancestor map would resolve if it applied.
+        "app/old/target.ts": "export const target = 'old';",
+        "app/new/target.ts": "export const target = 'new';",
+        // `app/package.json` is the nearest scope of every indexed file and has
+        // no `#lib/*` map, so the ancestor map above can never apply here.
         "app/package.json": JSON.stringify({ name: "app" }),
         "app/src/a.ts":
           "import { target } from '#lib/target';\nexport const use = target;",
@@ -574,8 +620,9 @@ describe("createCodemap", () => {
         }),
       });
       const automatic = await cm.queryAsync(sql);
-      // The shadowed map cannot reach any indexed file: no full rebuild.
-      expect(automatic.index_freshness?.auto_indexed?.mode).not.toBe("full");
+      // The superset rule hashes the shadowed map anyway: an unnecessary
+      // rebuild is the accepted price of never certifying a stale index.
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
       expect(automatic.rows).toEqual([
         { source: "#lib/target", resolved_path: null },
       ]);
@@ -619,8 +666,9 @@ describe("createCodemap", () => {
       expect(automatic.rows).toEqual([
         { source: "#target", resolved_path: "a.ts" },
       ]);
-      // A version bump is not a resolver input: no full rebuild.
-      expect(automatic.index_freshness?.auto_indexed?.mode).not.toBe("full");
+      // A version bump is not a resolver input: the edit is picked up as an
+      // ordinary incremental refresh, never as a full rebuild of resolution.
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("incremental");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -742,7 +790,7 @@ describe("createCodemap", () => {
     }
   });
 
-  test("rebuilds when a nearest manifest appears in a project without Git", async () => {
+  test("rebuilds when an in-root manifest appears in a project without Git", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-nogit-manifest-"));
     try {
       writeFixtureFiles(root, {
@@ -755,9 +803,9 @@ describe("createCodemap", () => {
       });
       await cm.index({ mode: "full", quiet: true });
 
-      // The new manifest is the nearest scope of `packages/nested/source.ts`,
-      // and `include` keeps it out of the indexed set: only a fresh walk sees
-      // it, and there is no Git listing to consult either.
+      // The new manifest can supply `imports` / `exports` to
+      // `packages/nested/source.ts`, and `include` keeps it out of the indexed
+      // set: only a fresh scan sees it, and there is no Git listing either.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
@@ -771,7 +819,7 @@ describe("createCodemap", () => {
     }
   });
 
-  test("discovers a nearest manifest that include patterns do not select on the next query", async () => {
+  test("discovers an in-root manifest that include patterns do not select on the next query", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-include-"));
     try {
       writeFixtureFiles(root, {
@@ -788,7 +836,7 @@ describe("createCodemap", () => {
       await cm.index({ mode: "full", quiet: true });
 
       // `include` does not select the manifest, so no indexed file changes: the
-      // very next freshness check must still rediscover the nearest-scope set.
+      // very next freshness check must still scan the manifest set afresh.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
