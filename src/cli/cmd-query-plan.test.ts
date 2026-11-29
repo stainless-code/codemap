@@ -851,11 +851,9 @@ describe("query --print-plan — index state", () => {
     // walk at all, so the plan is full rather than a one-hop under-coverage.
     // A one-hop symbol plan reads only `symbols` / `dependencies` and still
     // uses the same index.
-    mkdirSync(join(root, "state"), { recursive: true });
+    index();
     const db = new Database(join(root, "state", "index.db"));
-    db.run("CREATE TABLE files (path TEXT PRIMARY KEY)");
-    db.run("CREATE TABLE symbols (file_path TEXT, name TEXT)");
-    db.run("CREATE TABLE dependencies (from_path TEXT, to_path TEXT)");
+    db.run("DROP TABLE calls");
     db.close();
     expect(
       printPlanJson(
@@ -866,7 +864,7 @@ describe("query --print-plan — index state", () => {
       ),
     ).toEqual({ anchor: "symbol", mode: "full", files: [] });
     const oneHop = printPlanText(...SYMBOL_ARGS);
-    expect(oneHop).toContain("mode: scoped (0 files)");
+    expect(oneHop).toContain("mode: scoped (4 files)");
     expect(oneHop).not.toContain("has no planner tables");
   });
 
@@ -1023,5 +1021,390 @@ describe("query --print-plan — flag composition", () => {
     const result = runCli("query", "--print-plan", "--json");
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.out)).toMatchObject({ error: expect.any(String) });
+  });
+});
+
+/**
+ * Every project-relative path a recipe run returns. Rows carry paths under
+ * different column names (`file_path`, `test_path`, `from_path`, …), so the
+ * check is value-based: any result string that names an existing project file.
+ */
+function collectRowFiles(value: unknown, files: Set<string>): void {
+  if (typeof value === "string") {
+    if (value.startsWith("state/") || files.has(value)) return;
+    if (existsSync(join(root, value))) files.add(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectRowFiles(item, files);
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) collectRowFiles(item, files);
+  }
+}
+
+function recipeRunFiles(...args: string[]): string[] {
+  const result = runCli("query", ...args, "--json");
+  expect(result.exitCode).toBe(0);
+  const files = new Set<string>();
+  collectRowFiles(JSON.parse(result.out) as unknown, files);
+  return [...files].sort();
+}
+
+/** The plan must cover every file the same recipe run reads (full covers all). */
+function expectPlanCoversRun(
+  plan: { mode: string; files: string[] },
+  ...args: string[]
+): string[] {
+  const runFiles = recipeRunFiles(...args);
+  if (plan.mode === "full") return runFiles;
+  for (const file of runFiles) expect(plan.files).toContain(file);
+  return runFiles;
+}
+
+function writeImporterRecipe(id = "team-importers"): void {
+  writeProjectRecipe(
+    id,
+    [
+      "anchor: file",
+      "params:",
+      "  - name: file_path",
+      "    type: string",
+      "    required: true",
+    ].join("\n"),
+    "SELECT DISTINCT from_path AS file_path FROM dependencies WHERE to_path = ?",
+  );
+}
+
+function writeSymbolRecipe(
+  id: string,
+  sql: string,
+  extraFrontmatter: readonly string[] = [],
+): void {
+  writeProjectRecipe(
+    id,
+    [
+      "anchor: symbol",
+      ...extraFrontmatter,
+      "params:",
+      "  - name: name",
+      "    type: string",
+      "    required: true",
+    ].join("\n"),
+    sql,
+  );
+}
+
+describe("query --print-plan — stale index", () => {
+  it("text-scans instead of trusting an index that predates an added symbol", () => {
+    index();
+    write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
+    const args = [
+      "--recipe",
+      "find-symbol-definitions",
+      "--params",
+      "name=newcomerFn",
+    ];
+    const plan = printPlanJson(...args);
+    // The index has no `newcomerFn` row; the disk scan does.
+    expect(plan.files).toContain("src/lib/newcomer.ts");
+    const text = printPlanText(...args);
+    expect(text).toContain("older than the checkout");
+    expectPlanCoversRun(plan, ...args);
+  });
+
+  it("text-scans instead of trusting an index that predates an added importer", () => {
+    index();
+    write(
+      "src/lib/fresh.ts",
+      [
+        'import { usePermissions } from "./permissions";',
+        "export const fresh = usePermissions;",
+        "",
+      ].join("\n"),
+    );
+    const args = [
+      "--recipe",
+      "find-references",
+      "--params",
+      "name=usePermissions",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/lib/fresh.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
+
+  it("trusts the index when auto-index is disabled, matching the run", () => {
+    write("state/config.json", JSON.stringify({ autoIndex: false }));
+    index();
+    write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
+    const args = [
+      "--recipe",
+      "find-symbol-definitions",
+      "--params",
+      "name=newcomerFn",
+    ];
+    // The run with `autoIndex: false` reads the same stale index, so the plan
+    // must match it rather than scan files the run would never see.
+    const plan = printPlanJson(...args);
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toEqual([]);
+    expect(recipeRunFiles(...args)).toEqual([]);
+  });
+});
+
+describe("query --print-plan — directory imports", () => {
+  it("keeps importers that resolve through a directory index", () => {
+    write("src/feature/index.ts", "export const feature = 1;\n");
+    write(
+      "src/feature/self.ts",
+      [
+        'import { feature } from "./";',
+        "export const self = feature;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "src/feature/nested/up.ts",
+      ['import { feature } from "../";', "export const up = feature;", ""].join(
+        "\n",
+      ),
+    );
+    writeImporterRecipe();
+    const args = [
+      "--recipe",
+      "team-importers",
+      "--params",
+      "file_path=src/feature/index.ts",
+    ];
+    // No index: the importer prefilter must not drop directory specifiers.
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/feature/self.ts");
+    expect(plan.files).toContain("src/feature/nested/up.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
+});
+
+describe("query --print-plan — comment-separated specifiers", () => {
+  it("scans import specifiers that follow a comment", () => {
+    write(
+      "src/lib/commenter.ts",
+      [
+        'import { usePermissions } from /* the lib */ "./permissions";',
+        "export const commenter = usePermissions;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "src/lib/reexporter.ts",
+      [
+        'export { usePermissions } from /* re-export */ "./permissions";',
+        "",
+      ].join("\n"),
+    );
+    writeImporterRecipe();
+    const args = [
+      "--recipe",
+      "team-importers",
+      "--params",
+      "file_path=src/lib/permissions.ts",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/lib/commenter.ts");
+    expect(plan.files).toContain("src/lib/reexporter.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
+});
+
+describe("query --print-plan — name predicates", () => {
+  it("reports full when the recipe matches names with LIKE", () => {
+    writeSymbolRecipe(
+      "team-pattern-refs",
+      'SELECT DISTINCT file_path FROM "references" WHERE name LIKE ?',
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-pattern-refs",
+      "--params",
+      "name=%Permissions%",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan).toEqual({ anchor: "symbol", mode: "full", files: [] });
+    const text = printPlanText(...args);
+    expect(text).toContain("matches the name with a pattern");
+    // `full` covers the whole repo; the run does read files the exact lookup
+    // would have missed.
+    expect(expectPlanCoversRun(plan, ...args).length).toBeGreaterThan(0);
+  });
+});
+
+describe("query --print-plan — quoted table names", () => {
+  it("recognises a bracketed table name", () => {
+    // An ambient global reference has no import edge to the declaration, so
+    // only the `references` table knows this file.
+    write(
+      "src/lib/globalUse.ts",
+      [
+        "// ambient global, never imports the declaration",
+        "export const globalUse = (): string => usePermissions();",
+        "",
+      ].join("\n"),
+    );
+    writeSymbolRecipe(
+      "team-bracket-refs",
+      "SELECT DISTINCT file_path FROM [references] WHERE name = ?",
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-bracket-refs",
+      "--params",
+      "name=usePermissions",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/lib/globalUse.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
+
+  it("recognises a backtick-quoted table name", () => {
+    write("src/lib/bareCall.ts", "console.log(usePermissions());\n");
+    writeSymbolRecipe(
+      "team-backtick-calls",
+      "SELECT DISTINCT file_path FROM `calls` WHERE callee_name = ?",
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-backtick-calls",
+      "--params",
+      "name=usePermissions",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/lib/bareCall.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
+});
+
+describe("query --print-plan — call walk files", () => {
+  it("keeps the file that records an edge without declaring either endpoint", () => {
+    // alpha → beta is recorded in a.ts; a top-level `<module>` calls beta in
+    // m.ts, which declares neither name. The walk needs m.ts's `calls` row.
+    write(
+      "src/calls/a.ts",
+      [
+        'import { beta } from "./b";',
+        "export function alpha(): void {",
+        "  beta();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    write("src/calls/b.ts", "export function beta(): void {}\n");
+    write(
+      "src/calls/m.ts",
+      ['import { beta } from "./b";', "beta();", ""].join("\n"),
+    );
+    writeProjectRecipe(
+      "team-call-walk",
+      [
+        "anchor: symbol",
+        "plan_scope: calls",
+        "plan_depth_param: depth",
+        "params:",
+        "  - name: name",
+        "    type: string",
+        "    required: true",
+        "  - name: depth",
+        "    type: number",
+        "    required: false",
+        "    default: 2",
+      ].join("\n"),
+      [
+        "WITH RECURSIVE walk(sym, depth) AS (",
+        "  SELECT ?1, 0",
+        "  UNION ALL",
+        "  SELECT c.callee_name, w.depth + 1 FROM calls c JOIN walk w ON c.caller_name = w.sym WHERE w.depth < ?2",
+        "  UNION ALL",
+        "  SELECT c.caller_name, w.depth + 1 FROM calls c JOIN walk w ON c.callee_name = w.sym WHERE w.depth < ?2",
+        ")",
+        "SELECT DISTINCT c.file_path FROM calls c JOIN walk w ON c.caller_name = w.sym OR c.callee_name = w.sym",
+      ].join("\n"),
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-call-walk",
+      "--params",
+      "name=alpha,depth=2",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/calls/m.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
+});
+
+describe("query --print-plan — legacy calls table", () => {
+  it("reports full with a note when calls lacks provenance", () => {
+    write("src/calls/a.ts", "export function alpha(): void {}\n");
+    write(
+      "src/calls/use.ts",
+      [
+        'import { alpha } from "./a";',
+        "export const run = () => alpha();",
+        "",
+      ].join("\n"),
+    );
+    writeSymbolRecipe(
+      "team-legacy-calls",
+      "SELECT DISTINCT file_path FROM calls WHERE callee_name = ?",
+      ["plan_scope: calls"],
+    );
+    index();
+    const db = new Database(join(root, "state", "index.db"));
+    db.run("ALTER TABLE calls DROP COLUMN provenance");
+    db.close();
+    const args = ["--recipe", "team-legacy-calls", "--params", "name=alpha"];
+    const plan = printPlanJson(...args);
+    expect(plan).toEqual({ anchor: "symbol", mode: "full", files: [] });
+    const text = printPlanText(...args);
+    expect(text).toContain("predates `provenance`");
+    expect(expectPlanCoversRun(plan, ...args)).toContain("src/calls/use.ts");
+  });
+});
+
+describe("query --print-plan — read snapshot", () => {
+  it("covers every file a multi-hop recipe run reads", () => {
+    write(
+      "src/lib/base.ts",
+      'export function base(): string {\n  return "b";\n}\n',
+    );
+    write(
+      "src/mid/middle.ts",
+      [
+        'import { base } from "../lib/base";',
+        "export const middle = base;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "tests/deep.test.ts",
+      [
+        'import { middle } from "../src/mid/middle";',
+        "expect(middle).toBeDefined();",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const args = [
+      "--recipe",
+      "affected-tests",
+      "--params",
+      "changed_files=src/lib/base.ts",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("tests/deep.test.ts");
+    expectPlanCoversRun(plan, ...args);
   });
 });

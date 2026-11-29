@@ -11,6 +11,8 @@ import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
+import { inspectPlanIndex } from "./query-freshness";
+import { readSnapshot } from "./read-snapshot";
 import type { RecipeParamValues } from "./recipe-params";
 import { FILE_ANCHOR_PARAMS, SYMBOL_ANCHOR_PARAMS } from "./recipes-loader";
 import type {
@@ -30,6 +32,10 @@ export type PlannerIndexStatus =
   | "no-index"
   | "incomplete-index"
   | "unreadable-index"
+  /** The index is behind the checkout (or its resolver inputs). */
+  | "stale-index"
+  /** The index predates the `calls.provenance` column the walk filters on. */
+  | "legacy-index"
   /** The plan was resolved without looking (whole-repo, or no anchor value). */
   | "unprobed";
 
@@ -62,12 +68,20 @@ export interface PlanNote {
  * - `transitive-needs-index` — the recipe walks a graph past the anchor's one
  *   hop, which the planner can only read from an existing index; without one it
  *   reports `full` rather than a scope that under-covers the run.
+ * - `name-predicate-not-exact` — the recipe matches the anchored name with a
+ *   pattern (`LIKE`, `IN`, …), so the exact-name lookup the planner performs
+ *   would miss files the run returns.
+ * - `calls-without-provenance` — the index's `calls` table predates
+ *   `provenance`; the recipe's call walk filters on it, so the planner cannot
+ *   reproduce the walk.
  */
 export type PlanFullReason =
   | "global"
   | "no-anchor-value"
   | "anchors-rejected"
-  | "transitive-needs-index";
+  | "transitive-needs-index"
+  | "name-predicate-not-exact"
+  | "calls-without-provenance";
 
 /**
  * The file set a scoped index would need for one recipe run.
@@ -110,6 +124,13 @@ export interface BuildQueryPlanOpts {
   /** Test seam: defaults to the runtime config values. */
   root?: string | undefined;
   databasePath?: string | undefined;
+  /**
+   * Whether the run would refresh a stale index. Defaults to the resolved
+   * config: with auto-index on, the plan never writes and falls back to the
+   * disk scan; with it off, the run itself reads the stale index, so the plan
+   * does too.
+   */
+  autoIndex?: boolean | undefined;
 }
 
 /** ASCII RS joins `changed_files` (`codemap affected` shape). */
@@ -158,12 +179,21 @@ export function buildQueryPlan(opts: BuildQueryPlanOpts): QueryPlan {
   if (opts.anchor === "global") {
     return fullPlan("global", "global", [], "unprobed");
   }
-  const root = resolve(opts.root ?? getCodemapConfig().root);
-  const databasePath = opts.databasePath ?? getCodemapConfig().databasePath;
+  const config = getCodemapConfig();
+  const root = resolve(opts.root ?? config.root);
+  const databasePath = opts.databasePath ?? config.databasePath;
+  const autoIndex = opts.autoIndex ?? config.autoIndex;
   if (opts.anchor === "file") {
-    return buildFilePlan(root, databasePath, opts.params, opts.plan);
+    return buildFilePlan(root, databasePath, opts.params, opts.plan, autoIndex);
   }
-  return buildSymbolPlan(root, databasePath, opts.params, opts.sql, opts.plan);
+  return buildSymbolPlan(
+    root,
+    databasePath,
+    opts.params,
+    opts.sql,
+    opts.plan,
+    autoIndex,
+  );
 }
 
 /** Anchor values as supplied, split by how the recipe's SQL treats them. */
@@ -190,63 +220,81 @@ function buildFilePlan(
   databasePath: string,
   params: RecipeParamValues | undefined,
   plan: RecipePlanHints | undefined,
+  autoIndex: boolean,
 ): QueryPlan {
   const anchors = selectFileAnchors(root, params, plan);
-  const probe = probePlannerIndex(databasePath, filePlanTables(anchors));
+  let probe = probePlannerIndex(databasePath, filePlanTables(anchors));
+  if (
+    autoIndex &&
+    probe.db !== undefined &&
+    inspectPlanIndex(probe.db) === "stale"
+  ) {
+    // A preview must not write: do not refresh the index here. Fall back to
+    // the disk scan, which sees the checkout the refreshed run would see.
+    closeQuietly(probe.db);
+    probe = { status: "stale-index" };
+  }
   const db = probe.db;
   try {
-    const files = new Set(anchors.targets);
-    if (db !== undefined && anchors.missing.length > 0) {
-      keepPersistedSeeds(db, files, anchors);
-    }
-    if (anchors.prefixes.length > 0) {
-      addPrefixMatches(
-        files,
-        anchors.prefixes,
-        includedFilePaths(db),
-        anchors.notes,
-      );
-    }
-    if (anchors.supplied === 0) {
-      return fullPlan("file", "no-anchor-value", anchors.notes, probe.status);
-    }
-    if (files.size === 0 && anchors.dropped === anchors.supplied) {
-      return fullPlan("file", "anchors-rejected", anchors.notes, probe.status);
-    }
-    const seeds = [...files];
-    const scope = plan?.scope ?? "neighbours";
-    if (scope !== "neighbours") {
-      if (db === undefined) {
+    return readSnapshot(db, () => {
+      const files = new Set(anchors.targets);
+      if (db !== undefined && anchors.missing.length > 0) {
+        keepPersistedSeeds(db, files, anchors);
+      }
+      if (anchors.prefixes.length > 0) {
+        addPrefixMatches(
+          files,
+          anchors.prefixes,
+          includedFilePaths(db),
+          anchors.notes,
+        );
+      }
+      if (anchors.supplied === 0) {
+        return fullPlan("file", "no-anchor-value", anchors.notes, probe.status);
+      }
+      if (files.size === 0 && anchors.dropped === anchors.supplied) {
         return fullPlan(
           "file",
-          "transitive-needs-index",
+          "anchors-rejected",
           anchors.notes,
           probe.status,
         );
       }
-      if (scope === "importers") {
-        const depth = planDepth(plan, params);
-        for (const file of reverseDependencyClosure(db, seeds, depth)) {
-          files.add(file);
+      const seeds = [...files];
+      const scope = plan?.scope ?? "neighbours";
+      if (scope !== "neighbours") {
+        if (db === undefined) {
+          return fullPlan(
+            "file",
+            "transitive-needs-index",
+            anchors.notes,
+            probe.status,
+          );
         }
+        if (scope === "importers") {
+          const depth = planDepth(plan, params);
+          for (const file of reverseDependencyClosure(db, seeds, depth)) {
+            files.add(file);
+          }
+        }
+      } else if (db !== undefined) {
+        addIndexNeighbours(db, files, seeds);
+      } else {
+        addResolverNeighbours(
+          root,
+          files,
+          seeds,
+          scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
+        );
       }
-    } else if (db !== undefined) {
-      addIndexNeighbours(db, files, seeds);
-    } else {
-      addResolverNeighbours(
-        root,
-        files,
-        seeds,
-        scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
-      );
-    }
-    return {
-      anchor: "file",
-      mode: "scoped",
-      files: [...files].sort(),
-      notes: anchors.notes,
-      index: probe.status,
-    };
+      return {
+        anchor: "file",
+        mode: "scoped",
+        files: [...files].sort(),
+        notes: anchors.notes,
+        index: probe.status,
+      };
+    });
   } finally {
     db?.close();
   }
@@ -453,30 +501,84 @@ function buildSymbolPlan(
   params: RecipeParamValues | undefined,
   sql: string | undefined,
   plan: RecipePlanHints | undefined,
+  autoIndex: boolean,
 ): QueryPlan {
   const names = symbolAnchorValues(params);
   if (names.length === 0) {
     return fullPlan("symbol", "no-anchor-value", [], "unprobed");
   }
   const scope = plan?.scope ?? "neighbours";
-  const probe = probePlannerIndex(databasePath, symbolPlanTables(sql, scope));
+  if (sql !== undefined && !namePredicatesAreExact(sql)) {
+    // The recipe matches more names than the anchor's exact value, so the
+    // exact-name tables the planner reads cannot enumerate the files.
+    return fullPlan("symbol", "name-predicate-not-exact", [], "unprobed");
+  }
+  let probe = probePlannerIndex(
+    databasePath,
+    symbolPlanTables(sql, scope),
+    scope === "calls" ? { calls: ["provenance"] } : undefined,
+  );
+  if (probe.status === "legacy-index") {
+    return fullPlan("symbol", "calls-without-provenance", [], "legacy-index");
+  }
+  if (
+    autoIndex &&
+    probe.db !== undefined &&
+    inspectPlanIndex(probe.db) === "stale"
+  ) {
+    // See buildFilePlan: a preview never refreshes the index, it stops
+    // trusting it. A stale graph walk then reports `full` rather than a
+    // closure missing rows the next index run would add.
+    closeQuietly(probe.db);
+    probe = { status: "stale-index" };
+  }
   const db = probe.db;
   try {
-    if (db === undefined) {
-      // A by-name recipe is answerable from a text scan; a graph walk is not.
-      if (scope !== "neighbours") {
-        return fullPlan("symbol", "transitive-needs-index", [], probe.status);
+    return readSnapshot(db, () => {
+      if (db === undefined) {
+        // A by-name recipe is answerable from a text scan; a graph walk is not.
+        if (scope !== "neighbours") {
+          return fullPlan("symbol", "transitive-needs-index", [], probe.status);
+        }
+        const scan = scanIncludeSet(
+          root,
+          collectFiles(runtimeIndexContext()),
+          names,
+        );
+        const files = new Set(scan.matched);
+        // Hop from every mentioning file: without the index a use is
+        // indistinguishable from a declaration, so this is a superset of the
+        // declarations the indexed path hops from.
+        addResolverNeighbours(root, files, [...files], scan.specifierIndex);
+        return {
+          anchor: "symbol",
+          mode: "scoped",
+          files: [...files].sort(),
+          notes: [],
+          index: probe.status,
+        };
       }
-      const scan = scanIncludeSet(
-        root,
-        collectFiles(runtimeIndexContext()),
-        names,
-      );
-      const files = new Set(scan.matched);
-      // Hop from every mentioning file: without the index a use is
-      // indistinguishable from a declaration, so this is a superset of the
-      // declarations the indexed path hops from.
-      addResolverNeighbours(root, files, [...files], scan.specifierIndex);
+      const declarations = symbolFilesFromIndex(db, names);
+      const files = new Set(declarations);
+      for (const file of nameKeyedFilesFromIndex(db, names, sql)) {
+        files.add(file);
+      }
+      const depth = planDepth(plan, params);
+      if (scope === "calls") {
+        for (const file of callClosureFiles(db, names, depth)) files.add(file);
+        // `symbol-neighborhood` also reports one-hop file dependencies of the
+        // declaring files; the call walk does not cover those.
+        addIndexNeighbours(db, files, [...declarations]);
+      } else if (scope === "ancestors" || scope === "descendants") {
+        for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {
+          files.add(file);
+        }
+      } else {
+        // One hop out from where the identifier is declared; the name-keyed
+        // tables already list every file that mentions it, so hopping from
+        // those too would only pull in unrelated neighbours of call sites.
+        addIndexNeighbours(db, files, [...declarations]);
+      }
       return {
         anchor: "symbol",
         mode: "scoped",
@@ -484,35 +586,7 @@ function buildSymbolPlan(
         notes: [],
         index: probe.status,
       };
-    }
-    const declarations = symbolFilesFromIndex(db, names);
-    const files = new Set(declarations);
-    for (const file of nameKeyedFilesFromIndex(db, names, sql)) {
-      files.add(file);
-    }
-    const depth = planDepth(plan, params);
-    if (scope === "calls") {
-      for (const file of callClosureFiles(db, names, depth)) files.add(file);
-      // `symbol-neighborhood` also reports one-hop file dependencies of the
-      // declaring files; the call walk does not cover those.
-      addIndexNeighbours(db, files, [...declarations]);
-    } else if (scope === "ancestors" || scope === "descendants") {
-      for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {
-        files.add(file);
-      }
-    } else {
-      // One hop out from where the identifier is declared; the name-keyed
-      // tables already list every file that mentions it, so hopping from
-      // those too would only pull in unrelated neighbours of call sites.
-      addIndexNeighbours(db, files, [...declarations]);
-    }
-    return {
-      anchor: "symbol",
-      mode: "scoped",
-      files: [...files].sort(),
-      notes: [],
-      index: probe.status,
-    };
+    });
   } finally {
     db?.close();
   }
@@ -603,12 +677,15 @@ function symbolPlanTables(
  * connection open. `tables` is what the selected plan actually reads: additive
  * tables do not bump the schema version, so an index written before one of
  * them existed keeps its version and is never rebuilt — checking only the two
- * core tables would then hand the plan a raw `no such table`. Callers must
- * `close()` a returned handle.
+ * core tables would then hand the plan a raw `no such table`. `requiredColumns`
+ * covers the same gap for additive columns (an old `calls` without
+ * `provenance`), which a table-name probe cannot see. Callers must `close()` a
+ * returned handle.
  */
 function probePlannerIndex(
   databasePath: string,
   tables: readonly string[],
+  requiredColumns: Readonly<Record<string, readonly string[]>> = {},
 ): OpenedIndex {
   if (!existsSync(databasePath)) return { status: "no-index" };
   let db: CodemapDatabase | undefined;
@@ -628,6 +705,18 @@ function probePlannerIndex(
     if (tables.some((table) => !present.has(table))) {
       closeQuietly(db);
       return { status: "incomplete-index" };
+    }
+    for (const [table, columns] of Object.entries(requiredColumns)) {
+      const presentColumns = new Set(
+        db
+          .query<{ name: string }>(`PRAGMA table_info("${table}")`)
+          .all()
+          .map((row) => row.name),
+      );
+      if (columns.some((column) => !presentColumns.has(column))) {
+        closeQuietly(db);
+        return { status: "legacy-index" };
+      }
     }
     const open = db;
     // Hand the handle to the caller before leaving the guarded block, so a
@@ -706,7 +795,40 @@ function nameKeyedFilesFromIndex(
 
 /** `true` when `sql` reads `table` in a FROM or JOIN clause. */
 function readsTable(sql: string, table: string): boolean {
-  return new RegExp(`\\b(?:from|join)\\s+"?${table}"?\\b`, "i").test(sql);
+  const name = escapeRegExp(table);
+  const tick = String.fromCharCode(0x60);
+  // Project recipes quote `references` (a SQL keyword) and may quote any table
+  // with double quotes, backticks, or brackets. The lookahead replaces `\b` so
+  // a closing quote followed by whitespace still matches.
+  const pattern = `\\b(?:from|join)\\s+(?:\\w+\\.)?(?:\\[${name}\\]|"${name}"|${tick}${name}${tick}|${name})(?![\\w$])`;
+  return new RegExp(pattern, "i").test(sql);
+}
+
+/**
+ * `true` when every name predicate the recipe's SQL applies to a table the
+ * planner reads is exact equality (`column = ?`). A `LIKE`, `IN`, `GLOB`, or
+ * range predicate matches names the planner's exact lookup would miss, so it
+ * must fall back to `full` rather than plan a subset of the run's files.
+ */
+function namePredicatesAreExact(sql: string): boolean {
+  const sources = [{ table: "symbols", column: "name" }, ...NAME_KEYED_SOURCES];
+  for (const source of sources) {
+    if (!readsTable(sql, source.table)) continue;
+    if (!namePredicateIsExact(sql, source.column)) return false;
+  }
+  return true;
+}
+
+/** Scan every `column <operator> … ?` occurrence for a non-equality operator. */
+function namePredicateIsExact(sql: string, column: string): boolean {
+  const pattern = new RegExp(
+    `\\b${escapeRegExp(column)}\\b\\s*(NOT\\s+(?:LIKE|IN|GLOB|BETWEEN)|LIKE|GLOB|MATCH|REGEXP|BETWEEN|IN|IS|<>|!=|<=|>=|=|<|>)\\s*[^;\\n]{0,60}?\\?`,
+    "gi",
+  );
+  for (const match of sql.matchAll(pattern)) {
+    if (match[1]?.toUpperCase().replace(/\s+/g, " ") !== "=") return false;
+  }
+  return true;
 }
 
 /** One import hop out from `targets`, using persisted `dependencies` edges. */
@@ -792,9 +914,11 @@ function collectSymbolFiles(
 }
 
 /**
- * Bidirectional `calls` closure to `depth` hops, mapped back to the files that
- * declare each reached name — the walk `symbol-neighborhood` performs. The
- * recipe counts only AST-provenance edges, so the walk does too.
+ * Bidirectional `calls` closure to `depth` hops: the files that declare each
+ * reached name, and the file that records each traversed edge. An edge can be
+ * recorded in a file that declares neither endpoint (a top-level `<module>`
+ * call), and a scoped index needs that row for the run's walk to reach the
+ * same names.
  */
 function callClosureFiles(
   db: CodemapDatabase,
@@ -809,17 +933,20 @@ function callClosureFiles(
     for (const chunk of chunked(frontier, 500)) {
       const placeholders = chunk.map(() => "?").join(", ");
       const rows = db
-        .query<{ name: string }>(
-          `SELECT DISTINCT callee_name AS name FROM calls
+        .query<{ name: string; file_path: string }>(
+          `SELECT DISTINCT callee_name AS name, file_path FROM calls
              WHERE caller_name IN (${placeholders})
                AND (provenance IS NULL OR provenance = 'ast')
            UNION
-           SELECT DISTINCT caller_name AS name FROM calls
+           SELECT DISTINCT caller_name AS name, file_path FROM calls
              WHERE callee_name IN (${placeholders})
                AND (provenance IS NULL OR provenance = 'ast')`,
         )
         .all(...chunk, ...chunk);
-      for (const row of rows) discovered.push(row.name);
+      for (const row of rows) {
+        discovered.push(row.name);
+        files.add(row.file_path);
+      }
     }
     frontier = collectSymbolFiles(db, discovered, seen, files);
   }
@@ -903,9 +1030,20 @@ function scanImportSpecifiers(
   return scanIncludeSet(root, includeFiles, []).specifierIndex;
 }
 
-/** Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`, `require("…")`. */
-const SPECIFIER_PATTERN =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"'\r\n]+)["']/g;
+/** Whitespace and JS comments allowed between a specifier keyword and its string. */
+const SPECIFIER_TRIVIA = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*`;
+
+/**
+ * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
+ * `require("…")`, and the same with comments between the keyword, the call
+ * parenthesis, and the string literal.
+ */
+const SPECIFIER_PATTERN = new RegExp(
+  String.raw`(?:\bfrom\b|\bimport\b|\brequire\b)` +
+    SPECIFIER_TRIVIA +
+    String.raw`\(?\s*["']([^"'\r\n]+)["']`,
+  "g",
+);
 
 function importSpecifiers(source: string): string[] {
   const out: string[] = [];
@@ -954,7 +1092,7 @@ function addResolverNeighbours(
     if (targetSet.has(candidate)) continue;
     const absolute = resolve(root, candidate);
     for (const specifier of specifiers) {
-      if (!isImportCandidate(specifier, hints)) continue;
+      if (!isImportCandidate(specifier, hints, absolute)) continue;
       const path = resolved.resolve(resolver, absolute, specifier);
       if (path !== null && targetSet.has(path)) {
         files.add(candidate);
@@ -994,14 +1132,38 @@ function candidateHints(targets: readonly string[]): ReadonlySet<string> {
 function isImportCandidate(
   specifier: string,
   hints: ReadonlySet<string>,
+  importerAbsolute: string,
 ): boolean {
   // Relative specifiers name the target path directly; anything else may be
   // an alias or a package map the resolver still has to confirm.
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return true;
+  // A relative specifier that names a directory — `./`, `../`, a last segment
+  // with no extension, or a dotted name that is a directory on disk — resolves
+  // through that directory's `index.*`. The directory stem need not appear in
+  // the specifier, so a basename hint cannot rule it out.
+  if (namesDirectory(specifier, importerAbsolute)) return true;
+  // Case-mismatched specifiers still resolve on case-insensitive filesystems.
+  const lowered = specifier.toLowerCase();
   for (const hint of hints) {
-    if (specifier.includes(hint)) return true;
+    if (lowered.includes(hint.toLowerCase())) return true;
   }
   return false;
+}
+
+/** `true` when the specifier resolves to a directory rather than a file. */
+function namesDirectory(specifier: string, importerAbsolute: string): boolean {
+  const trimmed = specifier.replace(/\/+$/u, "");
+  const last = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  if (last === "" || last === "." || last === ".." || extname(last) === "") {
+    return true;
+  }
+  try {
+    return statSync(
+      resolve(dirname(importerAbsolute), specifier),
+    ).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** Resolution memo keyed by importer kind, importer directory, and specifier. */

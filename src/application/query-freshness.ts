@@ -3,7 +3,11 @@ import { existsSync } from "node:fs";
 import { closeDb, getMeta, openReadonlyDb, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig } from "../runtime";
-import { getChangedFiles, getCurrentCommit } from "./index-engine";
+import {
+  getChangedFiles,
+  getCurrentCommit,
+  runtimeIndexContext,
+} from "./index-engine";
 import type { IndexContext } from "./index-engine";
 import {
   computeIndexFingerprint,
@@ -54,6 +58,37 @@ function inspectIndex(
     diff.deleted.length > 0
   ) {
     return "incremental";
+  }
+}
+
+/**
+ * Freshness verdict for a read-only preview over an already-open index.
+ *
+ * A preview must not write, so it cannot refresh. `stale` means the index is
+ * behind by additions or input changes: a run would refill those rows, and a
+ * scoped index built from the stale file set would miss them. `deleted-only`
+ * means no file was added or changed: deletions (and derived-table inputs such
+ * as churn/boundaries) can only enlarge a plan because a refreshed run drops
+ * those rows, so the preview may keep using the index and still be a superset
+ * of what the run reads.
+ */
+export type PlanIndexFreshness = "current" | "deleted-only" | "stale";
+
+/** See {@link PlanIndexFreshness}. Reuses the query path's freshness checks. */
+export function inspectPlanIndex(
+  db: CodemapDatabase,
+  context: IndexContext = runtimeIndexContext(),
+): PlanIndexFreshness {
+  try {
+    const mode = inspectIndex(db, context);
+    if (mode === undefined) return "current";
+    if (mode === "full") return "stale";
+    const diff = getChangedFiles(db, context.config);
+    if (diff === null || diff.changed.length > 0) return "stale";
+    return "deleted-only";
+  } catch {
+    // A probe that cannot complete is not evidence of freshness.
+    return "stale";
   }
 }
 
