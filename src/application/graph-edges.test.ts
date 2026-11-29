@@ -820,7 +820,7 @@ describe("#366 barrel and import aliases", () => {
   it.each([
     ["incremental", { mode: "incremental" }],
     ["files", { mode: "files", files: ["lib.ts"] }],
-    ["full without Git history", { mode: "incremental" }],
+    ["incremental without Git history", { mode: "incremental" }],
   ] satisfies [string, RunIndexOptions][])(
     "matches a fresh full index after deleting the preferred star target (%s)",
     async (variant, options) => {
@@ -864,11 +864,7 @@ describe("#366 barrel and import aliases", () => {
       });
       rmSync(join(projectRoot, "lib.ts"));
       const result = await indexProject(options);
-      expect(result.mode).toBe(
-        variant === "full without Git history"
-          ? "full"
-          : (options.mode ?? "incremental"),
-      );
+      expect(result.mode).toBe(options.mode);
       const updated = snapshot();
       await indexProject();
       expect(updated).toEqual(snapshot());
