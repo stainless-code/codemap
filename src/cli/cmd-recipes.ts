@@ -34,7 +34,9 @@ function formatRecipeGroups(
     .map((category) => {
       const lines = [category];
       for (const entry of groups.get(category) ?? []) {
-        lines.push(`  ${entry.id}  ${entry.description}`);
+        lines.push(
+          `  ${entry.id}  ${entry.description}  (anchor: ${entry.anchor})`,
+        );
         if (!details) continue;
         if (!entry.params?.length) lines.push("    No parameters");
         for (const param of entry.params ?? []) {
@@ -71,6 +73,9 @@ export function runRecipesCmd(opts: CatalogOptions, args: string[]): void {
 
 Lists bundled and project recipes by category. With a term, searches ids and
 descriptions without case sensitivity and shows parameters and an example.
+Every entry shows the anchor the scoped-index planner uses: symbol, file, or
+global. --json includes it as "anchor", sourced from the recipe's frontmatter
+or derived from its params.
   --json     Print the matching catalog entries as a JSON array.
   --help, -h Show this help.
 

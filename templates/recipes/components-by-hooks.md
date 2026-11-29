@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: Symbol & reference lookup
 ---
 

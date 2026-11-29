@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: Smells & quality
 params: []
 actions:

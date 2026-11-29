@@ -120,6 +120,12 @@ export function parseQueryRest(rest: string[]):
     }
   | { kind: "recipesCatalog" }
   | { kind: "printRecipeSql"; id: string }
+  | {
+      kind: "printPlan";
+      recipeId: string;
+      recipeParams: RecipeParamValues | undefined;
+      json: boolean;
+    }
   | { kind: "listBaselines"; json: boolean }
   | { kind: "dropBaseline"; name: string; json: boolean } {
   if (rest[0] !== "query") {
@@ -145,6 +151,7 @@ export function parseQueryRest(rest: string[]):
   let recipeId: string | undefined;
   let recipesJson = false;
   let printSqlId: string | undefined;
+  let printPlan = false;
   let groupBy: GroupByMode | undefined;
   let listBaselines = false;
   let dropBaselineName: string | undefined;
@@ -352,6 +359,11 @@ export function parseQueryRest(rest: string[]):
       i += 2;
       continue;
     }
+    if (a === "--print-plan") {
+      printPlan = true;
+      i++;
+      continue;
+    }
     if (a === "--recipe" || a === "-r") {
       const name = rest[i + 1];
       if (name === undefined || name.startsWith("-")) {
@@ -379,6 +391,47 @@ export function parseQueryRest(rest: string[]):
       continue;
     }
     break;
+  }
+
+  if (printPlan) {
+    if (recipeId === undefined) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-symbol-definitions --params name=foo --print-plan",
+      };
+    }
+    if (
+      printSqlId !== undefined ||
+      recipesJson ||
+      listBaselines ||
+      dropBaselineName !== undefined ||
+      saveBaseline !== undefined ||
+      baseline !== undefined ||
+      summary ||
+      changedSince !== undefined ||
+      groupBy !== undefined ||
+      ci ||
+      format !== undefined ||
+      withRowKeys
+    ) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --print-plan composes only with --recipe, --params, and --json (it neither runs the query nor writes an index).",
+      };
+    }
+    if (i < rest.length) {
+      return {
+        kind: "error",
+        message:
+          "codemap: --print-plan does not take a SQL string; only the recipe id and --params.",
+      };
+    }
+    if (getQueryRecipeSql(recipeId) === undefined) {
+      return { kind: "error", message: unknownQueryRecipeMessage(recipeId) };
+    }
+    return { kind: "printPlan", recipeId, recipeParams, json };
   }
 
   if (
@@ -721,6 +774,7 @@ export function printQueryCmdHelp(): void {
        codemap query [...] --recipe <id>   (alias: -r)
        codemap query --recipes-json
        codemap query --print-sql <id>
+       codemap query --recipe <id> [--params <k=v,…>] --print-plan
        codemap query --baselines
        codemap query --drop-baseline <name>
 
@@ -790,6 +844,11 @@ Flags:
                           --params kind=function,name_pattern=%Query%
   --recipes-json          Print the full recipe catalog (id, description, sql, source, …) as JSON. No DB.
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
+  --print-plan            With --recipe and --params: print the project files a scoped index would
+                          need for this run (symbol/file anchors) or "full" (global recipes).
+                          Reads the existing index when present, otherwise text-scans the include
+                          set; never indexes and never runs the query. With --json:
+                          {anchor, mode: "scoped" | "full", files: [...]}. No DB writes.
   --help, -h              Show this help.
 
 Browse recipes with \`codemap recipes\`. Run \`codemap recipes <term>\` to search and see params and examples.
@@ -830,6 +889,8 @@ Examples:
   # Inspect recipes without touching the DB
   codemap query --recipes-json
   codemap query --print-sql fan-out
+  codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
+  codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan --json
 `);
 }
 

@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  RECIPE_ANCHORS,
+  deriveRecipeAnchor,
   extractFrontmatterAndBody,
   loadAllRecipes,
   mergeRecipes,
   readRecipesFromDir,
+  resolveRecipeAnchor,
   validateRecipeSql,
 } from "./recipes-loader";
 import type { LoadedRecipe } from "./recipes-loader";
@@ -501,5 +504,132 @@ Top 10 files by dependency fan-out (edge count)
     expect(r[0]!.description).toBe(
       "Top 10 files by dependency fan-out (edge count)",
     );
+  });
+});
+
+describe("extractFrontmatterAndBody — anchor declaration", () => {
+  it("parses each valid anchor scalar", () => {
+    for (const anchor of ["symbol", "file", "global"] as const) {
+      const r = extractFrontmatterAndBody(`---
+anchor: ${anchor}
+---
+body
+`);
+      expect(r.anchor).toBe(anchor);
+      expect(r.body.startsWith("body")).toBe(true);
+    }
+  });
+
+  it("returns undefined anchor when the key is absent", () => {
+    const r = extractFrontmatterAndBody(`---
+category: Graphs
+---
+body
+`);
+    expect(r.anchor).toBeUndefined();
+  });
+
+  it("rejects an unknown anchor value instead of planning on it", () => {
+    expect(() =>
+      extractFrontmatterAndBody(`---
+anchor: module
+---
+body
+`),
+    ).toThrow(/expected one of: symbol, file, global/);
+  });
+});
+
+describe("deriveRecipeAnchor — params fallback", () => {
+  it("derives symbol from a name/symbol/callee-style param", () => {
+    for (const name of [
+      "name",
+      "symbol",
+      "symbol_name",
+      "callee",
+      "component_name",
+      "imported_name",
+    ]) {
+      expect(
+        deriveRecipeAnchor([{ name, type: "string", required: true }]),
+      ).toBe("symbol");
+    }
+  });
+
+  it("derives file from a file/path-style param", () => {
+    for (const name of [
+      "file",
+      "file_path",
+      "path",
+      "in_file",
+      "changed_files",
+    ]) {
+      expect(
+        deriveRecipeAnchor([{ name, type: "string", required: true }]),
+      ).toBe("file");
+    }
+  });
+
+  it("derives global for unroutable params and for no params", () => {
+    expect(deriveRecipeAnchor(undefined)).toBe("global");
+    expect(deriveRecipeAnchor([])).toBe("global");
+    expect(deriveRecipeAnchor([{ name: "min_count", type: "number" }])).toBe(
+      "global",
+    );
+  });
+
+  it("prefers a symbol param over a file disambiguator", () => {
+    expect(
+      deriveRecipeAnchor([
+        { name: "name", type: "string" },
+        { name: "file_path", type: "string" },
+      ]),
+    ).toBe("symbol");
+  });
+
+  it("explicit frontmatter wins over the derived anchor", () => {
+    expect(
+      resolveRecipeAnchor({
+        anchor: "global",
+        params: [{ name: "name", type: "string" }],
+      }),
+    ).toBe("global");
+    expect(
+      resolveRecipeAnchor({
+        params: [{ name: "name", type: "string" }],
+      }),
+    ).toBe("symbol");
+  });
+});
+
+describe("bundled recipes — every recipe declares an anchor", () => {
+  const bundledDir = join(import.meta.dir, "..", "..", "templates", "recipes");
+  const bundled = readRecipesFromDir(bundledDir, "bundled");
+
+  it("loads the bundled catalog", () => {
+    expect(bundled.length).toBeGreaterThan(50);
+  });
+
+  it("declares an anchor in every bundled `<id>.md` frontmatter", () => {
+    const undeclared = bundled
+      .filter((recipe) => recipe.anchor === undefined)
+      .map((recipe) => recipe.id);
+    expect(undeclared).toEqual([]);
+  });
+
+  it("only declares valid anchor values", () => {
+    for (const recipe of bundled) {
+      expect(RECIPE_ANCHORS).toContain(recipe.anchor!);
+    }
+  });
+
+  it("anchors symbol lookups on the symbol and whole-repo recipes on global", () => {
+    const anchor = (id: string) =>
+      bundled.find((recipe) => recipe.id === id)?.anchor;
+    expect(anchor("find-symbol-definitions")).toBe("symbol");
+    expect(anchor("find-call-sites")).toBe("symbol");
+    expect(anchor("affected-tests")).toBe("file");
+    expect(anchor("duplicates")).toBe("global");
+    expect(anchor("circular-imports")).toBe("global");
   });
 });

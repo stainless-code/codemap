@@ -1,4 +1,5 @@
 ---
+anchor: file
 category: Graphs & types
 params:
   - name: changed_files

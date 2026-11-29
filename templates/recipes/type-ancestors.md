@@ -1,4 +1,5 @@
 ---
+anchor: symbol
 category: Graphs & types
 params:
   - name: symbol_name

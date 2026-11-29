@@ -1,4 +1,5 @@
 ---
+anchor: file
 category: CI / dead code / boundaries
 params:
   - name: in_file

@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: CI / dead code / boundaries
 params: []
 actions:

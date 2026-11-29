@@ -28,7 +28,36 @@ codemap query --print-sql <id>
 
 Search by a fragment of the ID or description, then copy an example command and replace its sample parameter values with values from your project. Use `codemap query --print-sql <id>` to inspect a recipe's SQL.
 
-Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params and per-row actions. On an ID collision, the project recipe takes precedence.
+Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, per-row actions, and an anchor. On an ID collision, the project recipe takes precedence.
+
+## Anchors and `--print-plan`
+
+Every recipe declares what it is anchored on in `<id>.md` frontmatter:
+
+```yaml
+---
+anchor: symbol # symbol | file | global
+---
+```
+
+A recipe that omits `anchor:` derives one from its params: `name`, `symbol`, `symbol_name`, `callee`, `component_name`, or `imported_name` → `symbol`; `file`, `file_path`, `path`, `in_file`, or `changed_files` → `file`; anything else → `global`. Explicit frontmatter wins, so a recipe with an ambiguous param set can pin its scope. Project-local recipes follow the same rule.
+
+`codemap query --recipe <id> --params … --print-plan` shows the files a scoped index would cover, without indexing or running the query:
+
+```bash
+codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
+codemap query --recipe stale-imports --params in_file=src/lib/permissions.ts --print-plan --json
+```
+
+| Anchor   | Files in the plan                                                    |
+| -------- | -------------------------------------------------------------------- |
+| `symbol` | Files declaring the symbol, plus one import hop out and one hop in     |
+| `file`   | The file itself, its imports, and its importers                        |
+| `global` | `full` — whole-repo recipes always need a complete index               |
+
+When an index exists, the plan reads `symbols` and `dependencies`. When none exists it says so and whole-word text-scans the configured include set for symbol anchors, resolving imports on disk for the one-hop neighbours. `--json` emits exactly `{anchor, mode: "scoped" | "full", files: [...]}`. The catalog (`codemap recipes`, `--recipes-json`, `codemap://recipes`) carries the same `anchor` on every entry.
+
+## Catalog by category
 
 CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 

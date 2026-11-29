@@ -39,6 +39,73 @@ export interface RecipeParam {
 }
 
 /**
+ * What a recipe is anchored on — the planner's smallest useful file set.
+ *
+ * - `symbol` — a named symbol; the files declaring it plus one import hop out.
+ * - `file` — a path; the file, its imports, and its importers.
+ * - `global` — whole-repo answer (dead code, cycles, duplicates, rankings);
+ *   requires a full index.
+ *
+ * Declared in `<id>.md` frontmatter as `anchor: symbol`. Undeclared recipes
+ * derive one from their params ({@link deriveRecipeAnchor}) and fall back to
+ * `global` — a partial index must never answer a whole-repo question.
+ */
+export type RecipeAnchor = "symbol" | "file" | "global";
+
+export const RECIPE_ANCHORS: readonly RecipeAnchor[] = [
+  "symbol",
+  "file",
+  "global",
+];
+
+/**
+ * Params that name a symbol the recipe looks up by exact identifier. Kept in
+ * sync with {@link deriveRecipeAnchor} and the planner's anchor-value picker.
+ */
+export const SYMBOL_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
+  "name",
+  "symbol",
+  "symbol_name",
+  "callee",
+  "component_name",
+  "imported_name",
+]);
+
+/**
+ * Params that name a project file (or file list). `changed_files` carries an
+ * ASCII-RS-joined path list (`codemap affected` shape).
+ */
+export const FILE_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
+  "file",
+  "file_path",
+  "path",
+  "in_file",
+  "changed_files",
+]);
+
+/**
+ * Anchor derived from a recipe's declared params, or `global` when nothing
+ * scopes it. Symbol params win over file params: `find-symbol-references`
+ * (`name`, `file_path`) is anchored on the symbol, with the path as a
+ * disambiguator. Authors override ambiguity with explicit frontmatter.
+ */
+export function deriveRecipeAnchor(
+  params: readonly RecipeParam[] | undefined,
+): RecipeAnchor {
+  const names = (params ?? []).map((p) => p.name);
+  if (names.some((n) => SYMBOL_ANCHOR_PARAMS.has(n))) return "symbol";
+  if (names.some((n) => FILE_ANCHOR_PARAMS.has(n))) return "file";
+  return "global";
+}
+
+/** Explicit `anchor:` frontmatter when present, else the derived anchor. */
+export function resolveRecipeAnchor(
+  recipe: Pick<LoadedRecipe, "anchor" | "params">,
+): RecipeAnchor {
+  return recipe.anchor ?? deriveRecipeAnchor(recipe.params);
+}
+
+/**
  * One loaded recipe — the canonical shape the loader returns. Bundled and
  * project recipes share this shape; `source` discriminates them. `shadows`
  * is true when a project recipe overrides a bundled recipe of the same id
@@ -54,6 +121,8 @@ export interface LoadedRecipe {
   params: RecipeParam[] | undefined;
   category?: string;
   identity?: string[];
+  /** Declared anchor from frontmatter; unset means "derive from params". */
+  anchor?: RecipeAnchor;
   source: "bundled" | "project";
   shadows: boolean;
 }
@@ -148,7 +217,7 @@ export function readRecipesFromDir(
 
     const mdPath = join(dir, `${id}.md`);
     const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-    const { actions, params, category, identity, body } =
+    const { actions, params, category, identity, anchor, body } =
       md !== undefined
         ? extractFrontmatterAndBody(md)
         : {
@@ -156,6 +225,7 @@ export function readRecipesFromDir(
             params: undefined,
             category: undefined,
             identity: undefined,
+            anchor: undefined,
             body: undefined,
           };
     const description =
@@ -170,6 +240,7 @@ export function readRecipesFromDir(
       params,
       ...(category !== undefined && { category }),
       ...(identity !== undefined && { identity }),
+      ...(anchor !== undefined && { anchor }),
       source,
       shadows: false,
     });
@@ -314,16 +385,18 @@ function firstNonEmptyLine(text: string): string | undefined {
  * half-parsed YAML edge cases.
  *
  * Returns the parsed `actions` (per-row hint templates), `params` (recipe
- * parameter declarations validated by `application/recipe-params.ts`), and
- * the `body` — file content with the frontmatter block stripped, used as the
- * description body downstream. Any field is `undefined` when the recipe's
- * `.md` has no frontmatter or omits that key.
+ * parameter declarations validated by `application/recipe-params.ts`),
+ * `anchor` (the planner's file-set scope), and the `body` — file content with
+ * the frontmatter block stripped, used as the description body downstream.
+ * Any field is `undefined` when the recipe's `.md` has no frontmatter or
+ * omits that key.
  */
 export function extractFrontmatterAndBody(md: string): {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
   category: string | undefined;
   identity: string[] | undefined;
+  anchor: RecipeAnchor | undefined;
   body: string;
 } {
   // Frontmatter must start at byte 0 with three dashes + newline (LF or
@@ -335,6 +408,7 @@ export function extractFrontmatterAndBody(md: string): {
       params: undefined,
       category: undefined,
       identity: undefined,
+      anchor: undefined,
       body: md,
     };
   }
@@ -346,6 +420,7 @@ export function extractFrontmatterAndBody(md: string): {
       params: undefined,
       category: undefined,
       identity: undefined,
+      anchor: undefined,
       body: md,
     };
   }
@@ -365,8 +440,26 @@ export function extractFrontmatterAndBody(md: string): {
         ? category.trim()
         : undefined,
     identity,
+    anchor: parseAnchorFromFrontmatter(fmText),
     body,
   };
+}
+
+/**
+ * Top-level `anchor: symbol|file|global` scalar. Absent → `undefined` so the
+ * caller can derive; any other value fails loudly instead of planning wrong.
+ */
+function parseAnchorFromFrontmatter(fm: string): RecipeAnchor | undefined {
+  const raw = fm.match(/^anchor:[ \t]*([^\r\n]*)/m)?.[1];
+  if (raw === undefined) return undefined;
+  const value = parseScalar(raw);
+  if (typeof value === "string") {
+    const anchor = RECIPE_ANCHORS.find((candidate) => candidate === value);
+    if (anchor !== undefined) return anchor;
+  }
+  throw new Error(
+    `Recipe anchor ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_ANCHORS.join(", ")}.`,
+  );
 }
 
 // Parses the actions block from the frontmatter text. Strict shape — one

@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: CI / dead code / boundaries
 actions:
   - type: flag-caller

@@ -1,4 +1,5 @@
 ---
+anchor: symbol
 category: Symbol & reference lookup
 params:
   - name: imported_name
