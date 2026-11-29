@@ -48,7 +48,7 @@ SARIF / annotations / codeclimate / badge consume the `file_path` location colum
 ## What v1 covers
 
 - Resolved import edges in the `dependencies` table.
-- SQLite `GLOB` matching — `*`, `?`, `[abc]`. **Important:** SQLite's `*` is not filesystem-aware — it matches any sequence of characters **including `/`**, so `src/ui/*` matches everything under `src/ui/` at any depth (`src/ui/Button.tsx`, `src/ui/forms/Input.tsx`, `src/ui/forms/internal/util.ts`, …). To restrict a rule to a single path segment, use a character class that excludes `/` — e.g. `src/ui/[^/]*` or `src/ui/[^/]*.tsx`. There is no `**` glob in SQLite; depth is controlled with explicit segment patterns.
+- SQLite `GLOB` matching — `*`, `?`, `[abc]`. **Important:** SQLite's `*` is not filesystem-aware — it matches any sequence of characters **including `/`**, so `src/ui/*` matches everything under `src/ui/` at any depth (`src/ui/Button.tsx`, `src/ui/forms/Input.tsx`, `src/ui/forms/internal/util.ts`, …). There is no single-segment wildcard: `[^/]` consumes one character and a following `*` crosses `/` again, so `src/ui/[^/]*.tsx` still matches `src/ui/forms/Input.tsx`. There is no `**` glob in SQLite either; a rule that must stay at one directory level needs one entry per directory, and ad-hoc queries filter twice — `GLOB 'src/ui/*' AND NOT GLOB 'src/ui/*/*'`.
 
 ## What v1 does not cover
 

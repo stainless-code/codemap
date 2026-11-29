@@ -235,6 +235,90 @@ export const codemapUserConfigSchema = z
       .describe(
         "Architecture-boundary rules. Each row is reconciled into the `boundary_rules` table at index time and joined against `dependencies` by the bundled `boundary-violations` recipe.",
       ),
+    rules: z
+      .array(
+        z.discriminatedUnion("kind", [
+          z
+            .strictObject({
+              kind: z.literal("banned-import"),
+              name: z
+                .string()
+                .min(1)
+                .describe(
+                  "Stable identifier surfaced in `rule-violations` rows.",
+                ),
+              from: z
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  "SQLite GLOB matched against `imports.file_path`. Defaults to `*` (every indexed file).",
+                ),
+              source: z
+                .string()
+                .min(1)
+                .describe(
+                  "SQLite GLOB matched against the module specifier (`imports.source`) or its resolved path (`imports.resolved_path`). An exact string matches exactly; `*` / `?` / `[abc]` are glob metacharacters.",
+                ),
+              message: z
+                .string()
+                .optional()
+                .describe("Optional text surfaced on every matching row."),
+            })
+            .describe("Imports whose specifier matches `source`."),
+          z
+            .strictObject({
+              kind: z.literal("banned-call"),
+              name: z
+                .string()
+                .min(1)
+                .describe(
+                  "Stable identifier surfaced in `rule-violations` rows.",
+                ),
+              from: z
+                .string()
+                .min(1)
+                .optional()
+                .describe(
+                  "SQLite GLOB matched against `calls.file_path`. Defaults to `*` (every indexed file).",
+                ),
+              callee: z
+                .string()
+                .min(1)
+                .describe(
+                  "SQLite GLOB matched against `calls.callee_name`, e.g. `console.log` or `eval`. An exact string matches exactly; `*` / `?` / `[abc]` are glob metacharacters.",
+                ),
+              message: z
+                .string()
+                .optional()
+                .describe("Optional text surfaced on every matching row."),
+            })
+            .describe("Calls whose callee name matches `callee`."),
+        ]),
+      )
+      .superRefine((rules, ctx) => {
+        // `name` is the PRIMARY KEY of both rule tables and is surfaced as
+        // `rule_name`, so a per-kind duplicate would fail the INSERT with a raw
+        // UNIQUE error from inside the index run instead of naming the entry.
+        const firstIndexByKey = new Map<string, number>();
+        rules.forEach((rule, index) => {
+          const key = `${rule.kind} ${rule.name}`;
+          const firstIndex = firstIndexByKey.get(key);
+          if (firstIndex === undefined) {
+            firstIndexByKey.set(key, index);
+            return;
+          }
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "name"],
+            message: `Duplicate ${rule.kind} rule name "${rule.name}" (also at rules.${firstIndex}); names must be unique within a kind.`,
+          });
+        });
+      })
+      .optional()
+      .describe(
+        "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and joined against `imports` / `calls` by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",
+      ),
   })
   .strict();
 
@@ -272,6 +356,26 @@ function formatCodemapConfigError(error: z.ZodError, config: unknown): string {
     })
     .join("; ");
 }
+
+/**
+ * One config-declared rule pack with defaults filled in. `from` was
+ * normalised to `from_glob: "*"` and `message` to `null`.
+ */
+export type ResolvedRulePack =
+  | {
+      readonly kind: "banned-import";
+      readonly name: string;
+      readonly from_glob: string;
+      readonly source_glob: string;
+      readonly message: string | null;
+    }
+  | {
+      readonly kind: "banned-call";
+      readonly name: string;
+      readonly from_glob: string;
+      readonly callee_glob: string;
+      readonly message: string | null;
+    };
 
 /**
  * Fully resolved config (defaults filled, paths absolute) — stored in the
@@ -324,6 +428,13 @@ export interface ResolvedCodemapConfig {
     readonly to_glob: string;
     readonly action: "deny" | "allow";
   }>;
+  /**
+   * Reconciled into `banned_import_rules` / `banned_call_rules` on every
+   * index pass. The bundled `rule-violations` recipe joins them against
+   * `imports` / `calls` via SQLite GLOB. `from` defaults to `*` (every file)
+   * and `message` to `null`.
+   */
+  readonly rules: ReadonlyArray<ResolvedRulePack>;
   /** Git churn ingest tuning for `file_churn`. */
   readonly churn: {
     readonly halfLifeDays: number;
@@ -444,6 +555,25 @@ export function resolveCodemapConfig(
     action: rule.action ?? "deny",
   }));
 
+  const rules: ReadonlyArray<ResolvedRulePack> = (parsed?.rules ?? []).map(
+    (rule) =>
+      rule.kind === "banned-import"
+        ? {
+            kind: "banned-import" as const,
+            name: rule.name,
+            from_glob: rule.from ?? "*",
+            source_glob: rule.source,
+            message: rule.message ?? null,
+          }
+        : {
+            kind: "banned-call" as const,
+            name: rule.name,
+            from_glob: rule.from ?? "*",
+            callee_glob: rule.callee,
+            message: rule.message ?? null,
+          },
+  );
+
   // Default ON (opt-out, not opt-in). Only `false` disables.
   const recipeRecency = parsed?.recipeRecency !== false;
 
@@ -479,6 +609,7 @@ export function resolveCodemapConfig(
     tsconfigPath,
     fts5,
     boundaries,
+    rules,
     autoIndex: parsed?.autoIndex !== false,
     watchSyncTimeoutMs: parsed?.watchSyncTimeoutMs ?? 30_000,
     recipeRecency,

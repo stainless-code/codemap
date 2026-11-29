@@ -17,6 +17,7 @@ export {
   parseCodemapUserConfig,
   type CodemapUserConfig,
   type ResolvedCodemapConfig,
+  type ResolvedRulePack,
 } from "./config";
 export type {
   ResolutionCoverage,

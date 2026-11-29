@@ -3,6 +3,20 @@ import type { CodemapDatabase } from "../sqlite-db";
 const batchHint =
   "Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.";
 
+/**
+ * Tables `createTables` adds without a `SCHEMA_VERSION` bump, so an index built
+ * before they existed still passes `schemaNeedsRebuild` and every freshness
+ * guard — including the read paths that skip indexing (`autoIndex: false`,
+ * `--no-auto-index`). A missing one is the stale-index case, not a typo in the
+ * caller's SQL: `codemap` recreates and reconciles them (see
+ * `reconcileConfigDerivedRules`). Absent-tolerating readers (`countParseErrorFiles`)
+ * stay as they are; the `rule-violations` recipe joins these unconditionally.
+ */
+const ADDITIVE_RULE_TABLES = new Set([
+  "banned_import_rules",
+  "banned_call_rules",
+]);
+
 export function closestQueryNames(input: string, names: string[]): string[] {
   const needle = input.toLowerCase();
   return names
@@ -106,6 +120,11 @@ export function enrichQueryError(
     if (!tables.includes("files"))
       return `${message}. Run \`codemap\` to build the index, then re-run your query.`;
     const name = missing[2]!;
+    if (
+      missing[1]!.toLowerCase() === "table" &&
+      ADDITIVE_RULE_TABLES.has(name.split(".").at(-1)!)
+    )
+      return `${message}. Run \`codemap\` to rebuild the index, then re-run your query.`;
     if (missing[1]!.toLowerCase() === "table")
       return `${message}.${suggestions(name, tables)} Use \`codemap schema\` to list tables.`;
     const column = name.split(".").at(-1)!;

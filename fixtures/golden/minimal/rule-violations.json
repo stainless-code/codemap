@@ -1,0 +1,35 @@
+[
+  {
+    "file_path": "src/consumer.ts",
+    "line": 38,
+    "line_start": 38,
+    "rule_name": "no-console-debug",
+    "kind": "banned-call",
+    "matched_value": "console.debug",
+    "message": null,
+    "reason": "banned_call_match",
+    "evidence_json": "[{\"rule_name\":\"no-console-debug\",\"kind\":\"banned-call\",\"callee_glob\":\"console.debug\",\"matched_value\":\"console.debug\"}]"
+  },
+  {
+    "file_path": "src/components/shop/ProductCard.tsx",
+    "line": 2,
+    "line_start": 2,
+    "rule_name": "components-no-date-util",
+    "kind": "banned-import",
+    "matched_value": "../../utils/date",
+    "message": "Use the shared clock instead of the date util.",
+    "reason": "banned_import_match",
+    "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\",\"matched_via\":\"import\"}]"
+  },
+  {
+    "file_path": "src/components/shop/ShopButton.tsx",
+    "line": 2,
+    "line_start": 2,
+    "rule_name": "components-no-date-util",
+    "kind": "banned-import",
+    "matched_value": "../../utils/date",
+    "message": "Use the shared clock instead of the date util.",
+    "reason": "banned_import_match",
+    "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\",\"matched_via\":\"import\"}]"
+  }
+]

@@ -79,6 +79,10 @@ Per-reference resolution to the originating symbol per [R.12]. One row per non-`
 
 Architecture-boundary substrate. Users declare `boundaries: [{name, from_glob, to_glob, action?}]` in `.codemap/config.ts`; the resolver fills `action` to `"deny"` when omitted. Every index pass calls `reconcileBoundaryRules` (in `src/db.ts`) which clears `boundary_rules` and re-inserts from the resolved config — config is the single source of truth, the table is a denormalised lookup. Bundled `boundary-violations` recipe joins `dependencies` × `boundary_rules` via SQLite `GLOB` and surfaces forbidden import edges; `--format sarif` lights up automatically because the recipe row aliases `dependencies.from_path` to `file_path`. CHECK constraint pins `action ∈ {'deny','allow'}`. v1 only honours `'deny'`; `'allow'` reserves the slot for future whitelist semantics. See [architecture.md § `boundary_rules`](./architecture.md#boundary_rules--architecture-boundary-rules-config-derived-strict-without-rowid).
 
+### `rules` (config) / `rule-violations` (recipe)
+
+Declarative rule packs: user-declared predicates that flag an import of a banned module or a call to a banned callee, optionally scoped to a file glob, each with a stable `name` surfaced on every matching row. Two kinds — `banned-import` and `banned-call`. Rows are predicates (file, line, rule name, kind, matched value), not verdicts. Configured as `rules: [...]` in `.codemap/config.ts`. See [architecture.md § rule packs](./architecture.md#banned_import_rules--banned_call_rules--rule-packs-config-derived-strict-without-rowid) for the tables, reconciliation, and the SQL join.
+
 ### `bun:sqlite`
 
 Bun's native SQLite binding. Codemap uses it on Bun; falls back to `better-sqlite3` on Node. Both are wrapped by `src/sqlite-db.ts` so call sites are runtime-agnostic.
