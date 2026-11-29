@@ -4,7 +4,9 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,10 +16,7 @@ import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
 import { fixtureGitEnv } from "../test-helpers/git-env";
 import { canCreateSymlinks } from "../test/symlink-capable";
-import {
-  computeIndexFingerprint,
-  resetResolverInputDiscovery,
-} from "./index-fingerprint";
+import { computeIndexFingerprint } from "./index-fingerprint";
 
 function writeFixture(root: string, files: Record<string, string>): void {
   for (const [path, source] of Object.entries(files)) {
@@ -345,7 +344,7 @@ describe("computeIndexFingerprint", () => {
     },
   );
 
-  test("keeps the extraction fingerprint when a gitignored manifest changes", () => {
+  test("changes the extraction fingerprint when a gitignored manifest the resolver reads changes", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
     try {
       writeFixture(root, {
@@ -364,13 +363,14 @@ describe("computeIndexFingerprint", () => {
           exports: "./b.ts",
         }),
       });
-      expect(extractionFingerprint(root)).toBe(before);
+      // Git does not list it; the resolver still reads it, so it is an input.
+      expect(extractionFingerprint(root)).not.toBe(before);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
 
-  test("discovers a manifest added after the Git listing was cached", () => {
+  test("discovers a manifest added between fingerprint computations", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
     try {
       writeFixture(root, {
@@ -384,10 +384,55 @@ describe("computeIndexFingerprint", () => {
           imports: { "#target": "./a.ts" },
         }),
       });
-      // The per-process listing cache still describes the old file set: an
-      // index run (or any Git-visible change) clears it before the next check.
-      expect(extractionFingerprint(root)).toBe(before);
-      resetResolverInputDiscovery();
+      expect(extractionFingerprint(root)).not.toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("discovers a manifest added in a project without Git", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
+    try {
+      writeFixture(root, {
+        "package.json": JSON.stringify({ name: "fixture" }),
+      });
+      const before = extractionFingerprint(root);
+      writeFixture(root, {
+        "packages/nested/package.json": JSON.stringify({
+          name: "nested",
+          imports: { "#target": "./a.ts" },
+        }),
+      });
+      expect(extractionFingerprint(root)).not.toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("changes the extraction fingerprint when a same-size edit keeps the mtime", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-fingerprint-"));
+    try {
+      writeFixture(root, {
+        "package.json": JSON.stringify({
+          name: "fixture",
+          imports: { "#target": "./a.ts" },
+        }),
+      });
+      const manifest = join(root, "package.json");
+      const fixed = new Date("2024-01-01T00:00:00.000Z");
+      utimesSync(manifest, fixed, fixed);
+      const before = extractionFingerprint(root);
+      const size = statSync(manifest).size;
+      writeFixture(root, {
+        "package.json": JSON.stringify({
+          name: "fixture",
+          imports: { "#target": "./b.ts" },
+        }),
+      });
+      utimesSync(manifest, fixed, fixed);
+      expect(statSync(manifest).size).toBe(size);
+      expect(statSync(manifest).mtimeMs).toBe(fixed.getTime());
+      // `cp -p` and a same-tick edit both look unchanged to `(mtime, size)`.
       expect(extractionFingerprint(root)).not.toBe(before);
     } finally {
       rmSync(root, { recursive: true, force: true });

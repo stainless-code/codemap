@@ -1,13 +1,11 @@
-import { readFileSync, statSync } from "node:fs";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { getMeta, SCHEMA_VERSION, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
-import { listGitFiles } from "../git-files";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
-import { isPathExcluded } from "../runtime";
 import { resolveTsconfigChain } from "./resolution-coverage";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
@@ -18,56 +16,15 @@ interface IndexFingerprint {
   churn: string;
 }
 
-/**
- * Content hashes by file, reused while `(mtime, size)` is unchanged.
- * Auto-indexing queries recompute the extraction fingerprint every time, so
- * without this cache each query would re-read every resolver input.
- */
-const contentHashes = new Map<string, { stat: string; hash: string | null }>();
-
-/**
- * Discovered manifest lists by project (`root` + excluded directory names).
- * A new `package.json` shows up in Git's file listing, which also decides
- * whether it is a candidate at all, so any index run clears this map before it
- * recomputes the fingerprint — see {@link resetResolverInputDiscovery}.
- */
-const manifestPaths = new Map<string, string[]>();
-
-/** `(mtime, size)` identity: null when the file is missing or not a regular file. */
-function statKey(path: string): string | null {
+/** Content hash of one file; `null` when it is missing or unreadable. */
+function fileFingerprint(path: string | null): string | null {
+  if (path === null) return null;
   try {
-    const stat = statSync(path, { bigint: true });
-    if (!stat.isFile()) return null;
-    return `${stat.mtimeNs}:${stat.size}`;
+    return hashContent(readFileSync(path, "utf8"));
   } catch {
+    // A missing or unreadable file can become available on the next run.
     return null;
   }
-}
-
-/**
- * Hash `path` through the (mtime, size) cache. `null` when the file is
- * missing or unreadable: it can become available on the next run.
- */
-function cachedFingerprint(
-  path: string,
-  hash: (content: string) => string,
-): string | null {
-  const key = statKey(path);
-  if (key === null) return null;
-  const cached = contentHashes.get(path);
-  if (cached !== undefined && cached.stat === key) return cached.hash;
-  let value: string | null;
-  try {
-    value = hash(readFileSync(path, "utf8"));
-  } catch {
-    value = null;
-  }
-  contentHashes.set(path, { stat: key, hash: value });
-  return value;
-}
-
-function fileFingerprint(path: string | null): string | null {
-  return path === null ? null : cachedFingerprint(path, hashContent);
 }
 
 /** Project-relative POSIX path, or `null` when `path` is outside `root`. */
@@ -83,7 +40,7 @@ function projectRelativePath(root: string, path: string): string | null {
 
 /** Resolver inputs inside `node_modules` are dependency state, not project state. */
 function isDependencyPath(path: string): boolean {
-  // Git lists `a/b` while realpaths use the platform separator.
+  // Config realpaths use the platform separator.
   return path.split(/[\\/]/).includes("node_modules");
 }
 
@@ -122,66 +79,50 @@ const MANIFEST_FIELDS = [
 
 /** Resolver-relevant slice of one `package.json`; raw content when unparsable. */
 function manifestFingerprint(path: string): string | null {
-  return cachedFingerprint(path, (source) => {
-    try {
-      const manifest = JSON.parse(source) as Record<string, unknown>;
-      return hashContent(
-        JSON.stringify(MANIFEST_FIELDS.map((field) => manifest[field] ?? null)),
-      );
-    } catch {
-      // Malformed JSON can become valid later: hash the bytes so any edit shows.
-      return hashContent(source);
-    }
-  });
-}
-
-function discoveryKey(config: ResolvedCodemapConfig): string {
-  return `${config.root}\0${[...config.excludeDirNames].sort().join("\0")}`;
+  let source: string;
+  try {
+    source = readFileSync(path, "utf8");
+  } catch {
+    // A manifest that appears later changes the fingerprint then.
+    return null;
+  }
+  try {
+    const manifest = JSON.parse(source) as Record<string, unknown>;
+    return hashContent(
+      JSON.stringify(MANIFEST_FIELDS.map((field) => manifest[field] ?? null)),
+    );
+  } catch {
+    // Malformed JSON can become valid later: hash the bytes so any edit shows.
+    return hashContent(source);
+  }
 }
 
 /**
- * Project-relative manifests from Git's file listing: tracked plus untracked,
- * minus everything `.gitignore` excludes. That is the same listing
- * `collectFiles` filters, so no second tree walk is needed and a generated
- * manifest never enters the fingerprint. Non-Git projects fall back to a glob
- * (there is no ignore file to honour).
+ * Every `package.json` under the project root, minus `node_modules` and
+ * `excludeDirNames`. Globbed fresh on every call: the resolver reads a manifest
+ * whether or not Git tracks it, and only a walk sees one that appeared since
+ * the last query.
  */
 function discoverManifestPaths(config: ResolvedCodemapConfig): {
   paths: string[];
   readable: boolean;
 } {
-  const key = discoveryKey(config);
-  const cached = manifestPaths.get(key);
-  if (cached !== undefined) return { paths: cached, readable: true };
-
   const { root, excludeDirNames } = config;
-  let candidates: string[];
+  const ignore = [
+    "**/node_modules/**",
+    ...[...excludeDirNames].map((name) => `**/${name}/**`),
+  ];
   try {
-    const gitFiles = listGitFiles(root);
-    if (gitFiles === undefined) {
-      const ignore = [
-        "**/node_modules/**",
-        ...[...excludeDirNames].map((name) => `**/${name}/**`),
-      ];
-      candidates = globSync(["**/package.json"], root, { ignore });
-    } else {
-      candidates = [...gitFiles].filter(
-        (path) => basename(path) === "package.json",
-      );
-    }
+    return {
+      paths: globSync(["**/package.json"], root, { ignore }),
+      readable: true,
+    };
   } catch {
     // A partially unreadable tree must not fail every query, but it must not
     // look like a project with no manifests either: the flag flips the
     // fingerprint so the next readable run rebuilds resolution.
     return { paths: [], readable: false };
   }
-
-  const paths = candidates
-    .filter((path) => !isDependencyPath(path))
-    .filter((path) => !isPathExcluded(path, excludeDirNames))
-    .sort();
-  manifestPaths.set(key, paths);
-  return { paths, readable: true };
 }
 
 /**
@@ -194,6 +135,8 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
  * The resolver is constructed with that explicit config path, or with tsconfig
  * support off, and never discovers a config on its own: a sibling
  * `jsconfig.json` that the project config does not name is not an input.
+ * A manifest is an input whether or not Git tracks it: a gitignored or
+ * generated `package.json` still supplies `imports` / `exports` maps.
  * Dependencies under `node_modules` are not inputs either: `codemap --full`
  * remains the remedy after they change.
  */
@@ -221,16 +164,6 @@ export function computeResolverInputFingerprint(
       manifests.readable,
     ]),
   );
-}
-
-/**
- * Forget the discovered manifest list so the next fingerprint sees manifests
- * added or removed since. Index runs call this before recomputing the
- * fingerprint (they must not certify a stale input set), and so does any
- * Git-visible manifest or `.gitignore` change.
- */
-export function resetResolverInputDiscovery(): void {
-  manifestPaths.clear();
 }
 
 export function computeIndexFingerprint(

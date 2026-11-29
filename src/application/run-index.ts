@@ -30,7 +30,6 @@ import {
   invalidateIndexFingerprint,
   persistIndexFingerprint,
   readIndexFingerprint,
-  resetResolverInputDiscovery,
 } from "./index-fingerprint";
 import { acquireIndexLock, waitForIndexLock } from "./index-lock";
 import {
@@ -353,7 +352,6 @@ async function runCodemapIndexBody(
   // factories from that snapshot. An edit made while this run parses then
   // leaves the old snapshot behind — stale on the next check — instead of
   // certifying resolution that used the new config as fresh.
-  resetResolverInputDiscovery();
   const resolverInputs = computeResolverInputFingerprint(config);
   const fingerprint = computeIndexFingerprint(config, head, resolverInputs);
   context.resolver.syncResolverInputs(resolverInputs);

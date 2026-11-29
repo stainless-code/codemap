@@ -5,6 +5,8 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -570,7 +572,121 @@ describe("createCodemap", () => {
     }
   });
 
-  test("rediscovers manifests that include patterns do not select", async () => {
+  test("rebuilds when a gitignored manifest the resolver reads changes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-ignored-"));
+    try {
+      writeFixtureFiles(root, {
+        ".gitignore": "package.json\n",
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./a.ts" },
+        }),
+        "a.ts": "export const target = 'a';",
+        "b.ts": "export const target = 'b';",
+        "source.ts":
+          "import { target } from '#target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "#target", resolved_path: "a.ts" },
+      ]);
+
+      // `.gitignore` keeps this manifest out of `git ls-files`, but the
+      // resolver still reads it: skipping it persists stale resolutions.
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./b.ts" },
+        }),
+      });
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+      expect(automatic.rows).toEqual([
+        { source: "#target", resolved_path: "b.ts" },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rebuilds when a same-size manifest edit keeps its mtime", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-mtime-"));
+    try {
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./a.ts" },
+        }),
+        "a.ts": "export const target = 'a';",
+        "b.ts": "export const target = 'b';",
+        "source.ts":
+          "import { target } from '#target';\nexport const use = target;",
+      });
+      const manifest = join(root, "package.json");
+      const fixed = new Date("2024-01-01T00:00:00.000Z");
+      utimesSync(manifest, fixed, fixed);
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "#target", resolved_path: "a.ts" },
+      ]);
+
+      const size = statSync(manifest).size;
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./b.ts" },
+        }),
+      });
+      utimesSync(manifest, fixed, fixed);
+      // `(mtime, size)` cannot tell these apart; the content can.
+      expect(statSync(manifest).size).toBe(size);
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+      expect(automatic.rows).toEqual([
+        { source: "#target", resolved_path: "b.ts" },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("rebuilds when a manifest appears in a project without Git", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-nogit-manifest-"));
+    try {
+      writeFixtureFiles(root, {
+        "package.json": JSON.stringify({ name: "resolver-fixture" }),
+        "a.ts": "export const target = 'a';",
+      });
+      const cm = await createCodemap({
+        root,
+        config: { include: ["**/*.ts"] },
+      });
+      await cm.index({ mode: "full", quiet: true });
+
+      // `include` keeps the new manifest out of the indexed set and there is no
+      // Git listing to consult: only a fresh walk sees it.
+      writeFixtureFiles(root, {
+        "packages/nested/package.json": JSON.stringify({
+          name: "nested",
+          imports: { "#inner": "./inner.ts" },
+        }),
+      });
+      const automatic = await cm.queryAsync("SELECT 1");
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("discovers manifests that include patterns do not select on the next query", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-include-"));
     try {
       writeFixtureFiles(root, {
@@ -585,18 +701,16 @@ describe("createCodemap", () => {
       });
       await cm.index({ mode: "full", quiet: true });
 
-      // `include` does not select manifests, so Git sees the new file but
-      // nothing is re-indexed: the next freshness check rediscovers the set.
+      // `include` does not select manifests, so no indexed file changes: the
+      // very next freshness check must still rediscover the input set.
       writeFixtureFiles(root, {
         "packages/nested/package.json": JSON.stringify({
           name: "nested",
           imports: { "#inner": "./inner.ts" },
         }),
       });
-      const first = await cm.queryAsync("SELECT 1");
-      expect(first.index_freshness?.auto_indexed).toBe(undefined);
-      const second = await cm.queryAsync("SELECT 1");
-      expect(second.index_freshness?.auto_indexed?.mode).toBe("full");
+      const automatic = await cm.queryAsync("SELECT 1");
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
