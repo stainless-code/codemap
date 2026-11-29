@@ -1,59 +1,53 @@
 import { existsSync } from "node:fs";
 
-import type { ResolvedCodemapConfig } from "../config";
-import {
-  closeDb,
-  getMeta,
-  META_CHURN_CONFIG_FINGERPRINT,
-  META_FTS5_ENABLED_KEY,
-  openReadonlyDb,
-  schemaNeedsRebuild,
-} from "../db";
+import { closeDb, getMeta, openReadonlyDb, schemaNeedsRebuild } from "../db";
+import type { CodemapDatabase } from "../db";
 import { getCodemapConfig } from "../runtime";
-import { churnConfigFingerprint } from "./churn-ingest";
+import { getChangedFiles, getCurrentCommit } from "./index-engine";
+import type { IndexContext } from "./index-engine";
 import {
-  computeIndexFreshness,
-  readCheapIndexFreshness,
-} from "./index-freshness";
+  computeIndexFingerprint,
+  readIndexFingerprint,
+} from "./index-fingerprint";
+import { readCheapIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import { runCodemapIndexIfNeeded } from "./run-index";
+import type { IndexResult } from "./types";
 import { drainWatchSync, getWatchSyncState } from "./watcher";
 
 function inspectIndex(
-  config: ResolvedCodemapConfig,
+  db: CodemapDatabase,
+  { config }: IndexContext,
 ): "full" | "incremental" | undefined {
-  if (!existsSync(config.databasePath)) return "full";
-  const db = openReadonlyDb();
-  try {
-    if (
-      schemaNeedsRebuild(db) ||
-      !db
-        .query(
-          "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'",
-        )
-        .get() ||
-      getMeta(db, "schema_version") === undefined ||
-      getMeta(db, "last_indexed_commit") === undefined
-    ) {
-      return "full";
-    }
-    const fts5Enabled = getMeta(db, META_FTS5_ENABLED_KEY) === "1";
-    if (fts5Enabled !== config.fts5) return "full";
+  if (
+    schemaNeedsRebuild(db) ||
+    !db
+      .query(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'",
+      )
+      .get() ||
+    getMeta(db, "schema_version") === undefined ||
+    getMeta(db, "last_indexed_commit") === undefined
+  ) {
+    return "full";
+  }
 
-    const churnFingerprint = getMeta(db, META_CHURN_CONFIG_FINGERPRINT);
-    if (
-      config.churn.file === null &&
-      churnFingerprint !== undefined &&
-      churnFingerprint !==
-        churnConfigFingerprint(config.churn.halfLifeDays, config.churn.since)
-    ) {
-      return "incremental";
-    }
+  const previous = readIndexFingerprint(db);
+  const current = computeIndexFingerprint(
+    config,
+    getCurrentCommit(config.root),
+  );
+  if (previous?.extraction !== current.extraction) return "full";
 
-    const freshness = computeIndexFreshness(db, { include_disk_drift: true });
-    return freshness.disk_ahead_of_index === true ? "incremental" : undefined;
-  } finally {
-    closeDb(db, { readonly: true });
+  const diff = getChangedFiles(db, config);
+  if (diff === null) return "full";
+  if (
+    previous.boundaries !== current.boundaries ||
+    previous.churn !== current.churn ||
+    diff.changed.length > 0 ||
+    diff.deleted.length > 0
+  ) {
+    return "incremental";
   }
 }
 
@@ -62,11 +56,12 @@ function watcherHasWork(): boolean {
   return sync.reindex_in_flight || sync.pending_paths > 0;
 }
 
-export async function prepareQueryIndex(
+export async function readPreparedQuery<T>(
+  read: (freshness: IndexFreshness | null) => T,
   noAutoIndex?: boolean,
-): Promise<IndexFreshness | null> {
+): Promise<T> {
   const config = getCodemapConfig();
-  if (config.databasePath === ":memory:") return null;
+  if (config.databasePath === ":memory:") return read(null);
   if (noAutoIndex === true || !config.autoIndex) {
     if (existsSync(config.databasePath)) {
       const db = openReadonlyDb();
@@ -80,13 +75,13 @@ export async function prepareQueryIndex(
         closeDb(db, { readonly: true });
       }
     }
-    return null;
+    return read(null);
   }
   const started = performance.now();
   let watchDeadline: number | undefined;
-  let result = null;
-  let deferredToWatcher: boolean;
-  do {
+  let refresh: IndexResult | null = null;
+  const deferred = Symbol("watcher pending");
+  for (;;) {
     if (watcherHasWork()) {
       watchDeadline ??= performance.now() + config.watchSyncTimeoutMs;
       await drainWatchSync(watchDeadline - performance.now());
@@ -97,30 +92,35 @@ export async function prepareQueryIndex(
       }
     }
 
-    deferredToWatcher = false;
-    const refresh = await runCodemapIndexIfNeeded(() => {
-      if (!watcherHasWork()) return inspectIndex(config);
-      deferredToWatcher = true;
-      watchDeadline ??= performance.now() + config.watchSyncTimeoutMs;
-      return undefined;
-    });
-    result = refresh ?? result;
-  } while (deferredToWatcher || watcherHasWork());
-
-  if (result !== null && result.mode !== "files") {
-    const freshness = readCheapIndexFreshness();
-    if (freshness === null)
-      throw new Error("Could not read the refreshed index.");
-    return {
-      ...freshness,
-      auto_indexed: {
-        mode: result.mode,
-        files: result.indexed,
-        elapsed_ms: Math.round(performance.now() - started),
+    let watcherPending = false;
+    const result = await runCodemapIndexIfNeeded(
+      (db, context) => {
+        watcherPending = watcherHasWork();
+        return watcherPending ? undefined : inspectIndex(db, context);
       },
-    };
+      (indexed) => {
+        refresh = indexed ?? refresh;
+        if (watcherPending || watcherHasWork()) {
+          watchDeadline ??= performance.now() + config.watchSyncTimeoutMs;
+          return deferred;
+        }
+        if (refresh === null || refresh.mode === "files") return read(null);
+        const freshness = readCheapIndexFreshness();
+        if (freshness === null) {
+          throw new Error("Could not read the refreshed index.");
+        }
+        return read({
+          ...freshness,
+          auto_indexed: {
+            mode: refresh.mode,
+            files: refresh.indexed,
+            elapsed_ms: Math.round(performance.now() - started),
+          },
+        });
+      },
+    );
+    if (result !== deferred) return result;
   }
-  return null;
 }
 
 export function withQueryFreshness(

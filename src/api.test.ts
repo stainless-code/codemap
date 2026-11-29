@@ -1,17 +1,52 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createCodemap } from "./api";
+import { createCodemap, runCodemapIndex } from "./api";
+import { readIndexFreshness } from "./application/index-freshness";
+import { getQueryRecipeSql } from "./application/query-recipes";
 import { createReindexOnChange, runWatchLoop } from "./application/watcher";
 import type { WatchBackend } from "./application/watcher";
+import type { CodemapUserConfig } from "./config";
+import { closeDb, openDb } from "./db";
 import { openCodemapDatabase } from "./sqlite-db";
 import { fixtureGitEnv } from "./test-helpers/git-env";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
+
+function fixtureGit(root: string, ...args: string[]): void {
+  const result = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    env: fixtureGitEnv(),
+  });
+  expect(result.status, result.stderr).toBe(0);
+}
+
+function commitFixture(root: string, ...files: string[]): void {
+  fixtureGit(root, "add", ...files);
+  fixtureGit(
+    root,
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "fixture",
+  );
+}
 
 describe("createCodemap", () => {
   test("query runs against the index database", async () => {
@@ -47,6 +82,249 @@ describe("createCodemap", () => {
         "auto_indexed",
       );
       expect(existsSync(cm.databasePath)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test.each(["full", "incremental"] as const)(
+    "reads the %s automatic refresh before a queued full rebuild starts",
+    async (mode) => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-api-queued-"));
+      try {
+        const file = join(root, "source.ts");
+        writeFileSync(file, "export const First = 1;");
+        const cm = await createCodemap({ root });
+        if (mode === "incremental") {
+          await cm.index({ mode: "full", quiet: true });
+          writeFileSync(file, "export const Second = 2;");
+        }
+        const [query, rebuild] = await Promise.all([
+          cm.queryAsync("SELECT count(*) AS n FROM symbols"),
+          cm.index({ mode: "full", quiet: true }),
+        ]);
+        expect(rebuild.indexed).toBe(1);
+        expect(query).toMatchObject({
+          rows: [{ n: 1 }],
+          index_freshness: { auto_indexed: { mode, files: 1 } },
+        });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("keeps a queued explicit run's database handle open after an automatic refresh", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-handles-"));
+    try {
+      writeFileSync(join(root, "source.ts"), "export const First = 1;");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      writeFileSync(join(root, "source.ts"), "export const Second = 2;");
+      const db = openDb();
+      try {
+        const [query, explicit] = await Promise.all([
+          cm.queryAsync("SELECT name FROM symbols"),
+          runCodemapIndex(db, { mode: "incremental", quiet: true }),
+        ]);
+        expect(query.index_freshness?.auto_indexed?.mode).toBe("incremental");
+        expect(explicit.idle).toBe(true);
+        expect(db.query("SELECT name FROM symbols").all()).toEqual([
+          { name: "Second" },
+        ]);
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  const configChanges: {
+    input: string;
+    config: CodemapUserConfig;
+    mode: "full" | "incremental";
+    sql: string | undefined;
+    edit?: { file: string; source: string };
+  }[] = [
+    {
+      input: "include",
+      config: { include: ["source.ts", "target.ts"] },
+      mode: "full",
+      sql: getQueryRecipeSql("files-largest"),
+    },
+    {
+      input: "excludeDirNames",
+      config: { excludeDirNames: ["nested"] },
+      mode: "full",
+      sql: getQueryRecipeSql("files-largest"),
+    },
+    {
+      input: "tsconfigPath",
+      config: { tsconfigPath: "aliases.json" },
+      mode: "full",
+      sql: "SELECT source, resolved_path FROM imports ORDER BY source",
+    },
+    {
+      input: "tsconfig contents",
+      config: { tsconfigPath: "aliases.json" },
+      edit: { file: "aliases.json", source: "{}" },
+      mode: "full",
+      sql: "SELECT source, resolved_path FROM imports ORDER BY source",
+    },
+    {
+      input: "fts5",
+      config: { fts5: true },
+      mode: "full",
+      sql: "SELECT file_path FROM source_fts WHERE source_fts MATCH 'First'",
+    },
+    {
+      input: "synthesis.heuristicCalls",
+      config: { synthesis: { heuristicCalls: true } },
+      mode: "full",
+      sql: getQueryRecipeSql("call-resolution-stats"),
+    },
+    {
+      input: "boundaries",
+      config: {
+        boundaries: [
+          { name: "no-target", from_glob: "source.ts", to_glob: "target.ts" },
+        ],
+      },
+      mode: "incremental",
+      sql: getQueryRecipeSql("boundary-violations"),
+    },
+    {
+      input: "churn.halfLifeDays",
+      config: { churn: { halfLifeDays: 30 } },
+      mode: "incremental",
+      sql: "SELECT file_path, weighted_commits FROM file_churn ORDER BY file_path",
+    },
+    {
+      input: "churn.since",
+      config: { churn: { since: "HEAD" } },
+      mode: "incremental",
+      sql: "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+    },
+    {
+      input: "churn.file",
+      config: { churn: { file: "churn.json" } },
+      mode: "incremental",
+      sql: "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+    },
+    {
+      input: "churn file contents",
+      config: { churn: { file: "churn.json" } },
+      edit: {
+        file: "churn.json",
+        source: '[{"file_path":"source.ts","commit_count":7}]',
+      },
+      mode: "incremental",
+      sql: "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+    },
+  ];
+
+  test.each(configChanges)(
+    "$input refreshes before querying",
+    async (entry) => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-api-config-"));
+      try {
+        mkdirSync(join(root, "nested"));
+        writeFileSync(
+          join(root, "source.ts"),
+          `
+        import { target } from "./target";
+        import { target as alias } from "@local/target";
+        export const First = target + alias;
+      `,
+        );
+        writeFileSync(join(root, "target.ts"), "export const target = 1;");
+        writeFileSync(
+          join(root, "nested", "other.ts"),
+          "export const other = 2;",
+        );
+        writeFileSync(
+          join(root, "churn.json"),
+          '[{"file_path":"source.ts","commit_count":42}]',
+        );
+        writeFileSync(
+          join(root, "aliases.json"),
+          '{"compilerOptions":{"paths":{"@local/*":["./*"]}}}',
+        );
+        fixtureGit(root, "init", "-q");
+        commitFixture(
+          root,
+          "source.ts",
+          "target.ts",
+          "nested/other.ts",
+          "churn.json",
+          "aliases.json",
+        );
+        const before = await createCodemap({
+          root,
+          config: entry.edit === undefined ? undefined : entry.config,
+        });
+        await before.index({ mode: "full", quiet: true });
+
+        if (entry.edit !== undefined) {
+          writeFileSync(join(root, entry.edit.file), entry.edit.source);
+        }
+        const cm =
+          entry.edit === undefined
+            ? await createCodemap({ root, config: entry.config })
+            : before;
+        if (entry.sql === undefined) throw new Error("Missing recipe SQL");
+        const automatic = await cm.queryAsync(entry.sql);
+        await cm.index({ mode: "full", quiet: true });
+        const manual = cm.query(entry.sql);
+        if (entry.input === "boundaries") {
+          expect(manual).toMatchObject([{ rule_name: "no-target" }]);
+        }
+        if (entry.input === "include") {
+          expect(manual).toHaveLength(2);
+          writeFileSync(
+            join(root, "nested", "other.ts"),
+            "export const other = 3;",
+          );
+          expect((await cm.queryAsync(entry.sql)).rows).toEqual(manual);
+        }
+        expect(automatic.rows).toEqual(manual);
+        expect(automatic.index_freshness?.auto_indexed?.mode).toBe(entry.mode);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("refreshes churn when HEAD advances after a working-tree refresh", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-churn-"));
+    try {
+      const file = join(root, "source.ts");
+      const sql = "SELECT commit_count FROM file_churn";
+      writeFileSync(file, "export const First = 1;");
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, "source.ts");
+      const cm = await createCodemap({ root });
+      expect((await cm.queryAsync(sql)).rows).toEqual([{ commit_count: 1 }]);
+
+      writeFileSync(file, "export const Second = 2;");
+      expect(
+        (await cm.queryAsync(sql)).index_freshness?.auto_indexed?.files,
+      ).toBe(1);
+      commitFixture(root, "source.ts");
+      expect(
+        readIndexFreshness({ include_disk_drift: true })?.disk_ahead_of_index,
+      ).toBe(false);
+      const result = await cm.queryAsync(sql);
+      await cm.index({ mode: "full", quiet: true });
+      expect(cm.query(sql)).toEqual([{ commit_count: 2 }]);
+      expect(result).toMatchObject({
+        rows: [{ commit_count: 2 }],
+        index_freshness: {
+          commit_drift: false,
+          auto_indexed: { mode: "incremental", files: 0 },
+        },
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -190,6 +468,10 @@ describe("createCodemap", () => {
       "UPDATE meta SET value = '40' WHERE key = 'schema_version'",
     ],
     ["a missing v41 column", "ALTER TABLE exports DROP COLUMN local_line"],
+    [
+      "imports.kind missing with token columns present",
+      "ALTER TABLE imports DROP COLUMN kind",
+    ],
   ])(
     "rebuilds a schema with %s even when sources have not changed",
     async (_label, damageSchema) => {

@@ -76,7 +76,7 @@ import {
   compareQueryBaseline,
 } from "./query-baseline";
 import { executeQuery } from "./query-engine";
-import { prepareQueryIndex } from "./query-freshness";
+import { readPreparedQuery } from "./query-freshness";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeParams,
@@ -135,11 +135,12 @@ export async function withPreparedQuery(
   query: () => ToolResult,
 ): Promise<PreparedToolResult> {
   try {
-    const freshness = await prepareQueryIndex();
-    const result = query();
-    return freshness === null
-      ? result
-      : { ...result, queryFreshness: freshness };
+    return await readPreparedQuery((freshness) => {
+      const result = query();
+      return freshness === null
+        ? result
+        : { ...result, queryFreshness: freshness };
+    });
   } catch (error) {
     return err(error instanceof Error ? error.message : String(error), 500);
   }

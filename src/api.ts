@@ -6,7 +6,7 @@ import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
-import { prepareQueryIndex } from "./application/query-freshness";
+import { readPreparedQuery } from "./application/query-freshness";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
 import { gateArgsSchema, handleGate } from "./application/tool-handlers";
@@ -126,9 +126,13 @@ export class Codemap {
     rows: unknown[];
     index_freshness: IndexFreshness | null;
   }> {
-    const freshness = await prepareQueryIndex(options?.noAutoIndex);
-    const rows = this.query(sql);
-    return { rows, index_freshness: freshness ?? readCheapIndexFreshness() };
+    return readPreparedQuery(
+      (freshness) => ({
+        rows: this.query(sql),
+        index_freshness: freshness ?? readCheapIndexFreshness(),
+      }),
+      options?.noAutoIndex,
+    );
   }
 
   /**

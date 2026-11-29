@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import {
-  prepareQueryIndex,
+  readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
 import {
@@ -253,8 +253,10 @@ export async function runQueryBatchCmd(
 
     await bootstrapCodemap(opts);
     const root = getProjectRoot();
-    reportQueryFreshness(await prepareQueryIndex(opts.noAutoIndex));
-    const result = handleQueryBatch(parsed, root);
+    const result = await readPreparedQuery((freshness) => {
+      reportQueryFreshness(freshness);
+      return handleQueryBatch(parsed, root);
+    }, opts.noAutoIndex);
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

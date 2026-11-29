@@ -18,16 +18,19 @@ import {
   collectFiles,
   fetchTableStats,
   getChangedFiles,
+  getCurrentCommit,
   indexFiles,
   runtimeIndexContext,
   targetedReindex,
 } from "./index-engine";
 import type { IndexContext } from "./index-engine";
 import {
-  acquireIndexLock,
-  indexLockPath,
-  waitForIndexLock,
-} from "./index-lock";
+  computeIndexFingerprint,
+  invalidateIndexFingerprint,
+  persistIndexFingerprint,
+  readIndexFingerprint,
+} from "./index-fingerprint";
+import { acquireIndexLock, waitForIndexLock } from "./index-lock";
 import {
   computeResolutionCoverage,
   persistResolutionCoverage,
@@ -295,31 +298,33 @@ async function withIndexLock<T>(
   }
 }
 
-/** Recheck after locking in case another process refreshed the index. */
-export function runCodemapIndexIfNeeded(
-  selectMode: () => "full" | "incremental" | undefined,
-): Promise<IndexResult | null> {
+/** Inspect, refresh and read while holding the same queue slot and process lock. */
+export function runCodemapIndexIfNeeded<T>(
+  selectMode: (
+    db: CodemapDatabase,
+    context: IndexContext,
+  ) => "full" | "incremental" | undefined,
+  read: (result: IndexResult | null) => T,
+): Promise<T> {
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
-    const { stateDir } = context.config;
-    const lockPath = indexLockPath(stateDir);
-    if (
-      !existsSync(lockPath) &&
-      selectMode() === undefined &&
-      !existsSync(lockPath)
-    ) {
-      return null;
-    }
-    const release = await waitForIndexLock(stateDir);
+    const release = await waitForIndexLock(context.config.stateDir);
     try {
-      const mode = selectMode();
-      if (mode === undefined) return null;
       const db = openDb();
+      let result = null;
       try {
-        return await runCodemapIndexBody(db, { mode, quiet: true }, context);
+        const mode = selectMode(db, context);
+        if (mode !== undefined) {
+          result = await runCodemapIndexBody(
+            db,
+            { mode, quiet: true },
+            context,
+          );
+        }
       } finally {
         closeDb(db);
       }
+      return read(result);
     } finally {
       release();
     }
@@ -338,13 +343,30 @@ async function runCodemapIndexBody(
 
   const wantPerformance = options.performance === true;
 
-  if (schemaNeedsRebuild(db)) {
+  const needsSchemaRebuild = schemaNeedsRebuild(db);
+  const commit = options.commit ?? getCurrentCommit(config.root);
+  const head = context.fromArchive ? "" : commit;
+  const fingerprint = computeIndexFingerprint(config, head);
+  let previous: ReturnType<typeof readIndexFingerprint>;
+  if (needsSchemaRebuild) {
     mode = "full";
     if (!quiet) console.error("  Index schema changed, rebuilding...");
   } else if (mode !== "full") {
-    // The toggle check reads meta, which may not exist on a fresh database.
+    // These metadata keys may not exist on a fresh database.
     createSchema(db);
+    previous = readIndexFingerprint(db);
     if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
+    if (
+      previous === undefined
+        ? mode === "incremental" &&
+          getMeta(db, "last_indexed_commit") !== undefined
+        : previous.extraction !== fingerprint.extraction
+    ) {
+      mode = "full";
+    }
+    // Incremental and targeted writes may commit before derived tables finish.
+    // Publish the fingerprint again only after a complete run.
+    if (previous !== undefined) invalidateIndexFingerprint(db);
   }
 
   // Boundary rules track the resolved config exactly. The reconciler runs in
@@ -388,7 +410,7 @@ async function runCodemapIndexBody(
           quiet,
           performance: wantPerformance,
           collectMs,
-          commit: options.commit,
+          commit,
         },
         context,
       );
@@ -455,6 +477,7 @@ async function runCodemapIndexBody(
               existingHashes: diff.existingHashes,
               performance: wantPerformance,
               deletedPaths: diff.deleted,
+              commit,
             },
             context,
           );
@@ -497,6 +520,7 @@ async function runCodemapIndexBody(
             quiet,
             performance: wantPerformance,
             collectMs: fallbackCollectMs,
+            commit,
           },
           context,
         );
@@ -518,22 +542,38 @@ async function runCodemapIndexBody(
     if (boundaryRulesTable) reconcileBoundaryRules(db, config.boundaries);
   }
 
-  const churn = refreshFileChurn(db, {
-    quiet,
-    mode: churnMode,
-    changedPaths: churnChangedPaths,
-    projectRoot: config.root,
-    halfLifeDays: config.churn.halfLifeDays,
-    since: config.churn.since,
-    churnFile: config.churn.file,
-  });
-  patchPerformanceJsonWithChurn(churn.elapsedMs);
-  if (wantPerformance && !quiet && churn.elapsedMs > 0) {
-    console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
+  const churnChanged = previous?.churn !== fingerprint.churn;
+  let churnCurrent = true;
+  if (churnMode !== "idle" || churnChanged || previous === undefined) {
+    const churn = refreshFileChurn(db, {
+      quiet,
+      mode: churnChanged ? "full" : churnMode,
+      changedPaths: churnChangedPaths,
+      projectRoot: config.root,
+      halfLifeDays: config.churn.halfLifeDays,
+      since: config.churn.since,
+      churnFile: config.churn.file,
+    });
+    churnCurrent = churn.ok || (head === "" && config.churn.file === null);
+    patchPerformanceJsonWithChurn(churn.elapsedMs);
+    if (wantPerformance && !quiet && churn.elapsedMs > 0) {
+      console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
+    }
   }
   const resolutionCoverage = computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
   const stats = fetchTableStats(db);
+  db.transaction(() => {
+    // A targeted run cannot certify discovery or extraction of legacy rows.
+    if (result.mode === "incremental")
+      setMeta(db, "last_indexed_commit", commit);
+    if (result.mode === "full" || previous !== undefined) {
+      persistIndexFingerprint(db, {
+        ...fingerprint,
+        churn: churnCurrent ? fingerprint.churn : "",
+      });
+    }
+  })();
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);
   }

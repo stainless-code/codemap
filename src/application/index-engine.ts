@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
+import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
@@ -317,19 +318,26 @@ export function getChangedFiles(
     const existingHashes = new Map(
       indexedFiles.map((file) => [file.path, file.content_hash]),
     );
+    const defaultIncludes =
+      resolved.include.length === DEFAULT_INCLUDE_PATTERNS.length &&
+      DEFAULT_INCLUDE_PATTERNS.every(
+        (pattern, i) => resolved.include[i] === pattern,
+      );
     const candidates =
       snapshotPaths ??
       new Set(
         diffFiles.filter((path) => {
           if (isPathExcluded(path, excludeDirNames)) return false;
-          const ext = extname(path).toLowerCase();
-          return ext in LANG_MAP || existingHashes.has(path);
+          return (
+            existingHashes.has(path) ||
+            (defaultIncludes && extname(path).toLowerCase() in LANG_MAP)
+          );
         }),
       );
 
     if (snapshotPaths === undefined) {
-      // A tracked file restored after indexing its deletion is clean in Git
-      // and has no indexed row. Respect configured includes when finding it.
+      // Discover paths selected by the include globs, including custom extensions.
+      // This also finds tracked files restored after their indexed deletion.
       for (const path of collectFiles({ config: resolved })) {
         if (!existingHashes.has(path)) candidates.add(path);
       }
