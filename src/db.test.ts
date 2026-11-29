@@ -17,6 +17,8 @@ import {
   insertFile,
   insertSymbols,
   listQueryBaselines,
+  replaceFileChurn,
+  replaceIngestedFileChurn,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -508,6 +510,84 @@ describe("SQLite layer (in-memory)", () => {
         .query("SELECT file_path FROM coverage ORDER BY file_path, line_start")
         .all() as Array<{ file_path: string }>;
       expect(remaining.map((r) => r.file_path)).toEqual(["a.ts", "a.ts"]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("file_churn_ingest survives dropAll() and re-applies over derived churn", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+
+      replaceIngestedFileChurn(db, [
+        {
+          file_path: "a.ts",
+          commit_count: 7,
+          weighted_commits: 6.5,
+          lines_added: 20,
+          lines_removed: 3,
+          last_commit_at: "2026-06-01T00:00:00Z",
+          churn_trend: "stable",
+          computed_at: "2026-06-10T00:00:00Z",
+        },
+      ]);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 7 });
+
+      // dropAll() is what --full / SCHEMA_VERSION rebuilds invoke. Derived
+      // churn is dropped; the user-data copy must survive and re-apply.
+      dropAll(db);
+      createTables(db);
+      createIndexes(db);
+      expect(
+        (
+          db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_ingest")
+            .get() as { n: number }
+        ).n,
+      ).toBe(1);
+
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+
+      // Git refresh with no history (the issue's non-git scenario): it clears
+      // derived rows, then the ingested overlay restores a.ts.
+      replaceFileChurn(db, []);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 7 });
+      expect(
+        (
+          db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn")
+            .get() as {
+            n: number;
+          }
+        ).n,
+      ).toBe(1);
     } finally {
       closeDb(db);
     }

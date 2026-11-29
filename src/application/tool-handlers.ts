@@ -1372,6 +1372,7 @@ export function handleIngestChurn(
       const outcome = ingestChurnFromJsonFile(db, {
         projectRoot: root,
         path: args.path,
+        manual: true,
       });
       if (!outcome.ok) return err(outcome.error);
       return ok({

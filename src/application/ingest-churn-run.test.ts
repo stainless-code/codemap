@@ -121,4 +121,73 @@ describe("ingestChurnFromJsonFile", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("manual re-ingest replaces the ingested set without stale rows", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-ingest-churn-set-"));
+    try {
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        for (const path of ["src/a.ts", "src/b.ts"]) {
+          insertFile(db, {
+            path,
+            content_hash: path,
+            size: 10,
+            line_count: 1,
+            language: "typescript",
+            last_modified: 1,
+            indexed_at: 1,
+          });
+        }
+        const writeChurn = (name: string, filePath: string) => {
+          writeFileSync(
+            join(root, name),
+            JSON.stringify([
+              {
+                file_path: filePath,
+                commit_count: 3,
+                weighted_commits: 2,
+                lines_added: 1,
+                lines_removed: 0,
+                last_commit_at: null,
+                churn_trend: null,
+                computed_at: "2026-06-10T00:00:00Z",
+              },
+            ]),
+          );
+        };
+
+        writeChurn("a.json", "src/a.ts");
+        expect(
+          ingestChurnFromJsonFile(db, {
+            projectRoot: root,
+            path: "a.json",
+            manual: true,
+          }).ok,
+        ).toBe(true);
+
+        writeChurn("b.json", "src/b.ts");
+        expect(
+          ingestChurnFromJsonFile(db, {
+            projectRoot: root,
+            path: "b.json",
+            manual: true,
+          }).ok,
+        ).toBe(true);
+
+        expect(
+          db.query("SELECT file_path FROM file_churn ORDER BY file_path").all(),
+        ).toEqual([{ file_path: "src/b.ts" }]);
+        expect(
+          db
+            .query("SELECT file_path FROM file_churn_ingest ORDER BY file_path")
+            .all(),
+        ).toEqual([{ file_path: "src/b.ts" }]);
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

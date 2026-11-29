@@ -266,7 +266,7 @@ export function createTables(db: CodemapDatabase) {
       export_count INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn).
+    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn). Derived rows only: rows ingested by hand live in file_churn_ingest and are re-applied over this table after every refresh (applyIngestedFileChurn).
     CREATE TABLE IF NOT EXISTS file_churn (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       commit_count INTEGER NOT NULL,
@@ -721,6 +721,28 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, name, line_start)
     ) STRICT, WITHOUT ROWID;
 
+    -- User-data table: per-file churn ingested by hand via codemap ingest-churn
+    -- (or MCP/HTTP ingest_churn). Derived git/config churn lives in file_churn,
+    -- which dropAll() drops on every --full / SCHEMA_VERSION rebuild. This copy
+    -- has no FK (so DROP TABLE files cannot CASCADE it away) and is excluded
+    -- from dropAll() like query_baselines / coverage. After every refresh,
+    -- applyIngestedFileChurn() re-applies these rows onto file_churn — the PK on
+    -- file_path means the user row wins without double counting. Orphan cleanup
+    -- (file deleted from the project) runs in that same overlay, mirroring
+    -- coverage (D6). Config churn.file is re-read every pass, so it stays in
+    -- file_churn and is deliberately NOT copied here. See docs/architecture.md
+    -- § file_churn.
+    CREATE TABLE IF NOT EXISTS file_churn_ingest (
+      file_path        TEXT PRIMARY KEY,
+      commit_count     INTEGER NOT NULL,
+      weighted_commits REAL NOT NULL,
+      lines_added      INTEGER NOT NULL,
+      lines_removed    INTEGER NOT NULL,
+      last_commit_at   TEXT,
+      churn_trend      TEXT,
+      computed_at      TEXT NOT NULL
+    ) STRICT;
+
     -- User-data table: per-recipe last_run_at + run_count for agent-host
     -- ranking. Joined inline into --recipes-json / codemap://recipes via
     -- loadRecipeRecency. Like query_baselines / coverage, intentionally absent
@@ -736,9 +758,9 @@ export function createTables(db: CodemapDatabase) {
 
     -- Config-derived: reconcileBoundaryRules clears and re-fills from
     -- .codemap/config boundaries on every index pass. Dropped on --full
-    -- like the other index tables (unlike query_baselines / coverage which
-    -- are user data and persist). Joined against dependencies by the
-    -- bundled boundary-violations recipe.
+    -- like the other index tables (unlike query_baselines / coverage /
+    -- file_churn_ingest which are user data and persist). Joined against
+    -- dependencies by the bundled boundary-violations recipe.
     CREATE TABLE IF NOT EXISTS boundary_rules (
       name      TEXT PRIMARY KEY,
       from_glob TEXT NOT NULL,
@@ -2165,31 +2187,131 @@ export interface FileChurnRow {
   computed_at: string;
 }
 
+const FILE_CHURN_COLUMNS =
+  "file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at";
+
+function pushFileChurnValues(r: FileChurnRow, v: BindValues) {
+  v.push(
+    r.file_path,
+    r.commit_count,
+    r.weighted_commits,
+    r.lines_added,
+    r.lines_removed,
+    r.last_commit_at,
+    r.churn_trend,
+    r.computed_at,
+  );
+}
+
 export function insertFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at)",
+    `INSERT INTO file_churn (${FILE_CHURN_COLUMNS})`,
     "(?,?,?,?,?,?,?,?)",
-    (r, v) =>
-      v.push(
-        r.file_path,
-        r.commit_count,
-        r.weighted_commits,
-        r.lines_added,
-        r.lines_removed,
-        r.last_commit_at,
-        r.churn_trend,
-        r.computed_at,
-      ),
+    pushFileChurnValues,
   );
 }
 
-/** Replace all churn rows (full-rebuild git ingest or golden seed-file-churn). */
+function insertIngestedFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
+  batchInsert(
+    db,
+    rows,
+    `INSERT INTO file_churn_ingest (${FILE_CHURN_COLUMNS})`,
+    "(?,?,?,?,?,?,?,?)",
+    pushFileChurnValues,
+  );
+}
+
+/**
+ * Re-apply the user-ingested churn copy over the derived `file_churn` table.
+ *
+ * `file_churn` is dropped and re-filled on every refresh, while
+ * `file_churn_ingest` survives `dropAll()` (user data, like query_baselines /
+ * coverage). Overlaying here is what makes manual `codemap ingest-churn` data
+ * outlive a rebuild without freezing git-derived rows: the PK on `file_path`
+ * keeps one row per file (the user value wins), and the orphan sweep mirrors
+ * coverage's D6 DELETE so a deleted project file stops resurfacing.
+ *
+ * Callers already hold a transaction (`replaceFileChurn`,
+ * `mergeFileChurnForPaths`, `replaceIngestedFileChurn`).
+ */
+export function applyIngestedFileChurn(db: CodemapDatabase) {
+  db.run(
+    "DELETE FROM file_churn_ingest WHERE file_path NOT IN (SELECT path FROM files)",
+  );
+  db.run(
+    "DELETE FROM file_churn WHERE file_path IN (SELECT file_path FROM file_churn_ingest)",
+  );
+  db.run(
+    `INSERT INTO file_churn (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn_ingest`,
+  );
+}
+
+/**
+ * Adopt pre-#380 manually ingested churn into `file_churn_ingest` before a
+ * rebuild drops `file_churn`.
+ *
+ * Legacy builds kept manual `ingest-churn` rows only in `file_churn` and
+ * stamped `churn_config_fingerprint = "json|"`. Without a config `churn.file`,
+ * that marker can only come from a manual ingest, and those rows have no source
+ * to restore them from. Copy them once so the post-rebuild refresh re-applies
+ * them. No-op when the marker is absent (git-derived rows are recomputable),
+ * when a preserved copy already exists, or when config `churn.file` is set
+ * (that source is re-read on every pass and must stay derived).
+ */
+export function adoptLegacyIngestedChurn(
+  db: CodemapDatabase,
+  options: { churnFileConfigured: boolean },
+) {
+  if (options.churnFileConfigured) return;
+  const table = (name: string) =>
+    db
+      .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(name);
+  // Fresh DB (first full index) or a just-dropped one: nothing to adopt.
+  if (!table("meta") || !table("file_churn")) return;
+  if (getMeta(db, META_CHURN_CONFIG_FINGERPRINT) !== "json|") return;
+  // Pre-#380 index: create the preserved table (additive DDL, IF NOT EXISTS)
+  // before the caller drops `file_churn`. Safe on a legacy schema.
+  if (!table("file_churn_ingest")) createTables(db);
+  if (db.query("SELECT 1 FROM file_churn_ingest LIMIT 1").get()) return;
+  db.run(
+    `INSERT OR IGNORE INTO file_churn_ingest (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`,
+  );
+}
+
+/**
+ * Replace the preserved user-ingested churn set and refresh its `file_churn`
+ * overlay. `codemap ingest-churn` replaces the whole ingested set (matching the
+ * pre-#380 replace semantics) so re-ingesting a smaller file list cannot leave
+ * stale manual rows behind. Derived git rows for the previous manual paths are
+ * cleared and repopulated by the next refresh pass.
+ */
+export function replaceIngestedFileChurn(
+  db: CodemapDatabase,
+  rows: FileChurnRow[],
+) {
+  const persist = db.transaction(() => {
+    db.run(
+      "DELETE FROM file_churn WHERE file_path IN (SELECT file_path FROM file_churn_ingest)",
+    );
+    db.run("DELETE FROM file_churn_ingest");
+    insertIngestedFileChurn(db, rows);
+    applyIngestedFileChurn(db);
+  });
+  persist();
+}
+
+/**
+ * Replace derived churn rows (full-rebuild git / config ingest, golden
+ * seed-file-churn). Ingested rows are re-applied afterwards.
+ */
 export function replaceFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
   const persist = db.transaction(() => {
     db.run("DELETE FROM file_churn");
     insertFileChurn(db, rows);
+    applyIngestedFileChurn(db);
   });
   persist();
 }
@@ -2199,7 +2321,7 @@ export const META_CHURN_INDEXED_COMMIT = "churn_indexed_commit";
 /** `meta` key: `halfLifeDays|since` fingerprint for idle skip after config changes. */
 export const META_CHURN_CONFIG_FINGERPRINT = "churn_config_fingerprint";
 
-/** Replace churn rows for `scopePaths` only; other paths are left unchanged. */
+/** Replace derived churn rows for `scopePaths` only; other paths are unchanged. */
 export function mergeFileChurnForPaths(
   db: CodemapDatabase,
   rows: FileChurnRow[],
@@ -2210,6 +2332,7 @@ export function mergeFileChurnForPaths(
       db.run("DELETE FROM file_churn WHERE file_path = ?", [p]);
     }
     insertFileChurn(db, rows);
+    applyIngestedFileChurn(db);
   });
   persist();
 }
@@ -2218,6 +2341,9 @@ export function mergeFileChurnForPaths(
 export function pruneFileChurnOrphans(db: CodemapDatabase) {
   db.run(
     "DELETE FROM file_churn WHERE file_path NOT IN (SELECT path FROM files)",
+  );
+  db.run(
+    "DELETE FROM file_churn_ingest WHERE file_path NOT IN (SELECT path FROM files)",
   );
 }
 

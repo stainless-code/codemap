@@ -272,7 +272,7 @@ Number of edges _out of_ a file — `COUNT(*) FROM dependencies WHERE from_path 
 
 ### `file_churn` (table)
 
-Per-file git churn metrics refreshed on **every index pass** (incremental scoped recompute; idle HEAD cache). Git via `ingestFileChurnFromGit`; non-git via **`codemap ingest-churn`** or config **`churn.file`** (skips git when `churn.file` is set). MCP/HTTP twin: **`ingest_churn`** (`{path}`). Config: `churn.halfLifeDays`, `churn.since` / `--churn-since`. Column **`churn_trend`**: `accelerating` \| `stable` \| `cooling` when enough history exists. Powers **`churn-complexity-hotspots`** (file or symbol grain, normalized score) — distinct from outcome alias **`hotspots`** → `fan-in`. Empty table → `context` **`churn_hint`** on `start_here`.
+Per-file git churn metrics refreshed on **every index pass** (incremental scoped recompute; idle HEAD cache). Git via `ingestFileChurnFromGit`; non-git via **`codemap ingest-churn`** or config **`churn.file`** (skips git when `churn.file` is set). MCP/HTTP twin: **`ingest_churn`** (`{path}`). Config: `churn.halfLifeDays`, `churn.since` / `--churn-since`. Column **`churn_trend`**: `accelerating` \| `stable` \| `cooling` when enough history exists. Rows ingested by hand are kept in **`file_churn_ingest`** (user data, absent from `dropAll()`), then re-applied over the derived table after every refresh — so they survive `--full` / `SCHEMA_VERSION` rebuilds and non-git passes while git rows still refresh (#380). Powers **`churn-complexity-hotspots`** (file or symbol grain, normalized score) — distinct from outcome alias **`hotspots`** → `fan-in`. Empty table → `context` **`churn_hint`** on `start_here`.
 
 ### `files` (table)
 

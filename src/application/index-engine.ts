@@ -12,6 +12,7 @@ import {
   createTables,
   createIndexes,
   dropAll,
+  adoptLegacyIngestedChurn,
   getMeta,
   setMeta,
   deleteFileData,
@@ -835,6 +836,11 @@ export async function indexFiles(
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.
     resolver.refreshModuleResolution();
+    // Pre-#380 indexes can still hold manually ingested churn only in
+    // `file_churn`; adopt it into the preserved copy before dropAll removes it.
+    adoptLegacyIngestedChurn(db, {
+      churnFileConfigured: config.churn.file !== null,
+    });
     dropAll(db);
     createTables(db);
     db.run("PRAGMA synchronous = OFF");

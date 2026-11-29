@@ -96,6 +96,7 @@ export async function runIngestChurnCmd(opts: IngestChurnOpts): Promise<void> {
     const result = ingestChurnFromJsonFile(db, {
       projectRoot: opts.root,
       path: opts.path,
+      manual: true,
     });
     if (!result.ok) {
       console.error(result.error);

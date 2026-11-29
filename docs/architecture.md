@@ -545,6 +545,8 @@ One row per leaf parameter binding, ordered by `position`. Pattern params (`func
 
 One row per indexed file with git history in scope. Populated on **every index pass** by `refreshFileChurn` — git repos via `ingestFileChurnFromGit` (`git log --numstat` scoped to the project root pathspec); when config **`churn.file`** is set, JSON ingest runs instead and **skips** git log. Tunable via `churn.halfLifeDays` (default 90) and optional `churn.since` / CLI `--churn-since <ref>`. Non-git repos skip automatic git ingest (table empty until seeded). `churn_trend` is `accelerating` \| `stable` \| `cooling` when enough history exists, else NULL.
 
+This table holds **derived** churn only. Rows written by `codemap ingest-churn` / MCP `ingest_churn` live in [`file_churn_ingest`](#file_churn_ingest--ingested-churn-user-data-strict) and are re-applied over this table after every refresh (`applyIngestedFileChurn` in `db.ts`), so manual data survives `--full` / `SCHEMA_VERSION` rebuilds. A user row wins over a derived row for the same `file_path` (PK — no double counting), while git-derived rows still refresh exactly as before.
+
 | Column           | Type    | Description                                                                |
 | ---------------- | ------- | -------------------------------------------------------------------------- |
 | file_path        | TEXT PK | FK → `files(path)` CASCADE                                                 |
@@ -797,6 +799,25 @@ Three meta keys (`coverage_last_ingested_at` / `_path` / `_format`) record fresh
 
 Bundled recipes consuming the table — `untested-and-dead`, `files-by-coverage`, `worst-covered-exports`. Each ships a frontmatter `actions` block (per PR #26) so agents see per-row follow-up hints in `--json` output.
 
+### `file_churn_ingest` — Ingested churn (user data) (`STRICT`)
+
+Preserved copy of the churn rows ingested by hand: `codemap ingest-churn <file>` (and MCP/HTTP `ingest_churn`). `file_churn` is dropped on every `--full` / `SCHEMA_VERSION` rebuild and re-filled from Git, so manual rows with no Git history (or no configured `churn.file`) had no source to restore them from (#380). This table has **no FK** (so `DROP TABLE files` cannot CASCADE it away) and is **intentionally absent from `dropAll()`**, joining the `query_baselines` / `coverage` user-data precedent.
+
+After every churn refresh, `applyIngestedFileChurn` re-applies these rows onto `file_churn`: it deletes the conflicting derived row for each ingested `file_path`, copies the user row in (PK keeps one row per file — no duplicates), and prunes rows whose file is no longer indexed (the same orphan posture as `coverage`). `codemap ingest-churn` replaces the whole ingested set, matching the pre-#380 "last ingest wins" semantics. Config `churn.file` is deliberately **not** copied here — it is re-read every pass and must stay derived, so config edits still take effect.
+
+On the first rebuild after upgrading from a pre-#380 build, `adoptLegacyIngestedChurn` copies legacy manual rows out of `file_churn` once (identified by the `churn_config_fingerprint = "json|"` marker when no config `churn.file` is set), so the reported upgrade path does not lose data either.
+
+| Column           | Type    | Description                                            |
+| ---------------- | ------- | ------------------------------------------------------ |
+| file_path        | TEXT PK | Project-relative path; matches `file_churn.file_path`  |
+| commit_count     | INTEGER | Distinct commits touching the file in the ingest       |
+| weighted_commits | REAL    | Recency-weighted commit count from the ingest          |
+| lines_added      | INTEGER | Sum of added lines from the ingest                     |
+| lines_removed    | INTEGER | Sum of removed lines from the ingest                   |
+| last_commit_at   | TEXT    | ISO timestamp of the most recent commit, or NULL       |
+| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"`, or NULL |
+| computed_at      | TEXT    | ISO timestamp when the ingest ran                      |
+
 ### `recipe_recency` — Per-recipe last-run + run-count (user data) (`STRICT, WITHOUT ROWID`)
 
 Tracks `last_run_at` (epoch ms) + `run_count` per recipe id so agent hosts can rank live recipes ahead of historic ones. Surfaces inline on `--recipes-json` and the matching `codemap://recipes` / `codemap://recipes/{id}` MCP resources (live read every call — the resource cache was dropped to avoid freezing recency at first-read for the server-process lifetime). Same lifecycle posture as `query_baselines` / `coverage`: **intentionally absent from `dropAll()`** so `--full` and `SCHEMA_VERSION` rebuilds preserve user-activity history. Local-only — no upload primitive ever ships (resists telemetry-creep PRs by construction).
@@ -817,7 +838,7 @@ Default ON; opt-out via `.codemap/config` `recipeRecency: false` (short-circuits
 
 Reconciled from `.codemap/config.ts` `boundaries: [...]` on every index pass via `reconcileBoundaryRules` in `db.ts`; the wiring lives in `application/run-index.ts` right after `createSchema`. Empty when the user declares no boundaries. Bundled `boundary-violations` recipe joins this table against `dependencies` via SQLite `GLOB` to surface forbidden imports; `--format sarif` lights up automatically because the recipe row aliases `dependencies.from_path` to `file_path` (the existing location-column priority list catches it).
 
-Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables — the next index pass re-fills it from config, so no migration is needed when the schema bumps. Distinct from `query_baselines` / `coverage`: those are user data and survive rebuilds; `boundary_rules` is config data and is rebuilt deterministically.
+Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables — the next index pass re-fills it from config, so no migration is needed when the schema bumps. Distinct from `query_baselines` / `coverage` / `file_churn_ingest`: those are user data and survive rebuilds; `boundary_rules` is config data and is rebuilt deterministically.
 
 | Column    | Type    | Description                                                                                                                                                                   |
 | --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

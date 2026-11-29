@@ -7,6 +7,7 @@ import {
   META_CHURN_INDEXED_COMMIT,
   pruneFileChurnOrphans,
   replaceFileChurn,
+  replaceIngestedFileChurn,
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
@@ -91,12 +92,17 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
 }
 
 /**
- * Load churn rows from JSON and replace `file_churn` (indexed paths only).
- * Used by `codemap ingest-churn` and config `churn.file` fallback.
+ * Load churn rows from JSON and write them to `file_churn` (indexed paths only).
+ *
+ * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
+ * persists the set in `file_churn_ingest`, which survives schema rebuilds and
+ * is re-applied over derived churn on every refresh. Config `churn.file` passes
+ * `false`: the file is re-read on every index pass, so it rides the derived
+ * replace path and must not become permanent user data.
  */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
-  options: { projectRoot: string; path: string },
+  options: { projectRoot: string; path: string; manual?: boolean },
 ): IngestChurnRunResult {
   const absPath = isAbsolute(options.path)
     ? options.path
@@ -142,7 +148,11 @@ export function ingestChurnFromJsonFile(
     };
   }
 
-  replaceFileChurn(db, kept);
+  if (options.manual) {
+    replaceIngestedFileChurn(db, kept);
+  } else {
+    replaceFileChurn(db, kept);
+  }
   pruneFileChurnOrphans(db);
   const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: options.projectRoot,

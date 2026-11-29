@@ -16,6 +16,7 @@ import {
   createSchema,
   createTables,
   getMeta,
+  META_CHURN_CONFIG_FINGERPRINT,
   openDb,
   setMeta,
 } from "../db";
@@ -26,7 +27,9 @@ import { openCodemapDatabase } from "../sqlite-db";
 import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import * as bindingsEngine from "./bindings-engine";
+import { upsertCoverageRows } from "./coverage-engine";
 import { computeIndexFreshness } from "./index-freshness";
+import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import {
   formatBytes,
   formatDuration,
@@ -1089,6 +1092,149 @@ describe("runCodemapIndex", () => {
         expect(getMeta(db, "last_indexed_commit")).not.toBe(indexedAt);
       } finally {
         closeDb(db);
+      }
+    });
+  });
+
+  // #380: an index rebuild drops `file_churn` (derived) and recreates it empty.
+  // Manual `codemap ingest-churn` / `codemap ingest-coverage` data has no source
+  // to restore it from, so it must outlive dropAll() like query_baselines and
+  // coverage already do. Non-git root = the reported no-Git-history scenario.
+  describe("ingested user data survives rebuilds (#380)", () => {
+    const rebuildTriggers = [
+      {
+        name: "same-version schemaNeedsRebuild + --files",
+        arm: (db: CodemapDatabase) => db.run("DROP TABLE evented_calls"),
+        options: { mode: "files" as const, files: ["b.ts"] },
+      },
+      {
+        name: "SCHEMA_VERSION mismatch + --files",
+        arm: (db: CodemapDatabase) => setMeta(db, "schema_version", "40"),
+        options: { mode: "files" as const, files: ["b.ts"] },
+      },
+      {
+        name: "--full",
+        arm: () => {},
+        options: { mode: "full" as const },
+      },
+    ];
+
+    test.each(rebuildTriggers)(
+      "keeps ingested churn and coverage through $name",
+      async ({ arm, options }) => {
+        const root = mkdtempSync(join(tmpdir(), "codemap-preserve-ingest-"));
+        try {
+          writeFileSync(join(root, "a.ts"), "export const a = 1;");
+          writeFileSync(join(root, "b.ts"), "export const b = 1;");
+          initCodemap(resolveCodemapConfig(root, {}));
+          configureResolver(root, null);
+
+          const db = openCodemapDatabase(":memory:");
+          try {
+            await runCodemapIndex(db, { mode: "full", quiet: true });
+
+            writeFileSync(
+              join(root, "churn.json"),
+              JSON.stringify([
+                {
+                  file_path: "a.ts",
+                  commit_count: 42,
+                  weighted_commits: 40.5,
+                  lines_added: 7,
+                  lines_removed: 2,
+                  last_commit_at: "2026-06-01T00:00:00Z",
+                  churn_trend: "stable",
+                  computed_at: "2026-06-10T00:00:00Z",
+                },
+              ]),
+            );
+            const ingest = ingestChurnFromJsonFile(db, {
+              projectRoot: root,
+              path: "churn.json",
+              manual: true,
+            });
+            expect(ingest.ok).toBe(true);
+
+            upsertCoverageRows({
+              db,
+              projectRoot: root,
+              rows: [{ file_path: "a.ts", line: 1, hit_count: 1 }],
+              format: "istanbul",
+              sourcePath: join(root, "coverage-final.json"),
+            });
+
+            arm(db);
+            await runCodemapIndex(db, { ...options, quiet: true });
+
+            expect(
+              db
+                .query(
+                  "SELECT commit_count, lines_added FROM file_churn WHERE file_path = 'a.ts'",
+                )
+                .get(),
+            ).toEqual({ commit_count: 42, lines_added: 7 });
+            expect(
+              db
+                .query<{ n: number }>(
+                  "SELECT COUNT(*) AS n FROM file_churn WHERE file_path = 'a.ts'",
+                )
+                .get(),
+            ).toEqual({ n: 1 });
+            expect(
+              db
+                .query(
+                  "SELECT name, coverage_pct FROM coverage WHERE file_path = 'a.ts'",
+                )
+                .all(),
+            ).toEqual([{ name: "a", coverage_pct: 100 }]);
+          } finally {
+            closeDb(db);
+          }
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
+
+    test("adopts legacy manual churn before the rebuild drops file_churn", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-adopt-legacy-churn-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "b.ts"), "export const b = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+
+          // Pre-#380 index: manual rows live only in `file_churn`, the marker
+          // says the last JSON ingest was manual, and there is no preserved copy.
+          db.run("DROP TABLE file_churn_ingest");
+          db.run(
+            "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+          );
+          setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "json|");
+          db.run("DROP TABLE evented_calls");
+
+          await runCodemapIndex(db, {
+            mode: "files",
+            files: ["b.ts"],
+            quiet: true,
+          });
+
+          expect(
+            db
+              .query(
+                "SELECT commit_count, lines_added FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42, lines_added: 7 });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
       }
     });
   });
