@@ -500,6 +500,49 @@ describe("createCodemap", () => {
     }
   });
 
+  test("refreshes imports when a parent package.json imports map changes", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "codemap-api-ancestor-"));
+    const root = join(parent, "app");
+    try {
+      writeFixtureFiles(parent, {
+        // The monorepo root owns the `#lib/*` map. The resolver reads it while
+        // walking up from the importer, above the indexed root.
+        "package.json": JSON.stringify({
+          name: "monorepo",
+          imports: { "#lib/*": "./app/old/*" },
+        }),
+        "app/src/a.ts":
+          "import { target } from '#lib/target';\nexport const use = target;",
+        "app/old/target.ts": "export const target = 'old';",
+        "app/new/target.ts": "export const target = 'new';",
+      });
+      // Monorepo shape: the checkout root is above the indexed package, so the
+      // ancestor manifest is neither in-root nor the `.git` stop itself.
+      fixtureGit(parent, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "#lib/target", resolved_path: "old/target.ts" },
+      ]);
+
+      writeFixtureFiles(parent, {
+        "package.json": JSON.stringify({
+          name: "monorepo",
+          imports: { "#lib/*": "./app/new/*" },
+        }),
+      });
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+      expect(automatic.rows).toEqual([
+        { source: "#lib/target", resolved_path: "new/target.ts" },
+      ]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
   test("keeps a resolver-irrelevant package.json edit out of the rebuild path", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-metadata-"));
     try {

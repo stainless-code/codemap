@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { getMeta, SCHEMA_VERSION, setMeta } from "../db";
@@ -126,11 +126,51 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
 }
 
 /**
+ * `package.json` manifests above the project root, up to the checkout root.
+ *
+ * Discovery globs below the root only, but the resolver walks *up* from each
+ * importer and reads every manifest it passes: an ancestor `imports` map
+ * (`#lib/*`), a parent package's self-reference `name` / `exports`, and its
+ * `main` / `module` entry points all change what a specifier resolves to. In a
+ * monorepo the mapping can belong to a package above the indexed root, so an
+ * edit there changes `resolved_path` while an in-root-only fingerprint stays
+ * equal.
+ *
+ * The walk climbs from the root and stops at the first directory that contains
+ * `.git` — the repository root, whose own manifest still counts — or at the
+ * filesystem root, whichever comes first. Anything above the checkout belongs
+ * to another project (a `$HOME` or `/package.json` this one does not own), so
+ * it is not an input; `codemap --full` stays the remedy there. `.git` is a file
+ * in a worktree, so presence is the test, not directory-ness.
+ */
+function discoverAncestorManifestPaths(
+  config: ResolvedCodemapConfig,
+): string[] {
+  const { root } = config;
+  const manifests: string[] = [];
+  let dir = root;
+  for (;;) {
+    // The root's own manifest is already in the in-root glob.
+    if (dir !== root) {
+      const manifest = join(dir, "package.json");
+      if (existsSync(manifest)) manifests.push(manifest);
+    }
+    if (existsSync(join(dir, ".git"))) break;
+    const parent = dirname(dir);
+    // At the filesystem root `dirname` returns itself: nothing above it.
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return manifests;
+}
+
+/**
  * Every file the import resolver reads from the project: the configured config
  * file (default `tsconfig.json`, or any explicitly configured path such as
  * `jsconfig.json`) and its recursive `extends` chain — including bases outside
  * the project root — plus every project `package.json` (imports/exports/name
- * maps and self-references).
+ * maps and self-references), in-root or above the root up to the checkout
+ * root.
  *
  * The resolver is constructed with that explicit config path, or with tsconfig
  * support off, and never discovers a config on its own: a sibling
@@ -156,6 +196,9 @@ export function computeResolverInputFingerprint(
   const manifests = discoverManifestPaths(config);
   for (const manifest of manifests.paths) {
     files.set(manifest, manifestFingerprint(join(root, manifest)));
+  }
+  for (const manifest of discoverAncestorManifestPaths(config)) {
+    files.set(inputKey(root, manifest), manifestFingerprint(manifest));
   }
 
   return hashContent(

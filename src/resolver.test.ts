@@ -143,6 +143,48 @@ test("refreshing module resolution re-reads tsconfig and package manifests", () 
   expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("b.ts");
 });
 
+test("does not follow tsconfig project references when resolving aliases", () => {
+  const root = temporaryDirectory();
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    JSON.stringify({
+      references: [{ path: "./tsconfig.app.json" }],
+      files: [],
+    }),
+  );
+  writeFileSync(
+    join(root, "tsconfig.app.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@ref/*": ["./lib/*"] } } }),
+  );
+  mkdirSync(join(root, "lib"), { recursive: true });
+  mkdirSync(join(root, "app/src"), { recursive: true });
+  writeFileSync(join(root, "lib/x.ts"), "export const x = 1;\n");
+  writeFileSync(
+    join(root, "app/src/a.ts"),
+    'import { x } from "@ref/x";\nexport const use = x;\n',
+  );
+
+  // `resolverOptions` sets no `tsconfig.references`, so oxc-resolver reads only
+  // the configured file and its `extends` chain. Pinned so a default change in
+  // oxc-resolver cannot silently break the documented promise in
+  // `apps/docs/content/guides/config.mdx` or the fingerprint, which hashes that
+  // chain and nothing else.
+  expect(
+    createModuleResolver(
+      root,
+      join(root, "tsconfig.json"),
+    ).resolveModuleSpecifier(join(root, "app/src/a.ts"), "@ref/x"),
+  ).toBeNull();
+  // The referenced project's config does supply the alias, so `null` above is
+  // about the reference not being followed, not about a broken fixture.
+  expect(
+    createModuleResolver(
+      root,
+      join(root, "tsconfig.app.json"),
+    ).resolveModuleSpecifier(join(root, "app/src/a.ts"), "@ref/x"),
+  ).toBe("lib/x.ts");
+});
+
 test("legacy package entry points use main for require and module for import", async () => {
   const root = temporaryDirectory();
   mkdirSync(join(root, "pkg"));
