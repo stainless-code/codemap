@@ -366,3 +366,163 @@ describe("callback synthesis integration — binding scope", () => {
     expect(rows).toEqual([]);
   });
 });
+
+/**
+ * Module-scope registrations with an identifier handler: the edge targets the
+ * handler symbol, so only *inline* module-scope handlers are unattributable.
+ */
+const MODULE_SCOPE_FILES: Record<string, string> = {
+  "module-registration.ts": `import { bus } from "./local-emitter";
+
+export function onModuleReady(): void {}
+
+bus.on("module-ready", onModuleReady);
+`,
+  "module-consumer.ts": `import { bus } from "./local-emitter";
+
+export function publishModuleReady(): void {
+  bus.emit("module-ready");
+}
+`,
+  "module-local.ts": `export type Listener = () => void;
+
+export const localBus = {
+  on(_event: string, _handler: Listener): void {},
+  emit(_event: string): void {},
+};
+
+export function onLocalReady(): void {}
+
+localBus.on("local-ready", onLocalReady);
+
+export function publishLocalReady(): void {
+  localBus.emit("local-ready");
+}
+`,
+};
+
+describe("callback synthesis integration — module-scope registrations", () => {
+  it("keeps identifier handlers registered at module scope, same file and across files", async () => {
+    const dir = join(MINIMAL_ROOT, EMITTER_DIR);
+    mkdirSync(dir, { recursive: true });
+    for (const [name, source] of Object.entries(MODULE_SCOPE_FILES)) {
+      writeFileSync(join(dir, name), source);
+    }
+    const paths = Object.keys(MODULE_SCOPE_FILES).map(
+      (name) => `${EMITTER_DIR}/${name}`,
+    );
+
+    const cm = await createCodemap({
+      root: MINIMAL_ROOT,
+      config: { synthesis: { heuristicCalls: true } },
+    });
+    await cm.index({
+      mode: "files",
+      files: [...EMITTER_PATHS, ...paths],
+      quiet: true,
+    });
+    const rows = (await cm.query(
+      `SELECT file_path, caller_name, callee_name
+       FROM calls WHERE provenance = 'heuristic'
+         AND file_path IN ('${paths.join("','")}')
+       ORDER BY file_path, callee_name`,
+    )) as { file_path: string; caller_name: string; callee_name: string }[];
+
+    expect(rows).toEqual([
+      {
+        file_path: `${EMITTER_DIR}/module-consumer.ts`,
+        caller_name: "publishModuleReady",
+        callee_name: "onModuleReady",
+      },
+      {
+        file_path: `${EMITTER_DIR}/module-local.ts`,
+        caller_name: "publishLocalReady",
+        callee_name: "onLocalReady",
+      },
+    ]);
+  });
+});
+
+/**
+ * Constructor parameters are filed at the class scope, so a scope walk from a
+ * sibling method must not treat them as visible bindings.
+ */
+const CONSTRUCTOR_SCOPE_FILES: Record<string, string> = {
+  "constructor-scope.ts": `import { bus } from "./local-emitter";
+
+export type Listener = () => void;
+
+export function onCtorShadow(): void {}
+
+export function onCtorHandler(): void {}
+
+export class ConstructorShadow {
+  private readonly listener: Listener;
+
+  constructor(
+    bus: { on(event: string, listener: Listener): void },
+    onCtorHandler: Listener,
+  ) {
+    this.listener = onCtorHandler;
+    bus.on("ctor-local", onCtorHandler);
+  }
+
+  wire(): void {
+    bus.on("ctor-shadow", onCtorShadow);
+    bus.on("ctor-handler", onCtorHandler);
+  }
+}
+`,
+  "constructor-consumer.ts": `import { bus } from "./local-emitter";
+
+export function publishCtorShadow(): void {
+  bus.emit("ctor-shadow");
+}
+
+export function publishCtorHandler(): void {
+  bus.emit("ctor-handler");
+}
+`,
+};
+
+describe("callback synthesis integration — constructor scope", () => {
+  it("does not let constructor parameters shadow imports or handlers in sibling methods", async () => {
+    const dir = join(MINIMAL_ROOT, EMITTER_DIR);
+    mkdirSync(dir, { recursive: true });
+    for (const [name, source] of Object.entries(CONSTRUCTOR_SCOPE_FILES)) {
+      writeFileSync(join(dir, name), source);
+    }
+    const paths = Object.keys(CONSTRUCTOR_SCOPE_FILES).map(
+      (name) => `${EMITTER_DIR}/${name}`,
+    );
+
+    const cm = await createCodemap({
+      root: MINIMAL_ROOT,
+      config: { synthesis: { heuristicCalls: true } },
+    });
+    await cm.index({
+      mode: "files",
+      files: [...EMITTER_PATHS, ...paths],
+      quiet: true,
+    });
+    const rows = (await cm.query(
+      `SELECT file_path, caller_name, callee_name
+       FROM calls WHERE provenance = 'heuristic'
+         AND file_path IN ('${paths.join("','")}')
+       ORDER BY file_path, callee_name`,
+    )) as { file_path: string; caller_name: string; callee_name: string }[];
+
+    expect(rows).toEqual([
+      {
+        file_path: `${EMITTER_DIR}/constructor-consumer.ts`,
+        caller_name: "publishCtorHandler",
+        callee_name: "onCtorHandler",
+      },
+      {
+        file_path: `${EMITTER_DIR}/constructor-consumer.ts`,
+        caller_name: "publishCtorShadow",
+        callee_name: "onCtorShadow",
+      },
+    ]);
+  });
+});

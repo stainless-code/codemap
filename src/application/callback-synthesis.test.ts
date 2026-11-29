@@ -553,6 +553,98 @@ describe("synthesizeCallbackCalls (EventEmitter)", () => {
     }
   });
 
+  it("keeps a module-level identifier registration in the same file", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      seedSourceFile(db, "src/bus.ts");
+      insertSymbols(db, [symbolRow("src/bus.ts", "onReady")]);
+      insertEventedCalls(db, [
+        registrationRow({
+          file_path: "src/bus.ts",
+          receiver: "emitter",
+          event_name: "ready",
+          handler_name: "onReady",
+          handler_kind: "identifier",
+          caller_name: "<module>",
+        }),
+        emitRow({
+          file_path: "src/bus.ts",
+          receiver: "emitter",
+          event_name: "ready",
+          caller_name: "publishReady",
+        }),
+      ]);
+
+      expect(synthesizeCallbackCalls(db).emitterEdges).toBe(1);
+      expect(heuristicEdges(db)).toEqual([
+        {
+          file_path: "src/bus.ts",
+          caller_name: "publishReady",
+          callee_name: "onReady",
+        },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("keeps a module-level identifier registration across files", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      seedSharedBus(db);
+      seedSourceFile(db, "src/producer.ts");
+      seedSourceFile(db, "src/consumer.ts");
+      insertSymbols(db, [symbolRow("src/producer.ts", "onPing")]);
+      seedNamedImport(
+        db,
+        "src/producer.ts",
+        "./events",
+        "src/events.ts",
+        "bus",
+      );
+      seedNamedImport(
+        db,
+        "src/consumer.ts",
+        "./events",
+        "src/events.ts",
+        "bus",
+      );
+      insertEventedCalls(db, [
+        registrationRow({
+          file_path: "src/producer.ts",
+          receiver: "bus",
+          receiver_key: "import:bus",
+          receiver_import: "bus",
+          event_name: "ping",
+          handler_name: "onPing",
+          handler_kind: "identifier",
+          caller_name: "<module>",
+        }),
+        emitRow({
+          file_path: "src/consumer.ts",
+          receiver: "bus",
+          receiver_key: "import:bus",
+          receiver_import: "bus",
+          event_name: "ping",
+          caller_name: "publishPing",
+        }),
+      ]);
+
+      expect(synthesizeCallbackCalls(db).emitterEdges).toBe(1);
+      expect(heuristicEdges(db)).toEqual([
+        {
+          file_path: "src/consumer.ts",
+          caller_name: "publishPing",
+          callee_name: "onPing",
+        },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("skips identifier handlers that do not resolve to a function symbol or import", () => {
     const db = openCodemapDatabase(":memory:");
     try {

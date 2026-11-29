@@ -263,6 +263,44 @@ describe("eventedCallsExtractor", () => {
     ]);
   });
 
+  it("scopes constructor parameters to the constructor body", () => {
+    const rows = extract(`
+      import { bus } from "./events";
+      function onCtor() {}
+      function onWired() {}
+      class Service {
+        constructor(bus: LocalBus) {
+          bus.on("ctor", onCtor);
+        }
+        wire() { bus.on("wired", onWired); }
+      }
+    `);
+    const row = (caller: string) =>
+      rows.find((entry) => entry.caller_name === caller);
+
+    // Sibling methods never see the constructor parameter: `bus` is the import.
+    expect(row("wire")?.receiver_key).toBe("import:bus");
+    expect(row("wire")?.receiver_import).toBe("bus");
+    // Inside the constructor body the parameter still shadows the import.
+    expect(row("constructor")?.receiver_key).toMatch(/^local:\d+:bus$/);
+    expect(row("constructor")?.receiver_import).toBeNull();
+  });
+
+  it("resolves a handler named like a constructor parameter to the module function", () => {
+    const rows = extract(`
+      import { bus } from "./events";
+      function handler() {}
+      class Service {
+        constructor(handler: () => void) { this.handler = handler; }
+        wire() { bus.on("wired", handler); }
+      }
+    `);
+
+    expect(rows.map((row) => [row.caller_name, row.event_name])).toEqual([
+      ["wire", "wired"],
+    ]);
+  });
+
   it("records an anonymous caller for registrations inside unnamed callbacks", () => {
     const rows = extract(`
       function onLate() {}

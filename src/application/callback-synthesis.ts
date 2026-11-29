@@ -23,8 +23,10 @@
  *   initializers visible from the call site's scope at parse time;
  * - the handler is an identifier bound to a function-shaped declaration or
  *   import (in the registration's scope) or an inline function attributed to
- *   its enclosing caller — inline handlers inside unnamed callbacks and
- *   self-loops are dropped.
+ *   its enclosing caller — an inline handler with no named caller (module
+ *   scope, unnamed callback) has no edge target, and a registrar self-loop is
+ *   dropped. Identifier handlers registered at module scope still target
+ *   their handler symbol.
  *
  * Edges are filed under the emitting file (the call site), like JSX edges are
  * filed under the file that renders the child.
@@ -149,8 +151,14 @@ function registrationCte(): string {
       FROM evented_calls
       WHERE method IN ('on', 'addListener', 'once', 'prependListener')
         AND handler_kind IS NOT NULL
-        AND caller_name <> '<module>'
-        AND NOT (handler_kind = 'inline' AND caller_name = '<anonymous>')
+        -- Only inline handlers need a named caller to attribute the edge to:
+        -- a module-scope inline handler and one inside an unnamed callback
+        -- have none. Module-scope *identifier* handlers still target their
+        -- handler symbol, so they are kept.
+        AND NOT (
+          handler_kind = 'inline'
+          AND caller_name IN ('<module>', '<anonymous>')
+        )
         AND (
           handler_kind = 'inline'
           OR EXISTS (
