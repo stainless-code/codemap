@@ -1,9 +1,11 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,6 +96,35 @@ function printPlanJson(...args: string[]) {
     mode: string;
     files: string[];
   };
+}
+
+function printPlanText(...args: string[]) {
+  const result = runCli("query", ...args, "--print-plan");
+  expect(result.exitCode).toBe(0);
+  return result.out;
+}
+
+function writeProjectRecipe(
+  id: string,
+  frontmatter: string,
+  sql = "SELECT 1",
+): void {
+  write(`state/recipes/${id}.sql`, `${sql}\n`);
+  write(`state/recipes/${id}.md`, `---\n${frontmatter}\n---\n\nTeam recipe.\n`);
+}
+
+/** Exact-path file anchor, for the cases `in_file` prefix semantics cannot show. */
+function writeExactFileRecipe(id = "team-exact-file"): void {
+  writeProjectRecipe(
+    id,
+    [
+      "anchor: file",
+      "params:",
+      "  - name: file_path",
+      "    type: string",
+      "    required: true",
+    ].join("\n"),
+  );
 }
 
 const SYMBOL_ARGS = [
@@ -218,6 +249,35 @@ describe("query --print-plan — symbol anchor", () => {
     expect(plan.files).toContain("src/lib/caller.ts");
   });
 
+  it("escapes LIKE wildcards in a dotted callee", () => {
+    // The dotted-callee lookup is `LIKE '%.' || <value>`: an unescaped `_`
+    // would make `foo_bar` also match `thing.fooXbar` and drag in its file.
+    write(
+      "src/lib/wildcaller.ts",
+      [
+        "export function run(thing: { fooXbar: () => void }): void {",
+        "  thing.fooXbar();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const wildcard = printPlanJson(
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=foo_bar",
+    );
+    expect(wildcard.files).not.toContain("src/lib/wildcaller.ts");
+    const exact = printPlanJson(
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=fooXbar",
+    );
+    expect(exact.files).toContain("src/lib/wildcaller.ts");
+  });
+
   it("plans an exported alias from the exports table", () => {
     write(
       "src/lib/alias.ts",
@@ -291,17 +351,133 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("reports an anchor path that is not a file in the project", () => {
-    const text = runCli(
-      "query",
+    writeExactFileRecipe();
+    const text = printPlanText(
+      "--recipe",
+      "team-exact-file",
+      "--params",
+      "file_path=src/lib/missing.ts",
+    );
+    expect(text).toContain("is not a file in this project");
+    // Every supplied value was dropped, so the reason names the drop — not
+    // "no anchor value was supplied", which the caller did.
+    expect(text).toContain(
+      "every anchor value supplied for this run was dropped",
+    );
+    expect(text).not.toContain("no anchor value was supplied");
+  });
+
+  it("reports a prefix that matches no included file", () => {
+    // `in_file` is a path PREFIX (`LIKE in_file || '%'`), so a value that names
+    // no file is a dead filter, not a missing anchor path.
+    const text = printPlanText(
       "--recipe",
       "stale-imports",
       "--params",
       "in_file=src/lib/missing.ts",
-      "--print-plan",
     );
-    expect(text.exitCode).toBe(0);
-    expect(text.out).toContain("is not a file in this project");
-    expect(text.out).toContain("no anchor value was supplied");
+    expect(text).toContain("matches no included file");
+    expect(text).not.toContain("is not a file in this project");
+    expect(text).toContain("mode: scoped (0 files)");
+  });
+
+  it("plans the call closure symbol-neighborhood walks at its depth", () => {
+    // alpha → beta → gamma, each in its own file: `depth` (default 1) decides
+    // whether gamma's file is in the plan.
+    write(
+      "src/calls/alpha.ts",
+      [
+        'import { beta } from "./beta";',
+        "export function alpha(): void {",
+        "  beta();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "src/calls/beta.ts",
+      [
+        'import { gamma } from "./gamma";',
+        "export function beta(): void {",
+        "  gamma();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "src/calls/gamma.ts",
+      ["export function gamma(): void {}", ""].join("\n"),
+    );
+    index();
+    const shallow = printPlanJson(
+      "--recipe",
+      "symbol-neighborhood",
+      "--params",
+      "name=alpha",
+    );
+    expect(shallow.files).toContain("src/calls/beta.ts");
+    expect(shallow.files).not.toContain("src/calls/gamma.ts");
+    const deep = printPlanJson(
+      "--recipe",
+      "symbol-neighborhood",
+      "--params",
+      "name=alpha,depth=2",
+    );
+    expect(deep.files).toContain("src/calls/gamma.ts");
+  });
+
+  it("plans the type hierarchy type-ancestors walks", () => {
+    write("src/types/base.ts", "export class Base {}\n");
+    write(
+      "src/types/mid.ts",
+      [
+        'import { Base } from "./base";',
+        "export class Mid extends Base {}",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "src/types/leaf.ts",
+      [
+        'import { Mid } from "./mid";',
+        "export class Leaf extends Mid {}",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const ancestors = printPlanJson(
+      "--recipe",
+      "type-ancestors",
+      "--params",
+      "symbol_name=Leaf",
+    );
+    // Two hops up: `Mid` then `Base`, neither of which is a neighbour of the
+    // declaring file alone.
+    expect(ancestors.files).toContain("src/types/base.ts");
+    const descendants = printPlanJson(
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=Base",
+    );
+    expect(descendants.files).toContain("src/types/leaf.ts");
+  });
+
+  it("reports full when a transitive symbol recipe has no index", () => {
+    const text = printPlanText(
+      "--recipe",
+      "symbol-neighborhood",
+      "--params",
+      "name=usePermissions",
+    );
+    expect(text).toContain("walks a graph past the anchor's one hop");
+    const plan = printPlanJson(
+      "--recipe",
+      "symbol-neighborhood",
+      "--params",
+      "name=usePermissions",
+    );
+    expect(plan).toEqual({ anchor: "symbol", mode: "full", files: [] });
   });
 });
 
@@ -370,6 +546,206 @@ describe("query --print-plan — file anchor", () => {
     const plan = printPlanJson(...FILE_ARGS);
     expect(plan.files).toContain("src/lib/aliased.ts");
   });
+
+  it("expands a prefix param to every included file under it", () => {
+    // `stale-imports` filters `file_path LIKE in_file || '%'`, so `in_file` is a
+    // PREFIX: a one-path plan drops every file the run would read.
+    const plan = printPlanJson(
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/lib/",
+    );
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toEqual([
+      "src/app/panel.ts",
+      "src/lib/decoy.ts",
+      "src/lib/helpers.ts",
+      "src/lib/other.ts",
+      "src/lib/permissions.ts",
+    ]);
+  });
+
+  it("expands a prefix from the index instead of the working tree", () => {
+    index();
+    const plan = printPlanJson(
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/app",
+    );
+    expect(plan.files).toEqual(["src/app/panel.ts", "src/lib/permissions.ts"]);
+    expect(
+      printPlanText("--recipe", "stale-imports", "--params", "in_file=src/app"),
+    ).not.toContain("no index at the configured database path");
+  });
+
+  it("rejects a directory for an exact-path anchor", () => {
+    writeExactFileRecipe();
+    const plan = printPlanJson(
+      "--recipe",
+      "team-exact-file",
+      "--params",
+      "file_path=src/lib",
+    );
+    // `src/lib` exists, but a directory is not a file the run reads.
+    expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
+    const text = printPlanText(
+      "--recipe",
+      "team-exact-file",
+      "--params",
+      "file_path=src/lib",
+    );
+    expect(text).toContain("is a directory, not a file");
+    expect(text).not.toContain("  src/lib\n");
+  });
+
+  it("does not call `in_file=.` outside the project root", () => {
+    // `LIKE '.' || '%'` matches no project path (they never start with a dot),
+    // but `.` is inside the root: the note must not claim a containment error.
+    const text = printPlanText(
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=.",
+    );
+    expect(text).not.toContain("outside the project root");
+    expect(text).toContain("matches no included file");
+    expect(text).toContain("mode: scoped (0 files)");
+  });
+
+  it("rejects a file anchor that is a symlink out of the project", () => {
+    const outside = mkdtempSync(join(tmpdir(), "codemap-plan-outside-"));
+    try {
+      writeFileSync(join(outside, "secret.ts"), "export const secret = 1;\n");
+      symlinkSync(join(outside, "secret.ts"), join(root, "src/lib/link.ts"));
+      writeExactFileRecipe();
+      const text = printPlanText(
+        "--recipe",
+        "team-exact-file",
+        "--params",
+        "file_path=src/lib/link.ts",
+      );
+      expect(text).toContain("symlink to a target outside the project root");
+      expect(text).toContain("mode: full");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("plans the transitive importer closure affected-tests reads", () => {
+    // changed file ← middle ← test: the test file is two `dependencies` hops
+    // away, and the recipe's reverse BFS (max_depth default 50) returns it.
+    write(
+      "src/lib/base.ts",
+      'export function base(): string {\n  return "b";\n}\n',
+    );
+    write(
+      "src/mid/middle.ts",
+      [
+        'import { base } from "../lib/base";',
+        "export const middle = base;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "tests/deep.test.ts",
+      [
+        'import { middle } from "../src/mid/middle";',
+        "expect(middle).toBeDefined();",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const plan = printPlanJson(
+      "--recipe",
+      "affected-tests",
+      "--params",
+      "changed_files=src/lib/base.ts",
+    );
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toContain("src/mid/middle.ts");
+    expect(plan.files).toContain("tests/deep.test.ts");
+  });
+
+  it("honours affected-tests max_depth instead of the declared default", () => {
+    write(
+      "src/lib/base.ts",
+      'export function base(): string {\n  return "b";\n}\n',
+    );
+    write(
+      "src/mid/middle.ts",
+      [
+        'import { base } from "../lib/base";',
+        "export const middle = base;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "tests/deep.test.ts",
+      [
+        'import { middle } from "../src/mid/middle";',
+        "expect(middle).toBeDefined();",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const plan = printPlanJson(
+      "--recipe",
+      "affected-tests",
+      "--params",
+      "changed_files=src/lib/base.ts,max_depth=1",
+    );
+    expect(plan.files).toContain("src/mid/middle.ts");
+    expect(plan.files).not.toContain("tests/deep.test.ts");
+  });
+
+  it("reports full when a transitive recipe has no index to walk", () => {
+    // The reverse closure needs persisted edges; without them a scoped plan
+    // would under-cover the run, so the plan says full instead.
+    expect(existsSync(join(root, "state", "index.db"))).toBe(false);
+    const params = "changed_files=src/lib/permissions.ts";
+    const plan = printPlanJson(
+      "--recipe",
+      "affected-tests",
+      "--params",
+      params,
+    );
+    expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
+    const text = printPlanText(
+      "--recipe",
+      "affected-tests",
+      "--params",
+      params,
+    );
+    expect(text).toContain("walks a graph past the anchor's one hop");
+    expect(text).toContain("index the repo first");
+  });
+});
+
+describe("query --print-plan — index state", () => {
+  it("reports an index that lacks the planner tables", () => {
+    // Present but unusable: neither "no index" nor "used" — the note has to
+    // say which, and the text scan still answers the same file set.
+    mkdirSync(join(root, "state"), { recursive: true });
+    const db = new Database(join(root, "state", "index.db"));
+    db.run("CREATE TABLE files (path TEXT PRIMARY KEY)");
+    db.close();
+    const text = printPlanText(...SYMBOL_ARGS);
+    expect(text).toContain("has no planner tables");
+    expect(text).not.toContain("no index at the configured database path");
+    expect(text).toContain("mode: scoped (4 files)");
+  });
+
+  it("reports an index it cannot open read-only", () => {
+    // A directory at the database path is present but unusable — the third
+    // state, distinct from no index and from missing planner tables.
+    mkdirSync(join(root, "state", "index.db"), { recursive: true });
+    const text = printPlanText(...SYMBOL_ARGS);
+    expect(text).toContain("could not be opened read-only");
+    expect(text).not.toContain("no index at the configured database path");
+    expect(text).toContain("mode: scoped (4 files)");
+  });
 });
 
 describe("query --print-plan — global anchor", () => {
@@ -397,14 +773,6 @@ describe("query --print-plan — global anchor", () => {
 });
 
 describe("query --print-plan — project-local recipes", () => {
-  function writeProjectRecipe(id: string, frontmatter: string): void {
-    write(`state/recipes/${id}.sql`, "SELECT 1\n");
-    write(
-      `state/recipes/${id}.md`,
-      `---\n${frontmatter}\n---\n\nTeam recipe.\n`,
-    );
-  }
-
   it("honours a declared anchor on a project recipe", () => {
     writeProjectRecipe(
       "team-file-scan",
@@ -485,6 +853,10 @@ describe("query --print-plan — flag composition", () => {
       ["--ci"],
       ["--with-row-keys"],
       ["--save-baseline"],
+      // Parser-accepted run-only flags: a plan writes no index and renders no
+      // badge, so they must be refused rather than silently ignored.
+      ["--no-auto-index"],
+      ["--badge-style", "json"],
     ];
     for (const flags of incompatible) {
       const result = runCli("query", ...SYMBOL_ARGS, ...flags, "--print-plan");

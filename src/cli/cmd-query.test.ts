@@ -1216,6 +1216,8 @@ describe("parseQueryRest --print-plan", () => {
       ["query", "-r", "duplicates", "--print-plan", "--print-sql", "fan-out"],
       ["query", "-r", "duplicates", "--print-plan", "--summary"],
       ["query", "-r", "duplicates", "--print-plan", "--max-depth", "2"],
+      ["query", "-r", "duplicates", "--print-plan", "--no-auto-index"],
+      ["query", "-r", "duplicates", "--print-plan", "--badge-style", "json"],
     ];
     for (const rest of cases) {
       expect(parseQueryRest(rest).kind).toBe("error");

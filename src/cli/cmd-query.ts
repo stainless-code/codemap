@@ -413,6 +413,11 @@ export function parseQueryRest(rest: string[]):
       groupBy !== undefined ||
       ci ||
       format !== undefined ||
+      // Both are accepted by the parser for a run; a plan writes no index and
+      // renders no output format, so honouring them here would be a silent
+      // no-op instead of the refusal every other run-only flag gets.
+      noAutoIndex !== undefined ||
+      badgeStyle !== "markdown" ||
       withRowKeys
     ) {
       return {

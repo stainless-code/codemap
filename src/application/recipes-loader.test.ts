@@ -577,6 +577,102 @@ body
   });
 });
 
+describe("extractFrontmatterAndBody — planner hints", () => {
+  const params = [
+    "params:",
+    "  - name: changed_files",
+    "    type: string",
+    "    required: true",
+    "  - name: max_depth",
+    "    type: number",
+    "    default: 50",
+    "  - name: in_file",
+    "    type: string",
+  ].join("\n");
+
+  it("returns undefined hints so an unannotated recipe plans one hop", () => {
+    const r = extractFrontmatterAndBody(`---\nanchor: file\n---\nbody\n`);
+    expect(r.plan).toBeUndefined();
+  });
+
+  it("parses plan_scope and plan_depth_param", () => {
+    const r = extractFrontmatterAndBody(
+      `---\nanchor: file\nplan_scope: importers\nplan_depth_param: max_depth\n${params}\n---\nbody\n`,
+    );
+    expect(r.plan).toEqual({
+      scope: "importers",
+      depthParam: "max_depth",
+      prefixParams: [],
+    });
+  });
+
+  it("parses plan_prefix as a param reference", () => {
+    const r = extractFrontmatterAndBody(
+      `---\nanchor: file\nplan_prefix: in_file\n${params}\n---\nbody\n`,
+    );
+    expect(r.plan).toEqual({ scope: "neighbours", prefixParams: ["in_file"] });
+  });
+
+  it("rejects an unknown plan_scope", () => {
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_scope: sideways\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_scope "sideways" is not valid/);
+  });
+
+  it("rejects a depth or prefix naming an undeclared param", () => {
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_depth_param: hops\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_depth_param "hops" is not a declared param/);
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_prefix: in_path\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_prefix "in_path" is not a declared param/);
+  });
+
+  it("rejects a scope the declared anchor cannot walk from", () => {
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: symbol\nplan_scope: importers\nparams:\n  - name: name\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/needs a file anchor/);
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_scope: calls\nparams:\n  - name: file_path\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/needs a symbol anchor/);
+  });
+});
+
+describe("extractFrontmatterAndBody — prose keeps its `#`", () => {
+  it("does not truncate a param description at `#`", () => {
+    // `stripYamlComment` is for the `anchor:` scalar only; a description is
+    // prose, and `Fix #123` must render whole in `codemap recipes`.
+    const r = extractFrontmatterAndBody(
+      [
+        "---",
+        "category: Team # not a comment",
+        "params:",
+        "  - name: file_path",
+        "    type: string",
+        "    description: Fix #123 in the file path",
+        "actions:",
+        "  - type: flag",
+        "    description: Fix #123 first",
+        "---",
+        "body",
+      ].join("\n"),
+    );
+    expect(r.params?.[0]?.description).toBe("Fix #123 in the file path");
+    expect(r.actions?.[0]?.description).toBe("Fix #123 first");
+    expect(r.category).toBe("Team # not a comment");
+  });
+});
+
 describe("deriveRecipeAnchor — params fallback", () => {
   it("derives symbol from a name/symbol/callee-style param", () => {
     for (const name of [
@@ -698,5 +794,42 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  it("declares the planner walk on every recipe whose SQL recurses", () => {
+    // A `WITH RECURSIVE` recipe whose plan stopped at one hop under-covered the
+    // run, so each one either declares its walk or is whole-repo (where the
+    // plan is already `full`).
+    const recursive = bundled.filter((recipe) =>
+      /\bWITH\s+RECURSIVE\b/i.test(recipe.sql),
+    );
+    expect(recursive.length).toBeGreaterThan(0);
+    const problems = recursive
+      .filter((recipe) => recipe.anchor !== "global")
+      .filter((recipe) => (recipe.plan?.scope ?? "neighbours") === "neighbours")
+      .map((recipe) => recipe.id);
+    expect(problems).toEqual([]);
+  });
+
+  it("declares the walk each transitive recipe actually performs", () => {
+    const plan = (id: string) =>
+      bundled.find((recipe) => recipe.id === id)?.plan;
+    expect(plan("affected-tests")).toEqual({
+      scope: "importers",
+      depthParam: "max_depth",
+      prefixParams: [],
+    });
+    expect(plan("symbol-neighborhood")).toEqual({
+      scope: "calls",
+      depthParam: "depth",
+      prefixParams: [],
+    });
+    expect(plan("type-ancestors")?.scope).toBe("ancestors");
+    expect(plan("type-descendants")?.scope).toBe("descendants");
+    // `in_file` is `LIKE in_file || '%'`, a prefix, not one path.
+    expect(plan("stale-imports")).toEqual({
+      scope: "neighbours",
+      prefixParams: ["in_file"],
+    });
   });
 });

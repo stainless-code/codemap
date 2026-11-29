@@ -1,5 +1,7 @@
 ---
 anchor: symbol
+plan_scope: calls
+plan_depth_param: depth
 category: Graphs & types
 params:
   - name: name

@@ -1,5 +1,7 @@
 ---
 anchor: file
+plan_scope: importers
+plan_depth_param: max_depth
 category: Graphs & types
 params:
   - name: changed_files

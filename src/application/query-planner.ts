@@ -1,7 +1,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 
-import { projectRelativePathFromResolved } from "../path-containment";
+import {
+  pathEscapesProjectRoot,
+  pathTraversesSymlinkOutsideRoot,
+  projectRelativePathFromResolved,
+} from "../path-containment";
 import { getRuntimeModuleResolver } from "../resolver";
 import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
@@ -9,14 +13,65 @@ import { openCodemapDatabase } from "../sqlite-db";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import type { RecipeParamValues } from "./recipe-params";
 import { FILE_ANCHOR_PARAMS, SYMBOL_ANCHOR_PARAMS } from "./recipes-loader";
-import type { RecipeAnchor } from "./recipes-loader";
+import type { RecipeAnchor, RecipePlanHints } from "./recipes-loader";
+
+/**
+ * How usable the planner found the configured index. Text output distinguishes
+ * the states: an absent index, an index that predates the planner tables, and
+ * a read-only open failure all fall back to a text scan, but they call for
+ * different fixes.
+ */
+export type PlannerIndexStatus =
+  | "used"
+  | "no-index"
+  | "incomplete-index"
+  | "unreadable-index"
+  /** The plan was resolved without looking (whole-repo, or no anchor value). */
+  | "unprobed";
+
+/**
+ * One anchor value the plan could not use, and why. The text renderer turns
+ * each kind into its own sentence — "outside the root" and "not a file" are
+ * different user mistakes, and a bare `rejected` / `missing` pair could not say
+ * which one happened.
+ */
+export type PlanNoteKind =
+  | "outside-root"
+  | "symlink-outside"
+  | "missing"
+  | "directory"
+  | "prefix-empty";
+
+export interface PlanNote {
+  kind: PlanNoteKind;
+  value: string;
+}
+
+/**
+ * Why a `full` plan is full.
+ *
+ * - `global` — the recipe is whole-repo by design.
+ * - `no-anchor-value` — no anchor value was supplied, so the run reads the
+ *   repository whole.
+ * - `anchors-rejected` — the caller supplied anchor values, but every one was
+ *   dropped (outside the root, missing, a directory, a dead symlink).
+ * - `transitive-needs-index` — the recipe walks a graph past the anchor's one
+ *   hop, which the planner can only read from an existing index; without one it
+ *   reports `full` rather than a scope that under-covers the run.
+ */
+export type PlanFullReason =
+  | "global"
+  | "no-anchor-value"
+  | "anchors-rejected"
+  | "transitive-needs-index";
 
 /**
  * The file set a scoped index would need for one recipe run.
  *
  * `mode: "full"` means the recipe cannot be answered from a partial index:
- * either the recipe is anchored on `global`, or the run supplied no anchor
- * value, so the recipe reads the repository whole. Both cases carry no files.
+ * the recipe is anchored on `global`, the run supplied no usable anchor value,
+ * or the recipe's graph walk needs an index that is not there. Every `full`
+ * plan carries no files.
  */
 export interface QueryPlan {
   anchor: RecipeAnchor;
@@ -26,16 +81,11 @@ export interface QueryPlan {
    * Why a `full` plan is full. Not emitted in `--json` — the shape there is
    * exactly `{anchor, mode, files}`.
    */
-  fullReason?: "global" | "no-anchor-value" | undefined;
-  /** Anchor values dropped: absolute outside the root, or `..` traversal. */
-  rejected: string[];
-  /** File-anchor targets that are not files in the project. */
-  missing: string[];
-  /**
-   * False when the symbol match came from the text-scan fallback (no index,
-   * or an index without the planner tables). Not emitted in `--json`.
-   */
-  indexed: boolean;
+  fullReason?: PlanFullReason | undefined;
+  /** Anchor values that were supplied but could not be planned. */
+  notes: PlanNote[];
+  /** What the planner found at the configured database path. */
+  index: PlannerIndexStatus;
 }
 
 export interface BuildQueryPlanOpts {
@@ -48,6 +98,11 @@ export interface BuildQueryPlanOpts {
    * this SQL reads instead of guessing from `symbols` alone.
    */
   sql?: string | undefined;
+  /**
+   * The recipe's declared planner hints (`plan_scope`, `plan_depth_param`,
+   * `plan_prefix`). Absent → one hop, exact paths: the pre-hint behaviour.
+   */
+  plan?: RecipePlanHints | undefined;
   /** Test seam: defaults to the runtime config values. */
   root?: string | undefined;
   databasePath?: string | undefined;
@@ -75,61 +130,100 @@ const NAME_KEYED_SOURCES: readonly {
 ];
 
 /**
- * Work out which project files the scoped planner would index for a recipe
- * run. Never indexes, never writes: reads the existing index when present and
+ * Work out which project files a scoped planner would index for a recipe run.
+ * Never indexes, never writes: reads the existing index when present and
  * otherwise falls back to a whole-word text scan over the include set.
  *
+ * The plan covers what the run reads, not just the anchor:
+ *
  * - `symbol`: files declaring the identifier, plus every file the recipe's
- *   name-keyed tables hold for it, plus one import hop from the declarations.
- * - `file`: the path itself + its imports and importers.
+ *   name-keyed tables hold for it, plus the recipe's declared graph walk
+ *   (`plan_scope`: one import hop by default; the call graph, or the
+ *   `type_heritage` chain, to `plan_depth_param`).
+ * - `file`: the paths themselves — exact, or every included file under a
+ *   `plan_prefix` param — plus their imports and importers, or the reverse
+ *   dependency closure to `plan_depth_param` for `plan_scope: importers`.
  * - `global`, or no anchor value: `full` — the recipe is never answerable
  *   from a partial index.
+ *
+ * A graph walk past one hop needs the persisted edges, so with no usable index
+ * the plan is `full` with `transitive-needs-index` rather than a scope the run
+ * would outgrow.
  */
 export function buildQueryPlan(opts: BuildQueryPlanOpts): QueryPlan {
   if (opts.anchor === "global") {
-    return fullPlan("global", "global");
+    return fullPlan("global", "global", [], "unprobed");
   }
   const root = resolve(opts.root ?? getCodemapConfig().root);
   const databasePath = opts.databasePath ?? getCodemapConfig().databasePath;
   if (opts.anchor === "file") {
-    return buildFilePlan(root, databasePath, opts.params);
+    return buildFilePlan(root, databasePath, opts.params, opts.plan);
   }
-  return buildSymbolPlan(root, databasePath, opts.params, opts.sql);
+  return buildSymbolPlan(root, databasePath, opts.params, opts.sql, opts.plan);
+}
+
+/** Anchor values as supplied, split by how the recipe's SQL treats them. */
+interface FileAnchorSelection {
+  /** Exact paths, verified to be files in the project. */
+  targets: string[];
+  /** `plan_prefix` values: SQL treats these as `LIKE <value> || '%'`. */
+  prefixes: string[];
+  notes: PlanNote[];
+  /** Anchor values the caller supplied (before any validation). */
+  supplied: number;
+  /** Anchor values dropped with a note. */
+  dropped: number;
 }
 
 function buildFilePlan(
   root: string,
   databasePath: string,
   params: RecipeParamValues | undefined,
+  plan: RecipePlanHints | undefined,
 ): QueryPlan {
-  const targets: string[] = [];
-  const rejected: string[] = [];
-  const missing: string[] = [];
-  for (const value of fileAnchorValues(params)) {
-    const relPath = projectRelativePathFromResolved(root, resolve(root, value));
-    if (relPath === null || relPath === "") {
-      rejected.push(value);
-      continue;
-    }
-    if (!existsSync(resolve(root, relPath))) {
-      missing.push(relPath);
-      continue;
-    }
-    if (!targets.includes(relPath)) targets.push(relPath);
-  }
-  if (targets.length === 0) {
-    return fullPlan("file", "no-anchor-value", { rejected, missing });
-  }
-  const db = openPlannerIndex(databasePath);
+  const probe = probePlannerIndex(databasePath);
+  const db = probe.db;
   try {
-    const files = new Set(targets);
-    if (db !== undefined) {
-      addIndexNeighbours(db, files, targets);
+    const anchors = selectFileAnchors(root, params, plan);
+    const files = new Set(anchors.targets);
+    if (anchors.prefixes.length > 0) {
+      addPrefixMatches(
+        files,
+        anchors.prefixes,
+        includedFilePaths(db),
+        anchors.notes,
+      );
+    }
+    if (anchors.supplied === 0) {
+      return fullPlan("file", "no-anchor-value", anchors.notes, probe.status);
+    }
+    if (files.size === 0 && anchors.dropped === anchors.supplied) {
+      return fullPlan("file", "anchors-rejected", anchors.notes, probe.status);
+    }
+    const seeds = [...files];
+    const scope = plan?.scope ?? "neighbours";
+    if (scope !== "neighbours") {
+      if (db === undefined) {
+        return fullPlan(
+          "file",
+          "transitive-needs-index",
+          anchors.notes,
+          probe.status,
+        );
+      }
+      if (scope === "importers") {
+        const depth = planDepth(plan, params);
+        for (const file of reverseDependencyClosure(db, seeds, depth)) {
+          files.add(file);
+        }
+      }
+    } else if (db !== undefined) {
+      addIndexNeighbours(db, files, seeds);
     } else {
       addResolverNeighbours(
         root,
         files,
-        targets,
+        seeds,
         scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
       );
     }
@@ -137,13 +231,125 @@ function buildFilePlan(
       anchor: "file",
       mode: "scoped",
       files: [...files].sort(),
-      rejected,
-      missing,
-      indexed: db !== undefined,
+      notes: anchors.notes,
+      index: probe.status,
     };
   } finally {
     db?.close();
   }
+}
+
+/**
+ * Classify every supplied file-anchor value. A `plan_prefix` param is a SQL
+ * path prefix (`file_path LIKE value || '%'`), so it is never resolved as one
+ * path: an exact-path param naming a directory is reported and dropped, while
+ * a prefix is expanded by {@link addPrefixMatches}.
+ */
+function selectFileAnchors(
+  root: string,
+  params: RecipeParamValues | undefined,
+  plan: RecipePlanHints | undefined,
+): FileAnchorSelection {
+  const prefixParams = new Set(plan?.prefixParams ?? []);
+  const anchorParams = new Set([...FILE_ANCHOR_PARAMS, ...prefixParams]);
+  const selection: FileAnchorSelection = {
+    targets: [],
+    prefixes: [],
+    notes: [],
+    supplied: 0,
+    dropped: 0,
+  };
+  for (const [name, value] of Object.entries(params ?? {})) {
+    if (!anchorParams.has(name)) continue;
+    for (const part of String(value).split(
+      new RegExp(`[${FILE_LIST_SEPARATOR}\\r\\n]`),
+    )) {
+      const path = part.trim();
+      if (path.length === 0) continue;
+      selection.supplied++;
+      if (prefixParams.has(name)) {
+        if (pathEscapesProjectRoot(root, path)) {
+          selection.notes.push({ kind: "outside-root", value: path });
+          selection.dropped++;
+          continue;
+        }
+        if (!selection.prefixes.includes(path)) selection.prefixes.push(path);
+        continue;
+      }
+      classifyExactPath(root, path, selection);
+    }
+  }
+  return selection;
+}
+
+function classifyExactPath(
+  root: string,
+  path: string,
+  selection: FileAnchorSelection,
+): void {
+  const absolute = resolve(root, path);
+  const relPath = projectRelativePathFromResolved(root, absolute);
+  if (relPath === null) {
+    selection.notes.push({ kind: "outside-root", value: path });
+    selection.dropped++;
+    return;
+  }
+  if (pathTraversesSymlinkOutsideRoot(root, absolute)) {
+    selection.notes.push({ kind: "symlink-outside", value: path });
+    selection.dropped++;
+    return;
+  }
+  if (!existsSync(absolute)) {
+    selection.notes.push({ kind: "missing", value: path });
+    selection.dropped++;
+    return;
+  }
+  // `relPath === ""` is the project root itself: a directory, like any other.
+  if (relPath === "" || !statSync(absolute).isFile()) {
+    selection.notes.push({
+      kind: "directory",
+      value: relPath === "" ? path : relPath,
+    });
+    selection.dropped++;
+    return;
+  }
+  if (!selection.targets.includes(relPath)) selection.targets.push(relPath);
+}
+
+/**
+ * Expand each prefix to every included file it names. Mirrors the recipes'
+ * `file_path LIKE <param> || '%'`: an empty prefix matches every path, and
+ * `"."` matches none (project paths never start with a dot), so `in_file=.`
+ * plans nothing instead of claiming to be outside the root.
+ */
+function addPrefixMatches(
+  files: Set<string>,
+  prefixes: readonly string[],
+  includedFiles: readonly string[],
+  notes: PlanNote[],
+): void {
+  for (const prefix of prefixes) {
+    let matched = false;
+    for (const file of includedFiles) {
+      if (!pathMatchesPrefix(file, prefix)) continue;
+      matched = true;
+      files.add(file);
+    }
+    if (!matched) notes.push({ kind: "prefix-empty", value: prefix });
+  }
+}
+
+function pathMatchesPrefix(path: string, prefix: string): boolean {
+  return prefix.length === 0 || path.startsWith(prefix);
+}
+
+/** Every project file the index (or, without one, the include set) holds. */
+function includedFilePaths(db: CodemapDatabase | undefined): string[] {
+  if (db === undefined) return collectFiles(runtimeIndexContext());
+  return db
+    .query<{ path: string }>("SELECT path FROM files")
+    .all()
+    .map((row) => row.path);
 }
 
 function buildSymbolPlan(
@@ -151,62 +357,79 @@ function buildSymbolPlan(
   databasePath: string,
   params: RecipeParamValues | undefined,
   sql: string | undefined,
+  plan: RecipePlanHints | undefined,
 ): QueryPlan {
   const names = symbolAnchorValues(params);
   if (names.length === 0) {
-    return fullPlan("symbol", "no-anchor-value");
+    return fullPlan("symbol", "no-anchor-value", [], "unprobed");
   }
-  const db = openPlannerIndex(databasePath);
+  const scope = plan?.scope ?? "neighbours";
+  const probe = probePlannerIndex(databasePath);
+  const db = probe.db;
   try {
-    if (db !== undefined) {
-      const declarations = symbolFilesFromIndex(db, names);
-      const files = new Set(declarations);
-      for (const file of nameKeyedFilesFromIndex(db, names, sql)) {
-        files.add(file);
+    if (db === undefined) {
+      // A by-name recipe is answerable from a text scan; a graph walk is not.
+      if (scope !== "neighbours") {
+        return fullPlan("symbol", "transitive-needs-index", [], probe.status);
       }
-      // One hop out from where the identifier is declared; the name-keyed
-      // tables already list every file that mentions it, so hopping from
-      // those too would only pull in unrelated neighbours of call sites.
-      addIndexNeighbours(db, files, [...declarations]);
+      const scan = scanIncludeSet(
+        root,
+        collectFiles(runtimeIndexContext()),
+        names,
+      );
+      const files = new Set(scan.matched);
+      // Hop from every mentioning file: without the index a use is
+      // indistinguishable from a declaration, so this is a superset of the
+      // declarations the indexed path hops from.
+      addResolverNeighbours(root, files, [...files], scan.specifierIndex);
       return {
         anchor: "symbol",
         mode: "scoped",
         files: [...files].sort(),
-        rejected: [],
-        missing: [],
-        indexed: true,
+        notes: [],
+        index: probe.status,
       };
     }
+    const declarations = symbolFilesFromIndex(db, names);
+    const files = new Set(declarations);
+    for (const file of nameKeyedFilesFromIndex(db, names, sql)) {
+      files.add(file);
+    }
+    const depth = planDepth(plan, params);
+    if (scope === "calls") {
+      for (const file of callClosureFiles(db, names, depth)) files.add(file);
+      // `symbol-neighborhood` also reports one-hop file dependencies of the
+      // declaring files; the call walk does not cover those.
+      addIndexNeighbours(db, files, [...declarations]);
+    } else if (scope === "ancestors" || scope === "descendants") {
+      for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {
+        files.add(file);
+      }
+    } else {
+      // One hop out from where the identifier is declared; the name-keyed
+      // tables already list every file that mentions it, so hopping from
+      // those too would only pull in unrelated neighbours of call sites.
+      addIndexNeighbours(db, files, [...declarations]);
+    }
+    return {
+      anchor: "symbol",
+      mode: "scoped",
+      files: [...files].sort(),
+      notes: [],
+      index: probe.status,
+    };
   } finally {
     db?.close();
   }
-  const scan = scanIncludeSet(root, collectFiles(runtimeIndexContext()), names);
-  const files = new Set(scan.matched);
-  addResolverNeighbours(root, files, [...files], scan.specifierIndex);
-  return {
-    anchor: "symbol",
-    mode: "scoped",
-    files: [...files].sort(),
-    rejected: [],
-    missing: [],
-    indexed: false,
-  };
 }
 
 function fullPlan(
   anchor: RecipeAnchor,
-  fullReason: "global" | "no-anchor-value",
-  extra?: { rejected?: string[]; missing?: string[] },
+  fullReason: PlanFullReason,
+  notes: PlanNote[],
+  index: PlannerIndexStatus,
 ): QueryPlan {
-  return {
-    anchor,
-    mode: "full",
-    files: [],
-    fullReason,
-    rejected: extra?.rejected ?? [],
-    missing: extra?.missing ?? [],
-    indexed: false,
-  };
+  return { anchor, mode: "full", files: [], fullReason, notes, index };
 }
 
 /**
@@ -233,33 +456,38 @@ export function symbolAnchorValues(
   return values;
 }
 
-/** File paths to scope a `file` plan on (RS/newline lists supported). */
-export function fileAnchorValues(
+/**
+ * Hop budget for the recipe's declared graph walk: the bound value of its
+ * `plan_depth_param`, else one hop — the planner's default before any recipe
+ * declared a walk.
+ */
+function planDepth(
+  plan: RecipePlanHints | undefined,
   params: RecipeParamValues | undefined,
-): string[] {
-  const values: string[] = [];
-  for (const [name, value] of Object.entries(params ?? {})) {
-    if (!FILE_ANCHOR_PARAMS.has(name)) continue;
-    for (const part of String(value).split(
-      new RegExp(`[${FILE_LIST_SEPARATOR}\\r\\n]`),
-    )) {
-      const path = part.trim();
-      if (path.length > 0 && !values.includes(path)) values.push(path);
-    }
-  }
-  return values;
+): number {
+  const name = plan?.depthParam;
+  if (name === undefined) return 1;
+  const raw = params?.[name];
+  const parsed = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return 1;
+  return Math.floor(parsed);
+}
+
+interface OpenedIndex {
+  status: PlannerIndexStatus;
+  db?: CodemapDatabase;
 }
 
 /**
- * Open the existing index read-only, or `undefined` when there is none (or it
- * predates the planner tables). A plan must never create or migrate a DB, and
- * a failed probe must not leave its connection open.
+ * Open the existing index read-only, or report why it cannot be used. A plan
+ * must never create or migrate a DB, and a failed probe must not leave its
+ * connection open. Callers must `close()` a returned handle.
  */
-function openPlannerIndex(databasePath: string): CodemapDatabase | undefined {
-  if (!existsSync(databasePath)) return undefined;
+function probePlannerIndex(databasePath: string): OpenedIndex {
+  if (!existsSync(databasePath)) return { status: "no-index" };
   let db: CodemapDatabase | undefined;
   try {
-    if (!statSync(databasePath).isFile()) return undefined;
+    if (!statSync(databasePath).isFile()) return { status: "unreadable-index" };
     db = openCodemapDatabase(databasePath, true);
     const tables = db
       .query<{ name: string }>(
@@ -269,16 +497,16 @@ function openPlannerIndex(databasePath: string): CodemapDatabase | undefined {
       .map((row) => row.name);
     if (!tables.includes("symbols") || !tables.includes("dependencies")) {
       closeQuietly(db);
-      return undefined;
+      return { status: "incomplete-index" };
     }
     const open = db;
     // Hand the handle to the caller before leaving the guarded block, so a
     // later throw cannot close a connection that is still in use.
     db = undefined;
-    return open;
+    return { status: "used", db: open };
   } catch {
     closeQuietly(db);
-    return undefined;
+    return { status: "unreadable-index" };
   }
 }
 
@@ -332,11 +560,13 @@ function nameKeyedFilesFromIndex(
         .all(name);
       for (const row of exact) files.add(row.file_path);
       if (source.dotted === true) {
+        // `ESCAPE` because the anchor value is an identifier, not a pattern:
+        // `foo_bar` must not also match `fooXbar`.
         const dotted = db
           .query<{ file_path: string }>(
-            `SELECT DISTINCT file_path FROM "${source.table}" WHERE ${source.column} LIKE ?`,
+            `SELECT DISTINCT file_path FROM "${source.table}" WHERE ${source.column} LIKE ? ESCAPE '\\'`,
           )
-          .all(`%.${name}`);
+          .all(`%.${escapeLike(name)}`);
         for (const row of dotted) files.add(row.file_path);
       }
     }
@@ -370,6 +600,138 @@ function addIndexNeighbours(
     for (const row of importees) files.add(row.to_path);
     for (const row of importers) files.add(row.from_path);
   }
+}
+
+/**
+ * Reverse `dependencies` closure: every file that transitively imports one of
+ * `seeds`, within `depth` hops — the walk `affected-tests` performs. Breadth
+ * first in JS (one `IN` query per level) rather than a recursive CTE, so the
+ * depth cap and the visited set are the same ones the recipe's SQL uses.
+ */
+function reverseDependencyClosure(
+  db: CodemapDatabase,
+  seeds: readonly string[],
+  depth: number,
+): Set<string> {
+  const seen = new Set(seeds);
+  let frontier = [...seen];
+  for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
+    const next: string[] = [];
+    for (const chunk of chunked(frontier, 500)) {
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rows = db
+        .query<{ from_path: string }>(
+          `SELECT DISTINCT from_path FROM dependencies WHERE to_path IN (${placeholders})`,
+        )
+        .all(...chunk);
+      for (const row of rows) {
+        if (seen.has(row.from_path)) continue;
+        seen.add(row.from_path);
+        next.push(row.from_path);
+      }
+    }
+    frontier = next;
+  }
+  return seen;
+}
+
+/** Files declaring `names`, and the names first discovered by this call. */
+function collectSymbolFiles(
+  db: CodemapDatabase,
+  names: readonly string[],
+  seen: Set<string>,
+  files: Set<string>,
+): string[] {
+  const fresh: string[] = [];
+  for (const name of names) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    fresh.push(name);
+  }
+  if (fresh.length === 0) return fresh;
+  for (const chunk of chunked(fresh, 500)) {
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db
+      .query<{ file_path: string }>(
+        `SELECT DISTINCT file_path FROM symbols WHERE name IN (${placeholders})`,
+      )
+      .all(...chunk);
+    for (const row of rows) files.add(row.file_path);
+  }
+  return fresh;
+}
+
+/**
+ * Bidirectional `calls` closure to `depth` hops, mapped back to the files that
+ * declare each reached name — the walk `symbol-neighborhood` performs. The
+ * recipe counts only AST-provenance edges, so the walk does too.
+ */
+function callClosureFiles(
+  db: CodemapDatabase,
+  names: readonly string[],
+  depth: number,
+): Set<string> {
+  const files = new Set<string>();
+  const seen = new Set<string>();
+  let frontier = collectSymbolFiles(db, names, seen, files);
+  for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
+    const discovered: string[] = [];
+    for (const chunk of chunked(frontier, 500)) {
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rows = db
+        .query<{ name: string }>(
+          `SELECT DISTINCT callee_name AS name FROM calls
+             WHERE caller_name IN (${placeholders})
+               AND (provenance IS NULL OR provenance = 'ast')
+           UNION
+           SELECT DISTINCT caller_name AS name FROM calls
+             WHERE callee_name IN (${placeholders})
+               AND (provenance IS NULL OR provenance = 'ast')`,
+        )
+        .all(...chunk, ...chunk);
+      for (const row of rows) discovered.push(row.name);
+    }
+    frontier = collectSymbolFiles(db, discovered, seen, files);
+  }
+  return files;
+}
+
+/**
+ * `type_heritage` chain walk from the declaring names to `depth` hops, mapped
+ * back to declaring files — the walk `type-ancestors` / `type-descendants`
+ * perform. The recipe matches each hop on `(name, file)`; the planner matches
+ * on the name alone, which can only widen the file set (a same-named type in
+ * another file walks a chain the run does not), never narrow it.
+ */
+function typeHeritageClosureFiles(
+  db: CodemapDatabase,
+  names: readonly string[],
+  depth: number,
+  direction: "ancestors" | "descendants",
+): Set<string> {
+  const files = new Set<string>();
+  const seen = new Set<string>();
+  let frontier = collectSymbolFiles(db, names, seen, files);
+  for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
+    const discovered: string[] = [];
+    for (const chunk of chunked(frontier, 500)) {
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rows = db
+        .query<{ name: string }>(
+          direction === "ancestors"
+            ? `SELECT DISTINCT base_simple_name AS name FROM type_heritage
+                 WHERE child_name IN (${placeholders})
+                   AND resolution_kind IN ('same-file', 'imported')`
+            : `SELECT DISTINCT child_name AS name FROM type_heritage
+                 WHERE base_simple_name IN (${placeholders})
+                   AND resolution_kind IN ('same-file', 'imported')`,
+        )
+        .all(...chunk);
+      for (const row of rows) discovered.push(row.name);
+    }
+    frontier = collectSymbolFiles(db, discovered, seen, files);
+  }
+  return files;
 }
 
 interface IncludeScan {
@@ -431,6 +793,12 @@ function importSpecifiers(source: string): string[] {
  * relative specifier must mention a target's file or directory stem, while a
  * bare specifier may be a `tsconfig` `paths` alias (`@auth` →
  * `src/auth/session.ts`) or a package-map entry, so it always resolves.
+ *
+ * That is the fallback's cost: every bare specifier of every include file
+ * goes through `oxc-resolver`, because nothing short of resolving can tell an
+ * alias from a package name. An alias-free project cannot be detected cheaply
+ * enough to be worth a prefilter that could silently under-plan a scope, so
+ * the docs say to build the index first when planning a large repository.
  */
 function addResolverNeighbours(
   root: string,
@@ -537,6 +905,11 @@ function readTextFile(root: string, relPath: string): string | undefined {
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Escape a `LIKE` operand so `%`, `_`, and `\` match themselves. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 function chunked<T>(items: readonly T[], size: number): T[][] {
