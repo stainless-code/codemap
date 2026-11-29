@@ -219,7 +219,7 @@ export function readRecipesFromDir(
     const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
     const { actions, params, category, identity, anchor, body } =
       md !== undefined
-        ? extractFrontmatterAndBody(md)
+        ? extractFrontmatterAndBody(md, { id, path: mdPath })
         : {
             actions: undefined,
             params: undefined,
@@ -390,8 +390,15 @@ function firstNonEmptyLine(text: string): string | undefined {
  * the frontmatter block stripped, used as the description body downstream.
  * Any field is `undefined` when the recipe's `.md` has no frontmatter or
  * omits that key.
+ *
+ * `source` names the recipe and its file so a malformed value reports
+ * something to fix — a bad anchor aborts the whole catalog load, and the
+ * value alone does not say which of several project recipes is wrong.
  */
-export function extractFrontmatterAndBody(md: string): {
+export function extractFrontmatterAndBody(
+  md: string,
+  source?: { id: string; path: string } | undefined,
+): {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
   category: string | undefined;
@@ -440,7 +447,7 @@ export function extractFrontmatterAndBody(md: string): {
         ? category.trim()
         : undefined,
     identity,
-    anchor: parseAnchorFromFrontmatter(fmText),
+    anchor: parseAnchorFromFrontmatter(fmText, source),
     body,
   };
 }
@@ -448,8 +455,13 @@ export function extractFrontmatterAndBody(md: string): {
 /**
  * Top-level `anchor: symbol|file|global` scalar. Absent → `undefined` so the
  * caller can derive; any other value fails loudly instead of planning wrong.
+ * A trailing YAML comment (`anchor: symbol # symbol | file | global`) is not
+ * part of the value — `parseScalar` strips it.
  */
-function parseAnchorFromFrontmatter(fm: string): RecipeAnchor | undefined {
+function parseAnchorFromFrontmatter(
+  fm: string,
+  source?: { id: string; path: string } | undefined,
+): RecipeAnchor | undefined {
   const raw = fm.match(/^anchor:[ \t]*([^\r\n]*)/m)?.[1];
   if (raw === undefined) return undefined;
   const value = parseScalar(raw);
@@ -457,8 +469,10 @@ function parseAnchorFromFrontmatter(fm: string): RecipeAnchor | undefined {
     const anchor = RECIPE_ANCHORS.find((candidate) => candidate === value);
     if (anchor !== undefined) return anchor;
   }
+  const where =
+    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
   throw new Error(
-    `Recipe anchor ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_ANCHORS.join(", ")}.`,
+    `${where}anchor ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_ANCHORS.join(", ")}.`,
   );
 }
 
@@ -611,7 +625,7 @@ function pushParam(out: RecipeParam[], param: Partial<RecipeParam>): void {
 }
 
 function parseScalar(raw: string): string | boolean | number {
-  const trimmed = raw.trim();
+  const trimmed = stripYamlComment(raw).trim();
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
   // Strip surrounding quotes (single or double).
@@ -623,6 +637,35 @@ function parseScalar(raw: string): string | boolean | number {
   }
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
   return trimmed;
+}
+
+/**
+ * Drop a trailing YAML comment from a plain scalar. A quoted scalar is cut at
+ * its closing quote first, so `#` inside quotes survives (and anything after
+ * the closing quote is the comment). This loader handles no multi-line flow
+ * scalars, so an unquoted `#` preceded by whitespace can only be a comment.
+ */
+function stripYamlComment(raw: string): string {
+  const text = raw.trim();
+  const quote = text[0];
+  if (quote === '"' || quote === "'") {
+    const end = closingQuoteIndex(text, quote);
+    if (end !== -1) return text.slice(0, end + 1);
+  }
+  const comment = /(?:^|\s)#/.exec(text);
+  return comment === null ? text : text.slice(0, comment.index).trimEnd();
+}
+
+/** Index of the quote closing a quoted scalar starting at `text[0]`. */
+function closingQuoteIndex(text: string, quote: string): number {
+  for (let i = 1; i < text.length; i++) {
+    if (quote === '"' && text[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (text[i] === quote) return i;
+  }
+  return -1;
 }
 
 function applyKey(

@@ -54,6 +54,7 @@ export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
     const plan = buildQueryPlan({
       anchor: entry.anchor,
       params: values,
+      sql: entry.sql,
       databasePath: getDatabasePath(),
     });
     if (opts.json) {
@@ -98,9 +99,21 @@ function formatPlanText(
     .filter((param) => values[param.name] !== undefined)
     .map((param) => `${param.name}=${String(values[param.name])}`);
   lines.push(`params: ${bound.length > 0 ? bound.join(", ") : "(none)"}`);
+  for (const value of plan.rejected) {
+    lines.push(
+      `note: anchor path ${JSON.stringify(value)} is outside the project root — it is not read and not planned.`,
+    );
+  }
+  for (const value of plan.missing) {
+    lines.push(
+      `note: anchor path ${JSON.stringify(value)} is not a file in this project — it is not planned.`,
+    );
+  }
   if (plan.mode === "full") {
     lines.push(
-      "mode: full — whole-repo recipe; it needs a complete index, not a scoped one.",
+      plan.fullReason === "no-anchor-value"
+        ? "mode: full — no anchor value was supplied for this run, so the recipe reads the whole repo and needs a complete index."
+        : "mode: full — whole-repo recipe; it needs a complete index, not a scoped one.",
     );
     return lines.join("\n");
   }
@@ -114,7 +127,7 @@ function formatPlanText(
         : "note: no index at the configured database path — imports and importers were resolved from the files on disk.",
     );
   }
-  if (plan.files.length === 0 && anchor === "symbol") {
+  if (plan.files.length === 0) {
     lines.push(
       "note: no file matched the anchor value, so a scoped index would need nothing.",
     );

@@ -1,5 +1,5 @@
 ---
-anchor: symbol
+anchor: global
 category: Apply / migrate
 params:
   - name: old_name

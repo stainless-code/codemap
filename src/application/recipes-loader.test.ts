@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  FILE_ANCHOR_PARAMS,
   RECIPE_ANCHORS,
+  SYMBOL_ANCHOR_PARAMS,
   deriveRecipeAnchor,
   extractFrontmatterAndBody,
   loadAllRecipes,
@@ -538,6 +540,41 @@ body
 `),
     ).toThrow(/expected one of: symbol, file, global/);
   });
+
+  it("ignores a trailing YAML comment on the anchor value", () => {
+    // Exactly the shape the recipes page documents.
+    const r = extractFrontmatterAndBody(`---
+anchor: symbol # symbol | file | global
+---
+body
+`);
+    expect(r.anchor).toBe("symbol");
+  });
+
+  it("keeps a `#` inside a quoted scalar", () => {
+    const r = extractFrontmatterAndBody(`---
+anchor: "file"
+category: "a # b"
+---
+body
+`);
+    expect(r.anchor).toBe("file");
+    expect(r.category).toBe("a # b");
+  });
+
+  it("names the recipe and file when an anchor is invalid", () => {
+    const dir = makeRecipeDir("bad-anchor");
+    writeFileSync(join(dir, "team-scan.sql"), "SELECT 1\n");
+    writeFileSync(
+      join(dir, "team-scan.md"),
+      "---\nanchor: module\n---\nbody\n",
+    );
+    expect(() => readRecipesFromDir(dir, "project")).toThrow(
+      new RegExp(
+        `Recipe "team-scan" at .*team-scan\\.md: anchor "module" is not valid`,
+      ),
+    );
+  });
 });
 
 describe("deriveRecipeAnchor — params fallback", () => {
@@ -631,5 +668,35 @@ describe("bundled recipes — every recipe declares an anchor", () => {
     expect(anchor("affected-tests")).toBe("file");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
+    // Scans `jsx_attributes` repo-wide and none of its params is a symbol,
+    // so a symbol plan would scope it to zero files.
+    expect(anchor("migrate-jsx-prop")).toBe("global");
+  });
+
+  it("keeps every declared anchor reachable from that recipe's params", () => {
+    const problems: string[] = [];
+    for (const recipe of bundled) {
+      const params = (recipe.params ?? []).map((param) => param.name);
+      const symbolParams = params.filter((name) =>
+        SYMBOL_ANCHOR_PARAMS.has(name),
+      );
+      const fileParams = params.filter((name) => FILE_ANCHOR_PARAMS.has(name));
+      if (recipe.anchor === "symbol" && symbolParams.length === 0) {
+        problems.push(`${recipe.id}: symbol anchor, no symbol param`);
+      }
+      if (recipe.anchor === "file" && fileParams.length === 0) {
+        problems.push(`${recipe.id}: file anchor, no file param`);
+      }
+      const requiredScope = (recipe.params ?? []).some(
+        (param) =>
+          param.required === true &&
+          (SYMBOL_ANCHOR_PARAMS.has(param.name) ||
+            FILE_ANCHOR_PARAMS.has(param.name)),
+      );
+      if (recipe.anchor === "global" && requiredScope) {
+        problems.push(`${recipe.id}: global anchor, required scope param`);
+      }
+    }
+    expect(problems).toEqual([]);
   });
 });

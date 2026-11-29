@@ -163,6 +163,146 @@ describe("query --print-plan — symbol anchor", () => {
     expect(result.exitCode).toBe(1);
     expect(result.err).toContain('missing required param "name"');
   });
+
+  it("plans the files a by-name recipe reads behind a barrel chain", () => {
+    // `find-references` answers from the `references` table, which holds the
+    // exact file list — the two-hop consumer has no import edge to the
+    // declaration, so a symbols-only plan used to drop it.
+    write("src/lib/reexport.ts", 'export * from "./permissions";\n');
+    write(
+      "src/lib/consumer.ts",
+      [
+        'import { usePermissions } from "./reexport";',
+        "export const consumer = usePermissions;",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const plan = printPlanJson(
+      "--recipe",
+      "find-references",
+      "--params",
+      "name=usePermissions",
+    );
+    expect(plan.files).toContain("src/lib/consumer.ts");
+    // The recipe names the identifier everywhere it appears, not just its
+    // declaring file plus one hop.
+    expect(plan.files).toContain("src/lib/permissions.ts");
+  });
+
+  it("plans dotted callees from the calls table, including member calls", () => {
+    write(
+      "src/lib/widget.ts",
+      ["export function firstRun(): void {}", ""].join("\n"),
+    );
+    write(
+      "src/lib/caller.ts",
+      [
+        "export function go(thing: { firstRun: () => void }): void {",
+        "  thing.firstRun();",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    index();
+    const plan = printPlanJson(
+      "--recipe",
+      "find-call-sites",
+      "--params",
+      "callee=this.firstRun",
+    );
+    // `callee=this.firstRun` scopes on the identifier, and `calls` holds the
+    // dotted callee `thing.firstRun`. `caller.ts` imports nothing, so no
+    // import hop reaches it.
+    expect(plan.files).toContain("src/lib/widget.ts");
+    expect(plan.files).toContain("src/lib/caller.ts");
+  });
+
+  it("plans an exported alias from the exports table", () => {
+    write(
+      "src/lib/alias.ts",
+      ["const localName = 1;", "export { localName as publicName };", ""].join(
+        "\n",
+      ),
+    );
+    index();
+    const plan = printPlanJson(
+      "--recipe",
+      "find-export-sites",
+      "--params",
+      "name=publicName",
+    );
+    // No symbol is called `publicName`; only the `exports` row knows it.
+    expect(plan.files).toContain("src/lib/alias.ts");
+  });
+
+  it("ignores an empty dotted segment instead of matching everything", () => {
+    const plan = printPlanJson(
+      "--recipe",
+      "find-symbol-definitions",
+      "--params",
+      "name=usePermissions.",
+    );
+    expect(plan.files).toEqual([
+      "src/app/panel.ts",
+      "src/lib/helpers.ts",
+      "src/lib/other.ts",
+      "src/lib/permissions.ts",
+    ]);
+  });
+
+  it("reports a whole-repo plan when no anchor value is supplied", () => {
+    // `stale-imports` reads `import_specifiers` repo-wide unless `in_file`
+    // narrows it, so an empty scoped set would pretend the run needs nothing.
+    const plan = printPlanJson("--recipe", "stale-imports");
+    expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
+    const text = runCli("query", "--recipe", "stale-imports", "--print-plan");
+    expect(text.out).toContain("no anchor value was supplied");
+  });
+
+  it("plans a repo-wide recipe on full even with partial params", () => {
+    const plan = printPlanJson(
+      "--recipe",
+      "migrate-jsx-prop",
+      "--params",
+      "old_name=data-id,new_name=data-testid",
+    );
+    expect(plan).toEqual({ anchor: "global", mode: "full", files: [] });
+  });
+
+  it("reports and drops an anchor path outside the project root", () => {
+    const plan = printPlanJson(
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=../outside-the-root.ts",
+    );
+    expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
+    const text = runCli(
+      "query",
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=../outside-the-root.ts",
+      "--print-plan",
+    );
+    expect(text.out).toContain("outside the project root");
+    expect(text.out).not.toContain("  ../outside-the-root.ts");
+  });
+
+  it("reports an anchor path that is not a file in the project", () => {
+    const text = runCli(
+      "query",
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/lib/missing.ts",
+      "--print-plan",
+    );
+    expect(text.exitCode).toBe(0);
+    expect(text.out).toContain("is not a file in this project");
+    expect(text.out).toContain("no anchor value was supplied");
+  });
 });
 
 describe("query --print-plan — file anchor", () => {
@@ -205,6 +345,30 @@ describe("query --print-plan — file anchor", () => {
       "in_file=src/lib/lonely.ts",
     );
     expect(plan.files).toEqual(["src/lib/lonely.ts"]);
+  });
+
+  it("plans importers that name the file through a tsconfig path alias", () => {
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          // The alias key shares no stem with the file it points at, so a
+          // basename prefilter cannot see this importer.
+          paths: { "@auth/session": ["src/lib/permissions.ts"] },
+        },
+      }),
+    );
+    write(
+      "src/lib/aliased.ts",
+      [
+        'import { usePermissions } from "@auth/session";',
+        "export const aliased = usePermissions;",
+        "",
+      ].join("\n"),
+    );
+    const plan = printPlanJson(...FILE_ARGS);
+    expect(plan.files).toContain("src/lib/aliased.ts");
   });
 });
 
