@@ -1,0 +1,366 @@
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, sep } from "node:path";
+
+import { createCodemap } from "../api";
+import { queryRows } from "../application/index-engine";
+import {
+  getQueryRecipeParams,
+  getQueryRecipeSql,
+} from "../application/query-recipes";
+import { resolveRecipeParams } from "../application/recipe-params";
+import { closeEphemeralDatabase } from "../db";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { bootstrapCodemap } from "./bootstrap-codemap";
+import { parseQueryRest } from "./cmd-query";
+
+installCodemapTestTeardown();
+
+const REPO_ROOT = join(import.meta.dir, "../..");
+
+/** Copy `fixtures/minimal` into a temp dir (no index db, no lock). */
+function fixtureCopy(): string {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "codemap-ephemeral-"));
+  cpSync(join(REPO_ROOT, "fixtures/minimal"), dir, {
+    recursive: true,
+    filter: (path) => !/[/\\]\.codemap[/\\](index\.db.*|.*\.lock)$/.test(path),
+  });
+  return dir;
+}
+
+/**
+ * Directory snapshot: every entry (files, dirs, dotfiles, WAL/SHM sidecars)
+ * keyed by project-relative path, with size, mtime, and content hash.
+ */
+function snapshotTree(root: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      const abs = join(dir, entry.name);
+      const rel = relative(root, abs).split(sep).join("/");
+      if (entry.isDirectory()) {
+        out[`${rel}/`] = "dir";
+        walk(abs);
+        continue;
+      }
+      const stat = statSync(abs);
+      const hash = createHash("sha256").update(readFileSync(abs)).digest("hex");
+      out[rel] = `${stat.size}:${hash}`;
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** Rows for param-free recipes plus ad-hoc SQL, as one comparable payload. */
+function parityPayload(): {
+  id: string;
+  sql: string;
+  bindValues: (string | number | null)[];
+}[] {
+  const cases: {
+    id: string;
+    recipe?: string;
+    params?: string;
+    sql?: string;
+  }[] = [
+    {
+      id: "adhoc-symbols",
+      sql: "SELECT name, kind, file_path FROM symbols ORDER BY file_path, name",
+    },
+    {
+      id: "adhoc-imports",
+      sql: "SELECT file_path, source FROM imports ORDER BY file_path, source",
+    },
+    { id: "recipe-fan-out", recipe: "fan-out" },
+    { id: "recipe-index-summary", recipe: "index-summary" },
+    { id: "recipe-deprecated-symbols", recipe: "deprecated-symbols" },
+    { id: "recipe-untested-and-dead", recipe: "untested-and-dead" },
+    { id: "recipe-circular-imports", recipe: "circular-imports" },
+    { id: "recipe-duplicates", recipe: "duplicates" },
+    { id: "recipe-boundary-violations", recipe: "boundary-violations" },
+    {
+      id: "recipe-find-symbol-definitions",
+      recipe: "find-symbol-definitions",
+      params: "name=usePermissions",
+    },
+    {
+      id: "recipe-find-call-sites",
+      recipe: "find-call-sites",
+      params: "callee=fetchJson",
+    },
+  ];
+
+  return cases.map((c) => {
+    if (c.recipe === undefined) {
+      return { id: c.id, sql: c.sql as string, bindValues: [] };
+    }
+    const sql = getQueryRecipeSql(c.recipe);
+    if (sql === undefined) throw new Error(`missing recipe ${c.recipe}`);
+    if (c.params === undefined) {
+      return { id: c.id, sql, bindValues: [] };
+    }
+    const provided = Object.fromEntries(
+      c.params
+        .split(",")
+        .filter(Boolean)
+        .map((pair) => pair.split("=") as [string, string]),
+    );
+    const resolved = resolveRecipeParams({
+      recipeId: c.recipe,
+      declared: getQueryRecipeParams(c.recipe),
+      provided,
+    });
+    if (!resolved.ok) throw new Error(resolved.error);
+    return { id: c.id, sql, bindValues: resolved.values };
+  });
+}
+
+async function runCli(
+  args: string[],
+): Promise<{ exitCode: number; out: string; err: string }> {
+  const proc = Bun.spawn(
+    [Bun.which("bun")!, join(import.meta.dir, "../index.ts"), ...args],
+    {
+      cwd: REPO_ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const exitCode = await proc.exited;
+  const out = await new Response(proc.stdout).text();
+  const err = await new Response(proc.stderr).text();
+  return { exitCode, out, err };
+}
+
+describe("parseQueryRest --ephemeral", () => {
+  test("parses --ephemeral with SQL", () => {
+    const r = parseQueryRest(["query", "--ephemeral", "SELECT 1"]);
+    expect(r.kind).toBe("run");
+    if (r.kind !== "run") return;
+    expect(r.ephemeral).toBe(true);
+    expect(r.sql).toBe("SELECT 1");
+  });
+
+  test("parses --ephemeral with --recipe", () => {
+    const r = parseQueryRest(["query", "--ephemeral", "-r", "fan-out"]);
+    expect(r.kind).toBe("run");
+    if (r.kind !== "run") return;
+    expect(r.ephemeral).toBe(true);
+    expect(r.recipeId).toBe("fan-out");
+  });
+
+  test("omits ephemeral when the flag is absent", () => {
+    const r = parseQueryRest(["query", "SELECT 1"]);
+    expect(r.kind).toBe("run");
+    if (r.kind !== "run") return;
+    expect("ephemeral" in r).toBe(false);
+  });
+
+  test.each([
+    [["query", "--ephemeral", "--save-baseline", "-r", "fan-out"]],
+    [["query", "--ephemeral", "--baseline=pre", "-r", "fan-out"]],
+    [["query", "--ephemeral", "--baselines"]],
+    [["query", "--ephemeral", "--drop-baseline", "pre"]],
+    [["query", "--ephemeral", "--recipe", "fan-out", "--print-plan"]],
+    [["query", "--ephemeral", "--print-sql", "fan-out"]],
+    [["query", "--ephemeral", "--recipes-json"]],
+    [["query", "--ephemeral", "--no-auto-index", "SELECT 1"]],
+  ])("refuses %j", (argv) => {
+    const r = parseQueryRest(argv);
+    expect(r.kind).toBe("error");
+    if (r.kind !== "error") return;
+    expect(r.message).toContain("--ephemeral");
+  });
+});
+
+describe("--ephemeral bootstrap", () => {
+  test("leaves a drifted state dir untouched (gitignore + config reconciliation)", async () => {
+    const root = fixtureCopy();
+    const stateDir = join(root, ".codemap");
+    // Drift both self-healing reconcilers: any write is a failure.
+    writeFileSync(join(stateDir, ".gitignore"), "# hand written\n", "utf-8");
+    const configPath = join(stateDir, "config.json");
+    const drifted = `${JSON.stringify({ fts5: true, boundaries: [] }, null, 4)}\n`;
+    writeFileSync(configPath, drifted, "utf-8");
+    const before = snapshotTree(stateDir);
+
+    await bootstrapCodemap({ root, configFile: undefined, ephemeral: true });
+
+    expect(snapshotTree(stateDir)).toEqual(before);
+    expect(readFileSync(configPath, "utf-8")).toBe(drifted);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("creates no state dir when none exists", async () => {
+    const root = fixtureCopy();
+    rmSync(join(root, ".codemap"), { recursive: true, force: true });
+
+    await bootstrapCodemap({ root, configFile: undefined, ephemeral: true });
+    const { ensureEphemeralIndex } = await import("../application/ephemeral");
+    await ensureEphemeralIndex();
+
+    expect(existsSync(join(root, ".codemap"))).toBe(false);
+    closeEphemeralDatabase();
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("--ephemeral parity and no writes", () => {
+  test("rows match a normal run and nothing under the state dir changes", async () => {
+    const root = fixtureCopy();
+    const stateDir = join(root, ".codemap");
+
+    const persistent = await createCodemap({ root });
+    await persistent.index({ mode: "full", quiet: true });
+    const expected = parityPayload().map((c) => ({
+      id: c.id,
+      rows: queryRows(c.sql, c.bindValues) as unknown[],
+    }));
+    expect(expected.some((c) => c.rows.length > 0)).toBe(true);
+
+    const afterPersistent = snapshotTree(stateDir);
+    expect(Object.keys(afterPersistent)).toContain("index.db");
+
+    const ephemeral = await createCodemap({ root, ephemeral: true });
+    expect(ephemeral.databasePath).toBe(":memory:");
+    const actual: { id: string; rows: unknown[] }[] = [];
+    for (const c of parityPayload()) {
+      actual.push({
+        id: c.id,
+        // `queryAsync` is the public API and takes no binds; parametrised
+        // recipes go through the shared readonly query seam the CLI uses.
+        rows:
+          c.bindValues.length === 0
+            ? (await ephemeral.queryAsync(c.sql)).rows
+            : queryRows(c.sql, c.bindValues),
+      });
+    }
+
+    expect(actual.map((c) => c.id)).toEqual(expected.map((c) => c.id));
+    for (const [i, c] of actual.entries()) {
+      expect({ id: c.id, rows: c.rows }).toEqual(expected[i]);
+    }
+
+    expect(snapshotTree(stateDir)).toEqual(afterPersistent);
+    closeEphemeralDatabase();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+
+  test("indexes current sources instead of reading the persistent index", async () => {
+    const root = fixtureCopy();
+    const persistent = await createCodemap({ root });
+    await persistent.index({ mode: "full", quiet: true });
+
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(
+      join(root, "src/ephemeral-probe.ts"),
+      "export function ephemeralProbe() {\n  return 1;\n}\n",
+      "utf-8",
+    );
+
+    const sql =
+      "SELECT name, file_path FROM symbols WHERE name = 'ephemeralProbe'";
+    const stale = queryRows(sql) as unknown[];
+    expect(stale).toEqual([]);
+
+    const ephemeral = await createCodemap({ root, ephemeral: true });
+    const fresh = (await ephemeral.queryAsync(sql)).rows;
+    expect(fresh).toEqual([
+      { name: "ephemeralProbe", file_path: "src/ephemeral-probe.ts" },
+    ]);
+
+    closeEphemeralDatabase();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+});
+
+describe("codemap query --ephemeral (CLI)", () => {
+  test("answers recipe rows and writes nothing", async () => {
+    const root = fixtureCopy();
+    const stateDir = join(root, ".codemap");
+
+    const indexed = await runCli(["--root", root]);
+    expect(indexed.exitCode).toBe(0);
+    const expected = await runCli([
+      "--root",
+      root,
+      "query",
+      "--json",
+      "--recipe",
+      "fan-out",
+    ]);
+    expect(expected.exitCode).toBe(0);
+    expect(JSON.parse(expected.out)).not.toEqual([]);
+
+    const before = snapshotTree(stateDir);
+    const ephemeral = await runCli([
+      "--root",
+      root,
+      "query",
+      "--json",
+      "--ephemeral",
+      "--recipe",
+      "fan-out",
+    ]);
+    expect(ephemeral.exitCode).toBe(0);
+    expect(ephemeral.out).toBe(expected.out);
+    expect(ephemeral.err).toContain("in memory");
+    expect(snapshotTree(stateDir)).toEqual(before);
+
+    rmSync(root, { recursive: true, force: true });
+  }, 180_000);
+
+  test("works on a checkout that was never indexed", async () => {
+    const root = fixtureCopy();
+    rmSync(join(root, ".codemap/index.db"), { force: true });
+    const run = await runCli([
+      "--root",
+      root,
+      "query",
+      "--json",
+      "--ephemeral",
+      "SELECT COUNT(*) AS n FROM files",
+    ]);
+    expect(run.exitCode).toBe(0);
+    const rows = JSON.parse(run.out) as { n: number }[];
+    expect(rows[0]?.n).toBeGreaterThan(0);
+    expect(existsSync(join(root, ".codemap/index.db"))).toBe(false);
+    expect(existsSync(join(root, ".codemap/index.db-wal"))).toBe(false);
+    expect(existsSync(join(root, ".codemap/index.db-shm"))).toBe(false);
+    expect(existsSync(join(root, ".codemap/index.lock"))).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+  }, 180_000);
+
+  test("refuses to compose with a baseline write", async () => {
+    const root = fixtureCopy();
+    const run = await runCli([
+      "--root",
+      root,
+      "query",
+      "--json",
+      "--ephemeral",
+      "--save-baseline",
+      "-r",
+      "fan-out",
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.out).toContain("--ephemeral");
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+});

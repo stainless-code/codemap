@@ -27,6 +27,12 @@ export interface BootstrapCodemapOpts {
   fts5Cli?: boolean | undefined;
   /** CLI `--churn-since <ref>`; overrides config `churn.since`. */
   churnSinceCli?: string | undefined;
+  /**
+   * `--ephemeral` (or `createCodemap({ ephemeral: true })`): index and query in
+   * an in-memory database. Skips the self-healing state-dir reconcilers so
+   * nothing under `<state-dir>` is created or rewritten.
+   */
+  ephemeral?: boolean | undefined;
 }
 
 export async function bootstrapCodemap(
@@ -42,8 +48,14 @@ export async function bootstrapCodemap(
   const stateDir = canonicalFsPath(
     resolveStateDir({ root, cliFlag: opts.stateDir }),
   );
-  ensureStateGitignore(stateDir);
-  ensureStateConfig(stateDir);
+  const ephemeral = opts.ephemeral === true;
+  // Ephemeral runs write nothing, so both reconcilers (which create
+  // `<state-dir>/`, write `.gitignore`, and rewrite drifted `config.json`) are
+  // skipped. Config is still read from the state dir — reads are side-effect free.
+  if (!ephemeral) {
+    ensureStateGitignore(stateDir);
+    ensureStateConfig(stateDir);
+  }
 
   const user = await loadUserConfig(root, opts.configFile, { stateDir });
   initCodemap(
@@ -51,6 +63,7 @@ export async function bootstrapCodemap(
       stateDir,
       fts5Cli: opts.fts5Cli,
       churnSinceCli: opts.churnSinceCli,
+      ephemeral,
     }),
   );
   configureResolver(getProjectRoot(), getTsconfigPath());

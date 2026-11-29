@@ -1,0 +1,5 @@
+---
+"@stainless-code/codemap": minor
+---
+
+`codemap query --ephemeral` answers from an in-memory index and writes nothing: no `<state-dir>/index.db`, no WAL/SHM sidecars, no `index.lock`, no `audit-cache/`, no `.gitignore` or `config.json` reconciliation, no baselines, no recipe recency. The project is indexed in full into memory on the existing database-open path — same schema, pragmas, FTS toggle, churn, and recipes — so rows match a normal run, and an existing persistent index is never read or written. Ad-hoc SQL, `--recipe`, `--format`, `--summary`, `--group-by`, and `--changed-since` all work; flags that persist state or never open a database (`--save-baseline` / `--baseline` / `--baselines` / `--drop-baseline`, `--print-plan` / `--print-sql` / `--recipes-json`) and `--no-auto-index` are refused. The programmatic API mirrors it with `createCodemap({ ephemeral: true })` (also `queryAsync(sql, { ephemeral: true })`), where `queryAsync` builds the in-memory index on first use, `databasePath` reads `":memory:"`, and `close()` discards it.

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import { z } from "zod";
 
+import { ensureEphemeralIndex } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
@@ -14,13 +15,15 @@ import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
 import type { CodemapUserConfig } from "./config";
-import { closeDb, openDb } from "./db";
+import { closeDb, closeEphemeralDatabase, openDb } from "./db";
 import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
   getProjectRoot,
+  getStateDir,
   getTsconfigPath,
   initCodemap,
+  isEphemeralMode,
 } from "./runtime";
 
 export type {
@@ -49,6 +52,17 @@ export interface CodemapInitOptions {
   root?: string;
   configFile?: string;
   config?: CodemapUserConfig;
+  /**
+   * Index and query in an in-memory SQLite database and write nothing to
+   * `<state-dir>` — no `index.db`, no WAL/SHM sidecars, no lock, no `.gitignore`
+   * or config reconciliation, no baselines, no recipe recency. Same schema,
+   * same recipes, same rows as a normal run.
+   *
+   * Ephemeral is a process-wide mode: once enabled, every database open in this
+   * process lands on the in-memory handle and the persistent index is neither
+   * read nor written. Modelled on `codemap query --ephemeral`.
+   */
+  ephemeral?: boolean;
 }
 
 /**
@@ -79,9 +93,10 @@ export async function createCodemap(
     ...loaded,
     ...options.config,
   };
-  initCodemap(resolveCodemapConfig(root, merged));
+  const ephemeral = options.ephemeral === true;
+  initCodemap(resolveCodemapConfig(root, merged, { ephemeral }));
   configureResolver(getProjectRoot(), getTsconfigPath());
-  return new Codemap();
+  return new Codemap(merged, ephemeral);
 }
 
 /**
@@ -90,6 +105,16 @@ export async function createCodemap(
  * Each {@link query} opens the database for that call; {@link index} manages its own open/close lifecycle.
  */
 export class Codemap {
+  /** Resolved user config, kept so a per-call `ephemeral` can re-init in memory. */
+  readonly #userConfig: CodemapUserConfig;
+  #ephemeral: boolean;
+
+  /** @internal Created by {@link createCodemap}; not a public constructor. */
+  constructor(userConfig: CodemapUserConfig = {}, ephemeral = false) {
+    this.#userConfig = userConfig;
+    this.#ephemeral = ephemeral;
+  }
+
   /**
    * Absolute project root (from resolved config).
    */
@@ -98,10 +123,32 @@ export class Codemap {
   }
 
   /**
-   * Absolute path to the SQLite index file (e.g. `.codemap/index.db`).
+   * Absolute path to the SQLite index file (e.g. `.codemap/index.db`), or
+   * `":memory:"` for an ephemeral handle.
    */
   get databasePath(): string {
     return getDatabasePath();
+  }
+
+  /** True when this handle indexes and queries entirely in memory. */
+  get ephemeral(): boolean {
+    return isEphemeralMode();
+  }
+
+  /**
+   * Switch this process to ephemeral mode (idempotent, never reverts).
+   * See {@link CodemapInitOptions.ephemeral}.
+   */
+  #enableEphemeral(): void {
+    if (isEphemeralMode()) return;
+    initCodemap(
+      resolveCodemapConfig(getProjectRoot(), this.#userConfig, {
+        stateDir: getStateDir(),
+        ephemeral: true,
+      }),
+    );
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    this.#ephemeral = true;
   }
 
   /**
@@ -118,14 +165,19 @@ export class Codemap {
   /**
    * Build or refresh the index if needed, then run a read-only SQL query.
    * Set config `autoIndex: false` or pass `{ noAutoIndex: true }` to query the existing index.
+   *
+   * In ephemeral mode (see {@link CodemapInitOptions.ephemeral}) the in-memory
+   * index is built on first use; nothing is written to disk.
    */
   async queryAsync(
     sql: string,
-    options?: { noAutoIndex?: boolean },
+    options?: { noAutoIndex?: boolean; ephemeral?: boolean },
   ): Promise<{
     rows: unknown[];
     index_freshness: IndexFreshness | null;
   }> {
+    if (options?.ephemeral === true) this.#enableEphemeral();
+    if (isEphemeralMode()) await ensureEphemeralIndex();
     return readPreparedQuery(
       (freshness) => ({
         rows: this.query(sql),
@@ -150,16 +202,29 @@ export class Codemap {
 
   /**
    * Refresh the index: incremental (git-based), full, or targeted file list.
+   * In ephemeral mode the rows land in the in-memory database and are discarded
+   * when the process ends.
    *
    * @param options - See {@link RunIndexOptions}.
    */
-  async index(options: RunIndexOptions = {}): Promise<IndexResult> {
+  async index(
+    options: RunIndexOptions & { ephemeral?: boolean } = {},
+  ): Promise<IndexResult> {
+    if (options.ephemeral === true) this.#enableEphemeral();
     const db = openDb();
     try {
       return await runCodemapIndex(db, options);
     } finally {
       closeDb(db);
     }
+  }
+
+  /**
+   * Discard the ephemeral in-memory database now instead of at process exit.
+   * No-op for a persistent handle. The next call builds a fresh in-memory index.
+   */
+  close(): void {
+    if (this.#ephemeral) closeEphemeralDatabase();
   }
 }
 

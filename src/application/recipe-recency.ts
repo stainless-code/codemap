@@ -2,7 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { getRecipeRecencyEnabled } from "../runtime";
+import { getRecipeRecencyEnabled, isEphemeralMode } from "../runtime";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
 /**
@@ -80,6 +80,9 @@ export function tryRecordRecipeRun(
   } catch {
     return;
   }
+  // Ephemeral runs discard their database, so a recency row would be written
+  // into a memory table nobody can read again — skip it rather than pretend.
+  if (isEphemeralMode()) return;
   let db: CodemapDatabase | undefined;
   try {
     db = (opts?._openDb ?? openDb)();

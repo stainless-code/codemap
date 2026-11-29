@@ -730,6 +730,7 @@ Copies bundled agent templates into .agents/ under the project root.
       stateDir,
       sql: parsed.sql,
       noAutoIndex: parsed.noAutoIndex,
+      ephemeral: parsed.ephemeral,
       json: parsed.json,
       format: parsed.format,
       badgeStyle: parsed.badgeStyle,

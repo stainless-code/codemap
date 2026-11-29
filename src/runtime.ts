@@ -49,6 +49,18 @@ export function getDatabasePath(): string {
   return getCodemapConfig().databasePath;
 }
 
+/**
+ * True when the current run indexes and queries entirely in memory
+ * (`codemap query --ephemeral`, `createCodemap({ ephemeral: true })`).
+ * Safe before {@link initCodemap} — an uninitialised runtime is not ephemeral.
+ *
+ * Every state-dir writer (self-healing reconcilers, index lock, error log,
+ * recipe recency, baselines) checks this and becomes a no-op.
+ */
+export function isEphemeralMode(): boolean {
+  return _config?.ephemeral === true;
+}
+
 export function getIncludePatterns(): readonly string[] {
   return getCodemapConfig().include;
 }

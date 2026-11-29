@@ -1,5 +1,7 @@
 import { afterEach, beforeEach } from "bun:test";
 
+import { resetEphemeralIndexState } from "../application/ephemeral";
+import { closeEphemeralDatabase } from "../db";
 import { resetResolverForTest } from "../resolver";
 import { resetCodemapForTest } from "../runtime";
 
@@ -8,6 +10,8 @@ import { resetCodemapForTest } from "../runtime";
  * not a consumer surface.
  */
 export function resetRuntimeForTest(): void {
+  resetEphemeralIndexState();
+  closeEphemeralDatabase();
   resetCodemapForTest();
   resetResolverForTest();
 }

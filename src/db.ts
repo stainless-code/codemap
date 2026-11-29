@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
-import type { ResolvedRulePack } from "./config";
-import { getDatabasePath } from "./runtime";
+import type { ResolvedCodemapConfig, ResolvedRulePack } from "./config";
+import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
@@ -21,7 +21,60 @@ export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
 export type { CodemapDatabase };
 
+/**
+ * The one in-memory database an ephemeral run indexes into and reads from,
+ * together with the resolved config it was created for. Keyed by config
+ * identity so `initCodemap` (and the test reset) always starts from a fresh
+ * memory database instead of inheriting another run's rows.
+ */
+let ephemeralHandle: {
+  config: ResolvedCodemapConfig;
+  db: CodemapDatabase;
+} | null = null;
+
+/**
+ * In-memory database for the current ephemeral config, created on first use.
+ *
+ * @throws When the runtime is not in ephemeral mode — callers open the
+ * configured database path instead.
+ */
+export function getEphemeralDatabase(): CodemapDatabase {
+  const config = getCodemapConfig();
+  if (config.ephemeral !== true) {
+    throw new Error(
+      "Codemap: in-memory database requested outside ephemeral mode — pass --ephemeral or createCodemap({ ephemeral: true })",
+    );
+  }
+  if (ephemeralHandle?.config === config) return ephemeralHandle.db;
+  // A re-init on the same root produced a new config: drop the previous
+  // in-memory database so rows never leak across runs.
+  closeEphemeralDatabase();
+  ephemeralHandle = { config, db: openCodemapDatabase(":memory:") };
+  return ephemeralHandle.db;
+}
+
+/** True when `db` is the current ephemeral in-memory handle. */
+export function isEphemeralDatabase(db: CodemapDatabase): boolean {
+  return ephemeralHandle?.db === db;
+}
+
+/** Close and forget the ephemeral in-memory database (idempotent). */
+export function closeEphemeralDatabase(): void {
+  const held = ephemeralHandle;
+  ephemeralHandle = null;
+  if (held === null) return;
+  try {
+    held.db.close();
+  } catch {
+    // Already closed — the run is over either way.
+  }
+}
+
 export function openDb(): CodemapDatabase {
+  // Ephemeral runs index into the process in-memory database; every caller
+  // that opens "the database" must land on that same handle, or it would read
+  // a second, empty `:memory:` database.
+  if (isEphemeralMode()) return getEphemeralDatabase();
   return openCodemapDatabase();
 }
 
@@ -31,6 +84,7 @@ export function openDb(): CodemapDatabase {
  * old behaviour: `SELECT 1` works and real tables report "no such table".
  */
 export function openReadonlyDb(): CodemapDatabase {
+  if (isEphemeralMode()) return getEphemeralDatabase();
   const path = getDatabasePath();
   // SQLite cannot open an anonymous in-memory database read-only.
   if (path === ":memory:") return openDb();
@@ -39,6 +93,13 @@ export function openReadonlyDb(): CodemapDatabase {
 }
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
+  if (isEphemeralDatabase(db)) {
+    // The in-memory handle outlives each call: it is the whole index for this
+    // run. Undo the `query_only` guard the read paths set, so the next open on
+    // this handle can still write (an ephemeral `index()` after a query).
+    db.run("PRAGMA query_only = 0");
+    return;
+  }
   try {
     if (!opts?.readonly) {
       db.run("PRAGMA analysis_limit = 400");

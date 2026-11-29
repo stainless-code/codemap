@@ -1,3 +1,4 @@
+import { ensureEphemeralIndex } from "../application/ephemeral";
 import {
   getCurrentCommit,
   printQueryResult,
@@ -42,6 +43,7 @@ import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
+  closeEphemeralDatabase,
   deleteQueryBaseline,
   listQueryBaselines,
   openDb,
@@ -58,7 +60,7 @@ import {
   loadCodeowners,
   makePackageBucketizer,
 } from "../group-by";
-import { getProjectRoot } from "../runtime";
+import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
 /**
@@ -104,6 +106,8 @@ export function parseQueryRest(rest: string[]):
       sql: string;
       json: boolean;
       noAutoIndex?: true;
+      /** `--ephemeral`: index and query in an in-memory database, writing nothing. */
+      ephemeral?: true;
       format: OutputFormat;
       /** `--badge-style` when `--format badge` (default `markdown`). */
       badgeStyle: BadgeStyle;
@@ -142,6 +146,7 @@ export function parseQueryRest(rest: string[]):
   let i = 1;
   let json = false;
   let noAutoIndex: true | undefined;
+  let ephemeral = false;
   let withRowKeys = false;
   let format: OutputFormat | undefined;
   // Aliases `--format sarif` + non-zero exit + quiet (audit `--ci` omits quiet).
@@ -172,6 +177,11 @@ export function parseQueryRest(rest: string[]):
     }
     if (a === "--no-auto-index") {
       noAutoIndex = true;
+      i++;
+      continue;
+    }
+    if (a === "--ephemeral") {
+      ephemeral = true;
       i++;
       continue;
     }
@@ -391,6 +401,37 @@ export function parseQueryRest(rest: string[]):
       continue;
     }
     break;
+  }
+
+  // Ephemeral runs write nothing, so flags that persist or that need no
+  // database at all would either lie or be silently ignored. Refuse them the
+  // way the other run-only flags are refused above.
+  if (
+    ephemeral &&
+    (saveBaseline !== undefined ||
+      baseline !== undefined ||
+      listBaselines ||
+      dropBaselineName !== undefined)
+  ) {
+    return {
+      kind: "error",
+      message:
+        "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).",
+    };
+  }
+  if (ephemeral && (printPlan || printSqlId !== undefined || recipesJson)) {
+    return {
+      kind: "error",
+      message:
+        "codemap: --ephemeral runs a query against an in-memory index; it does not compose with --print-plan, --print-sql, or --recipes-json (none of them run a query).",
+    };
+  }
+  if (ephemeral && noAutoIndex !== undefined) {
+    return {
+      kind: "error",
+      message:
+        "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.",
+    };
   }
 
   if (printPlan) {
@@ -620,6 +661,7 @@ export function parseQueryRest(rest: string[]):
     return {
       kind: "run",
       ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
+      ...(ephemeral ? { ephemeral: true as const } : {}),
       sql,
       json,
       format: resolved,
@@ -685,6 +727,7 @@ export function parseQueryRest(rest: string[]):
   return {
     kind: "run",
     ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
+    ...(ephemeral ? { ephemeral: true as const } : {}),
     sql,
     json,
     format: resolved,
@@ -775,7 +818,7 @@ export function printRecipeSqlToStdout(id: string): boolean {
 
 /** Print query usage and flags to stdout. */
 export function printQueryCmdHelp(): void {
-  console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
+  console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
        codemap query [...] --recipe <id>   (alias: -r)
        codemap query --recipes-json
        codemap query --print-sql <id>
@@ -788,6 +831,15 @@ The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a 
 
 Flags:
   --no-auto-index         Query the existing index without building or refreshing it.
+  --ephemeral             Answer from an in-memory index and write nothing: no
+                          <state-dir>/index.db, no WAL/SHM, no index.lock, no audit
+                          cache, no .gitignore / config reconciliation, no baselines,
+                          no recipe recency. Same schema and recipes as a normal run,
+                          so rows match. Always indexes the whole project in memory
+                          (never reads the persistent index) and reports the work in
+                          one stderr line. Does not compose with --no-auto-index,
+                          --save-baseline, --baseline, --baselines, --drop-baseline,
+                          --print-plan, --print-sql, or --recipes-json.
   --json                  Alias for --format json. Default success shape: JSON
                           array of row objects (or {"count": N} with --summary,
                           {group_by, groups} with --group-by, baseline diff
@@ -863,6 +915,10 @@ Examples:
   codemap query "SELECT name, file_path FROM symbols LIMIT 10"
   codemap query --json "SELECT COUNT(*) AS n FROM symbols"
 
+  # Answer without leaving anything in .codemap/ (npx mode)
+  codemap query --json --ephemeral "SELECT COUNT(*) AS n FROM symbols"
+  codemap query --ephemeral --recipe find-symbol-definitions --params name=usePermissions
+
   # Bundled recipe (full flag and short alias)
   codemap query --recipe fan-out
   codemap query -r fan-out
@@ -911,6 +967,12 @@ export async function runQueryCmd(opts: {
   json?: boolean;
   noAutoIndex?: boolean | undefined;
   /**
+   * `--ephemeral`: index into an in-memory database and answer from it,
+   * writing nothing to `<state-dir>`. Requires the bootstrap to be ephemeral too
+   * (same flag), which is what makes the resolved config point at `:memory:`.
+   */
+  ephemeral?: boolean | undefined;
+  /**
    * Output format. Defaults to `"text"` for back-compat (callers that
    * pre-date the `--format` flag still work). When `"sarif"` or
    * `"annotations"`, group-by / summary / baseline are not allowed —
@@ -950,6 +1012,18 @@ export async function runQueryCmd(opts: {
   let recipeQuerySucceeded = false;
   try {
     await bootstrapCodemap(opts);
+
+    // Ephemeral: build the whole index in memory first — there is nothing on
+    // disk to refresh, and `readPreparedQuery` short-circuits for `:memory:`.
+    // One stderr line, because index progress must never reach stdout.
+    if (opts.ephemeral === true) {
+      const built = await ensureEphemeralIndex();
+      if (built !== null) {
+        console.error(
+          `Ephemeral: indexed ${built.indexed} file(s) in ${Math.round(built.elapsedMs)}ms in memory; nothing written to the state dir.`,
+        );
+      }
+    }
 
     let changedFiles: Set<string> | undefined;
     if (opts.changedSince !== undefined) {
@@ -1081,9 +1155,16 @@ export async function runQueryCmd(opts: {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, structuredErrors);
   } finally {
-    if (opts.recipeId !== undefined && recipeQuerySucceeded) {
+    if (
+      opts.recipeId !== undefined &&
+      recipeQuerySucceeded &&
+      !isEphemeralMode()
+    ) {
       tryRecordRecipeRun(opts.recipeId);
     }
+    // Discard the in-memory database: an ephemeral run leaves nothing behind,
+    // including memory held past the answer.
+    if (opts.ephemeral === true) closeEphemeralDatabase();
   }
 }
 
