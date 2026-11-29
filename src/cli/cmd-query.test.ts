@@ -1028,6 +1028,7 @@ describe("listQueryRecipeCatalog", () => {
     for (const row of cat) {
       expect(getQueryRecipeSql(row.id)).toBe(row.sql);
       expect(row.description.length).toBeGreaterThan(0);
+      expect(["symbol", "file", "global"]).toContain(row.anchor);
     }
   });
 
@@ -1160,5 +1161,66 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     ).toBe(
       "codemap apply replace-marker-kind --params from_kind=FROM_KIND,to_kind=TO_KIND --dry-run",
     );
+  });
+});
+
+describe("parseQueryRest --print-plan", () => {
+  it("parses --recipe + --params + --print-plan", () => {
+    const r = parseQueryRest([
+      "query",
+      "-r",
+      "find-symbol-definitions",
+      "--params",
+      "name=foo",
+      "--print-plan",
+    ]);
+    expect(r).toEqual({
+      kind: "printPlan",
+      recipeId: "find-symbol-definitions",
+      recipeParams: { name: "foo" },
+      json: false,
+    });
+  });
+
+  it("carries --json into the plan kind", () => {
+    const r = parseQueryRest([
+      "query",
+      "--json",
+      "--params",
+      "name=foo",
+      "-r",
+      "find-symbol-definitions",
+      "--print-plan",
+    ]);
+    expect(r.kind).toBe("printPlan");
+    if (r.kind === "printPlan") expect(r.json).toBe(true);
+  });
+
+  it("rejects a missing recipe id", () => {
+    const r = parseQueryRest(["query", "--print-plan"]);
+    expect(r.kind).toBe("error");
+    if (r.kind === "error") {
+      expect(r.message).toContain("--print-plan requires --recipe");
+    }
+  });
+
+  it("rejects unknown recipes with the catalog hint", () => {
+    const r = parseQueryRest(["query", "-r", "fan-ot", "--print-plan"]);
+    expect(r.kind).toBe("error");
+    if (r.kind === "error") expect(r.message).toContain("Did you mean");
+  });
+
+  it("rejects SQL, --print-sql, and output-shaping flags", () => {
+    const cases: string[][] = [
+      ["query", "-r", "duplicates", "--print-plan", "SELECT 1"],
+      ["query", "-r", "duplicates", "--print-plan", "--print-sql", "fan-out"],
+      ["query", "-r", "duplicates", "--print-plan", "--summary"],
+      ["query", "-r", "duplicates", "--print-plan", "--max-depth", "2"],
+      ["query", "-r", "duplicates", "--print-plan", "--no-auto-index"],
+      ["query", "-r", "duplicates", "--print-plan", "--badge-style", "json"],
+    ];
+    for (const rest of cases) {
+      expect(parseQueryRest(rest).kind).toBe("error");
+    }
   });
 });

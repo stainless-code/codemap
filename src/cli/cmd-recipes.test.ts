@@ -88,4 +88,51 @@ describe("codemap recipes", () => {
       expect(result.err).not.toContain("worst-covered-exports");
     }
   });
+  it("shows the planner anchor in text and JSON for bundled recipes", () => {
+    const text = runCli("recipes");
+    expect(text.exitCode).toBe(0);
+    expect(text.out).toMatch(
+      /find-symbol-definitions +[^\n]*\(anchor: symbol\)/,
+    );
+    expect(text.out).toMatch(/duplicates +[^\n]*\(anchor: global\)/);
+    expect(text.out).toMatch(/affected-tests +[^\n]*\(anchor: file\)/);
+
+    const json = JSON.parse(runCli("recipes", "FIND-CALL-SITES", "--json").out);
+    expect(json).toEqual([
+      expect.objectContaining({ id: "find-call-sites", anchor: "symbol" }),
+    ]);
+  });
+
+  it("exposes a declared or derived anchor on project recipes", () => {
+    const dir = join(root, "state", "recipes");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "team-global.sql"), "SELECT 1");
+    writeFileSync(
+      join(dir, "team-global.md"),
+      "---\nanchor: global\n---\n\nTeam recipe.\n",
+    );
+    writeFileSync(join(dir, "team-symbol.sql"), "SELECT 1");
+    writeFileSync(
+      join(dir, "team-symbol.md"),
+      [
+        "---",
+        "params:",
+        "  - name: name",
+        "    type: string",
+        "    required: true",
+        "---",
+        "",
+        "Team symbol recipe.",
+        "",
+      ].join("\n"),
+    );
+    const json = JSON.parse(runCli("recipes", "team-", "--json").out) as {
+      id: string;
+      anchor: string;
+    }[];
+    expect(json).toEqual([
+      expect.objectContaining({ id: "team-global", anchor: "global" }),
+      expect.objectContaining({ id: "team-symbol", anchor: "symbol" }),
+    ]);
+  });
 });

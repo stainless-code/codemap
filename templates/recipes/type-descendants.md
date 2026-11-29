@@ -1,4 +1,7 @@
 ---
+anchor: symbol
+plan_scope: descendants
+plan_depth_param: max_depth
 category: Graphs & types
 params:
   - name: symbol_name

@@ -33,6 +33,7 @@ codemap query --json --recipe <id> [--params k=v,…]
 codemap query --json --with-row-keys "<SQL>"
 codemap query --recipes-json
 codemap query --print-sql <id>
+codemap query --recipe <id> [--params k=v,…] --print-plan
 codemap query --summary
 codemap query --changed-since <ref>
 codemap query --group-by directory|owner|package
@@ -45,6 +46,8 @@ codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
 
 `--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns. Multiple rows can share a key by design. If your recipe needs to identify individual occurrences, declare an `identity` with stable result columns that distinguish each occurrence.
+
+`--print-plan` (with `--recipe` and `--params`) prints the project files a scoped index would need for that run, without indexing and without executing the query. Symbol-anchored recipes list the files that declare the symbol plus one import hop out (importers and importees); file-anchored recipes list the file, its imports, and its importers, or every file under a prefix param (`stale-imports` `in_file`); global recipes print `full` because their answer needs a complete index. A recipe whose `<id>.md` declares `plan_scope` walks a graph past that hop — `importers` (reverse `dependencies` closure, `affected-tests`), `calls` (`symbol-neighborhood`), or `ancestors` / `descendants` (`type-ancestors`, `type-descendants`) — and the plan follows it to the `plan_depth_param` value (one hop without the hint). With an existing index it reads `symbols` / `dependencies` / `calls` / `type_heritage`; with none, a usable one, or one that fails to open it says which state it found and whole-word text-scans the configured include set (file anchors resolve imports on disk). A graph walk needs persisted edges, so without a usable index those recipes print `full` with a note to index the repo first. It composes only with `--recipe`, `--params`, and `--json`, and errors on missing required params.
 
 N statements, one bootstrap (MCP `query_batch`):
 
@@ -66,7 +69,7 @@ codemap recipes fan-out --json
 
 Browse bundled and project-local recipes by category. A term matches the recipe ID or description without case sensitivity and shows parameters and an example command. Browsing and searching work before indexing.
 
-`--json` returns an array in recipe ID order with the same fields as `codemap query --recipes-json` and the MCP and HTTP resource `codemap://recipes`. The entries include category, example, SQL, and any declared params. An empty search result returns `[]`.
+`--json` returns an array in recipe ID order with the same fields as `codemap query --recipes-json` and the MCP and HTTP resource `codemap://recipes`. The entries include category, example, SQL, any declared params, and the planner `anchor` (`symbol` / `file` / `global`). An empty search result returns `[]`.
 
 ## Lookups & graphs
 

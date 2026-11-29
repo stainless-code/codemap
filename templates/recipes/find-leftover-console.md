@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: Smells & quality
 actions:
   - type: review-console-call

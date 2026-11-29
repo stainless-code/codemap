@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: Coverage & churn risk
 params:
   - name: min_crap

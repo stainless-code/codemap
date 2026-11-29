@@ -39,6 +39,126 @@ export interface RecipeParam {
 }
 
 /**
+ * What a recipe is anchored on — the planner's smallest useful file set.
+ *
+ * - `symbol` — a named symbol; the files declaring it plus the recipe's
+ *   declared walk (`plan_scope`), one import hop out by default.
+ * - `file` — a path (or a `plan_prefix` path prefix); the files themselves
+ *   plus their imports and importers, or the reverse dependency closure.
+ * - `global` — whole-repo answer (dead code, cycles, duplicates, rankings);
+ *   requires a full index.
+ *
+ * Declared in `<id>.md` frontmatter as `anchor: symbol`. Undeclared recipes
+ * derive one from their params ({@link deriveRecipeAnchor}) and fall back to
+ * `global` — a partial index must never answer a whole-repo question.
+ */
+export type RecipeAnchor = "symbol" | "file" | "global";
+
+export const RECIPE_ANCHORS: readonly RecipeAnchor[] = [
+  "symbol",
+  "file",
+  "global",
+];
+
+/**
+ * Params that name a symbol the recipe looks up by exact identifier. Kept in
+ * sync with {@link deriveRecipeAnchor} and the planner's anchor-value picker.
+ */
+export const SYMBOL_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
+  "name",
+  "symbol",
+  "symbol_name",
+  "callee",
+  "component_name",
+  "imported_name",
+]);
+
+/**
+ * Params that name a project file (or file list). `changed_files` carries an
+ * ASCII-RS-joined path list (`codemap affected` shape).
+ */
+export const FILE_ANCHOR_PARAMS: ReadonlySet<string> = new Set([
+  "file",
+  "file_path",
+  "path",
+  "in_file",
+  "changed_files",
+]);
+
+/**
+ * How a recipe's SQL moves through the graph past the anchor's one hop —
+ * declared as `plan_scope:` frontmatter so the planner can plan the same
+ * closure the run reads instead of guessing from the anchor alone.
+ *
+ * - `neighbours` (default) — the anchor's immediate neighbours: `dependencies`
+ *   both ways from a file, or from the declaring files of a symbol.
+ * - `importers` — reverse closure on `dependencies` (who transitively imports
+ *   the anchor), capped by {@link RecipePlanHints.depthParam}.
+ * - `calls` — bidirectional closure on the `calls` graph, capped by
+ *   {@link RecipePlanHints.depthParam}.
+ * - `ancestors` / `descendants` — `type_heritage` base/subtype chain, capped by
+ *   {@link RecipePlanHints.depthParam}.
+ *
+ * A scope past one hop needs the persisted graph: with no usable index the
+ * planner reports `mode: "full"` instead of printing an under-covered scope.
+ */
+export type RecipePlanScope =
+  | "neighbours"
+  | "importers"
+  | "calls"
+  | "ancestors"
+  | "descendants";
+
+export const RECIPE_PLAN_SCOPES: readonly RecipePlanScope[] = [
+  "neighbours",
+  "importers",
+  "calls",
+  "ancestors",
+  "descendants",
+];
+
+/**
+ * Planner hints from `<id>.md` frontmatter. Absent keys fall back to the
+ * planner's one-hop default, so an unannotated recipe plans exactly as before.
+ */
+export interface RecipePlanHints {
+  scope: RecipePlanScope;
+  /**
+   * Recipe param whose value caps the walk (`max_depth`, `depth`, …). Unset
+   * means one hop — the same default the planner used for every anchor.
+   */
+  depthParam?: string;
+  /**
+   * File params whose value is a SQL `LIKE value || '%'` path PREFIX rather
+   * than one exact path (`stale-imports` `in_file`), so the plan expands the
+   * prefix to every included file under it.
+   */
+  prefixParams: readonly string[];
+}
+
+/**
+ * Anchor derived from a recipe's declared params, or `global` when nothing
+ * scopes it. Symbol params win over file params: `find-symbol-references`
+ * (`name`, `file_path`) is anchored on the symbol, with the path as a
+ * disambiguator. Authors override ambiguity with explicit frontmatter.
+ */
+export function deriveRecipeAnchor(
+  params: readonly RecipeParam[] | undefined,
+): RecipeAnchor {
+  const names = (params ?? []).map((p) => p.name);
+  if (names.some((n) => SYMBOL_ANCHOR_PARAMS.has(n))) return "symbol";
+  if (names.some((n) => FILE_ANCHOR_PARAMS.has(n))) return "file";
+  return "global";
+}
+
+/** Explicit `anchor:` frontmatter when present, else the derived anchor. */
+export function resolveRecipeAnchor(
+  recipe: Pick<LoadedRecipe, "anchor" | "params">,
+): RecipeAnchor {
+  return recipe.anchor ?? deriveRecipeAnchor(recipe.params);
+}
+
+/**
  * One loaded recipe — the canonical shape the loader returns. Bundled and
  * project recipes share this shape; `source` discriminates them. `shadows`
  * is true when a project recipe overrides a bundled recipe of the same id
@@ -54,6 +174,10 @@ export interface LoadedRecipe {
   params: RecipeParam[] | undefined;
   category?: string;
   identity?: string[];
+  /** Declared anchor from frontmatter; unset means "derive from params". */
+  anchor?: RecipeAnchor;
+  /** Declared planner hints; unset means the planner's one-hop default. */
+  plan?: RecipePlanHints;
   source: "bundled" | "project";
   shadows: boolean;
 }
@@ -148,14 +272,16 @@ export function readRecipesFromDir(
 
     const mdPath = join(dir, `${id}.md`);
     const md = existsSync(mdPath) ? readFileSync(mdPath, "utf8") : undefined;
-    const { actions, params, category, identity, body } =
+    const { actions, params, category, identity, anchor, plan, body } =
       md !== undefined
-        ? extractFrontmatterAndBody(md)
+        ? extractFrontmatterAndBody(md, { id, path: mdPath })
         : {
             actions: undefined,
             params: undefined,
             category: undefined,
             identity: undefined,
+            anchor: undefined,
+            plan: undefined,
             body: undefined,
           };
     const description =
@@ -170,6 +296,8 @@ export function readRecipesFromDir(
       params,
       ...(category !== undefined && { category }),
       ...(identity !== undefined && { identity }),
+      ...(anchor !== undefined && { anchor }),
+      ...(plan !== undefined && { plan }),
       source,
       shadows: false,
     });
@@ -314,16 +442,27 @@ function firstNonEmptyLine(text: string): string | undefined {
  * half-parsed YAML edge cases.
  *
  * Returns the parsed `actions` (per-row hint templates), `params` (recipe
- * parameter declarations validated by `application/recipe-params.ts`), and
- * the `body` — file content with the frontmatter block stripped, used as the
- * description body downstream. Any field is `undefined` when the recipe's
- * `.md` has no frontmatter or omits that key.
+ * parameter declarations validated by `application/recipe-params.ts`),
+ * `anchor` (the planner's file-set scope), `plan` (how far past that scope the
+ * SQL walks), and the `body` — file content with the frontmatter block
+ * stripped, used as the description body downstream.
+ * Any field is `undefined` when the recipe's `.md` has no frontmatter or
+ * omits that key.
+ *
+ * `source` names the recipe and its file so a malformed value reports
+ * something to fix — a bad anchor aborts the whole catalog load, and the
+ * value alone does not say which of several project recipes is wrong.
  */
-export function extractFrontmatterAndBody(md: string): {
+export function extractFrontmatterAndBody(
+  md: string,
+  source?: { id: string; path: string } | undefined,
+): {
   actions: RecipeAction[] | undefined;
   params: RecipeParam[] | undefined;
   category: string | undefined;
   identity: string[] | undefined;
+  anchor: RecipeAnchor | undefined;
+  plan: RecipePlanHints | undefined;
   body: string;
 } {
   // Frontmatter must start at byte 0 with three dashes + newline (LF or
@@ -335,6 +474,8 @@ export function extractFrontmatterAndBody(md: string): {
       params: undefined,
       category: undefined,
       identity: undefined,
+      anchor: undefined,
+      plan: undefined,
       body: md,
     };
   }
@@ -346,6 +487,8 @@ export function extractFrontmatterAndBody(md: string): {
       params: undefined,
       category: undefined,
       identity: undefined,
+      anchor: undefined,
+      plan: undefined,
       body: md,
     };
   }
@@ -357,6 +500,7 @@ export function extractFrontmatterAndBody(md: string): {
   const rawCategory = fmText.match(/^category:[ \t]*([^\r\n]*)/m)?.[1];
   const category =
     rawCategory === undefined ? undefined : parseScalar(rawCategory);
+  const anchor = parseAnchorFromFrontmatter(fmText, source);
   return {
     actions,
     params,
@@ -365,8 +509,152 @@ export function extractFrontmatterAndBody(md: string): {
         ? category.trim()
         : undefined,
     identity,
+    anchor,
+    plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
     body,
   };
+}
+
+/**
+ * Top-level `anchor: symbol|file|global` scalar. Absent → `undefined` so the
+ * caller can derive; any other value fails loudly instead of planning wrong.
+ * A trailing YAML comment (`anchor: symbol # symbol | file | global`) is not
+ * part of the value. This is the ONE key that strips a YAML comment: prose
+ * values such as `description: Fix #123` keep their `#`.
+ */
+function parseAnchorFromFrontmatter(
+  fm: string,
+  source?: { id: string; path: string } | undefined,
+): RecipeAnchor | undefined {
+  const raw = fm.match(/^anchor:[ \t]*([^\r\n]*)/m)?.[1];
+  if (raw === undefined) return undefined;
+  const value = parseScalar(stripYamlComment(raw));
+  if (typeof value === "string") {
+    const anchor = RECIPE_ANCHORS.find((candidate) => candidate === value);
+    if (anchor !== undefined) return anchor;
+  }
+  const where =
+    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  throw new Error(
+    `${where}anchor ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_ANCHORS.join(", ")}.`,
+  );
+}
+
+/**
+ * Planner hints: `plan_scope: <scope>`, `plan_depth_param: <param name>`, and
+ * `plan_prefix: <param name>`. Absent → `undefined` (the planner's one-hop
+ * default). An unknown scope, or a depth/prefix naming a param the recipe does
+ * not declare, fails the catalog load: silently planning a narrower set than
+ * the SQL reads is the one failure mode this feature exists to prevent.
+ */
+function parsePlanHintsFromFrontmatter(
+  fm: string,
+  params: readonly RecipeParam[] | undefined,
+  anchor: RecipeAnchor | undefined,
+  source?: { id: string; path: string } | undefined,
+): RecipePlanHints | undefined {
+  const scope = parsePlanScope(fm, source);
+  const depthParam = parsePlanParamRef(fm, "plan_depth_param", source);
+  const prefixParam = parsePlanParamRef(fm, "plan_prefix", source);
+  if (
+    scope === undefined &&
+    depthParam === undefined &&
+    prefixParam === undefined
+  ) {
+    return undefined;
+  }
+  const where =
+    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  const declared = new Set((params ?? []).map((param) => param.name));
+  for (const [key, name] of [
+    ["plan_depth_param", depthParam],
+    ["plan_prefix", prefixParam],
+  ] as const) {
+    if (name !== undefined && !declared.has(name)) {
+      throw new Error(
+        `${where}${key} ${JSON.stringify(name)} is not a declared param; declare it under \`params:\` or drop the key.`,
+      );
+    }
+  }
+  const resolvedScope = scope ?? "neighbours";
+  // Check against the effective anchor, declared or derived, so a recipe that
+  // anchors by param still cannot declare a walk its anchor cannot start.
+  const effectiveAnchor = anchor ?? deriveRecipeAnchor(params);
+  assertPlanScopeMatchesAnchor(resolvedScope, effectiveAnchor, where);
+  // A hint the planner cannot honour under-covers silently, which is the one
+  // failure mode this feature exists to prevent: `plan_prefix` is only
+  // expanded for file anchors, and a depth cap only bounds a multi-hop walk.
+  if (prefixParam !== undefined && effectiveAnchor !== "file") {
+    throw new Error(
+      `${where}plan_prefix ${JSON.stringify(prefixParam)} is only planned for a file anchor, but this recipe is anchored on ${JSON.stringify(effectiveAnchor)}.`,
+    );
+  }
+  if (depthParam !== undefined && resolvedScope === "neighbours") {
+    throw new Error(
+      `${where}plan_depth_param ${JSON.stringify(depthParam)} needs a multi-hop plan_scope (${RECIPE_PLAN_SCOPES.filter((candidate) => candidate !== "neighbours").join(", ")}), but this recipe plans the default ${JSON.stringify("neighbours")} scope.`,
+    );
+  }
+  return {
+    scope: resolvedScope,
+    ...(depthParam !== undefined && { depthParam }),
+    prefixParams: prefixParam === undefined ? [] : [prefixParam],
+  };
+}
+
+function parsePlanScope(
+  fm: string,
+  source?: { id: string; path: string } | undefined,
+): RecipePlanScope | undefined {
+  const raw = fm.match(/^plan_scope:[ \t]*([^\r\n]*)/m)?.[1];
+  if (raw === undefined) return undefined;
+  const value = parseScalar(stripYamlComment(raw));
+  if (typeof value === "string") {
+    const scope = RECIPE_PLAN_SCOPES.find((candidate) => candidate === value);
+    if (scope !== undefined) return scope;
+  }
+  const where =
+    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  throw new Error(
+    `${where}plan_scope ${JSON.stringify(value)} is not valid; expected one of: ${RECIPE_PLAN_SCOPES.join(", ")}.`,
+  );
+}
+
+function parsePlanParamRef(
+  fm: string,
+  key: "plan_depth_param" | "plan_prefix",
+  source?: { id: string; path: string } | undefined,
+): string | undefined {
+  const raw = fm.match(new RegExp(`^${key}:[ \\t]*([^\\r\\n]*)`, "m"))?.[1];
+  if (raw === undefined) return undefined;
+  const value = parseScalar(stripYamlComment(raw));
+  if (typeof value === "string" && value.length > 0) return value;
+  const where =
+    source === undefined ? "" : `Recipe "${source.id}" at ${source.path}: `;
+  throw new Error(`${where}${key} must name a declared param.`);
+}
+
+/**
+ * A graph scope is only meaningful for the anchor it walks from: `importers`
+ * walks file paths, while `calls` and the `type_heritage` chain walk symbol
+ * names. Anything else would plan a set the walk never reads.
+ */
+function assertPlanScopeMatchesAnchor(
+  scope: RecipePlanScope,
+  anchor: RecipeAnchor,
+  where: string,
+): void {
+  const wants =
+    scope === "importers"
+      ? (["file"] as const)
+      : scope === "calls" || scope === "ancestors" || scope === "descendants"
+        ? (["symbol"] as const)
+        : undefined;
+  if (wants === undefined) return;
+  if (!wants.some((candidate) => candidate === anchor)) {
+    throw new Error(
+      `${where}plan_scope ${JSON.stringify(scope)} needs a ${wants.join("/")} anchor, but this recipe is anchored on ${JSON.stringify(anchor)}.`,
+    );
+  }
 }
 
 // Parses the actions block from the frontmatter text. Strict shape — one
@@ -518,6 +806,9 @@ function pushParam(out: RecipeParam[], param: Partial<RecipeParam>): void {
 }
 
 function parseScalar(raw: string): string | boolean | number {
+  // No comment stripping here: a `#` belongs to the value of every key except
+  // `anchor:` (see `parseAnchorFromFrontmatter`), so `description: Fix #123`
+  // keeps its text instead of being truncated at the `#`.
   const trimmed = raw.trim();
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
@@ -530,6 +821,38 @@ function parseScalar(raw: string): string | boolean | number {
   }
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
   return trimmed;
+}
+
+/**
+ * Drop a trailing YAML comment from a plain scalar. A quoted scalar is cut at
+ * its closing quote first, so `#` inside quotes survives (and anything after
+ * the closing quote is the comment). This loader handles no multi-line flow
+ * scalars, so an unquoted `#` preceded by whitespace can only be a comment.
+ *
+ * Applied to the `anchor:` value only: prose keys (`description:`, `category:`)
+ * keep their `#`, so `description: Fix #123` renders whole.
+ */
+function stripYamlComment(raw: string): string {
+  const text = raw.trim();
+  const quote = text[0];
+  if (quote === '"' || quote === "'") {
+    const end = closingQuoteIndex(text, quote);
+    if (end !== -1) return text.slice(0, end + 1);
+  }
+  const comment = /(?:^|\s)#/.exec(text);
+  return comment === null ? text : text.slice(0, comment.index).trimEnd();
+}
+
+/** Index of the quote closing a quoted scalar starting at `text[0]`. */
+function closingQuoteIndex(text: string, quote: string): number {
+  for (let i = 1; i < text.length; i++) {
+    if (quote === '"' && text[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (text[i] === quote) return i;
+  }
+  return -1;
 }
 
 function applyKey(

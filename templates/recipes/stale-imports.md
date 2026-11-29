@@ -1,4 +1,6 @@
 ---
+anchor: file
+plan_prefix: in_file
 category: CI / dead code / boundaries
 params:
   - name: in_file

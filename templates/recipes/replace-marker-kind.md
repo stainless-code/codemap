@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: Apply / migrate
 params:
   - name: from_kind

@@ -10,11 +10,21 @@ import {
   resolveRecipeParams,
 } from "./recipe-params";
 import type { RecipeParamValues } from "./recipe-params";
-import { loadAllRecipes } from "./recipes-loader";
-import type { LoadedRecipe } from "./recipes-loader";
+import { loadAllRecipes, resolveRecipeAnchor } from "./recipes-loader";
+import type {
+  LoadedRecipe,
+  RecipeAnchor,
+  RecipePlanHints,
+} from "./recipes-loader";
 import { resolveStateDir } from "./state-dir";
 
-export type { RecipeAction, RecipeParam } from "./recipes-loader";
+export type {
+  RecipeAction,
+  RecipeParam,
+  RecipeAnchor,
+  RecipePlanHints,
+  RecipePlanScope,
+} from "./recipes-loader";
 import type { RecipeAction, RecipeParam } from "./recipes-loader";
 
 /**
@@ -35,6 +45,10 @@ import type { RecipeAction, RecipeParam } from "./recipes-loader";
  *   `default` / `description`; the same shape `application/recipe-params.ts`
  *   validates against before SQL binding. Omitted on recipes that take no
  *   params.
+ * - **`anchor`** — what the scoped-index planner anchors the recipe on:
+ *   `symbol`, `file`, or `global`. Always resolved (declared frontmatter first,
+ *   then derived from params, then `global`), so every catalog entry carries
+ *   one and `codemap recipes` / `--recipes-json` expose it.
  */
 export interface QueryRecipeCatalogEntry {
   id: string;
@@ -45,6 +59,13 @@ export interface QueryRecipeCatalogEntry {
   sql: string;
   actions?: RecipeAction[];
   params?: RecipeParam[];
+  anchor: RecipeAnchor;
+  /**
+   * Planner hints the recipe declares about the graph its SQL walks past the
+   * anchor (`plan_scope`, `plan_depth_param`, `plan_prefix`). Omitted when it
+   * declares none — the planner's one-hop default then applies.
+   */
+  plan?: RecipePlanHints;
   source: "bundled" | "project";
   shadows?: boolean;
 }
@@ -252,11 +273,13 @@ function buildCatalogEntry(r: LoadedRecipe): QueryRecipeCatalogEntry {
       r.category ?? (r.source === "project" ? "Project recipes" : "Other"),
     example: recipeExample(r),
     sql: r.sql,
+    anchor: resolveRecipeAnchor(r),
     source: r.source,
   };
   if (r.body !== undefined) entry.body = r.body;
   if (r.actions !== undefined) entry.actions = r.actions;
   if (r.params !== undefined) entry.params = r.params;
+  if (r.plan !== undefined) entry.plan = r.plan;
   if (r.shadows) entry.shadows = true;
   return entry;
 }

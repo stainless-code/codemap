@@ -4,10 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  FILE_ANCHOR_PARAMS,
+  RECIPE_ANCHORS,
+  SYMBOL_ANCHOR_PARAMS,
+  deriveRecipeAnchor,
   extractFrontmatterAndBody,
   loadAllRecipes,
   mergeRecipes,
   readRecipesFromDir,
+  resolveRecipeAnchor,
   validateRecipeSql,
 } from "./recipes-loader";
 import type { LoadedRecipe } from "./recipes-loader";
@@ -501,5 +506,371 @@ Top 10 files by dependency fan-out (edge count)
     expect(r[0]!.description).toBe(
       "Top 10 files by dependency fan-out (edge count)",
     );
+  });
+});
+
+describe("extractFrontmatterAndBody — anchor declaration", () => {
+  it("parses each valid anchor scalar", () => {
+    for (const anchor of ["symbol", "file", "global"] as const) {
+      const r = extractFrontmatterAndBody(`---
+anchor: ${anchor}
+---
+body
+`);
+      expect(r.anchor).toBe(anchor);
+      expect(r.body.startsWith("body")).toBe(true);
+    }
+  });
+
+  it("returns undefined anchor when the key is absent", () => {
+    const r = extractFrontmatterAndBody(`---
+category: Graphs
+---
+body
+`);
+    expect(r.anchor).toBeUndefined();
+  });
+
+  it("rejects an unknown anchor value instead of planning on it", () => {
+    expect(() =>
+      extractFrontmatterAndBody(`---
+anchor: module
+---
+body
+`),
+    ).toThrow(/expected one of: symbol, file, global/);
+  });
+
+  it("ignores a trailing YAML comment on the anchor value", () => {
+    // Exactly the shape the recipes page documents.
+    const r = extractFrontmatterAndBody(`---
+anchor: symbol # symbol | file | global
+---
+body
+`);
+    expect(r.anchor).toBe("symbol");
+  });
+
+  it("keeps a `#` inside a quoted scalar", () => {
+    const r = extractFrontmatterAndBody(`---
+anchor: "file"
+category: "a # b"
+---
+body
+`);
+    expect(r.anchor).toBe("file");
+    expect(r.category).toBe("a # b");
+  });
+
+  it("names the recipe and file when an anchor is invalid", () => {
+    const dir = makeRecipeDir("bad-anchor");
+    writeFileSync(join(dir, "team-scan.sql"), "SELECT 1\n");
+    writeFileSync(
+      join(dir, "team-scan.md"),
+      "---\nanchor: module\n---\nbody\n",
+    );
+    expect(() => readRecipesFromDir(dir, "project")).toThrow(
+      new RegExp(
+        `Recipe "team-scan" at .*team-scan\\.md: anchor "module" is not valid`,
+      ),
+    );
+  });
+});
+
+describe("extractFrontmatterAndBody — planner hints", () => {
+  const params = [
+    "params:",
+    "  - name: changed_files",
+    "    type: string",
+    "    required: true",
+    "  - name: max_depth",
+    "    type: number",
+    "    default: 50",
+    "  - name: in_file",
+    "    type: string",
+  ].join("\n");
+
+  it("returns undefined hints so an unannotated recipe plans one hop", () => {
+    const r = extractFrontmatterAndBody(`---\nanchor: file\n---\nbody\n`);
+    expect(r.plan).toBeUndefined();
+  });
+
+  it("parses plan_scope and plan_depth_param", () => {
+    const r = extractFrontmatterAndBody(
+      `---\nanchor: file\nplan_scope: importers\nplan_depth_param: max_depth\n${params}\n---\nbody\n`,
+    );
+    expect(r.plan).toEqual({
+      scope: "importers",
+      depthParam: "max_depth",
+      prefixParams: [],
+    });
+  });
+
+  it("parses plan_prefix as a param reference", () => {
+    const r = extractFrontmatterAndBody(
+      `---\nanchor: file\nplan_prefix: in_file\n${params}\n---\nbody\n`,
+    );
+    expect(r.plan).toEqual({ scope: "neighbours", prefixParams: ["in_file"] });
+  });
+
+  it("rejects an unknown plan_scope", () => {
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_scope: sideways\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_scope "sideways" is not valid/);
+  });
+
+  it("rejects a depth or prefix naming an undeclared param", () => {
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_depth_param: hops\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_depth_param "hops" is not a declared param/);
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_prefix: in_path\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_prefix "in_path" is not a declared param/);
+  });
+
+  it("rejects a scope the declared anchor cannot walk from", () => {
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: symbol\nplan_scope: importers\nparams:\n  - name: name\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/needs a file anchor/);
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_scope: calls\nparams:\n  - name: file_path\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/needs a symbol anchor/);
+  });
+
+  it("rejects plan_prefix when the effective anchor is not file", () => {
+    // The planner expands a prefix only for a file anchor; accepted here it
+    // would silently plan one path where the SQL reads a whole directory.
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_prefix "in_file" is only planned for a file anchor/);
+    // The check reads the effective anchor, so a declared non-file anchor over
+    // a file-style param is the same mistake.
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: global\nplan_prefix: in_file\nparams:\n  - name: in_file\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/anchored on "global"/);
+  });
+
+  it("rejects plan_depth_param without a multi-hop scope", () => {
+    // A depth cap on the default one-hop scope is silently ignored by the
+    // planner, planning narrower than the SQL reads.
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_depth_param: max_depth\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_depth_param "max_depth" needs a multi-hop plan_scope/);
+  });
+
+  it("names the recipe and file when a hint cannot be planned", () => {
+    const dir = makeRecipeDir("bad-hint");
+    writeFileSync(join(dir, "team-walk.sql"), "SELECT 1\n");
+    writeFileSync(
+      join(dir, "team-walk.md"),
+      "---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n",
+    );
+    expect(() => readRecipesFromDir(dir, "project")).toThrow(
+      new RegExp(
+        `Recipe "team-walk" at .*team-walk\\.md: plan_prefix "in_file"`,
+      ),
+    );
+  });
+});
+
+describe("extractFrontmatterAndBody — prose keeps its `#`", () => {
+  it("does not truncate a param description at `#`", () => {
+    // `stripYamlComment` is for the `anchor:` scalar only; a description is
+    // prose, and `Fix #123` must render whole in `codemap recipes`.
+    const r = extractFrontmatterAndBody(
+      [
+        "---",
+        "category: Team # not a comment",
+        "params:",
+        "  - name: file_path",
+        "    type: string",
+        "    description: Fix #123 in the file path",
+        "actions:",
+        "  - type: flag",
+        "    description: Fix #123 first",
+        "---",
+        "body",
+      ].join("\n"),
+    );
+    expect(r.params?.[0]?.description).toBe("Fix #123 in the file path");
+    expect(r.actions?.[0]?.description).toBe("Fix #123 first");
+    expect(r.category).toBe("Team # not a comment");
+  });
+});
+
+describe("deriveRecipeAnchor — params fallback", () => {
+  it("derives symbol from a name/symbol/callee-style param", () => {
+    for (const name of [
+      "name",
+      "symbol",
+      "symbol_name",
+      "callee",
+      "component_name",
+      "imported_name",
+    ]) {
+      expect(
+        deriveRecipeAnchor([{ name, type: "string", required: true }]),
+      ).toBe("symbol");
+    }
+  });
+
+  it("derives file from a file/path-style param", () => {
+    for (const name of [
+      "file",
+      "file_path",
+      "path",
+      "in_file",
+      "changed_files",
+    ]) {
+      expect(
+        deriveRecipeAnchor([{ name, type: "string", required: true }]),
+      ).toBe("file");
+    }
+  });
+
+  it("derives global for unroutable params and for no params", () => {
+    expect(deriveRecipeAnchor(undefined)).toBe("global");
+    expect(deriveRecipeAnchor([])).toBe("global");
+    expect(deriveRecipeAnchor([{ name: "min_count", type: "number" }])).toBe(
+      "global",
+    );
+  });
+
+  it("prefers a symbol param over a file disambiguator", () => {
+    expect(
+      deriveRecipeAnchor([
+        { name: "name", type: "string" },
+        { name: "file_path", type: "string" },
+      ]),
+    ).toBe("symbol");
+  });
+
+  it("explicit frontmatter wins over the derived anchor", () => {
+    expect(
+      resolveRecipeAnchor({
+        anchor: "global",
+        params: [{ name: "name", type: "string" }],
+      }),
+    ).toBe("global");
+    expect(
+      resolveRecipeAnchor({
+        params: [{ name: "name", type: "string" }],
+      }),
+    ).toBe("symbol");
+  });
+});
+
+describe("bundled recipes — every recipe declares an anchor", () => {
+  const bundledDir = join(import.meta.dir, "..", "..", "templates", "recipes");
+  const bundled = readRecipesFromDir(bundledDir, "bundled");
+
+  it("loads the bundled catalog", () => {
+    expect(bundled.length).toBeGreaterThan(50);
+  });
+
+  it("declares an anchor in every bundled `<id>.md` frontmatter", () => {
+    const undeclared = bundled
+      .filter((recipe) => recipe.anchor === undefined)
+      .map((recipe) => recipe.id);
+    expect(undeclared).toEqual([]);
+  });
+
+  it("only declares valid anchor values", () => {
+    for (const recipe of bundled) {
+      expect(RECIPE_ANCHORS).toContain(recipe.anchor!);
+    }
+  });
+
+  it("anchors symbol lookups on the symbol and whole-repo recipes on global", () => {
+    const anchor = (id: string) =>
+      bundled.find((recipe) => recipe.id === id)?.anchor;
+    expect(anchor("find-symbol-definitions")).toBe("symbol");
+    expect(anchor("find-call-sites")).toBe("symbol");
+    expect(anchor("affected-tests")).toBe("file");
+    expect(anchor("duplicates")).toBe("global");
+    expect(anchor("circular-imports")).toBe("global");
+    // Scans `jsx_attributes` repo-wide and none of its params is a symbol,
+    // so a symbol plan would scope it to zero files.
+    expect(anchor("migrate-jsx-prop")).toBe("global");
+  });
+
+  it("keeps every declared anchor reachable from that recipe's params", () => {
+    const problems: string[] = [];
+    for (const recipe of bundled) {
+      const params = (recipe.params ?? []).map((param) => param.name);
+      const symbolParams = params.filter((name) =>
+        SYMBOL_ANCHOR_PARAMS.has(name),
+      );
+      const fileParams = params.filter((name) => FILE_ANCHOR_PARAMS.has(name));
+      if (recipe.anchor === "symbol" && symbolParams.length === 0) {
+        problems.push(`${recipe.id}: symbol anchor, no symbol param`);
+      }
+      if (recipe.anchor === "file" && fileParams.length === 0) {
+        problems.push(`${recipe.id}: file anchor, no file param`);
+      }
+      const requiredScope = (recipe.params ?? []).some(
+        (param) =>
+          param.required === true &&
+          (SYMBOL_ANCHOR_PARAMS.has(param.name) ||
+            FILE_ANCHOR_PARAMS.has(param.name)),
+      );
+      if (recipe.anchor === "global" && requiredScope) {
+        problems.push(`${recipe.id}: global anchor, required scope param`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("declares the planner walk on every recipe whose SQL recurses", () => {
+    // A `WITH RECURSIVE` recipe whose plan stopped at one hop under-covered the
+    // run, so each one either declares its walk or is whole-repo (where the
+    // plan is already `full`).
+    const recursive = bundled.filter((recipe) =>
+      /\bWITH\s+RECURSIVE\b/i.test(recipe.sql),
+    );
+    expect(recursive.length).toBeGreaterThan(0);
+    const problems = recursive
+      .filter((recipe) => recipe.anchor !== "global")
+      .filter((recipe) => (recipe.plan?.scope ?? "neighbours") === "neighbours")
+      .map((recipe) => recipe.id);
+    expect(problems).toEqual([]);
+  });
+
+  it("declares the walk each transitive recipe actually performs", () => {
+    const plan = (id: string) =>
+      bundled.find((recipe) => recipe.id === id)?.plan;
+    expect(plan("affected-tests")).toEqual({
+      scope: "importers",
+      depthParam: "max_depth",
+      prefixParams: [],
+    });
+    expect(plan("symbol-neighborhood")).toEqual({
+      scope: "calls",
+      depthParam: "depth",
+      prefixParams: [],
+    });
+    expect(plan("type-ancestors")?.scope).toBe("ancestors");
+    expect(plan("type-descendants")?.scope).toBe("descendants");
+    // `in_file` is `LIKE in_file || '%'`, a prefix, not one path.
+    expect(plan("stale-imports")).toEqual({
+      scope: "neighbours",
+      prefixParams: ["in_file"],
+    });
   });
 });

@@ -1,4 +1,5 @@
 ---
+anchor: symbol
 category: Apply / migrate
 params:
   - name: name

@@ -1,4 +1,5 @@
 ---
+anchor: global
 category: Coverage & churn risk
 actions:
   - type: review-test-coverage

@@ -693,6 +693,18 @@ Copies bundled agent templates into .agents/ under the project root.
       }
       return;
     }
+    if (parsed.kind === "printPlan") {
+      const { runPrintPlanCmd } = await import("./cmd-query-plan.js");
+      await runPrintPlanCmd({
+        root,
+        configFile,
+        stateDir,
+        recipeId: parsed.recipeId,
+        recipeParams: parsed.recipeParams,
+        json: parsed.json,
+      });
+      return;
+    }
     if (parsed.kind === "listBaselines") {
       await runListBaselinesCmd({
         root,
