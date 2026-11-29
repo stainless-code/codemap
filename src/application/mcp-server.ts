@@ -65,6 +65,7 @@ import {
   traceArgsSchema,
   handleListBaselines,
   handleQuery,
+  withPreparedQuery,
   handleQueryBatch,
   handleQueryRecipe,
   handleSaveBaseline,
@@ -83,7 +84,7 @@ import {
   snippetArgsSchema,
   validateArgsSchema,
 } from "./tool-handlers";
-import type { ToolResult } from "./tool-handlers";
+import type { PreparedToolResult } from "./tool-handlers";
 import {
   createPrimeIndex,
   createReindexOnChange,
@@ -126,17 +127,24 @@ interface ServerOpts {
  * `isError` envelope. JSON payloads stringify; formatted text payloads pass
  * through verbatim (already strings).
  */
-function wrapToolResult(r: ToolResult, preserveEnvelope = false) {
+function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
   if (!r.ok) {
     return {
       isError: true,
       content: [
-        { type: "text" as const, text: JSON.stringify({ error: r.error }) },
+        {
+          type: "text" as const,
+          text: JSON.stringify({
+            error: r.error,
+            index_freshness: r.queryFreshness,
+          }),
+        },
       ],
     };
   }
   if (r.format === "json") {
-    const freshness = resolveTransportIndexFreshness(r.payload);
+    const freshness =
+      r.queryFreshness ?? resolveTransportIndexFreshness(r.payload);
     const payload = preserveEnvelope
       ? r.payload
       : mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
@@ -160,7 +168,13 @@ function wrapToolResult(r: ToolResult, preserveEnvelope = false) {
     }
     return { content };
   }
-  return { content: [{ type: "text" as const, text: r.payload }] };
+  const content = [{ type: "text" as const, text: r.payload }];
+  if (r.queryFreshness)
+    content.push({
+      type: "text",
+      text: formatIndexFreshnessMcpBlock(r.queryFreshness),
+    });
+  return { content };
 }
 
 /**
@@ -235,10 +249,13 @@ function registerQueryTool(server: McpServer, opts: ServerOpts): void {
     "query",
     withToolAnnotations("query", {
       description:
-        'Run one read-only SQL statement against the codemap index (default `.codemap/index.db`). Returns the JSON envelope `codemap query --json` would print: row array by default, {count} under `summary`, {group_by, groups} under `group_by`, baseline diff under `baseline` (incompatible with non-json `format` / `group_by`). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). Mermaid requires `{from, to, label?, kind?}` rows; diff requires `{file_path, line_start, before_pattern, after_pattern}` rows; codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row).',
+        'Run one read-only SQL statement against the codemap index (default `.codemap/index.db`). Builds or refreshes the index as needed. Returns a row array by default, {count} under `summary`, {group_by, groups} under `group_by`, baseline diff under `baseline` (incompatible with non-json `format` / `group_by`). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). Mermaid requires `{from, to, label?, kind?}` rows; diff requires `{file_path, line_start, before_pattern, after_pattern}` rows; codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row).',
       inputSchema: queryArgsSchema,
     }),
-    (args) => wrapToolResult(handleQuery(args, opts.root)),
+    async (args) =>
+      wrapToolResult(
+        await withPreparedQuery(() => handleQuery(args, opts.root)),
+      ),
   );
 }
 
@@ -250,7 +267,10 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
         'Run a recipe by id (bundled or project-local). Output rows carry per-row `actions` hints (recipe-only — `query` never adds them). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline` adds `actions` on `added` rows only). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row). List available recipes via the `codemap://recipes` resource.',
       inputSchema: queryRecipeArgsSchema,
     }),
-    (args) => wrapToolResult(handleQueryRecipe(args, opts.root)),
+    async (args) =>
+      wrapToolResult(
+        await withPreparedQuery(() => handleQueryRecipe(args, opts.root)),
+      ),
   );
 }
 
@@ -262,7 +282,10 @@ function registerQueryBatchTool(server: McpServer, opts: ServerOpts): void {
         "Run N read-only SQL statements in one round-trip. Each item is either a bare SQL string (inherits batch-wide flags) or an object {sql, summary?, changed_since?, group_by?} overriding batch-wide flags per-key. Returns an N-element array; per-element shape mirrors single `query`'s output for that statement's effective flag set.",
       inputSchema: queryBatchArgsSchema,
     }),
-    (args) => wrapToolResult(handleQueryBatch(args, opts.root)),
+    async (args) =>
+      wrapToolResult(
+        await withPreparedQuery(() => handleQueryBatch(args, opts.root)),
+      ),
   );
 }
 

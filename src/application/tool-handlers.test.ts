@@ -15,7 +15,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb } from "../db";
 import { upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
-import { initCodemap } from "../runtime";
+import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
 import {
@@ -25,6 +25,7 @@ import {
   handleContext,
   handleIngestCoverage,
   handleQuery,
+  withPreparedQuery,
   handleQueryRecipe,
   handleShow,
   handleSnippet,
@@ -1041,5 +1042,55 @@ describe("handleContext", () => {
       expect(payload.map_id).toBeUndefined();
       expect(payload.codebase_map).toBeUndefined();
     }
+  });
+});
+
+it("returns an error when a recipe query outlasts the watcher wait", async () => {
+  initCodemap(resolveCodemapConfig(projectRoot, { watchSyncTimeoutMs: 25 }));
+  rmSync(getDatabasePath());
+  const file = join(projectRoot, "src", "query.ts");
+  writeFileSync(file, "/** @deprecated */\nexport const old = 1;");
+  const query = () =>
+    handleQueryRecipe({ recipe: "deprecated-symbols" }, projectRoot);
+  expect(await withPreparedQuery(query)).toMatchObject({
+    ok: true,
+    payload: [{ name: "old" }],
+    queryFreshness: { auto_indexed: { mode: "full", files: 1 } },
+  });
+
+  const { createReindexOnChange, runWatchLoop } = await import("./watcher");
+  const batch = Promise.withResolvers<void>();
+  const reindex = createReindexOnChange({ quiet: true });
+  let queueEdit = () => {};
+  const watcher = runWatchLoop({
+    root: projectRoot,
+    excludeDirNames: new Set(),
+    debounceMs: 10_000,
+    async onChange(paths) {
+      await batch.promise;
+      await reindex(paths);
+    },
+    backend: {
+      start({ onEvent }) {
+        queueEdit = () => onEvent("change", file);
+      },
+      async stop() {},
+    },
+  });
+  try {
+    writeFileSync(file, "export const updated = 2;");
+    queueEdit();
+    expect(await withPreparedQuery(query)).toMatchObject({
+      ok: false,
+      status: 500,
+      error: expect.stringMatching(/25 ms.*Retry.*watcher/),
+    });
+  } finally {
+    batch.resolve();
+    await watcher.stop();
+  }
+  expect(await withPreparedQuery(query)).toMatchObject({
+    ok: true,
+    payload: [],
   });
 });

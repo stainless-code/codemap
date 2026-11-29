@@ -18,6 +18,10 @@ import {
 import { compareQueryBaseline } from "../application/query-baseline";
 import { attachActions } from "../application/query-engine";
 import {
+  readPreparedQuery,
+  reportQueryFreshness,
+} from "../application/query-freshness";
+import {
   getQueryRecipeActionsRendered,
   getQueryRecipeCatalogEntry,
   getQueryRecipeIdentity,
@@ -99,6 +103,7 @@ export function parseQueryRest(rest: string[]):
       kind: "run";
       sql: string;
       json: boolean;
+      noAutoIndex?: true;
       format: OutputFormat;
       /** `--badge-style` when `--format badge` (default `markdown`). */
       badgeStyle: BadgeStyle;
@@ -130,6 +135,7 @@ export function parseQueryRest(rest: string[]):
 
   let i = 1;
   let json = false;
+  let noAutoIndex: true | undefined;
   let withRowKeys = false;
   let format: OutputFormat | undefined;
   // Aliases `--format sarif` + non-zero exit + quiet (audit `--ci` omits quiet).
@@ -154,6 +160,11 @@ export function parseQueryRest(rest: string[]):
     }
     if (a === "--with-row-keys") {
       withRowKeys = true;
+      i++;
+      continue;
+    }
+    if (a === "--no-auto-index") {
+      noAutoIndex = true;
       i++;
       continue;
     }
@@ -550,6 +561,7 @@ export function parseQueryRest(rest: string[]):
     }
     return {
       kind: "run",
+      ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
       sql,
       json,
       format: resolved,
@@ -614,6 +626,7 @@ export function parseQueryRest(rest: string[]):
   }
   return {
     kind: "run",
+    ...(noAutoIndex === undefined ? {} : { noAutoIndex }),
     sql,
     json,
     format: resolved,
@@ -711,10 +724,11 @@ export function printQueryCmdHelp(): void {
        codemap query --baselines
        codemap query --drop-baseline <name>
 
-Read-only SQL against the codemap index (default \`.codemap/index.db\`; after at least one successful index run).
+Read-only SQL against the codemap index. Builds or refreshes the index when needed.
 The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a bounded result set.
 
 Flags:
+  --no-auto-index         Query the existing index without building or refreshing it.
   --json                  Alias for --format json. Default success shape: JSON
                           array of row objects (or {"count": N} with --summary,
                           {group_by, groups} with --group-by, baseline diff
@@ -829,6 +843,7 @@ export async function runQueryCmd(opts: {
   stateDir?: string | undefined;
   sql: string;
   json?: boolean;
+  noAutoIndex?: boolean | undefined;
   /**
    * Output format. Defaults to `"text"` for back-compat (callers that
    * pre-date the `--format` flag still work). When `"sarif"` or
@@ -891,107 +906,111 @@ export async function runQueryCmd(opts: {
     });
     if ("error" in bindValues) return;
 
-    if (opts.withRowKeys) {
-      const identity =
-        opts.recipeId === undefined
-          ? undefined
-          : getQueryRecipeIdentity(opts.recipeId);
-      let rows = queryRows(opts.sql, bindValues.values);
-      if (changedFiles !== undefined)
-        rows = filterRowsByChangedFiles(rows, changedFiles);
-      console.log(
-        JSON.stringify(
-          rows.map((row) => {
-            const keyed = withRowKey(row, identity);
-            return recipeActions?.length
-              ? attachActions(keyed, recipeActions)
-              : keyed;
-          }),
-        ),
-      );
-      recipeQuerySucceeded = true;
-      return;
-    }
+    await readPreparedQuery((freshness) => {
+      reportQueryFreshness(freshness);
 
-    // Baseline ops branch off here — they don't compose with --group-by because
-    // the diff semantics are about row identity, not bucketing. (--summary still
-    // composes: collapses the diff to {added: N, removed: N}.)
-    if (opts.saveBaseline !== undefined) {
-      const before = process.exitCode;
-      runSaveBaseline({
-        sql: opts.sql,
-        json: isJson,
-        recipeId: opts.recipeId,
-        baselineName:
-          opts.saveBaseline === true
-            ? (opts.recipeId as string)
-            : opts.saveBaseline,
-        changedFiles,
-        bindValues: bindValues.values,
-      });
-      if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
-      return;
-    }
-    if (opts.baseline !== undefined) {
-      const before = process.exitCode;
-      runBaselineDiff({
-        sql: opts.sql,
-        json: isJson,
-        summary: opts.summary === true,
-        baselineName:
-          opts.baseline === true ? (opts.recipeId as string) : opts.baseline,
-        changedFiles,
-        recipeActions,
-        bindValues: bindValues.values,
-      });
-      if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
-      return;
-    }
-
-    if (opts.groupBy !== undefined) {
-      const before = process.exitCode;
-      runGroupedQuery({
-        sql: opts.sql,
-        json: isJson,
-        summary: opts.summary === true,
-        groupBy: opts.groupBy,
-        changedFiles,
-        recipeActions,
-        bindValues: bindValues.values,
-        root: getProjectRoot(),
-      });
-      if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
-      return;
-    }
-
-    if (effectiveFormat !== "text" && effectiveFormat !== "json") {
-      const result = printFormattedQuery(opts.sql, {
-        format: effectiveFormat,
-        recipeId: opts.recipeId,
-        changedFiles,
-        bindValues: bindValues.values,
-        ci: opts.ci === true,
-        badgeStyle: opts.badgeStyle ?? "markdown",
-      });
-      if (result.ok) {
-        // exitCode=1 here is the --ci gating signal, not a failure.
+      if (opts.withRowKeys) {
+        const identity =
+          opts.recipeId === undefined
+            ? undefined
+            : getQueryRecipeIdentity(opts.recipeId);
+        let rows = queryRows(opts.sql, bindValues.values);
+        if (changedFiles !== undefined)
+          rows = filterRowsByChangedFiles(rows, changedFiles);
+        console.log(
+          JSON.stringify(
+            rows.map((row) => {
+              const keyed = withRowKey(row, identity);
+              return recipeActions?.length
+                ? attachActions(keyed, recipeActions)
+                : keyed;
+            }),
+          ),
+        );
         recipeQuerySucceeded = true;
-        if (result.exitCode !== 0) process.exitCode = result.exitCode;
-      } else {
-        process.exitCode = 1;
+        return;
       }
-      return;
-    }
 
-    const code = printQueryResult(opts.sql, {
-      json: isJson,
-      summary: opts.summary,
-      changedFiles,
-      recipeActions,
-      bindValues: bindValues.values,
-    });
-    if (code === 0) recipeQuerySucceeded = true;
-    if (code !== 0) process.exitCode = code;
+      // Baseline ops branch off here — they don't compose with --group-by because
+      // the diff semantics are about row identity, not bucketing. (--summary still
+      // composes: collapses the diff to {added: N, removed: N}.)
+      if (opts.saveBaseline !== undefined) {
+        const before = process.exitCode;
+        runSaveBaseline({
+          sql: opts.sql,
+          json: isJson,
+          recipeId: opts.recipeId,
+          baselineName:
+            opts.saveBaseline === true
+              ? (opts.recipeId as string)
+              : opts.saveBaseline,
+          changedFiles,
+          bindValues: bindValues.values,
+        });
+        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        return;
+      }
+      if (opts.baseline !== undefined) {
+        const before = process.exitCode;
+        runBaselineDiff({
+          sql: opts.sql,
+          json: isJson,
+          summary: opts.summary === true,
+          baselineName:
+            opts.baseline === true ? (opts.recipeId as string) : opts.baseline,
+          changedFiles,
+          recipeActions,
+          bindValues: bindValues.values,
+        });
+        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        return;
+      }
+
+      if (opts.groupBy !== undefined) {
+        const before = process.exitCode;
+        runGroupedQuery({
+          sql: opts.sql,
+          json: isJson,
+          summary: opts.summary === true,
+          groupBy: opts.groupBy,
+          changedFiles,
+          recipeActions,
+          bindValues: bindValues.values,
+          root: getProjectRoot(),
+        });
+        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        return;
+      }
+
+      if (effectiveFormat !== "text" && effectiveFormat !== "json") {
+        const result = printFormattedQuery(opts.sql, {
+          format: effectiveFormat,
+          recipeId: opts.recipeId,
+          changedFiles,
+          bindValues: bindValues.values,
+          ci: opts.ci === true,
+          badgeStyle: opts.badgeStyle ?? "markdown",
+        });
+        if (result.ok) {
+          // exitCode=1 here is the --ci gating signal, not a failure.
+          recipeQuerySucceeded = true;
+          if (result.exitCode !== 0) process.exitCode = result.exitCode;
+        } else {
+          process.exitCode = 1;
+        }
+        return;
+      }
+
+      const code = printQueryResult(opts.sql, {
+        json: isJson,
+        summary: opts.summary,
+        changedFiles,
+        recipeActions,
+        bindValues: bindValues.values,
+      });
+      if (code === 0) recipeQuerySucceeded = true;
+      if (code !== 0) process.exitCode = code;
+    }, opts.noAutoIndex);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, structuredErrors);

@@ -799,6 +799,19 @@ export function createIndexes(db: CodemapDatabase) {
 }
 
 const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
+  // Earlier v41 builds lack edge kinds and export provenance.
+  (db) =>
+    Boolean(
+      db
+        .query(`
+      SELECT 1
+      WHERE (SELECT count(*) FROM pragma_table_info('imports') WHERE name = 'kind') <> 1
+         OR (SELECT count(*) FROM pragma_table_info('dependencies') WHERE name = 'kind') <> 1
+         OR (SELECT count(*) FROM pragma_table_info('exports')
+             WHERE name IN ('re_export_resolved_path', 're_export_imported_name', 'local_line', 'local_column')) <> 4
+    `)
+        .get(),
+    ),
   // Earlier v41 builds lack imported token positions.
   (db) =>
     db

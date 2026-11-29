@@ -4,6 +4,9 @@ import { z } from "zod";
 
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
+import { readCheapIndexFreshness } from "./application/index-freshness";
+import type { IndexFreshness } from "./application/index-freshness";
+import { readPreparedQuery } from "./application/query-freshness";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
 import { gateArgsSchema, handleGate } from "./application/tool-handlers";
@@ -25,6 +28,7 @@ export type {
   IndexRunStats,
   IndexTableStats,
 } from "./application/types";
+export type { IndexFreshness } from "./application/index-freshness";
 export type { GateEnvelope, GateFormat } from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
@@ -101,7 +105,7 @@ export class Codemap {
   }
 
   /**
-   * Run a read-only SQL statement against the index (same semantics as the CLI `query` subcommand).
+   * Run a read-only SQL statement against the current index without refreshing it.
    *
    * @param sql - Valid SQLite for the Codemap schema.
    * @returns Result rows from `better-sqlite3`-style `.all()`.
@@ -109,6 +113,26 @@ export class Codemap {
    */
   query(sql: string): unknown[] {
     return queryRows(sql);
+  }
+
+  /**
+   * Build or refresh the index if needed, then run a read-only SQL query.
+   * Set config `autoIndex: false` or pass `{ noAutoIndex: true }` to query the existing index.
+   */
+  async queryAsync(
+    sql: string,
+    options?: { noAutoIndex?: boolean },
+  ): Promise<{
+    rows: unknown[];
+    index_freshness: IndexFreshness | null;
+  }> {
+    return readPreparedQuery(
+      (freshness) => ({
+        rows: this.query(sql),
+        index_freshness: freshness ?? readCheapIndexFreshness(),
+      }),
+      options?.noAutoIndex,
+    );
   }
 
   /**

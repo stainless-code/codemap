@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
+import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
@@ -135,8 +136,14 @@ function persistTierSubstrate(
   if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
 }
 
+/** Cap for Git plumbing output (a 100k-file tree is ~5 MB of NUL-separated paths). */
 const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
 
+/**
+ * Every path Git considers part of the project: tracked plus untracked files,
+ * minus everything `.gitignore` excludes. `undefined` when `root` is not a Git
+ * work tree, so callers can fall back to globbing.
+ */
 function listGitFiles(root: string): Set<string> | undefined {
   const result = spawnSync(
     "git",
@@ -164,6 +171,7 @@ function listGitFiles(root: string): Set<string> | undefined {
   );
 }
 
+/** Subset of `paths` that `.gitignore` excludes, in one `git check-ignore` call. */
 function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
   if (paths.size === 0) return new Set();
   const result = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
@@ -182,7 +190,10 @@ function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
 }
 
 /** A Git archive has no working tree of its own, even inside another checkout. */
-export function collectFiles({ config, fromArchive }: IndexContext): string[] {
+export function collectFiles({
+  config,
+  fromArchive,
+}: Pick<IndexContext, "config" | "fromArchive">): string[] {
   const { root, include, excludeDirNames } = config;
   const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
@@ -240,83 +251,139 @@ export function getChangedFiles(
   existingHashes: Map<string, string>;
 } | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
-  if (!lastCommit) return null;
+  if (lastCommit === undefined) return null;
 
   try {
-    const { root, excludeDirNames } = config ?? getCodemapConfig();
-    const isAncestor = spawnSync(
-      "git",
-      ["merge-base", "--is-ancestor", lastCommit, "HEAD"],
-      {
-        cwd: root,
-      },
-    );
-    if (isAncestor.status !== 0) return null;
-
-    const diffResult = spawnSync(
-      "git",
-      ["diff", "--name-status", "-z", "--no-renames", `${lastCommit}..HEAD`],
-      {
-        cwd: root,
-      },
-    );
-    const statusResult = spawnSync(
-      "git",
-      ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"],
-      {
-        cwd: root,
-        maxBuffer: GIT_PATH_BUFFER_BYTES,
-      },
-    );
-    if (diffResult.status !== 0 || statusResult.status !== 0) return null;
-
+    const resolved = config ?? getCodemapConfig();
+    const { root, excludeDirNames } = resolved;
     const diffDeletedFromCommit: string[] = [];
-    const diffFiles: string[] = [];
-    // --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
-    const diffRecords = diffResult.stdout
-      .toString()
-      .split("\0")
-      .filter(Boolean);
-    for (let i = 0; i < diffRecords.length; i += 2) {
-      const status = diffRecords[i];
-      const path = diffRecords[i + 1];
-      if (path === undefined) continue;
-      if (status === "D") diffDeletedFromCommit.push(path);
-      else diffFiles.push(path);
+    let diffFiles: string[] = [];
+    let snapshotPaths: Set<string> | undefined;
+    if (lastCommit === "") {
+      if (getCurrentCommit(root) !== "") return null;
+      snapshotPaths = new Set(collectFiles({ config: resolved }));
+    } else {
+      const isAncestor = spawnSync(
+        "git",
+        ["merge-base", "--is-ancestor", lastCommit, "HEAD"],
+        {
+          cwd: root,
+        },
+      );
+      if (isAncestor.status !== 0) return null;
+
+      const diffResult = spawnSync(
+        "git",
+        ["diff", "--name-status", "-z", "--no-renames", `${lastCommit}..HEAD`],
+        {
+          cwd: root,
+        },
+      );
+      const statusResult = spawnSync(
+        "git",
+        [
+          "status",
+          "--porcelain",
+          "-z",
+          "--no-renames",
+          "--untracked-files=all",
+        ],
+        {
+          cwd: root,
+          maxBuffer: GIT_PATH_BUFFER_BYTES,
+        },
+      );
+      if (diffResult.status !== 0 || statusResult.status !== 0) return null;
+
+      // --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
+      const diffRecords = diffResult.stdout
+        .toString()
+        .split("\0")
+        .filter(Boolean);
+      for (let i = 0; i < diffRecords.length; i += 2) {
+        const status = diffRecords[i];
+        const path = diffRecords[i + 1];
+        if (path === undefined) continue;
+        if (status === "D") diffDeletedFromCommit.push(path);
+        else diffFiles.push(path);
+      }
+      // Porcelain -z records are NUL-terminated; paths are unquoted (no C-style quoting).
+      const statusFiles = statusResult.stdout
+        .toString()
+        .split("\0")
+        .filter(Boolean)
+        .map((line: string) => line.slice(3));
+      diffFiles = diffFiles.concat(statusFiles);
     }
-    // Porcelain -z records are NUL-terminated; paths are unquoted (no C-style quoting).
-    const statusFiles = statusResult.stdout
-      .toString()
-      .split("\0")
-      .filter(Boolean)
-      .map((line: string) => line.slice(3));
-
-    const existingHashes = getAllFileHashes(db);
-    const allCandidates = [...new Set([...diffFiles, ...statusFiles])].filter(
-      (f) => {
-        if (isPathExcluded(f, excludeDirNames)) return false;
-        const ext = extname(f).toLowerCase();
-        return ext in LANG_MAP || existingHashes.has(f);
-      },
+    const indexedFiles = db
+      .query<{
+        path: string;
+        content_hash: string;
+        last_modified: number;
+      }>("SELECT path, content_hash, last_modified FROM files")
+      .all();
+    const existingHashes = new Map(
+      indexedFiles.map((file) => [file.path, file.content_hash]),
     );
-    const ignored = getGitIgnoredPaths(
-      root,
-      new Set([...existingHashes.keys(), ...allCandidates]),
-    );
+    const defaultIncludes =
+      resolved.include.length === DEFAULT_INCLUDE_PATTERNS.length &&
+      DEFAULT_INCLUDE_PATTERNS.every(
+        (pattern, i) => resolved.include[i] === pattern,
+      );
+    const candidates =
+      snapshotPaths ??
+      new Set(
+        diffFiles.filter((path) => {
+          if (isPathExcluded(path, excludeDirNames)) return false;
+          return (
+            existingHashes.has(path) ||
+            (defaultIncludes && extname(path).toLowerCase() in LANG_MAP)
+          );
+        }),
+      );
 
+    if (snapshotPaths === undefined) {
+      // Discover paths selected by the include globs, including custom extensions.
+      // This also finds tracked files restored after their indexed deletion.
+      for (const path of collectFiles({ config: resolved })) {
+        if (!existingHashes.has(path)) candidates.add(path);
+      }
+    }
+    const ignored =
+      snapshotPaths !== undefined
+        ? new Set<string>()
+        : getGitIgnoredPaths(
+            root,
+            new Set([...existingHashes.keys(), ...candidates]),
+          );
     const changed: string[] = [];
     const deleted = new Set(diffDeletedFromCommit);
-    for (const path of existingHashes.keys()) {
+    const checkCleanPaths =
+      snapshotPaths === undefined && getMeta(db, "indexed_at") !== undefined;
+    for (const { path, last_modified } of indexedFiles) {
       if (
+        (snapshotPaths !== undefined && !snapshotPaths.has(path)) ||
         ignored.has(path) ||
-        isPathExcluded(path, excludeDirNames) ||
-        !existsSync(join(root, path))
-      )
+        isPathExcluded(path, excludeDirNames)
+      ) {
         deleted.add(path);
+        continue;
+      }
+
+      const stat = statSync(join(root, path), { throwIfNoEntry: false });
+      if (!stat?.isFile()) {
+        deleted.add(path);
+        continue;
+      }
+
+      deleted.delete(path);
+      // Git status drops a restored file even if the index captured its dirty contents.
+      if (checkCleanPaths && Math.floor(stat.mtimeMs) !== last_modified)
+        candidates.add(path);
     }
     const sourceCache: ChangedSourceCache = new Map();
 
-    for (const f of allCandidates) {
+    for (const f of candidates) {
       if (ignored.has(f)) continue;
       const absPath = join(root, f);
       let source: string;
@@ -358,7 +425,7 @@ export function getCurrentCommit(root = getProjectRoot()): string {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
   });
-  return result.stdout.toString().trim();
+  return result.status === 0 ? result.stdout.toString().trim() : "";
 }
 
 function reportParseError(
@@ -762,6 +829,11 @@ export async function indexFiles(
   let slowest: { path: string; parse_ms: number }[] = [];
 
   if (fullRebuild) {
+    // Resolver inputs (the tsconfig chain, every in-root and ancestor
+    // package.json) are part of the extraction fingerprint, so a forced
+    // rebuild must resolve imports from the contents the new fingerprint
+    // describes. Refreshing re-creates the resolver factories, which re-reads
+    // those files.
     resolver.refreshModuleResolution();
     dropAll(db);
     createTables(db);

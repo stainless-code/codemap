@@ -17,6 +17,7 @@ import {
   isStaleLock,
   readIndexLock,
   removeIndexLock,
+  waitForIndexLock,
 } from "./index-lock";
 
 function scratchDir(prefix: string): string {
@@ -48,6 +49,19 @@ describe("index-lock", () => {
     const release = acquireIndexLock(dir);
     try {
       expect(() => acquireIndexLock(dir)).toThrow(IndexLockHeldError);
+    } finally {
+      release();
+    }
+  });
+
+  it("reports a retryable timeout while the lock remains held", async () => {
+    dir = scratchDir("index-lock-timeout-");
+    const release = acquireIndexLock(dir);
+    try {
+      await expect(waitForIndexLock(dir, 25)).rejects.toThrow(
+        /25 ms.*Retry after the other index run finishes/,
+      );
+      expect(readIndexLock(indexLockPath(dir))?.pid).toBe(process.pid);
     } finally {
       release();
     }

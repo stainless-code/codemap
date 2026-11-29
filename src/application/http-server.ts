@@ -20,6 +20,7 @@ import {
 import type { IndexFreshness } from "./index-freshness";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { buildHttpToolCatalogEntry } from "./mcp-tool-annotations";
+import { withQueryFreshness } from "./query-freshness";
 import { listResources, readResource } from "./resource-handlers";
 import {
   assertServeBindRequiresToken,
@@ -58,6 +59,7 @@ import {
   handleTrace,
   handleListBaselines,
   handleQuery,
+  withPreparedQuery,
   handleQueryBatch,
   handleQueryRecipe,
   handleSaveBaseline,
@@ -78,7 +80,7 @@ import {
   snippetArgsSchema,
   validateArgsSchema,
 } from "./tool-handlers";
-import type { ToolResult } from "./tool-handlers";
+import type { PreparedToolResult } from "./tool-handlers";
 import {
   createPrimeIndex,
   createReindexOnChange,
@@ -405,7 +407,7 @@ async function readJsonBody(
 }
 
 /**
- * Translate a tool's {@link ToolResult} into an HTTP response. JSON
+ * Translate a tool's {@link PreparedToolResult} into an HTTP response. JSON
  * payloads serialize as `application/json`; sarif payloads use
  * `application/sarif+json`; annotations use `text/plain`. Errors map to
  * 4xx / 5xx with `{"error": "..."}` (same shape `codemap query --json`
@@ -425,7 +427,7 @@ function applyIndexFreshnessHeaders(
     freshness.commit_drift ? "true" : "false",
   );
   if (freshness.warning !== null) {
-    res.setHeader("X-Codemap-Warning", freshness.warning);
+    res.setHeader("X-Codemap-Warning", asciiHeaderValue(freshness.warning));
   }
 }
 
@@ -438,15 +440,23 @@ function asciiHeaderValue(value: string): string {
 
 function writeToolResult(
   res: ServerResponse,
-  result: ToolResult,
+  result: PreparedToolResult,
   version: string,
 ): void {
-  const freshness = result.ok
-    ? result.format === "json"
-      ? resolveTransportIndexFreshness(result.payload)
-      : readCheapIndexFreshness()
-    : null;
+  const freshness =
+    result.queryFreshness ??
+    (result.ok
+      ? result.format === "json"
+        ? resolveTransportIndexFreshness(result.payload)
+        : readCheapIndexFreshness()
+      : null);
   applyIndexFreshnessHeaders(res, freshness);
+  if (result.queryFreshness?.auto_indexed) {
+    res.setHeader(
+      "X-Codemap-Auto-Indexed",
+      JSON.stringify(result.queryFreshness.auto_indexed),
+    );
+  }
   if (result.ok && result.format === "json" && result.warning !== undefined) {
     res.setHeader("X-Codemap-Graph-Warning", asciiHeaderValue(result.warning));
   }
@@ -455,12 +465,17 @@ function writeToolResult(
     return writeJson(
       res,
       result.status ?? 400,
-      { error: result.error },
+      { error: result.error, index_freshness: result.queryFreshness },
       version,
     );
   }
   if (result.format === "json") {
-    return writeJson(res, 200, result.payload, version);
+    return writeJson(
+      res,
+      200,
+      withQueryFreshness(result.payload, result.queryFreshness ?? null),
+      version,
+    );
   }
   res.statusCode = 200;
   const jsonPayload =
@@ -498,24 +513,28 @@ async function dispatchTool(
   // matches MCP's contract instead of letting handlers fail deep with
   // generic errors. Schemas are `ZodRawShape` (record of Zod fields),
   // so wrap with `z.object(...)` before `.safeParse(...)`.
-  let result: ToolResult;
+  let result: PreparedToolResult;
   switch (name) {
     case "query": {
       const r = validate(queryArgsSchema, args, "query");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleQuery(r.value, opts.root);
+      result = await withPreparedQuery(() => handleQuery(r.value, opts.root));
       break;
     }
     case "query_recipe": {
       const r = validate(queryRecipeArgsSchema, args, "query_recipe");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleQueryRecipe(r.value, opts.root);
+      result = await withPreparedQuery(() =>
+        handleQueryRecipe(r.value, opts.root),
+      );
       break;
     }
     case "query_batch": {
       const r = validate(queryBatchArgsSchema, args, "query_batch");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleQueryBatch(r.value, opts.root);
+      result = await withPreparedQuery(() =>
+        handleQueryBatch(r.value, opts.root),
+      );
       break;
     }
     case "gate": {

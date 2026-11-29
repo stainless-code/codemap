@@ -14,7 +14,7 @@ import { join } from "node:path";
 import nodenextGolden from "../fixtures/golden/resolution/nodenext.json";
 import symlinkGolden from "../fixtures/golden/resolution/symlink-root.json";
 import { createCodemap } from "./api";
-import { resolveModuleSpecifier } from "./resolver";
+import { createModuleResolver, resolveModuleSpecifier } from "./resolver";
 import {
   resetRuntimeForTest,
   installCodemapTestTeardown,
@@ -98,6 +98,91 @@ test("JS importers keep the named .js file when a same-named .ts sibling exists"
     { from_path: "consumer.js", to_path: "worker.js" },
     { from_path: "consumer.ts", to_path: "worker.ts" },
   ]);
+});
+
+test("refreshing module resolution re-reads tsconfig and package manifests", () => {
+  const root = temporaryDirectory();
+  writeFileSync(join(root, "source.ts"), "export const use = 1;\n");
+  writeFileSync(
+    join(root, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@local/*": ["./old/*"] } } }),
+  );
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    JSON.stringify({ extends: "./tsconfig.base.json" }),
+  );
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "fixture", imports: { "#target": "./a.ts" } }),
+  );
+  for (const file of ["old/target.ts", "new/target.ts", "a.ts", "b.ts"]) {
+    mkdirSync(join(root, file, ".."), { recursive: true });
+    writeFileSync(join(root, file), "export const target = 1;\n");
+  }
+
+  const resolver = createModuleResolver(root, join(root, "tsconfig.json"));
+  const source = join(root, "source.ts");
+  expect(resolver.resolveModuleSpecifier(source, "@local/target")).toBe(
+    "old/target.ts",
+  );
+  expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("a.ts");
+
+  writeFileSync(
+    join(root, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@local/*": ["./new/*"] } } }),
+  );
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "fixture", imports: { "#target": "./b.ts" } }),
+  );
+  resolver.refreshModuleResolution();
+
+  expect(resolver.resolveModuleSpecifier(source, "@local/target")).toBe(
+    "new/target.ts",
+  );
+  expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("b.ts");
+});
+
+test("does not follow tsconfig project references when resolving aliases", () => {
+  const root = temporaryDirectory();
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    JSON.stringify({
+      references: [{ path: "./tsconfig.app.json" }],
+      files: [],
+    }),
+  );
+  writeFileSync(
+    join(root, "tsconfig.app.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@ref/*": ["./lib/*"] } } }),
+  );
+  mkdirSync(join(root, "lib"), { recursive: true });
+  mkdirSync(join(root, "app/src"), { recursive: true });
+  writeFileSync(join(root, "lib/x.ts"), "export const x = 1;\n");
+  writeFileSync(
+    join(root, "app/src/a.ts"),
+    'import { x } from "@ref/x";\nexport const use = x;\n',
+  );
+
+  // `resolverOptions` sets no `tsconfig.references`, so oxc-resolver reads only
+  // the configured file and its `extends` chain. Pinned so a default change in
+  // oxc-resolver cannot silently break the documented promise in
+  // `apps/docs/content/guides/config.mdx` or the fingerprint, which hashes that
+  // chain and nothing else.
+  expect(
+    createModuleResolver(
+      root,
+      join(root, "tsconfig.json"),
+    ).resolveModuleSpecifier(join(root, "app/src/a.ts"), "@ref/x"),
+  ).toBeNull();
+  // The referenced project's config does supply the alias, so `null` above is
+  // about the reference not being followed, not about a broken fixture.
+  expect(
+    createModuleResolver(
+      root,
+      join(root, "tsconfig.app.json"),
+    ).resolveModuleSpecifier(join(root, "app/src/a.ts"), "@ref/x"),
+  ).toBe("lib/x.ts");
 });
 
 test("legacy package entry points use main for require and module for import", async () => {

@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openCodemapDatabase } from "../sqlite-db";
+
 it("keeps SQL and default recipe row keys stable across a function line shift and uses declared identity", () => {
   const root = mkdtempSync(join(tmpdir(), "codemap-row-keys-"));
   const entry = join(import.meta.dir, "..", "index.ts");
@@ -61,3 +63,46 @@ it("keeps SQL and default recipe row keys stable across a function line shift an
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it.each([
+  [
+    "version mismatch",
+    "UPDATE meta SET value = '40' WHERE key = 'schema_version'",
+  ],
+  [
+    "missing v41 column",
+    "ALTER TABLE import_specifiers DROP COLUMN imported_line",
+  ],
+])(
+  "refuses an incompatible index with opt-out and rebuilds it as JSON (%s)",
+  (_reason, makeIncompatible) => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-query-schema-"));
+    const entry = join(import.meta.dir, "..", "index.ts");
+    const run = (...args: string[]) =>
+      Bun.spawnSync([process.execPath, entry, "--root", root, ...args]);
+    try {
+      const file = join(root, "source.ts");
+      writeFileSync(file, "export const Old = 1;");
+      expect(run("--full").exitCode).toBe(0);
+      const db = openCodemapDatabase(join(root, ".codemap", "index.db"));
+      try {
+        db.run(makeIncompatible);
+      } finally {
+        db.close();
+      }
+      writeFileSync(file, "export const New = 2;");
+      const sql = "SELECT name FROM symbols";
+      const refused = run("query", "--no-auto-index", "--json", sql);
+      expect(refused.exitCode).toBe(1);
+      expect(JSON.parse(refused.stdout.toString())).toEqual({
+        error: "The index is from an older build. Run `codemap --full`.",
+      });
+      const result = run("query", "--json", sql);
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(JSON.parse(result.stdout.toString())).toEqual([{ name: "New" }]);
+      expect(result.stderr.toString()).toContain("Auto-indexed (full)");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);

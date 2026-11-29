@@ -217,7 +217,7 @@ function resolveGitHead(projectRoot: string): string | null {
   return head.length > 0 ? head : null;
 }
 
-function churnConfigFingerprint(
+export function churnConfigFingerprint(
   halfLifeDays: number,
   since: string | null,
 ): string {
@@ -494,7 +494,9 @@ export function refreshFileChurn(
     };
   }
 
-  if (mode === "deletions") {
+  const fp = churnConfigFingerprint(halfLifeDays, since ?? null);
+  const storedFp = getMeta(db, META_CHURN_CONFIG_FINGERPRINT);
+  if (mode === "deletions" && (storedFp === undefined || storedFp === fp)) {
     const rowCount = countFileChurn(db);
     stampChurnMeta(db, projectRoot, halfLifeDays, since ?? null);
     return {
@@ -513,8 +515,6 @@ export function refreshFileChurn(
     quiet,
   };
 
-  const fp = churnConfigFingerprint(halfLifeDays, since ?? null);
-  const storedFp = getMeta(db, META_CHURN_CONFIG_FINGERPRINT) ?? null;
   if (
     mode === "incremental" &&
     options?.changedPaths &&

@@ -1,45 +1,54 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-async function runCli(
-  args: string[],
-): Promise<{ exitCode: number; out: string; err: string }> {
-  const indexTs = join(import.meta.dir, "..", "index.ts");
-  const proc = Bun.spawn([Bun.which("bun")!, indexTs, ...args], {
-    cwd: join(import.meta.dir, "..", ".."),
-    stdout: "pipe",
-    stderr: "pipe",
+const entry = join(import.meta.dir, "..", "index.ts");
+
+describe("query default vs --json (integration)", () => {
+  let root: string;
+
+  function runCli(...args: string[]) {
+    return Bun.spawnSync([process.execPath, entry, "--root", root, ...args]);
+  }
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "codemap-query-output-"));
+    const symbols = Array.from(
+      { length: 50 },
+      (_, i) => `export const symbol${i} = ${i};`,
+    );
+    writeFileSync(join(root, "symbols.ts"), symbols.join("\n"));
+    const result = runCli("--full");
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
   });
-  const exitCode = await proc.exited;
-  const out = await new Response(proc.stdout).text();
-  const err = await new Response(proc.stderr).text();
-  return { exitCode, out, err };
-}
 
-const root = join(import.meta.dir, "..", "..");
-const hasDb = existsSync(join(root, ".codemap", "index.db"));
-const describeIntegration = hasDb ? describe : describe.skip;
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
 
-describeIntegration("query default vs --json (integration)", () => {
-  test("--json parses to a JSON array with expected row count", async () => {
+  function query(...args: string[]) {
+    return runCli("query", "--no-auto-index", ...args);
+  }
+
+  test("--json parses to a JSON array with expected row count", () => {
     const sql =
       "SELECT name FROM symbols ORDER BY file_path, line_start LIMIT 7";
-    const { exitCode, out, err } = await runCli(["query", "--json", sql]);
-    expect(exitCode).toBe(0);
-    expect(err).toBe("");
-    const rows = JSON.parse(out) as unknown[];
+    const result = query("--json", sql);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stderr.toString()).toBe("");
+    const rows = JSON.parse(result.stdout.toString()) as unknown[];
     expect(Array.isArray(rows)).toBe(true);
     expect(rows.length).toBe(7);
   });
 
-  test("--json stdout is smaller than console.table for multi-row results", async () => {
+  test("--json stdout is smaller than console.table for multi-row results", () => {
     const sql =
       "SELECT name, kind FROM symbols ORDER BY file_path, line_start LIMIT 50";
-    const table = await runCli(["query", sql]);
-    const json = await runCli(["query", "--json", sql]);
+    const table = query(sql);
+    const json = query("--json", sql);
     expect(table.exitCode).toBe(0);
     expect(json.exitCode).toBe(0);
-    expect(json.out.length).toBeLessThan(table.out.length);
+    expect(json.stdout.length).toBeLessThan(table.stdout.length);
   });
 });

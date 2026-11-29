@@ -40,7 +40,7 @@ beforeEach(() => {
   benchDir = mkdtempSync(join(tmpdir(), "mcp-server-"));
   mkdirSync(join(benchDir, "src"), { recursive: true });
   writeFileSync(join(benchDir, "src", "a.ts"), "export const A = 1;\n");
-  initCodemap(resolveCodemapConfig(benchDir, undefined));
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: false }));
   const db = openDb();
   try {
     createTables(db);

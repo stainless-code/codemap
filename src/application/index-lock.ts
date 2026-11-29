@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 /** Cross-process index lock filename inside `<state-dir>/`. */
 export const INDEX_LOCK_NAME = "index.lock";
@@ -112,6 +113,30 @@ export function acquireIndexLock(stateDir: string): () => void {
   }
 
   return () => releaseIndexLock(lockPath, payload.pid);
+}
+
+/** Wait for live index work without blocking the event loop. */
+export async function waitForIndexLock(
+  stateDir: string,
+  timeoutMs = 30_000,
+): Promise<() => void> {
+  const deadline = performance.now() + timeoutMs;
+  let backoffMs = 20;
+  for (;;) {
+    try {
+      return acquireIndexLock(stateDir);
+    } catch (error) {
+      if (!(error instanceof IndexLockHeldError)) throw error;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        throw new IndexLockHeldError(
+          `Timed out waiting for the index lock after ${timeoutMs} ms. Retry after the other index run finishes.`,
+        );
+      }
+      await delay(Math.min(remaining, backoffMs));
+      backoffMs = Math.min(backoffMs * 2, 250);
+    }
+  }
 }
 
 /**

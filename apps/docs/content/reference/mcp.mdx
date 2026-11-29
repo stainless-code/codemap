@@ -59,7 +59,11 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Coverage / churn ingest      | `ingest_coverage` / `ingest_churn` | —                              |
 | Apply recipe / rows / diff   | `apply` / `apply_rows` / `apply_diff_input` | — (writes need `yes: true`) |
 
-Output shapes match CLI `--json` envelopes (snake_case). Array tools and `gate` append a second content block prefixed `@codemap/index_freshness`; other object tools merge freshness inline. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header).
+MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness`. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header).
+
+The `query`, `query_recipe`, and `query_batch` tools build a missing index or refresh a stale one before running. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. Set `autoIndex: false` in the project config to query the existing index over MCP or HTTP. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
+
+When the query indexes files, `index_freshness.auto_indexed` includes the `mode`, number of files indexed (`files`), and `elapsed_ms`. For MCP, array and formatted responses carry this metadata in the `@codemap/index_freshness` content block. HTTP returns array results directly and includes `index_freshness` in object results such as query summaries. When indexing runs, HTTP sets `X-Codemap-Auto-Indexed` to the JSON-encoded indexing report on array, object, and formatted responses.
 
 Baselines workflow: [Audit & baselines](/guides/audit-baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
 

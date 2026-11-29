@@ -181,6 +181,7 @@ let watchActive = false;
 
 /** Debouncer + in-flight reindex state for index freshness metadata. */
 let watchDebouncer: Debouncer | undefined;
+let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
 /** Batches chained on `inFlight` but not yet running or still running. */
@@ -199,6 +200,31 @@ export function getWatchSyncState(): Readonly<{
   };
 }
 
+/** Give queued watcher work a bounded head start over query execution. */
+export async function drainWatchSync(timeoutMs = 1_000): Promise<void> {
+  const deadline = performance.now() + timeoutMs;
+  while (watchAwaitBatch !== undefined) {
+    const sync = getWatchSyncState();
+    if (!sync.reindex_in_flight && sync.pending_paths === 0) return;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return;
+
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const expired = new Promise<false>((resolve) => {
+        timeout = setTimeout(() => resolve(false), remaining);
+      });
+      const completed = await Promise.race([
+        watchAwaitBatch().then(() => true),
+        expired,
+      ]);
+      if (!completed) return;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 export function isWatchActive(): boolean {
   return watchActive;
 }
@@ -207,6 +233,7 @@ export function isWatchActive(): boolean {
 export function _resetWatchStateForTests(): void {
   watchActive = false;
   watchDebouncer = undefined;
+  watchAwaitBatch = undefined;
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
   watchReindexPendingBatches = 0;
@@ -427,6 +454,11 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     })();
   }
 
+  watchAwaitBatch = async () => {
+    debouncer.flushNow();
+    await Promise.all([primingDone, inFlight]);
+  };
+
   return {
     ready: primingDone,
     async stop() {
@@ -445,6 +477,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       await inFlight;
       await backend.stop();
       watchDebouncer = undefined;
+      watchAwaitBatch = undefined;
       watchReindexInFlight = false;
       watchPrimeInFlight = false;
       watchActive = false;

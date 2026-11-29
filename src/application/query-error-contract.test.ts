@@ -80,6 +80,7 @@ for (const c of cases) {
         process.execPath,
         join(import.meta.dir, "../index.ts"),
         "query",
+        "--no-auto-index",
         "--json",
         ...args,
       ],

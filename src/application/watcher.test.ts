@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   _resetWatchStateForTests,
   createDebouncer,
+  drainWatchSync,
   getWatchSyncState,
   isWatchActive,
   runWatchLoop,
@@ -283,6 +284,33 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
     expect([...calls[0]!]).toEqual(["src/a.ts"]);
 
     await handle.stop();
+  });
+
+  it("leaves blocked reindex work pending when the drain times out", async () => {
+    const backend = fakeBackend();
+    const batch = Promise.withResolvers<void>();
+    const handle = runWatchLoop({
+      root: "/tmp/proj",
+      excludeDirNames: exclude,
+      onChange: () => batch.promise,
+      debounceMs: 60_000,
+      backend,
+    });
+    try {
+      backend.fire("change", "/tmp/proj/src/a.ts");
+      await drainWatchSync(20);
+      expect(getWatchSyncState()).toEqual({
+        pending_paths: 0,
+        reindex_in_flight: true,
+      });
+      const drain = drainWatchSync();
+      batch.resolve();
+      await drain;
+      expect(getWatchSyncState().reindex_in_flight).toBe(false);
+    } finally {
+      batch.resolve();
+      await handle.stop();
+    }
   });
 
   it("toggles isWatchActive on start + stop (used by handleAudit to skip prelude)", async () => {
