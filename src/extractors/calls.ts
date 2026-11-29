@@ -95,23 +95,6 @@ export const callsExtractor: TierExtractor = {
     const anonymousExpressions = new WeakSet<object>();
     const jsDocComments = buildJsDocIndex(ctx.comments);
 
-    const currentCaller = () => {
-      const recorded = scopes.getRecorded();
-      let localId = scopes.currentLocalId();
-      while (localId !== 0) {
-        const scope = recorded[localId]!;
-        if (
-          scope.kind === "function" ||
-          scope.kind === "arrow" ||
-          scope.kind === "method"
-        ) {
-          return scope.owner_symbol_name ?? "<anonymous>";
-        }
-        localId = scope.parent_local_id ?? 0;
-      }
-      return "<module>";
-    };
-
     const recordCall = (
       node: CallExpression | NewExpression,
       callee: Expression,
@@ -125,7 +108,7 @@ export const callsExtractor: TierExtractor = {
         const key = `${scopes.currentLocalId()}>>${calleeName}>>${callKind}`;
         if (!seenCalls.has(key)) {
           seenCalls.add(key);
-          const caller = currentCaller();
+          const caller = scopes.currentCallerName();
           const callerScope =
             caller === "<module>" ? caller : scopes.currentScope();
           const lineStart = offsetToLine(lineMap, tokenStart);

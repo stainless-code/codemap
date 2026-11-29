@@ -38,6 +38,7 @@ function parseTsJs(ctx: ParseContext): ParsedFilePayload {
     dynamicImports: data.dynamicImports,
     jsxElements: data.jsxElements,
     jsxAttributes: data.jsxAttributes,
+    eventedCalls: data.eventedCalls,
     asyncCalls: data.asyncCalls,
     tryCatchRows: data.tryCatchRows,
     decorators: data.decorators,

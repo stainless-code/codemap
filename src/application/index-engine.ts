@@ -41,6 +41,7 @@ import {
   insertCalls,
   insertDynamicImports,
   insertAsyncCalls,
+  insertEventedCalls,
   insertTryCatchRows,
   getAllFileHashes,
   upsertSourceFts,
@@ -113,6 +114,7 @@ function persistTierSubstrate(
     ParsedFile,
     | "jsxElements"
     | "jsxAttributes"
+    | "eventedCalls"
     | "asyncCalls"
     | "tryCatchRows"
     | "decorators"
@@ -127,6 +129,7 @@ function persistTierSubstrate(
     );
   }
   if (data.asyncCalls?.length) insertAsyncCalls(db, data.asyncCalls);
+  if (data.eventedCalls?.length) insertEventedCalls(db, data.eventedCalls);
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length) insertDecorators(db, relPath, data.decorators);
   if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);

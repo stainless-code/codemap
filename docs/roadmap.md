@@ -62,7 +62,7 @@ Prioritized agent & indexing ops queue (2026-05). Reference: [agents.md](./agent
 **P2 — strategic (trigger-gated where noted)**
 
 - [ ] **Framework route extraction** — Express / React Router / NestJS `http_routes` substrate. Plan: [`plans/framework-route-extraction.md`](./plans/framework-route-extraction.md). Blocked on C.9 contract. Effort: L.
-- [ ] **Callback dispatch heuristics (EventEmitter / setState→render)** — extends shipped JSX tracer ([#164](https://github.com/stainless-code/codemap/pull/164); `synthesis.heuristicCalls`). Separate design from oxc limits. Effort: M.
+- [x] **EventEmitter callback synthesis** — `.on` / `.addListener` / `.once` / `.prependListener` handlers linked from matching `.emit` sites under `synthesis.heuristicCalls` ([#318](https://github.com/stainless-code/codemap/issues/318)), extending the shipped JSX tracer ([#164](https://github.com/stainless-code/codemap/pull/164)). Deferred: class `setState`→render. Effort: M.
 - [ ] **Cross-project MCP root** — optional `root` on tools + DB cache. Plan: [`plans/cross-project-mcp-root.md`](./plans/cross-project-mcp-root.md). Effort: M.
 - [ ] **FTS default-on evaluation** — measure DB size tax; maybe flip default. Plan: [`plans/fts-default-on-evaluation.md`](./plans/fts-default-on-evaluation.md). Effort: S–M.
 

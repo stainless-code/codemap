@@ -21,6 +21,7 @@ import type {
   ParsedJsdocTag,
   ParsedTryCatch,
 } from "./behavioral";
+import type { ParsedEventedCall } from "./evented-calls";
 import type { ParsedJsxAttribute, ParsedJsxElement } from "./jsx";
 
 /**
@@ -105,6 +106,11 @@ export interface ScopeTracker {
   currentParent(): string | null;
   /** Dot-joined path outermost→innermost, e.g. `"OuterClass.method.foo"`. */
   currentScope(): string;
+  /**
+   * Name of the innermost enclosing function / arrow / method scope, or
+   * `<module>` outside functions. Used by `calls` and `evented_calls` rows.
+   */
+  currentCallerName(): string;
   top(): string | undefined;
   /** Per-file scope id of the innermost scope. `0` = module scope. */
   currentLocalId(): number;
@@ -147,6 +153,7 @@ export interface ExtractContext {
 
   readonly jsxElements: ParsedJsxElement[];
   readonly jsxAttributes: ParsedJsxAttribute[];
+  readonly eventedCalls: ParsedEventedCall[];
   readonly asyncCalls: ParsedAsyncCall[];
   readonly tryCatchRows: ParsedTryCatch[];
   readonly decorators: ParsedDecorator[];

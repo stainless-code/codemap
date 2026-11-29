@@ -238,6 +238,10 @@ One row per `import()` expression. `source_kind` is `literal` / `template` / `ex
 
 ## E
 
+### `evented_calls` (table)
+
+Statically resolvable EventEmitter dispatch substrate: one row per `on` / `addListener` / `once` / `prependListener` registration or `emit` site. `receiver` is the flattened callee path (`bus`, `this.events`); `event_name` is a resolved string literal or same-file `const` initializer; `handler_name` / `handler_kind` identify the registration handler (`identifier` vs `inline`). Dynamic event names, member-expression handlers, and non-path receivers are not recorded. Joins into heuristic `calls` rows under `synthesis.heuristicCalls` — see [the calls schema and synthesis rules](./architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict).
+
 ### existence test
 
 The 4-criterion gate for whether a doc earns its place — see [README § Existence test](./README.md#existence-test-apply-on-every-doc-touching-pr). Forces deletion of stale docs.

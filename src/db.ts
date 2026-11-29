@@ -460,6 +460,24 @@ export function createTables(db: CodemapDatabase) {
       has_finally INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
+    -- Statically resolvable EventEmitter registrations + emit sites.
+    -- Joined by synthesizeCallbackCalls when synthesis.heuristicCalls is on.
+    CREATE TABLE IF NOT EXISTS evented_calls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      method TEXT NOT NULL CHECK (method IN ('on','addListener','once','prependListener','emit')),
+      receiver TEXT NOT NULL,
+      event_name TEXT NOT NULL,
+      handler_name TEXT,
+      handler_kind TEXT CHECK (handler_kind IS NULL OR handler_kind IN ('identifier','inline')),
+      caller_name TEXT NOT NULL,
+      caller_scope TEXT NOT NULL,
+      line_start INTEGER NOT NULL,
+      column_start INTEGER NOT NULL,
+      column_end INTEGER NOT NULL,
+      scope_local_id INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS decorators (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -716,6 +734,10 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_async_calls_file ON async_calls(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_async_calls_loop ON async_calls(in_loop) WHERE in_loop = 1;
 
+    CREATE INDEX IF NOT EXISTS idx_evented_calls_event ON evented_calls(event_name, file_path);
+    CREATE INDEX IF NOT EXISTS idx_evented_calls_file ON evented_calls(file_path, line_start);
+    CREATE INDEX IF NOT EXISTS idx_evented_calls_receiver ON evented_calls(receiver, event_name);
+
     CREATE INDEX IF NOT EXISTS idx_try_catch_file ON try_catch(file_path, try_line_start);
     CREATE INDEX IF NOT EXISTS idx_try_catch_logs ON try_catch(catch_logs_only) WHERE catch_logs_only = 1;
 
@@ -781,6 +803,14 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column')",
       )
       .all().length !== 2,
+  // Earlier v41 builds lack the EventEmitter dispatch substrate. Without it
+  // unchanged files never re-parse and emitter edges silently never appear.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evented_calls'",
+      )
+      .get() == null,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -815,6 +845,7 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS decorators;
     DROP TABLE IF EXISTS try_catch;
     DROP TABLE IF EXISTS async_calls;
+    DROP TABLE IF EXISTS evented_calls;
     DROP TABLE IF EXISTS jsx_attributes;
     DROP TABLE IF EXISTS jsx_elements;
     DROP TABLE IF EXISTS module_cycles;
@@ -1612,6 +1643,50 @@ export function insertAsyncCalls(db: CodemapDatabase, rows: AsyncCallRow[]) {
         r.column_start,
         r.in_loop,
         r.in_try,
+        r.scope_local_id,
+      ),
+  );
+}
+
+/** One row of the `evented_calls` substrate (registration or emit site). */
+export interface EventedCallRow {
+  file_path: string;
+  method: "on" | "addListener" | "once" | "prependListener" | "emit";
+  /** Flattened callee receiver path (`bus`, `this.events`). */
+  receiver: string;
+  event_name: string;
+  handler_name: string | null;
+  handler_kind: "identifier" | "inline" | null;
+  caller_name: string;
+  caller_scope: string;
+  line_start: number;
+  column_start: number;
+  column_end: number;
+  scope_local_id: number;
+}
+
+export function insertEventedCalls(
+  db: CodemapDatabase,
+  rows: EventedCallRow[],
+) {
+  batchInsert(
+    db,
+    rows,
+    "INSERT INTO evented_calls (file_path, method, receiver, event_name, handler_name, handler_kind, caller_name, caller_scope, line_start, column_start, column_end, scope_local_id)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    (r, v) =>
+      v.push(
+        r.file_path,
+        r.method,
+        r.receiver,
+        r.event_name,
+        r.handler_name,
+        r.handler_kind,
+        r.caller_name,
+        r.caller_scope,
+        r.line_start,
+        r.column_start,
+        r.column_end,
         r.scope_local_id,
       ),
   );

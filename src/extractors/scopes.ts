@@ -80,6 +80,21 @@ export function createScopeTracker(filePath: string): ScopeTracker {
     currentScope() {
       return scopeStr;
     },
+    currentCallerName() {
+      let localId = stack.length ? stack[stack.length - 1]!.localId : 0;
+      while (localId !== 0) {
+        const scope = recorded[localId]!;
+        if (
+          scope.kind === "function" ||
+          scope.kind === "arrow" ||
+          scope.kind === "method"
+        ) {
+          return scope.owner_symbol_name ?? "<anonymous>";
+        }
+        localId = scope.parent_local_id ?? 0;
+      }
+      return "<module>";
+    },
     top() {
       return stack[stack.length - 1]?.name;
     },

@@ -248,7 +248,7 @@ Optional **`<state-dir>/config.{ts,js,json}`** (default `.codemap/config.*`; def
 
 **Exports:** `codemapUserConfigSchema`, `parseCodemapUserConfig`, `defineConfig`, and **`CodemapUserConfig`** (inferred type) from the package entry — see **`src/config.ts`** / **`dist/index.d.mts`**.
 
-**`synthesis.heuristicCalls`** (optional, default `false`) — when `true`, runs JSX parent→child callback-synthesis after each `resolveCalls` pass (`deleteHeuristicCalls` → `resolveCalls` → `synthesizeCallbackCalls`). When `false`, every resolve pass deletes all `provenance = 'heuristic'` rows index-wide before resolving. Opt-in recipe: `calls-including-heuristic`. Shipped [#164](https://github.com/stainless-code/codemap/pull/164). **Deferred (separate design):** EventEmitter and class `setState`→render callback heuristics. See [§ `calls`](#calls--function-scoped-call-edges-deduped-per-file-strict).
+**`synthesis.heuristicCalls`** (optional, default `false`) — when `true`, runs callback synthesis after each `resolveCalls` pass (`deleteHeuristicCalls` → `resolveCalls` → `synthesizeCallbackCalls`). Two passes insert `provenance = 'heuristic'` edges: JSX parent→child composition ([#164](https://github.com/stainless-code/codemap/pull/164)) and EventEmitter handler dispatch ([#318](https://github.com/stainless-code/codemap/issues/318)) joining `evented_calls` registrations to matching `.emit` sites. When `false`, every resolve pass deletes all `provenance = 'heuristic'` rows index-wide before resolving. Opt-in recipe: `calls-including-heuristic`. **Deferred (separate design):** class `setState`→render callback heuristics. See [§ `calls`](#calls--function-scoped-call-edges-deduped-per-file-strict) for the matching rules and limits.
 
 **Gates.** Copyable consumer-owned policies are documented in the [write your own gates guide](../apps/docs/content/guides/gates.mdx). No default gates ship. The optional `gates` array defines CI thresholds over queries. `codemap gate` resolves recipe IDs and params through the recipe registry and executes both recipe and inline SQL via the shared query engine. It compares each result count to the configured `max`, which defaults to zero. Scope defaults to `all`. Both scoped modes resolve the merge base with `HEAD`. `introduced` runs the same SQL and bindings against the shared audit snapshot cache and keeps head rows with keys absent at the base. `changed` uses the query changed-file set and requires a matching path column. Only an exceeded `error` threshold makes a completed evaluation fail CI. Audit reports structural deltas independently of gate config. CLI, MCP, HTTP, and the API evaluate the loaded configuration through `handleGate`. MCP sends the gate envelope in the first content block and appends freshness metadata separately. The shared formatter uses failed gates for SARIF and annotations, and orders failed gates before passed gates in markdown.
 
@@ -332,6 +332,14 @@ All base tables use `STRICT` mode; **`source_fts`** is an FTS5 virtual table (no
 Edges are deduped by lexical scope ID, callee name, and call kind within each file. If `foo` calls `bar` three times in the same lexical scope, only one row is stored. Calls in distinct lexical scopes can share the `<module>` label and still produce separate rows. `foo()` and `new Foo()` with the same callee name remain distinct rows. Same-named methods in different classes get distinct `caller_scope` values.
 
 **Call resolution:** `src/application/call-resolver.ts` runs after bindings on full rebuild and after incremental file updates. Incremental call resolution uses the union of the heritage and binding refresh scopes. Named import aliases bind through `import_specifiers`. A direct `namespace.member()` binds when its receiver is an unshadowed namespace import and the member resolves to an indexed export. Other member calls keep NULL resolution and stay out of the queue. The callee spelling is preserved. Unresolved sites are staged in `unresolved_calls`; `meta.unresolved_calls_residual` is the global queue `COUNT(*)`.
+
+**Callback synthesis** (`synthesis.heuristicCalls`) inserts heuristic rows after resolution and leaves them unresolved (`callee_symbol_id` NULL). JSX edges file the parent's file/scope against the rendered child. EventEmitter edges join `evented_calls` rows whose method is `emit` to registrations (`on` / `addListener` / `once` / `prependListener`) with the same event name:
+
+- **Event name** — equal after parse-time resolution of string literals (including substitution-free template literals) and same-file `const` bindings with string-literal initializers. Dynamic names (`emit(name)`, ``emit(`x-${y}`)``), member-expression names, and imported event-name constants are not synthesized.
+- **Receiver** — the same flattened path in the same file (`bus`, `this.events`), or across files the same imported binding: both sites import the same `imported_name` from the same resolved module, and that module exports the binding at module level. Aliases (`import { bus as events }`) match; member-path receivers are same-file only.
+- **Handler** — an identifier that resolves to a same-file function/const/let/var/method symbol or an imported binding, or an inline function. Inline handlers are attributed to the registration site's enclosing caller; a module-level inline handler is skipped.
+
+Emitter edges are filed under the emitting file and count against the same `MAX_HEURISTIC_EDGES_PER_FILE` cap as JSX edges. A scoped re-run also refreshes out-of-scope emitting files that still match a re-indexed registration, so handler changes propagate. A **renamed or removed** event name leaves its existing edge in the emitting file until that emitting file's own resolve pass clears it (`--full`, or an incremental index of that file); a re-index of only the registering file reaches emitting files that a _surviving_ registration still matches, not ones whose registration is gone. Not synthesized: `removeAllListeners` / `off` deregistration, wildcard or regex event names, member-expression handlers (`emitter.on('x', this.handler)`), `trigger` / `dispatchEvent` spelling, and emitters reached through a call result (`getBus().on(…)`).
 
 ### `unresolved_calls` — Staging queue for unresolved call sites (`STRICT`)
 
@@ -605,6 +613,20 @@ Every JSX element and attribute in `.tsx`/`.jsx` files. `parent_element_id` is f
 | ------------------- | ---- | ---------------------------------------------------------- |
 | element_id          | FK   | Owning `jsx_elements.id`                                   |
 | value_kind          | TEXT | `string` / `expression` / `boolean` / `spread` / `element` |
+
+### `evented_calls` — EventEmitter dispatch substrate (`STRICT`)
+
+Statically resolvable `on` / `addListener` / `once` / `prependListener` registrations and `emit` sites. `receiver` is the flattened callee path (`bus`, `this.events`, `app.bus`); `event_name` is a string literal (or substitution-free template literal) or a same-file `const` with a string-literal initializer. `handler_name` / `handler_kind` describe registration handlers (`identifier` vs `inline`; NULL on `emit` rows). Sites with a dynamic event name, a member-expression handler, or a non-path receiver are not recorded. Consumed by `synthesizeCallbackCalls` when `synthesis.heuristicCalls` is on; see [§ `calls`](#calls--function-scoped-call-edges-deduped-per-file-strict).
+
+| Column       | Type | Description                                                   |
+| ------------ | ---- | ------------------------------------------------------------- |
+| method       | TEXT | `on` / `addListener` / `once` / `prependListener` / `emit`    |
+| receiver     | TEXT | Flattened callee receiver path                                |
+| event_name   | TEXT | Resolved literal event name                                   |
+| handler_name | TEXT | Handler identifier; NULL for inline functions and `emit` rows |
+| handler_kind | TEXT | `identifier` / `inline`; NULL on `emit` rows                  |
+| caller_name  | TEXT | Enclosing function at the call site (same shape as `calls`)   |
+| caller_scope | TEXT | Dot-joined scope path at the call site                        |
 
 ### `async_calls` / `try_catch` / `decorators` / `jsdoc_tags` — Behavioral substrate (`STRICT`)
 
