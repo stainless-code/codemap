@@ -123,15 +123,28 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("refuses earlier v41 indexes missing the config rule-pack tables", () => {
+  it("repairs earlier v41 indexes missing the config rule-pack tables in place", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createSchema(db);
       db.run("DROP TABLE banned_import_rules");
       db.run("DROP TABLE banned_call_rules");
 
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+      // Both tables are additive and config-derived, so a missing pair is not
+      // worth a full re-parse: `createSchema` recreates them and the next index
+      // pass reconciles them from config.
+      expect(schemaNeedsRebuild(db)).toBe(false);
+      createSchema(db);
+      expect(
+        db
+          .query<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules') ORDER BY name",
+          )
+          .all(),
+      ).toEqual([
+        { name: "banned_call_rules" },
+        { name: "banned_import_rules" },
+      ]);
     } finally {
       closeDb(db);
     }

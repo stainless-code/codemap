@@ -300,6 +300,30 @@ async function withIndexLock<T>(
   }
 }
 
+/**
+ * Reconcile the config-derived rule tables (`boundary_rules`,
+ * `banned_import_rules` / `banned_call_rules`). Skipped when a table is absent
+ * so a mid-rebuild failure keeps the caller's original error rather than a
+ * "no such table".
+ */
+function reconcileConfigDerivedRules(
+  db: CodemapDatabase,
+  config: IndexContext["config"],
+): void {
+  const boundaryRulesTable = db
+    .query(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'boundary_rules'",
+    )
+    .get();
+  if (boundaryRulesTable) reconcileBoundaryRules(db, config.boundaries);
+  const rulePackTables = db
+    .query<{ n: number }>(
+      "SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules')",
+    )
+    .get();
+  if (rulePackTables?.n === 2) reconcileRulePacks(db, config.rules);
+}
+
 /** Inspect, refresh and read while holding the same queue slot and process lock. */
 export function runCodemapIndexIfNeeded<T>(
   selectMode: (
@@ -378,14 +402,15 @@ async function runCodemapIndexBody(
     if (previous !== undefined) invalidateIndexFingerprint(db);
   }
 
-  // Boundary rules track the resolved config exactly. The reconciler runs in
-  // `finally` because full rebuild calls `dropAll` inside `indexFiles` which
-  // wipes `boundary_rules` (config-derived); reconciling AFTER the index
+  // Boundary rules and rule packs track the resolved config exactly. The
+  // reconciler runs in `finally` because a full rebuild calls `dropAll` inside
+  // `indexFiles`, which wipes both (config-derived); reconciling AFTER the index
   // pipeline returns survives that drop on every code path.
   let result: Omit<IndexResult, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
+  let runFailed = false;
   try {
     if (mode === "full") {
       churnMode = "full";
@@ -542,19 +567,20 @@ async function runCodemapIndexBody(
         };
       }
     }
+  } catch (error) {
+    runFailed = true;
+    throw error;
   } finally {
-    const boundaryRulesTable = db
-      .query(
-        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'boundary_rules'",
-      )
-      .get();
-    if (boundaryRulesTable) reconcileBoundaryRules(db, config.boundaries);
-    const rulePackTables = db
-      .query<{ n: number }>(
-        "SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules')",
-      )
-      .get();
-    if (rulePackTables?.n === 2) reconcileRulePacks(db, config.rules);
+    try {
+      reconcileConfigDerivedRules(db, config);
+    } catch (reconcileError) {
+      // A failed reconcile must not replace the error that actually ended the
+      // run; the index is the caller's problem, the rule tables are ours.
+      if (!runFailed) throw reconcileError;
+      console.error(
+        `[rules] reconcile failed after the run errored: ${reconcileError instanceof Error ? reconcileError.message : String(reconcileError)}`,
+      );
+    }
   }
 
   const churnChanged = previous?.churn !== fingerprint.churn;

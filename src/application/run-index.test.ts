@@ -132,6 +132,38 @@ describe("runCodemapIndex", () => {
     }
   });
 
+  test("a reconcile failure does not mask the error that ended the run", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-run-index-reconcile-"));
+    const db = openCodemapDatabase(":memory:");
+    const errors: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...args) => {
+      errors.push(args.map(String).join(" "));
+    });
+    try {
+      const init = spawnSync("git", ["init", "--quiet"], { cwd: root });
+      expect(init.status).toBe(0);
+      writeFileSync(join(root, ".git", "index"), "");
+      const config = resolveCodemapConfig(root, {
+        rules: [{ kind: "banned-call", name: "no-eval", callee: "eval" }],
+      });
+      const rule = config.rules[0]!;
+      // Bypass config validation so the `finally` reconcile fails too: its
+      // duplicate name collides with the PRIMARY KEY.
+      initCodemap({ ...config, rules: [rule, rule] });
+      configureResolver(root, null);
+      createSchema(db);
+
+      await expect(
+        runCodemapIndex(db, { mode: "full", quiet: true }),
+      ).rejects.toThrow("git ls-files failed");
+      expect(errors.join("\n")).toContain("[rules] reconcile failed");
+    } finally {
+      spy.mockRestore();
+      db.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("incremental on empty DB creates schema first (no missing meta table)", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-run-index-"));
     writeFileSync(join(root, "package.json"), "{}");

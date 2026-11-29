@@ -9,9 +9,11 @@ Imports and calls matching a config-declared rule pack.
 
 Surfaces rows for the `rules:` entries declared in `.codemap/config.ts`. Each row is one match: a `banned-import` (`kind`) whose module specifier or resolved path matches the rule's `source`, or a `banned-call` whose `callee_name` matches the rule's `callee`. A rule's optional `from` glob scopes the match to specific files. Rows are predicates, not verdicts — `kind` and `rule_name` tell a gate or agent which rule matched.
 
-Rows include **`line`** (also aliased as **`line_start`** for the SARIF / annotation formatters), **`matched_value`** (the specifier, resolved path, or callee that matched), **`message`** (the rule's configured message, or `NULL`), **`reason`** (`banned_import_match` | `banned_call_match`), and **`evidence_json`** (the matched rule tuple) so agents can cite why the row fired without re-querying the rule tables.
+Rows include **`line`** (also aliased as **`line_start`** for the SARIF / annotation formatters), **`matched_value`** (the specifier, resolved path, or callee that matched), **`message`** (the rule's configured message, or `NULL`), **`reason`** (`banned_import_match` | `banned_call_match`), and **`evidence_json`** (the matched rule tuple) so agents can cite why the row fired without re-querying the rule tables. `banned-import` evidence carries `matched_via` — `import` for an import statement, `re-export` for a barrel.
 
-`banned-import` reads every import statement in `imports`, so bare specifiers (`import x from "lodash"`) are matched even when they never resolve to a project file. `banned-call` reads AST call edges in `calls` only — callback-synthesis edges (`provenance = 'heuristic'`) are excluded.
+`banned-import` reads every import statement in `imports`, so bare specifiers (`import x from "lodash"`) are matched even when they never resolve to a project file. It also reads barrel re-exports — `export { default } from "lodash"` and `export * from "lodash"` live in `exports.re_export_source`, not `imports`, and are matched from there with the re-exporting statement's line. `banned-call` reads AST call edges in `calls` only — callback-synthesis edges (`provenance = 'heuristic'`) are excluded.
+
+Both `// codemap-ignore-next-line rule-violations` and `codemap-ignore-file rule-violations` directives are honored; a suppressed match never becomes a row.
 
 ## Configure
 
@@ -39,7 +41,17 @@ export default defineConfig({
 });
 ```
 
-`from` defaults to `*` (every indexed file). `source` and `callee` are SQLite `GLOB` patterns — an exact string matches exactly, `*` / `?` / `[abc]` add glob semantics. Note that SQLite's `*` matches any sequence of characters **including `/`**, so `src/ui/*` matches at any depth; use `src/ui/[^/]*` to pin one path segment.
+`from` defaults to `*` (every indexed file). `source` and `callee` are SQLite `GLOB` patterns — an exact string matches exactly, `*` / `?` / `[abc]` add glob semantics. SQLite's `*` matches any sequence of characters **including `/`**, so `src/ui/*` matches at any depth. SQLite has no single-segment wildcard: `[^/]` consumes one character and a following `*` crosses `/` again, so `src/ui/[^/]*` still matches `src/ui/forms/Input.tsx`. To confine a query to direct children of one directory, filter twice in ad-hoc SQL:
+
+```sql
+SELECT file_path, source FROM imports
+WHERE file_path GLOB 'src/ui/*'
+  AND file_path NOT GLOB 'src/ui/*/*';
+```
+
+A `rule` is one glob per field, so a rule that must stay at one level needs one entry per directory (or an acceptably wide `from` plus a gate that reads `file_path`).
+
+Rules are reconciled on the next index pass. Editing `rules` alone is enough to trigger one: the auto-index freshness check hashes the resolved rule set, so an auto-indexing query refreshes the tables before it reads.
 
 ## Use
 
@@ -66,5 +78,6 @@ export default defineConfig({
 ## What it does not cover
 
 - Dynamic `import()` inside expressions — those land in `dynamic_imports`, not `imports`.
+- Re-export chains: a rule matches the specifier written in the re-exporting file, so banned `lodash` reached through `export * from "./inner"` (where `inner` itself re-exports `lodash`) is not a row. Ban the intermediate module or follow `re_export_chains`.
 - Specifier-level rules (e.g. "don't import this one named export") — use `unimported-exports` or ad-hoc SQL over `import_specifiers`.
 - Auto-fix. Rows are findings; the call is yours.

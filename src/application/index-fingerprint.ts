@@ -13,6 +13,7 @@ const META_INDEX_FINGERPRINT = "index_fingerprint";
 interface IndexFingerprint {
   extraction: string;
   boundaries: string;
+  rules: string;
   churn: string;
 }
 
@@ -260,6 +261,11 @@ export function computeIndexFingerprint(
       ]),
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
+    // Rule packs are reconciled into `banned_import_rules` /
+    // `banned_call_rules` on every pass and `.codemap/` is gitignored, so a
+    // rules edit never shows up in the git diff: this hash is the only
+    // staleness signal there is.
+    rules: hashContent(JSON.stringify(config.rules)),
     churn: hashContent(
       JSON.stringify([
         config.churn.halfLifeDays,
@@ -272,23 +278,33 @@ export function computeIndexFingerprint(
   };
 }
 
+/**
+ * Fingerprint parts, in `meta.index_fingerprint` order. An index written before
+ * `rules` joined the fingerprint carries three parts; its rule tables are
+ * unverified, so a missing `rules` part reads as changed and costs one
+ * incremental pass.
+ */
 export function readIndexFingerprint(
   db: CodemapDatabase,
 ): IndexFingerprint | undefined {
   const parts = getMeta(db, META_INDEX_FINGERPRINT)?.split(":");
-  if (parts?.length !== 3) return undefined;
-  const [extraction, boundaries, churn] = parts;
-  return { extraction, boundaries, churn };
+  if (parts?.length !== 3 && parts?.length !== 4) return undefined;
+  if (parts.length === 3) {
+    const [extraction, boundaries, churn] = parts;
+    return { extraction, boundaries, rules: "", churn };
+  }
+  const [extraction, boundaries, rules, churn] = parts;
+  return { extraction, boundaries, rules, churn };
 }
 
 export function persistIndexFingerprint(
   db: CodemapDatabase,
-  { extraction, boundaries, churn }: IndexFingerprint,
+  { extraction, boundaries, rules, churn }: IndexFingerprint,
 ): void {
   setMeta(
     db,
     META_INDEX_FINGERPRINT,
-    [extraction, boundaries, churn].join(":"),
+    [extraction, boundaries, rules, churn].join(":"),
   );
 }
 

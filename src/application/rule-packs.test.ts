@@ -20,6 +20,7 @@ import type { CodemapUserConfig } from "../config";
 import { closeDb, createTables, openDb, reconcileRulePacks } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
+import { readPreparedQuery } from "./query-freshness";
 import { runCodemapIndex } from "./run-index";
 
 const recipeSql = () =>
@@ -274,7 +275,7 @@ describe("rule-violations recipe", () => {
           message: null,
           reason: "banned_import_match",
           evidence_json:
-            '[{"rule_name":"no-local-log","kind":"banned-import","source_glob":"src/lib/log.ts","matched_value":"src/lib/log.ts"}]',
+            '[{"rule_name":"no-local-log","kind":"banned-import","source_glob":"src/lib/log.ts","matched_value":"src/lib/log.ts","matched_via":"import"}]',
         },
         {
           file_path: "src/ui/button.ts",
@@ -286,9 +287,75 @@ describe("rule-violations recipe", () => {
           message: "Use native helpers.",
           reason: "banned_import_match",
           evidence_json:
-            '[{"rule_name":"no-lodash","kind":"banned-import","source_glob":"lodash*","matched_value":"lodash/fp"}]',
+            '[{"rule_name":"no-lodash","kind":"banned-import","source_glob":"lodash*","matched_value":"lodash/fp","matched_via":"import"}]',
         },
       ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("matches the specifier even when the import also resolved to a file", () => {
+    const db = openDb();
+    try {
+      seedFiles(db, ["src/ui/button.ts", "src/lib/log.ts"]);
+      db.run(
+        "INSERT INTO imports (file_path, source, resolved_path, specifiers, line_number) VALUES ('src/ui/button.ts', './log', 'src/lib/log.ts', '[]', 4)",
+      );
+      reconcileRulePacks(db, [
+        {
+          kind: "banned-import",
+          name: "no-local-log",
+          from_glob: "src/**",
+          // The rule names the specifier as written, not the resolved file.
+          source_glob: "./log",
+          message: null,
+        },
+      ]);
+      const rows = db
+        .query<{ file_path: string; line: number; matched_value: string }>(
+          recipeSql(),
+        )
+        .all();
+      expect(
+        rows.map(({ file_path, line, matched_value }) => ({
+          file_path,
+          line,
+          matched_value,
+        })),
+      ).toEqual([
+        { file_path: "src/ui/button.ts", line: 4, matched_value: "./log" },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("honors file-scope and next-line suppressions", () => {
+    const db = openDb();
+    try {
+      seedFiles(db, ["src/ui/button.ts", "src/server/db.ts"]);
+      db.run(
+        "INSERT INTO imports (file_path, source, resolved_path, specifiers, line_number) VALUES ('src/ui/button.ts', 'lodash', NULL, '[]', 2), ('src/ui/button.ts', 'lodash', NULL, '[]', 3), ('src/server/db.ts', 'lodash', NULL, '[]', 5)",
+      );
+      db.run(
+        "INSERT INTO suppressions (file_path, line_number, recipe_id) VALUES ('src/ui/button.ts', 3, 'rule-violations'), ('src/server/db.ts', 0, 'rule-violations')",
+      );
+      reconcileRulePacks(db, [
+        {
+          kind: "banned-import",
+          name: "no-lodash",
+          from_glob: "src/**",
+          source_glob: "lodash",
+          message: null,
+        },
+      ]);
+      const rows = db
+        .query<{ file_path: string; line: number }>(recipeSql())
+        .all();
+      expect(
+        rows.map((row) => ({ file_path: row.file_path, line: row.line })),
+      ).toEqual([{ file_path: "src/ui/button.ts", line: 2 }]);
     } finally {
       closeDb(db);
     }
@@ -442,6 +509,210 @@ describe("rule packs — index wiring", () => {
         )
         .all();
       expect(rows).toEqual([{ name: "no-lodash", source_glob: "lodash" }]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("repairs an index missing the rule tables on an incremental run", async () => {
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-lodash",
+            from: "src/**",
+            source: "lodash",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      // An index written before rule packs existed: the tables are absent,
+      // everything else is current.
+      db.run("DROP TABLE banned_import_rules");
+      db.run("DROP TABLE banned_call_rules");
+
+      const result = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect(result.mode).toBe("incremental");
+      expect(
+        db
+          .query<{ name: string }>("SELECT name FROM banned_import_rules")
+          .all(),
+      ).toEqual([{ name: "no-lodash" }]);
+      expect(
+        db
+          .query<{ n: number }>("SELECT COUNT(*) AS n FROM banned_call_rules")
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("auto-indexes when only the rules change", async () => {
+    initCodemap(resolveCodemapConfig(projectRoot, { include: ["**/*.ts"] }));
+    const first = openDb();
+    try {
+      await runCodemapIndex(first, { mode: "full", quiet: true });
+      expect(first.query(recipeSql()).all()).toEqual([]);
+    } finally {
+      closeDb(first);
+    }
+
+    // `.codemap/` is gitignored, so a rules edit never reaches the git diff:
+    // the fingerprint is the only signal that the tables are behind.
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-lodash",
+            from: "src/**",
+            source: "lodash",
+          },
+        ],
+      }),
+    );
+    const modes: string[] = [];
+    const rows = await readPreparedQuery((freshness) => {
+      modes.push(freshness?.auto_indexed?.mode ?? "none");
+      const db = openDb();
+      try {
+        return db.query(recipeSql()).all();
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
+    expect(modes).toEqual(["incremental"]);
+    expect(rows.map((row) => (row as { rule_name: string }).rule_name)).toEqual(
+      ["no-lodash"],
+    );
+  });
+
+  it("honors codemap-ignore directives from indexed source", async () => {
+    writeFileSync(
+      join(projectRoot, "src", "suppressed-file.ts"),
+      '// codemap-ignore-file rule-violations\nimport pad from "left-pad";\nexport const a = pad;\n',
+    );
+    writeFileSync(
+      join(projectRoot, "src", "suppressed-line.ts"),
+      '// codemap-ignore-next-line rule-violations\nimport pad from "left-pad";\nexport const b = pad;\n',
+    );
+    writeFileSync(
+      join(projectRoot, "src", "reported.ts"),
+      'import pad from "left-pad";\nexport const c = pad;\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-left-pad",
+            from: "src/**",
+            source: "left-pad",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      const rows = db
+        .query<{ file_path: string; line: number }>(recipeSql())
+        .all();
+      expect(
+        rows.map((row) => ({ file_path: row.file_path, line: row.line })),
+      ).toEqual([{ file_path: "src/reported.ts", line: 1 }]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("records member callees with their object path", async () => {
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-call",
+            name: "no-console-debug",
+            from: "src/**",
+            callee: "console.debug",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      const rows = db
+        .query<{ file_path: string; line: number; matched_value: string }>(
+          recipeSql(),
+        )
+        .all();
+      expect(
+        rows.map(({ file_path, line, matched_value }) => ({
+          file_path,
+          line,
+          matched_value,
+        })),
+      ).toEqual([
+        {
+          file_path: "src/consumer.ts",
+          line: 3,
+          matched_value: "console.debug",
+        },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("matches barrel re-exports of a banned module", async () => {
+    writeFileSync(
+      join(projectRoot, "src", "barrel.ts"),
+      'export { default } from "left-pad";\nexport * from "left-pad/fp";\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-left-pad",
+            from: "src/**",
+            source: "left-pad*",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      const rows = db
+        .query<{ file_path: string; line: number; matched_value: string }>(
+          recipeSql(),
+        )
+        .all();
+      expect(
+        rows.map(({ file_path, line, matched_value }) => ({
+          file_path,
+          line,
+          matched_value,
+        })),
+      ).toEqual([
+        { file_path: "src/barrel.ts", line: 1, matched_value: "left-pad" },
+        { file_path: "src/barrel.ts", line: 2, matched_value: "left-pad/fp" },
+      ]);
     } finally {
       closeDb(db);
     }

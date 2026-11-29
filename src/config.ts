@@ -296,6 +296,25 @@ export const codemapUserConfigSchema = z
             .describe("Calls whose callee name matches `callee`."),
         ]),
       )
+      .superRefine((rules, ctx) => {
+        // `name` is the PRIMARY KEY of both rule tables and is surfaced as
+        // `rule_name`, so a per-kind duplicate would fail the INSERT with a raw
+        // UNIQUE error from inside the index run instead of naming the entry.
+        const firstIndexByKey = new Map<string, number>();
+        rules.forEach((rule, index) => {
+          const key = `${rule.kind} ${rule.name}`;
+          const firstIndex = firstIndexByKey.get(key);
+          if (firstIndex === undefined) {
+            firstIndexByKey.set(key, index);
+            return;
+          }
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "name"],
+            message: `Duplicate ${rule.kind} rule name "${rule.name}" (also at rules.${firstIndex}); names must be unique within a kind.`,
+          });
+        });
+      })
       .optional()
       .describe(
         "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and joined against `imports` / `calls` by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",

@@ -1,3 +1,5 @@
+-- Honors `// codemap-ignore-{next-line,file} rule-violations` via the
+-- suppressions LEFT JOIN on each branch.
 SELECT
   i.file_path AS file_path,
   i.line_number AS line,
@@ -18,13 +20,52 @@ SELECT
       'matched_value', CASE
         WHEN i.source GLOB r.source_glob THEN i.source
         ELSE i.resolved_path
-      END
+      END,
+      'matched_via', 'import'
     )
   ) AS evidence_json
 FROM imports i
 JOIN banned_import_rules r
   ON i.file_path GLOB r.from_glob
  AND (i.source GLOB r.source_glob OR i.resolved_path GLOB r.source_glob)
+LEFT JOIN suppressions sup
+  ON sup.file_path = i.file_path
+ AND sup.recipe_id = 'rule-violations'
+ AND (sup.line_number = 0 OR sup.line_number = i.line_number)
+WHERE sup.id IS NULL
+UNION ALL
+-- Barrel re-exports (`export … from "mod"`, `export * from "mod"`) never reach
+-- `imports`, so read the specifier from `exports` directly. One row per
+-- re-exporting statement, not per exported name.
+SELECT DISTINCT
+  e.file_path,
+  e.line_start AS line,
+  e.line_start AS line_start,
+  r.name,
+  'banned-import',
+  e.re_export_source,
+  r.message,
+  'banned_import_match',
+  json_array(
+    json_object(
+      'rule_name', r.name,
+      'kind', 'banned-import',
+      'source_glob', r.source_glob,
+      'matched_value', e.re_export_source,
+      'matched_via', 're-export'
+    )
+  )
+FROM exports e
+JOIN banned_import_rules r
+  ON e.file_path GLOB r.from_glob
+ AND e.re_export_source GLOB r.source_glob
+LEFT JOIN suppressions sup
+  ON sup.file_path = e.file_path
+ AND sup.recipe_id = 'rule-violations'
+ AND (sup.line_number = 0 OR sup.line_number = e.line_start)
+WHERE e.is_re_export = 1
+  AND e.re_export_source IS NOT NULL
+  AND sup.id IS NULL
 UNION ALL
 SELECT
   c.file_path,
@@ -47,5 +88,10 @@ FROM calls c
 JOIN banned_call_rules r
   ON c.file_path GLOB r.from_glob
  AND c.callee_name GLOB r.callee_glob
+LEFT JOIN suppressions sup
+  ON sup.file_path = c.file_path
+ AND sup.recipe_id = 'rule-violations'
+ AND (sup.line_number = 0 OR sup.line_number = c.line_start)
 WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  AND sup.id IS NULL
 ORDER BY kind, rule_name, file_path, line;

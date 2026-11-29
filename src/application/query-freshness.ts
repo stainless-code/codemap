@@ -48,6 +48,7 @@ function inspectIndex(
   if (diff === null) return "full";
   if (
     previous.boundaries !== current.boundaries ||
+    previous.rules !== current.rules ||
     previous.churn !== current.churn ||
     diff.changed.length > 0 ||
     diff.deleted.length > 0

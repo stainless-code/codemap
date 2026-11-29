@@ -853,15 +853,6 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
       )
       .all().length !== 1,
-  // Earlier v41 builds lack the config-derived rule-pack tables. Without
-  // them unchanged indexes never persist config rules and the
-  // rule-violations recipe has nothing to join.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules')",
-      )
-      .all().length !== 2,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -987,31 +978,16 @@ export function reconcileBoundaryRules(
   }
 }
 
-/** One row in `banned_import_rules`. Shape mirrors a resolved banned-import rule. */
-export interface BannedImportRuleRow {
-  name: string;
-  from_glob: string;
-  source_glob: string;
-  message: string | null;
-}
-
-/** One row in `banned_call_rules`. Shape mirrors a resolved banned-call rule. */
-export interface BannedCallRuleRow {
-  name: string;
-  from_glob: string;
-  callee_glob: string;
-  message: string | null;
-}
-
 /**
  * Replace `banned_import_rules` / `banned_call_rules` with the resolved config
  * rules — config is the single source of truth, these tables are denormalised
  * lookups. Idempotent; cheap (one row per declared rule).
  *
- * Atomic via SAVEPOINT across both tables: a duplicate `name` (PRIMARY KEY
- * collision — Zod doesn't dedupe) would otherwise wipe the previous good state
- * and leave the tables half-populated. SAVEPOINT works inside or outside an
- * open transaction, so callers don't need to coordinate.
+ * Atomic via SAVEPOINT across both tables: a duplicate `name` — config
+ * validation rejects per-kind duplicates, but this function is exported for
+ * direct callers — would otherwise wipe the previous good state and leave the
+ * tables half-populated. SAVEPOINT works inside or outside an open transaction,
+ * so callers don't need to coordinate.
  */
 export function reconcileRulePacks(
   db: CodemapDatabase,

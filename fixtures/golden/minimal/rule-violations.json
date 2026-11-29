@@ -19,7 +19,7 @@
     "matched_value": "../../utils/date",
     "message": "Use the shared clock instead of the date util.",
     "reason": "banned_import_match",
-    "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\"}]"
+    "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\",\"matched_via\":\"import\"}]"
   },
   {
     "file_path": "src/components/shop/ShopButton.tsx",
@@ -30,6 +30,6 @@
     "matched_value": "../../utils/date",
     "message": "Use the shared clock instead of the date util.",
     "reason": "banned_import_match",
-    "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\"}]"
+    "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\",\"matched_via\":\"import\"}]"
   }
 ]

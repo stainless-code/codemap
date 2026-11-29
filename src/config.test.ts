@@ -311,6 +311,30 @@ describe("resolveCodemapConfig", () => {
       }),
     ).toThrow(/Unrecognized key|extra/i);
   });
+
+  it("rejects two rules of one kind sharing a name, naming the entry", () => {
+    expect(() =>
+      resolveCodemapConfig(dir, {
+        rules: [
+          { kind: "banned-import", name: "no-lodash", source: "lodash" },
+          { kind: "banned-import", name: "no-lodash", source: "lodash/fp" },
+        ],
+      }),
+    ).toThrow(/rules\.1\.name: Duplicate banned-import rule name "no-lodash"/);
+  });
+
+  it("allows the same name in both kinds — each table is keyed separately", () => {
+    const r = resolveCodemapConfig(dir, {
+      rules: [
+        { kind: "banned-import", name: "no-lodash", source: "lodash" },
+        { kind: "banned-call", name: "no-lodash", callee: "lodash" },
+      ],
+    });
+    expect(r.rules.map((rule) => rule.kind)).toEqual([
+      "banned-import",
+      "banned-call",
+    ]);
+  });
 });
 
 describe("loadUserConfig", () => {
