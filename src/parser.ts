@@ -41,6 +41,7 @@ import {
   createComponentDetector,
 } from "./extractors/components";
 import { dynamicImportsExtractor } from "./extractors/dynamic-imports";
+import { eventedCallsExtractor } from "./extractors/evented-calls";
 import { extractVisibility } from "./extractors/jsdoc";
 import { jsxExtractor } from "./extractors/jsx";
 import { markersExtractor } from "./extractors/markers";
@@ -76,6 +77,7 @@ interface ExtractedData {
   dynamicImports: DynamicImportRow[];
   jsxElements: import("./extractors/jsx").ParsedJsxElement[];
   jsxAttributes: import("./extractors/jsx").ParsedJsxAttribute[];
+  eventedCalls: import("./extractors/evented-calls").ParsedEventedCall[];
   asyncCalls: import("./extractors/behavioral").ParsedAsyncCall[];
   tryCatchRows: import("./extractors/behavioral").ParsedTryCatch[];
   decorators: import("./extractors/behavioral").ParsedDecorator[];
@@ -137,6 +139,7 @@ const EXTRACTORS: readonly TierExtractor[] = [
   componentsExtractor,
   referencesExtractor,
   jsxExtractor,
+  eventedCallsExtractor,
   dynamicImportsExtractor,
   commonjsRequireExtractor,
   behavioralExtractor,
@@ -183,6 +186,8 @@ export function extractFileData(
   const dynamicImports: DynamicImportRow[] = [];
   const jsxElements: import("./extractors/jsx").ParsedJsxElement[] = [];
   const jsxAttributes: import("./extractors/jsx").ParsedJsxAttribute[] = [];
+  const eventedCalls: import("./extractors/evented-calls").ParsedEventedCall[] =
+    [];
   const asyncCalls: import("./extractors/behavioral").ParsedAsyncCall[] = [];
   const tryCatchRows: import("./extractors/behavioral").ParsedTryCatch[] = [];
   const decorators: import("./extractors/behavioral").ParsedDecorator[] = [];
@@ -247,6 +252,7 @@ export function extractFileData(
     defaultExportedNames,
     symbols,
     imports,
+    importSpecifiers,
     exports,
     components,
     markers,
@@ -260,6 +266,7 @@ export function extractFileData(
     dynamicImports,
     jsxElements,
     jsxAttributes,
+    eventedCalls,
     asyncCalls,
     tryCatchRows,
     decorators,
@@ -314,6 +321,7 @@ export function extractFileData(
     dynamicImports,
     jsxElements,
     jsxAttributes,
+    eventedCalls,
     asyncCalls,
     tryCatchRows,
     decorators,

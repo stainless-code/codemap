@@ -58,6 +58,7 @@
     "src/db.ts:CssKeyframeRow",
     "src/extractors/jsx.ts:ParsedJsxElement",
     "src/extractors/jsx.ts:ParsedJsxAttribute",
+    "src/extractors/evented-calls.ts:ParsedEventedCall",
     "src/extractors/behavioral.ts:ParsedAsyncCall",
     "src/extractors/behavioral.ts:ParsedTryCatch",
     "src/extractors/behavioral.ts:ParsedDecorator",

@@ -58,6 +58,7 @@ export interface ParsedFile {
   dynamicImports?: DynamicImportRow[];
   jsxElements?: import("./extractors/jsx").ParsedJsxElement[];
   jsxAttributes?: import("./extractors/jsx").ParsedJsxAttribute[];
+  eventedCalls?: import("./extractors/evented-calls").ParsedEventedCall[];
   asyncCalls?: import("./extractors/behavioral").ParsedAsyncCall[];
   tryCatchRows?: import("./extractors/behavioral").ParsedTryCatch[];
   decorators?: import("./extractors/behavioral").ParsedDecorator[];

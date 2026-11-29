@@ -42,6 +42,7 @@ export type ParsedFilePayload = Pick<
   | "hasSideEffects"
   | "jsxElements"
   | "jsxAttributes"
+  | "eventedCalls"
   | "asyncCalls"
   | "tryCatchRows"
   | "decorators"

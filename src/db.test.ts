@@ -86,6 +86,43 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("refuses earlier v41 indexes missing the evented_calls substrate", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("DROP TABLE evented_calls");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(
+        db
+          .query<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evented_calls'",
+          )
+          .get()?.name,
+      ).toBe("evented_calls");
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("refuses earlier v41 indexes missing the receiver identity columns", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("DROP INDEX idx_evented_calls_key");
+      db.run("ALTER TABLE evented_calls DROP COLUMN receiver_key");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("getAllFileHashes is empty on fresh DB", () => {
     const db = openCodemapDatabase(":memory:");
     try {

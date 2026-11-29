@@ -7,6 +7,7 @@ import type {
   ExportRow,
   FunctionParamRow,
   ImportRow,
+  ImportSpecifierRow,
   MarkerRow,
   ReferenceRow,
   RuntimeMarkerRow,
@@ -21,6 +22,7 @@ import type {
   ParsedJsdocTag,
   ParsedTryCatch,
 } from "./behavioral";
+import type { ParsedEventedCall } from "./evented-calls";
 import type { ParsedJsxAttribute, ParsedJsxElement } from "./jsx";
 
 /**
@@ -105,6 +107,11 @@ export interface ScopeTracker {
   currentParent(): string | null;
   /** Dot-joined path outermost→innermost, e.g. `"OuterClass.method.foo"`. */
   currentScope(): string;
+  /**
+   * Name of the innermost enclosing function / arrow / method scope, or
+   * `<module>` outside functions. Used by `calls` and `evented_calls` rows.
+   */
+  currentCallerName(): string;
   top(): string | undefined;
   /** Per-file scope id of the innermost scope. `0` = module scope. */
   currentLocalId(): number;
@@ -133,6 +140,8 @@ export interface ExtractContext {
 
   readonly symbols: SymbolRow[];
   readonly imports: ImportRow[];
+  /** Per-specifier import rows — local binding names + kind. */
+  readonly importSpecifiers: ImportSpecifierRow[];
   readonly exports: ExportRow[];
   readonly components: ComponentRow[];
   readonly markers: MarkerRow[];
@@ -147,6 +156,7 @@ export interface ExtractContext {
 
   readonly jsxElements: ParsedJsxElement[];
   readonly jsxAttributes: ParsedJsxAttribute[];
+  readonly eventedCalls: ParsedEventedCall[];
   readonly asyncCalls: ParsedAsyncCall[];
   readonly tryCatchRows: ParsedTryCatch[];
   readonly decorators: ParsedDecorator[];
