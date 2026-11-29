@@ -8,15 +8,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { createCodemap, runCodemapIndex } from "./api";
 import { readIndexFreshness } from "./application/index-freshness";
+import { readPreparedQuery } from "./application/query-freshness";
 import { getQueryRecipeSql } from "./application/query-recipes";
 import { createReindexOnChange, runWatchLoop } from "./application/watcher";
 import type { WatchBackend } from "./application/watcher";
 import type { CodemapUserConfig } from "./config";
-import { closeDb, openDb } from "./db";
+import { closeDb, openDb, upsertQueryBaseline } from "./db";
 import { openCodemapDatabase } from "./sqlite-db";
 import { fixtureGitEnv } from "./test-helpers/git-env";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
@@ -30,6 +31,13 @@ function fixtureGit(root: string, ...args: string[]): void {
     env: fixtureGitEnv(),
   });
   expect(result.status, result.stderr).toBe(0);
+}
+
+function writeFixtureFiles(root: string, files: Record<string, string>): void {
+  for (const [path, source] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), source);
+  }
 }
 
 function commitFixture(root: string, ...files: string[]): void {
@@ -295,6 +303,200 @@ describe("createCodemap", () => {
       }
     },
   );
+
+  const resolverInputs: {
+    input: string;
+    files: Record<string, string>;
+    change: Record<string, string>;
+    source: string;
+    stale: string;
+    fresh: string;
+  }[] = [
+    {
+      input: "an inherited tsconfig paths map",
+      files: {
+        "tsconfig.json": JSON.stringify({ extends: "./tsconfig.base.json" }),
+        "tsconfig.base.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./old/*"] } },
+        }),
+        "old/target.ts": "export const target = 'old';",
+        "new/target.ts": "export const target = 'new';",
+        "source.ts":
+          "import { target } from '@local/target';\nexport const use = target;",
+      },
+      change: {
+        "tsconfig.base.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./new/*"] } },
+        }),
+      },
+      source: "@local/target",
+      stale: "old/target.ts",
+      fresh: "new/target.ts",
+    },
+    {
+      input: "a root package.json imports map",
+      files: {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./a.ts" },
+        }),
+        "a.ts": "export const target = 'a';",
+        "b.ts": "export const target = 'b';",
+        "source.ts":
+          "import { target } from '#target';\nexport const use = target;",
+      },
+      change: {
+        "package.json": JSON.stringify({
+          name: "resolver-fixture",
+          imports: { "#target": "./b.ts" },
+        }),
+      },
+      source: "#target",
+      stale: "a.ts",
+      fresh: "b.ts",
+    },
+  ];
+
+  test.each(resolverInputs)(
+    "refreshes imports when $input changes",
+    async (entry) => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-api-resolver-"));
+      try {
+        writeFixtureFiles(root, entry.files);
+        fixtureGit(root, "init", "-q");
+        commitFixture(root, ".");
+        const cm = await createCodemap({ root });
+        await cm.index({ mode: "full", quiet: true });
+        const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+        expect(cm.query(sql)).toEqual([
+          { source: entry.source, resolved_path: entry.stale },
+        ]);
+
+        writeFixtureFiles(root, entry.change);
+        const automatic = await cm.queryAsync(sql);
+        await cm.index({ mode: "full", quiet: true });
+        const manual = cm.query(sql);
+        expect(automatic.rows).toEqual([
+          { source: entry.source, resolved_path: entry.fresh },
+        ]);
+        expect(automatic.rows).toEqual(manual);
+        expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("resolves tsconfig aliases against the new paths after an automatic rebuild", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-resolver-"));
+    try {
+      writeFixtureFiles(root, {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./old/*"] } },
+        }),
+        "old/target.ts": "export const target = 'old';",
+        "new/target.ts": "export const target = 'new';",
+        "source.ts":
+          "import { target } from '@local/target';\nexport const use = target;",
+      });
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, ".");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      const sql = "SELECT source, resolved_path FROM imports ORDER BY source";
+      expect(cm.query(sql)).toEqual([
+        { source: "@local/target", resolved_path: "old/target.ts" },
+      ]);
+
+      writeFileSync(
+        join(root, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: { paths: { "@local/*": ["./new/*"] } },
+        }),
+      );
+      const automatic = await cm.queryAsync(sql);
+      expect(automatic.rows).toEqual([
+        { source: "@local/target", resolved_path: "new/target.ts" },
+      ]);
+      expect(automatic.index_freshness?.auto_indexed?.mode).toBe("full");
+      // The fingerprint published by the rebuild must describe the new data.
+      expect((await cm.queryAsync(sql)).index_freshness?.auto_indexed).toBe(
+        undefined,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("runs the prepared-query callback once when freshness changes mid-read", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-api-callback-"));
+    try {
+      const file = join(root, "source.ts");
+      writeFileSync(file, "export const First = 1;");
+      fixtureGit(root, "init", "-q");
+      commitFixture(root, "source.ts");
+      const cm = await createCodemap({ root });
+      await cm.index({ mode: "full", quiet: true });
+      // Stale before the read, so the refresh runs before the callback.
+      writeFileSync(file, "export const Second = 2;");
+
+      let callbacks = 0;
+      let outputs = 0;
+      let baselineWrites = 0;
+      const log = console.log;
+      console.log = () => {
+        outputs++;
+      };
+      try {
+        await readPreparedQuery((freshness) => {
+          callbacks++;
+          // Another freshness change inside the callback must not replay it.
+          writeFileSync(file, "export const Third = 3;");
+          console.log("query output");
+          const db = openDb();
+          try {
+            upsertQueryBaseline(db, {
+              name: "during-read",
+              recipe_id: null,
+              sql: "SELECT 1",
+              rows_json: "[]",
+              row_count: 0,
+              git_ref: null,
+              created_at: 1,
+            });
+            baselineWrites++;
+          } finally {
+            closeDb(db);
+          }
+          return freshness;
+        });
+      } finally {
+        console.log = log;
+      }
+
+      expect(callbacks).toBe(1);
+      expect(outputs).toBe(1);
+      expect(baselineWrites).toBe(1);
+      // The edit made inside the callback is real: the next read refreshes it.
+      // This is the work a retry would have duplicated inside the callback.
+      const next = await cm.queryAsync("SELECT 1");
+      expect(next.index_freshness?.auto_indexed?.mode).toBe("incremental");
+      const db = openDb();
+      try {
+        expect(
+          db
+            .query<{ n: number }>(
+              "SELECT count(*) AS n FROM query_baselines WHERE name = 'during-read'",
+            )
+            .get(),
+        ).toEqual({ n: 1 });
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   test("refreshes churn when HEAD advances after a working-tree refresh", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-api-churn-"));

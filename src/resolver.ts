@@ -210,9 +210,21 @@ export function createModuleResolver(
     );
   }
 
-  /** Refresh filesystem lookups before resolving imports after a file-set change. */
+  /**
+   * Drop cached resolvers so the next lookup re-reads the tsconfig (and every
+   * file it `extends`) plus the project `package.json` maps from disk.
+   *
+   * `clearCache()` empties the resolver's lookup caches only, and whether it
+   * reloads config contents is undocumented. A full rebuild runs because the
+   * extraction fingerprint — which covers resolver inputs — changed, so each
+   * factory is rebuilt from those contents: a persisted `resolved_path` must
+   * describe what the new fingerprint was computed from. Local resolvers from
+   * {@link createLocalModuleResolver} belong to a single run and are not kept.
+   */
   function refreshModuleResolution(): void {
-    for (const resolver of Object.values(resolvers)) resolver?.clearCache();
+    for (const key of Object.keys(resolvers) as (keyof ResolverCache)[]) {
+      delete resolvers[key];
+    }
   }
 
   /** Resolve local imports without searching node_modules. */

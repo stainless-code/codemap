@@ -307,22 +307,66 @@ function readTsconfigPathAliases(tsconfigPath: string | null): string[] {
     : (findTsconfigPathAliases(resolve(tsconfigPath), new Set()) ?? []);
 }
 
-function findTsconfigPathAliases(
+/** Tolerant tsconfig read; `undefined` when the file is missing or malformed. */
+function readTsconfig(
   configPath: string,
-  active: Set<string>,
-): string[] | undefined {
-  let identity: string;
-  let config: z.infer<typeof tsconfigSchema>;
+): z.infer<typeof tsconfigSchema> | undefined {
   try {
-    identity = realpathSync(configPath);
-    if (active.has(identity)) return undefined;
     const parsed = tsconfigSchema.safeParse(
       JSON.parse(
         stripJsonCommentsAndTrailingCommas(readFileSync(configPath, "utf8")),
       ),
     );
-    if (!parsed.success) return undefined;
-    config = parsed.data;
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Every config file the resolver reads for `configPath`: the file itself plus
+ * each `extends` target, resolved like {@link findTsconfigPathAliases} (which
+ * covers relative paths and package-style specifiers). Paths are real paths.
+ */
+export function resolveTsconfigChain(configPath: string): string[] {
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  const pending = [configPath];
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    let real: string;
+    try {
+      real = realpathSync(current);
+    } catch {
+      real = resolve(current);
+    }
+    if (seen.has(real)) continue;
+    seen.add(real);
+    chain.push(real);
+    const config = readTsconfig(current);
+    if (config === undefined) continue;
+    const bases =
+      typeof config.extends === "string"
+        ? [config.extends]
+        : (config.extends ?? []);
+    for (const base of bases) {
+      const basePath = resolveTsconfigBase(dirname(current), base);
+      if (basePath !== undefined) pending.push(basePath);
+    }
+  }
+  return chain;
+}
+
+function findTsconfigPathAliases(
+  configPath: string,
+  active: Set<string>,
+): string[] | undefined {
+  let identity: string;
+  const config = readTsconfig(configPath);
+  if (config === undefined) return undefined;
+  try {
+    identity = realpathSync(configPath);
+    if (active.has(identity)) return undefined;
   } catch {
     return undefined;
   }

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import nodenextGolden from "../fixtures/golden/resolution/nodenext.json";
 import symlinkGolden from "../fixtures/golden/resolution/symlink-root.json";
 import { createCodemap } from "./api";
-import { resolveModuleSpecifier } from "./resolver";
+import { createModuleResolver, resolveModuleSpecifier } from "./resolver";
 import {
   resetRuntimeForTest,
   installCodemapTestTeardown,
@@ -98,6 +98,49 @@ test("JS importers keep the named .js file when a same-named .ts sibling exists"
     { from_path: "consumer.js", to_path: "worker.js" },
     { from_path: "consumer.ts", to_path: "worker.ts" },
   ]);
+});
+
+test("refreshing module resolution re-reads tsconfig and package manifests", () => {
+  const root = temporaryDirectory();
+  writeFileSync(join(root, "source.ts"), "export const use = 1;\n");
+  writeFileSync(
+    join(root, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@local/*": ["./old/*"] } } }),
+  );
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    JSON.stringify({ extends: "./tsconfig.base.json" }),
+  );
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "fixture", imports: { "#target": "./a.ts" } }),
+  );
+  for (const file of ["old/target.ts", "new/target.ts", "a.ts", "b.ts"]) {
+    mkdirSync(join(root, file, ".."), { recursive: true });
+    writeFileSync(join(root, file), "export const target = 1;\n");
+  }
+
+  const resolver = createModuleResolver(root, join(root, "tsconfig.json"));
+  const source = join(root, "source.ts");
+  expect(resolver.resolveModuleSpecifier(source, "@local/target")).toBe(
+    "old/target.ts",
+  );
+  expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("a.ts");
+
+  writeFileSync(
+    join(root, "tsconfig.base.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@local/*": ["./new/*"] } } }),
+  );
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "fixture", imports: { "#target": "./b.ts" } }),
+  );
+  resolver.refreshModuleResolution();
+
+  expect(resolver.resolveModuleSpecifier(source, "@local/target")).toBe(
+    "new/target.ts",
+  );
+  expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("b.ts");
 });
 
 test("legacy package entry points use main for require and module for import", async () => {

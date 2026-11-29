@@ -23,9 +23,9 @@ codemap unlock                  # clear stale index.lock
 
 ## query
 
-Queries, recipes, and batches build a missing index and refresh it when indexed files change. A refresh uses incremental indexing when possible. Codemap reports the mode, file count, and elapsed time on stderr.
+Queries, recipes, and batches build a missing index and refresh it when indexed files change. A refresh uses incremental indexing when possible. A change to a resolver input — the configured tsconfig, a project file it inherits through `extends`, or a project `package.json` — rebuilds the index in full, because unchanged importers must be resolved again. Codemap reports the mode, file count, and elapsed time on stderr.
 
-With `--json` or `--format json`, SQL rows go to stdout as a JSON array in every index state. The indexing report is a single plain-text line on stderr, for example `Auto-indexed (incremental) 1 file(s) in 12ms.` Pass `--no-auto-index` to query the current index without refreshing it.
+With `--json` or `--format json`, SQL rows go to stdout as a JSON array in every index state. The indexing report is a single plain-text line on stderr, for example `Auto-indexed (incremental) 1 file(s) in 12ms.` Pass `--no-auto-index` to query the current index without refreshing it. Dependency changes under `node_modules` are not detected; run `codemap --full` after reinstalling packages.
 
 ```bash
 codemap query --json "<SQL>"

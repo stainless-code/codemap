@@ -37,6 +37,10 @@ function inspectIndex(
     config,
     getCurrentCommit(config.root),
   );
+  // Resolver inputs — the configured tsconfig, every file it `extends`, and
+  // project package manifests — live in `extraction`. The full rebuild this
+  // forces re-creates the module resolver before resolving imports, so the
+  // refreshed `resolved_path` values match the fingerprint that is persisted.
   if (previous?.extraction !== current.extraction) return "full";
 
   const diff = getChangedFiles(db, config);
@@ -56,6 +60,12 @@ function watcherHasWork(): boolean {
   return sync.reindex_in_flight || sync.pending_paths > 0;
 }
 
+/**
+ * Run `read` against a fresh index, at most once. Retries happen only before
+ * the callback: it may print rows or write a baseline, so replaying it would
+ * duplicate output and side effects. Watcher contention and a refresh that
+ * landed after the callback are handled by the next query, not by a retry.
+ */
 export async function readPreparedQuery<T>(
   read: (freshness: IndexFreshness | null) => T,
   noAutoIndex?: boolean,
