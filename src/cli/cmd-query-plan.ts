@@ -181,7 +181,7 @@ function formatIndexNote(
       return `note: no index at the configured database path — ${scan}`;
     }
     case "incomplete-index": {
-      return `note: the index at the configured database path has no planner tables (symbols, dependencies) — ${scan} Run a full index to plan from it.`;
+      return `note: the index at the configured database path has no planner tables this plan reads — ${scan} Run a full index to plan from it.`;
     }
     case "unreadable-index": {
       return `note: the index at the configured database path could not be opened read-only — ${scan} Check the database file before trusting a scoped plan.`;

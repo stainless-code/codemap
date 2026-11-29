@@ -579,11 +579,21 @@ function parsePlanHintsFromFrontmatter(
   const resolvedScope = scope ?? "neighbours";
   // Check against the effective anchor, declared or derived, so a recipe that
   // anchors by param still cannot declare a walk its anchor cannot start.
-  assertPlanScopeMatchesAnchor(
-    resolvedScope,
-    anchor ?? deriveRecipeAnchor(params),
-    where,
-  );
+  const effectiveAnchor = anchor ?? deriveRecipeAnchor(params);
+  assertPlanScopeMatchesAnchor(resolvedScope, effectiveAnchor, where);
+  // A hint the planner cannot honour under-covers silently, which is the one
+  // failure mode this feature exists to prevent: `plan_prefix` is only
+  // expanded for file anchors, and a depth cap only bounds a multi-hop walk.
+  if (prefixParam !== undefined && effectiveAnchor !== "file") {
+    throw new Error(
+      `${where}plan_prefix ${JSON.stringify(prefixParam)} is only planned for a file anchor, but this recipe is anchored on ${JSON.stringify(effectiveAnchor)}.`,
+    );
+  }
+  if (depthParam !== undefined && resolvedScope === "neighbours") {
+    throw new Error(
+      `${where}plan_depth_param ${JSON.stringify(depthParam)} needs a multi-hop plan_scope (${RECIPE_PLAN_SCOPES.filter((candidate) => candidate !== "neighbours").join(", ")}), but this recipe plans the default ${JSON.stringify("neighbours")} scope.`,
+    );
+  }
   return {
     scope: resolvedScope,
     ...(depthParam !== undefined && { depthParam }),

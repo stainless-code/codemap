@@ -36,7 +36,10 @@ const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
 
 const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
 
-function importerKind(absoluteFilePath: string): ImporterKind {
+/** Which extension map a file's own imports are resolved against. */
+export function importerKind(
+  absoluteFilePath: string,
+): "typescript" | "javascript" {
   return JS_IMPORTER_EXTENSIONS.has(extname(absoluteFilePath).toLowerCase())
     ? "javascript"
     : "typescript";

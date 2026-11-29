@@ -6,14 +6,18 @@ import {
   pathTraversesSymlinkOutsideRoot,
   projectRelativePathFromResolved,
 } from "../path-containment";
-import { getRuntimeModuleResolver } from "../resolver";
+import { getRuntimeModuleResolver, importerKind } from "../resolver";
 import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import type { RecipeParamValues } from "./recipe-params";
 import { FILE_ANCHOR_PARAMS, SYMBOL_ANCHOR_PARAMS } from "./recipes-loader";
-import type { RecipeAnchor, RecipePlanHints } from "./recipes-loader";
+import type {
+  RecipeAnchor,
+  RecipePlanHints,
+  RecipePlanScope,
+} from "./recipes-loader";
 
 /**
  * How usable the planner found the configured index. Text output distinguishes
@@ -173,6 +177,12 @@ interface FileAnchorSelection {
   supplied: number;
   /** Anchor values dropped with a note. */
   dropped: number;
+  /**
+   * Exact paths absent from disk, kept with the value as supplied: the
+   * persisted index can still hold their edges (a file deleted after the last
+   * index), and `affected-tests` reads those edges.
+   */
+  missing: { value: string; relPath: string }[];
 }
 
 function buildFilePlan(
@@ -181,11 +191,14 @@ function buildFilePlan(
   params: RecipeParamValues | undefined,
   plan: RecipePlanHints | undefined,
 ): QueryPlan {
-  const probe = probePlannerIndex(databasePath);
+  const anchors = selectFileAnchors(root, params, plan);
+  const probe = probePlannerIndex(databasePath, filePlanTables(anchors));
   const db = probe.db;
   try {
-    const anchors = selectFileAnchors(root, params, plan);
     const files = new Set(anchors.targets);
+    if (db !== undefined && anchors.missing.length > 0) {
+      keepPersistedSeeds(db, files, anchors);
+    }
     if (anchors.prefixes.length > 0) {
       addPrefixMatches(
         files,
@@ -240,6 +253,69 @@ function buildFilePlan(
 }
 
 /**
+ * Tables a file plan reads: `dependencies` for either hop, and `files` when the
+ * plan expands a prefix or looks up a deleted anchor's persisted rows.
+ */
+function filePlanTables(anchors: FileAnchorSelection): string[] {
+  const tables = ["dependencies"];
+  if (anchors.prefixes.length > 0 || anchors.missing.length > 0) {
+    tables.push("files");
+  }
+  return tables;
+}
+
+/**
+ * Re-admit a supplied path that is gone from disk but still in the index. Its
+ * edges are what the recipe walks, so dropping the seed would under-cover the
+ * run `affected-tests` answers from those same persisted rows.
+ */
+function keepPersistedSeeds(
+  db: CodemapDatabase,
+  files: Set<string>,
+  anchors: FileAnchorSelection,
+): void {
+  const persisted = persistedPaths(
+    db,
+    anchors.missing.map((entry) => entry.relPath),
+  );
+  for (const entry of anchors.missing) {
+    if (!persisted.has(entry.relPath)) continue;
+    files.add(entry.relPath);
+    anchors.dropped--;
+    anchors.notes = anchors.notes.filter(
+      (note) => !(note.kind === "missing" && note.value === entry.value),
+    );
+  }
+}
+
+/** Paths the index still holds rows for: in `files`, or at either edge end. */
+function persistedPaths(
+  db: CodemapDatabase,
+  paths: readonly string[],
+): Set<string> {
+  const found = new Set<string>();
+  for (const chunk of chunked(paths, 500)) {
+    const placeholders = chunk.map(() => "?").join(", ");
+    for (const row of db
+      .query<{ path: string }>(
+        `SELECT path FROM files WHERE path IN (${placeholders})`,
+      )
+      .all(...chunk)) {
+      found.add(row.path);
+    }
+    for (const row of db
+      .query<{ path: string }>(
+        `SELECT DISTINCT from_path AS path FROM dependencies WHERE from_path IN (${placeholders})
+           UNION SELECT DISTINCT to_path AS path FROM dependencies WHERE to_path IN (${placeholders})`,
+      )
+      .all(...chunk, ...chunk)) {
+      found.add(row.path);
+    }
+  }
+  return found;
+}
+
+/**
  * Classify every supplied file-anchor value. A `plan_prefix` param is a SQL
  * path prefix (`file_path LIKE value || '%'`), so it is never resolved as one
  * path: an exact-path param naming a directory is reported and dropped, while
@@ -258,6 +334,7 @@ function selectFileAnchors(
     notes: [],
     supplied: 0,
     dropped: 0,
+    missing: [],
   };
   for (const [name, value] of Object.entries(params ?? {})) {
     if (!anchorParams.has(name)) continue;
@@ -301,6 +378,7 @@ function classifyExactPath(
   }
   if (!existsSync(absolute)) {
     selection.notes.push({ kind: "missing", value: path });
+    selection.missing.push({ value: path, relPath });
     selection.dropped++;
     return;
   }
@@ -318,9 +396,8 @@ function classifyExactPath(
 
 /**
  * Expand each prefix to every included file it names. Mirrors the recipes'
- * `file_path LIKE <param> || '%'`: an empty prefix matches every path, and
- * `"."` matches none (project paths never start with a dot), so `in_file=.`
- * plans nothing instead of claiming to be outside the root.
+ * `file_path LIKE <param> || '%'` — see {@link prefixMatcher} — so a prefix
+ * with no match is reported instead of silently planning nothing.
  */
 function addPrefixMatches(
   files: Set<string>,
@@ -329,9 +406,10 @@ function addPrefixMatches(
   notes: PlanNote[],
 ): void {
   for (const prefix of prefixes) {
+    const matches = prefixMatcher(prefix);
     let matched = false;
     for (const file of includedFiles) {
-      if (!pathMatchesPrefix(file, prefix)) continue;
+      if (!matches(file)) continue;
       matched = true;
       files.add(file);
     }
@@ -339,8 +417,25 @@ function addPrefixMatches(
   }
 }
 
-function pathMatchesPrefix(path: string, prefix: string): boolean {
-  return prefix.length === 0 || path.startsWith(prefix);
+/**
+ * Matcher for SQLite `path LIKE <prefix> || '%'`, the predicate these recipes
+ * run: ASCII letters fold case, `%` and `_` in the value are wildcards, and
+ * every other character (backslash included) is literal.
+ */
+function prefixMatcher(prefix: string): (path: string) => boolean {
+  let source = "";
+  for (const char of prefix) {
+    if (char === "%") source += "[\\s\\S]*";
+    else if (char === "_") source += "[\\s\\S]";
+    else source += escapeRegExp(asciiLower(char));
+  }
+  const pattern = new RegExp(`^${source}[\\s\\S]*$`, "u");
+  return (path) => pattern.test(asciiLower(path));
+}
+
+/** SQLite's `LIKE` folds ASCII letters only; every other code point is exact. */
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
 }
 
 /** Every project file the index (or, without one, the include set) holds. */
@@ -364,7 +459,7 @@ function buildSymbolPlan(
     return fullPlan("symbol", "no-anchor-value", [], "unprobed");
   }
   const scope = plan?.scope ?? "neighbours";
-  const probe = probePlannerIndex(databasePath);
+  const probe = probePlannerIndex(databasePath, symbolPlanTables(sql, scope));
   const db = probe.db;
   try {
     if (db === undefined) {
@@ -479,23 +574,58 @@ interface OpenedIndex {
 }
 
 /**
+ * Tables a symbol plan reads: `symbols` for the declarations, the name-keyed
+ * tables its SQL reads, and the graph table its declared walk traverses.
+ */
+function symbolPlanTables(
+  sql: string | undefined,
+  scope: RecipePlanScope,
+): string[] {
+  const tables = new Set(["symbols"]);
+  if (sql !== undefined) {
+    for (const source of NAME_KEYED_SOURCES) {
+      if (readsTable(sql, source.table)) tables.add(source.table);
+    }
+  }
+  if (scope === "ancestors" || scope === "descendants") {
+    tables.add("type_heritage");
+  } else {
+    // `calls` walks the call graph, then one import hop from the declarations.
+    if (scope === "calls") tables.add("calls");
+    tables.add("dependencies");
+  }
+  return [...tables];
+}
+
+/**
  * Open the existing index read-only, or report why it cannot be used. A plan
  * must never create or migrate a DB, and a failed probe must not leave its
- * connection open. Callers must `close()` a returned handle.
+ * connection open. `tables` is what the selected plan actually reads: additive
+ * tables do not bump the schema version, so an index written before one of
+ * them existed keeps its version and is never rebuilt — checking only the two
+ * core tables would then hand the plan a raw `no such table`. Callers must
+ * `close()` a returned handle.
  */
-function probePlannerIndex(databasePath: string): OpenedIndex {
+function probePlannerIndex(
+  databasePath: string,
+  tables: readonly string[],
+): OpenedIndex {
   if (!existsSync(databasePath)) return { status: "no-index" };
   let db: CodemapDatabase | undefined;
   try {
     if (!statSync(databasePath).isFile()) return { status: "unreadable-index" };
     db = openCodemapDatabase(databasePath, true);
-    const tables = db
-      .query<{ name: string }>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('symbols', 'dependencies')",
-      )
-      .all()
-      .map((row) => row.name);
-    if (!tables.includes("symbols") || !tables.includes("dependencies")) {
+    const present = new Set(
+      db
+        .query<{ name: string }>(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${tables
+            .map(() => "?")
+            .join(", ")})`,
+        )
+        .all(...tables)
+        .map((row) => row.name),
+    );
+    if (tables.some((table) => !present.has(table))) {
       closeQuietly(db);
       return { status: "incomplete-index" };
     }
@@ -874,7 +1004,7 @@ function isImportCandidate(
   return false;
 }
 
-/** Resolution memo keyed by importer directory + specifier. */
+/** Resolution memo keyed by importer kind, importer directory, and specifier. */
 class ResolutionCache {
   private readonly cache = new Map<string, string | null>();
 
@@ -883,7 +1013,10 @@ class ResolutionCache {
     absoluteImporter: string,
     specifier: string,
   ): string | null {
-    const key = `${dirname(absoluteImporter)}\u0000${specifier}`;
+    // `extensionAlias` is chosen from the importer's own extension
+    // (`src/resolver.ts`), so a `.ts` and a `.js` importer in one directory
+    // resolving the same specifier can land on different files.
+    const key = `${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
     const cached = this.cache.get(key);
     if (cached !== undefined) return cached;
     const resolved = resolver.resolveModuleSpecifier(

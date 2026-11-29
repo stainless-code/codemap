@@ -646,6 +646,47 @@ describe("extractFrontmatterAndBody — planner hints", () => {
       ),
     ).toThrow(/needs a symbol anchor/);
   });
+
+  it("rejects plan_prefix when the effective anchor is not file", () => {
+    // The planner expands a prefix only for a file anchor; accepted here it
+    // would silently plan one path where the SQL reads a whole directory.
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_prefix "in_file" is only planned for a file anchor/);
+    // The check reads the effective anchor, so a declared non-file anchor over
+    // a file-style param is the same mistake.
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: global\nplan_prefix: in_file\nparams:\n  - name: in_file\n    type: string\n---\nbody\n`,
+      ),
+    ).toThrow(/anchored on "global"/);
+  });
+
+  it("rejects plan_depth_param without a multi-hop scope", () => {
+    // A depth cap on the default one-hop scope is silently ignored by the
+    // planner, planning narrower than the SQL reads.
+    expect(() =>
+      extractFrontmatterAndBody(
+        `---\nanchor: file\nplan_depth_param: max_depth\n${params}\n---\nbody\n`,
+      ),
+    ).toThrow(/plan_depth_param "max_depth" needs a multi-hop plan_scope/);
+  });
+
+  it("names the recipe and file when a hint cannot be planned", () => {
+    const dir = makeRecipeDir("bad-hint");
+    writeFileSync(join(dir, "team-walk.sql"), "SELECT 1\n");
+    writeFileSync(
+      join(dir, "team-walk.md"),
+      "---\nanchor: symbol\nplan_prefix: in_file\nparams:\n  - name: name\n    type: string\n  - name: in_file\n    type: string\n---\nbody\n",
+    );
+    expect(() => readRecipesFromDir(dir, "project")).toThrow(
+      new RegExp(
+        `Recipe "team-walk" at .*team-walk\\.md: plan_prefix "in_file"`,
+      ),
+    );
+  });
 });
 
 describe("extractFrontmatterAndBody — prose keeps its `#`", () => {

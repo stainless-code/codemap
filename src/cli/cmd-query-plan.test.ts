@@ -580,6 +580,87 @@ describe("query --print-plan — file anchor", () => {
     ).not.toContain("no index at the configured database path");
   });
 
+  it("keys the resolution memo on the importer's own extension", () => {
+    // `../lib/x.js` names `x.ts` to a TypeScript importer and `x.js` to a
+    // JavaScript one (`extensionAlias` is per importer kind), so a memo keyed
+    // by directory alone resolves the second importer through the first's
+    // extension map and silently drops it from the plan.
+    write("src/lib/x.ts", "export const x = 1;\n");
+    write("src/lib/x.js", "export const x = 2;\n");
+    write(
+      "src/app/a-user.js",
+      ['import { x } from "../lib/x.js";', "export const a = x;", ""].join(
+        "\n",
+      ),
+    );
+    write(
+      "src/app/b-user.ts",
+      ['import { x } from "../lib/x.js";', "export const b = x;", ""].join(
+        "\n",
+      ),
+    );
+    writeExactFileRecipe();
+    const plan = printPlanJson(
+      "--recipe",
+      "team-exact-file",
+      "--params",
+      "file_path=src/lib/x.ts",
+    );
+    expect(plan.files).toContain("src/app/b-user.ts");
+    expect(plan.files).not.toContain("src/app/a-user.js");
+  });
+
+  it("matches a prefix with the recipe's LIKE semantics", () => {
+    // `file_path LIKE <value> || '%'` folds ASCII case and treats `_` / `%` in
+    // the value as wildcards, so a byte-exact `startsWith` under-plans both.
+    write("src/lib/service.ts", "export const service = 1;\n");
+    write("src/library.ts", "export const library = 2;\n");
+    expect(
+      printPlanJson("--recipe", "stale-imports", "--params", "in_file=SRC/lib/")
+        .files,
+    ).toContain("src/lib/service.ts");
+    expect(
+      printPlanJson("--recipe", "stale-imports", "--params", "in_file=src/lib_")
+        .files,
+    ).toEqual(expect.arrayContaining(["src/lib/service.ts", "src/library.ts"]));
+  });
+
+  it("plans a deleted changed file from the index's persisted edges", () => {
+    // `affected-tests` answers from the persisted `dependencies` rows, so a
+    // source deleted since the last index is still a valid seed — dropping it
+    // would plan nothing for a run that still returns the test.
+    write(
+      "src/lib/base.ts",
+      'export function base(): string {\n  return "b";\n}\n',
+    );
+    write(
+      "src/mid/middle.ts",
+      [
+        'import { base } from "../lib/base";',
+        "export const middle = base;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "tests/deep.test.ts",
+      [
+        'import { middle } from "../src/mid/middle";',
+        "expect(middle).toBeDefined();",
+        "",
+      ].join("\n"),
+    );
+    index();
+    rmSync(join(root, "src/lib/base.ts"));
+    const plan = printPlanJson(
+      "--recipe",
+      "affected-tests",
+      "--params",
+      "changed_files=src/lib/base.ts",
+    );
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toContain("tests/deep.test.ts");
+  });
+
   it("rejects a directory for an exact-path anchor", () => {
     writeExactFileRecipe();
     const plan = printPlanJson(
@@ -698,6 +779,14 @@ describe("query --print-plan — file anchor", () => {
     );
     expect(plan.files).toContain("src/mid/middle.ts");
     expect(plan.files).not.toContain("tests/deep.test.ts");
+    // The same run at two hops: the depth param reaches the planner.
+    const deeper = printPlanJson(
+      "--recipe",
+      "affected-tests",
+      "--params",
+      "changed_files=src/lib/base.ts,max_depth=2",
+    );
+    expect(deeper.files).toContain("tests/deep.test.ts");
   });
 
   it("reports full when a transitive recipe has no index to walk", () => {
@@ -735,6 +824,50 @@ describe("query --print-plan — index state", () => {
     expect(text).toContain("has no planner tables");
     expect(text).not.toContain("no index at the configured database path");
     expect(text).toContain("mode: scoped (4 files)");
+  });
+
+  it("probes the tables the selected plan reads, not just two of them", () => {
+    // Additive tables do not bump the schema version, so a current index can
+    // still lack `files`: the prefix plan reports the incomplete index and
+    // falls back to the disk scan instead of dying with `no such table: files`.
+    mkdirSync(join(root, "state"), { recursive: true });
+    const db = new Database(join(root, "state", "index.db"));
+    db.run("CREATE TABLE symbols (file_path TEXT, name TEXT)");
+    db.run("CREATE TABLE dependencies (from_path TEXT, to_path TEXT)");
+    db.close();
+    const text = printPlanText(
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/lib/",
+    );
+    expect(text).toContain("has no planner tables");
+    // Four prefix matches plus `src/app/panel.ts`, their one-hop importer.
+    expect(text).toContain("mode: scoped (5 files)");
+  });
+
+  it("reports a walk the index cannot answer, without dropping the rest", () => {
+    // `symbol-neighborhood` walks `calls`; an index without it cannot plan the
+    // walk at all, so the plan is full rather than a one-hop under-coverage.
+    // A one-hop symbol plan reads only `symbols` / `dependencies` and still
+    // uses the same index.
+    mkdirSync(join(root, "state"), { recursive: true });
+    const db = new Database(join(root, "state", "index.db"));
+    db.run("CREATE TABLE files (path TEXT PRIMARY KEY)");
+    db.run("CREATE TABLE symbols (file_path TEXT, name TEXT)");
+    db.run("CREATE TABLE dependencies (from_path TEXT, to_path TEXT)");
+    db.close();
+    expect(
+      printPlanJson(
+        "--recipe",
+        "symbol-neighborhood",
+        "--params",
+        "name=usePermissions",
+      ),
+    ).toEqual({ anchor: "symbol", mode: "full", files: [] });
+    const oneHop = printPlanText(...SYMBOL_ARGS);
+    expect(oneHop).toContain("mode: scoped (0 files)");
+    expect(oneHop).not.toContain("has no planner tables");
   });
 
   it("reports an index it cannot open read-only", () => {
