@@ -621,6 +621,11 @@
       "recipe": "boundary-violations"
     },
     {
+      "id": "rule-violations",
+      "prompt": "Config-driven banned imports and calls (rule pack)",
+      "recipe": "rule-violations"
+    },
+    {
       "id": "unimported-exports",
       "prompt": "Exports with no direct importer (orphanHelper)",
       "recipe": "unimported-exports"

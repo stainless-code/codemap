@@ -26,6 +26,14 @@ export default defineConfig({
       to_glob: "src/server/**",
     },
   ],
+  rules: [
+    {
+      kind: "banned-call",
+      name: "no-console-debug",
+      from: "src/**",
+      callee: "console.debug",
+    },
+  ],
   synthesis: {
     heuristicCalls: false,
   },
@@ -51,6 +59,7 @@ Import resolution depends on the configured `tsconfigPath`, every file it inheri
 | `tsconfigPath`     | Alias resolution; `null` disables                                    |
 | `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins               |
 | `boundaries`       | Architecture rules → `boundary_rules` / `boundary-violations` recipe |
+| `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |
 | `churn`            | Half-life / `since` / optional precomputed `file`                    |
 | `apply`            | `autoApplyRecipes` allowlist for `codemap apply`                     |

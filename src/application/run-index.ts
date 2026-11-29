@@ -8,6 +8,7 @@ import {
   getMeta,
   META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
+  reconcileRulePacks,
   schemaNeedsRebuild,
   setMeta,
 } from "../db";
@@ -548,6 +549,12 @@ async function runCodemapIndexBody(
       )
       .get();
     if (boundaryRulesTable) reconcileBoundaryRules(db, config.boundaries);
+    const rulePackTables = db
+      .query<{ n: number }>(
+        "SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules')",
+      )
+      .get();
+    if (rulePackTables?.n === 2) reconcileRulePacks(db, config.rules);
   }
 
   const churnChanged = previous?.churn !== fingerprint.churn;

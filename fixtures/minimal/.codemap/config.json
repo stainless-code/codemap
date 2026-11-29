@@ -6,5 +6,20 @@
       "to_glob": "src/api/**"
     }
   ],
-  "fts5": true
+  "fts5": true,
+  "rules": [
+    {
+      "kind": "banned-import",
+      "name": "components-no-date-util",
+      "from": "src/components/**",
+      "source": "*utils/date*",
+      "message": "Use the shared clock instead of the date util."
+    },
+    {
+      "kind": "banned-call",
+      "name": "no-console-debug",
+      "from": "src/**",
+      "callee": "console.debug"
+    }
+  ]
 }

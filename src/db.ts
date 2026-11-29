@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import type { ResolvedRulePack } from "./config";
 import { getDatabasePath } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
@@ -595,6 +596,23 @@ export function createTables(db: CodemapDatabase) {
       to_glob   TEXT NOT NULL,
       action    TEXT NOT NULL CHECK (action IN ('deny', 'allow'))
     ) STRICT, WITHOUT ROWID;
+
+    -- Config-derived rule packs: reconcileRulePacks clears and re-fills these
+    -- from .codemap/config rules on every index pass. Dropped on --full like
+    -- the other index tables and joined by the bundled rule-violations recipe.
+    CREATE TABLE IF NOT EXISTS banned_import_rules (
+      name        TEXT PRIMARY KEY,
+      from_glob   TEXT NOT NULL,
+      source_glob TEXT NOT NULL,
+      message     TEXT
+    ) STRICT, WITHOUT ROWID;
+
+    CREATE TABLE IF NOT EXISTS banned_call_rules (
+      name        TEXT PRIMARY KEY,
+      from_glob   TEXT NOT NULL,
+      callee_glob TEXT NOT NULL,
+      message     TEXT
+    ) STRICT, WITHOUT ROWID;
   `);
 
   // Separate statement: FTS5 virtual-table CREATE doesn't accept STRICT and
@@ -835,6 +853,15 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
       )
       .all().length !== 1,
+  // Earlier v41 builds lack the config-derived rule-pack tables. Without
+  // them unchanged indexes never persist config rules and the
+  // rule-violations recipe has nothing to join.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('banned_import_rules', 'banned_call_rules')",
+      )
+      .all().length !== 2,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -900,6 +927,8 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS css_keyframes;
     DROP TABLE IF EXISTS source_fts;
     DROP TABLE IF EXISTS boundary_rules;
+    DROP TABLE IF EXISTS banned_import_rules;
+    DROP TABLE IF EXISTS banned_call_rules;
     DROP TABLE IF EXISTS files;
     DROP TABLE IF EXISTS meta;
   `);
@@ -954,6 +983,61 @@ export function reconcileBoundaryRules(
   } catch (error) {
     db.run("ROLLBACK TO SAVEPOINT reconcile_boundary_rules");
     db.run("RELEASE SAVEPOINT reconcile_boundary_rules");
+    throw error;
+  }
+}
+
+/** One row in `banned_import_rules`. Shape mirrors a resolved banned-import rule. */
+export interface BannedImportRuleRow {
+  name: string;
+  from_glob: string;
+  source_glob: string;
+  message: string | null;
+}
+
+/** One row in `banned_call_rules`. Shape mirrors a resolved banned-call rule. */
+export interface BannedCallRuleRow {
+  name: string;
+  from_glob: string;
+  callee_glob: string;
+  message: string | null;
+}
+
+/**
+ * Replace `banned_import_rules` / `banned_call_rules` with the resolved config
+ * rules — config is the single source of truth, these tables are denormalised
+ * lookups. Idempotent; cheap (one row per declared rule).
+ *
+ * Atomic via SAVEPOINT across both tables: a duplicate `name` (PRIMARY KEY
+ * collision — Zod doesn't dedupe) would otherwise wipe the previous good state
+ * and leave the tables half-populated. SAVEPOINT works inside or outside an
+ * open transaction, so callers don't need to coordinate.
+ */
+export function reconcileRulePacks(
+  db: CodemapDatabase,
+  rules: ReadonlyArray<ResolvedRulePack>,
+) {
+  db.run("SAVEPOINT reconcile_rule_packs");
+  try {
+    db.run("DELETE FROM banned_import_rules");
+    db.run("DELETE FROM banned_call_rules");
+    for (const rule of rules) {
+      if (rule.kind === "banned-import") {
+        db.run(
+          "INSERT INTO banned_import_rules (name, from_glob, source_glob, message) VALUES (?, ?, ?, ?)",
+          [rule.name, rule.from_glob, rule.source_glob, rule.message],
+        );
+      } else {
+        db.run(
+          "INSERT INTO banned_call_rules (name, from_glob, callee_glob, message) VALUES (?, ?, ?, ?)",
+          [rule.name, rule.from_glob, rule.callee_glob, rule.message],
+        );
+      }
+    }
+    db.run("RELEASE SAVEPOINT reconcile_rule_packs");
+  } catch (error) {
+    db.run("ROLLBACK TO SAVEPOINT reconcile_rule_packs");
+    db.run("RELEASE SAVEPOINT reconcile_rule_packs");
     throw error;
   }
 }

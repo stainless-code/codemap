@@ -201,7 +201,7 @@
     },
     {
       "id": "boundaries.suppressions",
-      "description": "boundary_rules, suppressions, config-driven violations",
+      "description": "boundary_rules, config rule packs (banned imports/calls), suppressions, config-driven violations",
       "fixtureFiles": [
         ".codemap/config.json",
         "src/components/shop/ApiBridge.tsx",
@@ -210,6 +210,7 @@
       "goldenScenarios": [
         "boundary-rules-ui-no-api",
         "boundary-violations",
+        "rule-violations",
         "suppressions-orphan"
       ]
     },

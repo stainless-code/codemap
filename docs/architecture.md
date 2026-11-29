@@ -811,6 +811,28 @@ Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables
 
 Keep this table tiny by construction — one row per declared boundary. Glob complexity stays in SQLite's `GLOB` (`*` / `?` / `[abc]`); rich shapes (layer ordering, element-type rules, except-self) compile down to extra `boundary_rules` rows or stay user-side per Moat A.
 
+### `banned_import_rules` / `banned_call_rules` — Rule packs (config-derived) (`STRICT, WITHOUT ROWID`)
+
+Reconciled from `.codemap/config.ts` `rules: [...]` on every index pass via `reconcileRulePacks` in `db.ts` (same `run-index.ts` finally block as `boundary_rules`). One table per rule kind; empty when the user declares no rules. The bundled `rule-violations` recipe joins `banned_import_rules` against `imports` — matching `imports.source` **or** `imports.resolved_path`, so bare specifiers (`import x from "lodash"`) count — and `banned_call_rules` against `calls` (AST edges only; `provenance = 'heuristic'` excluded), both via SQLite `GLOB`. `from` defaults to `*` (every indexed file) and `message` to `NULL` in the resolver. Rows alias the match line to `line_start`, so `--format sarif|annotations|codeclimate` works out of the box.
+
+Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables — config is the source of truth, so no row migration is needed. A `schemaRebuildChecks` entry forces that rebuild when either table is missing from an existing v41 index; without the tables unchanged files never persist config rules and the recipe has nothing to join.
+
+| Column (`banned_import_rules`) | Type    | Description                                                                                                     |
+| ------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------- |
+| name                           | TEXT PK | Stable identifier from config — surfaced as `rule_name` in `rule-violations` rows.                              |
+| from_glob                      | TEXT    | SQLite `GLOB` matched against `imports.file_path` (the file doing the import). `*` when config omits `from`.    |
+| source_glob                    | TEXT    | SQLite `GLOB` matched against `imports.source` or `imports.resolved_path` (the module specifier or its target). |
+| message                        | TEXT    | Optional rule message surfaced verbatim on every matching row; `NULL` when config omits it.                     |
+
+| Column (`banned_call_rules`) | Type    | Description                                                                                 |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------- |
+| name                         | TEXT PK | Stable identifier from config — surfaced as `rule_name` in `rule-violations` rows.          |
+| from_glob                    | TEXT    | SQLite `GLOB` matched against `calls.file_path`. `*` when config omits `from`.              |
+| callee_glob                  | TEXT    | SQLite `GLOB` matched against `calls.callee_name` (e.g. `console.log`, `eval`).             |
+| message                      | TEXT    | Optional rule message surfaced verbatim on every matching row; `NULL` when config omits it. |
+
+Keep both tables tiny by construction — one row per declared rule. Glob complexity stays in SQLite's `GLOB`; richer predicates (allowlists, exceptions, verdicts) are out of scope — rows are predicates for gates and agents to interpret ([Moat A](./roadmap.md#moats-load-bearing)).
+
 ### Indexes
 
 All tables have covering indexes tuned for AI agent query patterns. See [Covering indexes](#covering-indexes) and [Partial indexes](#partial-indexes) for the full list.
@@ -1095,7 +1117,7 @@ Read-only query paths (`printQueryResult`, `queryRows`) call `closeDb` with `{ r
 Tables with a TEXT PRIMARY KEY and no auto-increment benefit from `WITHOUT ROWID` — the data is stored directly in the primary key B-tree instead of a separate rowid B-tree, eliminating a lookup indirection:
 
 - `dependencies` (composite PK: `from_path, to_path`)
-- `scopes`, `bindings`, `re_export_chains`, `coverage`, `recipe_recency`, `boundary_rules`
+- `scopes`, `bindings`, `re_export_chains`, `coverage`, `recipe_recency`, `boundary_rules`, `banned_import_rules`, `banned_call_rules`
 - `meta` (PK: `key`)
 
 ### STRICT tables

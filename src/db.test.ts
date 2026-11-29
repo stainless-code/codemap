@@ -123,6 +123,20 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("refuses earlier v41 indexes missing the config rule-pack tables", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("DROP TABLE banned_import_rules");
+      db.run("DROP TABLE banned_call_rules");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("getAllFileHashes is empty on fresh DB", () => {
     const db = openCodemapDatabase(":memory:");
     try {

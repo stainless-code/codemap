@@ -7,8 +7,8 @@
   },
   {
     "path": "README.md",
-    "line_count": 60,
-    "size": 9922,
+    "line_count": 61,
+    "size": 10239,
     "language": "md"
   },
   {
@@ -40,6 +40,12 @@
     "line_count": 27,
     "size": 733,
     "language": "ts"
+  },
+  {
+    "path": ".codemap/config.json",
+    "line_count": 26,
+    "size": 518,
+    "language": "json"
   },
   {
     "path": "src/__tests__/smoke.test.ts",
@@ -106,12 +112,6 @@
     "line_count": 13,
     "size": 347,
     "language": "ts"
-  },
-  {
-    "path": ".codemap/config.json",
-    "line_count": 11,
-    "size": 151,
-    "language": "json"
   },
   {
     "path": "package.json",

@@ -136,6 +136,7 @@ A recipe whose `plan_scope` walks a graph needs the persisted edges: without a u
 | `deprecated-symbols`            | Symbols with `@deprecated` JSDoc (`reason` / `evidence_json` on rows)                |
 | `unimported-exports`            | Exports with no import row for that file + name                                      |
 | `boundary-violations`           | Import edges matching a `boundaries.deny` rule in config                             |
+| `rule-violations`               | Imports and calls matching a config `rules` entry (file, line, rule, kind, match)    |
 | `untested-and-dead`             | Exported functions that look structurally dead and lack measured coverage            |
 | `stale-imports`                 | Diff-shape unused import specifiers (structural; not a formatter)                    |
 | `unused-type-members`           | Exported type members never directly imported                                        |

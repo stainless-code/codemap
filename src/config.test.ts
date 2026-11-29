@@ -229,6 +229,88 @@ describe("resolveCodemapConfig", () => {
       }),
     ).toThrow(/action/);
   });
+
+  it("defaults rules to []", () => {
+    const r = resolveCodemapConfig(dir, undefined);
+    expect(r.rules).toEqual([]);
+  });
+
+  it("resolves rule packs with from='*' and message=null defaults", () => {
+    const r = resolveCodemapConfig(dir, {
+      rules: [
+        {
+          kind: "banned-import",
+          name: "no-lodash",
+          source: "lodash*",
+        },
+        {
+          kind: "banned-call",
+          name: "no-eval",
+          from: "src/**",
+          callee: "eval",
+          message: "Do not eval.",
+        },
+      ],
+    });
+    expect(r.rules).toEqual([
+      {
+        kind: "banned-import",
+        name: "no-lodash",
+        from_glob: "*",
+        source_glob: "lodash*",
+        message: null,
+      },
+      {
+        kind: "banned-call",
+        name: "no-eval",
+        from_glob: "src/**",
+        callee_glob: "eval",
+        message: "Do not eval.",
+      },
+    ]);
+  });
+
+  it("rejects rules with an unknown kind", () => {
+    expect(() =>
+      resolveCodemapConfig(dir, {
+        rules: [
+          {
+            kind: "banned-file",
+            name: "x",
+            source: "a",
+          } as unknown as NonNullable<CodemapUserConfig["rules"]>[number],
+        ],
+      }),
+    ).toThrow(/kind/);
+  });
+
+  it("rejects a banned-import rule without a source", () => {
+    expect(() =>
+      resolveCodemapConfig(dir, {
+        rules: [
+          {
+            kind: "banned-import",
+            name: "x",
+          } as unknown as NonNullable<CodemapUserConfig["rules"]>[number],
+        ],
+      }),
+    ).toThrow(/source/);
+  });
+
+  it("rejects unknown keys on a rule", () => {
+    expect(() =>
+      resolveCodemapConfig(dir, {
+        rules: [
+          {
+            kind: "banned-call",
+            name: "x",
+            callee: "eval",
+            extra: true,
+          } as unknown as NonNullable<CodemapUserConfig["rules"]>[number],
+        ],
+      }),
+    ).toThrow(/Unrecognized key|extra/i);
+  });
 });
 
 describe("loadUserConfig", () => {

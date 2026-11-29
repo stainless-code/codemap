@@ -1,9 +1,9 @@
 [
   {
     "path": ".codemap/config.json",
-    "content_hash": "336aef86f425c7227027d30a696382314825c37d6c7a6b65b13d354d5980f111",
+    "content_hash": "5645b114760dca431b88664ab7a6c8c433451c97e0f0e09716603a931a31c8f3",
     "language": "json",
-    "line_count": 11
+    "line_count": 26
   },
   {
     "path": ".codemap/recipes/shop-symbols.md",
@@ -13,9 +13,9 @@
   },
   {
     "path": "README.md",
-    "content_hash": "9f557281e7bed140f9ab0d8e792c7b22abcbbd6a718f01eeb5207e19f1f38259",
+    "content_hash": "1db65162917b5e8a53019ee5eac4cf9b4fd221cc242ae91a03e898a413fbc265",
     "language": "md",
-    "line_count": 60
+    "line_count": 61
   },
   {
     "path": "file-churn-seed.json",

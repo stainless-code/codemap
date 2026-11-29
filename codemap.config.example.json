@@ -17,5 +17,20 @@
       "from_glob": "src/ui/*",
       "to_glob": "src/server/*"
     }
+  ],
+  "rules": [
+    {
+      "kind": "banned-import",
+      "name": "ui-no-lodash",
+      "from": "src/ui/**",
+      "source": "lodash*",
+      "message": "Use the project's native helpers."
+    },
+    {
+      "kind": "banned-call",
+      "name": "no-console-debug",
+      "from": "src/**",
+      "callee": "console.debug"
+    }
   ]
 }

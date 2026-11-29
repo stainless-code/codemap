@@ -29,6 +29,8 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   runtime_markers: "runtime-markers-env",
   function_params: "function-params-createClient",
   boundary_rules: "boundary-rules-ui-no-api",
+  banned_import_rules: "rule-violations",
+  banned_call_rules: "rule-violations",
   unresolved_calls: "unresolved-call-sites",
   calls: "calls-createClient-resolved",
   coverage: "coverage-rows-after-ingest",
