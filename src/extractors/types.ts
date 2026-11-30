@@ -11,6 +11,7 @@ import type {
   MarkerRow,
   ReferenceRow,
   RuntimeMarkerRow,
+  ScopeRow,
   SymbolRow,
   TestSuiteRow,
   TypeMemberRow,
@@ -90,19 +91,13 @@ export interface ComplexityTracker {
 export interface ScopeTracker {
   push(
     name: string,
-    kind?:
-      | "function"
-      | "arrow"
-      | "class"
-      | "method"
-      | "interface"
-      | "type-alias"
-      | "for"
-      | "catch",
+    kind?: Exclude<ScopeRow["kind"], "module">,
     lineStart?: number,
     lineEnd?: number,
   ): void;
   pop(): void;
+  /** Place declarations at module scope while preserving lexical ancestry. */
+  enterModuleRoot(): () => void;
   /** Innermost named scope, or `null` at module top level. */
   currentParent(): string | null;
   /** Dot-joined path outermost→innermost, e.g. `"OuterClass.method.foo"`. */
@@ -113,8 +108,10 @@ export interface ScopeTracker {
    */
   currentCallerName(): string;
   top(): string | undefined;
-  /** Per-file scope id of the innermost scope. `0` = module scope. */
+  /** Per-file scope id for declaration ownership. `0` = module scope. */
   currentLocalId(): number;
+  /** Per-file scope id at which identifier lookup begins. */
+  currentLexicalId(): number;
   /** Set the module-scope owner once the file's last line is known. */
   finaliseModule(lineEnd: number): void;
   /** All recorded scope rows for the file, in insertion order. */

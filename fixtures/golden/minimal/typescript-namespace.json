@@ -1,0 +1,14 @@
+[
+  {
+    "name": "FixtureNamespace",
+    "kind": "namespace",
+    "parent_name": null,
+    "is_exported": 1
+  },
+  {
+    "name": "label",
+    "kind": "const",
+    "parent_name": "FixtureNamespace",
+    "is_exported": 1
+  }
+]

@@ -224,7 +224,9 @@ function renderTerminal(result: ShowResult): void {
     const m = result.matches[i]!;
     if (i > 0) console.log("");
     console.log(`${m.file_path}:${m.line_start}-${m.line_end}`);
-    console.log(`  ${m.signature}`);
+    const parent =
+      result.disambiguation && m.parent_name ? ` (in ${m.parent_name})` : "";
+    console.log(`  ${m.signature}${parent}`);
   }
   if (result.disambiguation !== undefined) {
     console.error(

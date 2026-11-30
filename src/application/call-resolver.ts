@@ -16,6 +16,7 @@ import {
   loadBindingIndexContext,
   resolveExportedSymbol,
   resolveNameAtSite,
+  resolveNamespaceValueMember,
 } from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
 
@@ -97,37 +98,73 @@ function resolveOneCall(
     if (!receiver || !member || rest.length)
       return { resolved: false, queue: false };
     const imported = ctx.importsByFile.get(call.file_path)?.get(receiver);
-    if (imported?.imported_name !== "*")
-      return { resolved: false, queue: false };
-    const namespace = db
-      .query<{ source: string }>(
-        `SELECT source FROM import_specifiers
+    if (imported?.imported_name === "*") {
+      const namespace = db
+        .query<{ source: string }>(
+          `SELECT source FROM import_specifiers
        WHERE file_path = ? AND local_name = ? AND kind = 'namespace'
          AND is_type_only = 0`,
-      )
-      .get(call.file_path, receiver);
-    if (!namespace) return { resolved: false, queue: false };
+        )
+        .get(call.file_path, receiver);
+      if (!namespace) return { resolved: false, queue: false };
 
+      const binding = resolveNameAtSite(ctx, {
+        file_path: call.file_path,
+        name: receiver,
+        scope_local_id: callScopeLocalId(db, call),
+      });
+      const target =
+        imported.resolved_path === undefined
+          ? ctx.depsByFile.get(call.file_path)?.get(namespace.source)
+          : imported.resolved_path;
+      const symbol =
+        binding.resolution_kind === "imported" && target
+          ? resolveExportedSymbol(ctx, target, member)?.symbol
+          : undefined;
+      if (!symbol) {
+        // Clear a target left by an earlier pass (e.g. the barrel gained a conflict).
+        updateCallResolution(db, call.id, null, "unresolved");
+        return { resolved: false, queue: false };
+      }
+
+      updateCallResolution(db, call.id, symbol.id, "imported");
+      return { resolved: true, queue: false };
+    }
+
+    // `Outer.helper()` where `Outer` is a namespace declaration (same file or
+    // an imported namespace export) resolves to the exported member symbol.
     const binding = resolveNameAtSite(ctx, {
       file_path: call.file_path,
       name: receiver,
       scope_local_id: callScopeLocalId(db, call),
     });
-    const target =
-      imported.resolved_path === undefined
-        ? ctx.depsByFile.get(call.file_path)?.get(namespace.source)
-        : imported.resolved_path;
-    const symbol =
-      binding.resolution_kind === "imported" && target
-        ? resolveExportedSymbol(ctx, target, member)?.symbol
-        : undefined;
-    if (!symbol) {
-      // Clear a target left by an earlier pass (e.g. the barrel gained a conflict).
+    const receiverSymbol =
+      binding.resolved_symbol_id == null
+        ? undefined
+        : ctx.symbolsById(binding.resolved_symbol_id);
+    if (receiverSymbol?.kind !== "namespace")
+      return { resolved: false, queue: false };
+    // A scoped run indexes the importer only; the namespace's declaring file
+    // (and its merge groups) is outside the scope, so load it on demand.
+    ctx.ensureNamespaceIndexForFile(receiverSymbol.file_path);
+    const memberSymbol = resolveNamespaceValueMember(
+      ctx,
+      receiverSymbol,
+      member,
+    );
+    if (!memberSymbol) {
       updateCallResolution(db, call.id, null, "unresolved");
       return { resolved: false, queue: false };
     }
-
-    updateCallResolution(db, call.id, symbol.id, "imported");
+    updateCallResolution(
+      db,
+      call.id,
+      memberSymbol.id,
+      binding.resolution_kind === "imported" ||
+        binding.resolution_kind === "re-exported"
+        ? binding.resolution_kind
+        : "same-file",
+    );
     return { resolved: true, queue: false };
   }
 

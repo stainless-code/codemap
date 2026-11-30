@@ -265,6 +265,7 @@ export function createTables(db: CodemapDatabase) {
       child_name TEXT NOT NULL,
       child_kind TEXT NOT NULL,
       child_line_start INTEGER NOT NULL,
+      child_scope_local_id INTEGER NOT NULL DEFAULT 0,
       relation TEXT NOT NULL CHECK (relation IN ('extends', 'implements')),
       base_simple_name TEXT NOT NULL,
       base_qualified_name TEXT,
@@ -283,7 +284,7 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS scopes (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       local_id INTEGER NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('module','function','arrow','class','method','interface','type-alias','for','catch')),
+      kind TEXT NOT NULL CHECK (kind IN ('module','function','arrow','class','method','interface','type-alias','for','catch','namespace')),
       parent_local_id INTEGER,
       line_start INTEGER NOT NULL,
       line_end INTEGER NOT NULL,
@@ -853,6 +854,22 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
       )
       .all().length !== 1,
+  // Earlier v41 builds lack the declaration scope for heritage edges.
+  (db) =>
+    !db
+      .query(
+        "SELECT name FROM pragma_table_info('type_heritage') WHERE name = 'child_scope_local_id'",
+      )
+      .get(),
+  // Earlier v41 builds reject TypeScript namespace scopes.
+  (db) => {
+    const scopes = db
+      .query<{ sql: string }>(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'scopes'",
+      )
+      .get();
+    return scopes ? !scopes.sql.includes("'namespace'") : false;
+  },
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -1867,7 +1884,8 @@ export interface ScopeRow {
     | "interface"
     | "type-alias"
     | "for"
-    | "catch";
+    | "catch"
+    | "namespace";
   parent_local_id: number | null;
   line_start: number;
   line_end: number;
@@ -2393,6 +2411,7 @@ export interface TypeHeritageRow {
   child_name: string;
   child_kind: string;
   child_line_start: number;
+  child_scope_local_id?: number;
   relation: "extends" | "implements";
   base_simple_name: string;
   base_qualified_name: string | null;
@@ -2414,17 +2433,18 @@ export function insertTypeHeritage(
     db,
     rows,
     `INSERT INTO type_heritage (
-      child_file_path, child_name, child_kind, child_line_start, relation,
+      child_file_path, child_name, child_kind, child_line_start, child_scope_local_id, relation,
       base_simple_name, base_qualified_name, base_file_path, base_symbol_id,
       resolution_kind, type_args
     )`,
-    "(?,?,?,?,?,?,?,?,?,?,?)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.child_file_path,
         r.child_name,
         r.child_kind,
         r.child_line_start,
+        r.child_scope_local_id ?? 0,
         r.relation,
         r.base_simple_name,
         r.base_qualified_name,

@@ -579,6 +579,20 @@ describe("extractFileData", () => {
       const d = extractFileData("/proj/x.ts", src, "x.ts");
       expect(d.hasSideEffects).toBe(1);
     });
+
+    it("flags calls in eager and in deferred-but-anonymous scopes", () => {
+      const sideEffects = (src: string) =>
+        extractFileData("/proj/x.ts", src, "x.ts").hasSideEffects;
+      // Run at import time.
+      expect(sideEffects(`(() => { init(); })();\n`)).toBe(1);
+      expect(sideEffects(`(function () { init(); })();\n`)).toBe(1);
+      expect(sideEffects(`namespace N { init(); }\n`)).toBe(1);
+      // Anonymous, so `currentParent()` already read these as module level.
+      expect(sideEffects(`export default () => save();\n`)).toBe(1);
+      expect(sideEffects(`const obj = { run() { init(); } };\n`)).toBe(1);
+      // Deferred behind a name: not a module side effect.
+      expect(sideEffects(`const run = () => { init(); };\n`)).toBe(0);
+    });
   });
 
   describe("call graph extraction", () => {
@@ -739,6 +753,66 @@ describe("extractFileData", () => {
       expect(d.components.some((c) => c.name === "EmptyPlaceholder")).toBe(
         false,
       );
+    });
+  });
+
+  describe("#276 export flags", () => {
+    function flags(src: string) {
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      return d.symbols
+        .filter((symbol) => symbol.name !== "x")
+        .map((symbol) => [
+          symbol.name,
+          symbol.kind,
+          symbol.is_exported,
+          symbol.is_default_export,
+        ]);
+    }
+
+    it("marks each destructured export binding at module scope", () => {
+      expect(flags("export const { a, b } = obj;\n")).toEqual([
+        ["a", "const", 1, 0],
+        ["b", "const", 1, 0],
+      ]);
+    });
+
+    it("leaves a private destructured binding private", () => {
+      expect(flags("const { a, b } = obj;\n")).toEqual([
+        ["a", "const", 0, 0],
+        ["b", "const", 0, 0],
+      ]);
+    });
+
+    it("marks a destructured export inside an ambient module", () => {
+      expect(
+        flags('declare module "m" {\n  export const { a } = obj;\n}\n'),
+      ).toEqual([
+        ["m", "namespace", 0, 0],
+        ["a", "const", 1, 0],
+      ]);
+    });
+
+    it("drops implicit exports when an ambient body has a named default", () => {
+      // A standalone export declaration opts the whole body out of implicit
+      // exports; a named default declaration is one.
+      expect(
+        flags(
+          'declare module "m" {\n  export default class Foo {}\n  const other: number;\n}\n',
+        ),
+      ).toEqual([
+        ["m", "namespace", 0, 0],
+        ["Foo", "class", 1, 1],
+        ["other", "const", 0, 0],
+      ]);
+    });
+
+    it("keeps implicit exports when the ambient body has none", () => {
+      expect(
+        flags('declare module "m" {\n  const other: number;\n}\n'),
+      ).toEqual([
+        ["m", "namespace", 0, 0],
+        ["other", "const", 1, 0],
+      ]);
     });
   });
 

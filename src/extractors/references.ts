@@ -11,7 +11,11 @@ import type {
   AssignmentTargetRest,
   BindingPattern,
   BindingRestElement,
+  Expression,
   VisitorObject,
+  TSGlobalDeclaration,
+  TSModuleDeclaration,
+  TSTypeName,
 } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
@@ -27,6 +31,16 @@ export const referencesExtractor: TierExtractor = {
     const { references, relPath, lineMap, scopes } = ctx;
     const writePositions = new Set<number>();
     const suppressedReads = new Set<number>();
+    const lookupSpaces = new Map<number, "type" | "value">();
+
+    // Oxc represents the entity name of extends/implements as an expression.
+    function markTypeHeritage(expression: Expression) {
+      let root = expression;
+      while (root.type === "MemberExpression" && !root.computed) {
+        root = root.object;
+      }
+      if (root.type === "Identifier") lookupSpaces.set(root.start, "type");
+    }
     // `suppressRead` only on simple `=` — compound `+=` etc. read first.
     function markPatternWrites(
       node:
@@ -97,7 +111,7 @@ export const referencesExtractor: TierExtractor = {
         column_start: start - lineStartOffset,
         column_end: end - lineStartOffset,
         kind,
-        scope_local_id: scopes.currentLocalId(),
+        scope_local_id: scopes.currentLexicalId(),
         is_write: isWrite,
       });
     }
@@ -182,8 +196,18 @@ export const referencesExtractor: TierExtractor = {
       TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
-      TSModuleDeclaration(node: VisitorNode<"TSModuleDeclaration">) {
-        if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
+      TSModuleDeclaration(node: TSModuleDeclaration | TSGlobalDeclaration) {
+        let id: TSModuleDeclaration["id"] | TSTypeName = node.id;
+        while (id.type === "TSQualifiedName") {
+          suppressedReads.add(id.right.start);
+          id = id.left;
+        }
+        if (id.type === "Identifier") suppressedReads.add(id.start);
+      },
+      TSDeclareFunction(node: VisitorNode<"TSDeclareFunction">) {
+        if (ctx.claimedScopeNodes.has(node) && node.id) {
+          suppressedReads.add(node.id.start);
+        }
       },
 
       Identifier(node: VisitorNode<"Identifier">) {
@@ -194,7 +218,7 @@ export const referencesExtractor: TierExtractor = {
         const isWriteFlag = writePositions.has(start);
         const suppressRead = suppressedReads.has(start);
         if (!suppressRead) {
-          pushRef(name, start, end, "value", 0);
+          pushRef(name, start, end, lookupSpaces.get(start) ?? "value", 0);
         }
         if (isWriteFlag) {
           pushRef(name, start, end, "value", 1);
@@ -244,6 +268,35 @@ export const referencesExtractor: TierExtractor = {
           suppressedJsx.add(node.property.start);
         }
       },
+      TSInterfaceHeritage(node: VisitorNode<"TSInterfaceHeritage">) {
+        markTypeHeritage(node.expression);
+      },
+      TSClassImplements(node: VisitorNode<"TSClassImplements">) {
+        markTypeHeritage(node.expression);
+      },
+      TSTypeQuery(node: VisitorNode<"TSTypeQuery">) {
+        // `typeof X` / `typeof A.B` is a value operand whoever it names, and
+        // `typeof import("m").X` names a value too.
+        if (node.exprName.type === "TSImportType") {
+          const qualifier = node.exprName.qualifier;
+          if (qualifier?.type === "Identifier") {
+            lookupSpaces.set(qualifier.start, "value");
+          }
+          return;
+        }
+        let root = node.exprName;
+        while (root.type === "TSQualifiedName") root = root.left;
+        if (root.type === "Identifier") lookupSpaces.set(root.start, "value");
+      },
+      TSImportType(node: VisitorNode<"TSImportType">) {
+        // `import("m").X` names a type; inside `typeof` the enclosing handler
+        // has already claimed the qualifier as a value.
+        if (node.qualifier?.type === "Identifier") {
+          if (!lookupSpaces.has(node.qualifier.start)) {
+            lookupSpaces.set(node.qualifier.start, "type");
+          }
+        }
+      },
       TSTypeReference(node: VisitorNode<"TSTypeReference">) {
         const tn = node.typeName;
         if (tn?.type === "Identifier" && typeof tn.name === "string") {
@@ -255,13 +308,19 @@ export const referencesExtractor: TierExtractor = {
         // TSQualifiedName (`React.ReactNode`) is handled by its own
         // pre-marker; nothing to do here for the qualified case.
       },
-      // `A.B` / `A.B.C` in type position — `A` is a real type ref (the
-      // namespace), `.B` / `.C` are member accesses. Walker descends to
-      // children after this handler, so pre-mark them.
+      // Only the root of a qualified name is a binding reference.
+      // A qualified typeof operand looks up its root in value space.
       TSQualifiedName(node: VisitorNode<"TSQualifiedName">) {
+        if (suppressedReads.has(node.right.start)) return;
         if (node.left?.type === "Identifier") {
           suppressedReads.add(node.left.start);
-          pushRef(node.left.name, node.left.start, node.left.end, "type", 0);
+          pushRef(
+            node.left.name,
+            node.left.start,
+            node.left.end,
+            lookupSpaces.get(node.left.start) ?? "type",
+            0,
+          );
         }
         if (node.right?.type === "Identifier") {
           suppressedReads.add(node.right.start);

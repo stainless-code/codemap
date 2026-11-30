@@ -18,6 +18,10 @@ import type {
   PropertyKey,
   Span,
   TSSignature,
+  ExportNamedDeclaration,
+  TSGlobalDeclaration,
+  TSModuleDeclaration,
+  TSTypeName,
   VisitorObject,
 } from "oxc-parser";
 
@@ -127,54 +131,114 @@ function registerSymbolHandlers(
     componentDetector,
   } = ctx;
 
-  Object.assign(visitor, {
-    FunctionDeclaration(node: VisitorNode<"FunctionDeclaration">) {
-      const name = node.id?.name;
-      if (!name) return;
-      const lineStart = offsetToLine(lineMap, node.start);
-      const lineEnd = offsetToLine(lineMap, node.end);
-      const isExported =
-        exportedNames.has(name) || defaultExportedNames.has(name);
-      const isDefault = defaultExportedNames.has(name);
+  const directlyExported = new WeakSet<object>();
+  const moduleContexts: {
+    scopeCount: number;
+    restoreScope: (() => void) | undefined;
+    scopeId: number;
+    ambient: boolean;
+    implicitExports: boolean;
+    /** `declare global { … }`: declares global names, never file exports. */
+    globalAugmentation: boolean;
+    namedExports: Set<string>;
+    defaultExports: Set<string>;
+  }[] = [];
+  const isDeclarationFile = /\.d\.[cm]?ts$/.test(relPath);
 
-      const symbolIndex = symbols.length;
-      symbols.push({
-        file_path: relPath,
-        name,
-        kind: "function",
-        line_start: lineStart,
-        line_end: lineEnd,
-        signature: buildFunctionSignature(name, node),
-        is_exported: isExported ? 1 : 0,
-        is_default_export: isDefault ? 1 : 0,
-        members: null,
-        doc_comment: findJsDoc(jsDocComments, node.start, source),
-        value: null,
-        parent_name: scopes.currentParent(),
-        visibility: null,
-        ...nameTokenColumns(node.id, lineStart, lineMap),
-        scope_local_id: scopes.currentLocalId(),
-        body_line_count: lineEnd - lineStart + 1,
-        param_count: node.params?.length ?? 0,
-        ...functionShapeColumns(node),
-      });
+  function isNamedExport(node: object, name: string): boolean {
+    const moduleContext = moduleContexts.at(-1);
+    if (!moduleContext) return exportedNames.has(name);
+    return (
+      directlyExported.has(node) ||
+      (moduleContext.scopeId === scopes.currentLocalId() &&
+        (moduleContext.implicitExports || moduleContext.namedExports.has(name)))
+    );
+  }
+
+  function isDefaultExport(name: string): boolean {
+    const moduleContext = moduleContexts.at(-1);
+    if (!moduleContext) return defaultExportedNames.has(name);
+    return (
+      moduleContext.scopeId === scopes.currentLocalId() &&
+      moduleContext.defaultExports.has(name)
+    );
+  }
+
+  function exportFlags(
+    node: object,
+    name: string,
+  ): Pick<SymbolRow, "is_exported" | "is_default_export"> {
+    const isDefault = isDefaultExport(name);
+    return {
+      is_exported: isDefault || isNamedExport(node, name) ? 1 : 0,
+      is_default_export: isDefault ? 1 : 0,
+    };
+  }
+
+  function emitFunction(node: Function) {
+    const name = node.id?.name;
+    if (!name) return;
+    const lineStart = offsetToLine(lineMap, node.start);
+    const lineEnd = offsetToLine(lineMap, node.end);
+
+    const symbolIndex = symbols.length;
+    symbols.push({
+      file_path: relPath,
+      name,
+      kind: "function",
+      line_start: lineStart,
+      line_end: lineEnd,
+      signature: buildFunctionSignature(name, node),
+      ...exportFlags(node, name),
+      members: null,
+      doc_comment: findJsDoc(jsDocComments, node.start, source),
+      value: null,
+      parent_name: scopes.currentParent(),
+      visibility: null,
+      ...nameTokenColumns(node.id, lineStart, lineMap),
+      scope_local_id: scopes.currentLocalId(),
+      body_line_count: node.body ? lineEnd - lineStart + 1 : null,
+      param_count: node.params?.length ?? 0,
+      ...functionShapeColumns(node),
+    });
+    ctx.claimedScopeNodes.add(node);
+    if (node.body) {
       complexity.pushFor(symbolIndex);
       complexity.markArrowSymbol(node, symbolIndex);
+    }
 
-      scopes.push(name, "function", lineStart, lineEnd);
-      ctx.claimedScopeNodes.add(node);
-      pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
-      pushParams(
-        node.params,
-        scopes.currentLocalId(),
-        name,
-        ctx,
-        jsDocComments,
-        source,
-      );
-      if (isComponentCandidate(name, isTsx)) {
-        componentDetector.enter(name);
+    scopes.push(name, "function", lineStart, lineEnd);
+    pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
+    pushParams(
+      node.params,
+      scopes.currentLocalId(),
+      name,
+      ctx,
+      jsDocComments,
+      source,
+    );
+    if (node.body && isComponentCandidate(name, isTsx)) {
+      componentDetector.enter(name);
+    }
+  }
+
+  Object.assign(visitor, {
+    ExportNamedDeclaration(node: ExportNamedDeclaration) {
+      // `export` inside `declare global` publishes into the global scope, not
+      // the file: the declaration is no more a file export than a bare one.
+      if (moduleContexts.at(-1)?.globalAugmentation) return;
+      if (moduleContexts.length > 0 && node.declaration) {
+        directlyExported.add(node.declaration);
       }
+    },
+    FunctionDeclaration: emitFunction,
+    TSDeclareFunction(node: Function) {
+      if (moduleContexts.at(-1)?.scopeId === scopes.currentLocalId()) {
+        emitFunction(node);
+      }
+    },
+    "TSDeclareFunction:exit"(node: Function) {
+      if (ctx.claimedScopeNodes.has(node)) scopes.pop();
     },
     "FunctionDeclaration:exit"(node: VisitorNode<"FunctionDeclaration:exit">) {
       const name = node.id?.name;
@@ -196,12 +260,16 @@ function registerSymbolHandlers(
             decl.id?.type === "ObjectPattern" ||
             decl.id?.type === "ArrayPattern"
           ) {
+            // Each leaf is its own binding, so `export const { a, b } = obj`
+            // publishes `a` and `b`: the export flags are per name, not per
+            // declaration, and the file-level export list answers them too.
             pushDestructuredVars(
               decl.id,
               scopes.currentLocalId(),
               scopes.currentParent(),
               varKind,
               ctx,
+              (binding) => exportFlags(node, binding),
             );
           }
           continue;
@@ -211,9 +279,6 @@ function registerSymbolHandlers(
         // must NOT use the whole-statement range or every row inflates.
         const lineStart = offsetToLine(lineMap, decl.start);
         const lineEnd = offsetToLine(lineMap, decl.end);
-        const isExported =
-          exportedNames.has(name) || defaultExportedNames.has(name);
-        const isDefault = defaultExportedNames.has(name);
 
         const isArrowOrFn = isFunctionInit(init);
 
@@ -227,8 +292,7 @@ function registerSymbolHandlers(
           signature: isArrowOrFn
             ? buildFunctionSignature(name, init)
             : `${varKind} ${name}`,
-          is_exported: isExported ? 1 : 0,
-          is_default_export: isDefault ? 1 : 0,
+          ...exportFlags(node, name),
           members: null,
           doc_comment: findJsDoc(jsDocComments, node.start, source),
           value: isArrowOrFn ? null : extractLiteralValue(init),
@@ -270,7 +334,8 @@ function registerSymbolHandlers(
     TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isExported = exportedNames.has(name);
+      const isDefault = moduleContexts.length > 0 && isDefaultExport(name);
+      const isExported = isNamedExport(node, name) || isDefault;
       const tp = stringifyTypeParams(node.typeParameters);
       const lineStart = offsetToLine(lineMap, node.start);
       symbols.push({
@@ -281,7 +346,7 @@ function registerSymbolHandlers(
         line_end: offsetToLine(lineMap, node.end),
         signature: `type ${name}${tp}`,
         is_exported: isExported ? 1 : 0,
-        is_default_export: 0,
+        is_default_export: isDefault ? 1 : 0,
         members: null,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
@@ -303,7 +368,8 @@ function registerSymbolHandlers(
     TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isExported = exportedNames.has(name);
+      const isDefault = moduleContexts.length > 0 && isDefaultExport(name);
+      const isExported = isNamedExport(node, name) || isDefault;
       const tp = stringifyTypeParams(node.typeParameters);
       let sig = `interface ${name}${tp}`;
       if (node.extends?.length) {
@@ -323,7 +389,7 @@ function registerSymbolHandlers(
         if (bases.length) sig += ` extends ${bases.join(", ")}`;
       }
       const interfaceLineStart = offsetToLine(lineMap, node.start);
-      symbols.push({
+      const child: SymbolRow = {
         file_path: relPath,
         name,
         kind: "interface",
@@ -331,7 +397,7 @@ function registerSymbolHandlers(
         line_end: offsetToLine(lineMap, node.end),
         signature: sig,
         is_exported: isExported ? 1 : 0,
-        is_default_export: 0,
+        is_default_export: isDefault ? 1 : 0,
         members: null,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
@@ -339,22 +405,141 @@ function registerSymbolHandlers(
         visibility: null,
         ...nameTokenColumns(node.id, interfaceLineStart, lineMap),
         scope_local_id: scopes.currentLocalId(),
-      });
+      };
+      symbols.push(child);
       extractObjectMembers(node.body?.body, relPath, name, typeMembers);
-      recordInterfaceHeritage(
-        ctx,
-        relPath,
-        name,
-        "interface",
-        interfaceLineStart,
-        node,
-      );
+      recordInterfaceHeritage(ctx, child, node);
+    },
+
+    TSModuleDeclaration(node: TSModuleDeclaration | TSGlobalDeclaration) {
+      const restoreScope =
+        node.kind === "global" ? scopes.enterModuleRoot() : undefined;
+      const segments = [];
+      let id: TSModuleDeclaration["id"] | TSTypeName = node.id;
+      // Oxc represents dotted namespaces as one declaration with a qualified id.
+      while (id.type === "TSQualifiedName") {
+        segments.push(id.right);
+        id = id.left;
+      }
+      if (node.kind !== "global" && id.type !== "ThisExpression") {
+        segments.push(id);
+      }
+
+      for (const segment of segments.reverse()) {
+        const name =
+          segment.type === "Identifier" ? segment.name : segment.value;
+        const displayName = segment.type === "Identifier" ? name : segment.raw;
+        const lineStart = offsetToLine(lineMap, segment.start);
+        const lineEnd = offsetToLine(lineMap, node.end);
+        const isFirst = segment === id;
+        const isDefault =
+          isFirst && segment.type === "Identifier" && isDefaultExport(name);
+        // A namespace declared directly in a `declare global` body sits at
+        // module scope like a file-local one; the signature keeps the two
+        // declaration spaces apart (they never merge in TypeScript).
+        const inGlobalAugmentation =
+          isFirst && (moduleContexts.at(-1)?.globalAugmentation ?? false);
+        symbols.push({
+          file_path: relPath,
+          name,
+          kind: "namespace",
+          line_start: lineStart,
+          line_end: lineEnd,
+          signature: `${isFirst && node.declare ? "declare " : ""}${inGlobalAugmentation ? "global " : ""}${node.kind} ${displayName}`,
+          is_exported:
+            !isFirst || isNamedExport(node, name) || isDefault ? 1 : 0,
+          is_default_export: isDefault ? 1 : 0,
+          members: null,
+          doc_comment: isFirst
+            ? findJsDoc(jsDocComments, node.start, source)
+            : null,
+          value: null,
+          parent_name: scopes.currentParent(),
+          visibility: null,
+          ...nameTokenColumns(segment, lineStart, lineMap),
+          scope_local_id: scopes.currentLocalId(),
+        });
+        scopes.push(name, "namespace", lineStart, lineEnd);
+      }
+
+      const ambient =
+        node.declare ||
+        isDeclarationFile ||
+        (moduleContexts.at(-1)?.ambient ?? false);
+      // A global augmentation declares global names, never file exports.
+      const globalAugmentation = node.kind === "global";
+      const namedExports = new Set<string>();
+      const defaultExports = new Set<string>();
+      // Standalone export declarations and assignments opt out of implicit exports.
+      let implicitExports = ambient && !globalAugmentation;
+      for (const statement of node.body?.body ?? []) {
+        switch (statement.type) {
+          case "ExportNamedDeclaration": {
+            if (statement.declaration) break;
+            implicitExports = false;
+            if (statement.source) break;
+            for (const { local, exported } of statement.specifiers) {
+              if (local.type !== "Identifier") continue;
+              const exportName =
+                exported.type === "Identifier" ? exported.name : exported.value;
+              (exportName === "default" ? defaultExports : namedExports).add(
+                local.name,
+              );
+            }
+            break;
+          }
+          case "ExportDefaultDeclaration": {
+            const declaration = statement.declaration;
+            switch (declaration.type) {
+              case "ClassDeclaration":
+              case "FunctionDeclaration":
+              case "TSDeclareFunction":
+              case "TSInterfaceDeclaration": {
+                // A named default declaration is a standalone export
+                // declaration like `export { … }`: the body's other
+                // declarations are no longer implicitly exported.
+                implicitExports = false;
+                if (declaration.id) defaultExports.add(declaration.id.name);
+                break;
+              }
+              default: {
+                implicitExports = false;
+                if (declaration.type === "Identifier")
+                  defaultExports.add(declaration.name);
+              }
+            }
+            break;
+          }
+          case "ExportAllDeclaration":
+          case "TSExportAssignment": {
+            implicitExports = false;
+            break;
+          }
+        }
+      }
+      moduleContexts.push({
+        scopeCount: segments.length,
+        restoreScope,
+        scopeId: scopes.currentLocalId(),
+        ambient,
+        globalAugmentation,
+        implicitExports,
+        namedExports,
+        defaultExports,
+      });
+    },
+    "TSModuleDeclaration:exit"() {
+      const moduleContext = moduleContexts.pop();
+      const count = moduleContext?.scopeCount ?? 0;
+      for (let i = 0; i < count; i++) scopes.pop();
+      moduleContext?.restoreScope?.();
     },
 
     TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isExported = exportedNames.has(name);
+      const isDefault = moduleContexts.length > 0 && isDefaultExport(name);
+      const isExported = isNamedExport(node, name) || isDefault;
       const enumMembers = node.body?.members;
       let members: string | null = null;
       if (enumMembers?.length) {
@@ -388,7 +573,7 @@ function registerSymbolHandlers(
         line_end: offsetToLine(lineMap, node.end),
         signature: `enum ${name}`,
         is_exported: isExported ? 1 : 0,
-        is_default_export: 0,
+        is_default_export: isDefault ? 1 : 0,
         members,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
@@ -402,8 +587,6 @@ function registerSymbolHandlers(
     ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
-      const isExported =
-        exportedNames.has(name) || defaultExportedNames.has(name);
       const tp = stringifyTypeParams(node.typeParameters);
       let sig = `class ${name}${tp}`;
       if (node.superClass?.type === "Identifier") {
@@ -431,15 +614,14 @@ function registerSymbolHandlers(
         if (impls.length) sig += ` implements ${impls.join(", ")}`;
       }
       const classLineStart = offsetToLine(lineMap, node.start);
-      symbols.push({
+      const child: SymbolRow = {
         file_path: relPath,
         name,
         kind: "class",
         line_start: classLineStart,
         line_end: offsetToLine(lineMap, node.end),
         signature: sig,
-        is_exported: isExported ? 1 : 0,
-        is_default_export: defaultExportedNames.has(name) ? 1 : 0,
+        ...exportFlags(node, name),
         members: null,
         doc_comment: findJsDoc(jsDocComments, node.start, source),
         value: null,
@@ -447,8 +629,9 @@ function registerSymbolHandlers(
         visibility: null,
         ...nameTokenColumns(node.id, classLineStart, lineMap),
         scope_local_id: scopes.currentLocalId(),
-      });
-      recordClassHeritage(ctx, relPath, name, "class", classLineStart, node);
+      };
+      symbols.push(child);
+      recordClassHeritage(ctx, child, node);
       scopes.push(
         name,
         "class",

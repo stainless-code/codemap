@@ -3,11 +3,9 @@
  * edge from class / interface AST nodes. Resolution runs in heritage-resolver.
  */
 
-import { Visitor } from "oxc-parser";
 import type {
   Class,
   Expression,
-  Program,
   TSClassImplements,
   TSInterfaceDeclaration,
   TSInterfaceHeritage,
@@ -16,14 +14,17 @@ import type {
   TSTypeReference,
 } from "oxc-parser";
 
-import type { TypeHeritageRow } from "../db";
-import { offsetToLine } from "./offsets";
+import type { SymbolRow, TypeHeritageRow } from "../db";
 import { stringifyTypeNode } from "./type-stringify";
 import type { ExtractContext } from "./types";
 
 export type HeritageRelation = "extends" | "implements";
 
 type HeritageContext = Pick<ExtractContext, "typeHeritage">;
+type HeritageChild = Pick<
+  SymbolRow,
+  "file_path" | "name" | "kind" | "line_start" | "scope_local_id"
+>;
 type HeritageReference = Expression | TSQualifiedName | TSTypeReference;
 type HeritageNode =
   | TSInterfaceHeritage
@@ -162,25 +163,24 @@ function pushHeritageRow(
 
 function recordHeritageBase(
   ctx: HeritageContext,
-  child: {
-    file_path: string;
-    name: string;
-    kind: string;
-    line_start: number;
-  },
+  child: HeritageChild,
   heritageNode: HeritageNode,
   relation: HeritageRelation,
 ) {
+  const childIdentity = {
+    child_file_path: child.file_path,
+    child_name: child.name,
+    child_kind: child.kind,
+    child_line_start: child.line_start,
+    child_scope_local_id: child.scope_local_id,
+  };
   const expr = unwrapExpression(heritageNode.expression);
   if (isRecoveredDummyExpression(expr, heritageNode)) return;
   const base = heritageBaseFromTypeRef(expr, heritageNode);
   if (!base) {
     const simple = bestEffortSimpleName(expr) ?? "(expression)";
     pushHeritageRow(ctx, {
-      child_file_path: child.file_path,
-      child_name: child.name,
-      child_kind: child.kind,
-      child_line_start: child.line_start,
+      ...childIdentity,
       relation,
       base_simple_name: simple,
       base_qualified_name: "(expression)",
@@ -190,10 +190,7 @@ function recordHeritageBase(
     return;
   }
   pushHeritageRow(ctx, {
-    child_file_path: child.file_path,
-    child_name: child.name,
-    child_kind: child.kind,
-    child_line_start: child.line_start,
+    ...childIdentity,
     relation,
     base_simple_name: base.simpleName,
     base_qualified_name: base.qualifiedName,
@@ -203,18 +200,9 @@ function recordHeritageBase(
 
 export function recordInterfaceHeritage(
   ctx: HeritageContext,
-  relPath: string,
-  name: string,
-  kind: string,
-  lineStart: number,
+  child: HeritageChild,
   node: TSInterfaceDeclaration,
 ) {
-  const child = {
-    file_path: relPath,
-    name,
-    kind,
-    line_start: lineStart,
-  };
   for (const ext of node.extends ?? []) {
     recordHeritageBase(ctx, child, ext, "extends");
   }
@@ -222,18 +210,9 @@ export function recordInterfaceHeritage(
 
 export function recordClassHeritage(
   ctx: HeritageContext,
-  relPath: string,
-  name: string,
-  kind: string,
-  lineStart: number,
+  child: HeritageChild,
   node: Class,
 ) {
-  const child = {
-    file_path: relPath,
-    name,
-    kind,
-    line_start: lineStart,
-  };
   if (node.superClass) {
     recordHeritageBase(
       ctx,
@@ -248,40 +227,4 @@ export function recordClassHeritage(
   for (const impl of node.implements ?? []) {
     recordHeritageBase(ctx, child, impl, "implements");
   }
-}
-
-/** Parse heritage from a standalone snippet (unit tests). */
-export function extractHeritageFromSource(
-  relPath: string,
-  program: Program,
-  lineMap: number[],
-): TypeHeritageRow[] {
-  const rows: TypeHeritageRow[] = [];
-  const ctx: HeritageContext = {
-    typeHeritage: rows,
-  };
-  new Visitor({
-    TSInterfaceDeclaration(node) {
-      recordInterfaceHeritage(
-        ctx,
-        relPath,
-        node.id.name,
-        "interface",
-        offsetToLine(lineMap, node.start),
-        node,
-      );
-    },
-    ClassDeclaration(node) {
-      if (!node.id) return;
-      recordClassHeritage(
-        ctx,
-        relPath,
-        node.id.name,
-        "class",
-        offsetToLine(lineMap, node.start),
-        node,
-      );
-    },
-  }).visit(program);
-  return rows;
 }

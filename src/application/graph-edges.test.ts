@@ -577,6 +577,58 @@ describe("#271 barrel re-exports create dependency edges", () => {
     ]);
   });
 
+  it("persists no qualifier for an unqualified base, so lexical resolution runs", async () => {
+    write("src/base.ts", "export class Base {}\nexport interface Pet {}\n");
+    write(
+      "src/child.ts",
+      [
+        'import { Base, Pet } from "./base";',
+        "export class Child extends Base implements Pet {}",
+        "class LocalBase {}",
+        "export class Local extends LocalBase {}",
+        "",
+      ].join("\n"),
+    );
+    await indexProject();
+    // An unqualified base must record no qualifier: a dotless
+    // `base_qualified_name` would route resolution to the qualified walker,
+    // which rejects the name for having no member and never falls back to
+    // lexical resolution.
+    expect(
+      query(
+        `SELECT child_name, relation, base_simple_name, base_qualified_name,
+                base_file_path, resolution_kind
+         FROM type_heritage WHERE child_file_path = 'src/child.ts'
+         ORDER BY child_name, relation`,
+      ),
+    ).toEqual([
+      {
+        child_name: "Child",
+        relation: "extends",
+        base_simple_name: "Base",
+        base_qualified_name: null,
+        base_file_path: "src/base.ts",
+        resolution_kind: "imported",
+      },
+      {
+        child_name: "Child",
+        relation: "implements",
+        base_simple_name: "Pet",
+        base_qualified_name: null,
+        base_file_path: "src/base.ts",
+        resolution_kind: "imported",
+      },
+      {
+        child_name: "Local",
+        relation: "extends",
+        base_simple_name: "LocalBase",
+        base_qualified_name: null,
+        base_file_path: "src/child.ts",
+        resolution_kind: "same-file",
+      },
+    ]);
+  });
+
   it("stores export * as `*` and default-as with a separate imported name", async () => {
     await indexProject();
     const star = query<{ name: string; re_export_source: string }>(
@@ -1095,4 +1147,70 @@ describe("#366 barrel and import aliases", () => {
       ]);
     },
   );
+});
+
+describe("#276 namespace member calls bind to their member symbol", () => {
+  beforeEach(() => {
+    write(
+      "src/ns.ts",
+      [
+        "export namespace Outer {",
+        "  export function helper() {}",
+        "  export function never() {}",
+        "}",
+      ].join("\n"),
+    );
+    write(
+      "src/consumer.ts",
+      [
+        'import { Outer } from "./ns";',
+        "namespace Local {",
+        "  export function called() {}",
+        "  export function uncalled() {}",
+        "}",
+        "Outer.helper();",
+        "Local.called();",
+      ].join("\n"),
+    );
+  });
+
+  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
+    "%s keeps called namespace members out of the dead list",
+    async (recipe) => {
+      await indexProject();
+      const sql = getQueryRecipeSql(recipe);
+      if (!sql) throw new Error(`Unknown recipe: ${recipe}`);
+      expect(
+        query<{ name: string }>(sql)
+          .map((row) => row.name)
+          .sort(),
+      ).toEqual(["never", "uncalled"]);
+    },
+  );
+
+  it("binds imported and same-file member calls to the member symbol", async () => {
+    await indexProject();
+    expect(
+      query(`
+        SELECT c.callee_name, c.callee_resolution_kind,
+               s.name AS target_name, s.file_path AS target_file
+        FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id
+        WHERE c.file_path = 'src/consumer.ts'
+        ORDER BY c.line_start
+      `),
+    ).toEqual([
+      {
+        callee_name: "Outer.helper",
+        callee_resolution_kind: "imported",
+        target_name: "helper",
+        target_file: "src/ns.ts",
+      },
+      {
+        callee_name: "Local.called",
+        callee_resolution_kind: "same-file",
+        target_name: "called",
+        target_file: "src/consumer.ts",
+      },
+    ]);
+  });
 });
