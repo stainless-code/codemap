@@ -17,7 +17,7 @@ import type { IndexResult } from "./types";
  * in-memory database. Nothing under `<state-dir>` is opened, created, or written —
  * no `index.db`, no WAL/SHM sidecars, no `index.lock`, no `errors.log`, no
  * `.gitignore` / `config.json` reconciliation, no baselines, no recipe recency,
- * no audit cache (base-scoped gates and `audit --base` are refused).
+ * no audit cache (`introduced`-scoped gates and `audit --base` are refused).
  * See [`docs/architecture.md` § Ephemeral runs](../../docs/architecture.md#ephemeral-runs).
  *
  * There is one in-memory database per process, and **one operation at a time**

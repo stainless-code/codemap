@@ -10,6 +10,7 @@ import {
   runExclusive,
 } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
+import { assertBaseSnapshotGateAllowed } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
@@ -24,6 +25,7 @@ import type { CodemapUserConfig } from "./config";
 import { closeDb, EPHEMERAL_NO_AUTO_INDEX_MESSAGE, openDb } from "./db";
 import { configureResolver } from "./resolver";
 import {
+  getCodemapConfig,
   getDatabasePath,
   getProjectRoot,
   getTsconfigPath,
@@ -77,8 +79,8 @@ export interface CodemapInitOptions {
    *
    * Rows ingested out of band are the exception: an ephemeral run neither reads
    * nor writes the persistent index, so rows written by `codemap ingest-churn` /
-   * `codemap ingest-coverage` are absent and the recipes that read them come
-   * back empty.
+   * `codemap ingest-coverage` are absent, and coverage recipes report no
+   * measured coverage (for example, `worst-covered-exports` lists exports at 0%).
    *
    * Ephemeral is a process-wide mode chosen here: once enabled, every database
    * open in this process lands on the in-memory handle and the persistent index
@@ -244,8 +246,13 @@ export class Codemap {
     const run = async (): Promise<GateEnvelope | string> => {
       // A queued operation can wait for a build, so a fresh ephemeral handle
       // answers with a verdict instead of the not-built refusal a synchronous
-      // read gets.
-      if (isEphemeralMode()) await ensureEphemeralIndexInOperation();
+      // read gets. Refuse a gate set that would snapshot the base first: that
+      // refusal is final, and the build it would otherwise pay for is a whole
+      // index.
+      if (isEphemeralMode()) {
+        assertBaseSnapshotGateAllowed(getCodemapConfig().gates, args.base);
+        await ensureEphemeralIndexInOperation();
+      }
       const result = await handleGate(args);
       if (!result.ok) throw new Error(result.error);
       return result.payload;

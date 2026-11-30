@@ -909,7 +909,9 @@ Flags:
                           so rows match for everything the index pipeline rebuilds
                           from source and git history; rows ingested out of band
                           (\`codemap ingest-churn\`, \`codemap ingest-coverage\`) are
-                          absent, so recipes that read them come back empty.
+                          absent, so coverage recipes report no measured
+                          coverage (e.g. \`worst-covered-exports\` lists exports
+                          at 0%).
                           Always indexes the whole project in memory (never reads
                           the persistent index) and reports the work in one stderr
                           line. Does not compose with --no-auto-index,

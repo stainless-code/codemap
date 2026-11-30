@@ -690,6 +690,69 @@ describe("ephemeral base snapshots", () => {
     }
   }, 120_000);
 
+  test("a changed gate with --base evaluates against the live index", async () => {
+    const root = gitFixture();
+    try {
+      const cm = await createCodemap({
+        root,
+        ephemeral: true,
+        config: {
+          gates: [
+            {
+              name: "changed-files",
+              level: "error",
+              scope: "changed",
+              sql: "SELECT path FROM files",
+            },
+          ],
+        },
+      });
+      // A changed-scoped gate never snapshots the base: it filters the live
+      // index against `getFilesChangedSince`, so ephemeral mode can answer it.
+      const envelope = await cm.gate({ base: "HEAD~1" });
+      const rows = envelope.gates[0]?.rows as { path: string }[];
+      expect(rows.map((row) => row.path)).toEqual(["src/ephemeral-added.ts"]);
+      expect(existsSync(join(root, ".codemap", "audit-cache"))).toBe(false);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("an introduced gate refuses before building the in-memory index", async () => {
+    const root = gitFixture();
+    try {
+      const cm = await createCodemap({
+        root,
+        ephemeral: true,
+        config: {
+          gates: [
+            {
+              name: "findings",
+              level: "error",
+              scope: "introduced",
+              sql: "SELECT path FROM files",
+            },
+          ],
+        },
+      });
+      expect(peekEphemeralDatabase()).toBeNull();
+      const refusal = await cm
+        .gate({ base: "HEAD~1" })
+        .catch((err: Error) => err);
+      expect(String(refusal)).toMatch(
+        /ephemeral mode can't evaluate base-scoped gates/,
+      );
+      // The refusal is final, so the request must not pay for a whole build:
+      // the handle is still unbuilt.
+      expect(peekEphemeralDatabase()).toBeNull();
+      expect(isEphemeralIndexBuilt()).toBe(false);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test("an introduced gate refuses before any git process starts", async () => {
     const root = gitFixture();
     const noGit = mkdtempSync(join(realpathSync(tmpdir()), "codemap-no-git-"));

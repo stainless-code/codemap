@@ -43,6 +43,33 @@ function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
 }
 
+/**
+ * True when this gate set needs a base snapshot: at least one
+ * `introduced`-scoped gate makes `runGates` materialise the base and reindex it
+ * under `<state-dir>/audit-cache/`. A `changed`-scoped gate with `--base` only
+ * filters the live index against `getFilesChangedSince` and needs no snapshot.
+ */
+export function requiresBaseSnapshot(config: readonly GateConfig[]): boolean {
+  return config.some((gate) => gate.scope === "introduced");
+}
+
+/**
+ * Refuse a gate set that needs a base snapshot in ephemeral mode, before any
+ * git process or in-memory build: the snapshot is exactly the `<state-dir>`
+ * write ephemeral mode promises not to make. An absent `base` is left to
+ * `runGates`'s own `--base` requirement, so that error is the one reported.
+ */
+export function assertBaseSnapshotGateAllowed(
+  config: readonly GateConfig[],
+  base: string | undefined,
+): void {
+  if (base === undefined || !requiresBaseSnapshot(config)) return;
+  if (!isEphemeralMode()) return;
+  throw new Error(
+    `ephemeral mode can't evaluate base-scoped gates (they snapshot the base into ${getStateDir()}/audit-cache/); run without ephemeral`,
+  );
+}
+
 function evaluateGate(
   gate: GateConfig,
   root: string,
@@ -150,16 +177,11 @@ export async function runGates(
       `Gate "${scoped.name}" scope "${scoped.scope}" requires --base <ref>.`,
     );
   }
-  // A base snapshot materialises the ref and reindexes it under
-  // `<state-dir>/audit-cache/`, which is exactly the write ephemeral mode
-  // promises not to make. Refuse instead of weakening that promise — and refuse
-  // before resolving the ref or the changed-file set, so a fresh ephemeral
-  // handle fails fast without starting a git process.
-  if (isEphemeralMode()) {
-    throw new Error(
-      `ephemeral mode can't evaluate base-scoped gates (they snapshot the base into ${getStateDir()}/audit-cache/); run without ephemeral`,
-    );
-  }
+  // Only an `introduced`-scoped gate snapshots the base. Refuse that case before
+  // resolving the ref or the changed-file set, so a fresh ephemeral handle fails
+  // fast without starting a git process; a `changed`-scoped gate reads the live
+  // index and still evaluates.
+  assertBaseSnapshotGateAllowed(config, base);
   const resolved = resolveMergeBase(base, root);
   if ("error" in resolved) {
     throw new Error(
