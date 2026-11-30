@@ -149,7 +149,18 @@ export const scopesExtractor: TierExtractor = {
   register(visitor, ctx) {
     const { scopes, comments, source } = ctx;
     const jsDocComments = buildJsDocIndex(comments);
+    // Class expressions push no scope, so a constructor's direct parent can be
+    // an enclosing class (e.g. `Inner = class { constructor() {} }` in a field
+    // initializer). Record the scope each class expression starts in: a
+    // constructor whose parent scope is that one belongs to the expression.
+    const classExpressionScopes: number[] = [];
     Object.assign(visitor, {
+      ClassExpression() {
+        classExpressionScopes.push(scopes.currentLocalId());
+      },
+      "ClassExpression:exit"() {
+        classExpressionScopes.pop();
+      },
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         const name =
           node.key && "name" in node.key && typeof node.key.name === "string"
@@ -158,6 +169,8 @@ export const scopesExtractor: TierExtractor = {
         if (!name) return;
         const lineStart = nodeLocationLine(node, "start");
         const lineEnd = nodeLocationLine(node, "end");
+        const inClassExpression =
+          classExpressionScopes.at(-1) === scopes.currentLocalId();
         scopes.push(name, "method", lineStart, lineEnd);
         ctx.claimedScopeNodes.add(node);
         // Method bodies are FunctionExpression — mark them too so the
@@ -181,9 +194,10 @@ export const scopesExtractor: TierExtractor = {
           // `function_params` keys a constructor's parameters by its class, so
           // keep that owner name when there is one (class expressions have no
           // class scope, so they report the method name).
-          const ownerName = isConstructor
-            ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
-            : name;
+          const ownerName =
+            isConstructor && !inClassExpression
+              ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
+              : name;
           pushTypeParams(
             node.value.typeParameters,
             scopes.currentLocalId(),

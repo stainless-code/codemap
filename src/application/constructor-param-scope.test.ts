@@ -321,6 +321,28 @@ const Service2 = class {
     expect(row).toBeDefined();
     expect(row?.owner_name).not.toBe("Outer");
   });
+
+  it("does not attribute a field initializer's class expression constructor to the outer class", () => {
+    const data = extractFileData(
+      "/proj/src/outer.ts",
+      `export class Outer {
+  Inner = class {
+    constructor(inner: number) { void inner; }
+  };
+  constructor(outer: number) { void outer; }
+}
+`,
+      "src/outer.ts",
+    );
+    const owner = (name: string) =>
+      data.functionParams.find(
+        (param) => param.owner_kind === "constructor" && param.name === name,
+      )?.owner_name;
+    expect(owner("inner")).toBeDefined();
+    expect(owner("inner")).not.toBe("Outer");
+    // The outer class's own constructor keeps its class as owner.
+    expect(owner("outer")).toBe("Outer");
+  });
 });
 
 /* ------------------------------------------------------------------ *
