@@ -2,7 +2,10 @@ import { resolve } from "node:path";
 
 import { z } from "zod";
 
-import { ensureEphemeralIndex } from "./application/ephemeral";
+import {
+  ensureEphemeralIndex,
+  runEphemeralIndex,
+} from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
@@ -18,7 +21,7 @@ import type { CodemapUserConfig } from "./config";
 import {
   closeDb,
   closeEphemeralDatabase,
-  markEphemeralIndexBuilt,
+  EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   openDb,
 } from "./db";
 import { configureResolver } from "./resolver";
@@ -171,7 +174,10 @@ export class Codemap {
    *
    * @param sql - Valid SQLite for the Codemap schema.
    * @returns Result rows from `better-sqlite3`-style `.all()`.
-   * @throws On invalid SQL or database errors (same as `better-sqlite3`).
+   * @throws On invalid SQL or database errors (same as `better-sqlite3`), and in
+   * ephemeral mode when the in-memory index does not exist yet (never built, or
+   * discarded by {@link close}) — a synchronous read cannot wait for a build, so
+   * use {@link queryAsync} or call {@link index} first.
    */
   query(sql: string): unknown[] {
     return queryRows(sql);
@@ -183,6 +189,10 @@ export class Codemap {
    *
    * In ephemeral mode (see {@link CodemapInitOptions.ephemeral}) the in-memory
    * index is built on first use; nothing is written to disk.
+   *
+   * @throws When `noAutoIndex` is set in ephemeral mode: an in-memory run has no
+   * existing index to read without building one, the same combination the CLI
+   * refuses as `--ephemeral --no-auto-index`.
    */
   async queryAsync(
     sql: string,
@@ -192,7 +202,14 @@ export class Codemap {
     index_freshness: IndexFreshness | null;
   }> {
     if (options?.ephemeral === true) this.#enableEphemeral();
-    if (isEphemeralMode()) await ensureEphemeralIndex();
+    if (isEphemeralMode()) {
+      // There is no existing in-memory index to read without building, so the
+      // parser's refusal of `--ephemeral --no-auto-index` applies here too.
+      if (options?.noAutoIndex === true) {
+        throw new Error(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
+      }
+      await ensureEphemeralIndex();
+    }
     return readPreparedQuery(
       (freshness) => ({
         rows: this.query(sql),
@@ -226,15 +243,16 @@ export class Codemap {
     options: RunIndexOptions & { ephemeral?: boolean } = {},
   ): Promise<IndexResult> {
     if (options.ephemeral === true) this.#enableEphemeral();
+    // In ephemeral mode the shared in-memory handle *is* the index, so this run
+    // goes through the same serialization and build marker as the first-use
+    // build behind `queryAsync()`: it waits for a build already running,
+    // publishes its own, clears the marker before mutating and restores it only
+    // on success. A failed rebuild therefore leaves the handle unbuilt and the
+    // next query rebuilds instead of trusting partial rows.
+    if (isEphemeralMode()) return runEphemeralIndex(options);
     const db = openDb();
     try {
-      const result = await runCodemapIndex(db, options);
-      // In ephemeral mode `openDb()` hands back the shared in-memory handle, so
-      // this run *is* the handle's index: record it, or the first query would
-      // rebuild everything the caller already holds. A targeted `files` run is
-      // partial, so it never certifies the whole index.
-      if (options.mode !== "files") markEphemeralIndexBuilt(db);
-      return result;
+      return await runCodemapIndex(db, options);
     } finally {
       closeDb(db);
     }

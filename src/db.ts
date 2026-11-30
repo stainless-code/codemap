@@ -82,6 +82,24 @@ export function isEphemeralIndexBuilt(): boolean {
 }
 
 /**
+ * Error for a synchronous read against an in-memory handle that holds no index
+ * yet (never built, or built and then discarded by `close()`). The handle is a
+ * bare `:memory:` database in that state, so the raw failure would be
+ * "no such table: symbols" — which reads like a schema bug instead of the
+ * missing build it is.
+ */
+export const EPHEMERAL_NOT_BUILT_MESSAGE =
+  "Codemap: the ephemeral index is not built yet; call queryAsync() or index() first.";
+
+/**
+ * Refusal shared by the CLI parser (`--ephemeral --no-auto-index`) and
+ * `queryAsync(sql, { noAutoIndex: true })`: an ephemeral run has no existing
+ * index to read, so "do not build" contradicts "build in memory".
+ */
+export const EPHEMERAL_NO_AUTO_INDEX_MESSAGE =
+  "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.";
+
+/**
  * Record that `db` now holds a full index. A no-op for any other database, so
  * a build that finishes after its handle was discarded cannot mark the next
  * handle built.
@@ -89,6 +107,15 @@ export function isEphemeralIndexBuilt(): boolean {
 export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
   if (ephemeralHandle?.db !== db) return;
   ephemeralHandle.built = true;
+}
+
+/**
+ * Drop the `built` marker for `db` before a run mutates it, so the handle never
+ * certifies partially rewritten rows: only a run that completes sets it again.
+ */
+export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
+  if (ephemeralHandle?.db !== db) return;
+  ephemeralHandle.built = false;
 }
 
 /** In-flight index run for `db`, if one is already running. */
@@ -134,7 +161,15 @@ export function openDb(): CodemapDatabase {
  * old behaviour: `SELECT 1` works and real tables report "no such table".
  */
 export function openReadonlyDb(): CodemapDatabase {
-  if (isEphemeralMode()) return getEphemeralDatabase();
+  if (isEphemeralMode()) {
+    const db = getEphemeralDatabase();
+    // A read cannot wait for a build, and an unbuilt handle has no tables at
+    // all: say so instead of surfacing "no such table".
+    if (ephemeralHandle?.db !== db || ephemeralHandle.built !== true) {
+      throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
+    }
+    return db;
+  }
   const path = getDatabasePath();
   // SQLite cannot open an anonymous in-memory database read-only.
   if (path === ":memory:") return openDb();

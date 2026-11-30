@@ -25,7 +25,7 @@ import { resolveRecipeParams } from "../application/recipe-params";
 import { closeEphemeralDatabase } from "../db";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { bootstrapCodemap } from "./bootstrap-codemap";
-import { parseQueryRest } from "./cmd-query";
+import { parseQueryRest, runQueryCmd } from "./cmd-query";
 
 installCodemapTestTeardown();
 
@@ -400,6 +400,40 @@ describe("codemap query --ephemeral (CLI)", () => {
     ]);
     expect(run.exitCode).toBe(1);
     expect(run.out).toContain("--ephemeral");
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+});
+
+describe("--ephemeral argument validation order", () => {
+  test("an invalid --changed-since fails before the in-memory index is built", async () => {
+    const root = fixtureCopy();
+    const stderr: string[] = [];
+    const originalError = console.error;
+    const originalExitCode = process.exitCode;
+    let exitCode: typeof process.exitCode;
+    console.error = (...args: unknown[]) => {
+      stderr.push(args.map((arg) => String(arg)).join(" "));
+    };
+    try {
+      await runQueryCmd({
+        root,
+        configFile: undefined,
+        sql: "SELECT COUNT(*) AS n FROM files",
+        ephemeral: true,
+        changedSince: "no-such-ref",
+      });
+      exitCode = process.exitCode;
+    } finally {
+      console.error = originalError;
+      process.exitCode = originalExitCode;
+    }
+    const err = stderr.join("\n");
+    // The argument checks run first: the ref is rejected, and the build line an
+    // index would have printed ("… in memory; nothing written …") never appears.
+    expect(exitCode).toBe(1);
+    expect(err).toContain("no-such-ref");
+    expect(err).not.toContain("in memory; nothing written");
+    closeEphemeralDatabase();
     rmSync(root, { recursive: true, force: true });
   }, 120_000);
 });

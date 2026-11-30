@@ -45,6 +45,7 @@ import {
   closeDb,
   closeEphemeralDatabase,
   deleteQueryBaseline,
+  EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   listQueryBaselines,
   openDb,
   upsertQueryBaseline,
@@ -427,11 +428,7 @@ export function parseQueryRest(rest: string[]):
     };
   }
   if (ephemeral && noAutoIndex !== undefined) {
-    return {
-      kind: "error",
-      message:
-        "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.",
-    };
+    return { kind: "error", message: EPHEMERAL_NO_AUTO_INDEX_MESSAGE };
   }
 
   if (printPlan) {
@@ -1013,18 +1010,8 @@ export async function runQueryCmd(opts: {
   try {
     await bootstrapCodemap(opts);
 
-    // Ephemeral: build the whole index in memory first — there is nothing on
-    // disk to refresh, and `readPreparedQuery` short-circuits for `:memory:`.
-    // One stderr line, because index progress must never reach stdout.
-    if (opts.ephemeral === true) {
-      const built = await ensureEphemeralIndex();
-      if (built !== null) {
-        console.error(
-          `Ephemeral: indexed ${built.indexed} file(s) in ${Math.round(built.elapsedMs)}ms in memory; nothing written to the state dir.`,
-        );
-      }
-    }
-
+    // Validate every argument before indexing: an invalid `--changed-since` ref
+    // or bad `--params` must not pay a full in-memory index first.
     let changedFiles: Set<string> | undefined;
     if (opts.changedSince !== undefined) {
       const result = getFilesChangedSince(opts.changedSince, getProjectRoot());
@@ -1045,6 +1032,18 @@ export async function runQueryCmd(opts: {
       json: structuredErrors,
     });
     if ("error" in bindValues) return;
+
+    // Ephemeral: build the whole index in memory now — there is nothing on disk
+    // to refresh, and `readPreparedQuery` short-circuits for `:memory:`.
+    // One stderr line, because index progress must never reach stdout.
+    if (opts.ephemeral === true) {
+      const built = await ensureEphemeralIndex();
+      if (built !== null) {
+        console.error(
+          `Ephemeral: indexed ${built.indexed} file(s) in ${Math.round(built.elapsedMs)}ms in memory; nothing written to the state dir.`,
+        );
+      }
+    }
 
     await readPreparedQuery((freshness) => {
       reportQueryFreshness(freshness);
