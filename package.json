@@ -79,6 +79,7 @@
     "lint:fix": "bun run lint --fix",
     "lint:fix:changes": "bun scripts/run-on-changed-files.ts lint:fix",
     "pack": "bun run build && npm pack",
+    "perf:star-routes": "bun scripts/star-route-cache-memory.ts",
     "prepare": "husky || true",
     "prepublishOnly": "bun run check && bun run check:pack",
     "qa:external": "bun scripts/qa-external-repo.ts",

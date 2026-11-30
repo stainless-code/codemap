@@ -27,7 +27,11 @@ import type { ReExportChainRow } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { executeAffectedTests } from "./affected-engine";
-import { resolveReExportChains } from "./bindings-engine";
+import type { StarRouteCacheStats } from "./bindings-engine";
+import {
+  resolveReExportChains,
+  STAR_ROUTE_CACHE_LIMITS,
+} from "./bindings-engine";
 import { executeQuery } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeSql } from "./query-recipes";
@@ -1123,6 +1127,52 @@ describe("#366 barrel and import aliases", () => {
       ).toHaveLength(4_000);
       expect(chains.every((chain) => chain.truncated === 1)).toBe(true);
       expect(queuedSteps).toBe(12_000);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("bounds the star-route cache for barrels with heavily overlapping exports", async () => {
+    // Every relay stars the same two leaves, and both leaves export the same
+    // 2,500 names, so every name has two branches and resolves as ambiguous.
+    const names = Array.from({ length: 2_500 }, (_, i) => `n${i}`);
+    const leafSource = names
+      .map((name) => `export const ${name} = 1;`)
+      .join("\n");
+    write("leaf0.ts", leafSource);
+    write("leaf1.ts", leafSource);
+    for (let relay = 0; relay < 40; relay++) {
+      write(
+        `relay${relay}.ts`,
+        'export * from "./leaf0";\nexport * from "./leaf1";',
+      );
+    }
+    write(
+      "root.ts",
+      Array.from(
+        { length: 40 },
+        (_, relay) => `export * from "./relay${relay}";`,
+      ).join("\n"),
+    );
+    await indexProject();
+
+    const db = openDb();
+    try {
+      let stats: StarRouteCacheStats | undefined;
+      const chains = resolveReExportChains(db, undefined, (reported) => {
+        stats = reported;
+      });
+      // Overlapping branches make every name ambiguous, so the pass emits no
+      // chains from the relays or the root — the retained routes were pure
+      // overhead.
+      expect(
+        chains.filter((chain) => /^(relay|root)\.ts$/.test(chain.from_file)),
+      ).toHaveLength(0);
+      if (!stats) throw new Error("re-export pass reported no cache stats");
+      expect(stats.materializedBranchRefs).toBeLessThanOrEqual(
+        STAR_ROUTE_CACHE_LIMITS.totalBranchRefs,
+      );
+      expect(stats.onDemandBarrels).toBeGreaterThan(0);
     } finally {
       closeDb(db);
     }
