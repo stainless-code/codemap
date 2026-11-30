@@ -641,25 +641,6 @@ function registerSymbolHandlers(
       ctx.claimedScopeNodes.add(node);
       const classScopeLocalId = scopes.currentLocalId();
       pushTypeParams(node.typeParameters, classScopeLocalId, name, ctx);
-      // Constructor params live in the class scope (constructor is a
-      // method but its params with `public`/`private` modifiers also
-      // become class properties — TSParameterProperty handled in
-      // `pushParams`).
-      const ctor = node.body.body.find(
-        (member) =>
-          member.type === "MethodDefinition" && member.kind === "constructor",
-      );
-      if (ctor?.type === "MethodDefinition" && ctor.value.params.length) {
-        pushParams(
-          ctor.value.params,
-          classScopeLocalId,
-          name,
-          ctx,
-          jsDocComments,
-          source,
-          "constructor",
-        );
-      }
       extractClassMembers(
         node.body?.body,
         relPath,

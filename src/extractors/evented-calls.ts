@@ -184,16 +184,9 @@ function createResolver(ctx: ExtractContext) {
   // name -> (declaring scope local id -> symbol kind). First declaration in a
   // scope wins: a `var` re-declaration after a parameter keeps the parameter.
   const declarations = new Map<string, Map<number, string>>();
-  // Constructor parameters are filed at the class scope by `symbols.ts`, but
-  // they bind only inside the constructor body — a sibling method sees the
-  // module binding of the same name. Keyed `<classScopeId>\0<name>`.
-  const constructorParams = new Set<string>();
   for (const symbol of ctx.symbols) {
     if (NON_VALUE_KINDS.has(symbol.kind)) continue;
     const scopeId = symbol.scope_local_id ?? 0;
-    if (symbol.kind === "param" && recorded[scopeId]?.kind === "class") {
-      constructorParams.add(`${scopeId}\0${symbol.name}`);
-    }
     let perScope = declarations.get(symbol.name);
     if (!perScope) {
       perScope = new Map();
@@ -217,21 +210,7 @@ function createResolver(ctx: ExtractContext) {
     fromScopeId: number,
   ): { scopeId: number; kind: string } | null => {
     let scopeId: number | null = fromScopeId;
-    let inConstructor = false;
     while (scopeId !== null) {
-      const scope = recorded[scopeId];
-      if (
-        scope?.kind === "method" &&
-        scope.owner_symbol_name === "constructor"
-      ) {
-        inConstructor = true;
-      }
-      // Outside the constructor body its parameters are not in scope, so the
-      // name falls through to the enclosing (module) binding.
-      if (!inConstructor && constructorParams.has(`${scopeId}\0${name}`)) {
-        scopeId = parentOf(scopeId);
-        continue;
-      }
       const kind = declarations.get(name)?.get(scopeId);
       if (kind) return { scopeId, kind };
       scopeId = parentOf(scopeId);

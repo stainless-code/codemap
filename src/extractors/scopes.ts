@@ -26,6 +26,23 @@ function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
   return typeof line === "number" ? line : 0;
 }
 
+/**
+ * Name of the nearest enclosing class scope, or NULL when the walk sits inside
+ * a class expression (which pushes no class scope) or outside any class.
+ */
+function enclosingClassName(
+  scopes: ScopeTracker,
+  fromLocalId: number,
+): string | null {
+  // A constructor's method scope sits directly in its class scope. A class
+  // expression has none, so stop at the direct parent: walking further would
+  // attribute its parameters to an unrelated outer class.
+  const recorded = scopes.getRecorded();
+  const parentId = recorded[fromLocalId]?.parent_local_id ?? null;
+  const parent = parentId === null ? undefined : recorded[parentId];
+  return parent?.kind === "class" ? parent.owner_symbol_name : null;
+}
+
 export function createScopeTracker(filePath: string): ScopeTracker {
   let stack: { name: string; localId: number }[] = [];
   let scopeStr = "";
@@ -132,7 +149,18 @@ export const scopesExtractor: TierExtractor = {
   register(visitor, ctx) {
     const { scopes, comments, source } = ctx;
     const jsDocComments = buildJsDocIndex(comments);
+    // Class expressions push no scope, so a constructor's direct parent can be
+    // an enclosing class (e.g. `Inner = class { constructor() {} }` in a field
+    // initializer). Record the scope each class expression starts in: a
+    // constructor whose parent scope is that one belongs to the expression.
+    const classExpressionScopes: number[] = [];
     Object.assign(visitor, {
+      ClassExpression() {
+        classExpressionScopes.push(scopes.currentLocalId());
+      },
+      "ClassExpression:exit"() {
+        classExpressionScopes.pop();
+      },
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         const name =
           node.key && "name" in node.key && typeof node.key.name === "string"
@@ -141,20 +169,35 @@ export const scopesExtractor: TierExtractor = {
         if (!name) return;
         const lineStart = nodeLocationLine(node, "start");
         const lineEnd = nodeLocationLine(node, "end");
+        const inClassExpression =
+          classExpressionScopes.at(-1) === scopes.currentLocalId();
         scopes.push(name, "method", lineStart, lineEnd);
         ctx.claimedScopeNodes.add(node);
         // Method bodies are FunctionExpression — mark them too so the
         // arrow handler doesn't re-push.
         if (node.value) ctx.claimedScopeNodes.add(node.value);
-        // Constructor params already emitted as class-scope symbols by
-        // symbolsExtractor.ClassDeclaration — skip to avoid duplicates.
-        if (node.kind !== "constructor" && node.value?.params?.length) {
-          const ownerKind =
-            node.kind === "get"
+        if (node.value?.params?.length) {
+          // #384: constructor parameters bind inside the constructor body
+          // only — parameter properties are reached as `this.x` — so they are
+          // filed on the constructor's own method scope, like any other
+          // method's parameters. One scope walk then answers bindings and the
+          // evented-call resolver alike: a sibling method never sees them and
+          // falls through to the module binding of the same name.
+          const isConstructor = node.kind === "constructor";
+          const ownerKind = isConstructor
+            ? "constructor"
+            : node.kind === "get"
               ? "getter"
               : node.kind === "set"
                 ? "setter"
                 : "method";
+          // `function_params` keys a constructor's parameters by its class, so
+          // keep that owner name when there is one (class expressions have no
+          // class scope, so they report the method name).
+          const ownerName =
+            isConstructor && !inClassExpression
+              ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
+              : name;
           pushTypeParams(
             node.value.typeParameters,
             scopes.currentLocalId(),
@@ -164,7 +207,7 @@ export const scopesExtractor: TierExtractor = {
           pushParams(
             node.value.params,
             scopes.currentLocalId(),
-            name,
+            ownerName,
             ctx,
             jsDocComments,
             source,
