@@ -819,16 +819,158 @@ function namePredicatesAreExact(sql: string): boolean {
   return true;
 }
 
-/** Scan every `column <operator> … ?` occurrence for a non-equality operator. */
+/**
+ * Column references for `column`: bare, table-qualified, or quoted the way
+ * SQLite allows (`"name"`, `[name]`, `` `name` ``).
+ */
+function columnReferencePattern(column: string): RegExp {
+  const name = escapeRegExp(column);
+  const tick = String.fromCharCode(0x60);
+  const qualifier = String.raw`(?:[A-Za-z_][\w$]*\s*\.\s*)*`;
+  const quoted = String.raw`(?:${name}|"${name}"|\[${name}\]|${tick}${name}${tick})`;
+  return new RegExp(String.raw`(?<![\w$])${qualifier}${quoted}(?![\w$])`, "gi");
+}
+
+/** Comparison and clause boundaries the name scan stops at. */
+const NAME_COMPARISON =
+  /^(?:<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|GLOB|MATCH|REGEXP|BETWEEN|IN|IS)(?![\w$]))/i;
+const NAME_CLAUSE_END =
+  /^(?:FROM|WHERE|SELECT|AND|OR|ON|JOIN|USING|GROUP|ORDER|HAVING|LIMIT|AS|UNION|THEN|WHEN|ELSE|END|SET|ASC|DESC)(?![\w$])/i;
+
+/**
+ * `true` only for the conservative shapes the planner's exact-name lookup
+ * reproduces: the column is a bare operand of `=` or of an `IN` list of
+ * placeholders. Everything else — a function (`upper(name)`), a `COLLATE`, a
+ * pattern or range operator, a subquery `IN`, `IS NOT NULL` — compares names a
+ * plain equality never yields, so the plan must fall back to `full`.
+ *
+ * An occurrence that reaches a clause boundary with no comparison at all is not
+ * a predicate (select list, `ORDER BY`, a CTE column list): it cannot widen the
+ * file set, so it does not disqualify the plan.
+ */
 function namePredicateIsExact(sql: string, column: string): boolean {
-  const pattern = new RegExp(
-    `\\b${escapeRegExp(column)}\\b\\s*(NOT\\s+(?:LIKE|IN|GLOB|BETWEEN)|LIKE|GLOB|MATCH|REGEXP|BETWEEN|IN|IS|<>|!=|<=|>=|=|<|>)\\s*[^;\\n]{0,60}?\\?`,
-    "gi",
-  );
-  for (const match of sql.matchAll(pattern)) {
-    if (match[1]?.toUpperCase().replace(/\s+/g, " ") !== "=") return false;
+  // String literals can spell a column name; they are values, not references.
+  const stripped = sql.replace(/'(?:[^']|'')*'/g, "''");
+  for (const match of stripped.matchAll(columnReferencePattern(column))) {
+    const after = match.index + match[0].length;
+    if (!nameOccurrenceIsExact(stripped, match.index, after)) return false;
   }
   return true;
+}
+
+/**
+ * `true` when the reference at `at` is one the exact-name lookup reproduces.
+ *
+ * A bare column compared with `=` to a value, or with `IN` to a list of
+ * placeholders, is exact. A column wrapped in an expression is exact only for
+ * the guard shape the shipped graph walks use — `instr(visited, … || name || …)
+ * = 0` — where the column is not the value the guard inspects and the
+ * comparison is against something other than a bound value or literal.
+ * Everything else is a name filter the lookup cannot reproduce.
+ */
+function nameOccurrenceIsExact(
+  sql: string,
+  at: number,
+  after: number,
+): boolean {
+  const { insideParens, earlierArgument } = enclosingParens(sql, at);
+  let depth = 0;
+  // Anything between the column and a comparison means the column is part of a
+  // larger expression: `upper(name) = ?`, `name COLLATE NOCASE = ?`.
+  let expression = false;
+  for (let i = after; i < sql.length; i += 1) {
+    const rest = sql.slice(i);
+    if (/^\s/u.test(rest)) continue;
+    const char = sql[i];
+    if (char === "(") {
+      depth += 1;
+      expression = true;
+      continue;
+    }
+    if (char === ")") {
+      // Either closes a group inside the operand, or leaves the group the
+      // column sits in — `count(name)`, `coalesce(name, x)`.
+      if (depth > 0) depth -= 1;
+      expression = true;
+      continue;
+    }
+    if (char === ";") return true;
+    if (char === ",") {
+      // At the top level a comma ends the expression the column belongs to,
+      // unless it separates arguments of the call the column sits in.
+      if (depth === 0 && !insideParens) return true;
+      expression = true;
+      continue;
+    }
+    const clauseEnd = NAME_CLAUSE_END.exec(rest);
+    if (clauseEnd !== null) {
+      if (depth === 0) return true;
+      expression = true;
+      i += clauseEnd[0].length - 1;
+      continue;
+    }
+    const comparison = NAME_COMPARISON.exec(rest);
+    if (comparison !== null) {
+      const operand = rest.slice(comparison[0].length);
+      const operator = comparison[0].toUpperCase().replace(/\s+/g, " ");
+      if (!expression) {
+        if (operator === "=") return isValueOperand(operand);
+        return operator === "IN" && isPlaceholderList(operand);
+      }
+      // The column sits inside an expression, so the comparison judges the
+      // expression's result, not the name. A comparison against the bound value
+      // (or a literal) matches names the exact lookup misses, as
+      // `upper(name) = ?` does. A guard that filters on something else —
+      // `instr(path, … || name || …) = 0` — leaves it complete, but only while
+      // the column is not itself the value the guard inspects, as it would be
+      // in `instr(name, 'x') = 0`.
+      return (
+        operator === "=" && !COMPARES_TO_VALUE.test(operand) && earlierArgument
+      );
+    }
+    expression = true;
+  }
+  return true;
+}
+
+/** `true` when a comparison's right operand is a bound value or a literal. */
+const COMPARES_TO_VALUE = /^\s*(?:\?|'')/;
+
+/**
+ * `true` when a comparison's right operand is a value — a placeholder, a
+ * literal, or a column — rather than an expression (`upper(?)`), a subquery, or
+ * a group, any of which could compare the column to names the anchor misses.
+ */
+function isValueOperand(rest: string): boolean {
+  return !/^\s*\(|^\s*[A-Za-z_][\w$]*\s*\(/u.test(rest);
+}
+
+/**
+ * The parenthesis the reference at `at` sits in, if any, and whether another
+ * argument precedes the reference inside it: `instr(path, name)` rather than
+ * `instr(name, …)`. Scanned backwards, so a `)` opens a nested group and the
+ * enclosing `(` ends the search.
+ */
+function enclosingParens(
+  sql: string,
+  at: number,
+): { insideParens: boolean; earlierArgument: boolean } {
+  let depth = 0;
+  let earlierArgument = false;
+  for (let i = at - 1; i >= 0; i -= 1) {
+    const char = sql[i];
+    if (char === ")") depth += 1;
+    else if (char === "(") {
+      if (depth === 0) return { insideParens: true, earlierArgument };
+      depth -= 1;
+    } else if (char === "," && depth === 0) earlierArgument = true;
+  }
+  return { insideParens: false, earlierArgument: false };
+}
+
+/** `true` when an `IN` operand is nothing but bind placeholders. */
+function isPlaceholderList(rest: string): boolean {
+  return /^\s*\(\s*\?(?:\s*,\s*\?)*\s*\)/u.test(rest);
 }
 
 /** One import hop out from `targets`, using persisted `dependencies` edges. */
@@ -1030,8 +1172,13 @@ function scanImportSpecifiers(
   return scanIncludeSet(root, includeFiles, []).specifierIndex;
 }
 
-/** Whitespace and JS comments allowed between a specifier keyword and its string. */
-const SPECIFIER_TRIVIA = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*`;
+/**
+ * Whitespace and JS comments allowed between a specifier keyword, its call
+ * parenthesis, and its string literal. Every branch consumes at least one
+ * character along exactly one path, so a long run of comments cannot be
+ * partitioned the exponential number of ways a lazy comment matcher allowed.
+ */
+const SPECIFIER_TRIVIA = String.raw`(?:\s+|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*)*`;
 
 /**
  * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
@@ -1041,7 +1188,9 @@ const SPECIFIER_TRIVIA = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*`;
 const SPECIFIER_PATTERN = new RegExp(
   String.raw`(?:\bfrom\b|\bimport\b|\brequire\b)` +
     SPECIFIER_TRIVIA +
-    String.raw`\(?\s*["']([^"'\r\n]+)["']`,
+    String.raw`\(?` +
+    SPECIFIER_TRIVIA +
+    String.raw`["']([^"'\r\n]+)["']`,
   "g",
 );
 
@@ -1092,7 +1241,7 @@ function addResolverNeighbours(
     if (targetSet.has(candidate)) continue;
     const absolute = resolve(root, candidate);
     for (const specifier of specifiers) {
-      if (!isImportCandidate(specifier, hints, absolute)) continue;
+      if (!isImportCandidate(specifier, hints)) continue;
       const path = resolved.resolve(resolver, absolute, specifier);
       if (path !== null && targetSet.has(path)) {
         files.add(candidate);
@@ -1115,55 +1264,49 @@ function specifiersOf(
 }
 
 /**
- * Name fragments a resolving specifier could carry for one of `targets`: the
- * file's own stem, and its directory name (for `./auth` → `auth/index.ts`).
+ * Lowercased name fragments a resolving specifier could carry for one of
+ * `targets`: the file's own stem, and its parent directory name (for `./auth`
+ * → `auth/index.ts`). Both sets are built once per plan, for every importer.
  */
-function candidateHints(targets: readonly string[]): ReadonlySet<string> {
-  const hints = new Set<string>();
-  for (const target of targets) {
-    const stem = basename(target, extname(target));
-    if (stem.length > 0) hints.add(stem);
-    const directory = basename(dirname(target));
-    if (directory.length > 0) hints.add(directory);
-  }
-  return hints;
+interface CandidateHints {
+  readonly stems: ReadonlySet<string>;
+  readonly directories: ReadonlySet<string>;
 }
 
-function isImportCandidate(
-  specifier: string,
-  hints: ReadonlySet<string>,
-  importerAbsolute: string,
-): boolean {
+function candidateHints(targets: readonly string[]): CandidateHints {
+  const stems = new Set<string>();
+  const directories = new Set<string>();
+  for (const target of targets) {
+    const stem = basename(target, extname(target)).toLowerCase();
+    if (stem.length > 0) stems.add(stem);
+    const directory = basename(dirname(target)).toLowerCase();
+    if (directory.length > 0) directories.add(directory);
+  }
+  return { stems, directories };
+}
+function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   // Relative specifiers name the target path directly; anything else may be
   // an alias or a package map the resolver still has to confirm.
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return true;
-  // A relative specifier that names a directory — `./`, `../`, a last segment
-  // with no extension, or a dotted name that is a directory on disk — resolves
-  // through that directory's `index.*`. The directory stem need not appear in
-  // the specifier, so a basename hint cannot rule it out.
-  if (namesDirectory(specifier, importerAbsolute)) return true;
-  // Case-mismatched specifiers still resolve on case-insensitive filesystems.
+  // Case-mismatched specifiers still resolve on case-insensitive filesystems,
+  // so hints are compared folded. Both hint sets are folded once, in
+  // `candidateHints`, and this check needs no filesystem call.
   const lowered = specifier.toLowerCase();
-  for (const hint of hints) {
-    if (lowered.includes(hint.toLowerCase())) return true;
+  for (const stem of hints.stems) {
+    if (lowered.includes(stem)) return true;
   }
-  return false;
-}
-
-/** `true` when the specifier resolves to a directory rather than a file. */
-function namesDirectory(specifier: string, importerAbsolute: string): boolean {
+  // A directory import is the one relative form whose last segment need not
+  // mention the target: the specifier names the directory whose `index.*` is
+  // the target. Only `.`, `..`, a trailing slash, or a last segment equal to a
+  // target's parent-directory name can be one — any other extensionless
+  // specifier (`./permissions`) names a file the stem hint already ruled out,
+  // so it is dropped instead of being resolved.
+  if (specifier.endsWith("/")) return true;
   const trimmed = specifier.replace(/\/+$/u, "");
-  const last = trimmed.slice(trimmed.lastIndexOf("/") + 1);
-  if (last === "" || last === "." || last === ".." || extname(last) === "") {
-    return true;
-  }
-  try {
-    return statSync(
-      resolve(dirname(importerAbsolute), specifier),
-    ).isDirectory();
-  } catch {
-    return false;
-  }
+  const last = trimmed.slice(trimmed.lastIndexOf("/") + 1).toLowerCase();
+  return (
+    last === "" || last === "." || last === ".." || hints.directories.has(last)
+  );
 }
 
 /** Resolution memo keyed by importer kind, importer directory, and specifier. */

@@ -1215,6 +1215,38 @@ describe("query --print-plan — comment-separated specifiers", () => {
     expect(plan.files).toContain("src/lib/reexporter.ts");
     expectPlanCoversRun(plan, ...args);
   });
+
+  it("scans specifiers that follow a comment inside the call parenthesis", () => {
+    // `require(/* … */ "…")` and `import(/* … */ "…")` put the comment after
+    // the parenthesis the keyword may carry; dropping them loses importers.
+    write(
+      "src/lib/lazy.ts",
+      [
+        'const lazy = import(/* webpackChunkName: "lazy" */ "./permissions");',
+        "export const lazyLoad = lazy;",
+        "",
+      ].join("\n"),
+    );
+    write(
+      "src/lib/required.ts",
+      [
+        'const required = require(/* load */ "./permissions");',
+        "export const requiredLoad = required;",
+        "",
+      ].join("\n"),
+    );
+    writeImporterRecipe();
+    const args = [
+      "--recipe",
+      "team-importers",
+      "--params",
+      "file_path=src/lib/permissions.ts",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.files).toContain("src/lib/lazy.ts");
+    expect(plan.files).toContain("src/lib/required.ts");
+    expectPlanCoversRun(plan, ...args);
+  });
 });
 
 describe("query --print-plan — name predicates", () => {
@@ -1237,6 +1269,80 @@ describe("query --print-plan — name predicates", () => {
     // `full` covers the whole repo; the run does read files the exact lookup
     // would have missed.
     expect(expectPlanCoversRun(plan, ...args).length).toBeGreaterThan(0);
+  });
+
+  it("reports full when the name column sits inside an expression", () => {
+    // `upper(name) = ?` folds the case of every name, so the anchor's exact
+    // lookup misses the rows the run returns.
+    writeSymbolRecipe(
+      "team-upper-name",
+      'SELECT DISTINCT file_path FROM "references" WHERE upper(name) = ?',
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-upper-name",
+      "--params",
+      "name=usePermissions",
+    ];
+    expect(printPlanJson(...args)).toEqual({
+      anchor: "symbol",
+      mode: "full",
+      files: [],
+    });
+    expect(printPlanText(...args)).toContain("matches the name with a pattern");
+  });
+
+  it("reports full for a collated pattern on the name column", () => {
+    writeSymbolRecipe(
+      "team-collate-name",
+      'SELECT DISTINCT file_path FROM "references" WHERE name COLLATE NOCASE LIKE ?',
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-collate-name",
+      "--params",
+      "name=%permissions%",
+    ];
+    expect(printPlanJson(...args)).toEqual({
+      anchor: "symbol",
+      mode: "full",
+      files: [],
+    });
+    expect(printPlanText(...args)).toContain("matches the name with a pattern");
+  });
+
+  it("reports full when the quoted name column is matched with LIKE", () => {
+    writeSymbolRecipe(
+      "team-quoted-pattern",
+      'SELECT DISTINCT file_path FROM "references" WHERE "name" LIKE ?',
+    );
+    index();
+    const args = ["--recipe", "team-quoted-pattern", "--params", "name=use%"];
+    expect(printPlanJson(...args)).toEqual({
+      anchor: "symbol",
+      mode: "full",
+      files: [],
+    });
+    expect(printPlanText(...args)).toContain("matches the name with a pattern");
+  });
+
+  it("keeps a plain name equality scoped", () => {
+    writeSymbolRecipe(
+      "team-exact-name",
+      'SELECT DISTINCT file_path FROM "references" WHERE name = ?',
+    );
+    index();
+    const args = [
+      "--recipe",
+      "team-exact-name",
+      "--params",
+      "name=usePermissions",
+    ];
+    const plan = printPlanJson(...args);
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toContain("src/lib/permissions.ts");
   });
 });
 
