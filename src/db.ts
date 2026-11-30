@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
-import type { ResolvedRulePack } from "./config";
-import { getDatabasePath } from "./runtime";
+import type { ResolvedCodemapConfig, ResolvedRulePack } from "./config";
+import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
@@ -21,7 +21,139 @@ export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
 export type { CodemapDatabase };
 
+/**
+ * The one in-memory database an ephemeral run indexes into and reads from,
+ * together with the resolved config it was created for and the state of the
+ * index inside it. Keyed by config identity so `initCodemap` (and the test
+ * reset) always starts from a fresh memory database instead of inheriting
+ * another run's rows.
+ *
+ * The build state lives here, not in `src/application/ephemeral.ts`, so it can
+ * never outlive the database it describes: `closeEphemeralDatabase()` drops
+ * the whole record, and every mutation is keyed to the handle that performed
+ * it.
+ *
+ * There is no in-flight bookkeeping beside `built`: index runs are serialized
+ * by the operation queue in `src/application/ephemeral.ts`, and a mutating run
+ * clears `built` before its first statement, so `built` alone answers "is a
+ * complete index readable right now".
+ */
+let ephemeralHandle: {
+  config: ResolvedCodemapConfig;
+  db: CodemapDatabase;
+  /** `db` holds a complete index and no run is rewriting it. */
+  built: boolean;
+} | null = null;
+
+/**
+ * In-memory database for the current ephemeral config, created on first use.
+ *
+ * @throws When the runtime is not in ephemeral mode — callers open the
+ * configured database path instead.
+ */
+export function getEphemeralDatabase(): CodemapDatabase {
+  const config = getCodemapConfig();
+  if (config.ephemeral !== true) {
+    throw new Error(
+      "Codemap: in-memory database requested outside ephemeral mode — pass --ephemeral or createCodemap({ ephemeral: true })",
+    );
+  }
+  if (ephemeralHandle?.config === config) return ephemeralHandle.db;
+  // A re-init on the same root produced a new config: drop the previous
+  // in-memory database so rows never leak across runs.
+  closeEphemeralDatabase();
+  ephemeralHandle = {
+    config,
+    db: openCodemapDatabase(":memory:"),
+    built: false,
+  };
+  return ephemeralHandle.db;
+}
+
+/**
+ * The current in-memory handle, or `null` when none exists. Unlike
+ * {@link getEphemeralDatabase} this never opens one, so a caller can ask
+ * "does this process own an ephemeral database right now?" without creating
+ * state.
+ */
+export function peekEphemeralDatabase(): CodemapDatabase | null {
+  return ephemeralHandle?.db ?? null;
+}
+
+/** True when `db` is the current ephemeral in-memory handle. */
+export function isEphemeralDatabase(db: CodemapDatabase): boolean {
+  return ephemeralHandle?.db === db;
+}
+
+/**
+ * True when the handle the next ephemeral open would return (the current
+ * config's) holds a complete index. A re-init installs a new config and with
+ * it a fresh, unbuilt handle, so this is false between that re-init and the
+ * next build — never `true` for a database a reader is not about to get.
+ */
+export function isEphemeralIndexBuilt(): boolean {
+  if (!isEphemeralMode()) return false;
+  const held = ephemeralHandle;
+  if (held === null || held.config !== getCodemapConfig()) return false;
+  return held.built;
+}
+
+/**
+ * Error for a synchronous read against an in-memory handle that holds no
+ * complete index right now: never built, discarded by `close()`, or being
+ * rewritten by a run (which clears the marker before its first statement).
+ * The handle is a bare `:memory:` database in that state, so the raw failure
+ * would be "no such table: symbols" — which reads like a schema bug instead
+ * of the missing build it is.
+ */
+export const EPHEMERAL_NOT_BUILT_MESSAGE =
+  "Codemap: the ephemeral index is not built yet; use queryAsync() in ephemeral mode, or call index() first.";
+
+/**
+ * Refusal shared by the CLI parser (`--ephemeral --no-auto-index`) and
+ * `queryAsync(sql, { noAutoIndex: true })`: an ephemeral run has no existing
+ * index to read, so "do not build" contradicts "build in memory".
+ */
+export const EPHEMERAL_NO_AUTO_INDEX_MESSAGE =
+  "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.";
+
+/**
+ * Record that `db` now holds a complete index. A no-op for any other database,
+ * so a run that finishes after its handle was discarded (or replaced by a
+ * re-init) cannot mark the next handle built.
+ */
+export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
+  if (ephemeralHandle?.db !== db) return;
+  ephemeralHandle.built = true;
+}
+
+/**
+ * Drop the `built` marker for `db` before a run mutates it, so the handle never
+ * certifies partially rewritten rows — and no read can land mid-rebuild: only
+ * a run that completes sets it again.
+ */
+export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
+  if (ephemeralHandle?.db !== db) return;
+  ephemeralHandle.built = false;
+}
+
+/** Close and forget the ephemeral in-memory database (idempotent). */
+export function closeEphemeralDatabase(): void {
+  const held = ephemeralHandle;
+  ephemeralHandle = null;
+  if (held === null) return;
+  try {
+    held.db.close();
+  } catch {
+    // Already closed — the run is over either way.
+  }
+}
+
 export function openDb(): CodemapDatabase {
+  // Ephemeral runs index into the process in-memory database; every caller
+  // that opens "the database" must land on that same handle, or it would read
+  // a second, empty `:memory:` database.
+  if (isEphemeralMode()) return getEphemeralDatabase();
   return openCodemapDatabase();
 }
 
@@ -31,6 +163,15 @@ export function openDb(): CodemapDatabase {
  * old behaviour: `SELECT 1` works and real tables report "no such table".
  */
 export function openReadonlyDb(): CodemapDatabase {
+  if (isEphemeralMode()) {
+    const db = getEphemeralDatabase();
+    // A read cannot wait for a build, and an unbuilt (or mid-rebuild) handle
+    // has no complete index to read: say so instead of surfacing "no such
+    // table". Serialized runs do the mutating, so no in-flight check is needed
+    // beyond the marker a run clears before its first statement.
+    if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
+    return db;
+  }
   const path = getDatabasePath();
   // SQLite cannot open an anonymous in-memory database read-only.
   if (path === ":memory:") return openDb();
@@ -39,6 +180,13 @@ export function openReadonlyDb(): CodemapDatabase {
 }
 
 export function closeDb(db: CodemapDatabase, opts?: { readonly?: boolean }) {
+  if (isEphemeralDatabase(db)) {
+    // The in-memory handle outlives each call: it is the whole index for this
+    // run. Undo the `query_only` guard the read paths set, so the next open on
+    // this handle can still write (an ephemeral `index()` after a query).
+    db.run("PRAGMA query_only = 0");
+    return;
+  }
   try {
     if (!opts?.readonly) {
       db.run("PRAGMA analysis_limit = 400");

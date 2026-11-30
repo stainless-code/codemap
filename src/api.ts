@@ -2,6 +2,13 @@ import { resolve } from "node:path";
 
 import { z } from "zod";
 
+import {
+  assertEphemeralReadable,
+  closeEphemeral,
+  ensureEphemeralIndexInOperation,
+  runEphemeralIndex,
+  runExclusive,
+} from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
@@ -14,13 +21,14 @@ import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
 import type { CodemapUserConfig } from "./config";
-import { closeDb, openDb } from "./db";
+import { closeDb, EPHEMERAL_NO_AUTO_INDEX_MESSAGE, openDb } from "./db";
 import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
   getProjectRoot,
   getTsconfigPath,
   initCodemap,
+  isEphemeralMode,
 } from "./runtime";
 
 export type {
@@ -49,6 +57,28 @@ export interface CodemapInitOptions {
   root?: string;
   configFile?: string;
   config?: CodemapUserConfig;
+  /**
+   * Index and query in an in-memory SQLite database and write nothing to
+   * `<state-dir>` — no `index.db`, no WAL/SHM sidecars, no lock, no `.gitignore`
+   * or config reconciliation, no baselines, no recipe recency. Same schema,
+   * same recipes, and the same rows a normal run gets for everything the index
+   * pipeline rebuilds from source and git history.
+   *
+   * Rows ingested out of band are the exception: an ephemeral run neither reads
+   * nor writes the persistent index, so rows written by `codemap ingest-churn` /
+   * `codemap ingest-coverage` are absent and the recipes that read them come
+   * back empty.
+   *
+   * Ephemeral is a process-wide mode chosen here: once enabled, every database
+   * open in this process lands on the in-memory handle and the persistent index
+   * is neither read nor written. Modelled on `codemap query --ephemeral`.
+   *
+   * Because it is process-wide, the mode cannot change later — a
+   * `createCodemap()` **without** `ephemeral: true` after an ephemeral one (and
+   * the reverse) throws instead of silently switching the process back. Start a
+   * fresh process for the other mode.
+   */
+  ephemeral?: boolean;
 }
 
 /**
@@ -79,7 +109,13 @@ export async function createCodemap(
     ...loaded,
     ...options.config,
   };
-  initCodemap(resolveCodemapConfig(root, merged));
+  // The mode guards (leave ephemeral, enter ephemeral, one root per process)
+  // live in `initCodemap` so the CLI / MCP / HTTP boot path gets them too.
+  initCodemap(
+    resolveCodemapConfig(root, merged, {
+      ephemeral: options.ephemeral === true,
+    }),
+  );
   configureResolver(getProjectRoot(), getTsconfigPath());
   return new Codemap();
 }
@@ -90,6 +126,9 @@ export async function createCodemap(
  * Each {@link query} opens the database for that call; {@link index} manages its own open/close lifecycle.
  */
 export class Codemap {
+  /** @internal Created by {@link createCodemap}; not a public constructor. */
+  constructor() {}
+
   /**
    * Absolute project root (from resolved config).
    */
@@ -98,10 +137,16 @@ export class Codemap {
   }
 
   /**
-   * Absolute path to the SQLite index file (e.g. `.codemap/index.db`).
+   * Absolute path to the SQLite index file (e.g. `.codemap/index.db`), or
+   * `":memory:"` for an ephemeral handle.
    */
   get databasePath(): string {
     return getDatabasePath();
+  }
+
+  /** True when this handle indexes and queries entirely in memory. */
+  get ephemeral(): boolean {
+    return isEphemeralMode();
   }
 
   /**
@@ -109,15 +154,28 @@ export class Codemap {
    *
    * @param sql - Valid SQLite for the Codemap schema.
    * @returns Result rows from `better-sqlite3`-style `.all()`.
-   * @throws On invalid SQL or database errors (same as `better-sqlite3`).
+   * @throws On invalid SQL or database errors (same as `better-sqlite3`), and in
+   * ephemeral mode when the in-memory index is not readable right now — never
+   * built, discarded by {@link close}, or being rewritten by a run in flight. A
+   * synchronous read cannot wait, so use {@link queryAsync} in ephemeral mode.
    */
   query(sql: string): unknown[] {
+    if (isEphemeralMode()) assertEphemeralReadable();
     return queryRows(sql);
   }
 
   /**
    * Build or refresh the index if needed, then run a read-only SQL query.
    * Set config `autoIndex: false` or pass `{ noAutoIndex: true }` to query the existing index.
+   *
+   * In ephemeral mode (see {@link CodemapInitOptions.ephemeral}) the in-memory
+   * index is built on first use; nothing is written to disk. The build and the
+   * read run as one operation, serialized with every other ephemeral operation
+   * in the process.
+   *
+   * @throws When `noAutoIndex` is set in ephemeral mode: an in-memory run has no
+   * existing index to read without building one, the same combination the CLI
+   * refuses as `--ephemeral --no-auto-index`.
    */
   async queryAsync(
     sql: string,
@@ -126,6 +184,23 @@ export class Codemap {
     rows: unknown[];
     index_freshness: IndexFreshness | null;
   }> {
+    if (isEphemeralMode()) {
+      // There is no existing in-memory index to read without building, so the
+      // parser's refusal of `--ephemeral --no-auto-index` applies here too.
+      if (options?.noAutoIndex === true) {
+        throw new Error(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
+      }
+      // Build (if needed) and read as one queued operation: a queue entry
+      // cannot see a half-written index, and a build queued behind this one
+      // cannot drop rows under the read.
+      return runExclusive(async () => {
+        await ensureEphemeralIndexInOperation();
+        return {
+          rows: queryRows(sql),
+          index_freshness: readCheapIndexFreshness(),
+        };
+      });
+    }
     return readPreparedQuery(
       (freshness) => ({
         rows: this.query(sql),
@@ -138,28 +213,54 @@ export class Codemap {
   /**
    * Evaluate configured gates. JSON returns the same verdict as `codemap gate --json`.
    * A failed gate is part of the verdict. Invalid inputs or queries throw.
+   *
+   * In ephemeral mode this runs as one queued operation, so a gate never reads
+   * an index a run is rewriting.
    */
   gate(options?: GateArgs & { format?: "json" }): Promise<GateEnvelope>;
   gate(options: GateArgs & { format: GateFormat }): Promise<string>;
   gate(options: GateArgs): Promise<GateEnvelope | string>;
   async gate(options: GateArgs = {}): Promise<GateEnvelope | string> {
-    const result = await handleGate(z.object(gateArgsSchema).parse(options));
-    if (!result.ok) throw new Error(result.error);
-    return result.payload;
+    const args = z.object(gateArgsSchema).parse(options);
+    const run = async (): Promise<GateEnvelope | string> => {
+      const result = await handleGate(args);
+      if (!result.ok) throw new Error(result.error);
+      return result.payload;
+    };
+    return isEphemeralMode() ? runExclusive(run) : run();
   }
 
   /**
    * Refresh the index: incremental (git-based), full, or targeted file list.
+   * In ephemeral mode the rows land in the in-memory database and are discarded
+   * when the process ends.
    *
    * @param options - See {@link RunIndexOptions}.
    */
   async index(options: RunIndexOptions = {}): Promise<IndexResult> {
+    // In ephemeral mode the shared in-memory handle *is* the index, so this run
+    // queues behind any other ephemeral operation instead of racing it. A
+    // failed run leaves the handle unbuilt, so the next read rebuilds instead
+    // of trusting partial rows.
+    if (isEphemeralMode()) return runEphemeralIndex(options);
     const db = openDb();
     try {
       return await runCodemapIndex(db, options);
     } finally {
       closeDb(db);
     }
+  }
+
+  /**
+   * Discard the ephemeral in-memory database now instead of at process exit.
+   * No-op outside ephemeral mode. The next call builds a fresh in-memory index.
+   *
+   * A close issued while an ephemeral operation is in flight lands after that
+   * operation finishes, so an `index()` already running is not killed
+   * mid-flight.
+   */
+  close(): void {
+    closeEphemeral();
   }
 }
 

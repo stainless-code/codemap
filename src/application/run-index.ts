@@ -292,6 +292,10 @@ async function withIndexLock<T>(
   context: IndexContext,
   operation: () => Promise<T>,
 ): Promise<T> {
+  // An in-memory index is private to this process: there is no shared file for
+  // another process to corrupt, and taking the lock would create
+  // `<state-dir>/index.lock` — exactly what an ephemeral run must not do.
+  if (context.config.ephemeral === true) return operation();
   const release = acquireIndexLock(context.config.stateDir);
   try {
     return await operation();
@@ -334,6 +338,16 @@ export function runCodemapIndexIfNeeded<T>(
 ): Promise<T> {
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
+    if (context.config.ephemeral === true) {
+      // No lock file and no persistent index to inspect: read straight from
+      // the in-memory handle.
+      const db = openDb();
+      try {
+        return read(null);
+      } finally {
+        closeDb(db);
+      }
+    }
     const release = await waitForIndexLock(context.config.stateDir);
     try {
       const db = openDb();

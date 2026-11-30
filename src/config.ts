@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
 import {
+  MEMORY_DATABASE_PATH,
   resolveStateDir,
   STATE_CONFIG_BASENAMES,
   STATE_DB_NAME,
@@ -392,8 +393,17 @@ export interface ResolvedCodemapConfig {
    * `config.{ts,js,json}`, `.gitignore` (self-managed).
    */
   readonly stateDir: string;
-  /** Absolute path to the SQLite database file (default `<stateDir>/index.db`). */
+  /**
+   * Absolute path to the SQLite database file (default `<stateDir>/index.db`).
+   * `":memory:"` when the run is ephemeral — see {@link ResolvedCodemapConfig.ephemeral}.
+   */
   readonly databasePath: string;
+  /**
+   * Ephemeral mode: index and query in an anonymous in-memory SQLite database
+   * and write nothing under `<stateDir>`. Set by `codemap query --ephemeral`
+   * and `createCodemap({ ephemeral: true })`; never read from config files.
+   */
+  readonly ephemeral: boolean;
   /** Glob patterns relative to `root`; either user-supplied or `DEFAULT_INCLUDE_PATTERNS`. */
   readonly include: readonly string[];
   /** Directory **names** (any segment) to skip — either user-supplied or `DEFAULT_EXCLUDE_DIR_NAMES`. */
@@ -493,6 +503,12 @@ export interface ResolveCodemapConfigOpts {
   fts5Cli?: boolean | undefined;
   /** CLI `--churn-since <ref>` — overrides config `churn.since`. */
   churnSinceCli?: string | undefined;
+  /**
+   * Run entirely in memory (`codemap query --ephemeral`). Forces
+   * `databasePath` to `":memory:"` and marks the resolved config ephemeral so
+   * every state-dir writer can opt out.
+   */
+  ephemeral?: boolean | undefined;
 }
 
 /**
@@ -514,9 +530,14 @@ export function resolveCodemapConfig(
   const stateDir = opts.stateDir
     ? canonicalFsPath(opts.stateDir)
     : resolveStateDir({ root: absRoot });
-  const databasePath = parsed?.databasePath
-    ? resolve(absRoot, parsed.databasePath)
-    : join(stateDir, STATE_DB_NAME);
+  const ephemeral = opts.ephemeral === true;
+  // Ephemeral wins over the user-config `databasePath` escape hatch: the whole
+  // point is that this run touches neither the index file nor the state dir.
+  const databasePath = ephemeral
+    ? MEMORY_DATABASE_PATH
+    : parsed?.databasePath
+      ? resolve(absRoot, parsed.databasePath)
+      : join(stateDir, STATE_DB_NAME);
   const include =
     parsed?.include !== undefined
       ? [...parsed.include]
@@ -604,6 +625,7 @@ export function resolveCodemapConfig(
     gates: parsed?.gates ?? [],
     stateDir,
     databasePath,
+    ephemeral,
     include,
     excludeDirNames,
     tsconfigPath,

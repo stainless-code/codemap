@@ -1,6 +1,7 @@
-import { closeDb } from "../db";
+import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { countParseErrorFiles, getMeta } from "../db";
+import { isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import { getChangedFiles, getCurrentCommit } from "./index-engine";
 import { readResolutionCoverage } from "./resolution-coverage";
@@ -170,7 +171,15 @@ export function readIndexFreshness(
   opts: ComputeIndexFreshnessOpts = {},
 ): IndexFreshness | null {
   try {
-    const db = openCodemapDatabase(undefined, true);
+    // Ephemeral runs have one in-memory handle. Read it through the same guard
+    // the other read paths use (`openReadonlyDb` throws when the handle holds
+    // no complete index) instead of opening the configured `:memory:` path a
+    // second time, which would describe a fresh empty database. An unbuilt or
+    // mid-rebuild handle therefore reports "no freshness" rather than fresh
+    // numbers from partial rows.
+    const db = isEphemeralMode()
+      ? openReadonlyDb()
+      : openCodemapDatabase(undefined, true);
     try {
       return computeIndexFreshness(db, opts);
     } finally {

@@ -11,6 +11,12 @@ export const STATE_DIR_DEFAULT = ".codemap";
 /** Filename of the SQLite index inside `<state-dir>/`. */
 export const STATE_DB_NAME = "index.db";
 
+/**
+ * `databasePath` of an ephemeral run: SQLite's anonymous in-memory database.
+ * Nothing is created on disk and the handle is discarded when the run ends.
+ */
+export const MEMORY_DATABASE_PATH = ":memory:";
+
 /** Filename of the codemap-managed `.gitignore` inside `<state-dir>/`. */
 export const STATE_GITIGNORE_NAME = ".gitignore";
 

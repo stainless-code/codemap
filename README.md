@@ -32,6 +32,7 @@ bun add @stainless-code/codemap
 codemap                                                      # incremental index
 codemap query --json --recipe find-symbol-definitions --params name=foo
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
+codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in-memory, writes nothing
 codemap gate --json                                          # evaluate configured gates
 codemap show foo
 codemap agents init --mcp                                    # agent templates + MCP
@@ -44,11 +45,23 @@ Full command reference, recipes, MCP/HTTP, config, and the GitHub Action: **[doc
 ## Programmatic API (ESM)
 
 ```ts
+// On-disk index: reads and writes <project>/.codemap/index.db
 import { createCodemap } from "@stainless-code/codemap";
 
 const cm = await createCodemap({ root: "/path/to/repo" });
 await cm.index({ mode: "incremental" });
 const rows = cm.query("SELECT name FROM symbols LIMIT 5");
+```
+
+```ts
+// Ephemeral: answer from an in-memory index, writing nothing under .codemap/.
+// The mode is process-wide, so keep it in its own script — one process cannot
+// hold both an on-disk and an in-memory handle.
+import { createCodemap } from "@stainless-code/codemap";
+
+const scratch = await createCodemap({ root: "/path/to/repo", ephemeral: true });
+const count = (await scratch.queryAsync("SELECT COUNT(*) AS n FROM symbols"))
+  .rows;
 ```
 
 API reference: [https://stainless-code.com/codemap/reference/api](https://stainless-code.com/codemap/reference/api).
