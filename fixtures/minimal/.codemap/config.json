@@ -20,6 +20,16 @@
       "name": "no-console-debug",
       "from": "src/**",
       "callee": "console.debug"
+    },
+    {
+      "kind": "banned-import",
+      "name": "no-legacy-sdk",
+      "source": "*legacy-sdk*"
+    },
+    {
+      "kind": "banned-call",
+      "name": "no-legacy-bridge",
+      "callee": "legacyBridge"
     }
   ]
 }

@@ -91,8 +91,8 @@
     },
     {
       "id": "css-imports",
-      "prompt": "Which CSS files import other stylesheets?",
-      "sql": "SELECT file_path, source FROM imports WHERE file_path LIKE '%.css'"
+      "prompt": "Which CSS files import other stylesheets, and on what line?",
+      "sql": "SELECT file_path, source, line_number FROM imports WHERE file_path LIKE '%.css'"
     },
     {
       "id": "markers-all-kinds",
@@ -790,6 +790,11 @@
       "id": "boundary-rules-ui-no-api",
       "prompt": "boundary_rules reconciled from minimal .codemap/config.json",
       "sql": "SELECT name, action, from_glob, to_glob FROM boundary_rules ORDER BY name"
+    },
+    {
+      "id": "rule-tables-persisted",
+      "prompt": "banned_import_rules / banned_call_rules reconciled from minimal .codemap/config.json — kind separation, defaulted from_glob, NULL messages",
+      "sql": "SELECT 'banned-import' AS kind, name, from_glob, source_glob AS pattern_glob, message FROM banned_import_rules UNION ALL SELECT 'banned-call' AS kind, name, from_glob, callee_glob AS pattern_glob, message FROM banned_call_rules ORDER BY kind, name"
     },
     {
       "id": "shop-symbols-recipe",

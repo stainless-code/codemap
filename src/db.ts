@@ -321,7 +321,11 @@ export function createTables(db: CodemapDatabase) {
       column_end INTEGER NOT NULL,
       local_line INTEGER,
       local_column INTEGER,
-      is_re_export INTEGER NOT NULL DEFAULT 0
+      is_re_export INTEGER NOT NULL DEFAULT 0,
+      -- Statement-start line of a re-export (export { … } from "m"). NULL on
+      -- local exports. Each name in an export statement is its own row, so
+      -- this is the shared anchor recipes group and suppress on.
+      statement_line_start INTEGER
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS components (
@@ -1088,6 +1092,13 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('type_heritage') WHERE name = 'child_scope_local_id'",
       )
       .get(),
+  // Earlier v41 builds lack the statement-start line for re-export rows.
+  (db) =>
+    !db
+      .query(
+        "SELECT name FROM pragma_table_info('exports') WHERE name = 'statement_line_start'",
+      )
+      .get(),
   // Earlier v41 builds reject TypeScript namespace scopes.
   (db) => {
     const scopes = db
@@ -1583,14 +1594,19 @@ export interface ExportRow {
   local_column?: number | null;
   /** 1 when the export is `export … from 'mod'` (has `re_export_source`). */
   is_re_export: number;
+  /**
+   * 1-based line of the `export` keyword for a re-export, NULL for local
+   * exports. Shared by every name row of a wrapped `export { … } from`.
+   */
+  statement_line_start?: number | null;
 }
 
 export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   batchInsert(
     db,
     exports,
-    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export, statement_line_start)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (e, v) =>
       v.push(
         e.file_path,
@@ -1607,6 +1623,7 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
         e.local_line ?? null,
         e.local_column ?? null,
         e.is_re_export,
+        e.statement_line_start ?? null,
       ),
   );
 }

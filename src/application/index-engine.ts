@@ -658,13 +658,13 @@ function insertParsedResults(
           if (parsed.cssImportSources?.length) {
             insertImports(
               db,
-              parsed.cssImportSources.map((importSource) => ({
+              parsed.cssImportSources.map(({ source, line_number }) => ({
                 file_path: parsed.relPath,
-                source: importSource,
+                source,
                 resolved_path: null,
                 specifiers: "[]",
                 is_type_only: 0,
-                line_number: 0,
+                line_number,
               })),
             );
           }

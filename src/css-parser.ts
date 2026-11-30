@@ -14,7 +14,18 @@ interface CssExtractedData {
   classes: CssClassRow[];
   keyframes: CssKeyframeRow[];
   markers: MarkerRow[];
-  importSources: string[];
+  importSources: CssImportRow[];
+}
+
+/**
+ * One `@import` of a stylesheet. `line_number` is 1-based: Lightning CSS's rule
+ * location when the rule reached the AST, else the position of the raw-source
+ * match — never 0, because SARIF / annotations / codeclimate need placeable
+ * locations.
+ */
+export interface CssImportRow {
+  source: string;
+  line_number: number;
 }
 
 export function extractCssData(
@@ -26,7 +37,19 @@ export function extractCssData(
   const classes: CssClassRow[] = [];
   const keyframes: CssKeyframeRow[] = [];
   const markers: MarkerRow[] = [];
-  const importSources: string[] = [];
+  const importSources: CssImportRow[] = [];
+  // One row per `(line, source)` — Lightning CSS and the raw-source scan must
+  // not double-report the same `@import`.
+  const seenImports = new Set<string>();
+  const addImport = (source: string, lineNumber: number) => {
+    const trimmed = source.trim();
+    if (trimmed === "") return;
+    const line = lineNumber > 0 ? lineNumber : 1;
+    const key = `${line}\u0000${trimmed}`;
+    if (seenImports.has(key)) return;
+    seenImports.add(key);
+    importSources.push({ source: trimmed, line_number: line });
+  };
   const isModule = relPath.endsWith(".module.css");
   const seenClasses = new Set<string>();
 
@@ -53,6 +76,14 @@ export function extractCssData(
           },
         },
         Rule: {
+          import(rule) {
+            // The AST carries the real `@import` line; the raw-source scan
+            // below only fills in rules Lightning CSS dropped. Its `loc.line`
+            // is 0-based, so +1 makes the row 1-based.
+            const locLine = rule.value.loc?.line;
+            addImport(rule.value.url, locLine === undefined ? 0 : locLine + 1);
+            return undefined;
+          },
           style(rule) {
             const line = rule.value.loc?.line ?? 0;
             extractClassNames(
@@ -114,7 +145,7 @@ export function extractCssData(
   }
 
   // Extract @import sources from raw source (more reliable with Tailwind syntax)
-  extractImportSources(source, importSources);
+  extractImportSources(source, addImport);
 
   markers.push(...extractMarkers(source, relPath));
 
@@ -312,14 +343,26 @@ function extractCssKeyframesRegex(
 const IMPORT_QUOTED_RE = /@import\s+(?:url\()?['"]([^'"]+)['"]\)?/g;
 const IMPORT_URL_UNQUOTED_RE = /@import\s+url\(\s*([^'")][^)]*)\s*\)/g;
 
-function extractImportSources(source: string, importSources: string[]) {
+/** 1-based line of a byte offset in `source`. */
+function lineAtOffset(source: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function extractImportSources(
+  source: string,
+  addImport: (source: string, lineNumber: number) => void,
+) {
   let match: RegExpExecArray | null;
   IMPORT_QUOTED_RE.lastIndex = 0;
   while ((match = IMPORT_QUOTED_RE.exec(source)) !== null) {
-    importSources.push(match[1]);
+    addImport(match[1], lineAtOffset(source, match.index));
   }
   IMPORT_URL_UNQUOTED_RE.lastIndex = 0;
   while ((match = IMPORT_URL_UNQUOTED_RE.exec(source)) !== null) {
-    importSources.push(match[1].trim());
+    addImport(match[1].trim(), lineAtOffset(source, match.index));
   }
 }

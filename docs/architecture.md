@@ -446,36 +446,37 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 ### `imports` — Import statements and static CommonJS `require()` (`STRICT`)
 
-Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable.
+Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser.
 
-| Column        | Type       | Description                                            |
-| ------------- | ---------- | ------------------------------------------------------ |
-| id            | INTEGER PK | Auto-increment row id                                  |
-| file_path     | TEXT FK    | File containing the import                             |
-| source        | TEXT       | Import specifier (e.g. `~/utils/date`, `react`)        |
-| kind          | TEXT       | `import` or `require`, selects package resolution      |
-| resolved_path | TEXT       | Resolved absolute → relative path (via `oxc-resolver`) |
-| specifiers    | TEXT       | JSON array of imported names                           |
-| is_type_only  | INTEGER    | 1 if `import type`                                     |
-| line_number   | INTEGER    | Line number                                            |
+| Column        | Type       | Description                                                  |
+| ------------- | ---------- | ------------------------------------------------------------ |
+| id            | INTEGER PK | Auto-increment row id                                        |
+| file_path     | TEXT FK    | File containing the import                                   |
+| source        | TEXT       | Import specifier (e.g. `~/utils/date`, `react`)              |
+| kind          | TEXT       | `import` or `require`, selects package resolution            |
+| resolved_path | TEXT       | Resolved absolute → relative path (via `oxc-resolver`)       |
+| specifiers    | TEXT       | JSON array of imported names                                 |
+| is_type_only  | INTEGER    | 1 if `import type`                                           |
+| line_number   | INTEGER    | 1-based line of the statement (CSS `@import`: the rule line) |
 
 ### `exports` — Export declarations (`STRICT`)
 
-| Column                  | Type       | Description                                                  |
-| ----------------------- | ---------- | ------------------------------------------------------------ |
-| id                      | INTEGER PK | Auto-increment row id                                        |
-| file_path               | TEXT FK    | File containing the export                                   |
-| name                    | TEXT       | Exported name (`*` for `export * from`)                      |
-| kind                    | TEXT       | `value`, `type`, `re-export`                                 |
-| is_default              | INTEGER    | 1 if default export                                          |
-| re_export_source        | TEXT       | Literal module specifier from the re-export                  |
-| re_export_resolved_path | TEXT       | Indexed target path from the configured resolver, or NULL    |
-| re_export_imported_name | TEXT       | Source-side name for a named re-export or local export alias |
-| is_re_export            | INTEGER    | 1 when `kind = 're-export'`                                  |
-| line_start              | INTEGER    | 1-based line of the export-name token (per [R.6])            |
-| line_end                | INTEGER    | 1-based last line of the export declaration                  |
-| column_start            | INTEGER    | 0-based byte column of the name token                        |
-| column_end              | INTEGER    | One-past-last column                                         |
+| Column                  | Type       | Description                                                                |
+| ----------------------- | ---------- | -------------------------------------------------------------------------- |
+| id                      | INTEGER PK | Auto-increment row id                                                      |
+| file_path               | TEXT FK    | File containing the export                                                 |
+| name                    | TEXT       | Exported name (`*` for `export * from`)                                    |
+| kind                    | TEXT       | `value`, `type`, `re-export`                                               |
+| is_default              | INTEGER    | 1 if default export                                                        |
+| re_export_source        | TEXT       | Literal module specifier from the re-export                                |
+| re_export_resolved_path | TEXT       | Indexed target path from the configured resolver, or NULL                  |
+| re_export_imported_name | TEXT       | Source-side name for a named re-export or local export alias               |
+| is_re_export            | INTEGER    | 1 when `kind = 're-export'`                                                |
+| line_start              | INTEGER    | 1-based line of the export-name token (per [R.6])                          |
+| line_end                | INTEGER    | 1-based last line of the export declaration                                |
+| column_start            | INTEGER    | 0-based byte column of the name token                                      |
+| column_end              | INTEGER    | One-past-last column                                                       |
+| statement_line_start    | INTEGER    | 1-based line of the `export` keyword on a re-export; NULL on local exports |
 
 ### `components` — React components (detected by PascalCase + JSX return or hook usage) (`STRICT`)
 
@@ -910,7 +911,9 @@ Keep this table tiny by construction — one row per declared boundary. Glob com
 
 Reconciled from `.codemap/config.ts` `rules: [...]` on every index pass via `reconcileRulePacks` in `db.ts` (same `run-index.ts` finally block as `boundary_rules`). One table per rule kind; empty when the user declares no rules. The bundled `rule-violations` recipe joins `banned_import_rules` against `imports` — matching `imports.source` **or** `imports.resolved_path` independently, so a rule naming `./log` still fires when that import also resolved to a file — plus barrel re-exports read from `exports.re_export_source` (`export … from`, `export * from`), and `banned_call_rules` against `calls` (AST edges only; `provenance = 'heuristic'` excluded), both via SQLite `GLOB`. `from` defaults to `*` (every indexed file) and `message` to `NULL` in the resolver. Every branch honors `// codemap-ignore-{next-line,file} rule-violations` through the `suppressions` LEFT JOIN. Rows alias the match line to `line_start`, so `--format sarif|annotations|codeclimate` works out of the box; `evidence_json` carries `matched_via` (`import` | `re-export`) on the import kind.
 
-Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables — config is the source of truth, so no row migration is needed. Both tables are additive and config-derived, so a v41 index that predates them is **not** a rebuild trigger: `createTables` recreates them with `CREATE TABLE IF NOT EXISTS` on the next ordinary pass and the same pass reconciles them from config. `.codemap/` is gitignored, so a rules edit never reaches the git diff; the resolved `rules` set is a component of `meta.index_fingerprint` instead, which is what makes an auto-indexing query refresh the tables after a config edit.
+Re-exports are matched at statement granularity: `exports` carries one row per exported name, but every name row of an `export { … } from "mod"` shares `exports.statement_line_start`, so the recipe's barrel branch selects `DISTINCT` on that column — one row per statement — and checks suppressions against it. A `codemap-ignore-next-line` above `export {` therefore reaches every name in the wrapped statement.
+
+Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables — config is the source of truth, so no row migration is needed. Both tables are additive and config-derived, so a v41 index that predates them is **not** a rebuild trigger: `createTables` recreates them with `CREATE TABLE IF NOT EXISTS` on the next ordinary pass and the same pass reconciles them from config. Only the generated artifacts under `.codemap/` (`index.db`, the lock file) are gitignored — the config declaring `rules` and any `<state-dir>/recipes/` are tracked source, so a rules edit normally does reach the git diff. The resolved `rules` set is still a component of `meta.index_fingerprint`, which is what makes an auto-indexing query refresh the tables after a config edit that arrives without a git diff (untracked state dir, config outside the work tree, index written before rule packs existed).
 
 | Column (`banned_import_rules`) | Type    | Description                                                                                                     |
 | ------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------- |
@@ -959,7 +962,7 @@ Uses the Rust-based `lightningcss` via NAPI bindings with a visitor pattern to t
 - **Tailwind v4 `@theme` blocks**: Registered as a custom at-rule (`customAtRules: { theme: { body: "declaration-list" } }`) so variables inside `@theme { }` are captured with scope `@theme`
 - **Class names**: Extracted from selectors via `extractClassNames`. Flags `.module.css` files
 - **Keyframes**: `@keyframes` animation names
-- **Imports**: `@import` source paths
+- **Imports**: `@import` source paths, with the 1-based rule line — from the Lightning CSS AST when the rule parsed, else from the raw-source match. Never `0`, so SARIF / annotations / codeclimate can place a banned stylesheet import.
 - **Markers**: Same `TODO`/`FIXME` extraction as other file types
 
 Falls back to regex extraction if `lightningcss` parsing fails.

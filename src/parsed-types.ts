@@ -68,8 +68,8 @@ export interface ParsedFile {
   cssVariables?: CssVariableRow[];
   cssClasses?: CssClassRow[];
   cssKeyframes?: CssKeyframeRow[];
-  /** Raw `@import` strings; main thread converts these to `imports` rows. */
-  cssImportSources?: string[];
+  /** Raw `@import` rows (source + 1-based line); main thread converts these to `imports` rows. */
+  cssImportSources?: import("./css-parser").CssImportRow[];
   /**
    * Verbatim file source — populated by the worker only when
    * `WorkerInput.fts5Enabled`; indexer writes to `source_fts`. Default-OFF

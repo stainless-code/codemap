@@ -178,6 +178,32 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("refuses earlier v41 indexes missing the re-export statement line", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("ALTER TABLE exports DROP COLUMN statement_line_start");
+
+      // Additive column, but the rule-violations barrel branch selects it, so
+      // an index without it would break the recipe rather than just miss a
+      // feature: same-version rebuild check, no SCHEMA_VERSION bump.
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(
+        db
+          .query<{ name: string }>(
+            "SELECT name FROM pragma_table_info('exports') WHERE name = 'statement_line_start'",
+          )
+          .all(),
+      ).toEqual([{ name: "statement_line_start" }]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("repairs earlier v41 indexes missing the config rule-pack tables in place", () => {
     const db = openCodemapDatabase(":memory:");
     try {

@@ -17,7 +17,14 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
-import { closeDb, createTables, openDb, reconcileRulePacks } from "../db";
+import {
+  closeDb,
+  createTables,
+  getMeta,
+  openDb,
+  reconcileRulePacks,
+  setMeta,
+} from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { readPreparedQuery } from "./query-freshness";
@@ -424,6 +431,70 @@ describe("rule-violations recipe", () => {
     }
   });
 
+  it("emits one row per re-export statement, not one per exported name", () => {
+    const db = openDb();
+    try {
+      seedFiles(db, ["src/barrel.ts"]);
+      // A wrapped `export {\n a,\n b,\n} from "banned"` — one row per exported
+      // name, all sharing the statement start on line 1.
+      db.run(
+        "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, line_start, line_end, column_start, column_end, is_re_export, statement_line_start) VALUES ('src/barrel.ts', 'a', 're-export', 0, 'banned', 2, 5, 2, 3, 1, 1), ('src/barrel.ts', 'b', 're-export', 0, 'banned', 3, 5, 2, 3, 1, 1)",
+      );
+      reconcileRulePacks(db, [
+        {
+          kind: "banned-import",
+          name: "no-banned",
+          from_glob: "src/**",
+          source_glob: "banned",
+          message: null,
+        },
+      ]);
+      const rows = db.query<Record<string, unknown>>(recipeSql()).all();
+      expect(rows).toEqual([
+        {
+          file_path: "src/barrel.ts",
+          line: 1,
+          line_start: 1,
+          rule_name: "no-banned",
+          kind: "banned-import",
+          matched_value: "banned",
+          message: null,
+          reason: "banned_import_match",
+          evidence_json:
+            '[{"rule_name":"no-banned","kind":"banned-import","source_glob":"banned","matched_value":"banned","matched_via":"re-export"}]',
+        },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("suppresses a re-export on its statement line", () => {
+    const db = openDb();
+    try {
+      seedFiles(db, ["src/barrel.ts"]);
+      db.run(
+        "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, line_start, line_end, column_start, column_end, is_re_export, statement_line_start) VALUES ('src/barrel.ts', 'a', 're-export', 0, 'banned', 3, 5, 2, 3, 1, 2), ('src/barrel.ts', 'b', 're-export', 0, 'banned', 4, 5, 2, 3, 1, 2)",
+      );
+      // The directive sits above `export {` — line 2 — not above each name.
+      db.run(
+        "INSERT INTO suppressions (file_path, line_number, recipe_id) VALUES ('src/barrel.ts', 2, 'rule-violations')",
+      );
+      reconcileRulePacks(db, [
+        {
+          kind: "banned-import",
+          name: "no-banned",
+          from_glob: "src/**",
+          source_glob: "banned",
+          message: null,
+        },
+      ]);
+      expect(db.query(recipeSql()).all()).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("returns no rows for a rule with no matching imports or calls", () => {
     const db = openDb();
     try {
@@ -566,8 +637,10 @@ describe("rule packs — index wiring", () => {
       closeDb(first);
     }
 
-    // `.codemap/` is gitignored, so a rules edit never reaches the git diff:
-    // the fingerprint is the only signal that the tables are behind.
+    // Only generated artifacts under `.codemap/` are gitignored; the config
+    // that declares `rules` is tracked source. The fingerprint is still what
+    // catches a rule set that moved without a git diff to show it, so this
+    // pass reconciles the tables before the query reads them.
     initCodemap(
       resolveCodemapConfig(projectRoot, {
         include: ["**/*.ts"],
@@ -765,6 +838,127 @@ describe("rule packs — index wiring", () => {
     } finally {
       closeDb(db);
     }
+  });
+
+  it("collapses a wrapped multi-name re-export into one row at the statement line", async () => {
+    writeFileSync(
+      join(projectRoot, "src", "barrel.ts"),
+      'export {\n  default,\n  pad,\n} from "left-pad";\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-left-pad",
+            from: "src/**",
+            source: "left-pad",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      const rows = db
+        .query<{ file_path: string; line: number }>(recipeSql())
+        .all();
+      expect(rows.map(({ file_path, line }) => ({ file_path, line }))).toEqual([
+        { file_path: "src/barrel.ts", line: 1 },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("suppresses a wrapped re-export from a next-line directive above `export {`", async () => {
+    writeFileSync(
+      join(projectRoot, "src", "barrel.ts"),
+      '// codemap-ignore-next-line rule-violations\nexport {\n  default,\n  pad,\n} from "left-pad";\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-left-pad",
+            from: "src/**",
+            source: "left-pad",
+          },
+        ],
+      }),
+    );
+    const db = openDb();
+    try {
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(db.query(recipeSql()).all()).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("back-fills the rule tables once from a legacy three-part fingerprint", async () => {
+    initCodemap(
+      resolveCodemapConfig(projectRoot, {
+        include: ["**/*.ts"],
+        rules: [
+          {
+            kind: "banned-import",
+            name: "no-lodash",
+            from: "src/**",
+            source: "lodash",
+          },
+        ],
+      }),
+    );
+    const setup = openDb();
+    try {
+      await runCodemapIndex(setup, { mode: "full", quiet: true });
+      // An index written before `rules` joined `meta.index_fingerprint`: the
+      // parts are `<extraction>:<boundaries>:<churn>` and the rule tables were
+      // never reconciled.
+      const parts = getMeta(setup, "index_fingerprint")!.split(":");
+      expect(parts.length).toBe(4);
+      setMeta(
+        setup,
+        "index_fingerprint",
+        [parts[0], parts[1], parts[3]].join(":"),
+      );
+      setup.run("DELETE FROM banned_import_rules");
+      setup.run("DELETE FROM banned_call_rules");
+      expect(
+        setup
+          .query<{ n: number }>("SELECT COUNT(*) AS n FROM banned_import_rules")
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      closeDb(setup);
+    }
+
+    const modes: string[] = [];
+    const rulesAfterPass = await readPreparedQuery((freshness) => {
+      modes.push(freshness?.auto_indexed?.mode ?? "none");
+      const db = openDb();
+      try {
+        return db
+          .query<{ name: string }>("SELECT name FROM banned_import_rules")
+          .all();
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
+    expect(modes).toEqual(["incremental"]);
+    expect(rulesAfterPass).toEqual([{ name: "no-lodash" }]);
+
+    // The back-fill persists the four-part fingerprint: no second pass.
+    const second = await readPreparedQuery((freshness) => {
+      modes.push(freshness?.auto_indexed?.mode ?? "none");
+      return null;
+    });
+    expect(second).toBeNull();
+    expect(modes).toEqual(["incremental", "none"]);
   });
 
   it("keeps rules in sync on an incremental run after a config change", async () => {

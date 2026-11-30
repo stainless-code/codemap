@@ -37,13 +37,14 @@ UNION ALL
 -- Barrel re-exports (`export … from "mod"`, `export * from "mod"`) never reach
 -- `imports`, so read the specifier from `exports` directly, matching the same
 -- `source OR resolved_path` pair the import branch above uses. `exports`
--- carries one row per exported name (`line_start` is that name's line) and no
--- statement-start column, so a wrapped `export {\n a,\n b,\n} from "mod"`
--- still emits one row per name; `DISTINCT` only collapses identical rows.
+-- carries one row per exported name, so a wrapped multi-line
+-- export { … } from "mod" yields several rows; `statement_line_start` is the
+-- shared `export` keyword line, so `DISTINCT` collapses them into one row per
+-- statement and the suppression check runs against that line.
 SELECT DISTINCT
   e.file_path,
-  e.line_start AS line,
-  e.line_start AS line_start,
+  e.statement_line_start AS line,
+  e.statement_line_start AS line_start,
   r.name,
   'banned-import',
   CASE
@@ -74,9 +75,13 @@ JOIN banned_import_rules r
 LEFT JOIN suppressions sup
   ON sup.file_path = e.file_path
  AND sup.recipe_id = 'rule-violations'
- AND (sup.line_number = 0 OR sup.line_number = e.line_start)
+ AND (
+   sup.line_number = 0
+   OR sup.line_number = e.statement_line_start
+ )
 WHERE e.is_re_export = 1
   AND e.re_export_source IS NOT NULL
+  AND e.statement_line_start IS NOT NULL
   AND sup.id IS NULL
 UNION ALL
 SELECT

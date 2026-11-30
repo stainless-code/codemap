@@ -1,9 +1,9 @@
 [
   {
     "path": ".codemap/config.json",
-    "content_hash": "5645b114760dca431b88664ab7a6c8c433451c97e0f0e09716603a931a31c8f3",
+    "content_hash": "cd9bcfca60f115b7fc59599ddfe91c777305c6b729bff0ae59f244be7766dacd",
     "language": "json",
-    "line_count": 26
+    "line_count": 36
   },
   {
     "path": ".codemap/recipes/shop-symbols.md",
