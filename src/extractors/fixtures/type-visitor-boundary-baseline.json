@@ -1091,6 +1091,7 @@
         "child_name": "Canvas",
         "child_kind": "class",
         "child_line_start": 2,
+        "child_scope_local_id": 0,
         "relation": "implements",
         "base_simple_name": "Shape",
         "base_qualified_name": null,
@@ -1225,7 +1226,7 @@
         "line_start": 2,
         "column_start": 31,
         "column_end": 36,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 2,
         "is_write": 0
       },
@@ -12877,6 +12878,132 @@
     "jsdocTags": [],
     "hasSideEffects": 1
   },
+  "src/namespace.ts": {
+    "parseErrors": [],
+    "symbols": [
+      {
+        "file_path": "src/namespace.ts",
+        "name": "FixtureNamespace",
+        "kind": "namespace",
+        "line_start": 1,
+        "line_end": 3,
+        "signature": "namespace FixtureNamespace",
+        "is_exported": 1,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": null,
+        "visibility": null,
+        "name_column_start": 17,
+        "name_column_end": 33,
+        "scope_local_id": 0
+      },
+      {
+        "file_path": "src/namespace.ts",
+        "name": "label",
+        "kind": "const",
+        "line_start": 2,
+        "line_end": 2,
+        "signature": "const label",
+        "is_exported": 1,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": "namespace",
+        "parent_name": "FixtureNamespace",
+        "visibility": null,
+        "name_column_start": 15,
+        "name_column_end": 20,
+        "scope_local_id": 1,
+        "body_line_count": null,
+        "param_count": null
+      }
+    ],
+    "imports": [],
+    "importSpecifiers": [],
+    "exports": [
+      {
+        "file_path": "src/namespace.ts",
+        "name": "FixtureNamespace",
+        "kind": "value",
+        "is_default": 0,
+        "re_export_source": null,
+        "re_export_imported_name": null,
+        "line_start": 1,
+        "line_end": 3,
+        "column_start": 17,
+        "column_end": 33,
+        "local_line": 1,
+        "local_column": 17,
+        "is_re_export": 0
+      }
+    ],
+    "components": [],
+    "markers": [],
+    "typeMembers": [],
+    "typeHeritage": [],
+    "calls": [],
+    "scopes": [
+      {
+        "file_path": "src/namespace.ts",
+        "local_id": 0,
+        "kind": "module",
+        "parent_local_id": null,
+        "line_start": 1,
+        "line_end": 3,
+        "owner_symbol_name": null
+      },
+      {
+        "file_path": "src/namespace.ts",
+        "local_id": 1,
+        "kind": "namespace",
+        "parent_local_id": 0,
+        "line_start": 1,
+        "line_end": 3,
+        "owner_symbol_name": "FixtureNamespace"
+      }
+    ],
+    "references": [
+      {
+        "file_path": "src/namespace.ts",
+        "name": "label",
+        "line_start": 2,
+        "column_start": 15,
+        "column_end": 20,
+        "kind": "value",
+        "scope_local_id": 1,
+        "is_write": 1
+      }
+    ],
+    "fileMetrics": {
+      "file_path": "src/namespace.ts",
+      "total_lines": 4,
+      "code_lines": 3,
+      "blank_lines": 1,
+      "comment_lines": 0,
+      "let_count": 0,
+      "const_count": 1,
+      "var_count": 0,
+      "function_count": 0,
+      "arrow_count": 0,
+      "class_count": 0,
+      "interface_count": 0,
+      "export_count": 1
+    },
+    "functionParams": [],
+    "runtimeMarkers": [],
+    "testSuites": [],
+    "dynamicImports": [],
+    "jsxElements": [],
+    "jsxAttributes": [],
+    "eventedCalls": [],
+    "asyncCalls": [],
+    "tryCatchRows": [],
+    "decorators": [],
+    "jsdocTags": [],
+    "hasSideEffects": 0
+  },
   "src/orphan.ts": {
     "parseErrors": [],
     "symbols": [
@@ -13187,11 +13314,11 @@
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
-        "name": "QualifiedBase",
-        "kind": "interface",
-        "line_start": 8,
-        "line_end": 10,
-        "signature": "interface QualifiedBase",
+        "name": "pkg",
+        "kind": "namespace",
+        "line_start": 7,
+        "line_end": 11,
+        "signature": "namespace pkg",
         "is_exported": 0,
         "is_default_export": 0,
         "members": null,
@@ -13199,9 +13326,27 @@
         "value": null,
         "parent_name": null,
         "visibility": null,
+        "name_column_start": 10,
+        "name_column_end": 13,
+        "scope_local_id": 0
+      },
+      {
+        "file_path": "src/types/heritage-qualified.ts",
+        "name": "QualifiedBase",
+        "kind": "interface",
+        "line_start": 8,
+        "line_end": 10,
+        "signature": "interface QualifiedBase",
+        "is_exported": 1,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "pkg",
+        "visibility": null,
         "name_column_start": 19,
         "name_column_end": 32,
-        "scope_local_id": 0
+        "scope_local_id": 2
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -13306,6 +13451,7 @@
         "child_name": "ImportedMammal",
         "child_kind": "interface",
         "child_line_start": 3,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Animal",
         "base_qualified_name": null,
@@ -13319,6 +13465,7 @@
         "child_name": "QualifiedChild",
         "child_kind": "interface",
         "child_line_start": 13,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "QualifiedBase",
         "base_qualified_name": "pkg.QualifiedBase",
@@ -13336,7 +13483,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 11,
         "owner_symbol_name": null
       },
       {
@@ -13351,15 +13498,24 @@
       {
         "file_path": "src/types/heritage-qualified.ts",
         "local_id": 2,
-        "kind": "interface",
+        "kind": "namespace",
         "parent_local_id": 0,
+        "line_start": 7,
+        "line_end": 11,
+        "owner_symbol_name": "pkg"
+      },
+      {
+        "file_path": "src/types/heritage-qualified.ts",
+        "local_id": 3,
+        "kind": "interface",
+        "parent_local_id": 2,
         "line_start": 0,
         "line_end": 0,
         "owner_symbol_name": "QualifiedBase"
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
-        "local_id": 3,
+        "local_id": 4,
         "kind": "interface",
         "parent_local_id": 0,
         "line_start": 0,
@@ -13384,7 +13540,7 @@
         "line_start": 3,
         "column_start": 40,
         "column_end": 46,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 1,
         "is_write": 0
       },
@@ -13395,7 +13551,7 @@
         "column_start": 44,
         "column_end": 57,
         "kind": "member",
-        "scope_local_id": 3,
+        "scope_local_id": 4,
         "is_write": 0
       },
       {
@@ -13404,8 +13560,8 @@
         "line_start": 13,
         "column_start": 40,
         "column_end": 43,
-        "kind": "value",
-        "scope_local_id": 3,
+        "kind": "type",
+        "scope_local_id": 4,
         "is_write": 0
       }
     ],
@@ -13695,6 +13851,7 @@
         "child_name": "Mammal",
         "child_kind": "interface",
         "child_line_start": 5,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Animal",
         "base_qualified_name": null,
@@ -13708,6 +13865,7 @@
         "child_name": "Both",
         "child_kind": "interface",
         "child_line_start": 13,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Animal",
         "base_qualified_name": null,
@@ -13721,6 +13879,7 @@
         "child_name": "Both",
         "child_kind": "interface",
         "child_line_start": 13,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Pet",
         "base_qualified_name": null,
@@ -13734,6 +13893,7 @@
         "child_name": "GenericBoth",
         "child_kind": "interface",
         "child_line_start": 15,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Animal",
         "base_qualified_name": null,
@@ -13747,6 +13907,7 @@
         "child_name": "GenericBoth",
         "child_kind": "interface",
         "child_line_start": 15,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Map",
         "base_qualified_name": null,
@@ -13760,6 +13921,7 @@
         "child_name": "Dog",
         "child_kind": "class",
         "child_line_start": 17,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "Mammal",
         "base_qualified_name": null,
@@ -13773,6 +13935,7 @@
         "child_name": "Dog",
         "child_kind": "class",
         "child_line_start": 17,
+        "child_scope_local_id": 0,
         "relation": "implements",
         "base_simple_name": "Pet",
         "base_qualified_name": null,
@@ -13855,7 +14018,7 @@
         "line_start": 5,
         "column_start": 32,
         "column_end": 38,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 2,
         "is_write": 0
       },
@@ -13865,7 +14028,7 @@
         "line_start": 13,
         "column_start": 30,
         "column_end": 36,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 4,
         "is_write": 0
       },
@@ -13875,7 +14038,7 @@
         "line_start": 13,
         "column_start": 38,
         "column_end": 41,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 4,
         "is_write": 0
       },
@@ -13885,7 +14048,7 @@
         "line_start": 15,
         "column_start": 37,
         "column_end": 43,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 5,
         "is_write": 0
       },
@@ -13895,7 +14058,7 @@
         "line_start": 15,
         "column_start": 45,
         "column_end": 48,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 5,
         "is_write": 0
       },
@@ -13925,7 +14088,7 @@
         "line_start": 17,
         "column_start": 43,
         "column_end": 46,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 6,
         "is_write": 0
       }
@@ -14252,6 +14415,7 @@
         "child_name": "CycleA",
         "child_kind": "interface",
         "child_line_start": 1,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "CycleB",
         "base_qualified_name": null,
@@ -14265,6 +14429,7 @@
         "child_name": "CycleB",
         "child_kind": "interface",
         "child_line_start": 3,
+        "child_scope_local_id": 0,
         "relation": "extends",
         "base_simple_name": "CycleA",
         "base_qualified_name": null,
@@ -14311,7 +14476,7 @@
         "line_start": 1,
         "column_start": 32,
         "column_end": 38,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 1,
         "is_write": 0
       },
@@ -14321,7 +14486,7 @@
         "line_start": 3,
         "column_start": 32,
         "column_end": 38,
-        "kind": "value",
+        "kind": "type",
         "scope_local_id": 2,
         "is_write": 0
       }

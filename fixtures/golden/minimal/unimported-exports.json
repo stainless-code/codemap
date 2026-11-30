@@ -189,6 +189,15 @@
     "evidence_json": "[]"
   },
   {
+    "name": "FixtureNamespace",
+    "kind": "value",
+    "file_path": "src/namespace.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
     "name": "ignoredExport",
     "kind": "value",
     "file_path": "src/orphan.ts",

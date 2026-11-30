@@ -18,6 +18,7 @@ import type {
   TSTypeParameterDeclaration,
 } from "oxc-parser";
 
+import type { SymbolRow } from "../db";
 import type { JsDocEntry } from "./jsdoc";
 import { findJsDoc } from "./jsdoc";
 import { offsetToLine } from "./offsets";
@@ -228,6 +229,9 @@ export function pushDestructuredVars(
   parentName: string | null,
   varKind: string,
   ctx: ExtractContext,
+  exportFlags?: (
+    name: string,
+  ) => Pick<SymbolRow, "is_exported" | "is_default_export">,
 ) {
   if (!pattern) return;
   const { symbols, relPath, lineMap } = ctx;
@@ -249,6 +253,7 @@ export function pushDestructuredVars(
       signature: sig,
       is_exported: 0,
       is_default_export: 0,
+      ...exportFlags?.(id.name),
       members: null,
       doc_comment: null,
       value: null,

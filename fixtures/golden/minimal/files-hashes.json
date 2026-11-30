@@ -216,6 +216,12 @@
     "line_count": 15
   },
   {
+    "path": "src/namespace.ts",
+    "content_hash": "d10f909033076279bfdd377cf3ce07ad42c709f7001211c1cbd85fbd8977ce3d",
+    "language": "ts",
+    "line_count": 4
+  },
+  {
     "path": "src/notes.md",
     "content_hash": "03ab92544e475626defcaafec97e1169d7940532ca3eeb4a25d28b4816c1ca9a",
     "language": "md",

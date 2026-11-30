@@ -4,7 +4,14 @@
  * globals → unresolved order. Re-export chains defer to Tier 6.
  */
 
-import type { BindingRow, CodemapDatabase, ReExportChainRow } from "../db";
+import type {
+  BindingRow,
+  CodemapDatabase,
+  ReExportChainRow,
+  ReferenceRow,
+  ScopeRow,
+  SymbolRow,
+} from "../db";
 import { insertBindings, insertReExportChains } from "../db";
 
 // TypeScript built-in type names — `Record`, `Partial`, etc. plus the
@@ -360,6 +367,472 @@ export interface SymbolEntry {
   scope_local_id: number;
 }
 
+type IndexedSymbol = SymbolEntry &
+  Pick<
+    SymbolRow,
+    | "file_path"
+    | "name"
+    | "line_start"
+    | "is_exported"
+    | "kind"
+    | "body_line_count"
+  > & {
+    /**
+     * `declare global { namespace X }`. The parser resets an augmentation body
+     * to module scope, so only the signature tells the two declaration spaces
+     * apart — a file-local `namespace X` must win over it.
+     */
+    globalAugmentation?: boolean;
+  };
+
+type NamespaceScope = Pick<
+  ScopeRow,
+  | "file_path"
+  | "local_id"
+  | "parent_local_id"
+  | "owner_symbol_name"
+  | "line_start"
+>;
+
+type NamespaceDeclaration = Pick<
+  SymbolRow,
+  "is_exported" | "signature" | "scope_local_id"
+>;
+
+function namespaceDeclarationKey(
+  filePath: string,
+  name: string | null,
+  line: number,
+  scopeLocalId: number,
+): string {
+  // Two same-named namespaces can share a source line (`namespace A {} namespace
+  // A {}` nested in different scopes), so the declaring scope is part of the
+  // identity. Redeclarations in the SAME scope still merge into one group.
+  return JSON.stringify([filePath, name, line, scopeLocalId]);
+}
+
+/**
+ * Namespace declaration for a scope row, keyed by the declaration's enclosing
+ * scope. The scope row's parent is that same scope, except in a global
+ * augmentation where the parser resets the declaration to module scope (0).
+ */
+function takeNamespaceDeclaration(
+  declarations: Map<string, NamespaceDeclaration[]>,
+  file: string,
+  name: string | null,
+  line: number,
+  parentLocalId: number | null,
+): NamespaceDeclaration | undefined {
+  for (const scopeLocalId of [parentLocalId ?? 0, 0]) {
+    const list = declarations.get(
+      namespaceDeclarationKey(file, name, line, scopeLocalId),
+    );
+    const declaration = list?.shift();
+    if (declaration) return declaration;
+  }
+  return undefined;
+}
+
+function isQuotedModule(
+  signature: SymbolRow["signature"] | undefined,
+): boolean {
+  return /^(?:declare )?module ["']/.test(signature ?? "");
+}
+
+/**
+ * `declare global { namespace X }`. The parser resets an augmentation body to
+ * module scope, so the scope row cannot tell the declaration apart from a
+ * file-local `namespace X` and the signature carries the marker instead. The
+ * two declare different spaces: a global augmentation never merges with a
+ * file-local declaration of the same name.
+ */
+export function isGlobalAugmentation(
+  signature: SymbolRow["signature"] | null | undefined,
+): boolean {
+  return /^(?:declare )?global /.test(signature ?? "");
+}
+
+/**
+ * Group keys of one namespace scope. Membership never looks at `export`:
+ * TypeScript merges same-named declarations in one scope either way, and the
+ * modifier only decides whether the group is published (see
+ * `isNamespaceGroupExported`) and how far it reaches (see
+ * `assignNamespaceGroups`):
+ *
+ * - a published group merges across the declarations of its parent, so two
+ *   exported `Outer.API` declarations in two `namespace Outer` blocks are one
+ *   namespace (`merged`) — only for the declarations that carry `export`
+ *   themselves, see `assignNamespaceGroups`;
+ * - a group nothing exports stays inside the declaration that holds it, so the
+ *   `namespace P` of two `Outer` declarations are two private namespaces and a
+ *   member of one is not visible in the other (`local`);
+ * - at module level both anchors are the same scope, so the declarations merge
+ *   whatever the modifier says.
+ *
+ * `external` and `globalAugmentation` separate the declaration spaces that
+ * reset to module scope: an ambient external module and a `declare global`
+ * body each hold their own declarations, which a module-level `namespace` of
+ * the same name does not join.
+ */
+function namespaceGroupKeys(
+  file: string,
+  parent: number,
+  parentAnchor: number | undefined,
+  name: string | null,
+  external: boolean,
+  globalAugmentation: boolean,
+): { merged: string; local: string } {
+  if (parentAnchor === undefined) {
+    const key = JSON.stringify([
+      file,
+      parent,
+      name,
+      external,
+      globalAugmentation,
+    ]);
+    return { merged: key, local: key };
+  }
+  return {
+    merged: JSON.stringify([
+      file,
+      parentAnchor,
+      name,
+      external,
+      globalAugmentation,
+    ]),
+    local: JSON.stringify([
+      file,
+      parent,
+      name,
+      external,
+      globalAugmentation,
+      "local",
+    ]),
+  };
+}
+
+/** Namespace scope row plus the facts grouping needs, resolved once. */
+interface NamespaceScopeFacts {
+  scope: NamespaceScope;
+  /** Scope that contains the namespace: the key of its declaration row. */
+  parent: number;
+  external: boolean;
+  globalAugmentation: boolean;
+  exported: boolean;
+  /** Nesting depth, so parents are grouped before their children. */
+  depth: number;
+}
+
+function scopeDepth(
+  parents: ReadonlyMap<number, number | null> | undefined,
+  localId: number,
+): number {
+  let depth = 0;
+  const seen = new Set<number>();
+  let current = parents?.get(localId) ?? null;
+  while (current !== null && !seen.has(current)) {
+    seen.add(current);
+    depth += 1;
+    current = parents?.get(current) ?? null;
+  }
+  return depth;
+}
+
+/**
+ * Assign every namespace scope to its merged group. A group spans the
+ * declarations of one name in one scope, which may sit in different parent
+ * declarations; a group is published when any of its declarations is exported,
+ * and only then does it merge across those parent declarations.
+ *
+ * Merging across parent declarations is per declaration, not per name: a
+ * declaration with no `export` does not join a published declaration that sits
+ * in another block. TypeScript keeps `namespace Outer { namespace API {} }`
+ * separate from `namespace Outer { export namespace API {} }` — the private one
+ * stays local to its block, while two exported declarations do merge.
+ */
+function assignNamespaceGroups(
+  facts: readonly NamespaceScopeFacts[],
+  groups: Map<string, Map<number, number>>,
+  groupIds: Map<string, number>,
+  byDeclaration: Map<string, Map<string, number>>,
+): void {
+  const anchors = new Map<string, Map<number, number>>();
+  // Parents before children: a deep scope anchors on the group its parent
+  // scope already landed in.
+  const ordered = [...facts].sort((a, b) => {
+    const file = compareStrings(a.scope.file_path, b.scope.file_path);
+    return file !== 0
+      ? file
+      : a.depth - b.depth || a.scope.local_id - b.scope.local_id;
+  });
+  for (let index = 0; index < ordered.length;) {
+    const file = ordered[index].scope.file_path;
+    const depth = ordered[index].depth;
+    let end = index;
+    while (
+      end < ordered.length &&
+      ordered[end].scope.file_path === file &&
+      ordered[end].depth === depth
+    ) {
+      end += 1;
+    }
+    const level = ordered.slice(index, end);
+    index = end;
+
+    let fileAnchors = anchors.get(file);
+    if (!fileAnchors) {
+      fileAnchors = new Map();
+      anchors.set(file, fileAnchors);
+    }
+    const parentAnchors = level.map((entry) => fileAnchors.get(entry.parent));
+    const keys = level.map((entry, position) =>
+      namespaceGroupKeys(
+        file,
+        entry.parent,
+        parentAnchors[position],
+        entry.scope.owner_symbol_name,
+        entry.external,
+        entry.globalAugmentation,
+      ),
+    );
+    // Which parent declarations a published group reaches: a declaration joins
+    // the merged group when it is exported itself, or when it shares its parent
+    // declaration with an exported one (the same declaration space, so the two
+    // always merge). The whole level is in hand, so one pass answers it.
+    const publishedParents = new Map<string, Set<number>>();
+    level.forEach((entry, position) => {
+      if (!entry.exported) return;
+      const merged = keys[position].merged;
+      const parents = publishedParents.get(merged);
+      if (parents) parents.add(entry.parent);
+      else publishedParents.set(merged, new Set([entry.parent]));
+    });
+
+    let fileGroups = groups.get(file);
+    if (!fileGroups) {
+      fileGroups = new Map();
+      groups.set(file, fileGroups);
+    }
+    let fileByDeclaration = byDeclaration.get(file);
+    if (!fileByDeclaration) {
+      fileByDeclaration = new Map();
+      byDeclaration.set(file, fileByDeclaration);
+    }
+    level.forEach((entry, position) => {
+      const merged = keys[position].merged;
+      const publishedIn = publishedParents.get(merged);
+      const key =
+        publishedIn && (entry.exported || publishedIn.has(entry.parent))
+          ? merged
+          : keys[position].local;
+      let group = groupIds.get(key);
+      if (group === undefined) {
+        // Group IDs are distinct from lexical scope IDs.
+        group = -(groupIds.size + 1);
+        groupIds.set(key, group);
+      }
+      fileGroups.set(entry.scope.local_id, group);
+      fileAnchors.set(entry.scope.local_id, group);
+      fileByDeclaration.set(
+        namespaceDeclarationKey(
+          file,
+          entry.scope.owner_symbol_name,
+          entry.scope.line_start,
+          entry.parent,
+        ),
+        group,
+      );
+    });
+  }
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** The declaration facts that key a namespace's merged group. */
+interface NamespaceDeclarationKeyInput {
+  name: string;
+  line_start: number;
+  scope_local_id: number;
+}
+
+/**
+ * Merged group a namespace declaration's body belongs to. A declaration row
+ * records the scope that *contains* the namespace, so the declaration's own
+ * (name, line, containing scope) is what the loaded index keys groups by.
+ */
+function namespaceGroupOfDeclaration(
+  file: string,
+  declaration: NamespaceDeclarationKeyInput,
+  namespaceGroupByDeclaration: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): number | undefined {
+  return namespaceGroupByDeclaration
+    .get(file)
+    ?.get(
+      namespaceDeclarationKey(
+        file,
+        declaration.name,
+        declaration.line_start,
+        declaration.scope_local_id,
+      ),
+    );
+}
+
+/**
+ * Whether a namespace declaration's merged group is exported. TypeScript merges
+ * same-named declarations, so one `export` publishes every declaration of the
+ * group: `namespace API {}` followed by `export namespace API {}` exports both.
+ * The single row a name lookup happens to return may not be the exported one,
+ * so the group answers instead of that row. Group membership never looks at the
+ * modifier (see `namespaceGroupKeys`): this is the one place exportedness is
+ * read for a namespace.
+ */
+export function isNamespaceGroupExported<
+  T extends Pick<
+    IndexedSymbol,
+    "kind" | "name" | "line_start" | "scope_local_id" | "is_exported"
+  >,
+>(
+  file: string,
+  declaration: NamespaceDeclarationKeyInput,
+  symbolsInFile: (file: string) => Map<string, T[]> | undefined,
+  namespaceGroupByDeclaration: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): boolean {
+  const group = namespaceGroupOfDeclaration(
+    file,
+    declaration,
+    namespaceGroupByDeclaration,
+  );
+  const candidates = symbolsInFile(file)
+    ?.get(declaration.name)
+    ?.filter((symbol) => symbol.kind === "namespace");
+  return (
+    candidates?.some((candidate) => {
+      if (candidate.is_exported !== 1) return false;
+      const candidateGroup = namespaceGroupOfDeclaration(
+        file,
+        candidate,
+        namespaceGroupByDeclaration,
+      );
+      // A declaration the scope index never saw has no group; the containing
+      // scope is the coarser answer for that partial load.
+      return group === undefined || candidateGroup === undefined
+        ? candidate.scope_local_id === declaration.scope_local_id
+        : candidateGroup === group;
+    }) ?? false
+  );
+}
+
+/**
+ * Member of a merged namespace group at `scope` that satisfies `matches`.
+ * A matcher is a hard filter: a sibling declaration in the other TypeScript
+ * lookup space is not a fallback candidate.
+ */
+export function findMergedNamespaceMember<
+  T extends Pick<IndexedSymbol, "is_exported" | "scope_local_id">,
+>(
+  candidates: readonly T[],
+  scope: number,
+  groups: ReadonlyMap<number, number> | undefined,
+  matches?: (candidate: T) => boolean,
+): T | undefined {
+  const group = groups?.get(scope);
+  if (group === undefined) return undefined;
+
+  for (const candidate of candidates) {
+    if (
+      !candidate.is_exported ||
+      groups?.get(candidate.scope_local_id) !== group
+    )
+      continue;
+    if (!matches || matches(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/** Member of a namespace declaration that is exported through its group. */
+export function resolveNamespaceMemberSymbol<
+  T extends Pick<IndexedSymbol, "scope_local_id" | "is_exported">,
+>(
+  symbolsInFile: (file: string) => Map<string, T[]> | undefined,
+  namespaceGroups: ReadonlyMap<string, ReadonlyMap<number, number>>,
+  namespaceGroupByDeclaration: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  namespace: {
+    file_path: string;
+    name: string;
+    line_start: number;
+    scope_local_id?: number;
+  },
+  memberName: string,
+  matches?: (candidate: T) => boolean,
+): T | undefined {
+  const group = namespaceGroupByDeclaration
+    .get(namespace.file_path)
+    ?.get(
+      namespaceDeclarationKey(
+        namespace.file_path,
+        namespace.name,
+        namespace.line_start,
+        namespace.scope_local_id ?? 0,
+      ),
+    );
+  if (group === undefined) return undefined;
+  const candidates = symbolsInFile(namespace.file_path)?.get(memberName);
+  if (!candidates?.length) return undefined;
+  const groups = namespaceGroups.get(namespace.file_path);
+  return candidates.find(
+    (candidate) =>
+      candidate.is_exported === 1 &&
+      groups?.get(candidate.scope_local_id) === group &&
+      (!matches || matches(candidate)),
+  );
+}
+
+/**
+ * Member of a namespace a value reference can reach: exported members that
+ * occupy the value space (functions, consts, merged classes, enums).
+ */
+export function resolveNamespaceValueMember(
+  ctx: BindingIndexContext,
+  namespace: {
+    file_path: string;
+    name: string;
+    line_start: number;
+    scope_local_id?: number;
+  },
+  memberName: string,
+): IndexedSymbol | undefined {
+  const member = resolveNamespaceMemberSymbol(
+    ctx.symbolsInFile,
+    ctx.namespaceGroups,
+    ctx.namespaceGroupByDeclaration,
+    namespace,
+    memberName,
+    (candidate) => matchesReferenceSpace(candidate, "value"),
+  );
+  if (member?.kind !== "function" || member.body_line_count != null) {
+    return member;
+  }
+  // An overload set emits signatures before the implementation; a call lands
+  // on the implementation when the same declaration scope provides one, and
+  // keeps the signature when the body lives elsewhere (e.g. a .d.ts).
+  return (
+    resolveNamespaceMemberSymbol(
+      ctx.symbolsInFile,
+      ctx.namespaceGroups,
+      ctx.namespaceGroupByDeclaration,
+      namespace,
+      memberName,
+      (candidate) =>
+        matchesReferenceSpace(candidate, "value") &&
+        candidate.kind === "function" &&
+        candidate.body_line_count != null &&
+        candidate.scope_local_id === member.scope_local_id,
+    ) ?? member
+  );
+}
+
 interface ImportSpec {
   source: string;
   imported_name: string;
@@ -368,10 +841,25 @@ interface ImportSpec {
 
 /** In-memory indexes shared by reference binding and call-site resolution. */
 export interface BindingIndexContext {
-  symbolsInFile: (file: string) => Map<string, SymbolEntry[]> | undefined;
+  symbolsInFile: (file: string) => Map<string, IndexedSymbol[]> | undefined;
+  /** Full symbol row for a resolved id (call-site member receivers). */
+  symbolsById: (id: number) => IndexedSymbol | undefined;
   scopeParents: Map<string, Map<number, number | null>>;
+  namespaceGroups: Map<string, Map<number, number>>;
+  namespaceGroupByDeclaration: Map<string, Map<string, number>>;
+  /**
+   * Scoped contexts index only the run's files. A namespace receiver can be
+   * declared outside that set, so its declaration groups are loaded into the
+   * index on demand (same idea as `symbolsInFile` and `exportGraph`).
+   */
+  ensureNamespaceIndexForFile: (file: string) => void;
   importsByFile: Map<string, Map<string, ImportSpec>>;
   depsByFile: Map<string, Map<string, string>>;
+  /**
+   * Local identifier of `export { Foo }` / `export default Foo`. The export
+   * publishes whatever the name denotes, so it binds in both lookup spaces.
+   */
+  isExportSite: (file: string, line: number, column: number) => boolean;
   exportGraph: ReturnType<typeof loadExportGraph>;
 }
 
@@ -383,30 +871,142 @@ function bindingRows<T>(
   order = "",
 ): T[] {
   if (!filePaths) return db.query<T>(sql + order).all();
-  const rows = db.query<T>(sql + ` AND ${fileColumn} = ?` + order);
-  return filePaths.flatMap((path) => rows.all(path));
+  if (filePaths.length === 1) {
+    return db
+      .query<T>(sql + ` AND ${fileColumn} = ?` + order)
+      .all(filePaths[0]!);
+  }
+  // One statement per chunk: a scoped pass can name thousands of files, and
+  // SQLite caps the parameters of a single statement.
+  const rows: T[] = [];
+  for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
+    const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
+    rows.push(
+      ...db
+        .query<T>(
+          `${sql} AND ${fileColumn} IN (${chunk.map(() => "?").join(",")})${order}`,
+        )
+        .all(...chunk),
+    );
+  }
+  return rows;
+}
+
+/** SQLite caps one statement's parameters; chunk `IN` lists well under it. */
+const BINDING_IN_CHUNK = 400;
+
+export function loadScopeIndex(
+  db: CodemapDatabase,
+  { filePaths }: { filePaths?: readonly string[] } = {},
+) {
+  const namespaceDeclarations = new Map<string, NamespaceDeclaration[]>();
+  const declarations = bindingRows<
+    NamespaceDeclaration & Pick<SymbolRow, "file_path" | "name" | "line_start">
+  >(
+    db,
+    `SELECT file_path, name, line_start, scope_local_id, is_exported, signature
+     FROM symbols WHERE kind = 'namespace'`,
+    filePaths,
+    "file_path",
+    " ORDER BY id",
+  );
+  for (const declaration of declarations) {
+    const key = namespaceDeclarationKey(
+      declaration.file_path,
+      declaration.name,
+      declaration.line_start,
+      declaration.scope_local_id ?? 0,
+    );
+    let list = namespaceDeclarations.get(key);
+    if (!list) {
+      list = [];
+      namespaceDeclarations.set(key, list);
+    }
+    list.push(declaration);
+  }
+
+  const scopeParents = new Map<string, Map<number, number | null>>();
+  const namespaceGroups = new Map<string, Map<number, number>>();
+  const namespaceGroupByDeclaration = new Map<string, Map<string, number>>();
+  const groupIds = new Map<string, number>();
+  const scopeRows = bindingRows<NamespaceScope & Pick<ScopeRow, "kind">>(
+    db,
+    `SELECT file_path, local_id, parent_local_id, kind, owner_symbol_name, line_start
+     FROM scopes WHERE 1`,
+    filePaths,
+    "file_path",
+    " ORDER BY file_path, local_id",
+  );
+  const namespaceScopes: NamespaceScopeFacts[] = [];
+  for (const s of scopeRows) {
+    let m = scopeParents.get(s.file_path);
+    if (!m) {
+      m = new Map();
+      scopeParents.set(s.file_path, m);
+    }
+    m.set(s.local_id, s.parent_local_id);
+    if (s.kind !== "namespace") continue;
+    const declaration = takeNamespaceDeclaration(
+      namespaceDeclarations,
+      s.file_path,
+      s.owner_symbol_name,
+      s.line_start,
+      s.parent_local_id,
+    );
+    namespaceScopes.push({
+      scope: s,
+      parent: declaration?.scope_local_id ?? s.parent_local_id ?? 0,
+      external: isQuotedModule(declaration?.signature),
+      globalAugmentation: isGlobalAugmentation(declaration?.signature),
+      exported: declaration?.is_exported === 1,
+      depth: scopeDepth(scopeParents.get(s.file_path), s.local_id),
+    });
+  }
+  assignNamespaceGroups(
+    namespaceScopes,
+    namespaceGroups,
+    groupIds,
+    namespaceGroupByDeclaration,
+  );
+
+  return { scopeParents, namespaceGroups, namespaceGroupByDeclaration };
 }
 
 export function loadBindingIndexContext(
   db: CodemapDatabase,
   filePaths?: readonly string[],
 ): BindingIndexContext {
-  const symbolsByFile = new Map<string, Map<string, SymbolEntry[]>>();
+  const symbolsByFile = new Map<string, Map<string, IndexedSymbol[]>>();
+  const symbolsById = new Map<number, IndexedSymbol>();
   const loadedSymbols = new Set<string>();
   const loadSymbols = (paths?: readonly string[]) => {
-    const rows = bindingRows<{
-      id: number;
-      file_path: string;
-      name: string;
-      scope_local_id: number;
-    }>(
+    const rows = bindingRows<
+      IndexedSymbol & Pick<SymbolRow, "file_path" | "name" | "signature">
+    >(
       db,
-      "SELECT id, file_path, name, scope_local_id FROM symbols WHERE 1",
+      `SELECT id, file_path, name, line_start, scope_local_id, is_exported, kind,
+              body_line_count,
+              CASE WHEN kind = 'namespace' THEN signature END AS signature
+       FROM symbols WHERE 1`,
       paths,
       "file_path",
       " ORDER BY id",
     );
     for (const s of rows) {
+      if (s.kind === "namespace" && isQuotedModule(s.signature)) continue;
+      const symbol: IndexedSymbol = {
+        id: s.id,
+        file_path: s.file_path,
+        name: s.name,
+        line_start: s.line_start,
+        scope_local_id: s.scope_local_id,
+        is_exported: s.is_exported,
+        kind: s.kind,
+        body_line_count: s.body_line_count,
+        globalAugmentation:
+          s.kind === "namespace" && isGlobalAugmentation(s.signature),
+      };
+      symbolsById.set(symbol.id, symbol);
       let byName = symbolsByFile.get(s.file_path);
       if (!byName) {
         byName = new Map();
@@ -417,7 +1017,7 @@ export function loadBindingIndexContext(
         list = [];
         byName.set(s.name, list);
       }
-      list.push({ id: s.id, scope_local_id: s.scope_local_id });
+      list.push(symbol);
     }
   };
   if (!filePaths) loadSymbols();
@@ -428,25 +1028,46 @@ export function loadBindingIndexContext(
     }
     return symbolsByFile.get(file);
   };
+  // Scoped contexts load files lazily; a receiver symbol can live outside the
+  // scope, so fall back to a primary-key read and cache the row.
+  const findSymbolById = (id: number): IndexedSymbol | undefined => {
+    const cached = symbolsById.get(id);
+    if (cached) return cached;
+    const row = db
+      .query<IndexedSymbol>(
+        `SELECT id, file_path, name, line_start, scope_local_id, is_exported, kind, body_line_count
+         FROM symbols WHERE id = ?`,
+      )
+      .get(id);
+    if (row) symbolsById.set(row.id, row);
+    return row ?? undefined;
+  };
 
-  const scopeParents = new Map<string, Map<number, number | null>>();
-  const scopeRows = bindingRows<{
-    file_path: string;
-    local_id: number;
-    parent_local_id: number | null;
-  }>(
-    db,
-    "SELECT file_path, local_id, parent_local_id FROM scopes WHERE 1",
-    filePaths,
-  );
-  for (const s of scopeRows) {
-    let m = scopeParents.get(s.file_path);
-    if (!m) {
-      m = new Map();
-      scopeParents.set(s.file_path, m);
+  const { scopeParents, namespaceGroups, namespaceGroupByDeclaration } =
+    loadScopeIndex(db, { filePaths });
+  const namespaceIndexFiles = new Set<string>();
+  const ensureNamespaceIndexForFile = (file: string) => {
+    if (
+      !filePaths ||
+      namespaceGroups.has(file) ||
+      namespaceIndexFiles.has(file)
+    ) {
+      return;
     }
-    m.set(s.local_id, s.parent_local_id);
-  }
+    namespaceIndexFiles.add(file);
+    const loaded = loadScopeIndex(db, { filePaths: [file] });
+    for (const [path, parents] of loaded.scopeParents) {
+      if (!scopeParents.has(path)) scopeParents.set(path, parents);
+    }
+    for (const [path, groups] of loaded.namespaceGroups) {
+      if (!namespaceGroups.has(path)) namespaceGroups.set(path, groups);
+    }
+    for (const [path, byDeclaration] of loaded.namespaceGroupByDeclaration) {
+      if (!namespaceGroupByDeclaration.has(path)) {
+        namespaceGroupByDeclaration.set(path, byDeclaration);
+      }
+    }
+  };
 
   const importsByFile = new Map<string, Map<string, ImportSpec>>();
   const impRows = bindingRows<{
@@ -502,11 +1123,39 @@ export function loadBindingIndexContext(
     m.set(r.source, r.resolved_path);
   }
 
+  const exportSites = new Map<string, Set<string>>();
+  const exportRows = bindingRows<{
+    file_path: string;
+    local_line: number | null;
+    local_column: number | null;
+  }>(
+    db,
+    `SELECT file_path, local_line, local_column FROM exports
+     WHERE is_re_export = 0 AND local_line IS NOT NULL AND local_column IS NOT NULL`,
+    filePaths,
+    "file_path",
+  );
+  for (const r of exportRows) {
+    if (r.local_line === null || r.local_column === null) continue;
+    let sites = exportSites.get(r.file_path);
+    if (!sites) {
+      sites = new Set();
+      exportSites.set(r.file_path, sites);
+    }
+    sites.add(`${r.local_line}:${r.local_column}`);
+  }
+
   return {
     symbolsInFile,
+    symbolsById: findSymbolById,
     scopeParents,
+    namespaceGroups,
+    namespaceGroupByDeclaration,
+    ensureNamespaceIndexForFile,
     importsByFile,
     depsByFile,
+    isExportSite: (file, line, column) =>
+      exportSites.get(file)?.has(`${line}:${column}`) ?? false,
     exportGraph: loadExportGraph(db, filePaths !== undefined),
   };
 }
@@ -518,7 +1167,7 @@ export function resolveNameAtSite(
     file_path: string;
     name: string;
     scope_local_id: number;
-    kind?: string;
+    kind?: ReferenceRow["kind"];
   },
 ): Pick<BindingRow, "resolved_symbol_id" | "resolution_kind" | "is_external"> {
   const binding = resolveOne(
@@ -528,6 +1177,10 @@ export function resolveNameAtSite(
       name: site.name,
       scope_local_id: site.scope_local_id,
       kind: site.kind ?? "value",
+      // Call sites are not export identifiers: no cross-space fallback.
+      line_start: 0,
+      column_start: 0,
+      is_write: 0,
     },
     ctx,
   );
@@ -622,20 +1275,20 @@ export function resolveBindings(
   // Skip kind='member' refs — property access RHS isn't a binding.
   // Consumers querying for member usage filter `kind='member'` directly.
   if (filePaths?.length === 0) return [];
-  const sql = `SELECT id, file_path, name, scope_local_id, kind FROM "references" WHERE kind != 'member'`;
+  // Chunking keeps a scoped pass to one statement per chunk instead of one
+  // per path, and a full pass reads the table once.
+  const sql = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
   interface ReferenceSite {
     id: number;
     file_path: string;
     name: string;
     scope_local_id: number;
-    kind: string;
+    kind: ReferenceRow["kind"];
+    line_start: number;
+    column_start: number;
+    is_write: number;
   }
-  const refs =
-    filePaths === undefined
-      ? db.query<ReferenceSite>(sql).all()
-      : filePaths.flatMap((path) =>
-          db.query<ReferenceSite>(`${sql} AND file_path = ?`).all(path),
-        );
+  const refs = bindingRows<ReferenceSite>(db, sql, filePaths);
 
   const ctx = loadBindingIndexContext(db, filePaths);
   return refs.map((ref) => resolveOne(ref, ctx));
@@ -643,33 +1296,154 @@ export function resolveBindings(
 
 const MAX_REEXPORT_DEPTH = 10;
 
+/**
+ * TypeScript lookup space of a reference kind. Type positions never consult
+ * value declarations and vice versa, so a merged-namespace homonym must match
+ * the space exactly instead of falling back to the sibling declaration.
+ */
+function matchesReferenceSpace(
+  symbol: IndexedSymbol,
+  kind: ReferenceRow["kind"],
+): boolean {
+  switch (symbol.kind) {
+    case "type":
+    case "interface":
+    case "type-param": {
+      return kind === "type";
+    }
+    // Class, enum, and namespace declarations occupy both spaces.
+    case "class":
+    case "enum":
+    case "namespace": {
+      return true;
+    }
+    default: {
+      return kind !== "type";
+    }
+  }
+}
+
+/**
+ * Declaration in the reference's own space at one scope. A namespace creates a
+ * namespace name, not a type, so `let record: Model` takes `interface Model`
+ * over `namespace Model`. One rule for every type reference: the left side of
+ * `Model.Item` is not told apart from a bare `Model` (#383).
+ */
+function findScopeSpaceMember(
+  candidates: readonly IndexedSymbol[],
+  inScope: (candidate: IndexedSymbol) => boolean,
+  kind: ReferenceRow["kind"],
+): IndexedSymbol | undefined {
+  if (kind !== "type") {
+    return candidates.find(
+      (candidate) =>
+        inScope(candidate) && matchesReferenceSpace(candidate, kind),
+    );
+  }
+  return candidates.find(
+    (candidate) =>
+      inScope(candidate) &&
+      candidate.kind !== "namespace" &&
+      matchesReferenceSpace(candidate, kind),
+  );
+}
+
+/** Merged-namespace sibling in the reference's own space, same rule. */
+function findMergedSpaceMember(
+  candidates: readonly IndexedSymbol[],
+  scope: number,
+  groups: ReadonlyMap<number, number>,
+  kind: ReferenceRow["kind"],
+): IndexedSymbol | undefined {
+  return findMergedNamespaceMember(
+    candidates,
+    scope,
+    groups,
+    (candidate) =>
+      candidate.kind !== "namespace" && matchesReferenceSpace(candidate, kind),
+  );
+}
+
+/**
+ * Declaration that occupies only the type space at `scope`. Used after the
+ * reference's own space misses at an export identifier, which publishes
+ * whatever the name denotes.
+ */
+function findTypeSpaceMember(
+  candidates: readonly IndexedSymbol[],
+  inScope: (candidate: IndexedSymbol) => boolean,
+): IndexedSymbol | undefined {
+  return candidates.find(
+    (candidate) =>
+      inScope(candidate) &&
+      matchesReferenceSpace(candidate, "type") &&
+      !matchesReferenceSpace(candidate, "value"),
+  );
+}
+
 function resolveOne(
   ref: {
     id: number;
     file_path: string;
     name: string;
     scope_local_id: number;
-    kind: string;
+    kind: ReferenceRow["kind"];
+    line_start: number;
+    column_start: number;
+    is_write: number;
   },
   ctx: BindingIndexContext,
 ): BindingRow {
   const { symbolsInFile, scopeParents, importsByFile, depsByFile } = ctx;
+  const exportSite =
+    ref.kind !== "type" &&
+    ref.is_write === 0 &&
+    ctx.isExportSite(ref.file_path, ref.line_start, ref.column_start);
   // Same-file scope walk — innermost match wins (shadow-correct).
   const fileSymbols = symbolsInFile(ref.file_path);
   const candidates = fileSymbols?.get(ref.name);
   if (candidates?.length) {
     const parents = scopeParents.get(ref.file_path);
+    const groups = ctx.namespaceGroups.get(ref.file_path);
     let scope: number | null = ref.scope_local_id;
     while (scope !== null && scope !== undefined) {
-      for (const c of candidates) {
-        if (c.scope_local_id === scope) {
-          return {
-            reference_id: ref.id,
-            resolved_symbol_id: c.id,
-            resolution_kind: "same-file",
-            is_external: 0,
-          };
+      // A `declare global` body resets to module scope, so its declarations
+      // share the scope row with the file's own: the file-local declaration
+      // wins whatever order the two appear in.
+      const atScope = (c: IndexedSymbol) => c.scope_local_id === scope;
+      const localAtScope = (c: IndexedSymbol) =>
+        atScope(c) && !c.globalAugmentation;
+      let candidate =
+        findScopeSpaceMember(candidates, localAtScope, ref.kind) ??
+        findScopeSpaceMember(candidates, atScope, ref.kind);
+      if (!candidate && exportSite) {
+        candidate =
+          findTypeSpaceMember(candidates, localAtScope) ??
+          findTypeSpaceMember(candidates, atScope);
+      }
+      if (!candidate && groups) {
+        candidate = findMergedSpaceMember(candidates, scope, groups, ref.kind);
+      }
+      if (candidate) {
+        if (
+          candidate.kind === "function" &&
+          candidate.body_line_count == null
+        ) {
+          const declarationScope = candidate.scope_local_id;
+          candidate =
+            candidates.find(
+              (c) =>
+                c.scope_local_id === declarationScope &&
+                c.kind === "function" &&
+                c.body_line_count != null,
+            ) ?? candidate;
         }
+        return {
+          reference_id: ref.id,
+          resolved_symbol_id: candidate.id,
+          resolution_kind: "same-file",
+          is_external: 0,
+        };
       }
       if (scope === 0) break;
       scope = parents?.get(scope) ?? null;

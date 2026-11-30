@@ -27,8 +27,9 @@ function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
 }
 
 export function createScopeTracker(filePath: string): ScopeTracker {
-  const stack: { name: string; localId: number }[] = [];
+  let stack: { name: string; localId: number }[] = [];
   let scopeStr = "";
+  let lexicalParent = 0;
   const recorded: ScopeRow[] = [
     {
       file_path: filePath,
@@ -44,6 +45,7 @@ export function createScopeTracker(filePath: string): ScopeTracker {
 
   return {
     push(name, kind, lineStart, lineEnd) {
+      const parent = stack.at(-1)?.localId ?? lexicalParent;
       const localId = nextLocalId++;
       stack.push({ name, localId });
       // Anonymous scopes (callbacks, catch, for body) need a stable token
@@ -55,8 +57,7 @@ export function createScopeTracker(filePath: string): ScopeTracker {
         file_path: filePath,
         local_id: localId,
         kind: kind ?? "function",
-        parent_local_id:
-          stack.length > 1 ? stack[stack.length - 2]!.localId : 0,
+        parent_local_id: parent,
         line_start: lineStart ?? 0,
         line_end: lineEnd ?? 0,
         owner_symbol_name: name || null,
@@ -66,14 +67,27 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       stack.pop();
       scopeStr = stack.map((s) => s.name || `$anon_${s.localId}`).join(".");
     },
+    enterModuleRoot() {
+      const previousStack = stack;
+      const previousScope = scopeStr;
+      const previousLexicalParent = lexicalParent;
+      lexicalParent = stack.at(-1)?.localId ?? lexicalParent;
+      stack = [];
+      scopeStr = "";
+      return () => {
+        stack = previousStack;
+        scopeStr = previousScope;
+        lexicalParent = previousLexicalParent;
+      };
+    },
     currentParent() {
       // Skip anonymous scopes (empty-name, e.g. callback arrows) so
       // nested symbols' parent_name still points at the nearest named
       // owner — preserves pre-arrow-scoping semantics for
       // `const foo = () => { const bar = … }` style code.
       for (let i = stack.length - 1; i >= 0; i--) {
-        const n = stack[i]!.name;
-        if (n) return n;
+        const { name } = stack[i]!;
+        if (name) return name;
       }
       return null;
     },
@@ -100,6 +114,9 @@ export function createScopeTracker(filePath: string): ScopeTracker {
     },
     currentLocalId() {
       return stack.length ? stack[stack.length - 1]!.localId : 0;
+    },
+    currentLexicalId() {
+      return stack.at(-1)?.localId ?? lexicalParent;
     },
     finaliseModule(lineEnd) {
       recorded[0]!.line_end = lineEnd;

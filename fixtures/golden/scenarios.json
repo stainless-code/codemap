@@ -9,6 +9,11 @@
       "sql": "SELECT COUNT(*) AS n FROM files"
     },
     {
+      "id": "typescript-namespace",
+      "prompt": "Which symbols are declared in the TypeScript namespace fixture?",
+      "sql": "SELECT name, kind, parent_name, is_exported FROM symbols WHERE file_path = 'src/namespace.ts' ORDER BY line_start"
+    },
+    {
       "id": "symbol-usePermissions",
       "prompt": "Where is the usePermissions symbol defined?",
       "sql": "SELECT name, kind, file_path FROM symbols WHERE name = 'usePermissions'"
@@ -277,7 +282,7 @@
     },
     {
       "id": "type-ancestors-qualified-child",
-      "prompt": "Qualified namespace extends yields no recipe ancestors",
+      "prompt": "Qualified namespace extends resolves to the namespace member",
       "recipe": "type-ancestors",
       "params": {
         "symbol_name": "QualifiedChild",

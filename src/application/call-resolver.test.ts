@@ -351,6 +351,242 @@ describe("resolveCalls", () => {
     }
   });
 
+  it("selects the namespace member implementation over its overloads", () => {
+    const db = freshDb();
+    try {
+      seedFile(db, "src/ns.ts");
+      seedFile(db, "src/consumer.ts");
+      insertScopes(db, [
+        {
+          file_path: "src/ns.ts",
+          local_id: 0,
+          kind: "module",
+          parent_local_id: null,
+          line_start: 1,
+          line_end: 10,
+          owner_symbol_name: null,
+        },
+        {
+          file_path: "src/ns.ts",
+          local_id: 1,
+          kind: "namespace",
+          parent_local_id: 0,
+          line_start: 2,
+          line_end: 6,
+          owner_symbol_name: "Calc",
+        },
+        {
+          file_path: "src/consumer.ts",
+          local_id: 0,
+          kind: "module",
+          parent_local_id: null,
+          line_start: 1,
+          line_end: 10,
+          owner_symbol_name: null,
+        },
+      ]);
+      insertSymbols(db, [
+        sym("src/ns.ts", "Calc", "namespace", {
+          line_start: 2,
+          scope_local_id: 0,
+        }),
+        // Overload signatures expose no body; the implementation follows.
+        sym("src/ns.ts", "parse", "function", {
+          line_start: 3,
+          scope_local_id: 1,
+        }),
+        sym("src/ns.ts", "parse", "function", {
+          line_start: 5,
+          scope_local_id: 1,
+          body_line_count: 1,
+        }),
+      ]);
+      insertExports(db, [
+        {
+          file_path: "src/ns.ts",
+          name: "Calc",
+          kind: "value",
+          is_default: 0,
+          re_export_source: null,
+          line_start: 2,
+          line_end: 6,
+          column_start: 17,
+          column_end: 21,
+          is_re_export: 0,
+        },
+      ]);
+      insertImportsWithSpecifiers(
+        db,
+        [
+          {
+            file_path: "src/consumer.ts",
+            source: "./ns",
+            resolved_path: "src/ns.ts",
+            specifiers: "Calc",
+            is_type_only: 0,
+            line_number: 1,
+          },
+        ],
+        [
+          {
+            file_path: "src/consumer.ts",
+            source: "./ns",
+            imported_name: "Calc",
+            local_name: "Calc",
+            line: 1,
+            column_start: 9,
+            column_end: 13,
+            kind: "named",
+            is_type_only: 0,
+            import_index: 0,
+          },
+        ],
+      );
+      insertCalls(db, [
+        {
+          file_path: "src/consumer.ts",
+          caller_name: "run",
+          caller_scope: "run",
+          callee_name: "Calc.parse",
+          line_start: 3,
+          column_start: 0,
+          column_end: 10,
+          is_method_call: 1,
+        },
+      ]);
+
+      resolveCalls(db);
+      const resolved = db
+        .query<{ callee_symbol_id: number | null }>(
+          `SELECT c.callee_symbol_id FROM calls c`,
+        )
+        .get();
+      const implementation = db
+        .query<{ id: number }>(
+          "SELECT id FROM symbols WHERE name = 'parse' AND body_line_count IS NOT NULL",
+        )
+        .get();
+      expect(resolved?.callee_symbol_id).toBe(implementation?.id);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps the namespace overload when no implementation is indexed", () => {
+    const db = freshDb();
+    try {
+      seedFile(db, "src/ns.ts");
+      seedFile(db, "src/consumer.ts");
+      insertScopes(db, [
+        {
+          file_path: "src/ns.ts",
+          local_id: 0,
+          kind: "module",
+          parent_local_id: null,
+          line_start: 1,
+          line_end: 10,
+          owner_symbol_name: null,
+        },
+        {
+          file_path: "src/ns.ts",
+          local_id: 1,
+          kind: "namespace",
+          parent_local_id: 0,
+          line_start: 2,
+          line_end: 4,
+          owner_symbol_name: "Calc",
+        },
+        {
+          file_path: "src/consumer.ts",
+          local_id: 0,
+          kind: "module",
+          parent_local_id: null,
+          line_start: 1,
+          line_end: 10,
+          owner_symbol_name: null,
+        },
+      ]);
+      insertSymbols(db, [
+        sym("src/ns.ts", "Calc", "namespace", {
+          line_start: 2,
+          scope_local_id: 0,
+        }),
+        sym("src/ns.ts", "parse", "function", {
+          line_start: 3,
+          scope_local_id: 1,
+        }),
+      ]);
+      insertExports(db, [
+        {
+          file_path: "src/ns.ts",
+          name: "Calc",
+          kind: "value",
+          is_default: 0,
+          re_export_source: null,
+          line_start: 2,
+          line_end: 4,
+          column_start: 17,
+          column_end: 21,
+          is_re_export: 0,
+        },
+      ]);
+      insertImportsWithSpecifiers(
+        db,
+        [
+          {
+            file_path: "src/consumer.ts",
+            source: "./ns",
+            resolved_path: "src/ns.ts",
+            specifiers: "Calc",
+            is_type_only: 0,
+            line_number: 1,
+          },
+        ],
+        [
+          {
+            file_path: "src/consumer.ts",
+            source: "./ns",
+            imported_name: "Calc",
+            local_name: "Calc",
+            line: 1,
+            column_start: 9,
+            column_end: 13,
+            kind: "named",
+            is_type_only: 0,
+            import_index: 0,
+          },
+        ],
+      );
+      insertCalls(db, [
+        {
+          file_path: "src/consumer.ts",
+          caller_name: "run",
+          caller_scope: "run",
+          callee_name: "Calc.parse",
+          line_start: 3,
+          column_start: 0,
+          column_end: 10,
+          is_method_call: 1,
+        },
+      ]);
+
+      resolveCalls(db);
+      const resolved = db
+        .query<{ callee_symbol_id: number | null }>(
+          `SELECT c.callee_symbol_id FROM calls c`,
+        )
+        .get();
+      const signature = db
+        .query<{ id: number }>(
+          "SELECT id FROM symbols WHERE name = 'parse' AND body_line_count IS NULL",
+        )
+        .get();
+      expect(resolved?.callee_symbol_id).toBe(signature?.id);
+    } finally {
+      db.close();
+    }
+  });
+
   it("scoped resolve only touches listed files", () => {
     const db = freshDb();
     try {

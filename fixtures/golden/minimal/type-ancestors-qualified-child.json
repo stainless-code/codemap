@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "depth": 1,
+    "ancestor_name": "QualifiedBase",
+    "ancestor_kind": "interface",
+    "ancestor_file_path": "src/types/heritage-qualified.ts",
+    "ancestor_line_start": 8,
+    "relation": "extends"
+  }
+]

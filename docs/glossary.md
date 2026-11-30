@@ -468,7 +468,7 @@ A `docs/plans/<feature-name>.md` file tracking in-flight work. Created on commit
 
 ### `references` (table)
 
-Every identifier USE per [R.11], column-precise per [R.6]. `kind` in `{value, type, jsx, member}`; `is_write` distinguishes reads from writes per [R.13]; `scope_local_id` joins `scopes` in the same file. Native HTML JSX tags, attribute names, and long-hand object-literal keys are NOT emitted (they're not bindings). `kind='member'` rows DO emit for non-computed property access — they're skipped by the bindings resolver but available for consumers that want member-name positions.
+Every identifier USE per [R.11], column-precise per [R.6]. `kind` in `{value, type, jsx, member}` and names the lookup space TypeScript resolves the identifier in: the root of an `interface … extends` or a `class … implements` entity name is `type`, a class `extends` root and a `typeof` operand (including `typeof import("pkg").X`) are `value`. `is_write` distinguishes reads from writes per [R.13]; `scope_local_id` joins `scopes` in the same file. Native HTML JSX tags, attribute names, and long-hand object-literal keys are NOT emitted (they're not bindings). `kind='member'` rows DO emit for non-computed property access — they're skipped by the bindings resolver but available for consumers that want member-name positions.
 
 ### `runtime_markers` (table)
 
@@ -557,7 +557,7 @@ The projection of a query row onto its identity columns, serialized as `row_key`
 
 ### `scopes` (table) / scope tracker
 
-Lexical scope graph per [R.11]. Composite PK `(file_path, local_id)` with module scope at `local_id = 0` and nested scopes incrementing. Kinds: `module / function / arrow / class / method / interface / type-alias / for / catch`. `parent_local_id` walks the chain. Anonymous scopes (callbacks, catch, for) get owner*symbol_name=NULL; the tracker (`createScopeTracker`) emits `$anon*<localId>`segments in`scopeStr`so sibling anons don't collide on`calls.caller_scope`. Foundation for bindings resolution.
+Lexical scope graph per [R.11]. Composite PK `(file_path, local_id)` with module scope at `local_id = 0` and nested scopes incrementing. Kinds: `module / function / arrow / class / method / interface / type-alias / namespace / for / catch`. `parent_local_id` walks the chain. Anonymous scopes (callbacks, catch, for) get owner*symbol_name=NULL; the tracker (`createScopeTracker`) emits `$anon*<localId>`segments in`scopeStr`so sibling anons don't collide on`calls.caller_scope`. Foundation for bindings resolution.
 
 ### schema
 
@@ -623,7 +623,7 @@ SQLite per-table option enforcing column types at insert time. Every Codemap tab
 
 ### `symbols` (table)
 
-Functions / consts / classes / interfaces / types / enums, plus class members (`method`, `property`, `getter`, `setter`). Class members carry `parent_name`. Function-shaped rows may carry `return_type`, `is_async`, and `is_generator`. JSDoc tags in `doc_comment` power the `deprecated-symbols` and `visibility-tags` recipes; structured tags also land in `jsdoc_tags`. `members` is JSON for enums. See `SymbolRow`.
+Functions / consts / classes / interfaces / types / enums, plus class members (`method`, `property`, `getter`, `setter`). TypeScript `namespace` and `module` declarations use kind `namespace`; a namespace inside `declare global` carries a `global namespace X` signature because that body is a separate declaration space from a file-local `namespace X` of the same name. Each segment of a dotted namespace owns its own lexical scope. For namespace members, `is_exported` tracks explicit exports from the enclosing namespace and implicit exports of dotted segments, and every member of an ambient namespace/module body (`declare namespace`, a `declare module "x"` body, any `.d.ts`) is exported: ambient bodies export everything unless a standalone export list or `export =` opts out, while a `declare global` body exports nothing to the file. Class and namespace members carry the nearest named owner in `parent_name`. Function-shaped rows may carry `return_type`, `is_async`, and `is_generator`. JSDoc tags in `doc_comment` power the `deprecated-symbols` and `visibility-tags` recipes; structured tags also land in `jsdoc_tags`. `members` is JSON for enums. See `SymbolRow`.
 
 ### `SymbolRow`
 
