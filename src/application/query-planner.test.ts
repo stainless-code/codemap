@@ -145,6 +145,29 @@ describe("query-planner — specifier scan", () => {
     }
   });
 
+  it("scans a run of line-comment slashes in linear time", () => {
+    // `//[^\r\n]*` could split a slash run into many line comments when the
+    // string check fails, so 40 `//` pairs would backtrack exponentially.
+    write(
+      "src/lib/slashes.ts",
+      `const value = require ${"//".repeat(40)}\n.resolve("x");\nexport const slashes = value;\n`,
+    );
+    const spy = stubResolver([]);
+    try {
+      const start = performance.now();
+      const plan = buildQueryPlan({
+        anchor: "symbol",
+        params: { name: "usePermissions" },
+        root,
+        databasePath: join(root, "state", "index.db"),
+      });
+      expect(plan.mode).toBe("scoped");
+      expect(performance.now() - start).toBeLessThan(2000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("scans a long whitespace run in linear time", () => {
     // `\s+` under a star could split 60 spaces 2^59 ways before failing.
     write(
