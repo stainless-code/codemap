@@ -60,7 +60,7 @@ Each emitted delta carries its own `base` metadata so mixed-baseline audits are 
 - **`apply_rows`** — `{rows, dry_run?, yes?}`. Same executor with caller-supplied rows (no recipe policy gates). CLI twin: `codemap apply --rows -|<file.json>`.
 - **`apply_diff_input`** — `{diff_text, dry_run?, yes?, commit_message?}`. Unified diff → row contract (git-style `-`/`+` hunks). CLI twin: `codemap apply --diff-input <file>`.
 - **`ingest_coverage`** — `{path, runtime?}`. Load Istanbul / LCOV / V8 coverage into the index (CLI twin: `codemap ingest-coverage --json`). Enables coverage recipes (`worst-covered-exports`, …).
-- **`ingest_churn`** — `{path}`. Load precomputed `file_churn` JSON (CLI twin: `codemap ingest-churn`); replaces the preserved manual set and gap-fills, so a Git/config row for the same path still wins. Enables `churn-complexity-hotspots` for non-git repos and CI fixtures.
+- **`ingest_churn`** — `{path}`. Load precomputed `file_churn` JSON (CLI twin: `codemap ingest-churn`); replaces the preserved manual set and gap-fills, so a Git/config row for the same path still wins and `shadowed` reports those rows. Rows for paths the index does not list are kept, not dropped. Enables `churn-complexity-hotspots` for non-git repos and CI fixtures.
 
 **Apply workflow (discover → preview → apply):**
 

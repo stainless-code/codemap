@@ -1397,6 +1397,198 @@ describe("runCodemapIndex", () => {
       }
     });
 
+    const legacyRebuildTriggers = [
+      {
+        name: "same-version schemaNeedsRebuild",
+        arm: (db: CodemapDatabase) => db.run("DROP TABLE evented_calls"),
+        options: { mode: "files" as const, files: ["a.ts"] },
+      },
+      {
+        name: "SCHEMA_VERSION mismatch",
+        arm: (db: CodemapDatabase) => setMeta(db, "schema_version", "40"),
+        options: { mode: "files" as const, files: ["a.ts"] },
+      },
+      {
+        name: "--full",
+        arm: () => {},
+        options: { mode: "full" as const },
+      },
+    ];
+
+    // The issue's own repro: a pre-#380 index in a Git repo, with a
+    // hand-ingested row for a file Git does not track. Adoption must happen
+    // before every `dropAll()`, and it must not need a missing derived source:
+    // Git can never recompute an untracked path's churn.
+    test.each(legacyRebuildTriggers)(
+      "adopts a pre-#380 untracked-file churn row before dropping ($name)",
+      async ({ arm, options }) => {
+        const root = mkdtempSync(join(tmpdir(), "codemap-legacy-git-adopt-"));
+        projectRoot = root;
+        try {
+          writeFileSync(join(root, "a.ts"), "export const a = 1;");
+          writeFileSync(join(root, "manual.ts"), "export const m = 1;");
+          initCodemap(resolveCodemapConfig(root, {}));
+          configureResolver(root, null);
+          git(["init", "-q", "-b", "main"]);
+          git(["config", "user.email", "t@example.com"]);
+          git(["config", "user.name", "T"]);
+          git(["config", "commit.gpgsign", "false"]);
+          git(["add", "a.ts"]);
+          git(["commit", "-m", "seed", "--no-gpg-sign"]);
+
+          const db = openCodemapDatabase(":memory:");
+          try {
+            await runCodemapIndex(db, { mode: "full", quiet: true });
+
+            // Pre-#380 state: no preserved table, no provenance column, rows
+            // only in `file_churn`.
+            db.run("DROP TABLE file_churn_ingest");
+            db.run("DELETE FROM file_churn");
+            db.run("ALTER TABLE file_churn DROP COLUMN source");
+            const insertLegacy = (path: string, count: number) =>
+              db.run(
+                "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')",
+                [path, count, count],
+              );
+            insertLegacy("a.ts", 7);
+            insertLegacy("manual.ts", 42);
+
+            arm(db);
+            await runCodemapIndex(db, { ...options, quiet: true });
+
+            expect(
+              db
+                .query(
+                  "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
+                )
+                .get(),
+            ).toEqual({ commit_count: 42, source: "manual" });
+            // Only the untracked row became user data; Git recomputes a.ts.
+            expect(
+              db
+                .query(
+                  "SELECT file_path FROM file_churn_ingest ORDER BY file_path",
+                )
+                .all(),
+            ).toEqual([{ file_path: "manual.ts" }]);
+          } finally {
+            closeDb(db);
+          }
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
+
+    // Same adoption contract on the other rebuild trigger for a non-git root:
+    // nothing can recompute those rows, so every path must be adopted.
+    test("adopts pre-#380 churn on a non-git root before a version-mismatch drop", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-legacy-nogit-adopt-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "b.ts"), "export const b = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          db.run("DROP TABLE file_churn_ingest");
+          db.run("DELETE FROM file_churn");
+          db.run("ALTER TABLE file_churn DROP COLUMN source");
+          db.run(
+            "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+          );
+
+          setMeta(db, "schema_version", "40");
+          await runCodemapIndex(db, {
+            mode: "files",
+            files: ["b.ts"],
+            quiet: true,
+          });
+
+          expect(
+            db
+              .query(
+                "SELECT commit_count, lines_added, source FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42, lines_added: 7, source: "manual" });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("a manual re-ingest for a momentarily unindexed path is preserved", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-reingest-unindexed-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "manual.ts"), "export const m = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+
+          // Narrowed include: manual.ts drops out of the index snapshot.
+          initCodemap(resolveCodemapConfig(root, { include: ["a.ts"] }));
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(
+            db.query("SELECT path FROM files ORDER BY path").all(),
+          ).toEqual([{ path: "a.ts" }]);
+
+          writeFileSync(
+            join(root, "churn.json"),
+            JSON.stringify([
+              {
+                file_path: "manual.ts",
+                commit_count: 42,
+                weighted_commits: 40.5,
+                lines_added: 7,
+                lines_removed: 2,
+                last_commit_at: null,
+                churn_trend: null,
+                computed_at: "2026-06-10T00:00:00Z",
+              },
+            ]),
+          );
+          const ingest = ingestChurnFromJsonFile(db, {
+            projectRoot: root,
+            path: "churn.json",
+            manual: true,
+          });
+          expect(ingest.ok).toBe(true);
+          if (!ingest.ok) return;
+          expect(ingest.ingested).toBe(1);
+          // Preserved, but not visible while the path is out of scope.
+          expect(
+            db
+              .query("SELECT 1 FROM file_churn WHERE file_path = 'manual.ts'")
+              .get(),
+          ).toBeNull();
+
+          // Widened include: the preserved row fills the gap again.
+          initCodemap(resolveCodemapConfig(root, {}));
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(
+            db
+              .query(
+                "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42, source: "manual" });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     test("a --full include that matches nothing keeps file_churn_ingest intact", async () => {
       const root = mkdtempSync(join(tmpdir(), "codemap-thin-full-"));
       try {

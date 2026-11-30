@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import {
+  deleteFileChurnBySource,
   fillIngestedChurnGaps,
   getMeta,
   mergeFileChurnForPaths,
@@ -346,9 +347,11 @@ export function ingestFileChurnFromGit(
         churnFile,
       );
       if (fallback) return fallback;
-      // No derived churn source this pass: keep the derived rows already in
-      // `file_churn` (a transient Git loss must not wipe them) and let the
-      // preserved manual rows fill only the gaps.
+      // Not a Git work tree at all: no later pass can reproduce the rows a
+      // Git-backed pass wrote, so a full refresh clears them instead of
+      // feeding stale churn forever. A repo whose `git log` merely failed keeps
+      // them (see the failure branches below) — that loss may be transient.
+      if (!merge) deleteFileChurnBySource(db, "git");
       fillIngestedChurnGaps(db);
       return finish({ ok: false, rowCount: countFileChurn(db), reason });
     }

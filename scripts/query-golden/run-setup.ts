@@ -54,7 +54,9 @@ export function runGoldenSetup(
             `query-golden setup: invalid file-churn seed ${absPath}: ${msg}`,
           );
         }
-        replaceFileChurn(db, rows);
+        // Fixture data, not `git log`: record it as config-derived so per-row
+        // provenance never claims a Git pass wrote these rows.
+        replaceFileChurn(db, rows, "config");
         continue;
       }
       if (step.kind !== "ingest-coverage") continue;

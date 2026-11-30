@@ -15,8 +15,12 @@ import type { CodemapDatabase } from "../sqlite-db";
 
 export interface IngestChurnRunOk {
   ok: true;
+  /** Rows written to the preserved set (manual) or to `file_churn` (config). */
   ingested: number;
+  /** Rows whose path is not in the current index snapshot. Manual rows are still preserved. */
   skipped_unindexed: number;
+  /** Preserved rows a derived (git/config) row shadows for the same path. */
+  shadowed: number;
   sourcePath: string;
 }
 
@@ -104,6 +108,12 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
  * `churn.file` passes `false`: the file is re-read on every index pass, so it
  * rides the derived replace path (`source = 'config'`) and must never become
  * permanent user data.
+ *
+ * The preserved set keeps every row of the payload, including paths the current
+ * index snapshot does not list (narrowed include globs, sparse checkout): only
+ * the gap fill filters to indexed paths, so widening the scope brings the row
+ * back instead of losing it. `shadowed` counts the preserved rows a derived row
+ * currently covers, so a caller is told its values do not apply.
  */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
@@ -133,32 +143,37 @@ export function ingestChurnFromJsonFile(
       .all()
       .map((r) => r.path),
   );
-  const kept: FileChurnRow[] = [];
-  let skipped = 0;
-  for (const row of rows) {
-    if (!indexed.has(row.file_path)) {
-      skipped += 1;
-      continue;
-    }
-    kept.push(row);
-  }
+  const unindexed = rows.filter((r) => !indexed.has(r.file_path)).length;
+  let ingested: number;
 
-  if (kept.length === 0) {
-    return {
-      ok: false,
-      error:
-        rows.length === 0
-          ? "churn JSON must contain at least one row"
-          : `churn JSON has no rows for indexed files (${skipped} skipped)`,
-    };
+  if (rows.length === 0) {
+    return { ok: false, error: "churn JSON must contain at least one row" };
   }
 
   if (options.manual) {
-    replaceIngestedFileChurn(db, kept);
+    // User data: store the whole payload. The gap fill filters to indexed
+    // paths, so a path that is only momentarily out of the index snapshot
+    // keeps its row and reappears when it is back in scope.
+    replaceIngestedFileChurn(db, rows);
+    ingested = rows.length;
   } else {
+    const kept = rows.filter((r) => indexed.has(r.file_path));
+    if (kept.length === 0) {
+      return {
+        ok: false,
+        error: `churn JSON has no rows for indexed files (${unindexed} skipped)`,
+      };
+    }
     replaceFileChurn(db, kept, "config");
+    ingested = kept.length;
   }
   pruneFileChurnOrphans(db);
+  const shadowed =
+    db
+      .query<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM file_churn_ingest i WHERE EXISTS (SELECT 1 FROM file_churn f WHERE f.file_path = i.file_path AND f.source <> 'manual')",
+      )
+      .get()?.n ?? 0;
   const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: options.projectRoot,
     env: gitSpawnEnv(),
@@ -174,8 +189,9 @@ export function ingestChurnFromJsonFile(
 
   return {
     ok: true,
-    ingested: kept.length,
-    skipped_unindexed: skipped,
+    ingested,
+    skipped_unindexed: unindexed,
+    shadowed,
     sourcePath: absPath,
   };
 }

@@ -17,14 +17,16 @@ Import precomputed git churn metrics into \`file_churn\` for non-git
 repositories or CI fixtures (same JSON shape as config \`churn.file\`).
 Replaces the ingested set: rows you ingest are preserved as manual churn
 and fill \`file_churn\` only where no derived row exists — a Git/config
-row is never overridden. Re-ingesting updates the values immediately and
-a smaller set removes only manual rows. Enables
-\`churn-complexity-hotspots\`.
+row is never overridden, and the output reports how many rows are
+shadowed that way. Re-ingesting updates the values immediately and a
+smaller set removes only manual rows. Rows for paths the current index
+does not list are still preserved and apply once the path is indexed
+again. Enables \`churn-complexity-hotspots\`.
 JSON must be an array of objects with \`file_path\`, \`commit_count\`,
 \`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (default
 0), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |
 \`cooling\`) / \`computed_at\` (defaults to current time). Run \`codemap\`
-(index) first — only indexed paths are kept; unindexed paths are skipped.
+(index) first — an empty index has nothing to apply the rows to.
 
 Args:
   <path>          Path to JSON file (relative to project root or absolute)
@@ -34,7 +36,7 @@ Flags:
   --help, -h      Show this help
 
 Output (JSON):
-  { "ingested": N, "skipped_unindexed": K, "sourcePath": "..." }
+  { "ingested": N, "skipped_unindexed": K, "shadowed": M, "sourcePath": "..." }
 
 Examples:
   codemap ingest-churn metrics/churn.json

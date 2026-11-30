@@ -173,6 +173,34 @@ function listGitFiles(root: string): Set<string> | undefined {
   );
 }
 
+/**
+ * Paths Git tracks under `root`, or `undefined` when `root` is not a Git work
+ * tree. Untracked paths are deliberately absent: Git can never derive a churn
+ * row for them, so a legacy index's row for one is manual data.
+ */
+function listGitTrackedFiles(root: string): Set<string> | undefined {
+  const result = spawnSync("git", ["ls-files", "--cached", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    maxBuffer: GIT_PATH_BUFFER_BYTES,
+  });
+  if (result.status === 0)
+    return new Set(result.stdout.split("\0").filter(Boolean));
+  if (
+    (result.error &&
+      "code" in result.error &&
+      result.error.code === "ENOENT") ||
+    result.stderr?.includes("not a git repository") ||
+    result.stderr?.includes("this operation must be run in a work tree")
+  ) {
+    return undefined;
+  }
+  throw (
+    result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
+  );
+}
+
 /** Subset of `paths` that `.gitignore` excludes, in one `git check-ignore` call. */
 function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
   if (paths.size === 0) return new Set();
@@ -838,15 +866,16 @@ export async function indexFiles(
     // those files.
     resolver.refreshModuleResolution();
     // A rebuild drops `file_churn`; adopt manually ingested churn into the
-    // preserved copy first. A v41 index with `source` is exact (manual rows
-    // only). A legacy index without the column keeps the conservative rule:
-    // only a pass with no derived churn source can hold rows that are the
-    // user's alone.
+    // preserved copy first, before any `dropAll()`. A v41 index with `source`
+    // is exact (manual rows only). A legacy index without the column adopts
+    // every row Git can never recompute (untracked paths), and everything when
+    // the pass has no derived churn source at all.
     adoptLegacyIngestedChurn(db, {
       derivedSourceAvailable: hasDerivedChurnSource({
         projectRoot: config.root,
         churnFile: config.churn.file,
       }),
+      trackedPaths: listGitTrackedFiles(config.root) ?? null,
     });
     dropAll(db);
     createTables(db);

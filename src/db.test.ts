@@ -602,7 +602,7 @@ describe("SQLite layer (in-memory)", () => {
 
       // A derived pass writes only its own paths: everything it left empty is
       // filled from the preserved copy.
-      replaceFileChurn(db, []);
+      replaceFileChurn(db, [], "git");
       expect(
         db
           .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
@@ -611,18 +611,22 @@ describe("SQLite layer (in-memory)", () => {
       expect(ingestCount()).toBe(1);
 
       // A derived row for the same path wins over the preserved copy.
-      replaceFileChurn(db, [
-        {
-          file_path: "a.ts",
-          commit_count: 3,
-          weighted_commits: 2.5,
-          lines_added: 11,
-          lines_removed: 4,
-          last_commit_at: "2026-06-02T00:00:00Z",
-          churn_trend: null,
-          computed_at: "2026-06-11T00:00:00Z",
-        },
-      ]);
+      replaceFileChurn(
+        db,
+        [
+          {
+            file_path: "a.ts",
+            commit_count: 3,
+            weighted_commits: 2.5,
+            lines_added: 11,
+            lines_removed: 4,
+            last_commit_at: "2026-06-02T00:00:00Z",
+            churn_trend: null,
+            computed_at: "2026-06-11T00:00:00Z",
+          },
+        ],
+        "git",
+      );
       expect(
         db
           .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
@@ -639,7 +643,7 @@ describe("SQLite layer (in-memory)", () => {
 
       // No derived row for the path: the gap fill applies, filtered to
       // indexed paths.
-      replaceFileChurn(db, []);
+      replaceFileChurn(db, [], "git");
       fillIngestedChurnGaps(db);
       expect(
         db
@@ -764,6 +768,124 @@ describe("SQLite layer (in-memory)", () => {
       ).toEqual({ commit_count: 42 });
     } finally {
       closeDb(legacy);
+    }
+  });
+
+  it("adopts legacy rows for paths Git does not track", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+      for (const [path, count] of [
+        ["tracked.ts", 7],
+        ["untracked.ts", 42],
+      ] as const) {
+        insertFile(db, {
+          path,
+          content_hash: `h-${path}`,
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+        db.run(
+          `INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')`,
+          [path, count, count],
+        );
+      }
+
+      // A repository-level derived source exists, but Git can never recompute
+      // a churn row for an untracked path: that row is the user's by
+      // definition, so it must survive the rebuild that follows.
+      adoptLegacyIngestedChurn(db, {
+        derivedSourceAvailable: true,
+        trackedPaths: new Set(["tracked.ts"]),
+      });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "untracked.ts", commit_count: 42 }]);
+
+      // No Git answer at all: the conservative rule stands, nothing is adopted
+      // while a derived source can recompute the rows.
+      const noGit = openCodemapDatabase(":memory:");
+      try {
+        createTables(noGit);
+        createIndexes(noGit);
+        noGit.run("ALTER TABLE file_churn DROP COLUMN source");
+        insertFile(noGit, {
+          path: "a.ts",
+          content_hash: "h-a.ts",
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+        noGit.run(
+          "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+        );
+        adoptLegacyIngestedChurn(noGit, {
+          derivedSourceAvailable: true,
+          trackedPaths: null,
+        });
+        expect(noGit.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+      } finally {
+        closeDb(noGit);
+      }
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("merges legacy adoption per row instead of aborting on a populated set", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+      for (const [path, count] of [
+        ["a.ts", 1],
+        ["b.ts", 2],
+      ] as const) {
+        insertFile(db, {
+          path,
+          content_hash: `h-${path}`,
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+        db.run(
+          `INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')`,
+          [path, count, count],
+        );
+      }
+      // A dev v41 index that already adopted one row: the rest must still be
+      // merged, not skipped because the preserved table is no longer empty.
+      db.run(
+        "INSERT INTO file_churn_ingest (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 1, 1, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')",
+      );
+
+      adoptLegacyIngestedChurn(db, { derivedSourceAvailable: false });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "a.ts", commit_count: 1 },
+        { file_path: "b.ts", commit_count: 2 },
+      ]);
+    } finally {
+      closeDb(db);
     }
   });
 

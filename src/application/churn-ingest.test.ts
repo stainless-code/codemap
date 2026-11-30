@@ -14,6 +14,7 @@ import {
   createSchema,
   getMeta,
   insertFile,
+  insertFileChurn,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
   setMeta,
@@ -955,6 +956,50 @@ describe("ingested churn preservation", () => {
         { file_path: "src/manual.ts", source: "manual" },
       ]);
       expect(getMeta(db, "churn_source")).toBeUndefined();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // A project that loses Git history permanently (deleted `.git`, exported
+  // tarball) can never recompute the rows a Git pass wrote, so a full refresh
+  // clears them instead of feeding stale churn to `churn-complexity-hotspots`.
+  it("a full refresh in a non-git checkout clears stale git rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stale-git-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      insertFileChurn(
+        db,
+        [
+          {
+            file_path: "src/a.ts",
+            commit_count: 5,
+            weighted_commits: 4,
+            lines_added: 9,
+            lines_removed: 1,
+            last_commit_at: null,
+            churn_trend: null,
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+        ],
+        "git",
+      );
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("not a git repository");
+      expect(churnOf(db, "src/a.ts")).toBeNull();
     } finally {
       closeDb(db);
     }

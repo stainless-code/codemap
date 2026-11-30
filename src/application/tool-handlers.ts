@@ -1378,6 +1378,7 @@ export function handleIngestChurn(
       return ok({
         ingested: outcome.ingested,
         skipped_unindexed: outcome.skipped_unindexed,
+        shadowed: outcome.shadowed,
         sourcePath: outcome.sourcePath,
       });
     } finally {

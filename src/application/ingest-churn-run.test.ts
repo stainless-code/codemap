@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { closeDb, createSchema, insertFile } from "../db";
+import { closeDb, createSchema, insertFile, insertFileChurn } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
   ingestChurnFromJsonFile,
@@ -65,6 +65,148 @@ describe("ingestChurnFromJsonFile", () => {
           .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
           .get()?.c;
         expect(n).toBe(1);
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts preserved rows a derived writer shadows", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-ingest-churn-shadow-"));
+    try {
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        for (const path of ["src/a.ts", "src/manual.ts"]) {
+          insertFile(db, {
+            path,
+            content_hash: path,
+            size: 10,
+            line_count: 1,
+            language: "typescript",
+            last_modified: 1,
+            indexed_at: 1,
+          });
+        }
+        // Git already owns src/a.ts; the hand-ingested value for it can never
+        // apply, and the caller must be told.
+        insertFileChurn(
+          db,
+          [
+            {
+              file_path: "src/a.ts",
+              commit_count: 5,
+              weighted_commits: 4,
+              lines_added: 9,
+              lines_removed: 1,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            },
+          ],
+          "git",
+        );
+        writeFileSync(
+          join(root, "churn.json"),
+          JSON.stringify(
+            [
+              ["src/a.ts", 42],
+              ["src/manual.ts", 7],
+            ].map(([file_path, commit_count]) => ({
+              file_path,
+              commit_count,
+              weighted_commits: commit_count,
+              lines_added: 1,
+              lines_removed: 0,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            })),
+          ),
+        );
+
+        const result = ingestChurnFromJsonFile(db, {
+          projectRoot: root,
+          path: "churn.json",
+          manual: true,
+        });
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.ingested).toBe(2);
+        expect(result.shadowed).toBe(1);
+        expect(
+          db
+            .query(
+              "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+            )
+            .all(),
+        ).toEqual([
+          { file_path: "src/a.ts", commit_count: 5, source: "git" },
+          { file_path: "src/manual.ts", commit_count: 7, source: "manual" },
+        ]);
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("manual ingest preserves rows for paths outside the current index", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-ingest-churn-unindexed-"));
+    try {
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        insertFile(db, {
+          path: "src/a.ts",
+          content_hash: "a",
+          size: 10,
+          line_count: 1,
+          language: "typescript",
+          last_modified: 1,
+          indexed_at: 1,
+        });
+        writeFileSync(
+          join(root, "churn.json"),
+          JSON.stringify([
+            {
+              file_path: "src/manual.ts",
+              commit_count: 42,
+              weighted_commits: 40.5,
+              lines_added: 7,
+              lines_removed: 2,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            },
+          ]),
+        );
+
+        const result = ingestChurnFromJsonFile(db, {
+          projectRoot: root,
+          path: "churn.json",
+          manual: true,
+        });
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.ingested).toBe(1);
+        expect(result.skipped_unindexed).toBe(1);
+        // Preserved but hidden: the gap fill filters to indexed paths.
+        expect(
+          db
+            .query("SELECT 1 FROM file_churn WHERE file_path = 'src/manual.ts'")
+            .get(),
+        ).toBeNull();
+        expect(
+          db
+            .query(
+              "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'src/manual.ts'",
+            )
+            .get(),
+        ).toEqual({ commit_count: 42 });
       } finally {
         closeDb(db);
       }
