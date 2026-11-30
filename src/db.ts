@@ -23,13 +23,23 @@ export type { CodemapDatabase };
 
 /**
  * The one in-memory database an ephemeral run indexes into and reads from,
- * together with the resolved config it was created for. Keyed by config
- * identity so `initCodemap` (and the test reset) always starts from a fresh
- * memory database instead of inheriting another run's rows.
+ * together with the resolved config it was created for and the state of the
+ * index inside it. Keyed by config identity so `initCodemap` (and the test
+ * reset) always starts from a fresh memory database instead of inheriting
+ * another run's rows.
+ *
+ * The build state lives here, not in `src/application/ephemeral.ts`, so it can
+ * never outlive the database it describes: `closeEphemeralDatabase()` drops
+ * the whole record, and every mutation is keyed to the handle that performed
+ * it.
  */
 let ephemeralHandle: {
   config: ResolvedCodemapConfig;
   db: CodemapDatabase;
+  /** A full index has been built into `db`. */
+  built: boolean;
+  /** Index run in flight, shared by every concurrent first user. */
+  build: Promise<unknown> | null;
 } | null = null;
 
 /**
@@ -49,13 +59,53 @@ export function getEphemeralDatabase(): CodemapDatabase {
   // A re-init on the same root produced a new config: drop the previous
   // in-memory database so rows never leak across runs.
   closeEphemeralDatabase();
-  ephemeralHandle = { config, db: openCodemapDatabase(":memory:") };
+  ephemeralHandle = {
+    config,
+    db: openCodemapDatabase(":memory:"),
+    built: false,
+    build: null,
+  };
   return ephemeralHandle.db;
 }
 
 /** True when `db` is the current ephemeral in-memory handle. */
 export function isEphemeralDatabase(db: CodemapDatabase): boolean {
   return ephemeralHandle?.db === db;
+}
+
+/**
+ * True when the current in-memory handle holds a built index. False when the
+ * runtime is not ephemeral, and false again after every close.
+ */
+export function isEphemeralIndexBuilt(): boolean {
+  return ephemeralHandle?.built === true;
+}
+
+/**
+ * Record that `db` now holds a full index. A no-op for any other database, so
+ * a build that finishes after its handle was discarded cannot mark the next
+ * handle built.
+ */
+export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
+  if (ephemeralHandle?.db !== db) return;
+  ephemeralHandle.built = true;
+}
+
+/** In-flight index run for `db`, if one is already running. */
+export function getEphemeralIndexBuild<T>(
+  db: CodemapDatabase,
+): Promise<T> | null {
+  if (ephemeralHandle?.db !== db) return null;
+  return (ephemeralHandle.build as Promise<T> | null) ?? null;
+}
+
+/** Publish (or clear) the in-flight index run for `db`. */
+export function setEphemeralIndexBuild(
+  db: CodemapDatabase,
+  build: Promise<unknown> | null,
+): void {
+  if (ephemeralHandle?.db !== db) return;
+  ephemeralHandle.build = build;
 }
 
 /** Close and forget the ephemeral in-memory database (idempotent). */

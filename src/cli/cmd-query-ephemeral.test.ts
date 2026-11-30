@@ -360,6 +360,32 @@ describe("codemap query --ephemeral (CLI)", () => {
     rmSync(root, { recursive: true, force: true });
   }, 180_000);
 
+  test("still builds its in-memory index when user config sets autoIndex: false", async () => {
+    const root = fixtureCopy();
+    const configPath = join(root, ".codemap/config.json");
+    const existing = JSON.parse(readFileSync(configPath, "utf-8")) as Record<
+      string,
+      unknown
+    >;
+    writeFileSync(
+      configPath,
+      `${JSON.stringify({ ...existing, autoIndex: false }, null, 2)}\n`,
+      "utf-8",
+    );
+    const run = await runCli([
+      "--root",
+      root,
+      "query",
+      "--json",
+      "--ephemeral",
+      "SELECT COUNT(*) AS n FROM files",
+    ]);
+    expect(run.exitCode).toBe(0);
+    const rows = JSON.parse(run.out) as { n: number }[];
+    expect(rows[0]?.n).toBeGreaterThan(0);
+    rmSync(root, { recursive: true, force: true });
+  }, 180_000);
+
   test("refuses to compose with a baseline write", async () => {
     const root = fixtureCopy();
     const run = await runCli([

@@ -1,6 +1,7 @@
-import { closeDb } from "../db";
+import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { countParseErrorFiles, getMeta } from "../db";
+import { isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import { getChangedFiles, getCurrentCommit } from "./index-engine";
 import { readResolutionCoverage } from "./resolution-coverage";
@@ -170,7 +171,11 @@ export function readIndexFreshness(
   opts: ComputeIndexFreshnessOpts = {},
 ): IndexFreshness | null {
   try {
-    const db = openCodemapDatabase(undefined, true);
+    // Ephemeral runs have one in-memory handle: opening the configured path
+    // here would create a second, empty `:memory:` database and describe it.
+    const db = isEphemeralMode()
+      ? openDb()
+      : openCodemapDatabase(undefined, true);
     try {
       return computeIndexFreshness(db, opts);
     } finally {

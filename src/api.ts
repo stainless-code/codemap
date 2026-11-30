@@ -2,10 +2,7 @@ import { resolve } from "node:path";
 
 import { z } from "zod";
 
-import {
-  ensureEphemeralIndex,
-  resetEphemeralIndexState,
-} from "./application/ephemeral";
+import { ensureEphemeralIndex } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
@@ -18,7 +15,12 @@ import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
 import type { CodemapUserConfig } from "./config";
-import { closeDb, closeEphemeralDatabase, openDb } from "./db";
+import {
+  closeDb,
+  closeEphemeralDatabase,
+  markEphemeralIndexBuilt,
+  openDb,
+} from "./db";
 import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
@@ -64,6 +66,11 @@ export interface CodemapInitOptions {
    * Ephemeral is a process-wide mode: once enabled, every database open in this
    * process lands on the in-memory handle and the persistent index is neither
    * read nor written. Modelled on `codemap query --ephemeral`.
+   *
+   * Because it is process-wide, a later `createCodemap()` **without**
+   * `ephemeral: true` throws instead of silently switching the process (and any
+   * ephemeral handle still held) back to `<state-dir>/index.db`. Start a fresh
+   * process for an on-disk run.
    */
   ephemeral?: boolean;
 }
@@ -97,9 +104,17 @@ export async function createCodemap(
     ...options.config,
   };
   const ephemeral = options.ephemeral === true;
+  if (!ephemeral && isEphemeralMode()) {
+    // Ephemeral is process-wide: a persistent re-init would leave any handle
+    // the caller still holds reading and writing the on-disk index, which is
+    // exactly what the caller asked this process not to touch.
+    throw new Error(
+      "Codemap: this process is in ephemeral mode; createCodemap() without `ephemeral: true` would switch it back to the on-disk index. Pass `ephemeral: true`, or start a fresh process for an on-disk run.",
+    );
+  }
   initCodemap(resolveCodemapConfig(root, merged, { ephemeral }));
   configureResolver(getProjectRoot(), getTsconfigPath());
-  return new Codemap(merged, ephemeral);
+  return new Codemap(merged);
 }
 
 /**
@@ -110,12 +125,10 @@ export async function createCodemap(
 export class Codemap {
   /** Resolved user config, kept so a per-call `ephemeral` can re-init in memory. */
   readonly #userConfig: CodemapUserConfig;
-  #ephemeral: boolean;
 
   /** @internal Created by {@link createCodemap}; not a public constructor. */
-  constructor(userConfig: CodemapUserConfig = {}, ephemeral = false) {
+  constructor(userConfig: CodemapUserConfig = {}) {
     this.#userConfig = userConfig;
-    this.#ephemeral = ephemeral;
   }
 
   /**
@@ -151,7 +164,6 @@ export class Codemap {
       }),
     );
     configureResolver(getProjectRoot(), getTsconfigPath());
-    this.#ephemeral = true;
   }
 
   /**
@@ -216,7 +228,13 @@ export class Codemap {
     if (options.ephemeral === true) this.#enableEphemeral();
     const db = openDb();
     try {
-      return await runCodemapIndex(db, options);
+      const result = await runCodemapIndex(db, options);
+      // In ephemeral mode `openDb()` hands back the shared in-memory handle, so
+      // this run *is* the handle's index: record it, or the first query would
+      // rebuild everything the caller already holds. A targeted `files` run is
+      // partial, so it never certifies the whole index.
+      if (options.mode !== "files") markEphemeralIndexBuilt(db);
+      return result;
     } finally {
       closeDb(db);
     }
@@ -224,12 +242,13 @@ export class Codemap {
 
   /**
    * Discard the ephemeral in-memory database now instead of at process exit.
-   * No-op for a persistent handle. The next call builds a fresh in-memory index.
+   * No-op outside ephemeral mode. The next call builds a fresh in-memory index.
    */
   close(): void {
-    if (!this.#ephemeral) return;
+    if (!isEphemeralMode()) return;
+    // The build marker lives on the handle, so discarding the handle is enough:
+    // the next query rebuilds instead of trusting a marker for a gone database.
     closeEphemeralDatabase();
-    resetEphemeralIndexState();
   }
 }
 
