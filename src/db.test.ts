@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 
 import {
@@ -29,6 +30,47 @@ import {
   upsertSourceFts,
 } from "./db";
 import { openCodemapDatabase } from "./sqlite-db";
+import type { BindValues, CodemapDatabase } from "./sqlite-db";
+
+// `better-sqlite3` is the adapter Node runs (src/sqlite-db.ts openRaw). Its
+// `.get()` returns `undefined` for a miss where `bun:sqlite` returns `null`, so
+// a no-row check in db.ts must hold under both. Loaded lazily and skipped when
+// the native binding is unavailable instead of failing the whole suite.
+let BetterSqlite: typeof import("better-sqlite3") | null = null;
+try {
+  BetterSqlite = createRequire(import.meta.url)(
+    "better-sqlite3",
+  ) as typeof import("better-sqlite3");
+} catch {
+  BetterSqlite = null;
+}
+
+/** Minimal `CodemapDatabase` over `better-sqlite3` (Node's miss value). */
+function openBetterSqliteDatabase(): CodemapDatabase & { raw: any } {
+  if (!BetterSqlite) throw new Error("better-sqlite3 is unavailable");
+  const raw = new BetterSqlite(":memory:");
+  return {
+    raw,
+    run(sql: string, params?: BindValues) {
+      const stmt = raw.prepare(sql);
+      if (params !== undefined && params.length > 0) stmt.run(...params);
+      else stmt.run();
+    },
+    query<T>(sql: string) {
+      const stmt = raw.prepare(sql);
+      return {
+        get: (...params: unknown[]) => stmt.get(...params) as T | undefined,
+        all: (...params: unknown[]) => stmt.all(...params) as T[],
+      };
+    },
+    transaction<T>(fn: () => T): () => T {
+      return raw.transaction(fn) as unknown as () => T;
+    },
+    close() {
+      raw.close();
+    },
+  };
+}
 
 describe("createTables() DDL — Node split-on-`;` invariant", () => {
   // `bun test` masks this regression class; see `.agents/lessons.md`
@@ -723,6 +765,62 @@ describe("SQLite layer (in-memory)", () => {
       closeDb(db);
     }
   });
+
+  it.skipIf(BetterSqlite === null)(
+    "detects a missing provenance column through the Node adapter's undefined miss",
+    () => {
+      // A pre-#380 `file_churn` (no `source` column) plus the preserved table a
+      // legacy adoption creates, built straight on better-sqlite3 so `.get()`
+      // answers `undefined` for a miss exactly as it does under Node.
+      const db = openBetterSqliteDatabase();
+      try {
+        expect(db.query("SELECT 1 AS one WHERE 0").get()).toBeUndefined();
+        db.raw.exec(`
+          CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+          CREATE TABLE file_churn (
+            file_path TEXT PRIMARY KEY,
+            commit_count INTEGER NOT NULL,
+            weighted_commits REAL NOT NULL,
+            lines_added INTEGER NOT NULL,
+            lines_removed INTEGER NOT NULL,
+            last_commit_at TEXT,
+            churn_trend TEXT,
+            computed_at TEXT NOT NULL
+          ) STRICT;
+          CREATE TABLE file_churn_ingest (
+            file_path        TEXT PRIMARY KEY,
+            commit_count     INTEGER NOT NULL,
+            weighted_commits REAL NOT NULL,
+            lines_added      INTEGER NOT NULL,
+            lines_removed    INTEGER NOT NULL,
+            last_commit_at   TEXT,
+            churn_trend      TEXT,
+            computed_at      TEXT NOT NULL
+          ) STRICT;
+          INSERT INTO meta (key, value) VALUES ('schema_version', '40');
+          INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at)
+            VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z');
+        `);
+
+        // Must not take the provenance branch (which would run
+        // `WHERE source = 'manual'` against a table without the column).
+        adoptLegacyIngestedChurn(db, { derivedSourceAvailable: true });
+        expect(
+          db.query("SELECT file_path FROM file_churn_ingest").all(),
+        ).toEqual([]);
+
+        // ... and still adopts under the no-derived-source rule.
+        adoptLegacyIngestedChurn(db, { derivedSourceAvailable: false });
+        expect(
+          db
+            .query("SELECT file_path, commit_count FROM file_churn_ingest")
+            .all(),
+        ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
+      } finally {
+        db.close();
+      }
+    },
+  );
 
   it("adopts legacy file_churn rows only when no derived source exists", () => {
     const legacyRow =

@@ -2324,12 +2324,16 @@ export function adoptLegacyIngestedChurn(
   // Pre-#380 index: create the preserved table (additive DDL, IF NOT EXISTS)
   // before the caller drops `file_churn`. Safe on a legacy schema.
   if (!table("file_churn_ingest")) createTables(db);
-  const hasProvenance =
+  // A row answers `{ "1": 1 }`; a miss answers `null` under `bun:sqlite` and
+  // `undefined` under `better-sqlite3` (src/sqlite-db.ts), so test truthiness
+  // instead of comparing against either runtime's miss value.
+  const hasProvenance = Boolean(
     db
       .query(
         "SELECT 1 FROM pragma_table_info('file_churn') WHERE name = 'source'",
       )
-      .get() !== null;
+      .get(),
+  );
   if (hasProvenance) {
     db.run(
       `INSERT OR IGNORE INTO file_churn_ingest (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn WHERE source = 'manual'`,
@@ -2448,17 +2452,18 @@ export function mergeFileChurnForPaths(
 }
 
 /**
- * Delete every row a single writer produced.
+ * Delete every derived churn row, keeping the preserved manual set.
  *
- * Used when a checkout stops being a Git repository: a full refresh can never
- * reproduce the rows a previous Git pass wrote, so keeping them would feed
- * stale churn to `churn-complexity-hotspots` forever.
+ * Used by the passes with no derived source at all — a checkout that is no
+ * longer a Git repository, `git` unresolvable, or a `churn.file` that was
+ * removed — where a full refresh can never reproduce the rows a previous Git
+ * **or** config pass wrote. Keeping them would feed stale churn to
+ * `churn-complexity-hotspots` forever, and `INSERT OR IGNORE` gap fills could
+ * never apply a preserved value for the same path. `replaceFileChurn` performs
+ * the same delete before its own insert.
  */
-export function deleteFileChurnBySource(
-  db: CodemapDatabase,
-  source: ChurnSource,
-) {
-  db.run("DELETE FROM file_churn WHERE source = ?", [source]);
+export function clearDerivedFileChurn(db: CodemapDatabase) {
+  db.run("DELETE FROM file_churn WHERE source <> 'manual'");
 }
 
 /**

@@ -17,7 +17,16 @@ export interface IngestChurnRunOk {
   ok: true;
   /** Rows written to the preserved set (manual) or to `file_churn` (config). */
   ingested: number;
-  /** Rows whose path is not in the current index snapshot. Manual rows are still preserved. */
+  /**
+   * Rows whose path is not in the current index snapshot. A manual ingest keeps
+   * them in `file_churn_ingest`, so they apply once the path is indexed again.
+   */
+  preserved_unindexed: number;
+  /**
+   * @deprecated Alias of `preserved_unindexed`, same value. Kept because the
+   * CLI `--json` envelope, the MCP `ingest_churn` result and the HTTP route
+   * published this name before #380 renamed the meaning.
+   */
   skipped_unindexed: number;
   /** Preserved rows a derived (git/config) row shadows for the same path. */
   shadowed: number;
@@ -190,6 +199,7 @@ export function ingestChurnFromJsonFile(
   return {
     ok: true,
     ingested,
+    preserved_unindexed: unindexed,
     skipped_unindexed: unindexed,
     shadowed,
     sourcePath: absPath,

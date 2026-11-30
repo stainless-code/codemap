@@ -1377,7 +1377,9 @@ export function handleIngestChurn(
       if (!outcome.ok) return err(outcome.error);
       return ok({
         ingested: outcome.ingested,
-        skipped_unindexed: outcome.skipped_unindexed,
+        preserved_unindexed: outcome.preserved_unindexed,
+        // Deprecated alias, same value: pre-#380 MCP/HTTP callers read it.
+        skipped_unindexed: outcome.preserved_unindexed,
         shadowed: outcome.shadowed,
         sourcePath: outcome.sourcePath,
       });

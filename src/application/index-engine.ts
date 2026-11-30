@@ -69,6 +69,7 @@ import {
   isPathExcluded,
 } from "../runtime";
 import { parseFilesParallel } from "../worker-pool";
+import { gitSpawnEnv } from "./audit-worktree";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
   createBindingResolveScope,
@@ -174,31 +175,28 @@ function listGitFiles(root: string): Set<string> | undefined {
 }
 
 /**
- * Paths Git tracks under `root`, or `undefined` when `root` is not a Git work
- * tree. Untracked paths are deliberately absent: Git can never derive a churn
- * row for them, so a legacy index's row for one is manual data.
+ * Paths Git tracks under `root`, or `null` when Git cannot answer — not a work
+ * tree, `git` missing, or any `ls-files` failure (corrupt index, dubious
+ * ownership, permission denied). Untracked paths are deliberately absent: Git
+ * can never derive a churn row for them, so a legacy index's row for one is
+ * manual data. `null` is the adoption path's conservative branch, so a failure
+ * degrades the legacy verdict instead of aborting the rebuild.
+ *
+ * Spawned through `gitSpawnEnv` like the other churn probes: an inherited
+ * `GIT_DIR` / `GIT_INDEX_FILE` (set by an outer pre-commit hook) would resolve
+ * a different repository, and the tracked set is compared against
+ * project-relative `file_churn.file_path` values.
  */
-function listGitTrackedFiles(root: string): Set<string> | undefined {
+export function listGitTrackedFiles(root: string): Set<string> | null {
   const result = spawnSync("git", ["ls-files", "--cached", "-z"], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" },
+    env: gitSpawnEnv(),
     maxBuffer: GIT_PATH_BUFFER_BYTES,
   });
   if (result.status === 0)
     return new Set(result.stdout.split("\0").filter(Boolean));
-  if (
-    (result.error &&
-      "code" in result.error &&
-      result.error.code === "ENOENT") ||
-    result.stderr?.includes("not a git repository") ||
-    result.stderr?.includes("this operation must be run in a work tree")
-  ) {
-    return undefined;
-  }
-  throw (
-    result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
-  );
+  return null;
 }
 
 /** Subset of `paths` that `.gitignore` excludes, in one `git check-ignore` call. */
@@ -876,7 +874,7 @@ export async function indexFiles(
           projectRoot: config.root,
           churnFile: config.churn.file,
         }),
-      trackedPaths: () => listGitTrackedFiles(config.root) ?? null,
+      trackedPaths: () => listGitTrackedFiles(config.root),
     });
     dropAll(db);
     createTables(db);

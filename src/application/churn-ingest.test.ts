@@ -1005,6 +1005,57 @@ describe("ingested churn preservation", () => {
     }
   });
 
+  // The same rule has to cover a config writer: removing `churn.file` leaves
+  // rows no later pass can recompute, so a full refresh drops them (git AND
+  // config) and lets the preserved manual value reach the path instead of
+  // shadowing it forever.
+  it("a full refresh in a non-git checkout clears stale config rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stale-config-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    writeFileSync(
+      join(projectRoot, "churn.json"),
+      churnRows([["src/config.ts", 5]]),
+    );
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/config.ts", "src/manual.ts"]);
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      const fromConfig = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        churnFile: "churn.json",
+        quiet: true,
+      });
+      expect(fromConfig.reason).toBe("config churn.file");
+      expect(churnOf(db, "src/config.ts")).toEqual({ commit_count: 5 });
+      expect(
+        db
+          .query(
+            "SELECT source FROM file_churn WHERE file_path = 'src/config.ts'",
+          )
+          .get(),
+      ).toEqual({ source: "config" });
+
+      // `churn.file` removed in a checkout that is not a Git repository.
+      rmSync(join(projectRoot, "churn.json"));
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        churnFile: null,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("not a git repository");
+      expect(churnOf(db, "src/config.ts")).toBeNull();
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("non-git refresh keeps manually ingested rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-nogit-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));

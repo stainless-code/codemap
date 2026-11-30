@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import {
-  deleteFileChurnBySource,
+  clearDerivedFileChurn,
   fillIngestedChurnGaps,
   getMeta,
   mergeFileChurnForPaths,
@@ -348,10 +348,13 @@ export function ingestFileChurnFromGit(
       );
       if (fallback) return fallback;
       // Not a Git work tree at all: no later pass can reproduce the rows a
-      // Git-backed pass wrote, so a full refresh clears them instead of
-      // feeding stale churn forever. A repo whose `git log` merely failed keeps
-      // them (see the failure branches below) — that loss may be transient.
-      if (!merge) deleteFileChurnBySource(db, "git");
+      // Git-backed pass wrote, and a removed `churn.file` leaves its config
+      // rows unreachable the same way. A full refresh therefore clears every
+      // derived row (git AND config) instead of feeding stale churn forever;
+      // preserved manual rows then fill the gaps below. A repo whose `git log`
+      // merely failed keeps its derived rows (see the failure branches below) —
+      // that loss may be transient.
+      if (!merge) clearDerivedFileChurn(db);
       fillIngestedChurnGaps(db);
       return finish({ ok: false, rowCount: countFileChurn(db), reason });
     }
@@ -369,6 +372,10 @@ export function ingestFileChurnFromGit(
       churnFile,
     );
     if (fallback) return fallback;
+    // A `.git` that exists but cannot resolve a work tree (corrupt repository)
+    // is just as unable to recompute a derived row as a missing one, so a full
+    // refresh applies the same rule: derived rows go, manual rows stay.
+    if (!merge) clearDerivedFileChurn(db);
     fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }

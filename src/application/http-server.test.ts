@@ -984,7 +984,9 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({
       ingested: 1,
+      preserved_unindexed: 0,
       skipped_unindexed: 0,
+      shadowed: 0,
     });
   });
 

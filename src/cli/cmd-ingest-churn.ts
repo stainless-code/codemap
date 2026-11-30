@@ -1,4 +1,5 @@
 import { ingestChurnFromJsonFile } from "../application/ingest-churn-run";
+import type { IngestChurnRunOk } from "../application/ingest-churn-run";
 import { closeDb, createSchema, openDb } from "../db";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -36,7 +37,11 @@ Flags:
   --help, -h      Show this help
 
 Output (JSON):
-  { "ingested": N, "skipped_unindexed": K, "shadowed": M, "sourcePath": "..." }
+  { "ingested": N, "preserved_unindexed": K, "skipped_unindexed": K,
+    "shadowed": M, "sourcePath": "..." }
+  \`skipped_unindexed\` is a deprecated alias of \`preserved_unindexed\`
+  (same value, kept for callers that read the pre-#380 field name).
+  \`shadowed\` counts preserved rows a Git/config row currently covers.
 
 Examples:
   codemap ingest-churn metrics/churn.json
@@ -85,6 +90,48 @@ export function parseIngestChurnRest(
   return { kind: "run", path, json };
 }
 
+/** Fields of a successful ingest the output surfaces read. */
+export type IngestChurnOutput = Pick<
+  IngestChurnRunOk,
+  "ingested" | "preserved_unindexed" | "shadowed" | "sourcePath"
+>;
+
+/**
+ * Result envelope for `--json`, and the shape the MCP `ingest_churn` tool and
+ * the HTTP `ingest_churn` route publish.
+ *
+ * Rows outside the current index snapshot are **preserved**, not dropped, so
+ * `preserved_unindexed` is the honest name. `skipped_unindexed` stays as a
+ * deprecated alias of the same value: pre-#380 callers read it.
+ */
+export function ingestChurnEnvelope(result: IngestChurnOutput) {
+  return {
+    ingested: result.ingested,
+    preserved_unindexed: result.preserved_unindexed,
+    skipped_unindexed: result.preserved_unindexed,
+    shadowed: result.shadowed,
+    sourcePath: result.sourcePath,
+  };
+}
+
+/**
+ * Human-readable line. Never calls a preserved row "skipped": the row is
+ * stored in `file_churn_ingest` and applies as soon as the path is indexed.
+ */
+export function ingestChurnSummary(result: IngestChurnOutput): string {
+  const notes: string[] = [];
+  if (result.preserved_unindexed > 0) {
+    notes.push(
+      `${result.preserved_unindexed} rows preserved outside the current index`,
+    );
+  }
+  if (result.shadowed > 0) {
+    notes.push(`${result.shadowed} shadowed by a Git/config row`);
+  }
+  const head = `  Ingested ${result.ingested} file_churn rows from ${result.sourcePath}`;
+  return notes.length > 0 ? `${head} (${notes.join(", ")})` : head;
+}
+
 export async function runIngestChurnCmd(opts: IngestChurnOpts): Promise<void> {
   await bootstrapCodemap(opts);
   const db = openDb();
@@ -108,20 +155,9 @@ export async function runIngestChurnCmd(opts: IngestChurnOpts): Promise<void> {
       process.exit(1);
     }
     if (opts.json) {
-      console.log(
-        JSON.stringify({
-          ingested: result.ingested,
-          skipped_unindexed: result.skipped_unindexed,
-          sourcePath: result.sourcePath,
-        }),
-      );
+      console.log(JSON.stringify(ingestChurnEnvelope(result)));
     } else {
-      console.log(
-        `  Ingested ${result.ingested} file_churn rows from ${result.sourcePath}` +
-          (result.skipped_unindexed > 0
-            ? ` (${result.skipped_unindexed} skipped — not in index)`
-            : ""),
-      );
+      console.log(ingestChurnSummary(result));
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

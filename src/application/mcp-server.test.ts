@@ -1218,7 +1218,9 @@ describe("MCP server — ingest_churn tool", () => {
       expect((r as { isError?: boolean }).isError).toBeUndefined();
       expect(readJson(r)).toMatchObject({
         ingested: 1,
+        preserved_unindexed: 0,
         skipped_unindexed: 0,
+        shadowed: 0,
       });
     } finally {
       await server.close();

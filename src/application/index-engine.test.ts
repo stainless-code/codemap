@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,8 @@ installCodemapTestTeardown();
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
 import { initCodemap } from "../runtime";
-import { printQueryResult } from "./index-engine";
+import { gitSpawnEnv } from "./audit-worktree";
+import { listGitTrackedFiles, printQueryResult } from "./index-engine";
 import { executeQuery } from "./query-engine";
 
 let benchDir: string;
@@ -91,6 +93,51 @@ describe("printQueryResult", () => {
       ]);
     } finally {
       log.mockRestore();
+    }
+  });
+});
+
+describe("listGitTrackedFiles", () => {
+  const git = (root: string, args: string[]) => {
+    const r = spawnSync("git", args, { cwd: root, env: gitSpawnEnv() });
+    if (r.status !== 0) {
+      throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
+    }
+  };
+
+  it("returns null instead of throwing when git ls-files fails", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-tracked-files-"));
+    try {
+      git(root, ["init", "-q"]);
+      writeFileSync(join(root, "a.txt"), "a\n");
+      git(root, ["add", "a.txt"]);
+      expect(listGitTrackedFiles(root)).toEqual(new Set(["a.txt"]));
+
+      // A corrupt index is neither `ENOENT` nor the "not a git repository"
+      // message: adoption has to degrade to its conservative branch, not abort
+      // the whole rebuild.
+      writeFileSync(join(root, ".git", "index"), "GARBAGE");
+      expect(listGitTrackedFiles(root)).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores inherited GIT_* so it reads the project repository", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-tracked-env-"));
+    const previous = process.env.GIT_DIR;
+    try {
+      git(root, ["init", "-q"]);
+      writeFileSync(join(root, "a.txt"), "a\n");
+      git(root, ["add", "a.txt"]);
+      // Set by an outer git operation (e.g. a pre-commit hook); honoring it
+      // would probe a different repository than the churn probes do.
+      process.env.GIT_DIR = join(root, "elsewhere");
+      expect(listGitTrackedFiles(root)).toEqual(new Set(["a.txt"]));
+    } finally {
+      if (previous === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = previous;
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
