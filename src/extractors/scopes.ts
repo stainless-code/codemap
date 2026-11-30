@@ -34,14 +34,13 @@ function enclosingClassName(
   scopes: ScopeTracker,
   fromLocalId: number,
 ): string | null {
+  // A constructor's method scope sits directly in its class scope. A class
+  // expression has none, so stop at the direct parent: walking further would
+  // attribute its parameters to an unrelated outer class.
   const recorded = scopes.getRecorded();
-  let localId = recorded[fromLocalId]?.parent_local_id ?? null;
-  while (localId !== null) {
-    const scope = recorded[localId];
-    if (scope?.kind === "class") return scope.owner_symbol_name;
-    localId = scope?.parent_local_id ?? null;
-  }
-  return null;
+  const parentId = recorded[fromLocalId]?.parent_local_id ?? null;
+  const parent = parentId === null ? undefined : recorded[parentId];
+  return parent?.kind === "class" ? parent.owner_symbol_name : null;
 }
 
 export function createScopeTracker(filePath: string): ScopeTracker {

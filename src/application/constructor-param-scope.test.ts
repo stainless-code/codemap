@@ -301,6 +301,26 @@ const Service2 = class {
       )?.owner_name,
     ).toBe("Service");
   });
+
+  it("does not attribute a nested class expression's constructor to the outer class", () => {
+    const data = extractFileData(
+      "/proj/src/outer.ts",
+      `export class Outer {
+  make() {
+    return class {
+      constructor(inner: number) { void inner; }
+    };
+  }
+}
+`,
+      "src/outer.ts",
+    );
+    const row = data.functionParams.find(
+      (param) => param.owner_kind === "constructor" && param.name === "inner",
+    );
+    expect(row).toBeDefined();
+    expect(row?.owner_name).not.toBe("Outer");
+  });
 });
 
 /* ------------------------------------------------------------------ *
