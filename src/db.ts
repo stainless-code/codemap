@@ -306,6 +306,11 @@ export function createTables(db: CodemapDatabase) {
       line_number INTEGER NOT NULL
     ) STRICT;
 
+    -- exports.statement_line_start: statement-start line of a re-export
+    -- (export { … } from "m"), NULL on local exports. Each name in an export
+    -- statement is its own row, so this is the shared anchor recipes group and
+    -- suppress on. Kept out of the column list: SQLite stores comments inside
+    -- CREATE TABLE, and some versions' DROP COLUMN rewrite then fails.
     CREATE TABLE IF NOT EXISTS exports (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
@@ -322,9 +327,6 @@ export function createTables(db: CodemapDatabase) {
       local_line INTEGER,
       local_column INTEGER,
       is_re_export INTEGER NOT NULL DEFAULT 0,
-      -- Statement-start line of a re-export (export { … } from "m"). NULL on
-      -- local exports. Each name in an export statement is its own row, so
-      -- this is the shared anchor recipes group and suppress on.
       statement_line_start INTEGER
     ) STRICT;
 
