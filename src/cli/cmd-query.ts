@@ -1,4 +1,8 @@
 import {
+  DECISION_SURFACE_VERSION,
+  writeDecisionSurfaceForQuery,
+} from "../application/decision-surface";
+import {
   closeEphemeral,
   ensureEphemeralIndexInOperation,
   runExclusive,
@@ -77,6 +81,15 @@ const EPHEMERAL_BASELINE_MESSAGE =
   "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).";
 
 /**
+ * Refusal for `--surface` combined with flags whose run would not match the
+ * artifact it writes. Shared by the parser and `runQueryCmd` so both entry
+ * points answer the same way.
+ */
+function surfaceRefusalMessage(offenders: readonly string[]): string {
+  return `codemap: --surface writes the decision surface for a row-producing query (--recipe / --params, ad-hoc SQL, --changed-since, --json, --format); it does not compose with ${offenders.join(", ")}.`;
+}
+
+/**
  * Parse `argv` after the global bootstrap: `rest[0]` must be `"query"`.
  * Supports `--json`, `--recipe <id>`, `--recipes-json`, `--print-sql <id>`, and raw SQL (see {@link printQueryCmdHelp}).
  */
@@ -134,6 +147,8 @@ export function parseQueryRest(rest: string[]):
       baseline: string | true | undefined;
       recipeParams?: RecipeParamValues | undefined;
       withRowKeys?: boolean;
+      /** `--surface <file>`: write the decision surface for this run. */
+      surface?: string | undefined;
     }
   | { kind: "recipesCatalog" }
   | { kind: "printRecipeSql"; id: string }
@@ -177,6 +192,7 @@ export function parseQueryRest(rest: string[]):
   let baseline: string | true | undefined;
   let recipeParams: RecipeParamValues | undefined;
   let badgeStyle: BadgeStyle = "markdown";
+  let surface: string | undefined;
 
   while (i < rest.length) {
     const a = rest[i];
@@ -280,6 +296,20 @@ export function parseQueryRest(rest: string[]):
       }
       groupBy = mode;
       i += 2;
+      continue;
+    }
+    if (a === "--surface" || a.startsWith("--surface=")) {
+      const eq = a.indexOf("=");
+      const v = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
+      if (v === undefined || v === "" || v.startsWith("-")) {
+        return {
+          kind: "error",
+          message:
+            'codemap: "--surface" requires a file path. Example: codemap query --recipe fan-out --surface .codemap/surfaces/fan-out.json',
+        };
+      }
+      surface = v;
+      i += eq !== -1 ? 1 : 2;
       continue;
     }
     if (a === "--save-baseline" || a.startsWith("--save-baseline=")) {
@@ -440,6 +470,31 @@ export function parseQueryRest(rest: string[]):
   }
   if (ephemeral && noAutoIndex !== undefined) {
     return { kind: "error", message: EPHEMERAL_NO_AUTO_INDEX_MESSAGE };
+  }
+
+  // `--surface` writes its own artifact next to whatever the run prints, so it
+  // only composes with flags that leave the row set alone. Everything below
+  // would either reshape the rows (--summary / --group-by / baselines) or skip
+  // running a query at all (--print-*, --recipes-json), and --ephemeral
+  // promises to write nothing.
+  if (surface !== undefined) {
+    const offenders: string[] = [];
+    if (ephemeral) offenders.push("--ephemeral");
+    if (summary) offenders.push("--summary");
+    if (groupBy !== undefined) offenders.push("--group-by");
+    if (saveBaseline !== undefined) offenders.push("--save-baseline");
+    if (baseline !== undefined) offenders.push("--baseline");
+    if (listBaselines) offenders.push("--baselines");
+    if (dropBaselineName !== undefined) offenders.push("--drop-baseline");
+    if (recipesJson) offenders.push("--recipes-json");
+    if (printSqlId !== undefined) offenders.push("--print-sql");
+    if (printPlan) offenders.push("--print-plan");
+    if (offenders.length > 0) {
+      return {
+        kind: "error",
+        message: surfaceRefusalMessage(offenders),
+      };
+    }
   }
 
   if (printPlan) {
@@ -683,6 +738,7 @@ export function parseQueryRest(rest: string[]):
       baseline,
       recipeParams,
       ...(withRowKeys && { withRowKeys }),
+      ...(surface === undefined ? {} : { surface }),
     };
   }
 
@@ -749,6 +805,7 @@ export function parseQueryRest(rest: string[]):
     baseline,
     recipeParams: undefined,
     ...(withRowKeys && { withRowKeys }),
+    ...(surface === undefined ? {} : { surface }),
   };
 }
 
@@ -826,7 +883,7 @@ export function printRecipeSqlToStdout(id: string): boolean {
 
 /** Print query usage and flags to stdout. */
 export function printQueryCmdHelp(): void {
-  console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
+  console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
        codemap query [...] --recipe <id>   (alias: -r)
        codemap query --recipes-json
        codemap query --print-sql <id>
@@ -873,6 +930,19 @@ Flags:
   --badge-style <style>   With --format badge only: markdown (default) or json (codemap-badge/v1 schema).
                           Agents triage via query JSON rows — badge is presentation for README / CI paste.
   --with-row-keys         Add row_key to each flat JSON row.
+  --surface <file>        Write a decision surface (JSON, schema version ${DECISION_SURFACE_VERSION}) for this
+                          run to <file> — atomically, via a temp file + rename. The file holds the
+                          recipe, its normalised params, the index revision, and every row with a
+                          stable signal_id and an evidence_hash, so an agent can cite findings by id
+                          and \`codemap verify\` can re-check them. signal_id = sha256 of the recipe
+                          (ad-hoc SQL falls back to its text), normalised params and row_key; it
+                          survives re-runs and line shifts. evidence_hash = sha256 of the row's cited
+                          columns (everything except line/column positions, volatile *_at columns,
+                          integer id columns and row_key) plus files.content_hash for every path the
+                          row cites. Stdout is unchanged. Composes with --recipe / --params, ad-hoc
+                          SQL, --changed-since and every output format; refuses --ephemeral,
+                          --summary, --group-by, the baseline verbs and the --print-* / --recipes-json
+                          inspection flags. Re-running on an unchanged index rewrites the same bytes.
   --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
                           With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
@@ -960,6 +1030,9 @@ Examples:
   codemap query --print-sql fan-out
   codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
   codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan --json
+
+  # Decision surface: rows an agent can cite, and codemap verify can re-check
+  codemap query --json -r fan-out --surface .codemap/surfaces/fan-out.json
 `);
 }
 
@@ -999,6 +1072,12 @@ export async function runQueryCmd(opts: {
   baseline?: string | true | undefined;
   recipeParams?: RecipeParamValues | undefined;
   withRowKeys?: boolean | undefined;
+  /**
+   * `--surface <file>`: additionally write the decision surface (rows with
+   * `signal_id` / `evidence_hash`, recipe, normalised params, index revision)
+   * to this path. Stdout is unchanged.
+   */
+  surface?: string | undefined;
 }): Promise<void> {
   // Resolve --format / --json once so every render path keys off the same
   // value. Pre-PR #43 callers pass only `json`; post-PR #43 the parser
@@ -1040,6 +1119,20 @@ export async function runQueryCmd(opts: {
       emitErrorMaybeJson(EPHEMERAL_BASELINE_MESSAGE, structuredErrors);
       return;
     }
+    // Same for `--surface`: the parser refuses these, and a programmatic caller
+    // must not get an artifact whose row set the run then reshaped.
+    if (opts.surface !== undefined) {
+      const offenders: string[] = [];
+      if (ephemeralRun) offenders.push("--ephemeral");
+      if (opts.summary === true) offenders.push("--summary");
+      if (opts.groupBy !== undefined) offenders.push("--group-by");
+      if (opts.saveBaseline !== undefined) offenders.push("--save-baseline");
+      if (opts.baseline !== undefined) offenders.push("--baseline");
+      if (offenders.length > 0) {
+        emitErrorMaybeJson(surfaceRefusalMessage(offenders), structuredErrors);
+        return;
+      }
+    }
 
     await bootstrapCodemap(opts);
 
@@ -1066,20 +1159,26 @@ export async function runQueryCmd(opts: {
     });
     if ("error" in bindValues) return;
 
-    const readAndPrint = (freshness: IndexFreshness | null): void => {
-      reportQueryFreshness(freshness);
-
+    // Render one row set to stdout. `rows === undefined` lets each renderer run
+    // the statement itself; `--surface` passes the rows it already read, so the
+    // artifact and stdout cannot disagree.
+    const printRows = (rows: readonly unknown[] | undefined): void => {
       if (opts.withRowKeys) {
         const identity =
           opts.recipeId === undefined
             ? undefined
             : getQueryRecipeIdentity(opts.recipeId);
-        let rows = queryRows(opts.sql, bindValues.values);
-        if (changedFiles !== undefined)
-          rows = filterRowsByChangedFiles(rows, changedFiles);
+        let keyedRows: readonly unknown[];
+        if (rows === undefined) {
+          keyedRows = queryRows(opts.sql, bindValues.values);
+          if (changedFiles !== undefined)
+            keyedRows = filterRowsByChangedFiles([...keyedRows], changedFiles);
+        } else {
+          keyedRows = rows;
+        }
         console.log(
           JSON.stringify(
-            rows.map((row) => {
+            keyedRows.map((row) => {
               const keyed = withRowKey(row, identity);
               return recipeActions?.length
                 ? attachActions(keyed, recipeActions)
@@ -1088,6 +1187,82 @@ export async function runQueryCmd(opts: {
           ),
         );
         recipeQuerySucceeded = true;
+        return;
+      }
+
+      if (effectiveFormat !== "text" && effectiveFormat !== "json") {
+        const result = printFormattedQuery(opts.sql, {
+          format: effectiveFormat,
+          recipeId: opts.recipeId,
+          changedFiles,
+          bindValues: bindValues.values,
+          ci: opts.ci === true,
+          badgeStyle: opts.badgeStyle ?? "markdown",
+          rows,
+        });
+        if (result.ok) {
+          // exitCode=1 here is the --ci gating signal, not a failure.
+          recipeQuerySucceeded = true;
+          if (result.exitCode !== 0) process.exitCode = result.exitCode;
+        } else {
+          process.exitCode = 1;
+        }
+        return;
+      }
+
+      const code = printQueryResult(opts.sql, {
+        json: isJson,
+        summary: opts.summary,
+        changedFiles,
+        recipeActions,
+        bindValues: bindValues.values,
+        rows,
+      });
+      if (code === 0) recipeQuerySucceeded = true;
+      if (code !== 0) process.exitCode = code;
+    };
+
+    const readAndPrint = (freshness: IndexFreshness | null): void => {
+      reportQueryFreshness(freshness);
+
+      // `--surface` reads the query exactly once and feeds both the artifact and
+      // stdout from those rows. A second execution could see a refreshed index,
+      // or return different rows for a non-deterministic statement, and leave
+      // the surface disagreeing with what the run printed.
+      if (opts.surface !== undefined) {
+        const written = writeDecisionSurfaceForQuery({
+          path: opts.surface,
+          sql: opts.sql,
+          bindValues: bindValues.values,
+          changedFiles,
+          recipeId: opts.recipeId ?? null,
+          declaredParams:
+            opts.recipeId === undefined
+              ? undefined
+              : getQueryRecipeParams(opts.recipeId),
+          resolvedParams: bindValues.values,
+          identity:
+            opts.recipeId === undefined
+              ? undefined
+              : getQueryRecipeIdentity(opts.recipeId),
+          commit: tryGetGitRef() ?? "",
+        });
+        if (!written.ok) {
+          emitErrorMaybeJson(written.error, structuredErrors);
+          return;
+        }
+        console.error(
+          `Wrote decision surface ${written.path} (${written.row_count} row(s), surface version ${written.version}).`,
+        );
+        // The artifact is on disk and stdout is its rows: no second read.
+        printRows(written.rows);
+        return;
+      }
+
+      // `--with-row-keys` renders before the baseline verbs do (the parser
+      // refuses that combination; a direct caller keeps the precedence).
+      if (opts.withRowKeys) {
+        printRows(undefined);
         return;
       }
 
@@ -1142,34 +1317,7 @@ export async function runQueryCmd(opts: {
         return;
       }
 
-      if (effectiveFormat !== "text" && effectiveFormat !== "json") {
-        const result = printFormattedQuery(opts.sql, {
-          format: effectiveFormat,
-          recipeId: opts.recipeId,
-          changedFiles,
-          bindValues: bindValues.values,
-          ci: opts.ci === true,
-          badgeStyle: opts.badgeStyle ?? "markdown",
-        });
-        if (result.ok) {
-          // exitCode=1 here is the --ci gating signal, not a failure.
-          recipeQuerySucceeded = true;
-          if (result.exitCode !== 0) process.exitCode = result.exitCode;
-        } else {
-          process.exitCode = 1;
-        }
-        return;
-      }
-
-      const code = printQueryResult(opts.sql, {
-        json: isJson,
-        summary: opts.summary,
-        changedFiles,
-        recipeActions,
-        bindValues: bindValues.values,
-      });
-      if (code === 0) recipeQuerySucceeded = true;
-      if (code !== 0) process.exitCode = code;
+      printRows(undefined);
     };
 
     // Ephemeral: the build and the read are one queued operation, so no other
@@ -1320,15 +1468,22 @@ function printFormattedQuery(
     /** `--ci`: suppress no-locatable-rows warning + exit 1 on `rows.length > 0`. */
     ci?: boolean;
     badgeStyle: BadgeStyle;
+    /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
+    rows?: readonly unknown[] | undefined;
   },
 ): FormattedQueryResult {
   try {
-    let rows = queryRows(sql, opts.bindValues) as Record<string, unknown>[];
-    if (opts.changedFiles !== undefined) {
-      rows = filterRowsByChangedFiles(rows, opts.changedFiles) as Record<
-        string,
-        unknown
-      >[];
+    let rows: Record<string, unknown>[];
+    if (opts.rows !== undefined) {
+      rows = [...(opts.rows as Record<string, unknown>[])];
+    } else {
+      rows = queryRows(sql, opts.bindValues) as Record<string, unknown>[];
+      if (opts.changedFiles !== undefined) {
+        rows = filterRowsByChangedFiles(rows, opts.changedFiles) as Record<
+          string,
+          unknown
+        >[];
+      }
     }
 
     const locWarning = noLocatableFindingsWarning(opts.format, rows, {

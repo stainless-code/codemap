@@ -1280,6 +1280,10 @@ export async function targetedReindex(
  * When `opts.recipeActions` is provided AND `opts.json` is true, each row gets an `actions`
  * key set to the same template (recipe-only feature; ad-hoc SQL never carries actions).
  * Rows that already define their own `actions` column are not overwritten.
+ *
+ * When `opts.rows` is provided, the statement is **not** executed: the caller already read those
+ * rows (from the same snapshot) and owns `--changed-since` filtering, so nothing can change
+ * between the artifact it wrote and the rows printed here.
  * Sets `PRAGMA query_only = 1` so ad-hoc CLI SQL cannot mutate the index (mirrors `queryRows`).
  * @returns **0** on success, **1** on SQL/runtime error.
  */
@@ -1291,21 +1295,29 @@ export function printQueryResult(
     changedFiles?: Set<string> | undefined;
     recipeActions?: ReadonlyArray<unknown> | undefined;
     bindValues?: QueryBindValue[] | undefined;
+    /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
+    rows?: readonly unknown[] | undefined;
   },
 ): number {
   const json = opts?.json === true;
   const summary = opts?.summary === true;
   const changedFiles = opts?.changedFiles;
   const recipeActions = opts?.recipeActions;
+  const preRead = opts?.rows;
   let db: CodemapDatabase | undefined;
   try {
-    assertAdHocSqlAllowed(sql);
-    db = openReadonlyDb();
-    db.run("PRAGMA query_only = 1");
-    assertSingleQueryStatement(sql);
-    let rows = db.query(sql).all(...(opts?.bindValues ?? []));
-    if (changedFiles !== undefined) {
-      rows = filterRowsByChangedFiles(rows, changedFiles);
+    let rows: readonly unknown[];
+    if (preRead !== undefined) {
+      rows = preRead;
+    } else {
+      assertAdHocSqlAllowed(sql);
+      db = openReadonlyDb();
+      db.run("PRAGMA query_only = 1");
+      assertSingleQueryStatement(sql);
+      rows = db.query(sql).all(...(opts?.bindValues ?? []));
+      if (changedFiles !== undefined) {
+        rows = filterRowsByChangedFiles([...rows], changedFiles);
+      }
     }
     if (summary) {
       if (json) {

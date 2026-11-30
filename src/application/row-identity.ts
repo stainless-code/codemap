@@ -13,24 +13,44 @@ const POSITION_COLUMN =
 
 const ID_COLUMN = /^(?:id|.+_id)$/i;
 
+/**
+ * Line / column position column — moves when code moves, so it never
+ * participates in a stable identity ({@link queryRowKey}) and never counts as
+ * evidence for a decision surface (`application/decision-surface.ts`).
+ */
+export function isPositionColumn(column: string): boolean {
+  return POSITION_COLUMN.test(column);
+}
+
+/**
+ * Integer `id` / `<x>_id` column — an index-local surrogate that a rebuild may
+ * renumber. Same rule {@link queryRowKey} uses to drop it from the projection.
+ */
+export function isIntegerIdColumn(column: string, value: unknown): boolean {
+  return (
+    ID_COLUMN.test(column) &&
+    (Number.isInteger(value) || typeof value === "bigint")
+  );
+}
+
+/** Columns {@link queryRowKey} projects when the recipe declares no identity. */
+export function defaultIdentityColumns(row: unknown): string[] {
+  if (typeof row !== "object" || row === null) return [];
+  return Object.entries(row)
+    .filter(
+      ([column, value]) =>
+        !isPositionColumn(column) && !isIntegerIdColumn(column, value),
+    )
+    .map(([column]) => column)
+    .sort();
+}
+
 export function queryRowKey(
   row: unknown,
   identity: readonly string[] | undefined,
 ): string {
   if (typeof row !== "object" || row === null) return rowKey(row, []);
-  const columns =
-    identity ??
-    Object.entries(row)
-      .filter(
-        ([column, value]) =>
-          !POSITION_COLUMN.test(column) &&
-          !(
-            ID_COLUMN.test(column) &&
-            (Number.isInteger(value) || typeof value === "bigint")
-          ),
-      )
-      .map(([column]) => column)
-      .sort();
+  const columns = identity ?? defaultIdentityColumns(row);
   for (const column of columns) {
     if (!Object.hasOwn(row, column)) {
       throw new Error(
