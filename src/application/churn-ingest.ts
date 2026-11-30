@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import {
@@ -38,13 +38,39 @@ function gitSpawnEnv(): NodeJS.ProcessEnv {
   return e;
 }
 
-function gitTopLevel(projectRoot: string): string | null {
+type GitWorkTreeProbe =
+  | { kind: "worktree"; root: string }
+  /** Git ran and said this is not a work tree: no later pass can recompute. */
+  | { kind: "not-a-repository" }
+  /** Git could not answer (missing binary, dubious ownership, corrupt `.git`). */
+  | { kind: "unavailable"; detail: string };
+
+/**
+ * Ask Git whether `projectRoot` belongs to a work tree.
+ *
+ * The three answers are not interchangeable. Only `not-a-repository` proves no
+ * later pass can reproduce a derived row. `unavailable` may be transient (a
+ * missing `git` binary, a `safe.directory` / dubious-ownership refusal, an
+ * unreadable `.git`), so callers keep derived rows for it — the same rule the
+ * `git log` failure branch follows.
+ */
+function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: projectRoot,
     env: gitSpawnEnv(),
+    encoding: "utf-8",
   });
-  if (r.status !== 0) return null;
-  return r.stdout.toString().trim();
+  const top = r.stdout?.trim() ?? "";
+  if (r.status === 0 && top.length > 0) return { kind: "worktree", root: top };
+  const stderr = r.stderr?.trim() ?? "";
+  if (
+    stderr.includes("not a git repository") ||
+    stderr.includes("this operation must be run in a work tree")
+  ) {
+    return { kind: "not-a-repository" };
+  }
+  const detail = r.error?.message || stderr || "git rev-parse failed";
+  return { kind: "unavailable", detail };
 }
 
 function toPosix(p: string): string {
@@ -241,23 +267,6 @@ function stampChurnMeta(
   );
 }
 
-/**
- * True when a pass has a derived churn source: a configured `churn.file`, or
- * usable Git history (a resolvable `HEAD`).
- *
- * `file_churn` decides provenance per row (`source`), so this predicate is only
- * for legacy adoption: a pre-#380 index without the column holding rows in
- * `file_churn` cannot say which writer produced them, so a pass with a derived
- * source keeps them derived instead of promoting them into user data.
- */
-export function hasDerivedChurnSource(options: {
-  projectRoot: string;
-  churnFile: string | null;
-}): boolean {
-  if (options.churnFile) return true;
-  return resolveGitHead(options.projectRoot) !== null;
-}
-
 function canIdleSkipChurn(
   db: CodemapDatabase,
   head: string | null,
@@ -334,35 +343,12 @@ export function ingestFileChurnFromGit(
     elapsedMs: Math.round(performance.now() - t0),
   });
 
-  if (!existsSync(resolve(projectRoot, ".git"))) {
-    const top = gitTopLevel(projectRoot);
-    if (!top) {
-      const reason = "skipped: not a git repository";
-      if (!quiet) console.error(`[churn] ${reason}`);
-      const fallback = tryConfigChurnFallback(
-        db,
-        projectRoot,
-        quiet,
-        finish,
-        churnFile,
-      );
-      if (fallback) return fallback;
-      // Not a Git work tree at all: no later pass can reproduce the rows a
-      // Git-backed pass wrote, and a removed `churn.file` leaves its config
-      // rows unreachable the same way. A full refresh therefore clears every
-      // derived row (git AND config) instead of feeding stale churn forever;
-      // preserved manual rows then fill the gaps below. A repo whose `git log`
-      // merely failed keeps its derived rows (see the failure branches below) —
-      // that loss may be transient.
-      if (!merge) clearDerivedFileChurn(db);
-      fillIngestedChurnGaps(db);
-      return finish({ ok: false, rowCount: countFileChurn(db), reason });
-    }
-  }
-
-  const gitRootRaw = gitTopLevel(projectRoot);
-  if (!gitRootRaw) {
-    const reason = "skipped: git unavailable";
+  const probe = probeGitWorkTree(projectRoot);
+  if (probe.kind !== "worktree") {
+    const reason =
+      probe.kind === "not-a-repository"
+        ? "skipped: not a git repository"
+        : `skipped: git unavailable (${probe.detail})`;
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
       db,
@@ -372,13 +358,19 @@ export function ingestFileChurnFromGit(
       churnFile,
     );
     if (fallback) return fallback;
-    // A `.git` that exists but cannot resolve a work tree (corrupt repository)
-    // is just as unable to recompute a derived row as a missing one, so a full
-    // refresh applies the same rule: derived rows go, manual rows stay.
-    if (!merge) clearDerivedFileChurn(db);
+    // Genuinely not a Git work tree: no later pass can reproduce the rows a
+    // Git-backed pass wrote, and a removed `churn.file` leaves its config rows
+    // unreachable the same way. A full refresh therefore clears every derived
+    // row (git AND config) instead of feeding stale churn forever; preserved
+    // manual rows then fill the gaps below. A Git that merely could not answer
+    // (missing binary, dubious ownership, unreadable `.git`) keeps the derived
+    // rows: that loss may be transient, exactly like a failed `git log`.
+    if (probe.kind === "not-a-repository" && !merge) clearDerivedFileChurn(db);
     fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
+
+  const gitRootRaw = probe.root;
 
   const indexedPaths = new Set(
     db
@@ -497,12 +489,17 @@ export function refreshFileChurn(
     if (!loaded?.ok) {
       const reason = loaded?.error ?? "config churn.file ingest failed";
       if (!quiet) console.error(`[churn] ${reason}`);
-      // The configured file can no longer be read, so its rows can never be
-      // recomputed this pass and would keep scoring a stale config forever
-      // (docs/architecture.md § file_churn_ingest). Drop only `config` rows —
-      // Git rows are this same file's fallback, not its output — and let
-      // preserved manual rows fill the gaps of whatever survives.
-      db.run("DELETE FROM file_churn WHERE source = 'config'");
+      // A file that cannot be read or parsed can never supply its rows again,
+      // so a full refresh drops the stale `config` rows (Git rows are that
+      // pass's fallback, not config output) and lets preserved manual rows fill
+      // the gaps. Two limits keep this from destroying data a later pass would
+      // restore: only a full refresh may do it — a scoped, incremental or idle
+      // pass never recomputed every config row — and only when the payload
+      // itself is unusable. A file that loads but matches no indexed path
+      // (narrowed `include`, thin index) is not broken, so its rows stay.
+      if (mode === "full" && loaded?.cause !== "no-indexed-rows") {
+        db.run("DELETE FROM file_churn WHERE source = 'config'");
+      }
       fillIngestedChurnGaps(db);
       return {
         ok: false,

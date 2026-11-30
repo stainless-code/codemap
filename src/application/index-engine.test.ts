@@ -114,8 +114,8 @@ describe("listGitTrackedFiles", () => {
       expect(listGitTrackedFiles(root)).toEqual(new Set(["a.txt"]));
 
       // A corrupt index is neither `ENOENT` nor the "not a git repository"
-      // message: adoption has to degrade to its conservative branch, not abort
-      // the whole rebuild.
+      // message: it must answer `null` so a legacy upgrade stops instead of
+      // assuming the row is recomputable.
       writeFileSync(join(root, ".git", "index"), "GARBAGE");
       expect(listGitTrackedFiles(root)).toBeNull();
     } finally {

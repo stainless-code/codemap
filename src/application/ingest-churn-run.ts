@@ -37,6 +37,17 @@ export interface IngestChurnRunOk {
 export interface IngestChurnRunError {
   ok: false;
   error: string;
+  /**
+   * Why the payload could not be applied.
+   *
+   * `no-indexed-rows`: the file loaded and parsed, but shares no path with the
+   * current index (narrowed `include`, thin or empty index). That is not a
+   * broken file, so a caller that clears stale derived rows on a broken config
+   * must keep them here — they still apply once the path is back in scope.
+   * Absent means the payload itself is unusable (missing, unreadable, invalid,
+   * or every path resolves outside the project root).
+   */
+  cause?: "no-indexed-rows";
 }
 
 export type IngestChurnRunResult = IngestChurnRunOk | IngestChurnRunError;
@@ -230,6 +241,7 @@ export function ingestChurnFromJsonFile(
     if (indexed.size > 0 && unindexed === normalized.length) {
       return {
         ok: false,
+        cause: "no-indexed-rows",
         error: `churn JSON has no row matching an indexed file (${normalized.length} checked). Nothing was replaced — check the paths are project-relative (${options.projectRoot} is the project root).`,
       };
     }
@@ -240,6 +252,7 @@ export function ingestChurnFromJsonFile(
     if (kept.length === 0) {
       return {
         ok: false,
+        cause: "no-indexed-rows",
         error: `churn JSON has no rows for indexed files (${unindexed} skipped)`,
       };
     }

@@ -733,8 +733,9 @@ export function createTables(db: CodemapDatabase) {
     -- fill filters to indexed paths instead, so a thin pass cannot destroy user
     -- data. Config churn.file is re-read every pass, so it stays derived
     -- and is deliberately NOT copied here. See docs/architecture.md
-    -- § file_churn. Its DDL is a named constant because legacy adoption creates
-    -- this one table alone on a pre-#380 schema (see adoptLegacyIngestedChurn).
+    -- § file_churn. Its DDL is a named constant because adoption creates this
+    -- one table alone on a v41 index built before it existed (see
+    -- adoptLegacyIngestedChurn).
     ${FILE_CHURN_INGEST_DDL}
 
     -- User-data table: per-recipe last_run_at + run_count for agent-host
@@ -811,13 +812,14 @@ export function upsertSourceFts(
 }
 
 /**
- * `file_churn_ingest` DDL, shared by `createTables` and legacy adoption.
+ * `file_churn_ingest` DDL, shared by `createTables` and adoption.
  *
- * Adoption runs against a schema it has not rebuilt yet (pre-#380 v40, an
- * earlier-v41 dev index), so it must create *only* this missing table: running
- * the whole `createTables` DDL there touches tables whose columns the legacy
- * schema may not have. Kept comment-free because a test splits the surrounding
- * `createTables` SQL on `;` and asserts no fragment is a bare comment.
+ * Adoption runs against a schema it has not rebuilt yet (a dev v41 index built
+ * before this table existed), so it must create *only* this missing table:
+ * running the whole `createTables` DDL there touches tables whose columns the
+ * older schema may not have. Kept comment-free because a test splits the
+ * surrounding `createTables` SQL on `;` and asserts no fragment is a bare
+ * comment.
  */
 const FILE_CHURN_INGEST_DDL = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
       file_path        TEXT PRIMARY KEY,
@@ -2308,48 +2310,37 @@ export type AdoptLegacyChurnResult =
       error: string;
     };
 
-/** Recovery text for a legacy index whose churn rows cannot be classified. */
+/** Recovery text for a legacy index whose churn rows Git cannot recompute. */
 export function legacyChurnRefusalMessage(rowCount: number): string {
   const one = rowCount === 1;
-  return `this index holds ${rowCount} churn row${one ? "" : "s"} that ${one ? "predates" : "predate"} per-row provenance, and a derived churn source (Git or churn.file) is configured without a tracked-file list to say which rows it can recompute — so ${one ? "it cannot" : "they cannot"} be classified as manual or derived. Nothing was dropped. Re-run \`codemap --full --discard-legacy-churn\` to drop ${one ? "it" : "them"}, then \`codemap ingest-churn <file>\` to restore the values you ingested by hand; or make \`git ls-files\` / \`churn.file\` work again and re-run \`codemap --full\` to keep ${one ? "it" : "them"}.`;
+  const them = one ? "it" : "them";
+  return `this index holds ${rowCount} churn row${one ? "" : "s"} from an older version that may include manually ingested data, and Git cannot recompute ${them} (the path is not tracked, or Git could not list the tracked paths). Nothing was dropped. Re-run \`codemap --full --discard-legacy-churn\` to drop ${them}, then \`codemap ingest-churn <your file>\` to restore the values you ingested by hand.`;
 }
 
 /**
- * Adopt manually ingested churn into `file_churn_ingest` before a rebuild
- * drops `file_churn`.
+ * Preserve provable user churn before a rebuild drops `file_churn`, or stop the
+ * rebuild when provenance is unknowable.
  *
  * A v41 index that records `file_churn.source` is exact: copy only rows tagged
  * `manual` that the preserved set is missing, before `dropAll()` removes them.
- * No guessing, and the repository-level question "is there a derived source?"
- * no longer matters — a hand-ingested row for an untracked file in a Git repo
- * survives, while a Git/config row never becomes user data.
+ * No guessing and no Git probe — a Git/config row never becomes user data.
  *
  * A legacy index without the column (pre-#380 v40, or a dev v41 built before
- * provenance) cannot say who wrote a row, so it keeps two rules: a row for a
- * path Git does not track is manual by definition (Git can never recompute it,
- * so the issue's own repro — a hand-ingested untracked file in a Git repo —
- * survives), and when nothing derived exists at all every row is adopted. Rows
- * for tracked paths stay derived when a derived source can recompute them.
- *
- * The one legacy shape no rule can decide is a derived source that exists while
- * the tracked-file list cannot be produced (a non-Git checkout that configures
- * `churn.file`, or a failed `git ls-files`): every row would look recomputable
- * and `dropAll()` would silently destroy hand-ingested values. That case
- * **refuses** — this returns `{ ok: false }` with a recovery message and
- * writes nothing, so the caller can stop before `dropAll()`. The explicit
- * `discardLegacyChurn` opt-out restores the old drop-them behaviour.
- *
- * Both adopt branches merge per row with `INSERT OR IGNORE`, so an index whose
- * preserved set already holds rows still adopts the rest instead of aborting.
+ * provenance) cannot say who wrote a row, so no row is ever classified or
+ * adopted: promoting a Git-recomputable row would turn derived churn into
+ * permanent user data, and `dropAll()` would silently destroy a hand-ingested
+ * one. The rebuild therefore proceeds only when Git can recompute **every**
+ * row — every `file_churn.file_path` is tracked. Otherwise it returns
+ * `{ ok: false }` with a recovery message and writes nothing, so the caller
+ * stops before `dropAll()`. `discardLegacyChurn` is the explicit opt-out: it
+ * proceeds and adopts nothing.
  */
 export function adoptLegacyIngestedChurn(
   db: CodemapDatabase,
   options: {
-    /** A value, or a thunk evaluated only when legacy rows need a verdict. */
-    derivedSourceAvailable: boolean | (() => boolean);
     /** Paths Git tracks, or `null` when Git cannot answer. May be a thunk. */
     trackedPaths?: Set<string> | null | (() => Set<string> | null);
-    /** `--discard-legacy-churn`: drop unclassifiable legacy rows instead of refusing. */
+    /** `--discard-legacy-churn`: drop legacy rows instead of stopping. */
     discardLegacyChurn?: boolean;
   },
 ): AdoptLegacyChurnResult {
@@ -2376,39 +2367,24 @@ export function adoptLegacyIngestedChurn(
     );
     return { ok: true };
   }
-  // Legacy rows carry no provenance. Adopt every path Git can never recompute
-  // (untracked), plus everything when the pass has no derived source at all.
-  // The Git probes run only when there are legacy rows to judge, so an
-  // ordinary full rebuild spawns no extra processes.
+  // Legacy rows carry no provenance: never classify, never adopt. The Git probe
+  // runs only when there are rows to judge and the user has not opted out, so an
+  // ordinary full rebuild spawns no extra process.
   const legacy = db
     .query<FileChurnRow>(`SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`)
     .all();
-  if (legacy.length === 0) return { ok: true };
-  const derived =
-    typeof options.derivedSourceAvailable === "function"
-      ? options.derivedSourceAvailable()
-      : options.derivedSourceAvailable;
-  const tracked = derived
-    ? ((typeof options.trackedPaths === "function"
-        ? options.trackedPaths()
-        : options.trackedPaths) ?? null)
-    : null;
-  // Unprovable: a derived source exists but nothing can say which rows it can
-  // recompute, so adopting would guess and dropping would lose user data.
-  if (derived && tracked === null && !options.discardLegacyChurn) {
-    return { ok: false, error: legacyChurnRefusalMessage(legacy.length) };
+  if (legacy.length === 0 || options.discardLegacyChurn) return { ok: true };
+  const tracked =
+    (typeof options.trackedPaths === "function"
+      ? options.trackedPaths()
+      : options.trackedPaths) ?? null;
+  const unrecomputable =
+    tracked === null
+      ? legacy.length
+      : legacy.filter((r) => !tracked.has(r.file_path)).length;
+  if (unrecomputable > 0) {
+    return { ok: false, error: legacyChurnRefusalMessage(unrecomputable) };
   }
-  ensureFileChurnIngestTable(db);
-  const adopt = legacy.filter(
-    (r) => !derived || (tracked !== null && !tracked.has(r.file_path)),
-  );
-  batchInsert(
-    db,
-    adopt,
-    `INSERT OR IGNORE INTO file_churn_ingest (${FILE_CHURN_COLUMNS})`,
-    "(?,?,?,?,?,?,?,?)",
-    pushFileChurnValues,
-  );
   return { ok: true };
 }
 

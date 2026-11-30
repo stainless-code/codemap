@@ -36,7 +36,7 @@ describe("ingestChurnEnvelope", () => {
 describe("ingestChurnSummary", () => {
   it("reports preserved rows as preserved, never as skipped", () => {
     const line = ingestChurnSummary(okResult);
-    expect(line).toContain("3 file_churn rows");
+    expect(line).toContain("3 churn rows");
     expect(line).toContain("2 rows preserved outside the current index");
     expect(line).toContain("1 shadowed by a Git/config row");
     expect(line).not.toContain("skipped");
@@ -49,7 +49,7 @@ describe("ingestChurnSummary", () => {
         preserved_unindexed: 0,
         shadowed: 0,
       }),
-    ).toBe("  Ingested 3 file_churn rows from /tmp/churn.json");
+    ).toBe("  Stored 3 churn rows from /tmp/churn.json");
   });
 });
 

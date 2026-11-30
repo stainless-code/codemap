@@ -988,6 +988,16 @@ describe("http-server — POST /tool/{other tools}", () => {
       skipped_unindexed: 0,
       shadowed: 0,
     });
+    // `manual: true` is what makes the row outlive a rebuild: it lands in the
+    // preserved set, not only in `file_churn`.
+    const db = openDb();
+    try {
+      expect(db.query("SELECT file_path FROM file_churn_ingest").all()).toEqual(
+        [{ file_path: "src/a.ts" }],
+      );
+    } finally {
+      closeDb(db);
+    }
   });
 
   it("ingest_coverage ingests istanbul artifact successfully", async () => {

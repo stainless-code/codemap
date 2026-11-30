@@ -79,7 +79,6 @@ import {
 } from "./bindings-engine";
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
-import { hasDerivedChurnSource } from "./churn-ingest";
 import { persistModuleCycles } from "./cycles-engine";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
@@ -141,10 +140,9 @@ function persistTierSubstrate(
 
 /**
  * A full rebuild stopped before `dropAll()` because the legacy `file_churn`
- * rows it found cannot be proven manual or derived. The index is untouched, so
- * the message (built by `legacyChurnRefusalMessage`) is the whole recovery
- * path: the user chooses between `--discard-legacy-churn` and making the
- * derived source answer again.
+ * rows it found cannot be proven recomputable by Git. The index is untouched,
+ * so the message (built by `legacyChurnRefusalMessage`) is the whole recovery
+ * path: `--discard-legacy-churn` and re-ingest, or make Git answer again.
  */
 export class LegacyChurnRefusalError extends Error {
   constructor(message: string) {
@@ -192,9 +190,8 @@ function listGitFiles(root: string): Set<string> | undefined {
  * Paths Git tracks under `root`, or `null` when Git cannot answer — not a work
  * tree, `git` missing, or any `ls-files` failure (corrupt index, dubious
  * ownership, permission denied). Untracked paths are deliberately absent: Git
- * can never derive a churn row for them, so a legacy index's row for one is
- * manual data. `null` is the adoption path's conservative branch, so a failure
- * degrades the legacy verdict instead of aborting the rebuild.
+ * can never derive a churn row for them. `null` makes a legacy upgrade stop
+ * instead of guessing which rows it may drop.
  *
  * Spawned through `gitSpawnEnv` like the other churn probes: an inherited
  * `GIT_DIR` / `GIT_INDEX_FILE` (set by an outer pre-commit hook) would resolve
@@ -853,7 +850,7 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
-    /** `--discard-legacy-churn`: drop unclassifiable pre-#380 churn rows instead of refusing. */
+    /** `--discard-legacy-churn`: drop legacy pre-#380 churn rows instead of stopping. */
     discardLegacyChurn?: boolean;
   },
   context = runtimeIndexContext(),
@@ -879,17 +876,12 @@ export async function indexFiles(
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.
     resolver.refreshModuleResolution();
-    // A rebuild drops `file_churn`; adopt manually ingested churn into the
-    // preserved copy first, before any `dropAll()`. A v41 index with `source`
-    // is exact (manual rows only). A legacy index without the column adopts
-    // every row Git can never recompute (untracked paths), and everything when
-    // the pass has no derived churn source at all.
+    // A rebuild drops `file_churn`, so decide provenance first, before any
+    // `dropAll()`. A v41 index with `source` is exact (manual rows only). A
+    // legacy index without the column is never classified: the rebuild stops
+    // unless Git tracks every row's path, and `--discard-legacy-churn` is the
+    // explicit opt-out that drops them.
     const adoption = adoptLegacyIngestedChurn(db, {
-      derivedSourceAvailable: () =>
-        hasDerivedChurnSource({
-          projectRoot: config.root,
-          churnFile: config.churn.file,
-        }),
       trackedPaths: () => listGitTrackedFiles(config.root),
       discardLegacyChurn: options?.discardLegacyChurn === true,
     });

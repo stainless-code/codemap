@@ -777,9 +777,9 @@ describe("SQLite layer (in-memory)", () => {
   it.skipIf(BetterSqlite === null)(
     "detects a missing provenance column through the Node adapter's undefined miss",
     () => {
-      // A pre-#380 `file_churn` (no `source` column) plus the preserved table a
-      // legacy adoption creates, built straight on better-sqlite3 so `.get()`
-      // answers `undefined` for a miss exactly as it does under Node.
+      // A pre-#380 `file_churn` (no `source` column), built straight on
+      // better-sqlite3 so `.get()` answers `undefined` for a miss exactly as it
+      // does under Node.
       const db = openBetterSqliteDatabase();
       try {
         expect(db.query("SELECT 1 AS one WHERE 0").get()).toBeUndefined();
@@ -795,279 +795,156 @@ describe("SQLite layer (in-memory)", () => {
             churn_trend TEXT,
             computed_at TEXT NOT NULL
           ) STRICT;
-          CREATE TABLE file_churn_ingest (
-            file_path        TEXT PRIMARY KEY,
-            commit_count     INTEGER NOT NULL,
-            weighted_commits REAL NOT NULL,
-            lines_added      INTEGER NOT NULL,
-            lines_removed    INTEGER NOT NULL,
-            last_commit_at   TEXT,
-            churn_trend      TEXT,
-            computed_at      TEXT NOT NULL
-          ) STRICT;
           INSERT INTO meta (key, value) VALUES ('schema_version', '40');
           INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at)
             VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z');
         `);
 
         // Must not take the provenance branch (which would run
-        // `WHERE source = 'manual'` against a table without the column).
-        adoptLegacyIngestedChurn(db, { derivedSourceAvailable: true });
+        // `WHERE source = 'manual'` against a table without the column), and
+        // must not adopt: Git tracks the row, so Git recomputes it.
         expect(
-          db.query("SELECT file_path FROM file_churn_ingest").all(),
-        ).toEqual([]);
-
-        // ... and still adopts under the no-derived-source rule.
-        adoptLegacyIngestedChurn(db, { derivedSourceAvailable: false });
+          adoptLegacyIngestedChurn(db, { trackedPaths: new Set(["a.ts"]) }),
+        ).toEqual({ ok: true });
+        // No preserved table: adoption never ran, so nothing was created.
         expect(
           db
-            .query("SELECT file_path, commit_count FROM file_churn_ingest")
-            .all(),
-        ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
+            .query(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
+            )
+            .get() ?? null,
+        ).toBeNull();
+
+        // Git cannot answer, so nothing proves the row recomputable: stop.
+        expect(adoptLegacyIngestedChurn(db, { trackedPaths: null }).ok).toBe(
+          false,
+        );
       } finally {
         db.close();
       }
     },
   );
 
-  it("adopts legacy file_churn rows only when no derived source exists", () => {
-    const legacyRow =
-      "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')";
-    // A pre-#380 index: no `source` column, so provenance is unknowable.
-    const setupLegacy = () => {
-      const db = openCodemapDatabase(":memory:");
-      createTables(db);
-      createIndexes(db);
-      db.run("ALTER TABLE file_churn DROP COLUMN source");
+  /** A pre-#380 index: no `source` column, so provenance is unknowable. */
+  const legacyChurnDb = (rows: Array<[path: string, count: number]>) => {
+    const db = openCodemapDatabase(":memory:");
+    createTables(db);
+    createIndexes(db);
+    db.run("ALTER TABLE file_churn DROP COLUMN source");
+    for (const [path, count] of rows) {
       insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
+        path,
+        content_hash: `h-${path}`,
         size: 1,
         line_count: 1,
         language: "ts",
         last_modified: 0,
         indexed_at: 0,
       });
-      db.run(legacyRow);
-      return db;
-    };
-
-    const derived = setupLegacy();
-    try {
-      adoptLegacyIngestedChurn(derived, { derivedSourceAvailable: true });
-      expect(derived.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
-    } finally {
-      closeDb(derived);
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')",
+        [path, count, count],
+      );
     }
+    return db;
+  };
 
-    // Pre-#380 manual ingest on a non-git root: no provenance key, no `json|`
-    // marker either, but no derived source can recompute the row.
-    const legacy = setupLegacy();
+  const churnRowsOf = (db: CodemapDatabase) =>
+    db
+      .query(
+        "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+      )
+      .all();
+
+  it("rebuilds silently when every legacy row is a Git-tracked path", () => {
+    const db = legacyChurnDb([
+      ["a.ts", 1],
+      ["b.ts", 2],
+    ]);
     try {
-      adoptLegacyIngestedChurn(legacy, { derivedSourceAvailable: false });
       expect(
-        legacy
-          .query(
-            "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'a.ts'",
-          )
-          .get(),
-      ).toEqual({ commit_count: 42 });
-    } finally {
-      closeDb(legacy);
-    }
-  });
-
-  it("adopts legacy rows for paths Git does not track", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createTables(db);
-      createIndexes(db);
-      db.run("ALTER TABLE file_churn DROP COLUMN source");
-      for (const [path, count] of [
-        ["tracked.ts", 7],
-        ["untracked.ts", 42],
-      ] as const) {
-        insertFile(db, {
-          path,
-          content_hash: `h-${path}`,
-          size: 1,
-          line_count: 1,
-          language: "ts",
-          last_modified: 0,
-          indexed_at: 0,
-        });
-        db.run(
-          `INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')`,
-          [path, count, count],
-        );
-      }
-
-      // A repository-level derived source exists, but Git can never recompute
-      // a churn row for an untracked path: that row is the user's by
-      // definition, so it must survive the rebuild that follows.
-      adoptLegacyIngestedChurn(db, {
-        derivedSourceAvailable: true,
-        trackedPaths: new Set(["tracked.ts"]),
-      });
-      expect(
-        db
-          .query(
-            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
-          )
-          .all(),
-      ).toEqual([{ file_path: "untracked.ts", commit_count: 42 }]);
-
-      // No Git answer at all while a derived source exists: nothing can tell a
-      // manual row from a derived one, so adoption refuses (see the refusal
-      // test below) instead of guessing.
-      const noGit = openCodemapDatabase(":memory:");
-      try {
-        createTables(noGit);
-        createIndexes(noGit);
-        noGit.run("ALTER TABLE file_churn DROP COLUMN source");
-        insertFile(noGit, {
-          path: "a.ts",
-          content_hash: "h-a.ts",
-          size: 1,
-          line_count: 1,
-          language: "ts",
-          last_modified: 0,
-          indexed_at: 0,
-        });
-        noGit.run(
-          "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
-        );
-        expect(
-          adoptLegacyIngestedChurn(noGit, {
-            derivedSourceAvailable: true,
-            trackedPaths: null,
-          }).ok,
-        ).toBe(false);
-        expect(noGit.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
-      } finally {
-        closeDb(noGit);
-      }
+        adoptLegacyIngestedChurn(db, {
+          trackedPaths: new Set(["a.ts", "b.ts", "c.ts"]),
+        }),
+      ).toEqual({ ok: true });
+      // Nothing is adopted: Git recomputes both rows.
+      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
     } finally {
       closeDb(db);
     }
   });
 
-  it("merges legacy adoption per row instead of aborting on a populated set", () => {
-    const db = openCodemapDatabase(":memory:");
+  it("stops when a legacy row's path is not tracked by Git", () => {
+    const db = legacyChurnDb([
+      ["tracked.ts", 7],
+      ["untracked.ts", 42],
+    ]);
     try {
-      createTables(db);
-      createIndexes(db);
-      db.run("ALTER TABLE file_churn DROP COLUMN source");
-      for (const [path, count] of [
-        ["a.ts", 1],
-        ["b.ts", 2],
-      ] as const) {
-        insertFile(db, {
-          path,
-          content_hash: `h-${path}`,
-          size: 1,
-          line_count: 1,
-          language: "ts",
-          last_modified: 0,
-          indexed_at: 0,
-        });
-        db.run(
-          `INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')`,
-          [path, count, count],
-        );
-      }
-      // A dev v41 index that already adopted one row: the rest must still be
-      // merged, not skipped because the preserved table is no longer empty.
-      db.run(
-        "INSERT INTO file_churn_ingest (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 1, 1, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')",
-      );
+      const result = adoptLegacyIngestedChurn(db, {
+        trackedPaths: new Set(["tracked.ts"]),
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      // Only the row Git cannot recompute is counted.
+      expect(result.error).toBe(legacyChurnRefusalMessage(1));
+      expect(result.error).toContain("not tracked");
+      expect(result.error).toContain("--discard-legacy-churn");
+      expect(result.error).toContain("codemap ingest-churn <your file>");
+      // Nothing was written, dropped, or guessed — not even a preserved row.
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "tracked.ts", commit_count: 7 },
+        { file_path: "untracked.ts", commit_count: 42 },
+      ]);
+      expect(db.query("SELECT 1 FROM file_churn_ingest").all()).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
 
-      adoptLegacyIngestedChurn(db, { derivedSourceAvailable: false });
+  it("stops when Git cannot list tracked paths at all", () => {
+    // A non-Git checkout, or a `git ls-files` that failed: no path can be
+    // proven recomputable, so the upgrade stops rather than guess.
+    const db = legacyChurnDb([["a.ts", 42]]);
+    try {
+      const result = adoptLegacyIngestedChurn(db, { trackedPaths: null });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toBe(legacyChurnRefusalMessage(1));
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "a.ts", commit_count: 42 },
+      ]);
+      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("--discard-legacy-churn proceeds and adopts nothing", () => {
+    const db = legacyChurnDb([
+      ["tracked.ts", 7],
+      ["untracked.ts", 42],
+    ]);
+    try {
+      // No Git probe at all: the user already answered the question.
       expect(
-        db
-          .query(
-            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
-          )
-          .all(),
-      ).toEqual([
-        { file_path: "a.ts", commit_count: 1 },
-        { file_path: "b.ts", commit_count: 2 },
+        adoptLegacyIngestedChurn(db, {
+          trackedPaths: () => {
+            throw new Error("must not probe Git when discarding");
+          },
+          discardLegacyChurn: true,
+        }),
+      ).toEqual({ ok: true });
+      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "tracked.ts", commit_count: 7 },
+        { file_path: "untracked.ts", commit_count: 42 },
       ]);
     } finally {
       closeDb(db);
     }
   });
 
-  it("refuses an unclassifiable legacy table and drops nothing", () => {
-    const setup = () => {
-      const db = openCodemapDatabase(":memory:");
-      createSchema(db);
-      db.run("ALTER TABLE file_churn DROP COLUMN source");
-      db.run("DROP TABLE file_churn_ingest");
-      insertFile(db, {
-        path: "a.ts",
-        content_hash: "h-a.ts",
-        size: 1,
-        line_count: 1,
-        language: "ts",
-        last_modified: 0,
-        indexed_at: 0,
-      });
-      db.run(
-        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
-      );
-      return db;
-    };
-
-    // A `churn.file` is configured (derived source) but Git cannot list tracked
-    // files (no repository): every row would look recomputable, so the rebuild
-    // must stop before `dropAll()` instead of silently dropping user data.
-    const refused = setup();
-    try {
-      const result = adoptLegacyIngestedChurn(refused, {
-        derivedSourceAvailable: true,
-        trackedPaths: null,
-      });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error).toBe(legacyChurnRefusalMessage(1));
-      expect(result.error).toContain("manual or derived");
-      expect(result.error).toContain("--discard-legacy-churn");
-      // Nothing was dropped and nothing was guessed — not even the preserved
-      // table: refusing writes nothing at all.
-      expect(
-        refused.query("SELECT commit_count FROM file_churn").all(),
-      ).toEqual([{ commit_count: 42 }]);
-      expect(
-        refused
-          .query(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
-          )
-          .get(),
-      ).toBeNull();
-    } finally {
-      closeDb(refused);
-    }
-
-    // The explicit opt-out proceeds; it is the old drop-them behaviour.
-    const discarded = setup();
-    try {
-      expect(
-        adoptLegacyIngestedChurn(discarded, {
-          derivedSourceAvailable: true,
-          trackedPaths: null,
-          discardLegacyChurn: true,
-        }).ok,
-      ).toBe(true);
-      expect(
-        discarded.query("SELECT 1 FROM file_churn_ingest").get(),
-      ).toBeNull();
-    } finally {
-      closeDb(discarded);
-    }
-  });
-
-  it("adopts on a legacy schema without running the current DDL", () => {
+  it("leaves a legacy schema alone instead of running the current DDL", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createSchema(db);
@@ -1095,16 +972,18 @@ describe("SQLite layer (in-memory)", () => {
 
       expect(schemaNeedsRebuild(db)).toBe(true);
       expect(
-        adoptLegacyIngestedChurn(db, { derivedSourceAvailable: false }),
+        adoptLegacyIngestedChurn(db, { trackedPaths: new Set(["a.ts"]) }),
       ).toEqual({ ok: true });
 
+      // A tracked-only legacy table needs no preserved copy: the rebuild keeps
+      // the shape exactly as it found it and Git recomputes the row.
       expect(
         db
           .query(
-            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
           )
-          .all(),
-      ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
+          .get(),
+      ).toBeNull();
       expect(
         db
           .query(
@@ -1112,8 +991,6 @@ describe("SQLite layer (in-memory)", () => {
           )
           .get(),
       ).toBeNull();
-      // `dropAll()` + `createTables()` is what repairs the shape; adoption
-      // leaves it exactly as it found it.
       expect(
         db
           .query(
@@ -1149,9 +1026,12 @@ describe("SQLite layer (in-memory)", () => {
         "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('b.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z', 'manual')",
       );
 
-      // A repository-level derived source must not matter: only `manual` rows
-      // are user data, and only the ones the preserved set is missing.
-      adoptLegacyIngestedChurn(db, { derivedSourceAvailable: true });
+      // Per-row provenance is exact, so Git is never consulted: only `manual`
+      // rows are user data, and only the ones the preserved set is missing.
+      const noProbe = () => {
+        throw new Error("must not probe Git when provenance is per row");
+      };
+      adoptLegacyIngestedChurn(db, { trackedPaths: noProbe });
       expect(
         db
           .query(
@@ -1162,7 +1042,7 @@ describe("SQLite layer (in-memory)", () => {
 
       // Idempotent: an existing preserved value wins.
       db.run("UPDATE file_churn_ingest SET commit_count = 7");
-      adoptLegacyIngestedChurn(db, { derivedSourceAvailable: true });
+      adoptLegacyIngestedChurn(db, { trackedPaths: noProbe });
       expect(
         db.query("SELECT commit_count FROM file_churn_ingest").all(),
       ).toEqual([{ commit_count: 7 }]);

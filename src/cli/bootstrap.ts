@@ -97,9 +97,10 @@ Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-d
 Options:
   --full          Full rebuild
   --discard-legacy-churn
-                  First rebuild of a pre-#380 index: drop churn rows that
-                  cannot be classified as manual or derived instead of
-                  stopping to ask. Only applies to a full rebuild.
+                  First rebuild of a pre-#380 index: drop the churn rows Git
+                  cannot recompute instead of stopping with a recovery
+                  message. Only applies to a full rebuild. Nothing is
+                  adopted: re-run \`codemap ingest-churn <your file>\` after.
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --performance   Print per-phase timing breakdown + top-10 slowest files
                   (full rebuild only)

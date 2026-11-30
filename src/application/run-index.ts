@@ -242,8 +242,8 @@ export interface RunIndexOptions {
   commit?: string;
   /**
    * `--discard-legacy-churn`: on the first rebuild of a pre-#380 index whose
-   * churn rows cannot be classified as manual or derived, drop them instead of
-   * stopping with a recovery message. See `adoptLegacyIngestedChurn`.
+   * churn rows Git cannot recompute, drop them instead of stopping with a
+   * recovery message. Nothing is adopted. See `adoptLegacyIngestedChurn`.
    */
   discardLegacyChurn?: boolean;
 }
