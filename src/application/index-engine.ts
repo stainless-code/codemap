@@ -871,11 +871,12 @@ export async function indexFiles(
     // every row Git can never recompute (untracked paths), and everything when
     // the pass has no derived churn source at all.
     adoptLegacyIngestedChurn(db, {
-      derivedSourceAvailable: hasDerivedChurnSource({
-        projectRoot: config.root,
-        churnFile: config.churn.file,
-      }),
-      trackedPaths: listGitTrackedFiles(config.root) ?? null,
+      derivedSourceAvailable: () =>
+        hasDerivedChurnSource({
+          projectRoot: config.root,
+          churnFile: config.churn.file,
+        }),
+      trackedPaths: () => listGitTrackedFiles(config.root) ?? null,
     });
     dropAll(db);
     createTables(db);

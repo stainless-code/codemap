@@ -2309,9 +2309,10 @@ export function fillIngestedChurnGaps(db: CodemapDatabase) {
 export function adoptLegacyIngestedChurn(
   db: CodemapDatabase,
   options: {
-    derivedSourceAvailable: boolean;
-    /** Paths Git tracks, or `null` when Git cannot answer. */
-    trackedPaths?: Set<string> | null;
+    /** A value, or a thunk evaluated only when legacy rows need a verdict. */
+    derivedSourceAvailable: boolean | (() => boolean);
+    /** Paths Git tracks, or `null` when Git cannot answer. May be a thunk. */
+    trackedPaths?: Set<string> | null | (() => Set<string> | null);
   },
 ) {
   const table = (name: string) =>
@@ -2337,15 +2338,24 @@ export function adoptLegacyIngestedChurn(
   }
   // Legacy rows carry no provenance. Adopt every path Git can never recompute
   // (untracked), plus everything when the pass has no derived source at all.
-  const tracked = options.trackedPaths ?? null;
-  const adopt = db
+  // The Git probes run only when there are legacy rows to judge, so an
+  // ordinary full rebuild spawns no extra processes.
+  const legacy = db
     .query<FileChurnRow>(`SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`)
-    .all()
-    .filter(
-      (r) =>
-        !options.derivedSourceAvailable ||
-        (tracked !== null && !tracked.has(r.file_path)),
-    );
+    .all();
+  if (legacy.length === 0) return;
+  const derived =
+    typeof options.derivedSourceAvailable === "function"
+      ? options.derivedSourceAvailable()
+      : options.derivedSourceAvailable;
+  const tracked = derived
+    ? ((typeof options.trackedPaths === "function"
+        ? options.trackedPaths()
+        : options.trackedPaths) ?? null)
+    : null;
+  const adopt = legacy.filter(
+    (r) => !derived || (tracked !== null && !tracked.has(r.file_path)),
+  );
   batchInsert(
     db,
     adopt,
