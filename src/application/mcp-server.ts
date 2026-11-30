@@ -366,7 +366,7 @@ function registerIngestChurnTool(server: McpServer, opts: ServerOpts): void {
     "ingest_churn",
     withToolAnnotations("ingest_churn", {
       description:
-        "Import precomputed git churn metrics into `file_churn` for non-git repos or CI fixtures. Same JSON envelope as `codemap ingest-churn` (no `--json` flag on MCP — payload is always JSON). Requires a prior index. Enables `churn-complexity-hotspots`. Args: `path` (required, relative to project root or absolute).",
+        "Import precomputed git churn metrics into `file_churn` for non-git repos or CI fixtures. Same JSON envelope as `codemap ingest-churn` (no `--json` flag on MCP — payload is always JSON). Requires a prior index. Rows are preserved as manual churn and fill only paths no derived source covers (a Git/config row is never overridden); re-ingesting updates manual values immediately. Enables `churn-complexity-hotspots`. Args: `path` (required, relative to project root or absolute).",
       inputSchema: ingestChurnArgsSchema,
     }),
     (args) => wrapToolResult(handleIngestChurn(args, opts.root)),

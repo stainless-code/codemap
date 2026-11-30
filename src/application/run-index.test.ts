@@ -17,7 +17,6 @@ import {
   createTables,
   getMeta,
   META_CHURN_CONFIG_FINGERPRINT,
-  META_CHURN_SOURCE,
   openDb,
   setMeta,
 } from "../db";
@@ -1109,6 +1108,12 @@ describe("runCodemapIndex", () => {
         options: { mode: "files" as const, files: ["b.ts"] },
       },
       {
+        name: "dev v41 index without churn provenance + --files",
+        arm: (db: CodemapDatabase) =>
+          db.run("ALTER TABLE file_churn DROP COLUMN source"),
+        options: { mode: "files" as const, files: ["b.ts"] },
+      },
+      {
         name: "SCHEMA_VERSION mismatch + --files",
         arm: (db: CodemapDatabase) => setMeta(db, "schema_version", "40"),
         options: { mode: "files" as const, files: ["b.ts"] },
@@ -1170,10 +1175,10 @@ describe("runCodemapIndex", () => {
             expect(
               db
                 .query(
-                  "SELECT commit_count, lines_added FROM file_churn WHERE file_path = 'a.ts'",
+                  "SELECT commit_count, lines_added, source FROM file_churn WHERE file_path = 'a.ts'",
                 )
                 .get(),
-            ).toEqual({ commit_count: 42, lines_added: 7 });
+            ).toEqual({ commit_count: 42, lines_added: 7, source: "manual" });
             expect(
               db
                 .query<{ n: number }>(
@@ -1215,11 +1220,11 @@ describe("runCodemapIndex", () => {
           // `git rev-parse HEAD` succeeded).
           db.run("DROP TABLE file_churn_ingest");
           db.run("DELETE FROM file_churn");
+          db.run("ALTER TABLE file_churn DROP COLUMN source");
           db.run(
             "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
           );
           expect(getMeta(db, META_CHURN_CONFIG_FINGERPRINT)).toBeUndefined();
-          expect(getMeta(db, META_CHURN_SOURCE)).toBeUndefined();
 
           db.run("DROP TABLE evented_calls");
           await runCodemapIndex(db, {
@@ -1285,7 +1290,6 @@ describe("runCodemapIndex", () => {
               )
               .get(),
           ).toEqual({ commit_count: 77 });
-          expect(getMeta(db, META_CHURN_SOURCE)).toBe("config");
 
           // Config key removed: the pass now has no derived source, but these
           // rows were never the user's — they must not become user data.
@@ -1299,6 +1303,92 @@ describe("runCodemapIndex", () => {
 
           expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
           expect(db.query("SELECT 1 FROM file_churn").get()).toBeNull();
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("keeps manual churn for an untracked file through a git-repo rebuild", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-git-untracked-"));
+      projectRoot = root;
+      try {
+        git(["init", "-q", "-b", "main"]);
+        git(["config", "user.email", "t@example.com"]);
+        git(["config", "user.name", "T"]);
+        git(["config", "commit.gpgsign", "false"]);
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        // Untracked: git can never derive a churn row for it.
+        writeFileSync(join(root, "manual.ts"), "export const m = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+        git(["add", "a.ts"]);
+        git(["commit", "-m", "seed", "--no-gpg-sign"]);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          writeFileSync(
+            join(root, "churn.json"),
+            JSON.stringify([
+              {
+                file_path: "manual.ts",
+                commit_count: 42,
+                weighted_commits: 40.5,
+                lines_added: 7,
+                lines_removed: 2,
+                last_commit_at: null,
+                churn_trend: null,
+                computed_at: "2026-06-10T00:00:00Z",
+              },
+            ]),
+          );
+          expect(
+            ingestChurnFromJsonFile(db, {
+              projectRoot: root,
+              path: "churn.json",
+              manual: true,
+            }).ok,
+          ).toBe(true);
+          expect(
+            db
+              .query(
+                "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42, source: "manual" });
+
+          // Same-version rebuild: adoption must use per-row provenance, not
+          // the presence of a repository-level derived source.
+          db.run("DROP TABLE evented_calls");
+          await runCodemapIndex(db, {
+            mode: "files",
+            files: ["a.ts"],
+            quiet: true,
+          });
+
+          expect(
+            db
+              .query(
+                "SELECT commit_count, source FROM file_churn WHERE file_path = 'manual.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42, source: "manual" });
+          expect(
+            db
+              .query("SELECT source FROM file_churn WHERE file_path = 'a.ts'")
+              .get(),
+          ).toEqual({ source: "git" });
+          // Exact provenance: only the hand-ingested row was adopted.
+          expect(
+            db
+              .query(
+                "SELECT file_path FROM file_churn_ingest ORDER BY file_path",
+              )
+              .all(),
+          ).toEqual([{ file_path: "manual.ts" }]);
         } finally {
           closeDb(db);
         }

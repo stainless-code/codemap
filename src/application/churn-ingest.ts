@@ -8,7 +8,6 @@ import {
   mergeFileChurnForPaths,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
-  META_CHURN_SOURCE,
   pruneFileChurnOrphans,
   replaceFileChurn,
   setMeta,
@@ -239,18 +238,16 @@ function stampChurnMeta(
     META_CHURN_CONFIG_FINGERPRINT,
     churnConfigFingerprint(halfLifeDays, since),
   );
-  setMeta(db, META_CHURN_SOURCE, "git");
 }
 
 /**
  * True when a pass has a derived churn source: a configured `churn.file`, or
  * usable Git history (a resolvable `HEAD`).
  *
- * `file_churn` itself no longer consults this — manual rows fill gaps and never
- * override, so every path is decided per row by `fillIngestedChurnGaps`. The
- * predicate survives for legacy adoption only: a pre-#380 index holding rows in
- * `file_churn` shares them with a derived source, so they are recomputable and
- * must not be promoted into user data.
+ * `file_churn` decides provenance per row (`source`), so this predicate is only
+ * for legacy adoption: a pre-#380 index without the column holding rows in
+ * `file_churn` cannot say which writer produced them, so a pass with a derived
+ * source keeps them derived instead of promoting them into user data.
  */
 export function hasDerivedChurnSource(options: {
   projectRoot: string;
@@ -339,7 +336,6 @@ export function ingestFileChurnFromGit(
   if (!existsSync(resolve(projectRoot, ".git"))) {
     const top = gitTopLevel(projectRoot);
     if (!top) {
-      if (!merge) replaceFileChurn(db, []);
       const reason = "skipped: not a git repository";
       if (!quiet) console.error(`[churn] ${reason}`);
       const fallback = tryConfigChurnFallback(
@@ -350,8 +346,9 @@ export function ingestFileChurnFromGit(
         churnFile,
       );
       if (fallback) return fallback;
-      // No derived churn source this pass: the preserved manual rows are the
-      // only churn data available, so they fill the emptied table's gaps.
+      // No derived churn source this pass: keep the derived rows already in
+      // `file_churn` (a transient Git loss must not wipe them) and let the
+      // preserved manual rows fill only the gaps.
       fillIngestedChurnGaps(db);
       return finish({ ok: false, rowCount: countFileChurn(db), reason });
     }
@@ -359,7 +356,6 @@ export function ingestFileChurnFromGit(
 
   const gitRootRaw = gitTopLevel(projectRoot);
   if (!gitRootRaw) {
-    if (!merge) replaceFileChurn(db, []);
     const reason = "skipped: git unavailable";
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
@@ -381,8 +377,10 @@ export function ingestFileChurnFromGit(
       .map((r) => r.path),
   );
   if (indexedPaths.size === 0) {
-    replaceFileChurn(db, []);
-    return finish({ ok: true, rowCount: 0 });
+    // Nothing to derive for an empty index: keep whatever rows survived and
+    // let the gap fill (which filters to indexed paths) decide visibility.
+    fillIngestedChurnGaps(db);
+    return finish({ ok: true, rowCount: countFileChurn(db) });
   }
 
   const gitRoot = resolveRealPath(gitRootRaw);
@@ -441,10 +439,10 @@ export function ingestFileChurnFromGit(
   const rows = accsToRows(byFile, computedAt);
 
   if (merge && scopePaths) {
-    mergeFileChurnForPaths(db, rows, scopePaths);
+    mergeFileChurnForPaths(db, rows, scopePaths, "git");
     pruneFileChurnOrphans(db);
   } else {
-    replaceFileChurn(db, rows);
+    replaceFileChurn(db, rows, "git");
   }
 
   const rowCount = countFileChurn(db);

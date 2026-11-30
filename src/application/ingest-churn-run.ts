@@ -5,7 +5,6 @@ import { isAbsolute, resolve } from "node:path";
 import {
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
-  META_CHURN_SOURCE,
   pruneFileChurnOrphans,
   replaceFileChurn,
   replaceIngestedFileChurn,
@@ -98,13 +97,13 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
  * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
  * replaces the preserved set in `file_churn_ingest`, which survives schema
  * rebuilds and fills `file_churn` gaps on every refresh. Manual rows never
- * override: for a path a derived source covers (Git, config `churn.file`) the
- * derived row stays and only the preserved copy changes. Config `churn.file`
- * passes `false`: the file is re-read on every index pass, so it rides the
- * derived replace path and must never become permanent user data.
- *
- * Both paths stamp `churn_source`, so a later rebuild can tell a config-derived
- * row (never adoptable as user data) from a hand-ingested one.
+ * override: a Git/config row for the same path stays and only the preserved
+ * copy changes. The ingest replaces the whole preserved set and deletes only
+ * `source = 'manual'` rows from `file_churn`, then gap-fills, so updated values
+ * reach recipes immediately and Git rows are never touched. Config
+ * `churn.file` passes `false`: the file is re-read on every index pass, so it
+ * rides the derived replace path (`source = 'config'`) and must never become
+ * permanent user data.
  */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
@@ -157,10 +156,9 @@ export function ingestChurnFromJsonFile(
   if (options.manual) {
     replaceIngestedFileChurn(db, kept);
   } else {
-    replaceFileChurn(db, kept);
+    replaceFileChurn(db, kept, "config");
   }
   pruneFileChurnOrphans(db);
-  setMeta(db, META_CHURN_SOURCE, options.manual ? "manual" : "config");
   const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: options.projectRoot,
     env: gitSpawnEnv(),

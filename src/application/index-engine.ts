@@ -837,11 +837,11 @@ export async function indexFiles(
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.
     resolver.refreshModuleResolution();
-    // Pre-#380 indexes can still hold manually ingested churn only in
-    // `file_churn`; adopt it into the preserved copy before dropAll removes it.
-    // Only a pass with no derived churn source can hold rows that are the
-    // user's alone — with Git/config those rows are recomputable and stay
-    // derived (the gap fill never overrides them).
+    // A rebuild drops `file_churn`; adopt manually ingested churn into the
+    // preserved copy first. A v41 index with `source` is exact (manual rows
+    // only). A legacy index without the column keeps the conservative rule:
+    // only a pass with no derived churn source can hold rows that are the
+    // user's alone.
     adoptLegacyIngestedChurn(db, {
       derivedSourceAvailable: hasDerivedChurnSource({
         projectRoot: config.root,

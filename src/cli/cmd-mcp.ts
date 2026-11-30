@@ -97,7 +97,8 @@ Tools (21; snake_case — mirrors CLI verbs where a shell twin exists):
   list_baselines       Catalog of saved baselines.
   drop_baseline        Delete a baseline.
   ingest_coverage      Load Istanbul/LCOV/V8 coverage into the index.
-  ingest_churn         Load precomputed file_churn JSON into the index.
+  ingest_churn         Load precomputed file_churn JSON into the index
+                       (manual rows fill only paths no derived source covers).
   context              Project bootstrap envelope.
   validate             Hash drift rows (stale/missing/unindexed/rejected + reason).
   show                 Symbol metadata: file:line + signature.

@@ -18,7 +18,6 @@ import {
   insertFile,
   insertSymbols,
   listQueryBaselines,
-  META_CHURN_SOURCE,
   replaceFileChurn,
   replaceIngestedFileChurn,
   adoptLegacyIngestedChurn,
@@ -151,6 +150,32 @@ describe("SQLite layer (in-memory)", () => {
         { name: "banned_call_rules" },
         { name: "banned_import_rules" },
       ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("refuses earlier v41 indexes missing churn provenance and rebuilds once", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      // A dev v41 index built before `file_churn.source` existed. SCHEMA_VERSION
+      // is still 41 (v41 is unreleased), so the same-version check must catch it.
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(
+        db
+          .query(
+            "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
+          )
+          .get(),
+      ).toEqual({ name: "source" });
+      expect(schemaNeedsRebuild(db)).toBe(false);
     } finally {
       closeDb(db);
     }
@@ -698,10 +723,12 @@ describe("SQLite layer (in-memory)", () => {
   it("adopts legacy file_churn rows only when no derived source exists", () => {
     const legacyRow =
       "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')";
-    const setup = () => {
+    // A pre-#380 index: no `source` column, so provenance is unknowable.
+    const setupLegacy = () => {
       const db = openCodemapDatabase(":memory:");
       createTables(db);
       createIndexes(db);
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
       insertFile(db, {
         path: "a.ts",
         content_hash: "h-a.ts",
@@ -715,7 +742,7 @@ describe("SQLite layer (in-memory)", () => {
       return db;
     };
 
-    const derived = setup();
+    const derived = setupLegacy();
     try {
       adoptLegacyIngestedChurn(derived, { derivedSourceAvailable: true });
       expect(derived.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
@@ -723,19 +750,9 @@ describe("SQLite layer (in-memory)", () => {
       closeDb(derived);
     }
 
-    const configWrote = setup();
-    try {
-      setMeta(configWrote, META_CHURN_SOURCE, "config");
-      adoptLegacyIngestedChurn(configWrote, { derivedSourceAvailable: false });
-      expect(
-        configWrote.query("SELECT 1 FROM file_churn_ingest").get(),
-      ).toBeNull();
-    } finally {
-      closeDb(configWrote);
-    }
-
-    // Pre-#380 manual ingest: no provenance key, no `json|` marker either.
-    const legacy = setup();
+    // Pre-#380 manual ingest on a non-git root: no provenance key, no `json|`
+    // marker either, but no derived source can recompute the row.
+    const legacy = setupLegacy();
     try {
       adoptLegacyIngestedChurn(legacy, { derivedSourceAvailable: false });
       expect(
@@ -747,6 +764,51 @@ describe("SQLite layer (in-memory)", () => {
       ).toEqual({ commit_count: 42 });
     } finally {
       closeDb(legacy);
+    }
+  });
+
+  it("adopts only manual rows from a v41 index with per-row provenance", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      for (const path of ["a.ts", "b.ts"]) {
+        insertFile(db, {
+          path,
+          content_hash: `h-${path}`,
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+      }
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('a.ts', 1, 1, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z', 'git')",
+      );
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('b.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z', 'manual')",
+      );
+
+      // A repository-level derived source must not matter: only `manual` rows
+      // are user data, and only the ones the preserved set is missing.
+      adoptLegacyIngestedChurn(db, { derivedSourceAvailable: true });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "b.ts", commit_count: 42 }]);
+
+      // Idempotent: an existing preserved value wins.
+      db.run("UPDATE file_churn_ingest SET commit_count = 7");
+      adoptLegacyIngestedChurn(db, { derivedSourceAvailable: true });
+      expect(
+        db.query("SELECT commit_count FROM file_churn_ingest").all(),
+      ).toEqual([{ commit_count: 7 }]);
+    } finally {
+      closeDb(db);
     }
   });
 

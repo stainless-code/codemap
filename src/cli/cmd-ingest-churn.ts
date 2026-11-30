@@ -15,9 +15,11 @@ export function printIngestChurnCmdHelp(): void {
 
 Import precomputed git churn metrics into \`file_churn\` for non-git
 repositories or CI fixtures (same JSON shape as config \`churn.file\`).
-Replaces the ingested set and fills \`file_churn\` only where no derived
-row exists — a Git/config row is never overridden, so include every
-indexed path you want carried. Enables \`churn-complexity-hotspots\`.
+Replaces the ingested set: rows you ingest are preserved as manual churn
+and fill \`file_churn\` only where no derived row exists — a Git/config
+row is never overridden. Re-ingesting updates the values immediately and
+a smaller set removes only manual rows. Enables
+\`churn-complexity-hotspots\`.
 JSON must be an array of objects with \`file_path\`, \`commit_count\`,
 \`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (default
 0), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |

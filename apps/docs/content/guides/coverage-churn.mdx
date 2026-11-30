@@ -30,7 +30,7 @@ Git history fills `file_churn` on each index by default. For fixtures or non-git
 codemap ingest-churn churn.json --json
 ```
 
-Config `churn.file` can replace git-derived churn. MCP: `ingest_churn`.
+Config `churn.file` can replace git-derived churn. Manually ingested rows are preserved and fill only paths no derived source covers, so a Git/config row always wins and re-ingesting updates the manual values immediately. MCP: `ingest_churn`.
 
 ## Recipes that unlock
 

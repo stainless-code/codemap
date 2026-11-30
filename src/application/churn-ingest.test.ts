@@ -851,6 +851,115 @@ describe("ingested churn preservation", () => {
     }
   });
 
+  // Finding (1): dropping a path from the manual set must not delete a
+  // Git-derived row for it — the manual ingest never wrote that row.
+  it("a smaller manual re-ingest keeps git-derived rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-smaller-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+
+      ingest(
+        db,
+        churnRows([
+          ["src/a.ts", 42],
+          ["src/manual.ts", 42],
+        ]),
+      );
+      // Smaller set: src/a.ts is no longer hand-ingested.
+      ingest(db, churnRows([["src/manual.ts", 7]]));
+
+      // Git still owns src/a.ts.
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 7 });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "src/manual.ts", commit_count: 7 }]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (2): re-ingesting updated metrics must reach `file_churn`
+  // immediately, not wait for the next index pass.
+  it("re-ingesting updated values updates file_churn immediately", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-reingest-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/manual.ts"]);
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+
+      ingest(db, churnRows([["src/manual.ts", 99]]));
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 99 });
+      expect(
+        db
+          .query(
+            "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'src/manual.ts'",
+          )
+          .get(),
+      ).toEqual({ commit_count: 99 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (3): provenance is per row, not a meta key naming the invoked
+  // writer. A manual ingest in a Git repo leaves the Git row `git` and the
+  // untracked row `manual`.
+  it("records churn provenance per row instead of a writer marker", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-provenance-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      expect(
+        db
+          .query("SELECT file_path, source FROM file_churn ORDER BY file_path")
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", source: "git" },
+        { file_path: "src/manual.ts", source: "manual" },
+      ]);
+      expect(getMeta(db, "churn_source")).toBeUndefined();
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("non-git refresh keeps manually ingested rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-nogit-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
