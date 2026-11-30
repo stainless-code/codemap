@@ -26,6 +26,24 @@ function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
   return typeof line === "number" ? line : 0;
 }
 
+/**
+ * Name of the nearest enclosing class scope, or NULL when the walk sits inside
+ * a class expression (which pushes no class scope) or outside any class.
+ */
+function enclosingClassName(
+  scopes: ScopeTracker,
+  fromLocalId: number,
+): string | null {
+  const recorded = scopes.getRecorded();
+  let localId = recorded[fromLocalId]?.parent_local_id ?? null;
+  while (localId !== null) {
+    const scope = recorded[localId];
+    if (scope?.kind === "class") return scope.owner_symbol_name;
+    localId = scope?.parent_local_id ?? null;
+  }
+  return null;
+}
+
 export function createScopeTracker(filePath: string): ScopeTracker {
   let stack: { name: string; localId: number }[] = [];
   let scopeStr = "";
@@ -146,15 +164,27 @@ export const scopesExtractor: TierExtractor = {
         // Method bodies are FunctionExpression — mark them too so the
         // arrow handler doesn't re-push.
         if (node.value) ctx.claimedScopeNodes.add(node.value);
-        // Constructor params already emitted as class-scope symbols by
-        // symbolsExtractor.ClassDeclaration — skip to avoid duplicates.
-        if (node.kind !== "constructor" && node.value?.params?.length) {
-          const ownerKind =
-            node.kind === "get"
+        if (node.value?.params?.length) {
+          // #384: constructor parameters bind inside the constructor body
+          // only — parameter properties are reached as `this.x` — so they are
+          // filed on the constructor's own method scope, like any other
+          // method's parameters. One scope walk then answers bindings and the
+          // evented-call resolver alike: a sibling method never sees them and
+          // falls through to the module binding of the same name.
+          const isConstructor = node.kind === "constructor";
+          const ownerKind = isConstructor
+            ? "constructor"
+            : node.kind === "get"
               ? "getter"
               : node.kind === "set"
                 ? "setter"
                 : "method";
+          // `function_params` keys a constructor's parameters by its class, so
+          // keep that owner name when there is one (class expressions have no
+          // class scope, so they report the method name).
+          const ownerName = isConstructor
+            ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
+            : name;
           pushTypeParams(
             node.value.typeParameters,
             scopes.currentLocalId(),
@@ -164,7 +194,7 @@ export const scopesExtractor: TierExtractor = {
           pushParams(
             node.value.params,
             scopes.currentLocalId(),
-            name,
+            ownerName,
             ctx,
             jsDocComments,
             source,

@@ -444,8 +444,8 @@ describe("callback synthesis integration — module-scope registrations", () => 
 });
 
 /**
- * Constructor parameters are filed at the class scope, so a scope walk from a
- * sibling method must not treat them as visible bindings.
+ * Constructor parameters are filed on the constructor's own method scope, so a
+ * scope walk from a sibling method never treats them as visible bindings.
  */
 const CONSTRUCTOR_SCOPE_FILES: Record<string, string> = {
   "constructor-scope.ts": `import { bus } from "./local-emitter";
