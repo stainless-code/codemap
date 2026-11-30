@@ -2310,11 +2310,11 @@ export type AdoptLegacyChurnResult =
       error: string;
     };
 
-/** Recovery text for a legacy index whose churn rows Git cannot recompute. */
+/** Recovery text for a legacy index whose churn rows nothing can recompute. */
 export function legacyChurnRefusalMessage(rowCount: number): string {
   const one = rowCount === 1;
   const them = one ? "it" : "them";
-  return `this index holds ${rowCount} churn row${one ? "" : "s"} from an older version that may include manually ingested data, and Git cannot recompute ${them} (the path is not tracked, or Git could not list the tracked paths). Nothing was dropped. Re-run \`codemap --full --discard-legacy-churn\` to drop ${them}, then \`codemap ingest-churn <your file>\` to restore the values you ingested by hand.`;
+  return `this index holds ${rowCount} churn row${one ? "" : "s"} from an older version that may include manually ingested data, and the churn refresh this rebuild runs (Git history, or a configured \`churn.file\`) produces no row for ${them}. Nothing was dropped. Keep your churn JSON (or a copy of the values you ingested) first, then re-run \`codemap --full --discard-legacy-churn\` to drop ${them} and \`codemap ingest-churn <your file>\` to restore the values you ingested by hand.`;
 }
 
 /**
@@ -2323,23 +2323,32 @@ export function legacyChurnRefusalMessage(rowCount: number): string {
  *
  * A v41 index that records `file_churn.source` is exact: copy only rows tagged
  * `manual` that the preserved set is missing, before `dropAll()` removes them.
- * No guessing and no Git probe — a Git/config row never becomes user data.
+ * No guessing and no probe — a Git/config row never becomes user data.
  *
  * A legacy index without the column (pre-#380 v40, or a dev v41 built before
  * provenance) cannot say who wrote a row, so no row is ever classified or
  * adopted: promoting a Git-recomputable row would turn derived churn into
  * permanent user data, and `dropAll()` would silently destroy a hand-ingested
- * one. The rebuild therefore proceeds only when Git can recompute **every**
- * row — every `file_churn.file_path` is tracked. Otherwise it returns
- * `{ ok: false }` with a recovery message and writes nothing, so the caller
- * stops before `dropAll()`. `discardLegacyChurn` is the explicit opt-out: it
- * proceeds and adopts nothing.
+ * one. The rebuild therefore proceeds only when the derived refresh it runs
+ * **produces a row for every** legacy `file_churn.file_path` — the caller
+ * computes those paths without writing (`previewDerivedFileChurn`). Tracked-path
+ * membership is not the test: a file only staged in the Git index, or one whose
+ * commits all predate `churn.since`, is tracked yet yields no derived row, so
+ * its legacy value would be dropped with nothing to replace it. Otherwise it
+ * returns `{ ok: false }` with a recovery message and writes nothing, so the
+ * caller stops before `dropAll()`. `discardLegacyChurn` is the explicit opt-out:
+ * it proceeds and adopts nothing.
  */
 export function adoptLegacyIngestedChurn(
   db: CodemapDatabase,
   options: {
-    /** Paths Git tracks, or `null` when Git cannot answer. May be a thunk. */
-    trackedPaths?: Set<string> | null | (() => Set<string> | null);
+    /**
+     * Paths the derived churn refresh this rebuild runs produces a row for,
+     * computed without writing. A legacy row is safe to drop only when its path
+     * is in here; an absent set means nothing is recomputable. May be a thunk, so
+     * an ordinary rebuild spawns no extra process.
+     */
+    derivedPaths?: Set<string> | (() => Set<string>);
     /** `--discard-legacy-churn`: drop legacy rows instead of stopping. */
     discardLegacyChurn?: boolean;
   },
@@ -2367,21 +2376,18 @@ export function adoptLegacyIngestedChurn(
     );
     return { ok: true };
   }
-  // Legacy rows carry no provenance: never classify, never adopt. The Git probe
-  // runs only when there are rows to judge and the user has not opted out, so an
-  // ordinary full rebuild spawns no extra process.
+  // Legacy rows carry no provenance: never classify, never adopt. The derived
+  // rows are computed only when there are rows to judge and the user has not
+  // opted out, so an ordinary full rebuild spawns no extra process.
   const legacy = db
     .query<FileChurnRow>(`SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`)
     .all();
   if (legacy.length === 0 || options.discardLegacyChurn) return { ok: true };
-  const tracked =
-    (typeof options.trackedPaths === "function"
-      ? options.trackedPaths()
-      : options.trackedPaths) ?? null;
-  const unrecomputable =
-    tracked === null
-      ? legacy.length
-      : legacy.filter((r) => !tracked.has(r.file_path)).length;
+  const derived =
+    typeof options.derivedPaths === "function"
+      ? options.derivedPaths()
+      : (options.derivedPaths ?? new Set<string>());
+  const unrecomputable = legacy.filter((r) => !derived.has(r.file_path)).length;
   if (unrecomputable > 0) {
     return { ok: false, error: legacyChurnRefusalMessage(unrecomputable) };
   }

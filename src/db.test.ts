@@ -802,9 +802,10 @@ describe("SQLite layer (in-memory)", () => {
 
         // Must not take the provenance branch (which would run
         // `WHERE source = 'manual'` against a table without the column), and
-        // must not adopt: Git tracks the row, so Git recomputes it.
+        // must not adopt: the derived refresh rewrites the row, so nothing is
+        // copied.
         expect(
-          adoptLegacyIngestedChurn(db, { trackedPaths: new Set(["a.ts"]) }),
+          adoptLegacyIngestedChurn(db, { derivedPaths: new Set(["a.ts"]) }),
         ).toEqual({ ok: true });
         // No preserved table: adoption never ran, so nothing was created.
         expect(
@@ -815,10 +816,11 @@ describe("SQLite layer (in-memory)", () => {
             .get() ?? null,
         ).toBeNull();
 
-        // Git cannot answer, so nothing proves the row recomputable: stop.
-        expect(adoptLegacyIngestedChurn(db, { trackedPaths: null }).ok).toBe(
-          false,
-        );
+        // Nothing produces a derived row, so nothing proves the row
+        // recomputable: stop.
+        expect(
+          adoptLegacyIngestedChurn(db, { derivedPaths: new Set() }).ok,
+        ).toBe(false);
       } finally {
         db.close();
       }
@@ -856,7 +858,7 @@ describe("SQLite layer (in-memory)", () => {
       )
       .all();
 
-  it("rebuilds silently when every legacy row is a Git-tracked path", () => {
+  it("rebuilds when the derived refresh produces a row for every legacy path", () => {
     const db = legacyChurnDb([
       ["a.ts", 1],
       ["b.ts", 2],
@@ -864,36 +866,37 @@ describe("SQLite layer (in-memory)", () => {
     try {
       expect(
         adoptLegacyIngestedChurn(db, {
-          trackedPaths: new Set(["a.ts", "b.ts", "c.ts"]),
+          derivedPaths: new Set(["a.ts", "b.ts", "c.ts"]),
         }),
       ).toEqual({ ok: true });
-      // Nothing is adopted: Git recomputes both rows.
+      // Nothing is adopted: the rebuild rewrites both rows.
       expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
     } finally {
       closeDb(db);
     }
   });
 
-  it("stops when a legacy row's path is not tracked by Git", () => {
+  it("stops when the derived refresh produces no row for a legacy path", () => {
     const db = legacyChurnDb([
-      ["tracked.ts", 7],
-      ["untracked.ts", 42],
+      ["derived.ts", 7],
+      ["manual.ts", 42],
     ]);
     try {
       const result = adoptLegacyIngestedChurn(db, {
-        trackedPaths: new Set(["tracked.ts"]),
+        derivedPaths: new Set(["derived.ts"]),
       });
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      // Only the row Git cannot recompute is counted.
+      // Only the row nothing rewrites is counted.
       expect(result.error).toBe(legacyChurnRefusalMessage(1));
-      expect(result.error).toContain("not tracked");
+      expect(result.error).toContain("produces no row");
+      expect(result.error).toContain("Keep your churn JSON");
       expect(result.error).toContain("--discard-legacy-churn");
       expect(result.error).toContain("codemap ingest-churn <your file>");
       // Nothing was written, dropped, or guessed — not even a preserved row.
       expect(churnRowsOf(db)).toEqual([
-        { file_path: "tracked.ts", commit_count: 7 },
-        { file_path: "untracked.ts", commit_count: 42 },
+        { file_path: "derived.ts", commit_count: 7 },
+        { file_path: "manual.ts", commit_count: 42 },
       ]);
       expect(db.query("SELECT 1 FROM file_churn_ingest").all()).toEqual([]);
     } finally {
@@ -901,12 +904,12 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("stops when Git cannot list tracked paths at all", () => {
-    // A non-Git checkout, or a `git ls-files` that failed: no path can be
-    // proven recomputable, so the upgrade stops rather than guess.
+  it("stops when nothing is recomputable at all", () => {
+    // A non-Git checkout with no loadable `churn.file`: no path can be proven
+    // recomputable, so the upgrade stops rather than guess.
     const db = legacyChurnDb([["a.ts", 42]]);
     try {
-      const result = adoptLegacyIngestedChurn(db, { trackedPaths: null });
+      const result = adoptLegacyIngestedChurn(db, { derivedPaths: new Set() });
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.error).toBe(legacyChurnRefusalMessage(1));
@@ -921,23 +924,23 @@ describe("SQLite layer (in-memory)", () => {
 
   it("--discard-legacy-churn proceeds and adopts nothing", () => {
     const db = legacyChurnDb([
-      ["tracked.ts", 7],
-      ["untracked.ts", 42],
+      ["derived.ts", 7],
+      ["manual.ts", 42],
     ]);
     try {
-      // No Git probe at all: the user already answered the question.
+      // No derived-row computation at all: the user already answered.
       expect(
         adoptLegacyIngestedChurn(db, {
-          trackedPaths: () => {
-            throw new Error("must not probe Git when discarding");
+          derivedPaths: () => {
+            throw new Error("must not compute derived rows when discarding");
           },
           discardLegacyChurn: true,
         }),
       ).toEqual({ ok: true });
       expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
       expect(churnRowsOf(db)).toEqual([
-        { file_path: "tracked.ts", commit_count: 7 },
-        { file_path: "untracked.ts", commit_count: 42 },
+        { file_path: "derived.ts", commit_count: 7 },
+        { file_path: "manual.ts", commit_count: 42 },
       ]);
     } finally {
       closeDb(db);
@@ -972,11 +975,11 @@ describe("SQLite layer (in-memory)", () => {
 
       expect(schemaNeedsRebuild(db)).toBe(true);
       expect(
-        adoptLegacyIngestedChurn(db, { trackedPaths: new Set(["a.ts"]) }),
+        adoptLegacyIngestedChurn(db, { derivedPaths: new Set(["a.ts"]) }),
       ).toEqual({ ok: true });
 
-      // A tracked-only legacy table needs no preserved copy: the rebuild keeps
-      // the shape exactly as it found it and Git recomputes the row.
+      // A recomputable legacy table needs no preserved copy: the rebuild keeps
+      // the shape exactly as it found it and the derived refresh rewrites it.
       expect(
         db
           .query(
@@ -1026,12 +1029,15 @@ describe("SQLite layer (in-memory)", () => {
         "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('b.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z', 'manual')",
       );
 
-      // Per-row provenance is exact, so Git is never consulted: only `manual`
-      // rows are user data, and only the ones the preserved set is missing.
+      // Per-row provenance is exact, so no derived rows are computed: only
+      // `manual` rows are user data, and only the ones the preserved set is
+      // missing.
       const noProbe = () => {
-        throw new Error("must not probe Git when provenance is per row");
+        throw new Error(
+          "must not compute derived rows when provenance is per row",
+        );
       };
-      adoptLegacyIngestedChurn(db, { trackedPaths: noProbe });
+      adoptLegacyIngestedChurn(db, { derivedPaths: noProbe });
       expect(
         db
           .query(
@@ -1042,7 +1048,7 @@ describe("SQLite layer (in-memory)", () => {
 
       // Idempotent: an existing preserved value wins.
       db.run("UPDATE file_churn_ingest SET commit_count = 7");
-      adoptLegacyIngestedChurn(db, { trackedPaths: noProbe });
+      adoptLegacyIngestedChurn(db, { derivedPaths: noProbe });
       expect(
         db.query("SELECT commit_count FROM file_churn_ingest").all(),
       ).toEqual([{ commit_count: 7 }]);

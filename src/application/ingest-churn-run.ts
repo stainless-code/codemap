@@ -162,6 +162,70 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
 }
 
 /**
+ * Read, parse and normalize a churn JSON payload. Writes nothing, so a caller
+ * can ask what the payload would contribute before replacing anything.
+ */
+function loadChurnPayload(
+  projectRoot: string,
+  path: string,
+):
+  | {
+      ok: true;
+      absPath: string;
+      rows: FileChurnRow[];
+      normalized: FileChurnRow[];
+    }
+  | { ok: false; error: string } {
+  const absPath = isAbsolute(path) ? path : resolve(projectRoot, path);
+  if (!existsSync(absPath)) {
+    return { ok: false, error: `churn file not found: ${absPath}` };
+  }
+  let rows: FileChurnRow[];
+  try {
+    rows = parseChurnJsonPayload(
+      JSON.parse(readFileSync(absPath, "utf-8")) as unknown,
+    );
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+  if (rows.length === 0) {
+    return { ok: false, error: "churn JSON must contain at least one row" };
+  }
+  return {
+    ok: true,
+    absPath,
+    rows,
+    normalized: normalizeChurnRows(projectRoot, rows),
+  };
+}
+
+/**
+ * Paths a configured `churn.file` payload would contribute as derived `config`
+ * rows for `indexedPaths` — the read-only half of the config ingest, so a
+ * legacy-upgrade gate can ask what the refresh would write without writing it.
+ *
+ * Empty when the file cannot be loaded or parsed, or when no row matches an
+ * indexed path: the cases where the config branch writes no derived row either.
+ */
+export function previewConfigChurnPaths(options: {
+  projectRoot: string;
+  churnFile: string | null;
+  indexedPaths: Set<string>;
+}): Set<string> {
+  if (!options.churnFile) return new Set();
+  const loaded = loadChurnPayload(options.projectRoot, options.churnFile);
+  if (!loaded.ok) return new Set();
+  return new Set(
+    loaded.normalized
+      .map((r) => r.file_path)
+      .filter((path) => options.indexedPaths.has(path)),
+  );
+}
+
+/**
  * Load churn rows from JSON and write them to `file_churn` (indexed paths only).
  *
  * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
@@ -191,29 +255,9 @@ export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
   options: { projectRoot: string; path: string; manual?: boolean },
 ): IngestChurnRunResult {
-  const absPath = isAbsolute(options.path)
-    ? options.path
-    : resolve(options.projectRoot, options.path);
-  if (!existsSync(absPath)) {
-    return { ok: false, error: `churn file not found: ${absPath}` };
-  }
-  let rows: FileChurnRow[];
-  try {
-    rows = parseChurnJsonPayload(
-      JSON.parse(readFileSync(absPath, "utf-8")) as unknown,
-    );
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-
-  if (rows.length === 0) {
-    return { ok: false, error: "churn JSON must contain at least one row" };
-  }
-
-  const normalized = normalizeChurnRows(options.projectRoot, rows);
+  const loaded = loadChurnPayload(options.projectRoot, options.path);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
+  const { rows, normalized, absPath } = loaded;
   const indexed = new Set(
     db
       .query<{ path: string }>("SELECT path FROM files")

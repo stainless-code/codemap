@@ -1073,7 +1073,11 @@ describe("ingested churn preservation", () => {
       // The manual row is preserved, but the derived row is what recipes see.
       expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
       expect(
-        db.query("SELECT commit_count FROM file_churn_ingest").get("src/a.ts"),
+        db
+          .query(
+            "SELECT commit_count FROM file_churn_ingest WHERE file_path = ?",
+          )
+          .get("src/a.ts"),
       ).toEqual({ commit_count: 42 });
 
       // A scoped merge on an unrelated file must not resurrect the manual value

@@ -21,20 +21,30 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
-import { ingestChurnFromConfigPath } from "./ingest-churn-run";
+import {
+  ingestChurnFromConfigPath,
+  previewConfigChurnPaths,
+} from "./ingest-churn-run";
 
 export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
 const MIN_COMMITS_FOR_TREND = 4;
 const TREND_ACCELERATING_RATIO = 0.6;
 const TREND_COOLING_RATIO = 0.4;
 
-/** Strip inherited GIT_* so subprocess targets the resolved repo root. */
+/**
+ * Strip inherited GIT_* so subprocess targets the resolved repo root, and pin a
+ * fixed locale: `probeGitWorkTree` classifies Git's "not a git repository"
+ * diagnostic by matching English stderr text, so a localized Git must not be
+ * able to change the answer (`listGitFiles` pins `LC_ALL` for the same reason).
+ */
 function gitSpawnEnv(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (k.startsWith("GIT_")) continue;
     e[k] = v;
   }
+  e.LC_ALL = "C";
+  e.LANG = "C";
   return e;
 }
 
@@ -310,6 +320,42 @@ function optionalRuntimeChurnFile(): string | null {
 }
 
 /**
+ * `git log --numstat` over the project pathspec (or `scopePaths`), limited to
+ * `<since>..HEAD` when `since` is set. Shared by the refresh and by
+ * {@link previewDerivedFileChurn}, so the legacy gate judges exactly the rows
+ * the refresh would write.
+ */
+function runGitNumstatLog(
+  gitRootRaw: string,
+  projectPrefix: string,
+  since: string | null,
+  scopePaths?: string[],
+): { ok: true; stdout: string } | { ok: false; stderr: string } {
+  const pathspecArgs =
+    scopePaths !== undefined
+      ? scopePaths.map((p) => indexedToGitPath(p, projectPrefix))
+      : [projectPrefix === "" || projectPrefix === "." ? "." : projectPrefix];
+  const logArgs = [
+    "log",
+    "--numstat",
+    "--format=COMMIT %H %ct",
+    ...(since ? [`${since}..HEAD`] : []),
+    "--",
+    ...pathspecArgs,
+  ];
+  const log = spawnSync("git", logArgs, {
+    cwd: gitRootRaw,
+    env: gitSpawnEnv(),
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (log.status !== 0) {
+    return { ok: false, stderr: log.stderr?.toString().trim() || "unknown" };
+  }
+  return { ok: true, stdout: log.stdout };
+}
+
+/**
  * Populate `file_churn` from `git log --numstat` scoped to indexed paths.
  */
 export function ingestFileChurnFromGit(
@@ -388,33 +434,15 @@ export function ingestFileChurnFromGit(
   const gitRoot = resolveRealPath(gitRootRaw);
   const projectPrefix = toPosix(relative(gitRoot, projectRoot));
 
-  let pathspecArgs: string[];
-  let scopeFilter: Set<string> | undefined;
-  if (merge && scopePaths) {
-    scopeFilter = new Set(scopePaths);
-    pathspecArgs = scopePaths.map((p) => indexedToGitPath(p, projectPrefix));
-  } else {
-    pathspecArgs = [
-      projectPrefix === "" || projectPrefix === "." ? "." : projectPrefix,
-    ];
-  }
-
-  const logArgs = [
-    "log",
-    "--numstat",
-    "--format=COMMIT %H %ct",
-    ...(since ? [`${since}..HEAD`] : []),
-    "--",
-    ...pathspecArgs,
-  ];
-  const log = spawnSync("git", logArgs, {
-    cwd: gitRootRaw,
-    env: gitSpawnEnv(),
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (log.status !== 0) {
-    const reason = `skipped: git log failed (${log.stderr?.toString().trim() || "unknown"})`;
+  const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
+  const log = runGitNumstatLog(
+    gitRootRaw,
+    projectPrefix,
+    since,
+    merge ? scopePaths : undefined,
+  );
+  if (!log.ok) {
+    const reason = `skipped: git log failed (${log.stderr})`;
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
       db,
@@ -455,6 +483,67 @@ export function ingestFileChurnFromGit(
   }
   stampChurnMeta(db, projectRoot, halfLife, since);
   return finish({ ok: true, rowCount });
+}
+
+/**
+ * Paths the derived churn refresh of a full rebuild would write, computed
+ * without writing anything.
+ *
+ * A rebuild drops `file_churn`, so a legacy row without provenance is only safe
+ * to drop when the refresh that follows the rebuild rewrites a row for its path.
+ * "Git could list the path" is not that: a file only staged in Git's index, or a
+ * tracked path whose commits all predate `churn.since`, yields no `git log` row
+ * at all. This walks the same decision tree as `refreshFileChurn` (config
+ * `churn.file` first, then Git) through the same `runGitNumstatLog` /
+ * `parseGitNumstatLog` / `previewConfigChurnPaths` code, so the gate and the
+ * write cannot disagree.
+ *
+ * An empty set means no pass can replace anything: a config file that does not
+ * load or matches no indexed path, a Git that cannot answer, a failed `git log`,
+ * or an empty index. Every path is then unrecomputable, so a legacy row stops
+ * the rebuild rather than being guessed at.
+ */
+export function previewDerivedFileChurn(
+  db: CodemapDatabase,
+  options: {
+    projectRoot: string;
+    churnFile?: string | null;
+    halfLifeDays?: number;
+    since?: string | null;
+  },
+): Set<string> {
+  const projectRoot = resolveRealPath(resolve(options.projectRoot));
+  const halfLife = options.halfLifeDays ?? DEFAULT_CHURN_HALF_LIFE_DAYS;
+  const since = options.since?.trim() || null;
+  const churnFile =
+    options.churnFile === undefined
+      ? optionalRuntimeChurnFile()
+      : options.churnFile;
+  const indexedPaths = new Set(
+    db
+      .query<{ path: string }>("SELECT path FROM files")
+      .all()
+      .map((r) => r.path),
+  );
+  if (churnFile) {
+    return previewConfigChurnPaths({ projectRoot, churnFile, indexedPaths });
+  }
+  if (indexedPaths.size === 0) return new Set();
+  const probe = probeGitWorkTree(projectRoot);
+  if (probe.kind !== "worktree") return new Set();
+  const projectPrefix = toPosix(
+    relative(resolveRealPath(probe.root), projectRoot),
+  );
+  const log = runGitNumstatLog(probe.root, projectPrefix, since);
+  if (!log.ok) return new Set();
+  const byFile = parseGitNumstatLog(log.stdout, {
+    indexedPaths,
+    projectPrefix,
+    halfLife,
+  });
+  return new Set(
+    accsToRows(byFile, new Date().toISOString()).map((r) => r.file_path),
+  );
 }
 
 /** Index-time churn refresh — git-native with config JSON fallback. */

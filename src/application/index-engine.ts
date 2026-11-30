@@ -69,7 +69,6 @@ import {
   isPathExcluded,
 } from "../runtime";
 import { parseFilesParallel } from "../worker-pool";
-import { gitSpawnEnv } from "./audit-worktree";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
   createBindingResolveScope,
@@ -79,6 +78,7 @@ import {
 } from "./bindings-engine";
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
+import { previewDerivedFileChurn } from "./churn-ingest";
 import { persistModuleCycles } from "./cycles-engine";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
@@ -184,30 +184,6 @@ function listGitFiles(root: string): Set<string> | undefined {
   throw (
     result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
   );
-}
-
-/**
- * Paths Git tracks under `root`, or `null` when Git cannot answer — not a work
- * tree, `git` missing, or any `ls-files` failure (corrupt index, dubious
- * ownership, permission denied). Untracked paths are deliberately absent: Git
- * can never derive a churn row for them. `null` makes a legacy upgrade stop
- * instead of guessing which rows it may drop.
- *
- * Spawned through `gitSpawnEnv` like the other churn probes: an inherited
- * `GIT_DIR` / `GIT_INDEX_FILE` (set by an outer pre-commit hook) would resolve
- * a different repository, and the tracked set is compared against
- * project-relative `file_churn.file_path` values.
- */
-export function listGitTrackedFiles(root: string): Set<string> | null {
-  const result = spawnSync("git", ["ls-files", "--cached", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-    env: gitSpawnEnv(),
-    maxBuffer: GIT_PATH_BUFFER_BYTES,
-  });
-  if (result.status === 0)
-    return new Set(result.stdout.split("\0").filter(Boolean));
-  return null;
 }
 
 /** Subset of `paths` that `.gitignore` excludes, in one `git check-ignore` call. */
@@ -879,10 +855,16 @@ export async function indexFiles(
     // A rebuild drops `file_churn`, so decide provenance first, before any
     // `dropAll()`. A v41 index with `source` is exact (manual rows only). A
     // legacy index without the column is never classified: the rebuild stops
-    // unless Git tracks every row's path, and `--discard-legacy-churn` is the
-    // explicit opt-out that drops them.
+    // unless the derived refresh it runs produces a row for every legacy path,
+    // and `--discard-legacy-churn` is the explicit opt-out that drops them.
     const adoption = adoptLegacyIngestedChurn(db, {
-      trackedPaths: () => listGitTrackedFiles(config.root),
+      derivedPaths: () =>
+        previewDerivedFileChurn(db, {
+          projectRoot: config.root,
+          churnFile: config.churn.file,
+          halfLifeDays: config.churn.halfLifeDays,
+          since: config.churn.since,
+        }),
       discardLegacyChurn: options?.discardLegacyChurn === true,
     });
     // Nothing has been dropped yet, so refusing here leaves the index intact.
