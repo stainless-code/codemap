@@ -3,6 +3,7 @@ import {
   getEphemeralDatabase,
   getEphemeralIndexBuild,
   isEphemeralIndexBuilt as isHandleIndexBuilt,
+  isEphemeralIndexCertified,
   markEphemeralIndexBuilt,
   setEphemeralIndexBuild,
 } from "../db";
@@ -17,7 +18,8 @@ import type { IndexResult } from "./types";
  * the same schema, recipes and index pipeline, run against SQLite's anonymous
  * in-memory database. Nothing under `<state-dir>` is opened, created, or written —
  * no `index.db`, no WAL/SHM sidecars, no `index.lock`, no `errors.log`, no
- * `.gitignore` / `config.json` reconciliation, no baselines, no recipe recency.
+ * `.gitignore` / `config.json` reconciliation, no baselines, no recipe recency,
+ * no audit cache (base-scoped gates and `audit --base` are refused).
  * See [`docs/architecture.md` § Ephemeral runs](../../docs/architecture.md#ephemeral-runs).
  *
  * The database lives for one config in the process, and the "index is built"
@@ -38,25 +40,38 @@ export function isEphemeralIndexBuilt(): boolean {
 }
 
 /**
- * Make `build` the handle's in-flight run: wait for whatever is already
- * running, then publish this run so later callers share it instead of starting
+ * Make `start` the handle's in-flight run: wait for whatever is already
+ * running, then let this run begin. Later callers share it instead of starting
  * a second index over the same in-memory database.
+ *
+ * The run is published before its first statement, so a caller arriving in the
+ * same tick sees the in-flight run. It clears the built marker as its own first
+ * action — never the publishing caller — and receives the marker's value from
+ * that moment, so it can choose a build mode against the state the handle is
+ * actually in once any preceding run has settled.
  *
  * A previous run's rejection does not block this one — a failed build leaves
  * the handle unbuilt, and the caller that arrived next is the one that rebuilds.
  */
 async function publishEphemeralBuild<T>(
   db: CodemapDatabase,
-  build: () => Promise<T>,
+  start: (wasBuilt: boolean) => Promise<T>,
 ): Promise<T> {
   const previous = getEphemeralIndexBuild<unknown>(db);
-  // Nothing about this run — not even its first statement — may happen before
-  // the handle advertises it, or a caller arriving in the same tick would start
-  // a second build. `Promise.resolve().then(...)` defers the body one microtask.
-  const run =
+  const run = (
     previous === null
-      ? Promise.resolve().then(build)
-      : previous.then(build, build);
+      ? Promise.resolve()
+      : previous.then(
+          () => undefined,
+          () => undefined,
+        )
+  ).then(() => {
+    const wasBuilt = isEphemeralIndexCertified(db);
+    // The handle stops certifying itself the moment its run begins: a failed
+    // rebuild must not leave partial rows marked built.
+    clearEphemeralIndexBuilt(db);
+    return start(wasBuilt);
+  });
   setEphemeralIndexBuild(db, run);
   try {
     return await run;
@@ -89,10 +104,19 @@ export async function ensureEphemeralIndex(): Promise<IndexResult | null> {
       "Codemap: ensureEphemeralIndex() requires ephemeral mode — pass --ephemeral or createCodemap({ ephemeral: true })",
     );
   }
-  const db: CodemapDatabase = getEphemeralDatabase();
-  if (isHandleIndexBuilt()) return null;
-  const inFlight = getEphemeralIndexBuild<unknown>(db);
-  if (inFlight !== null) {
+  for (;;) {
+    const db: CodemapDatabase = getEphemeralDatabase();
+    if (isEphemeralIndexBuilt()) return null;
+    const inFlight = getEphemeralIndexBuild<unknown>(db);
+    if (inFlight === null) {
+      // Always quiet: index progress goes to stdout, which would corrupt
+      // `--json` rows. The CLI prints its own one-line report on stderr.
+      return publishEphemeralBuild(db, async () => {
+        const result = await runCodemapIndex(db, { mode: "full", quiet: true });
+        markEphemeralIndexBuilt(db);
+        return result;
+      });
+    }
     // Wait for the run already in flight (the first caller's build, or an
     // explicit `index()`). If it failed the handle is still unbuilt, so this
     // caller indexes below rather than answering from a half-written database.
@@ -101,16 +125,12 @@ export async function ensureEphemeralIndex(): Promise<IndexResult | null> {
     } catch {
       // Its rejection belongs to its own caller.
     }
-    if (isHandleIndexBuilt()) return null;
+    // Re-check the handle: a re-init while we waited replaces it, and this
+    // caller must answer from the handle it now owns — not certify the one it
+    // waited for and hand its rows to a database it no longer holds.
+    if (getEphemeralDatabase() !== db) continue;
+    if (isEphemeralIndexBuilt()) return null;
   }
-  // Always quiet: index progress goes to stdout, which would corrupt `--json`
-  // rows. The CLI prints its own one-line report on stderr.
-  return publishEphemeralBuild(db, async () => {
-    clearEphemeralIndexBuilt(db);
-    const result = await runCodemapIndex(db, { mode: "full", quiet: true });
-    markEphemeralIndexBuilt(db);
-    return result;
-  });
 }
 
 /**
@@ -122,7 +142,9 @@ export async function ensureEphemeralIndex(): Promise<IndexResult | null> {
  * An incremental or targeted (`files`) run diffs against rows already in the
  * handle. A handle with no complete index has none to diff against, so such a
  * run is upgraded to a full build — otherwise it would produce a partial index
- * and the handle would then certify it as built.
+ * and the handle would then certify it. The mode is chosen once any preceding
+ * run has settled, so the upgrade reflects the handle at the moment this run
+ * touches it.
  *
  * @param options - See `RunIndexOptions`; `ephemeral` is ignored here.
  */
@@ -135,15 +157,11 @@ export async function runEphemeralIndex(
     );
   }
   const db: CodemapDatabase = getEphemeralDatabase();
-  const wasBuilt = isHandleIndexBuilt();
-  const mode: IndexMode =
-    wasBuilt || options.mode === "full"
-      ? (options.mode ?? "incremental")
-      : "full";
-  return publishEphemeralBuild(db, async () => {
-    // The handle stops certifying itself the moment the run mutates it, and a
-    // failed rebuild must not leave partial rows marked built.
-    clearEphemeralIndexBuilt(db);
+  return publishEphemeralBuild(db, async (wasBuilt) => {
+    const mode: IndexMode =
+      wasBuilt || options.mode === "full"
+        ? (options.mode ?? "incremental")
+        : "full";
     const result = await runCodemapIndex(db, { ...options, mode });
     // A targeted run never certifies a whole index on a handle that had none;
     // on a built handle it refreshes part of an index that is still complete.

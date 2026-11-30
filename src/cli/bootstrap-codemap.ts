@@ -11,6 +11,7 @@ import {
   getStateDir,
   getTsconfigPath,
   initCodemap,
+  isEphemeralMode,
 } from "../runtime";
 
 /**
@@ -48,7 +49,10 @@ export async function bootstrapCodemap(
   const stateDir = canonicalFsPath(
     resolveStateDir({ root, cliFlag: opts.stateDir }),
   );
-  const ephemeral = opts.ephemeral === true;
+  // Ephemeral never reverts: a re-bootstrap without the flag keeps the mode
+  // this process is already in instead of silently opening the on-disk index.
+  const ephemeral = opts.ephemeral === true || isEphemeralMode();
+
   // Ephemeral runs write nothing, so both reconcilers (which create
   // `<state-dir>/`, write `.gitignore`, and rewrite drifted `config.json`) are
   // skipped. Config is still read from the state dir — reads are side-effect free.
@@ -56,7 +60,6 @@ export async function bootstrapCodemap(
     ensureStateGitignore(stateDir);
     ensureStateConfig(stateDir);
   }
-
   const user = await loadUserConfig(root, opts.configFile, { stateDir });
   initCodemap(
     resolveCodemapConfig(root, user, {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   cpSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -23,6 +24,7 @@ import {
   isEphemeralIndexBuilt,
 } from "./db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
+import { snapshotTree } from "./test-helpers/tree-snapshot";
 
 installCodemapTestTeardown();
 
@@ -43,6 +45,46 @@ function fixtureCopy(): string {
 function countRows(sql: string): number {
   const rows = queryRows(sql) as { n: number }[];
   return rows[0]?.n ?? -1;
+}
+
+function git(root: string, ...args: string[]): string {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const result = Bun.spawnSync(["git", ...args], { cwd: root, env });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+function commitAll(root: string, message: string): void {
+  git(root, "add", "-A");
+  git(
+    root,
+    "-c",
+    "user.name=Ephemeral Test",
+    "-c",
+    "user.email=ephemeral@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-q",
+    "-m",
+    message,
+  );
+}
+
+/** Two-commit repo, so `--base` gates can resolve a merge base. */
+function gitFixture(): string {
+  const root = fixtureCopy();
+  git(root, "init", "-q");
+  commitAll(root, "base");
+  writeFileSync(
+    join(root, "src/ephemeral-added.ts"),
+    "export function ephemeralAdded() {\n  return 1;\n}\n",
+    "utf-8",
+  );
+  commitAll(root, "head");
+  return root;
 }
 
 describe("ephemeral index build state", () => {
@@ -337,6 +379,121 @@ describe("ephemeral reads without an index", () => {
       ).rejects.toThrow(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
       // Refused before paying for the index, not after.
       expect(isEphemeralIndexBuilt()).toBe(false);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("ephemeral mode guards", () => {
+  test("a second ephemeral root is refused, naming the root that owns the process", async () => {
+    const rootA = fixtureCopy();
+    const rootB = fixtureCopy();
+    try {
+      await createCodemap({ root: rootA, ephemeral: true });
+      const error = await createCodemap({
+        root: rootB,
+        ephemeral: true,
+      }).catch((err: Error) => err);
+      expect(String(error)).toContain("already in ephemeral mode for");
+      expect(String(error)).toContain(rootA);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(rootA, { recursive: true, force: true });
+      rmSync(rootB, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("a persistent runtime cannot switch to ephemeral mode", async () => {
+    const root = fixtureCopy();
+    try {
+      await createCodemap({ root });
+      // Both entry points own the mode (createCodemap and the CLI/MCP boot),
+      // so both refuse instead of silently re-routing every later open.
+      await expect(createCodemap({ root, ephemeral: true })).rejects.toThrow(
+        /cannot switch to ephemeral mode/,
+      );
+      await expect(
+        bootstrapCodemap({ root, configFile: undefined, ephemeral: true }),
+      ).rejects.toThrow(/cannot switch to ephemeral mode/);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("ephemeral build races", () => {
+  test("a query right after index() waits for the rebuild instead of reading mid-run", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      const sql = "SELECT COUNT(*) AS n FROM files";
+      await cm.index({ mode: "full", quiet: true });
+      const built = (await cm.queryAsync(sql)).rows;
+      // The marker still says "built" for a tick after `index()` publishes its
+      // run; the query must wait for that run, not read a half-rewritten index.
+      const rebuild = cm.index({ mode: "full", quiet: true });
+      const during = cm.queryAsync(sql);
+      const [rebuilt, duringRows] = await Promise.all([rebuild, during]);
+      expect(rebuilt.indexed).toBeGreaterThan(0);
+      expect(duringRows.rows).toEqual(built);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("a waiter rebuilds the handle that replaced the one it waited for", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      const pending = cm.index({ mode: "full", quiet: true });
+      const waiter = ensureEphemeralIndex();
+      // Same root and mode: allowed, but it installs a new config, so the next
+      // in-memory open replaces the handle this waiter is waiting on.
+      await createCodemap({ root, ephemeral: true });
+      expect((await pending).indexed).toBeGreaterThan(0);
+      // Not "already built": the handle it waited for is gone, so it builds the
+      // one it now owns instead of certifying a database it no longer holds.
+      expect(await waiter).not.toBeNull();
+      expect(isEphemeralIndexBuilt()).toBe(true);
+      const { rows } = await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      expect((rows[0] as { n: number }).n).toBeGreaterThan(0);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("ephemeral base snapshots", () => {
+  test("an introduced gate with --base is refused and writes no audit cache", async () => {
+    const root = gitFixture();
+    try {
+      const cm = await createCodemap({
+        root,
+        ephemeral: true,
+        config: {
+          gates: [
+            {
+              name: "findings",
+              level: "error",
+              scope: "introduced",
+              sql: "SELECT path FROM files",
+            },
+          ],
+        },
+      });
+      await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      const before = snapshotTree(root);
+      await expect(cm.gate({ base: "HEAD~1" })).rejects.toThrow(
+        /ephemeral mode can't evaluate base-scoped gates/,
+      );
+      // The refusal is the whole point: the base snapshot is a state-dir write.
+      expect(snapshotTree(root)).toEqual(before);
+      expect(existsSync(join(root, ".codemap", "audit-cache"))).toBe(false);
     } finally {
       closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });

@@ -28,7 +28,6 @@ import { configureResolver } from "./resolver";
 import {
   getDatabasePath,
   getProjectRoot,
-  getStateDir,
   getTsconfigPath,
   initCodemap,
   isEphemeralMode,
@@ -66,14 +65,14 @@ export interface CodemapInitOptions {
    * or config reconciliation, no baselines, no recipe recency. Same schema,
    * same recipes, same rows as a normal run.
    *
-   * Ephemeral is a process-wide mode: once enabled, every database open in this
-   * process lands on the in-memory handle and the persistent index is neither
-   * read nor written. Modelled on `codemap query --ephemeral`.
+   * Ephemeral is a process-wide mode chosen here: once enabled, every database
+   * open in this process lands on the in-memory handle and the persistent index
+   * is neither read nor written. Modelled on `codemap query --ephemeral`.
    *
-   * Because it is process-wide, a later `createCodemap()` **without**
-   * `ephemeral: true` throws instead of silently switching the process (and any
-   * ephemeral handle still held) back to `<state-dir>/index.db`. Start a fresh
-   * process for an on-disk run.
+   * Because it is process-wide, the mode cannot change later — a
+   * `createCodemap()` **without** `ephemeral: true` after an ephemeral one (and
+   * the reverse) throws instead of silently switching the process back. Start a
+   * fresh process for the other mode.
    */
   ephemeral?: boolean;
 }
@@ -106,18 +105,15 @@ export async function createCodemap(
     ...loaded,
     ...options.config,
   };
-  const ephemeral = options.ephemeral === true;
-  if (!ephemeral && isEphemeralMode()) {
-    // Ephemeral is process-wide: a persistent re-init would leave any handle
-    // the caller still holds reading and writing the on-disk index, which is
-    // exactly what the caller asked this process not to touch.
-    throw new Error(
-      "Codemap: this process is in ephemeral mode; createCodemap() without `ephemeral: true` would switch it back to the on-disk index. Pass `ephemeral: true`, or start a fresh process for an on-disk run.",
-    );
-  }
-  initCodemap(resolveCodemapConfig(root, merged, { ephemeral }));
+  // The mode guards (leave ephemeral, enter ephemeral, one root per process)
+  // live in `initCodemap` so the CLI / MCP / HTTP boot path gets them too.
+  initCodemap(
+    resolveCodemapConfig(root, merged, {
+      ephemeral: options.ephemeral === true,
+    }),
+  );
   configureResolver(getProjectRoot(), getTsconfigPath());
-  return new Codemap(merged);
+  return new Codemap();
 }
 
 /**
@@ -126,13 +122,8 @@ export async function createCodemap(
  * Each {@link query} opens the database for that call; {@link index} manages its own open/close lifecycle.
  */
 export class Codemap {
-  /** Resolved user config, kept so a per-call `ephemeral` can re-init in memory. */
-  readonly #userConfig: CodemapUserConfig;
-
   /** @internal Created by {@link createCodemap}; not a public constructor. */
-  constructor(userConfig: CodemapUserConfig = {}) {
-    this.#userConfig = userConfig;
-  }
+  constructor() {}
 
   /**
    * Absolute project root (from resolved config).
@@ -152,21 +143,6 @@ export class Codemap {
   /** True when this handle indexes and queries entirely in memory. */
   get ephemeral(): boolean {
     return isEphemeralMode();
-  }
-
-  /**
-   * Switch this process to ephemeral mode (idempotent, never reverts).
-   * See {@link CodemapInitOptions.ephemeral}.
-   */
-  #enableEphemeral(): void {
-    if (isEphemeralMode()) return;
-    initCodemap(
-      resolveCodemapConfig(getProjectRoot(), this.#userConfig, {
-        stateDir: getStateDir(),
-        ephemeral: true,
-      }),
-    );
-    configureResolver(getProjectRoot(), getTsconfigPath());
   }
 
   /**
@@ -196,12 +172,11 @@ export class Codemap {
    */
   async queryAsync(
     sql: string,
-    options?: { noAutoIndex?: boolean; ephemeral?: boolean },
+    options?: { noAutoIndex?: boolean },
   ): Promise<{
     rows: unknown[];
     index_freshness: IndexFreshness | null;
   }> {
-    if (options?.ephemeral === true) this.#enableEphemeral();
     if (isEphemeralMode()) {
       // There is no existing in-memory index to read without building, so the
       // parser's refusal of `--ephemeral --no-auto-index` applies here too.
@@ -239,10 +214,7 @@ export class Codemap {
    *
    * @param options - See {@link RunIndexOptions}.
    */
-  async index(
-    options: RunIndexOptions & { ephemeral?: boolean } = {},
-  ): Promise<IndexResult> {
-    if (options.ephemeral === true) this.#enableEphemeral();
+  async index(options: RunIndexOptions = {}): Promise<IndexResult> {
     // In ephemeral mode the shared in-memory handle *is* the index, so this run
     // goes through the same serialization and build marker as the first-use
     // build behind `queryAsync()`: it waits for a build already running,

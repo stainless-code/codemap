@@ -74,11 +74,20 @@ export function isEphemeralDatabase(db: CodemapDatabase): boolean {
 }
 
 /**
- * True when the current in-memory handle holds a built index. False when the
- * runtime is not ephemeral, and false again after every close.
+ * True when the current in-memory handle holds a built index **and** no run is
+ * rebuilding it. A run publishes itself before it clears the marker, so this —
+ * not the raw `built` flag — is what a reader may act on.
  */
 export function isEphemeralIndexBuilt(): boolean {
-  return ephemeralHandle?.built === true;
+  return ephemeralHandle?.built === true && ephemeralHandle.build === null;
+}
+
+/**
+ * Raw `built` marker for `db`, ignoring a run that is in flight: only the run
+ * itself asks, to decide whether it may build incrementally.
+ */
+export function isEphemeralIndexCertified(db: CodemapDatabase): boolean {
+  return ephemeralHandle?.db === db && ephemeralHandle.built === true;
 }
 
 /**
@@ -165,7 +174,11 @@ export function openReadonlyDb(): CodemapDatabase {
     const db = getEphemeralDatabase();
     // A read cannot wait for a build, and an unbuilt handle has no tables at
     // all: say so instead of surfacing "no such table".
-    if (ephemeralHandle?.db !== db || ephemeralHandle.built !== true) {
+    if (
+      ephemeralHandle?.db !== db ||
+      ephemeralHandle.built !== true ||
+      ephemeralHandle.build !== null
+    ) {
       throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
     }
     return db;

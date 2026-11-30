@@ -5,6 +5,7 @@ import {
   getFilesChangedSince,
   PATH_COLUMNS,
 } from "../git-changed";
+import { isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { makeWorktreeReindex } from "./audit-engine";
@@ -164,6 +165,15 @@ export async function runGates(
     changedFiles = files.files;
   }
   if (introduced === undefined) return evaluate();
+
+  // A base snapshot materialises the ref and reindexes it under
+  // `<state-dir>/audit-cache/`, which is exactly the write ephemeral mode
+  // promises not to make. Refuse instead of weakening that promise.
+  if (isEphemeralMode()) {
+    throw new Error(
+      `ephemeral mode can't evaluate base-scoped gates (they snapshot the base into .codemap/); run without ephemeral`,
+    );
+  }
 
   const result = await withWorktreeSnapshot(
     {

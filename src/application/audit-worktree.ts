@@ -10,6 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { isEphemeralMode } from "../runtime";
+
 /**
  * Strip GIT_* env vars before spawning a fixture git command. Inherited
  * `GIT_INDEX_FILE` / `GIT_DIR` (set by an outer git operation, e.g. when
@@ -163,6 +165,16 @@ export async function withWorktreeSnapshot<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
 ): Promise<T | WorktreeError> {
+  // The cache entry is a `<state-dir>/audit-cache/<sha>/` write: an ephemeral
+  // run has no ephemeral path here, so every caller (gates, `audit --base`)
+  // gets the same refusal instead of a silent state-dir write.
+  if (isEphemeralMode()) {
+    return {
+      code: "reindex-failed",
+      error:
+        "codemap: ephemeral mode writes no audit cache under <state-dir>/, so it has no --base path; run without ephemeral.",
+    };
+  }
   const hit = lookupCacheEntry(opts.sha, opts);
   return hit === undefined ? populateWorktreeAndUse(opts, use) : use(hit);
 }

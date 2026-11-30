@@ -1,19 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 
 import { createCodemap } from "../api";
 import { queryRows } from "../application/index-engine";
@@ -23,7 +20,9 @@ import {
 } from "../application/query-recipes";
 import { resolveRecipeParams } from "../application/recipe-params";
 import { closeEphemeralDatabase } from "../db";
+import { resetCodemapForTest } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { snapshotTree } from "../test-helpers/tree-snapshot";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { parseQueryRest, runQueryCmd } from "./cmd-query";
 
@@ -39,32 +38,6 @@ function fixtureCopy(): string {
     filter: (path) => !/[/\\]\.codemap[/\\](index\.db.*|.*\.lock)$/.test(path),
   });
   return dir;
-}
-
-/**
- * Directory snapshot: every entry (files, dirs, dotfiles, WAL/SHM sidecars)
- * keyed by project-relative path, with size, mtime, and content hash.
- */
-function snapshotTree(root: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
-      const abs = join(dir, entry.name);
-      const rel = relative(root, abs).split(sep).join("/");
-      if (entry.isDirectory()) {
-        out[`${rel}/`] = "dir";
-        walk(abs);
-        continue;
-      }
-      const stat = statSync(abs);
-      const hash = createHash("sha256").update(readFileSync(abs)).digest("hex");
-      out[rel] = `${stat.size}:${hash}`;
-    }
-  };
-  walk(root);
-  return out;
 }
 
 /** Rows for param-free recipes plus ad-hoc SQL, as one comparable payload. */
@@ -237,6 +210,10 @@ describe("--ephemeral parity and no writes", () => {
     const afterPersistent = snapshotTree(stateDir);
     expect(Object.keys(afterPersistent)).toContain("index.db");
 
+    // The CLI runs the two halves in separate processes (`query` then
+    // `query --ephemeral`), and the mode cannot change inside one: reset the
+    // runtime between them for the same effect here.
+    resetCodemapForTest();
     const ephemeral = await createCodemap({ root, ephemeral: true });
     expect(ephemeral.databasePath).toBe(":memory:");
     const actual: { id: string; rows: unknown[] }[] = [];
@@ -279,6 +256,8 @@ describe("--ephemeral parity and no writes", () => {
     const stale = queryRows(sql) as unknown[];
     expect(stale).toEqual([]);
 
+    // Separate processes for the CLI halves; see the parity test above.
+    resetCodemapForTest();
     const ephemeral = await createCodemap({ root, ephemeral: true });
     const fresh = (await ephemeral.queryAsync(sql)).rows;
     expect(fresh).toEqual([
@@ -405,6 +384,48 @@ describe("codemap query --ephemeral (CLI)", () => {
 });
 
 describe("--ephemeral argument validation order", () => {
+  test("an ambient ephemeral run builds and closes without the flag in opts", async () => {
+    const root = fixtureCopy();
+    const stateDir = join(root, ".codemap");
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    const originalExitCode = process.exitCode;
+    let exitCode: typeof process.exitCode;
+    console.log = (...args: unknown[]) => {
+      stdout.push(args.map((arg) => String(arg)).join(" "));
+    };
+    console.error = (...args: unknown[]) => {
+      stderr.push(args.map((arg) => String(arg)).join(" "));
+    };
+    try {
+      // The runtime is ephemeral (a library caller bootstrapped it that way)
+      // while `opts.ephemeral` is absent: the run must key off the mode, not
+      // the flag, or it never builds the in-memory index it is about to read.
+      await bootstrapCodemap({ root, configFile: undefined, ephemeral: true });
+      const before = snapshotTree(stateDir);
+      await runQueryCmd({
+        root,
+        configFile: undefined,
+        sql: "SELECT COUNT(*) AS n FROM files",
+        json: true,
+      });
+      exitCode = process.exitCode;
+      expect(snapshotTree(stateDir)).toEqual(before);
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+      process.exitCode = originalExitCode;
+    }
+    const rows = JSON.parse(stdout.join("\n")) as { n: number }[];
+    expect(exitCode ?? 0).toBe(0);
+    expect(rows[0]?.n).toBeGreaterThan(0);
+    expect(stderr.join("\n")).toContain("in memory; nothing written");
+    closeEphemeralDatabase();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+
   test("an invalid --changed-since fails before the in-memory index is built", async () => {
     const root = fixtureCopy();
     const stderr: string[] = [];

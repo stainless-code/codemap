@@ -1036,7 +1036,9 @@ export async function runQueryCmd(opts: {
     // Ephemeral: build the whole index in memory now — there is nothing on disk
     // to refresh, and `readPreparedQuery` short-circuits for `:memory:`.
     // One stderr line, because index progress must never reach stdout.
-    if (opts.ephemeral === true) {
+    // Keyed on the mode, not on `opts.ephemeral`: a caller can boot the process
+    // ephemeral without passing the flag through to this helper.
+    if (isEphemeralMode()) {
       const built = await ensureEphemeralIndex();
       if (built !== null) {
         console.error(
@@ -1163,7 +1165,7 @@ export async function runQueryCmd(opts: {
     }
     // Discard the in-memory database: an ephemeral run leaves nothing behind,
     // including memory held past the answer.
-    if (opts.ephemeral === true) closeEphemeralDatabase();
+    if (isEphemeralMode()) closeEphemeralDatabase();
   }
 }
 
