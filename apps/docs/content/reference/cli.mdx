@@ -31,7 +31,7 @@ With `--json` or `--format json`, SQL rows go to stdout as a JSON array in every
 codemap query --json "<SQL>"
 codemap query --json --recipe <id> [--params k=v,…]
 codemap query --ephemeral "<SQL>"           # in-memory index, nothing written
-codemap query --ephemeral --recipe <id>      # same recipes, same rows
+codemap query --ephemeral --recipe <id>      # same recipes; ingested rows absent
 codemap query --json --with-row-keys "<SQL>"
 codemap query --json --recipe <id> --surface <file>
 codemap query --recipes-json

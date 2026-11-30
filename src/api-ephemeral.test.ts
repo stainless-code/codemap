@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   cpSync,
   existsSync,
@@ -17,12 +17,17 @@ import {
   isEphemeralOperationPending,
 } from "./application/ephemeral";
 import { queryRows } from "./application/index-engine";
+import { readIndexFreshness } from "./application/index-freshness";
+import { runCodemapIndexIfNeeded } from "./application/run-index";
 import { bootstrapCodemap } from "./cli/bootstrap-codemap";
+import * as dbModule from "./db";
 import {
+  closeDb,
   closeEphemeralDatabase,
   EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   EPHEMERAL_NOT_BUILT_MESSAGE,
   isEphemeralIndexBuilt,
+  openReadonlyDb,
   peekEphemeralDatabase,
 } from "./db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
@@ -329,7 +334,7 @@ describe("ephemeral index serialization", () => {
 });
 
 describe("ephemeral reads without an index", () => {
-  test("query(), gate and queryAsync name the missing build", async () => {
+  test("query() names the missing build instead of an empty in-memory database", async () => {
     const root = fixtureCopy();
     try {
       const cm = await createCodemap({
@@ -350,8 +355,6 @@ describe("ephemeral reads without an index", () => {
       expect(() => cm.query("SELECT COUNT(*) AS n FROM symbols")).toThrow(
         EPHEMERAL_NOT_BUILT_MESSAGE,
       );
-      // The gate reads through the same seam and reports the same thing.
-      await expect(cm.gate()).rejects.toThrow(EPHEMERAL_NOT_BUILT_MESSAGE);
 
       await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
       expect(() => cm.query("SELECT COUNT(*) AS n FROM symbols")).not.toThrow();
@@ -362,6 +365,37 @@ describe("ephemeral reads without an index", () => {
       expect(() => cm.query("SELECT COUNT(*) AS n FROM symbols")).toThrow(
         EPHEMERAL_NOT_BUILT_MESSAGE,
       );
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("gate() builds the in-memory index on a fresh handle, like queryAsync", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({
+        root,
+        ephemeral: true,
+        config: {
+          gates: [
+            {
+              name: "any-file",
+              level: "error",
+              sql: "SELECT path FROM files",
+            },
+          ],
+        },
+      });
+      expect(isEphemeralIndexBuilt()).toBe(false);
+      // A gate is a queued operation, so it can pay for the build a
+      // synchronous read cannot: the never-built state is not its answer.
+      const envelope = await cm.gate();
+      expect(envelope.status).toBe("fail");
+      expect(envelope.gates[0]?.count).toBeGreaterThan(0);
+      // The gate's own task did the build; nothing is left queued.
+      expect(isEphemeralOperationPending()).toBe(false);
+      expect(isEphemeralIndexBuilt()).toBe(true);
     } finally {
       closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });
@@ -560,22 +594,57 @@ describe("ephemeral build races", () => {
     }
   }, 120_000);
 
-  test("a waiter rebuilds the handle that replaced the one it waited for", async () => {
+  test("a same-root re-init waits for the queue, so a waiter keeps the handle it waited on", async () => {
     const root = fixtureCopy();
     try {
       const cm = await createCodemap({ root, ephemeral: true });
       const pending = cm.index({ mode: "full", quiet: true });
       const waiter = ensureEphemeralIndex();
-      // Same root and mode: allowed, but it installs a new config, so the next
-      // in-memory open replaces the handle this waiter is waiting on.
-      await createCodemap({ root, ephemeral: true });
+      // Same root and mode: allowed — and now it goes through the same queue, so
+      // it cannot install a new config (and with it a new handle) while the run
+      // and the waiter are still on the old one.
+      const reinit = createCodemap({ root, ephemeral: true });
       expect((await pending).indexed).toBeGreaterThan(0);
-      // Not "already built": the handle it waited for is gone, so it builds the
-      // one it now owns instead of certifying a database it no longer holds.
-      expect(await waiter).not.toBeNull();
-      expect(isEphemeralIndexBuilt()).toBe(true);
+      // "Already built": the waiter still sees the handle the run built, not a
+      // replacement that landed mid-flight.
+      expect(await waiter).toBeNull();
+      await reinit;
+      // The re-init did land, after the queue drained: its config owns a fresh,
+      // unbuilt handle the next read builds.
+      expect(isEphemeralIndexBuilt()).toBe(false);
       const { rows } = await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
       expect((rows[0] as { n: number }).n).toBeGreaterThan(0);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("a same-root re-init during a queryAsync build lands after the build", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      let buildSettled = false;
+      let reinitSawBuildSettled = false;
+      const building = cm
+        .queryAsync("SELECT COUNT(*) AS n FROM files")
+        .finally(() => {
+          buildSettled = true;
+        });
+      // Issued in the same tick as the build: the re-init queues behind it
+      // instead of swapping the in-memory handle out from under it.
+      const reinit = createCodemap({ root, ephemeral: true }).then(() => {
+        reinitSawBuildSettled = buildSettled;
+      });
+      const { rows } = await building;
+      await reinit;
+      expect(reinitSawBuildSettled).toBe(true);
+      expect((rows[0] as { n: number }).n).toBeGreaterThan(0);
+      // The build certified the handle it ran on, not the new one: the next
+      // read builds against the re-init's config.
+      expect(isEphemeralIndexBuilt()).toBe(false);
+      const rebuilt = await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      expect(rebuilt.rows).toEqual(rows);
     } finally {
       closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });
@@ -617,6 +686,178 @@ describe("ephemeral base snapshots", () => {
       expect(existsSync(join(root, ".codemap", "audit-cache"))).toBe(false);
     } finally {
       closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("an introduced gate refuses before any git process starts", async () => {
+    const root = gitFixture();
+    const noGit = mkdtempSync(join(realpathSync(tmpdir()), "codemap-no-git-"));
+    const originalPath = process.env.PATH;
+    try {
+      const cm = await createCodemap({
+        root,
+        ephemeral: true,
+        config: {
+          gates: [
+            {
+              name: "findings",
+              level: "error",
+              scope: "introduced",
+              sql: "SELECT path FROM files",
+            },
+          ],
+        },
+      });
+      await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      // With no `git` on PATH, resolving the ref or the merge base would fail
+      // with a git/resolve error. The ephemeral refusal must win, which is only
+      // true while it runs before `resolveMergeBase` / `getFilesChangedSince`.
+      process.env.PATH = noGit;
+      const refusal = await cm
+        .gate({ base: "HEAD~1" })
+        .catch((err: Error) => err);
+      expect(String(refusal)).toMatch(
+        /ephemeral mode can't evaluate base-scoped gates/,
+      );
+    } finally {
+      process.env.PATH = originalPath;
+      closeEphemeralDatabase();
+      rmSync(noGit, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("ephemeral read seams", () => {
+  test("a read opened through the shared handle cannot write to it", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      // Every read path — including `readIndexFreshness()`, which sets no
+      // pragma of its own — opens through `openReadonlyDb()`. In ephemeral mode
+      // that returns the one writable handle, so the seam itself must make it
+      // read-only, not just the callers that remember to.
+      const db = openReadonlyDb();
+      try {
+        expect(() => db.run("DROP TABLE symbols")).toThrow(/readonly/i);
+        expect(() =>
+          db.run("INSERT INTO meta (key, value) VALUES ('probe', '1')"),
+        ).toThrow(/readonly/i);
+        // Reads still work while the seam holds the guard.
+        expect(db.query("SELECT COUNT(*) AS n FROM files").get()).toEqual(
+          expect.objectContaining({ n: expect.any(Number) }),
+        );
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+      // The close handed the shared handle back writable, or the next index run
+      // would fail: `closeDb` restores `query_only` instead of closing.
+      expect(
+        await cm.index({ mode: "incremental", quiet: true }),
+      ).toBeDefined();
+      expect(countRows("SELECT COUNT(*) AS n FROM symbols")).toBeGreaterThan(0);
+      // A seam that runs and closes on its own leaves the handle writable too.
+      expect(readIndexFreshness()).not.toBeNull();
+      expect(countRows("SELECT COUNT(*) AS n FROM symbols")).toBeGreaterThan(0);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("ephemeral index-not-needed seam", () => {
+  test("runCodemapIndexIfNeeded refuses instead of indexing an in-memory handle", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      // No caller reaches this seam in ephemeral mode: `readPreparedQuery`
+      // returns before it for `:memory:`, and the memory index is built by the
+      // ephemeral queue. A caller that lands here anyway must not index into a
+      // handle this seam does not own.
+      await expect(
+        runCodemapIndexIfNeeded(
+          () => "full" as const,
+          () => "read",
+        ),
+      ).rejects.toThrow(EPHEMERAL_NOT_BUILT_MESSAGE);
+      // Refused before anything was opened or built.
+      expect(isEphemeralIndexBuilt()).toBe(false);
+      expect(peekEphemeralDatabase()).toBeNull();
+      // The public handle still describes the mode it was created in.
+      expect(cm.root).toBe(root);
+      expect(cm.ephemeral).toBe(true);
+      expect(cm.databasePath).toBe(":memory:");
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("ephemeral close", () => {
+  test("closeAsync() reports the queued close, which lands after the run", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      let runSettled = false;
+      const indexing = cm.index({ mode: "full", quiet: true }).finally(() => {
+        runSettled = true;
+      });
+      let closeSawRunSettled = false;
+      const closing = cm.closeAsync().then(() => {
+        closeSawRunSettled = runSettled;
+      });
+      expect((await indexing).indexed).toBeGreaterThan(0);
+      await closing;
+      expect(closeSawRunSettled).toBe(true);
+      expect(peekEphemeralDatabase()).toBeNull();
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("a throwing close rejects closeAsync and is never an unhandled rejection", async () => {
+    const root = fixtureCopy();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    // Delegate to the real close while unarmed: `getEphemeralDatabase` calls it
+    // internally when a config change replaces the handle.
+    const realClose = dbModule.closeEphemeralDatabase;
+    let armed = false;
+    const closeSpy = spyOn(
+      dbModule,
+      "closeEphemeralDatabase",
+    ).mockImplementation(() => {
+      if (armed) throw new Error("ephemeral close failed");
+      realClose();
+    });
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      // Busy queue: the close lands after the run, in the queue.
+      const indexing = cm.index({ mode: "full", quiet: true });
+      armed = true;
+      // Fire-and-forget close (the synchronous contract `close()` keeps): the
+      // queued failure must not escape as an unhandled rejection.
+      cm.close();
+      expect((await indexing).indexed).toBeGreaterThan(0);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).toEqual([]);
+      // closeAsync() is where a caller sees it.
+      await expect(cm.closeAsync()).rejects.toThrow("ephemeral close failed");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      closeSpy.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+      realClose();
       rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);

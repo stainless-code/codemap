@@ -170,6 +170,11 @@ export function openReadonlyDb(): CodemapDatabase {
     // table". Serialized runs do the mutating, so no in-flight check is needed
     // beyond the marker a run clears before its first statement.
     if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
+    // There is no read-only connection to hand out for an anonymous in-memory
+    // database — it is the one writable handle. Enforce the seam here instead,
+    // so a reader that sets no pragma of its own (`readIndexFreshness`) still
+    // cannot write: `closeDb()` restores `query_only` for the next run.
+    db.run("PRAGMA query_only = 1");
     return db;
   }
   const path = getDatabasePath();

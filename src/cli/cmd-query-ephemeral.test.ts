@@ -19,7 +19,7 @@ import {
   getQueryRecipeSql,
 } from "../application/query-recipes";
 import { resolveRecipeParams } from "../application/recipe-params";
-import { closeEphemeralDatabase } from "../db";
+import { closeEphemeralDatabase, peekEphemeralDatabase } from "../db";
 import { resetCodemapForTest } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { snapshotTree } from "../test-helpers/tree-snapshot";
@@ -460,6 +460,56 @@ describe("--ephemeral argument validation order", () => {
     expect(exitCode).toBe(1);
     expect(err).toContain("no-such-ref");
     expect(err).not.toContain("in memory; nothing written");
+    closeEphemeralDatabase();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+
+  test("refuses non-read SQL before the in-memory index is built", async () => {
+    const root = fixtureCopy();
+    try {
+      // End to end, the exact shape the issue reports: a write statement must
+      // be refused without paying for a full in-memory index first.
+      const run = await runCli([
+        "--root",
+        root,
+        "query",
+        "--ephemeral",
+        "DROP TABLE symbols",
+      ]);
+      expect(run.exitCode).toBe(1);
+      expect(run.err).toContain("not allowed in queries");
+      expect(run.err).not.toContain("in memory; nothing written");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  test("validates the statement before opening the in-memory handle", async () => {
+    const root = fixtureCopy();
+    const stderr: string[] = [];
+    const originalError = console.error;
+    const originalExitCode = process.exitCode;
+    let exitCode: typeof process.exitCode;
+    console.error = (...args: unknown[]) => {
+      stderr.push(args.map((arg) => String(arg)).join(" "));
+    };
+    try {
+      await runQueryCmd({
+        root,
+        configFile: undefined,
+        sql: "DROP TABLE symbols",
+        ephemeral: true,
+      });
+      exitCode = process.exitCode;
+    } finally {
+      console.error = originalError;
+      process.exitCode = originalExitCode;
+    }
+    expect(exitCode).toBe(1);
+    expect(stderr.join("\n")).toContain("not allowed in queries");
+    expect(stderr.join("\n")).not.toContain("in memory; nothing written");
+    // Refused before the build: no in-memory handle was opened at all.
+    expect(peekEphemeralDatabase()).toBeNull();
     closeEphemeralDatabase();
     rmSync(root, { recursive: true, force: true });
   }, 120_000);

@@ -27,6 +27,7 @@ import {
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
 import { attachActions } from "../application/query-engine";
+import { assertSingleQueryStatement } from "../application/query-errors";
 import {
   readPreparedQuery,
   reportQueryFreshness,
@@ -51,6 +52,7 @@ import type {
   ResolvedRecipeParamValue,
 } from "../application/recipe-params";
 import { tryRecordRecipeRun } from "../application/recipe-recency";
+import { assertAdHocSqlAllowed } from "../application/recipes-loader";
 import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
@@ -904,9 +906,13 @@ Flags:
                           <state-dir>/index.db, no WAL/SHM, no index.lock, no audit
                           cache, no .gitignore / config reconciliation, no baselines,
                           no recipe recency. Same schema and recipes as a normal run,
-                          so rows match. Always indexes the whole project in memory
-                          (never reads the persistent index) and reports the work in
-                          one stderr line. Does not compose with --no-auto-index,
+                          so rows match for everything the index pipeline rebuilds
+                          from source and git history; rows ingested out of band
+                          (\`codemap ingest-churn\`, \`codemap ingest-coverage\`) are
+                          absent, so recipes that read them come back empty.
+                          Always indexes the whole project in memory (never reads
+                          the persistent index) and reports the work in one stderr
+                          line. Does not compose with --no-auto-index,
                           --save-baseline, --baseline, --baselines, --drop-baseline,
                           --print-plan, --print-sql, or --recipes-json.
   --json                  Alias for --format json. Default success shape: JSON
@@ -998,7 +1004,7 @@ Examples:
   codemap query "SELECT name, file_path FROM symbols LIMIT 10"
   codemap query --json "SELECT COUNT(*) AS n FROM symbols"
 
-  # Answer without leaving anything in .codemap/ (npx mode)
+  # Answer without leaving anything in <state-dir> (npx mode)
   codemap query --json --ephemeral "SELECT COUNT(*) AS n FROM symbols"
   codemap query --ephemeral --recipe find-symbol-definitions --params name=usePermissions
 
@@ -1137,6 +1143,14 @@ export async function runQueryCmd(opts: {
         emitErrorMaybeJson(surfaceRefusalMessage(offenders), structuredErrors);
         return;
       }
+    }
+    if (ephemeralRun) {
+      // Refuse a non-read statement before paying for a full in-memory build:
+      // the same checks `printQueryResult` / `queryRows` apply, moved ahead of
+      // the build so bad SQL costs one scan, not an index. Throws into the
+      // handler below, like any other invalid argument.
+      assertAdHocSqlAllowed(opts.sql);
+      assertSingleQueryStatement(opts.sql);
     }
 
     await bootstrapCodemap(opts);
@@ -1367,7 +1381,7 @@ export async function runQueryCmd(opts: {
     // Discard the in-memory database this run created: an ephemeral run leaves
     // nothing behind, including memory held past the answer. A handle that was
     // already open belongs to another caller and stays theirs.
-    if (ownsEphemeralHandle) closeEphemeral();
+    if (ownsEphemeralHandle) await closeEphemeral();
   }
 }
 

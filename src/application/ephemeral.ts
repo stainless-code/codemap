@@ -177,12 +177,15 @@ export async function runEphemeralIndex(
  * lands once that run has finished, instead of pulling the connection out from
  * under it — and immediate when nothing is running, so a synchronous query
  * after `close()` reports the missing build.
+ *
+ * @returns The queued close, so a caller can report its failure
+ * (`Codemap#closeAsync()`) instead of dropping it.
  */
-export function closeEphemeral(): void {
-  if (!isEphemeralMode()) return;
+export function closeEphemeral(): Promise<void> {
+  if (!isEphemeralMode()) return Promise.resolve();
   if (!isEphemeralOperationPending()) {
     closeEphemeralDatabase();
-    return;
+    return Promise.resolve();
   }
-  void runExclusive(closeEphemeralDatabase);
+  return runExclusive(closeEphemeralDatabase);
 }

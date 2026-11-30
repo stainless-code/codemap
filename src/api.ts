@@ -122,11 +122,18 @@ export async function createCodemap(
   };
   // The mode guards (leave ephemeral, enter ephemeral, one root per process)
   // live in `initCodemap` so the CLI / MCP / HTTP boot path gets them too.
-  initCodemap(
-    resolveCodemapConfig(root, merged, {
-      ephemeral: options.ephemeral === true,
-    }),
-  );
+  const nextConfig = resolveCodemapConfig(root, merged, {
+    ephemeral: options.ephemeral === true,
+  });
+  // Ephemeral state is one in-memory handle keyed to the config, so installing
+  // a new config is what makes the next open replace that handle. A re-init is
+  // therefore an ephemeral operation like any other: queue it, or it could swap
+  // the handle out from under a build that is already running.
+  if (options.ephemeral === true || isEphemeralMode()) {
+    await runExclusive(() => initCodemap(nextConfig));
+  } else {
+    initCodemap(nextConfig);
+  }
   configureResolver(getProjectRoot(), getTsconfigPath());
   return new Codemap();
 }
@@ -226,7 +233,8 @@ export class Codemap {
    * A failed gate is part of the verdict. Invalid inputs or queries throw.
    *
    * In ephemeral mode this runs as one queued operation, so a gate never reads
-   * an index a run is rewriting.
+   * an index a run is rewriting — and, like {@link queryAsync}, it builds the
+   * in-memory index when the handle holds none.
    */
   gate(options?: GateArgs & { format?: "json" }): Promise<GateEnvelope>;
   gate(options: GateArgs & { format: GateFormat }): Promise<string>;
@@ -234,6 +242,10 @@ export class Codemap {
   async gate(options: GateArgs = {}): Promise<GateEnvelope | string> {
     const args = z.object(gateArgsSchema).parse(options);
     const run = async (): Promise<GateEnvelope | string> => {
+      // A queued operation can wait for a build, so a fresh ephemeral handle
+      // answers with a verdict instead of the not-built refusal a synchronous
+      // read gets.
+      if (isEphemeralMode()) await ensureEphemeralIndexInOperation();
       const result = await handleGate(args);
       if (!result.ok) throw new Error(result.error);
       return result.payload;
@@ -268,10 +280,26 @@ export class Codemap {
    *
    * A close issued while an ephemeral operation is in flight lands after that
    * operation finishes, so an `index()` already running is not killed
-   * mid-flight.
+   * mid-flight. The method stays synchronous, so a queued close's failure is not
+   * thrown here: use {@link closeAsync} to observe it. It is never an unhandled
+   * rejection.
    */
   close(): void {
-    closeEphemeral();
+    // Fire-and-forget: the attached handler keeps a queued failure from
+    // becoming an unhandled rejection, and `closeAsync()` is where a caller
+    // reports it.
+    void this.closeAsync().catch(() => {});
+  }
+
+  /**
+   * Discard the ephemeral in-memory database and wait for the queued close.
+   *
+   * Same lifecycle as {@link close}, but the returned promise settles with the
+   * close, so a failure is reported instead of dropped. No-op outside ephemeral
+   * mode.
+   */
+  async closeAsync(): Promise<void> {
+    await closeEphemeral();
   }
 }
 
