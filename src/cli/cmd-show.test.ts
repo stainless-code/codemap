@@ -1141,7 +1141,7 @@ declare namespace N {
       // the missing column is a schema change, not a resolution input.
       const rebuilt = await runCli(args, env);
       expect(rebuilt.exitCode).toBe(0);
-      expect(rebuilt.out).toContain("rebuilding");
+      expect(rebuilt.err).toContain("rebuilding");
 
       // The first `--files` run must already leave the consumer resolved: a
       // later pass over `consumer.ts` could repair it, so assert the target
@@ -1169,7 +1169,7 @@ declare namespace N {
 
       const next = await runCli(["--files", "src/consumer.ts"], env);
       expect(next.exitCode).toBe(0);
-      expect(next.out).not.toContain("rebuilding");
+      expect(next.err).not.toContain("rebuilding");
       // The second run rebuilds nothing, so the target is the first run's.
       expect(target()).toEqual([
         ["imported", "src/namespace.ts", "Base", "class", "src/namespace.ts"],
@@ -1192,10 +1192,10 @@ declare namespace N {
       useOldScopesConstraint(dbPath);
       const rebuilt = await runCli(args, env);
       expect(rebuilt.exitCode).toBe(0);
-      expect(rebuilt.out).toContain("rebuilding");
+      expect(rebuilt.err).toContain("rebuilding");
       const next = await runCli(["--files", "src/namespace.ts"], env);
       expect(next.exitCode).toBe(0);
-      expect(next.out).not.toContain("rebuilding");
+      expect(next.err).not.toContain("rebuilding");
       using db = new Database(dbPath, { readonly: true });
       expect(
         db.query("SELECT name FROM symbols ORDER BY name").values(),
