@@ -1163,16 +1163,108 @@ describe("#366 barrel and import aliases", () => {
         stats = reported;
       });
       // Overlapping branches make every name ambiguous, so the pass emits no
-      // chains from the relays or the root — the retained routes were pure
-      // overhead.
-      expect(
-        chains.filter((chain) => /^(relay|root)\.ts$/.test(chain.from_file)),
-      ).toHaveLength(0);
+      // chains at all: every retained or recomputed route was pure overhead.
+      expect(chains).toHaveLength(0);
       if (!stats) throw new Error("re-export pass reported no cache stats");
       expect(stats.materializedBranchRefs).toBeLessThanOrEqual(
         STAR_ROUTE_CACHE_LIMITS.totalBranchRefs,
       );
+      expect(stats.onDemandReachEntries).toBeLessThanOrEqual(
+        STAR_ROUTE_CACHE_LIMITS.totalReachEntries,
+      );
       expect(stats.onDemandBarrels).toBeGreaterThan(0);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("routes on-demand star barrels to the same chains as the materialised tables", async () => {
+    // Resolvable, non-ambiguous chains: each name has one terminal binding, so
+    // dropping a name changes the rows instead of only the intermediate walk.
+    write("leafA.ts", "export const alpha = 1;\nexport const beta = 2;");
+    write("leafB.ts", "export const gamma = 3;\nexport const delta = 4;");
+    write("mid.ts", 'export * from "./leafA";\nexport * from "./leafB";');
+    write("mirror.ts", 'export * from "./leafA";');
+    write("both.ts", 'export * from "./mid";\nexport * from "./mirror";');
+    write(
+      "top.ts",
+      'export * from "./both";\nexport { alpha as renamed } from "./leafA";',
+    );
+    // Two branches that reach *different* declarations of one name: dropping a
+    // branch turns an omitted ambiguous name into a row.
+    write("leafC.ts", "export const alpha = 99;");
+    write("conflict.ts", 'export * from "./leafA";\nexport * from "./leafC";');
+    // Two branches whose walks end at different unresolved files: the row keeps
+    // the first branch, so reordering the branches rewrites it.
+    write("ext1.ts", 'export { tau } from "pkg-one";');
+    write("ext2.ts", 'export { tau } from "pkg-two";');
+    write("ordered.ts", 'export * from "./ext1";\nexport * from "./ext2";');
+    await indexProject();
+
+    const db = openDb();
+    try {
+      const eager = resolveReExportChains(db);
+      // Two star branches, one binding: the eager pass materialises real tables.
+      expect(eager).toContainEqual({
+        from_file: "both.ts",
+        from_name: "alpha",
+        to_file: "leafA.ts",
+        to_name: "alpha",
+        hops: 2,
+        truncated: 0,
+      });
+      expect(eager).toContainEqual({
+        from_file: "top.ts",
+        from_name: "alpha",
+        to_file: "leafA.ts",
+        to_name: "alpha",
+        hops: 3,
+        truncated: 0,
+      });
+      // The ambiguous name stays out, and the unresolved walk keeps branch one.
+      expect(
+        eager.filter(
+          (chain) =>
+            chain.from_file === "conflict.ts" && chain.from_name === "alpha",
+        ),
+      ).toEqual([]);
+      expect(eager).toContainEqual({
+        from_file: "ordered.ts",
+        from_name: "tau",
+        to_file: "ext1.ts",
+        to_name: "tau",
+        hops: 1,
+        truncated: 1,
+      });
+
+      // Both on-demand flavours: file-indexed lookups, and the reach rescan the
+      // pass falls back to once the index budget is spent.
+      for (const starRouteCache of [
+        { totalBranchRefs: 0 },
+        { totalBranchRefs: 0, totalReachEntries: 0 },
+      ]) {
+        let stats: StarRouteCacheStats | undefined;
+        const onDemand = resolveReExportChains(
+          db,
+          undefined,
+          (reported) => {
+            stats = reported;
+          },
+          { starRouteCache },
+        );
+        if (!stats) throw new Error("re-export pass reported no cache stats");
+        // The seam put every star barrel on the on-demand path without touching
+        // the production budget.
+        expect(stats.materializedBranchRefs).toBe(0);
+        expect(stats.onDemandBarrels).toBeGreaterThan(0);
+        if (starRouteCache.totalReachEntries === 0) {
+          // No index budget: every lookup rescans the reach lists instead.
+          expect(stats.onDemandReachEntries).toBe(0);
+        } else {
+          expect(stats.onDemandReachEntries).toBeGreaterThan(0);
+        }
+        expect(onDemand).toEqual(eager);
+      }
     } finally {
       closeDb(db);
     }

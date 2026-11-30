@@ -1299,14 +1299,37 @@ const MAX_REEXPORT_DEPTH = 10;
 /**
  * Star-route cache bounds (#381). A barrel's route table costs one branch
  * reference per (exported name, star target) pair, so heavily overlapping
- * barrels would retain the full cross-product. Past these ceilings the routes
- * are recomputed per lookup from the reachable-file list instead. Exported so
- * the regression test can assert the ceiling.
+ * barrels would retain the full cross-product. A barrel whose table does not
+ * fit the remaining budget keeps no table and answers each lookup from a file →
+ * targets index instead, so retained memory stays bounded and a lookup never
+ * rescans every target's reach. Exported so the regression test can assert the
+ * ceilings.
  */
-export const STAR_ROUTE_CACHE_LIMITS = {
-  perBarrelBranchRefs: 16_384,
+export interface StarRouteCacheLimits {
+  /** Branch references retained across every materialised table in one pass. */
+  readonly totalBranchRefs: number;
+  /**
+   * Reach-file entries retained across every on-demand file → targets index in
+   * one pass. An index costs one entry per (target, reached file), so this
+   * bounds what the table budget cannot: the reach lists themselves.
+   */
+  readonly totalReachEntries: number;
+}
+
+export const STAR_ROUTE_CACHE_LIMITS: StarRouteCacheLimits = {
   totalBranchRefs: 65_536,
-} as const;
+  totalReachEntries: 65_536,
+};
+
+/** Extra pass options: the cache budget, and nothing else, is settable. */
+export interface ReExportChainOptions {
+  /**
+   * Retention budget override. Tests set it to zero so every star barrel takes
+   * the on-demand path and the rows can be compared with the eager pass;
+   * production callers leave it out.
+   */
+  starRouteCache?: Partial<StarRouteCacheLimits>;
+}
 
 /** Retained star-route memory accounting, reported by `resolveReExportChains`. */
 export interface StarRouteCacheStats {
@@ -1314,8 +1337,10 @@ export interface StarRouteCacheStats {
   materializedEntries: number;
   /** Branch references those entries hold. */
   materializedBranchRefs: number;
-  /** Star barrels whose routes are recomputed per lookup instead. */
+  /** Star barrels whose routes are resolved per lookup instead. */
   onDemandBarrels: number;
+  /** Reach-file entries those barrels' file → targets indexes retain. */
+  onDemandReachEntries: number;
 }
 
 /**
@@ -1564,6 +1589,7 @@ function loadExportGraph(
   db: CodemapDatabase,
   scoped = false,
   onWalk?: (queuedSteps: number) => void,
+  limits: StarRouteCacheLimits = STAR_ROUTE_CACHE_LIMITS,
 ) {
   const localNames = new Map<string, Map<string, string>>();
   const named = new Map<
@@ -1571,6 +1597,35 @@ function loadExportGraph(
     Map<string, { file: string | null; name: string }>
   >();
   const starTargets = new Map<string, Set<string>>();
+
+  /**
+   * Which files export a name: the inverse of `localNames` + `named`, which the
+   * pass already holds, so a lookup costs one entry per exporting file instead
+   * of a scan over a barrel's whole reach. Built on the first on-demand lookup
+   * and kept current for files loaded afterwards (#381).
+   */
+  const filesExporting = new Map<string, string[]>();
+  let exportersReady = false;
+
+  const indexExport = (file: string, name: string) => {
+    if (!exportersReady) return;
+    const files = filesExporting.get(name);
+    if (files) {
+      if (!files.includes(file)) files.push(file);
+    } else {
+      filesExporting.set(name, [file]);
+    }
+  };
+  function buildExporters() {
+    if (exportersReady) return;
+    exportersReady = true;
+    for (const [file, names] of localNames) {
+      for (const name of names.keys()) indexExport(file, name);
+    }
+    for (const [file, names] of named) {
+      for (const name of names.keys()) indexExport(file, name);
+    }
+  }
   const load = (paths?: readonly string[]) => {
     const expRows = bindingRows<{
       file_path: string;
@@ -1592,6 +1647,7 @@ function loadExportGraph(
         const names = localNames.get(file) ?? new Map<string, string>();
         names.set(row.name, row.re_export_imported_name ?? row.name);
         localNames.set(file, names);
+        indexExport(file, row.name);
         continue;
       }
 
@@ -1607,6 +1663,7 @@ function loadExportGraph(
           name: row.re_export_imported_name ?? row.name,
         });
         named.set(file, names);
+        indexExport(file, row.name);
       }
     }
   };
@@ -1679,6 +1736,7 @@ function loadExportGraph(
     materializedEntries: 0,
     materializedBranchRefs: 0,
     onDemandBarrels: 0,
+    onDemandReachEntries: 0,
   };
 
   /** One barrel's routes: retained name → branches, or recomputed per lookup. */
@@ -1689,10 +1747,10 @@ function loadExportGraph(
   }
 
   /**
-   * Build one barrel's name → branches table, or null when it would exceed the
-   * cache budget. Runs in its own frame: a rejected table must not sit in the
-   * frame that owns the returned route closures, or the closures keep it alive
-   * for the rest of the pass (#381).
+   * Build one barrel's name → branches table, or null when it cannot fit the
+   * pass-wide budget. Runs in its own frame: a rejected table must not sit in
+   * the frame that owns the returned route closures, or the closures keep it
+   * alive for the rest of the pass (#381).
    */
   function materializeRoutes(
     targetList: readonly string[],
@@ -1710,18 +1768,46 @@ function loadExportGraph(
         if (branches) branches.push(target);
         else byName.set(name, [target]);
         branchRefs++;
-      }
-      if (
-        branchRefs > STAR_ROUTE_CACHE_LIMITS.perBarrelBranchRefs ||
-        routeStats.materializedBranchRefs + branchRefs >
-          STAR_ROUTE_CACHE_LIMITS.totalBranchRefs
-      ) {
-        return null;
+        // A table past the whole budget can never be retained: stop building
+        // instead of growing one the pass would have to throw away (#381).
+        if (
+          routeStats.materializedBranchRefs + branchRefs >
+          limits.totalBranchRefs
+        ) {
+          return null;
+        }
       }
     }
     routeStats.materializedEntries += byName.size;
     routeStats.materializedBranchRefs += branchRefs;
     return byName;
+  }
+
+  /**
+   * File → star-target indices for one on-demand barrel: which of its branches
+   * reach each file. One entry per (target, reached file), so it cannot
+   * approach the names × targets product a table would hold, and a lookup then
+   * reads only the files that export the name. Null when the pass-wide entry
+   * budget is spent; the barrel rescans its reaches per lookup instead.
+   */
+  function indexReaches(
+    targetReaches: readonly { files: readonly string[] }[],
+  ): Map<string, number[]> | null {
+    let entries = 0;
+    for (const reach of targetReaches) entries += reach.files.length;
+    if (routeStats.onDemandReachEntries + entries > limits.totalReachEntries) {
+      return null;
+    }
+    const byFile = new Map<string, number[]>();
+    targetReaches.forEach((reach, index) => {
+      for (const file of reach.files) {
+        const indices = byFile.get(file);
+        if (indices) indices.push(index);
+        else byFile.set(file, [index]);
+      }
+    });
+    routeStats.onDemandReachEntries += entries;
+    return byFile;
   }
 
   const starRoutes = new Map<string, StarRoutes>();
@@ -1737,31 +1823,55 @@ function loadExportGraph(
     }
 
     const byName = materializeRoutes(targetList, targetReaches);
-    if (!byName) routeStats.onDemandBarrels++;
-    const routes: StarRoutes = byName
-      ? {
-          lastStarDepth,
-          names: () => byName.keys(),
-          branchesFor: (name) => byName.get(name) ?? [],
-        }
-      : {
-          lastStarDepth,
-          // First-seen order across targets, the order the table was built in.
-          *names() {
-            const seen = new Set<string>();
-            for (const reach of targetReaches) {
-              for (const name of reachNames(reach)) {
-                if (seen.has(name)) continue;
-                seen.add(name);
-                yield name;
-              }
+    let routes: StarRoutes;
+    if (byName) {
+      routes = {
+        lastStarDepth,
+        names: () => byName.keys(),
+        branchesFor: (name) => byName.get(name) ?? [],
+      };
+    } else {
+      routeStats.onDemandBarrels++;
+      buildExporters();
+      const byFile = indexReaches(targetReaches);
+      routes = {
+        lastStarDepth,
+        // First-seen order across targets, the order the table was built in.
+        *names() {
+          const seen = new Set<string>();
+          for (const reach of targetReaches) {
+            for (const name of reachNames(reach)) {
+              if (seen.has(name)) continue;
+              seen.add(name);
+              yield name;
             }
-          },
-          branchesFor: (name) =>
-            targetList.filter((_, index) =>
-              reachExports(targetReaches[index], name),
-            ),
-        };
+          }
+        },
+        // The branches that reach a file exporting the name, in target order:
+        // the table's answer, without rescanning every target's reach.
+        branchesFor(name) {
+          if (!byFile) {
+            const branches: string[] = [];
+            targetReaches.forEach((reach, index) => {
+              if (reachExports(reach, name)) branches.push(targetList[index]);
+            });
+            return branches;
+          }
+          const hits: number[] = [];
+          for (const file of filesExporting.get(name) ?? []) {
+            for (const index of byFile.get(file) ?? []) hits.push(index);
+          }
+          if (hits.length === 0) return [];
+          hits.sort((a, b) => a - b);
+          const branches: string[] = [];
+          for (const [position, index] of hits.entries()) {
+            if (position > 0 && index === hits[position - 1]) continue;
+            branches.push(targetList[index]);
+          }
+          return branches;
+        },
+      };
+    }
     starRoutes.set(file, routes);
     return routes;
   }
@@ -1861,9 +1971,18 @@ export function resolveReExportChains(
   db: CodemapDatabase,
   onWalk?: (queuedSteps: number) => void,
   onStats?: (stats: StarRouteCacheStats) => void,
+  options: ReExportChainOptions = {},
 ): ReExportChainRow[] {
+  const limits: StarRouteCacheLimits = {
+    totalBranchRefs:
+      options.starRouteCache?.totalBranchRefs ??
+      STAR_ROUTE_CACHE_LIMITS.totalBranchRefs,
+    totalReachEntries:
+      options.starRouteCache?.totalReachEntries ??
+      STAR_ROUTE_CACHE_LIMITS.totalReachEntries,
+  };
   const { localNames, named, starTargets, resolve, getStarRoutes, routeStats } =
-    loadExportGraph(db, false, onWalk);
+    loadExportGraph(db, false, onWalk, limits);
 
   const out: ReExportChainRow[] = [];
   for (const [file, names] of named) {
