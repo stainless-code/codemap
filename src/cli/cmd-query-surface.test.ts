@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DecisionSurfaceDocument } from "../application/decision-surface";
+import { runQueryCmd } from "./cmd-query";
 
 /**
  * End-to-end contract for `codemap query --surface <file>` (#337). Runs the
@@ -315,6 +316,31 @@ describe("codemap query --surface", () => {
     }
   });
 
+  it("reads the query once, so stdout and the surface cannot disagree", () => {
+    const root = makeProject();
+    const surfacePath = join(root, "surface.json");
+    // `random()` returns a different value on every execution, so a second run
+    // of the statement shows up as stdout rows no surface row matches.
+    const sql = "SELECT abs(random() % 1000000000000) AS r";
+    try {
+      const result = run(
+        root,
+        "query",
+        "--json",
+        "--surface",
+        surfacePath,
+        sql,
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      const stdoutRows = JSON.parse(result.stdout) as Record<string, unknown>[];
+      expect(stdoutRows).toHaveLength(1);
+      const doc = readSurface(surfacePath);
+      expect(doc.rows.map((row) => row.row)).toEqual(stdoutRows);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses flags it would have to ignore", () => {
     const root = makeProject();
     try {
@@ -359,6 +385,60 @@ describe("codemap query --surface", () => {
       });
       expect(existsSync(join(root, "e.json"))).toBe(false);
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("runQueryCmd — --surface refusals for direct callers", () => {
+  /** `--surface` composes only with flags that leave the row set alone. */
+  const REFUSED = [
+    { offender: "--summary", extra: { summary: true } },
+    { offender: "--group-by", extra: { groupBy: "directory" as const } },
+    { offender: "--save-baseline", extra: { saveBaseline: "pre" as const } },
+    { offender: "--baseline", extra: { baseline: "pre" as const } },
+    { offender: "--ephemeral", extra: { ephemeral: true } },
+  ];
+
+  it("refuses them without writing a file, like the parser", async () => {
+    // A direct caller skips `parseQueryRest`, so the refusals live in the
+    // helper too: nothing is indexed, no rows print, nothing is written.
+    const root = mkdtempSync(join(tmpdir(), "codemap-surface-direct-"));
+    const surfacePath = join(root, "surface.json");
+    const stdout: string[] = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    const originalExitCode = process.exitCode;
+    console.log = (...args: unknown[]) => {
+      stdout.push(args.map((arg) => String(arg)).join(" "));
+    };
+    console.error = (...args: unknown[]) => {
+      stdout.push(args.map((arg) => String(arg)).join(" "));
+    };
+    try {
+      for (const { offender, extra } of REFUSED) {
+        process.exitCode = 0;
+        stdout.length = 0;
+        await runQueryCmd({
+          root,
+          configFile: undefined,
+          sql: "SELECT 1 AS n",
+          format: "json",
+          surface: surfacePath,
+          ...extra,
+        });
+        expect(process.exitCode, offender).toBe(1);
+        expect(JSON.parse(stdout.join("\n")), offender).toEqual({
+          error: expect.stringContaining(
+            `does not compose with ${offender}`,
+          ) as unknown as string,
+        });
+        expect(existsSync(surfacePath), offender).toBe(false);
+      }
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+      process.exitCode = originalExitCode;
       rmSync(root, { recursive: true, force: true });
     }
   });

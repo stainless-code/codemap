@@ -104,9 +104,9 @@ export interface DecisionSurfaceDocument {
 }
 
 /**
- * Column names that never count as evidence: line / column positions (moving
- * code must not invalidate a citation), integer surrogate ids (a rebuild may
- * renumber them), and the derived `row_key` itself.
+ * Column names that never count as evidence: line / column positions (a
+ * position is not evidence — `signal_id` already drops it), integer surrogate
+ * ids (a rebuild may renumber them), and the derived `row_key` itself.
  */
 const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   "indexed_at",
@@ -244,8 +244,10 @@ export function computeSignalId(opts: {
 
 /**
  * Evidence hash: sha256 over the cited columns of the row plus the content
- * hashes of every file the row references. Line shifts leave it unchanged;
- * editing a cited file's content changes it, which is what `verify` reports as
+ * hashes of every file the row references. Positions are excluded, so a
+ * renumbered line never enters the hash by itself; but a move rewrites the
+ * file, and the new `content_hash` does change this hash. Editing a cited
+ * file's content changes it the same way, which is what `verify` reports as
  * stale.
  */
 export function computeEvidenceHash(opts: {
@@ -364,6 +366,12 @@ export type WriteDecisionSurfaceResult =
       path: string;
       version: DecisionSurfaceVersion;
       row_count: number;
+      /**
+       * The rows the surface was built from, `--changed-since` filtering
+       * applied. Callers render stdout from these instead of re-running the
+       * statement, so the artifact and the printed rows cannot disagree.
+       */
+      rows: Record<string, unknown>[];
     }
   | { ok: false; error: string };
 
@@ -373,6 +381,10 @@ export type WriteDecisionSurfaceResult =
  * Reads rows, file hashes and index revision from a single transaction, so the
  * hashes anchor exactly the rows they describe. The caller owns argument
  * validation (recipe params, output flags); this function owns the artifact.
+ *
+ * The rows come back on the success branch: one execution serves both the
+ * artifact and stdout (a second run could see a refreshed index, or return
+ * different rows for a non-deterministic statement).
  */
 export function writeDecisionSurfaceForQuery(opts: {
   path: string;
@@ -391,12 +403,17 @@ export function writeDecisionSurfaceForQuery(opts: {
     opts.resolvedParams,
   );
   let doc: DecisionSurfaceDocument;
+  let surfaceRows: Record<string, unknown>[] = [];
   try {
     doc = withQueryRows(opts.sql, opts.bindValues, (rows, db) => {
-      const filtered: unknown[] =
+      const filtered: Record<string, unknown>[] =
         opts.changedFiles === undefined
           ? rows
-          : filterRowsByChangedFiles(rows, opts.changedFiles);
+          : (filterRowsByChangedFiles(rows, opts.changedFiles) as Record<
+              string,
+              unknown
+            >[]);
+      surfaceRows = filtered;
       return buildDecisionSurface({
         recipeId: opts.recipeId,
         sql: opts.sql,
@@ -427,6 +444,7 @@ export function writeDecisionSurfaceForQuery(opts: {
     path: opts.path,
     version: doc.version,
     row_count: doc.row_count,
+    rows: surfaceRows,
   };
 }
 
