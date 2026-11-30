@@ -12,16 +12,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCodemap } from "./api";
-import { ensureEphemeralIndex } from "./application/ephemeral";
+import {
+  ensureEphemeralIndex,
+  isEphemeralOperationPending,
+} from "./application/ephemeral";
 import { queryRows } from "./application/index-engine";
 import { bootstrapCodemap } from "./cli/bootstrap-codemap";
 import {
   closeEphemeralDatabase,
   EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   EPHEMERAL_NOT_BUILT_MESSAGE,
-  getEphemeralDatabase,
-  getEphemeralIndexBuild,
   isEphemeralIndexBuilt,
+  peekEphemeralDatabase,
 } from "./db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 import { snapshotTree } from "./test-helpers/tree-snapshot";
@@ -218,28 +220,23 @@ describe("ephemeral index build state", () => {
 });
 
 describe("ephemeral index serialization", () => {
-  test("index() shares the in-flight first-use build instead of racing it", async () => {
+  test("index() and a query issued in the same tick serialize", async () => {
     const root = fixtureCopy();
     try {
       const cm = await createCodemap({ root, ephemeral: true });
       const sql = "SELECT COUNT(*) AS n FROM files";
-      // `index()` publishes its run before its first statement, so this is the
-      // build every concurrent caller has to share.
+      // Both calls land before either task starts: the queue holds the query
+      // until the index run has finished, so it answers from a complete index
+      // instead of a half-built one.
       const indexing = cm.index({ mode: "full", quiet: true });
-      const published = getEphemeralIndexBuild(getEphemeralDatabase());
-      expect(published).not.toBeNull();
-      // The first query lands while that build is in flight: it must join it
-      // rather than start a second full index over the same handle.
       const querying = cm.queryAsync(sql);
-      expect(getEphemeralIndexBuild(getEphemeralDatabase())).toBe(published);
+      expect(isEphemeralOperationPending()).toBe(true);
 
       const [indexed, queried] = await Promise.all([indexing, querying]);
       expect(indexed.indexed).toBeGreaterThan(0);
-      // The overlapping query answered from the finished index, not a
-      // half-built one: its rows are the rows after the build settled.
       expect(queried.rows).toEqual(queryRows(sql));
       expect((queried.rows[0] as { n: number }).n).toBeGreaterThan(0);
-      expect(getEphemeralIndexBuild(getEphemeralDatabase())).toBeNull();
+      expect(isEphemeralOperationPending()).toBe(false);
       expect(isEphemeralIndexBuilt()).toBe(true);
     } finally {
       closeEphemeralDatabase();
@@ -254,7 +251,8 @@ describe("ephemeral index serialization", () => {
       await cm.index({ mode: "full", quiet: true });
       expect(isEphemeralIndexBuilt()).toBe(true);
 
-      const db = getEphemeralDatabase();
+      const db = peekEphemeralDatabase();
+      if (db === null) throw new Error("no in-memory handle");
       const target = "src/consumer.ts";
       writeFileSync(
         join(root, target),
@@ -425,6 +423,123 @@ describe("ephemeral mode guards", () => {
 });
 
 describe("ephemeral build races", () => {
+  test("a query issued before index() still answers, in call order", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      const sql = "SELECT COUNT(*) AS n FROM files";
+      // Call order is queue order: the query reads the empty handle it was
+      // issued against (it builds first, since nothing is built yet), and the
+      // explicit index run lands after it instead of pulling rows out from
+      // under the read.
+      const querying = cm.queryAsync(sql);
+      const indexing = cm.index({ mode: "full", quiet: true });
+      const [queried, indexed] = await Promise.all([querying, indexing]);
+      expect((queried.rows[0] as { n: number }).n).toBeGreaterThan(0);
+      expect(indexed.indexed).toBeGreaterThan(0);
+      // The index run rebuilt the handle, so what the caller can read now is
+      // the rebuilt index, complete.
+      expect(isEphemeralIndexBuilt()).toBe(true);
+      expect(cm.query(sql)).toEqual(queryRows(sql));
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("close() queued behind index() lets the run finish, then discards the handle", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      const indexing = cm.index({ mode: "full", quiet: true });
+      // No await between the two: the close lands after the run, so the run is
+      // never killed mid-flight and never reports `database is closed`.
+      cm.close();
+      const indexed = await indexing;
+      expect(indexed.indexed).toBeGreaterThan(0);
+      // The close did land, and only after the run settled.
+      expect(peekEphemeralDatabase()).toBeNull();
+      expect(isEphemeralIndexBuilt()).toBe(false);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("a batch of concurrent queries and runs all succeed over one build", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      const sql = "SELECT COUNT(*) AS n FROM files";
+      const [buildA, buildB, first, second, indexed, third] = await Promise.all(
+        [
+          ensureEphemeralIndex(),
+          ensureEphemeralIndex(),
+          cm.queryAsync(sql),
+          cm.queryAsync(sql),
+          cm.index({ mode: "full", quiet: true }),
+          cm.queryAsync("SELECT COUNT(*) AS n FROM symbols"),
+        ],
+      );
+      // Exactly one of the two builds did the work: the single build the first
+      // queued operation ran, shared by everything behind it.
+      expect([buildA, buildB].filter((r) => r !== null)).toHaveLength(1);
+      expect(indexed.indexed).toBeGreaterThan(0);
+      const counts = [first, second, third].map(
+        (result) => (result.rows[0] as { n: number }).n,
+      );
+      expect(counts[0]).toBeGreaterThan(0);
+      expect(counts[0]).toBe(counts[1]);
+      expect(counts[2]).toBeGreaterThan(0);
+      expect(isEphemeralOperationPending()).toBe(false);
+      expect(isEphemeralIndexBuilt()).toBe(true);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("query() refuses while an index run is in flight, and works once it settles", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      const sql = "SELECT COUNT(*) AS n FROM files";
+      await cm.queryAsync(sql);
+      const rebuild = cm.index({ mode: "full", quiet: true });
+      // A synchronous read cannot join the queue, so it must refuse rather than
+      // read a handle the queued run is about to rewrite.
+      expect(() => cm.query(sql)).toThrow(EPHEMERAL_NOT_BUILT_MESSAGE);
+      await rebuild;
+      expect(() => cm.query(sql)).not.toThrow();
+      expect((cm.query(sql)[0] as { n: number }).n).toBeGreaterThan(0);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("a same-root re-init builds the handle the next query reads", async () => {
+    const root = fixtureCopy();
+    try {
+      const first = await createCodemap({ root, ephemeral: true });
+      await first.queryAsync("SELECT COUNT(*) AS n FROM files");
+      expect(isEphemeralIndexBuilt()).toBe(true);
+      // Same root and mode: allowed, and it installs a new config — so the
+      // handle the first call built is not the handle the next open returns.
+      const second = await createCodemap({ root, ephemeral: true });
+      // Never report the discarded handle as built: the next read must build.
+      expect(isEphemeralIndexBuilt()).toBe(false);
+      const { rows } = await second.queryAsync(
+        "SELECT COUNT(*) AS n FROM files",
+      );
+      expect((rows[0] as { n: number }).n).toBeGreaterThan(0);
+      expect(isEphemeralIndexBuilt()).toBe(true);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test("a query right after index() waits for the rebuild instead of reading mid-run", async () => {
     const root = fixtureCopy();
     try {
@@ -432,8 +547,8 @@ describe("ephemeral build races", () => {
       const sql = "SELECT COUNT(*) AS n FROM files";
       await cm.index({ mode: "full", quiet: true });
       const built = (await cm.queryAsync(sql)).rows;
-      // The marker still says "built" for a tick after `index()` publishes its
-      // run; the query must wait for that run, not read a half-rewritten index.
+      // A rebuild queued before the query must finish first: the query reads a
+      // complete index, never the rows a `dropAll` left half-written.
       const rebuild = cm.index({ mode: "full", quiet: true });
       const during = cm.queryAsync(sql);
       const [rebuilt, duringRows] = await Promise.all([rebuild, during]);
@@ -488,9 +603,15 @@ describe("ephemeral base snapshots", () => {
       });
       await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
       const before = snapshotTree(root);
-      await expect(cm.gate({ base: "HEAD~1" })).rejects.toThrow(
+      const refusal = await cm
+        .gate({ base: "HEAD~1" })
+        .catch((err: Error) => err);
+      expect(String(refusal)).toMatch(
         /ephemeral mode can't evaluate base-scoped gates/,
       );
+      // The message names the state dir this run would have written, not a
+      // hard-coded `.codemap/` that a custom `--state-dir` never uses.
+      expect(String(refusal)).toContain(join(root, ".codemap"));
       // The refusal is the whole point: the base snapshot is a state-dir write.
       expect(snapshotTree(root)).toEqual(before);
       expect(existsSync(join(root, ".codemap", "audit-cache"))).toBe(false);

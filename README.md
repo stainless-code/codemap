@@ -45,13 +45,20 @@ Full command reference, recipes, MCP/HTTP, config, and the GitHub Action: **[doc
 ## Programmatic API (ESM)
 
 ```ts
+// On-disk index: reads and writes <project>/.codemap/index.db
 import { createCodemap } from "@stainless-code/codemap";
 
 const cm = await createCodemap({ root: "/path/to/repo" });
 await cm.index({ mode: "incremental" });
 const rows = cm.query("SELECT name FROM symbols LIMIT 5");
+```
 
-// Answer without writing .codemap/ (in-memory index, same rows)
+```ts
+// Ephemeral: answer from an in-memory index, writing nothing under .codemap/.
+// The mode is process-wide, so keep it in its own script — one process cannot
+// hold both an on-disk and an in-memory handle.
+import { createCodemap } from "@stainless-code/codemap";
+
 const scratch = await createCodemap({ root: "/path/to/repo", ephemeral: true });
 const count = (await scratch.queryAsync("SELECT COUNT(*) AS n FROM symbols"))
   .rows;

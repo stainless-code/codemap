@@ -1,14 +1,12 @@
 import {
   clearEphemeralIndexBuilt,
+  closeEphemeralDatabase,
+  EPHEMERAL_NOT_BUILT_MESSAGE,
   getEphemeralDatabase,
-  getEphemeralIndexBuild,
-  isEphemeralIndexBuilt as isHandleIndexBuilt,
-  isEphemeralIndexCertified,
+  isEphemeralIndexBuilt,
   markEphemeralIndexBuilt,
-  setEphemeralIndexBuild,
 } from "../db";
 import { isEphemeralMode } from "../runtime";
-import type { CodemapDatabase } from "../sqlite-db";
 import { runCodemapIndex } from "./run-index";
 import type { IndexMode, RunIndexOptions } from "./run-index";
 import type { IndexResult } from "./types";
@@ -22,150 +20,169 @@ import type { IndexResult } from "./types";
  * no audit cache (base-scoped gates and `audit --base` are refused).
  * See [`docs/architecture.md` § Ephemeral runs](../../docs/architecture.md#ephemeral-runs).
  *
- * The database lives for one config in the process, and the "index is built"
- * state lives on that handle (`src/db.ts`), never apart from it:
- * `closeEphemeralDatabase()` (from `src/db.ts`) discards both, so the CLI's
- * end-of-run close, `Codemap#close()`, and a test reset always leave the next
- * caller with a database it must build again.
+ * There is one in-memory database per process, and **one operation at a time**
+ * against it. Every entry point — `Codemap#queryAsync`, `#index`, `#gate`,
+ * `#close`, the first-use build, and the CLI's `query --ephemeral` run — goes
+ * through {@link runExclusive}, so no read can observe a half-written index and
+ * no two runs can `dropAll` under each other. That serialization is the whole
+ * concurrency model: no in-flight bookkeeping, no per-caller re-checks.
  *
- * Every run against that one handle — the first-use build behind
- * `queryAsync()`, and an explicit `index()` — goes through
- * {@link publishEphemeralBuild}, so two runs never mutate the same in-memory
- * database at once and neither can certify the other's partial rows.
+ * The "index is built" flag lives on the handle (`src/db.ts`), never apart from
+ * it: `closeEphemeralDatabase()` discards both. A run clears the flag before
+ * its first statement and sets it only after the run succeeds, so the flag is
+ * also the mid-rebuild guard the synchronous read paths use.
  */
-
-/** True when the current ephemeral handle already holds a built index. */
-export function isEphemeralIndexBuilt(): boolean {
-  return isEphemeralMode() && isHandleIndexBuilt();
-}
 
 /**
- * Make `start` the handle's in-flight run: wait for whatever is already
- * running, then let this run begin. Later callers share it instead of starting
- * a second index over the same in-memory database.
+ * Tail of the process-wide ephemeral operation chain.
  *
- * The run is published before its first statement, so a caller arriving in the
- * same tick sees the in-flight run. It clears the built marker as its own first
- * action — never the publishing caller — and receives the marker's value from
- * that moment, so it can choose a build mode against the state the handle is
- * actually in once any preceding run has settled.
- *
- * A previous run's rejection does not block this one — a failed build leaves
- * the handle unbuilt, and the caller that arrived next is the one that rebuilds.
+ * Every task starts in call order and runs alone: the chain never resolves a
+ * later task before an earlier one settles, and a rejected task does not break
+ * the chain for the ones behind it.
  */
-async function publishEphemeralBuild<T>(
-  db: CodemapDatabase,
-  start: (wasBuilt: boolean) => Promise<T>,
-): Promise<T> {
-  const previous = getEphemeralIndexBuild<unknown>(db);
-  const run = (
-    previous === null
-      ? Promise.resolve()
-      : previous.then(
-          () => undefined,
-          () => undefined,
-        )
-  ).then(() => {
-    const wasBuilt = isEphemeralIndexCertified(db);
-    // The handle stops certifying itself the moment its run begins: a failed
-    // rebuild must not leave partial rows marked built.
-    clearEphemeralIndexBuilt(db);
-    return start(wasBuilt);
-  });
-  setEphemeralIndexBuild(db, run);
-  try {
-    return await run;
-  } finally {
-    // Only retract our own publication, never a run published after ours.
-    if (getEphemeralIndexBuild<unknown>(db) === run) {
-      setEphemeralIndexBuild(db, null);
+let tail: Promise<unknown> = Promise.resolve();
+
+/** Tasks queued or running; a synchronous read cannot join the chain. */
+let pending = 0;
+
+/**
+ * Run `fn` alone, after every ephemeral operation queued before it.
+ *
+ * `fn` must not call another queued entry point ({@link ensureEphemeralIndex},
+ * {@link runEphemeralIndex}, {@link closeEphemeral}): it would wait for
+ * itself. The `*InOperation` helpers are the ones to call from inside a task.
+ */
+export function runExclusive<T>(fn: () => Promise<T> | T): Promise<T> {
+  pending += 1;
+  const run = tail.then(async () => {
+    try {
+      return await fn();
+    } finally {
+      pending -= 1;
     }
-  }
+  });
+  // The chain continues past a rejection: the next task belongs to its own
+  // caller, which must not inherit this one's failure.
+  tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/** True when an ephemeral operation is queued or running. */
+export function isEphemeralOperationPending(): boolean {
+  return pending > 0;
 }
 
 /**
- * Index the project into the process in-memory database (once per handle).
+ * Refusal for a synchronous read that cannot wait for the queue: the handle
+ * must already hold a complete index and have no operation queued behind it.
+ */
+export function assertEphemeralReadable(): void {
+  if (isEphemeralIndexBuilt() && !isEphemeralOperationPending()) return;
+  throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
+}
+
+function assertEphemeralMode(entry: string): void {
+  if (isEphemeralMode()) return;
+  throw new Error(
+    `Codemap: ${entry}() requires ephemeral mode — pass --ephemeral or createCodemap({ ephemeral: true })`,
+  );
+}
+
+/**
+ * Build the index into the current handle when it holds none. Call inside
+ * {@link runExclusive}.
  *
- * Uses the same `runCodemapIndex` pipeline as a persist run — same schema, FTS
- * toggle, churn ingest, boundary/rule reconciliation, coverage — so recipe rows
- * match a normal run. A full rebuild is always used: there is no previous
- * in-memory state to diff against, and the persistent index is never read.
- *
- * Concurrent first callers share one build: the in-flight run is published on
- * the handle before the first statement, so a second caller waits for it instead
- * of rebuilding (a second full index would `dropAll` under the first reader).
+ * Always a full rebuild: there is no previous in-memory state to diff against,
+ * and the persistent index is never read. Always quiet: index progress goes to
+ * stdout, which would corrupt `--json` rows — the CLI prints its own one-line
+ * report on stderr.
  *
  * @returns The index result for the caller that ran the build, `null` when the
- * index was already built or another caller's build supplied it.
+ * handle was already built.
  */
-export async function ensureEphemeralIndex(): Promise<IndexResult | null> {
-  if (!isEphemeralMode()) {
-    throw new Error(
-      "Codemap: ensureEphemeralIndex() requires ephemeral mode — pass --ephemeral or createCodemap({ ephemeral: true })",
-    );
-  }
-  for (;;) {
-    const db: CodemapDatabase = getEphemeralDatabase();
-    if (isEphemeralIndexBuilt()) return null;
-    const inFlight = getEphemeralIndexBuild<unknown>(db);
-    if (inFlight === null) {
-      // Always quiet: index progress goes to stdout, which would corrupt
-      // `--json` rows. The CLI prints its own one-line report on stderr.
-      return publishEphemeralBuild(db, async () => {
-        const result = await runCodemapIndex(db, { mode: "full", quiet: true });
-        markEphemeralIndexBuilt(db);
-        return result;
-      });
-    }
-    // Wait for the run already in flight (the first caller's build, or an
-    // explicit `index()`). If it failed the handle is still unbuilt, so this
-    // caller indexes below rather than answering from a half-written database.
-    try {
-      await inFlight;
-    } catch {
-      // Its rejection belongs to its own caller.
-    }
-    // Re-check the handle: a re-init while we waited replaces it, and this
-    // caller must answer from the handle it now owns — not certify the one it
-    // waited for and hand its rows to a database it no longer holds.
-    if (getEphemeralDatabase() !== db) continue;
-    if (isEphemeralIndexBuilt()) return null;
-  }
+export async function ensureEphemeralIndexInOperation(): Promise<IndexResult | null> {
+  assertEphemeralMode("ensureEphemeralIndex");
+  if (isEphemeralIndexBuilt()) return null;
+  const db = getEphemeralDatabase();
+  const result = await runCodemapIndex(db, { mode: "full", quiet: true });
+  markEphemeralIndexBuilt(db);
+  return result;
 }
 
 /**
- * Run an explicit `index()` against the process in-memory database, serialized
- * with every other run on that handle and holding the same build marker rules
- * as {@link ensureEphemeralIndex}: the marker is cleared before the first
- * mutation and set again only when the run completes.
+ * Index the project into the process in-memory database (once per handle),
+ * queued behind any ephemeral operation already running.
+ *
+ * @returns The index result for the caller that ran the build, `null` when the
+ * index was already built.
+ */
+export function ensureEphemeralIndex(): Promise<IndexResult | null> {
+  return runExclusive(ensureEphemeralIndexInOperation);
+}
+
+/**
+ * Run an explicit `index()` against the process in-memory database. Call inside
+ * {@link runExclusive}.
  *
  * An incremental or targeted (`files`) run diffs against rows already in the
  * handle. A handle with no complete index has none to diff against, so such a
  * run is upgraded to a full build — otherwise it would produce a partial index
- * and the handle would then certify it. The mode is chosen once any preceding
- * run has settled, so the upgrade reflects the handle at the moment this run
- * touches it.
+ * and the handle would then certify it. The mode is chosen here, once any
+ * preceding run has settled, so the upgrade reflects the handle as this run
+ * finds it.
+ *
+ * @param options - See `RunIndexOptions`; `ephemeral` is ignored here.
+ */
+export async function runEphemeralIndexInOperation(
+  options: RunIndexOptions,
+): Promise<IndexResult> {
+  assertEphemeralMode("runEphemeralIndex");
+  const db = getEphemeralDatabase();
+  const wasBuilt = isEphemeralIndexBuilt();
+  const mode: IndexMode =
+    wasBuilt || options.mode === "full"
+      ? (options.mode ?? "incremental")
+      : "full";
+  // This run mutates the handle: it stops certifying the rows it is rewriting
+  // until it completes, and a failed run leaves the marker cleared so the next
+  // reader rebuilds instead of trusting partial rows.
+  clearEphemeralIndexBuilt(db);
+  const result = await runCodemapIndex(db, { ...options, mode });
+  // A targeted run never certifies a whole index on a handle that had none;
+  // on a built handle it refreshes part of an index that is still complete.
+  if (mode !== "files" || wasBuilt) markEphemeralIndexBuilt(db);
+  return result;
+}
+
+/**
+ * Explicit `index()` against the in-memory database, queued behind any
+ * ephemeral operation already running.
  *
  * @param options - See `RunIndexOptions`; `ephemeral` is ignored here.
  */
 export async function runEphemeralIndex(
   options: RunIndexOptions,
 ): Promise<IndexResult> {
-  if (!isEphemeralMode()) {
-    throw new Error(
-      "Codemap: runEphemeralIndex() requires ephemeral mode — pass --ephemeral or createCodemap({ ephemeral: true })",
-    );
+  assertEphemeralMode("runEphemeralIndex");
+  return runExclusive(() => runEphemeralIndexInOperation(options));
+}
+
+/**
+ * Discard the process in-memory database: the next operation rebuilds.
+ *
+ * Queued behind any operation in flight — a `close()` issued after `index()`
+ * lands once that run has finished, instead of pulling the connection out from
+ * under it — and immediate when nothing is running, so a synchronous query
+ * after `close()` reports the missing build.
+ */
+export function closeEphemeral(): void {
+  if (!isEphemeralMode()) return;
+  if (!isEphemeralOperationPending()) {
+    closeEphemeralDatabase();
+    return;
   }
-  const db: CodemapDatabase = getEphemeralDatabase();
-  return publishEphemeralBuild(db, async (wasBuilt) => {
-    const mode: IndexMode =
-      wasBuilt || options.mode === "full"
-        ? (options.mode ?? "incremental")
-        : "full";
-    const result = await runCodemapIndex(db, { ...options, mode });
-    // A targeted run never certifies a whole index on a handle that had none;
-    // on a built handle it refreshes part of an index that is still complete.
-    if (mode !== "files" || wasBuilt) markEphemeralIndexBuilt(db);
-    return result;
-  });
+  void runExclusive(closeEphemeralDatabase);
 }

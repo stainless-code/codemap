@@ -1,9 +1,14 @@
-import { ensureEphemeralIndex } from "../application/ephemeral";
+import {
+  closeEphemeral,
+  ensureEphemeralIndexInOperation,
+  runExclusive,
+} from "../application/ephemeral";
 import {
   getCurrentCommit,
   printQueryResult,
   queryRows,
 } from "../application/index-engine";
+import type { IndexFreshness } from "../application/index-freshness";
 import type { BadgeStyle } from "../application/output-formatters";
 import {
   formatAnnotations,
@@ -43,11 +48,11 @@ import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
-  closeEphemeralDatabase,
   deleteQueryBaseline,
   EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   listQueryBaselines,
   openDb,
+  peekEphemeralDatabase,
   upsertQueryBaseline,
 } from "../db";
 import { filterRowsByChangedFiles, getFilesChangedSince } from "../git-changed";
@@ -63,6 +68,13 @@ import {
 } from "../group-by";
 import { getProjectRoot, isEphemeralMode } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
+
+/**
+ * Refusal for baseline flags in ephemeral mode. Shared by the parser and
+ * `runQueryCmd` so both entry points answer the same way.
+ */
+const EPHEMERAL_BASELINE_MESSAGE =
+  "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).";
 
 /**
  * Parse `argv` after the global bootstrap: `rest[0]` must be `"query"`.
@@ -416,8 +428,7 @@ export function parseQueryRest(rest: string[]):
   ) {
     return {
       kind: "error",
-      message:
-        "codemap: --ephemeral writes nothing to <state-dir>, so it cannot save, diff, list, or drop query baselines (--save-baseline / --baseline / --baselines / --drop-baseline).",
+      message: EPHEMERAL_BASELINE_MESSAGE,
     };
   }
   if (ephemeral && (printPlan || printSqlId !== undefined || recipesJson)) {
@@ -1007,7 +1018,29 @@ export async function runQueryCmd(opts: {
   // --ci sets it to 1 on findings (success, not failure); exitCode also
   // poisons across calls when this helper runs multiple times per process.
   let recipeQuerySucceeded = false;
+  // The mode is known before the bootstrap when the caller passes the flag, and
+  // after it when the process was already booted ephemeral — so both feed the
+  // refusals below and the handle-ownership test in finally.
+  const ephemeralRun = opts.ephemeral === true || isEphemeralMode();
+  // Only a handle that did not exist when this call started is this call's to
+  // discard; an already-open one belongs to the caller that opened it.
+  const ownsEphemeralHandle = ephemeralRun && peekEphemeralDatabase() === null;
   try {
+    // The parser refuses these for `--ephemeral`; a programmatic caller reaches
+    // this helper without passing through the parser, so the same refusals live
+    // here rather than depending on which entry point was used.
+    if (ephemeralRun && opts.noAutoIndex === true) {
+      emitErrorMaybeJson(EPHEMERAL_NO_AUTO_INDEX_MESSAGE, structuredErrors);
+      return;
+    }
+    if (
+      ephemeralRun &&
+      (opts.saveBaseline !== undefined || opts.baseline !== undefined)
+    ) {
+      emitErrorMaybeJson(EPHEMERAL_BASELINE_MESSAGE, structuredErrors);
+      return;
+    }
+
     await bootstrapCodemap(opts);
 
     // Validate every argument before indexing: an invalid `--changed-since` ref
@@ -1033,21 +1066,7 @@ export async function runQueryCmd(opts: {
     });
     if ("error" in bindValues) return;
 
-    // Ephemeral: build the whole index in memory now — there is nothing on disk
-    // to refresh, and `readPreparedQuery` short-circuits for `:memory:`.
-    // One stderr line, because index progress must never reach stdout.
-    // Keyed on the mode, not on `opts.ephemeral`: a caller can boot the process
-    // ephemeral without passing the flag through to this helper.
-    if (isEphemeralMode()) {
-      const built = await ensureEphemeralIndex();
-      if (built !== null) {
-        console.error(
-          `Ephemeral: indexed ${built.indexed} file(s) in ${Math.round(built.elapsedMs)}ms in memory; nothing written to the state dir.`,
-        );
-      }
-    }
-
-    await readPreparedQuery((freshness) => {
+    const readAndPrint = (freshness: IndexFreshness | null): void => {
       reportQueryFreshness(freshness);
 
       if (opts.withRowKeys) {
@@ -1151,7 +1170,29 @@ export async function runQueryCmd(opts: {
       });
       if (code === 0) recipeQuerySucceeded = true;
       if (code !== 0) process.exitCode = code;
-    }, opts.noAutoIndex);
+    };
+
+    // Ephemeral: the build and the read are one queued operation, so no other
+    // ephemeral caller in this process can mutate the in-memory index between
+    // them. A persistent run needs no queue — it has its own connection.
+    const runRead = async (): Promise<void> => {
+      if (isEphemeralMode()) {
+        // Build the whole index in memory first — there is nothing on disk to
+        // refresh, and `readPreparedQuery` short-circuits for `:memory:`. One
+        // stderr line, because index progress must never reach stdout. Keyed on
+        // the mode, not on `opts.ephemeral`: a caller can boot the process
+        // ephemeral without passing the flag through to this helper.
+        const built = await ensureEphemeralIndexInOperation();
+        if (built !== null) {
+          console.error(
+            `Ephemeral: indexed ${built.indexed} file(s) in ${Math.round(built.elapsedMs)}ms in memory; nothing written to the state dir.`,
+          );
+        }
+      }
+      await readPreparedQuery(readAndPrint, opts.noAutoIndex);
+    };
+    if (isEphemeralMode()) await runExclusive(runRead);
+    else await runRead();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, structuredErrors);
@@ -1163,9 +1204,10 @@ export async function runQueryCmd(opts: {
     ) {
       tryRecordRecipeRun(opts.recipeId);
     }
-    // Discard the in-memory database: an ephemeral run leaves nothing behind,
-    // including memory held past the answer.
-    if (isEphemeralMode()) closeEphemeralDatabase();
+    // Discard the in-memory database this run created: an ephemeral run leaves
+    // nothing behind, including memory held past the answer. A handle that was
+    // already open belongs to another caller and stays theirs.
+    if (ownsEphemeralHandle) closeEphemeral();
   }
 }
 

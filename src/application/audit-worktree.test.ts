@@ -11,8 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createTables } from "../db";
+import { resolveCodemapConfig } from "../config";
+import { closeEphemeralDatabase, createTables } from "../db";
 import type { CodemapDatabase } from "../db";
+import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import { runAuditFromRef } from "./audit-engine";
 import {
@@ -96,6 +98,30 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(projectRoot, { recursive: true, force: true });
+});
+
+describe("ephemeral mode", () => {
+  it("populateWorktree refuses instead of creating an audit cache", async () => {
+    initCodemap(resolveCodemapConfig(projectRoot, {}, { ephemeral: true }));
+    try {
+      const populated = await populateWorktree({
+        projectRoot,
+        sha: baseSha,
+        reindex: async () => {
+          throw new Error("reindex must not run in ephemeral mode");
+        },
+      });
+      // The exported helper reaches the guard the snapshot wrapper relies on:
+      // a mode refusal, not a retryable reindex failure.
+      expect(populated).toMatchObject({ code: "ephemeral-refused" });
+      expect(existsSync(join(projectRoot, ".codemap", "audit-cache"))).toBe(
+        false,
+      );
+    } finally {
+      resetCodemapForTest();
+      closeEphemeralDatabase();
+    }
+  });
 });
 
 describe("isGitRepo", () => {

@@ -64,7 +64,9 @@ export type WorktreeError =
   | { error: string; code: "not-git-repo" }
   | { error: string; code: "ref-unresolved" }
   | { error: string; code: "worktree-add-failed" }
-  | { error: string; code: "reindex-failed" };
+  | { error: string; code: "reindex-failed" }
+  /** Mode refusal: this run cannot materialise a base snapshot at all. */
+  | { error: string; code: "ephemeral-refused" };
 
 /**
  * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
@@ -158,6 +160,20 @@ export interface PopulateOpts extends WorktreeCacheOpts {
 }
 
 /**
+ * The refusal every audit-cache path returns in ephemeral mode. Both the write
+ * (`populateWorktreeAndUse`, also reached through `populateWorktree`) and the
+ * read (`withWorktreeSnapshot`'s cache hit) would touch `<state-dir>`, which an
+ * ephemeral run promises to leave alone.
+ */
+function ephemeralCacheRefusal(): WorktreeError {
+  return {
+    code: "ephemeral-refused",
+    error:
+      "codemap: ephemeral mode writes no audit cache under <state-dir>/, so it has no --base path; run without ephemeral.",
+  };
+}
+
+/**
  * Use a cache entry synchronously on a hit or immediately after publication,
  * before another population can evict it.
  */
@@ -165,16 +181,9 @@ export async function withWorktreeSnapshot<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
 ): Promise<T | WorktreeError> {
-  // The cache entry is a `<state-dir>/audit-cache/<sha>/` write: an ephemeral
-  // run has no ephemeral path here, so every caller (gates, `audit --base`)
-  // gets the same refusal instead of a silent state-dir write.
-  if (isEphemeralMode()) {
-    return {
-      code: "reindex-failed",
-      error:
-        "codemap: ephemeral mode writes no audit cache under <state-dir>/, so it has no --base path; run without ephemeral.",
-    };
-  }
+  // A cache hit reads `<state-dir>/audit-cache/<sha>/`, and a miss writes it:
+  // an ephemeral run has no path through either.
+  if (isEphemeralMode()) return ephemeralCacheRefusal();
   const hit = lookupCacheEntry(opts.sha, opts);
   return hit === undefined ? populateWorktreeAndUse(opts, use) : use(hit);
 }
@@ -196,6 +205,10 @@ async function populateWorktreeAndUse<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
 ): Promise<T | WorktreeError> {
+  // A cache entry is a `<state-dir>/audit-cache/<sha>/` write. Guarding here,
+  // around the only function that creates one, also covers the exported
+  // `populateWorktree` helper, which calls this directly.
+  if (isEphemeralMode()) return ephemeralCacheRefusal();
   const cacheRoot = join(opts.projectRoot, CACHE_DIR_NAME);
   mkdirSync(cacheRoot, { recursive: true });
 

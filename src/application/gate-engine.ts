@@ -5,7 +5,7 @@ import {
   getFilesChangedSince,
   PATH_COLUMNS,
 } from "../git-changed";
-import { isEphemeralMode } from "../runtime";
+import { getStateDir, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { makeWorktreeReindex } from "./audit-engine";
@@ -171,7 +171,7 @@ export async function runGates(
   // promises not to make. Refuse instead of weakening that promise.
   if (isEphemeralMode()) {
     throw new Error(
-      `ephemeral mode can't evaluate base-scoped gates (they snapshot the base into .codemap/); run without ephemeral`,
+      `ephemeral mode can't evaluate base-scoped gates (they snapshot the base into ${getStateDir()}/audit-cache/); run without ephemeral`,
     );
   }
 

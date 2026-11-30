@@ -32,14 +32,17 @@ export type { CodemapDatabase };
  * never outlive the database it describes: `closeEphemeralDatabase()` drops
  * the whole record, and every mutation is keyed to the handle that performed
  * it.
+ *
+ * There is no in-flight bookkeeping beside `built`: index runs are serialized
+ * by the operation queue in `src/application/ephemeral.ts`, and a mutating run
+ * clears `built` before its first statement, so `built` alone answers "is a
+ * complete index readable right now".
  */
 let ephemeralHandle: {
   config: ResolvedCodemapConfig;
   db: CodemapDatabase;
-  /** A full index has been built into `db`. */
+  /** `db` holds a complete index and no run is rewriting it. */
   built: boolean;
-  /** Index run in flight, shared by every concurrent first user. */
-  build: Promise<unknown> | null;
 } | null = null;
 
 /**
@@ -63,9 +66,18 @@ export function getEphemeralDatabase(): CodemapDatabase {
     config,
     db: openCodemapDatabase(":memory:"),
     built: false,
-    build: null,
   };
   return ephemeralHandle.db;
+}
+
+/**
+ * The current in-memory handle, or `null` when none exists. Unlike
+ * {@link getEphemeralDatabase} this never opens one, so a caller can ask
+ * "does this process own an ephemeral database right now?" without creating
+ * state.
+ */
+export function peekEphemeralDatabase(): CodemapDatabase | null {
+  return ephemeralHandle?.db ?? null;
 }
 
 /** True when `db` is the current ephemeral in-memory handle. */
@@ -74,31 +86,28 @@ export function isEphemeralDatabase(db: CodemapDatabase): boolean {
 }
 
 /**
- * True when the current in-memory handle holds a built index **and** no run is
- * rebuilding it. A run publishes itself before it clears the marker, so this —
- * not the raw `built` flag — is what a reader may act on.
+ * True when the handle the next ephemeral open would return (the current
+ * config's) holds a complete index. A re-init installs a new config and with
+ * it a fresh, unbuilt handle, so this is false between that re-init and the
+ * next build — never `true` for a database a reader is not about to get.
  */
 export function isEphemeralIndexBuilt(): boolean {
-  return ephemeralHandle?.built === true && ephemeralHandle.build === null;
+  if (!isEphemeralMode()) return false;
+  const held = ephemeralHandle;
+  if (held === null || held.config !== getCodemapConfig()) return false;
+  return held.built;
 }
 
 /**
- * Raw `built` marker for `db`, ignoring a run that is in flight: only the run
- * itself asks, to decide whether it may build incrementally.
- */
-export function isEphemeralIndexCertified(db: CodemapDatabase): boolean {
-  return ephemeralHandle?.db === db && ephemeralHandle.built === true;
-}
-
-/**
- * Error for a synchronous read against an in-memory handle that holds no index
- * yet (never built, or built and then discarded by `close()`). The handle is a
- * bare `:memory:` database in that state, so the raw failure would be
- * "no such table: symbols" — which reads like a schema bug instead of the
- * missing build it is.
+ * Error for a synchronous read against an in-memory handle that holds no
+ * complete index right now: never built, discarded by `close()`, or being
+ * rewritten by a run (which clears the marker before its first statement).
+ * The handle is a bare `:memory:` database in that state, so the raw failure
+ * would be "no such table: symbols" — which reads like a schema bug instead
+ * of the missing build it is.
  */
 export const EPHEMERAL_NOT_BUILT_MESSAGE =
-  "Codemap: the ephemeral index is not built yet; call queryAsync() or index() first.";
+  "Codemap: the ephemeral index is not built yet; use queryAsync() in ephemeral mode, or call index() first.";
 
 /**
  * Refusal shared by the CLI parser (`--ephemeral --no-auto-index`) and
@@ -109,9 +118,9 @@ export const EPHEMERAL_NO_AUTO_INDEX_MESSAGE =
   "codemap: --ephemeral always builds its index in memory, so --no-auto-index contradicts it — drop one of the two.";
 
 /**
- * Record that `db` now holds a full index. A no-op for any other database, so
- * a build that finishes after its handle was discarded cannot mark the next
- * handle built.
+ * Record that `db` now holds a complete index. A no-op for any other database,
+ * so a run that finishes after its handle was discarded (or replaced by a
+ * re-init) cannot mark the next handle built.
  */
 export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
   if (ephemeralHandle?.db !== db) return;
@@ -120,28 +129,12 @@ export function markEphemeralIndexBuilt(db: CodemapDatabase): void {
 
 /**
  * Drop the `built` marker for `db` before a run mutates it, so the handle never
- * certifies partially rewritten rows: only a run that completes sets it again.
+ * certifies partially rewritten rows — and no read can land mid-rebuild: only
+ * a run that completes sets it again.
  */
 export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
   if (ephemeralHandle?.db !== db) return;
   ephemeralHandle.built = false;
-}
-
-/** In-flight index run for `db`, if one is already running. */
-export function getEphemeralIndexBuild<T>(
-  db: CodemapDatabase,
-): Promise<T> | null {
-  if (ephemeralHandle?.db !== db) return null;
-  return (ephemeralHandle.build as Promise<T> | null) ?? null;
-}
-
-/** Publish (or clear) the in-flight index run for `db`. */
-export function setEphemeralIndexBuild(
-  db: CodemapDatabase,
-  build: Promise<unknown> | null,
-): void {
-  if (ephemeralHandle?.db !== db) return;
-  ephemeralHandle.build = build;
 }
 
 /** Close and forget the ephemeral in-memory database (idempotent). */
@@ -172,15 +165,11 @@ export function openDb(): CodemapDatabase {
 export function openReadonlyDb(): CodemapDatabase {
   if (isEphemeralMode()) {
     const db = getEphemeralDatabase();
-    // A read cannot wait for a build, and an unbuilt handle has no tables at
-    // all: say so instead of surfacing "no such table".
-    if (
-      ephemeralHandle?.db !== db ||
-      ephemeralHandle.built !== true ||
-      ephemeralHandle.build !== null
-    ) {
-      throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
-    }
+    // A read cannot wait for a build, and an unbuilt (or mid-rebuild) handle
+    // has no complete index to read: say so instead of surfacing "no such
+    // table". Serialized runs do the mutating, so no in-flight check is needed
+    // beyond the marker a run clears before its first statement.
+    if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
     return db;
   }
   const path = getDatabasePath();

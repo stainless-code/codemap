@@ -457,4 +457,41 @@ describe("--ephemeral argument validation order", () => {
     closeEphemeralDatabase();
     rmSync(root, { recursive: true, force: true });
   }, 120_000);
+
+  test("refuses --no-auto-index and the baseline flags in ephemeral mode", async () => {
+    const root = fixtureCopy();
+    const stderr: string[] = [];
+    const originalError = console.error;
+    const originalExitCode = process.exitCode;
+    console.error = (...args: unknown[]) => {
+      stderr.push(args.map((arg) => String(arg)).join(" "));
+    };
+    try {
+      for (const extra of [
+        { noAutoIndex: true },
+        { saveBaseline: "pre" as const },
+        { baseline: "pre" as const },
+      ]) {
+        process.exitCode = 0;
+        stderr.length = 0;
+        await runQueryCmd({
+          root,
+          configFile: undefined,
+          sql: "SELECT COUNT(*) AS n FROM files",
+          ephemeral: true,
+          ...extra,
+        });
+        // A programmatic caller skips `parseQueryRest`, so the refusals live in
+        // the helper too: no index is paid for, and nothing claims to persist.
+        expect(process.exitCode).toBe(1);
+        expect(stderr.join("\n")).toContain("--ephemeral");
+        expect(stderr.join("\n")).not.toContain("in memory; nothing written");
+      }
+    } finally {
+      console.error = originalError;
+      process.exitCode = originalExitCode;
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
