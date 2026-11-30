@@ -33,6 +33,7 @@ codemap query --json --recipe <id> [--params k=v,…]
 codemap query --ephemeral "<SQL>"           # in-memory index, nothing written
 codemap query --ephemeral --recipe <id>      # same recipes, same rows
 codemap query --json --with-row-keys "<SQL>"
+codemap query --json --recipe <id> --surface <file>
 codemap query --recipes-json
 codemap query --print-sql <id>
 codemap query --recipe <id> [--params k=v,…] --print-plan
@@ -48,6 +49,15 @@ codemap query --ci              # SARIF + non-zero on findings + quiet
 ```
 
 `--with-row-keys` adds a `row_key` string to every row in a flat JSON result. By default, keys omit line and column positions and integer values in columns named `id` or ending in `_id` (case-insensitive). A recipe can use an `identity:` block list in its Markdown frontmatter to choose specific result columns. Multiple rows can share a key by design. If your recipe needs to identify individual occurrences, declare an `identity` with stable result columns that distinguish each occurrence.
+
+`--surface <file>` writes a decision surface for the run: a versioned JSON artifact (`{"version": 1, "recipe", "params", "index", "row_count", "rows"}`) listing every result row with a `signal_id`, an `evidence_hash`, its `row_key`, the row itself, and the `files` it cites with their `files.content_hash`. Stdout is unchanged — the artifact is additive. Use it when an agent will cite findings: cite by `signal_id`, and `codemap verify` (next) re-runs `recipe` with `params` on the current index to report each citation as valid or stale.
+
+- `signal_id` is `sig_` plus 32 hex chars of `sha256(recipe id, normalised params, row_key)`. Ad-hoc SQL has no recipe id, so its trimmed statement text stands in. Ids survive re-runs and line shifts, because `row_key` never includes positions.
+- `evidence_hash` is the sha256 of the row's cited columns plus `files.content_hash` for every path the row cites. Cited columns are the result columns minus line / column positions, volatile columns (`*_at`, `indexed_at`, `last_modified`, `run_count`, …), integer `id` / `*_id` columns, and `row_key`. Moving code leaves it alone; editing cited content changes it.
+- `params` is normalised: names sorted, values rendered as canonical strings, omitted optional params absent. Defaults are included.
+- `index` records `commit` (`git rev-parse HEAD`, empty when git is unavailable), `last_indexed_commit`, `schema_version`, and `index_fingerprint`. There is no timestamp and no file count, so re-running on an unchanged index rewrites byte-identical content.
+
+The file is written atomically (sibling temp file, then rename), and its parent directory is created when missing. `--surface` composes with `--recipe` / `--params`, ad-hoc SQL, `--changed-since`, `--with-row-keys`, and every output format. It refuses `--ephemeral`, `--summary`, `--group-by`, the baseline verbs (`--save-baseline`, `--baseline`, `--baselines`, `--drop-baseline`), `--print-plan`, `--print-sql`, and `--recipes-json` — flags whose run would not match the artifact it wrote. Writing the surface under `<state-dir>/surfaces/` keeps it out of git and out of a git-backed index.
 
 `--ephemeral` answers from an in-memory SQLite database and writes nothing: no `<state-dir>/index.db`, no `-wal` / `-shm` sidecars, no `index.lock`, no `audit-cache/`, no `.gitignore` or `config.json` reconciliation, no baselines, no recipe recency. The project is indexed in full into memory with the same schema, pragmas, FTS toggle, and recipes as a normal run, so rows are identical for everything the index pipeline rebuilds from source and git history; data ingested into the persistent index out of band (`codemap ingest-churn`, `codemap ingest-coverage`) is not in an ephemeral run, so recipes that read it come back empty. And it never reads or writes an existing persistent index, which is what makes `npx`-style first contact on any checkout safe. Expected cost is a full index per run, so persistent runs stay the default for repeated queries. It reports the work in one stderr line (`Ephemeral: indexed … in memory; nothing written to the state dir.`) and refuses flags it would have to ignore or that persist state: `--no-auto-index`, `--save-baseline`, `--baseline`, `--baselines`, `--drop-baseline`, `--print-plan`, `--print-sql`, `--recipes-json`. Outcome aliases (`codemap dead-code`, `codemap deprecated`, …) accept it, since they pass query flags through.
 

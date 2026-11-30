@@ -1,4 +1,8 @@
 import {
+  DECISION_SURFACE_VERSION,
+  writeDecisionSurfaceForQuery,
+} from "../application/decision-surface";
+import {
   closeEphemeral,
   ensureEphemeralIndexInOperation,
   runExclusive,
@@ -134,6 +138,8 @@ export function parseQueryRest(rest: string[]):
       baseline: string | true | undefined;
       recipeParams?: RecipeParamValues | undefined;
       withRowKeys?: boolean;
+      /** `--surface <file>`: write the decision surface for this run. */
+      surface?: string | undefined;
     }
   | { kind: "recipesCatalog" }
   | { kind: "printRecipeSql"; id: string }
@@ -177,6 +183,7 @@ export function parseQueryRest(rest: string[]):
   let baseline: string | true | undefined;
   let recipeParams: RecipeParamValues | undefined;
   let badgeStyle: BadgeStyle = "markdown";
+  let surface: string | undefined;
 
   while (i < rest.length) {
     const a = rest[i];
@@ -280,6 +287,20 @@ export function parseQueryRest(rest: string[]):
       }
       groupBy = mode;
       i += 2;
+      continue;
+    }
+    if (a === "--surface" || a.startsWith("--surface=")) {
+      const eq = a.indexOf("=");
+      const v = eq !== -1 ? a.slice(eq + 1) : rest[i + 1];
+      if (v === undefined || v === "" || v.startsWith("-")) {
+        return {
+          kind: "error",
+          message:
+            'codemap: "--surface" requires a file path. Example: codemap query --recipe fan-out --surface .codemap/surfaces/fan-out.json',
+        };
+      }
+      surface = v;
+      i += eq !== -1 ? 1 : 2;
       continue;
     }
     if (a === "--save-baseline" || a.startsWith("--save-baseline=")) {
@@ -440,6 +461,31 @@ export function parseQueryRest(rest: string[]):
   }
   if (ephemeral && noAutoIndex !== undefined) {
     return { kind: "error", message: EPHEMERAL_NO_AUTO_INDEX_MESSAGE };
+  }
+
+  // `--surface` writes its own artifact next to whatever the run prints, so it
+  // only composes with flags that leave the row set alone. Everything below
+  // would either reshape the rows (--summary / --group-by / baselines) or skip
+  // running a query at all (--print-*, --recipes-json), and --ephemeral
+  // promises to write nothing.
+  if (surface !== undefined) {
+    const offenders: string[] = [];
+    if (ephemeral) offenders.push("--ephemeral");
+    if (summary) offenders.push("--summary");
+    if (groupBy !== undefined) offenders.push("--group-by");
+    if (saveBaseline !== undefined) offenders.push("--save-baseline");
+    if (baseline !== undefined) offenders.push("--baseline");
+    if (listBaselines) offenders.push("--baselines");
+    if (dropBaselineName !== undefined) offenders.push("--drop-baseline");
+    if (recipesJson) offenders.push("--recipes-json");
+    if (printSqlId !== undefined) offenders.push("--print-sql");
+    if (printPlan) offenders.push("--print-plan");
+    if (offenders.length > 0) {
+      return {
+        kind: "error",
+        message: `codemap: --surface writes the decision surface for a row-producing query (--recipe / --params, ad-hoc SQL, --changed-since, --json, --format); it does not compose with ${offenders.join(", ")}.`,
+      };
+    }
   }
 
   if (printPlan) {
@@ -683,6 +729,7 @@ export function parseQueryRest(rest: string[]):
       baseline,
       recipeParams,
       ...(withRowKeys && { withRowKeys }),
+      ...(surface === undefined ? {} : { surface }),
     };
   }
 
@@ -749,6 +796,7 @@ export function parseQueryRest(rest: string[]):
     baseline,
     recipeParams: undefined,
     ...(withRowKeys && { withRowKeys }),
+    ...(surface === undefined ? {} : { surface }),
   };
 }
 
@@ -826,7 +874,7 @@ export function printRecipeSqlToStdout(id: string): boolean {
 
 /** Print query usage and flags to stdout. */
 export function printQueryCmdHelp(): void {
-  console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
+  console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
        codemap query [...] --recipe <id>   (alias: -r)
        codemap query --recipes-json
        codemap query --print-sql <id>
@@ -873,6 +921,19 @@ Flags:
   --badge-style <style>   With --format badge only: markdown (default) or json (codemap-badge/v1 schema).
                           Agents triage via query JSON rows — badge is presentation for README / CI paste.
   --with-row-keys         Add row_key to each flat JSON row.
+  --surface <file>        Write a decision surface (JSON, schema version ${DECISION_SURFACE_VERSION}) for this
+                          run to <file> — atomically, via a temp file + rename. The file holds the
+                          recipe, its normalised params, the index revision, and every row with a
+                          stable signal_id and an evidence_hash, so an agent can cite findings by id
+                          and \`codemap verify\` can re-check them. signal_id = sha256 of the recipe
+                          (ad-hoc SQL falls back to its text), normalised params and row_key; it
+                          survives re-runs and line shifts. evidence_hash = sha256 of the row's cited
+                          columns (everything except line/column positions, volatile *_at columns,
+                          integer id columns and row_key) plus files.content_hash for every path the
+                          row cites. Stdout is unchanged. Composes with --recipe / --params, ad-hoc
+                          SQL, --changed-since and every output format; refuses --ephemeral,
+                          --summary, --group-by, the baseline verbs and the --print-* / --recipes-json
+                          inspection flags. Re-running on an unchanged index rewrites the same bytes.
   --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
                           With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
@@ -960,6 +1021,9 @@ Examples:
   codemap query --print-sql fan-out
   codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
   codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan --json
+
+  # Decision surface: rows an agent can cite, and codemap verify can re-check
+  codemap query --json -r fan-out --surface .codemap/surfaces/fan-out.json
 `);
 }
 
@@ -999,6 +1063,12 @@ export async function runQueryCmd(opts: {
   baseline?: string | true | undefined;
   recipeParams?: RecipeParamValues | undefined;
   withRowKeys?: boolean | undefined;
+  /**
+   * `--surface <file>`: additionally write the decision surface (rows with
+   * `signal_id` / `evidence_hash`, recipe, normalised params, index revision)
+   * to this path. Stdout is unchanged.
+   */
+  surface?: string | undefined;
 }): Promise<void> {
   // Resolve --format / --json once so every render path keys off the same
   // value. Pre-PR #43 callers pass only `json`; post-PR #43 the parser
@@ -1068,6 +1138,37 @@ export async function runQueryCmd(opts: {
 
     const readAndPrint = (freshness: IndexFreshness | null): void => {
       reportQueryFreshness(freshness);
+
+      // The surface is written before anything prints, against the same fresh
+      // index the run reads: a failed write exits 1 without emitting rows that
+      // no artifact backs. Stdout stays byte-identical to a run without
+      // --surface.
+      if (opts.surface !== undefined) {
+        const written = writeDecisionSurfaceForQuery({
+          path: opts.surface,
+          sql: opts.sql,
+          bindValues: bindValues.values,
+          changedFiles,
+          recipeId: opts.recipeId ?? null,
+          declaredParams:
+            opts.recipeId === undefined
+              ? undefined
+              : getQueryRecipeParams(opts.recipeId),
+          resolvedParams: bindValues.values,
+          identity:
+            opts.recipeId === undefined
+              ? undefined
+              : getQueryRecipeIdentity(opts.recipeId),
+          commit: tryGetGitRef() ?? "",
+        });
+        if (!written.ok) {
+          emitErrorMaybeJson(written.error, structuredErrors);
+          return;
+        }
+        console.error(
+          `Wrote decision surface ${written.path} (${written.row_count} row(s), surface version ${written.version}).`,
+        );
+      }
 
       if (opts.withRowKeys) {
         const identity =
