@@ -11,6 +11,8 @@ import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
+import { inspectPlanIndex } from "./query-freshness";
+import { readSnapshot } from "./read-snapshot";
 import type { RecipeParamValues } from "./recipe-params";
 import { FILE_ANCHOR_PARAMS, SYMBOL_ANCHOR_PARAMS } from "./recipes-loader";
 import type {
@@ -30,6 +32,10 @@ export type PlannerIndexStatus =
   | "no-index"
   | "incomplete-index"
   | "unreadable-index"
+  /** The index is behind the checkout (or its resolver inputs). */
+  | "stale-index"
+  /** The index predates the `calls.provenance` column the walk filters on. */
+  | "legacy-index"
   /** The plan was resolved without looking (whole-repo, or no anchor value). */
   | "unprobed";
 
@@ -62,12 +68,20 @@ export interface PlanNote {
  * - `transitive-needs-index` — the recipe walks a graph past the anchor's one
  *   hop, which the planner can only read from an existing index; without one it
  *   reports `full` rather than a scope that under-covers the run.
+ * - `name-predicate-not-exact` — the recipe matches the anchored name with a
+ *   pattern (`LIKE`, `IN`, …), so the exact-name lookup the planner performs
+ *   would miss files the run returns.
+ * - `calls-without-provenance` — the index's `calls` table predates
+ *   `provenance`; the recipe's call walk filters on it, so the planner cannot
+ *   reproduce the walk.
  */
 export type PlanFullReason =
   | "global"
   | "no-anchor-value"
   | "anchors-rejected"
-  | "transitive-needs-index";
+  | "transitive-needs-index"
+  | "name-predicate-not-exact"
+  | "calls-without-provenance";
 
 /**
  * The file set a scoped index would need for one recipe run.
@@ -110,6 +124,13 @@ export interface BuildQueryPlanOpts {
   /** Test seam: defaults to the runtime config values. */
   root?: string | undefined;
   databasePath?: string | undefined;
+  /**
+   * Whether the run would refresh a stale index. Defaults to the resolved
+   * config: with auto-index on, the plan never writes and falls back to the
+   * disk scan; with it off, the run itself reads the stale index, so the plan
+   * does too.
+   */
+  autoIndex?: boolean | undefined;
 }
 
 /** ASCII RS joins `changed_files` (`codemap affected` shape). */
@@ -158,12 +179,21 @@ export function buildQueryPlan(opts: BuildQueryPlanOpts): QueryPlan {
   if (opts.anchor === "global") {
     return fullPlan("global", "global", [], "unprobed");
   }
-  const root = resolve(opts.root ?? getCodemapConfig().root);
-  const databasePath = opts.databasePath ?? getCodemapConfig().databasePath;
+  const config = getCodemapConfig();
+  const root = resolve(opts.root ?? config.root);
+  const databasePath = opts.databasePath ?? config.databasePath;
+  const autoIndex = opts.autoIndex ?? config.autoIndex;
   if (opts.anchor === "file") {
-    return buildFilePlan(root, databasePath, opts.params, opts.plan);
+    return buildFilePlan(root, databasePath, opts.params, opts.plan, autoIndex);
   }
-  return buildSymbolPlan(root, databasePath, opts.params, opts.sql, opts.plan);
+  return buildSymbolPlan(
+    root,
+    databasePath,
+    opts.params,
+    opts.sql,
+    opts.plan,
+    autoIndex,
+  );
 }
 
 /** Anchor values as supplied, split by how the recipe's SQL treats them. */
@@ -190,63 +220,81 @@ function buildFilePlan(
   databasePath: string,
   params: RecipeParamValues | undefined,
   plan: RecipePlanHints | undefined,
+  autoIndex: boolean,
 ): QueryPlan {
   const anchors = selectFileAnchors(root, params, plan);
-  const probe = probePlannerIndex(databasePath, filePlanTables(anchors));
+  let probe = probePlannerIndex(databasePath, filePlanTables(anchors));
+  if (
+    autoIndex &&
+    probe.db !== undefined &&
+    inspectPlanIndex(probe.db) === "stale"
+  ) {
+    // A preview must not write: do not refresh the index here. Fall back to
+    // the disk scan, which sees the checkout the refreshed run would see.
+    closeQuietly(probe.db);
+    probe = { status: "stale-index" };
+  }
   const db = probe.db;
   try {
-    const files = new Set(anchors.targets);
-    if (db !== undefined && anchors.missing.length > 0) {
-      keepPersistedSeeds(db, files, anchors);
-    }
-    if (anchors.prefixes.length > 0) {
-      addPrefixMatches(
-        files,
-        anchors.prefixes,
-        includedFilePaths(db),
-        anchors.notes,
-      );
-    }
-    if (anchors.supplied === 0) {
-      return fullPlan("file", "no-anchor-value", anchors.notes, probe.status);
-    }
-    if (files.size === 0 && anchors.dropped === anchors.supplied) {
-      return fullPlan("file", "anchors-rejected", anchors.notes, probe.status);
-    }
-    const seeds = [...files];
-    const scope = plan?.scope ?? "neighbours";
-    if (scope !== "neighbours") {
-      if (db === undefined) {
+    return readSnapshot(db, () => {
+      const files = new Set(anchors.targets);
+      if (db !== undefined && anchors.missing.length > 0) {
+        keepPersistedSeeds(db, files, anchors);
+      }
+      if (anchors.prefixes.length > 0) {
+        addPrefixMatches(
+          files,
+          anchors.prefixes,
+          includedFilePaths(db),
+          anchors.notes,
+        );
+      }
+      if (anchors.supplied === 0) {
+        return fullPlan("file", "no-anchor-value", anchors.notes, probe.status);
+      }
+      if (files.size === 0 && anchors.dropped === anchors.supplied) {
         return fullPlan(
           "file",
-          "transitive-needs-index",
+          "anchors-rejected",
           anchors.notes,
           probe.status,
         );
       }
-      if (scope === "importers") {
-        const depth = planDepth(plan, params);
-        for (const file of reverseDependencyClosure(db, seeds, depth)) {
-          files.add(file);
+      const seeds = [...files];
+      const scope = plan?.scope ?? "neighbours";
+      if (scope !== "neighbours") {
+        if (db === undefined) {
+          return fullPlan(
+            "file",
+            "transitive-needs-index",
+            anchors.notes,
+            probe.status,
+          );
         }
+        if (scope === "importers") {
+          const depth = planDepth(plan, params);
+          for (const file of reverseDependencyClosure(db, seeds, depth)) {
+            files.add(file);
+          }
+        }
+      } else if (db !== undefined) {
+        addIndexNeighbours(db, files, seeds);
+      } else {
+        addResolverNeighbours(
+          root,
+          files,
+          seeds,
+          scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
+        );
       }
-    } else if (db !== undefined) {
-      addIndexNeighbours(db, files, seeds);
-    } else {
-      addResolverNeighbours(
-        root,
-        files,
-        seeds,
-        scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
-      );
-    }
-    return {
-      anchor: "file",
-      mode: "scoped",
-      files: [...files].sort(),
-      notes: anchors.notes,
-      index: probe.status,
-    };
+      return {
+        anchor: "file",
+        mode: "scoped",
+        files: [...files].sort(),
+        notes: anchors.notes,
+        index: probe.status,
+      };
+    });
   } finally {
     db?.close();
   }
@@ -453,30 +501,84 @@ function buildSymbolPlan(
   params: RecipeParamValues | undefined,
   sql: string | undefined,
   plan: RecipePlanHints | undefined,
+  autoIndex: boolean,
 ): QueryPlan {
   const names = symbolAnchorValues(params);
   if (names.length === 0) {
     return fullPlan("symbol", "no-anchor-value", [], "unprobed");
   }
   const scope = plan?.scope ?? "neighbours";
-  const probe = probePlannerIndex(databasePath, symbolPlanTables(sql, scope));
+  if (sql !== undefined && !namePredicatesAreExact(sql)) {
+    // The recipe matches more names than the anchor's exact value, so the
+    // exact-name tables the planner reads cannot enumerate the files.
+    return fullPlan("symbol", "name-predicate-not-exact", [], "unprobed");
+  }
+  let probe = probePlannerIndex(
+    databasePath,
+    symbolPlanTables(sql, scope),
+    scope === "calls" ? { calls: ["provenance"] } : undefined,
+  );
+  if (probe.status === "legacy-index") {
+    return fullPlan("symbol", "calls-without-provenance", [], "legacy-index");
+  }
+  if (
+    autoIndex &&
+    probe.db !== undefined &&
+    inspectPlanIndex(probe.db) === "stale"
+  ) {
+    // See buildFilePlan: a preview never refreshes the index, it stops
+    // trusting it. A stale graph walk then reports `full` rather than a
+    // closure missing rows the next index run would add.
+    closeQuietly(probe.db);
+    probe = { status: "stale-index" };
+  }
   const db = probe.db;
   try {
-    if (db === undefined) {
-      // A by-name recipe is answerable from a text scan; a graph walk is not.
-      if (scope !== "neighbours") {
-        return fullPlan("symbol", "transitive-needs-index", [], probe.status);
+    return readSnapshot(db, () => {
+      if (db === undefined) {
+        // A by-name recipe is answerable from a text scan; a graph walk is not.
+        if (scope !== "neighbours") {
+          return fullPlan("symbol", "transitive-needs-index", [], probe.status);
+        }
+        const scan = scanIncludeSet(
+          root,
+          collectFiles(runtimeIndexContext()),
+          names,
+        );
+        const files = new Set(scan.matched);
+        // Hop from every mentioning file: without the index a use is
+        // indistinguishable from a declaration, so this is a superset of the
+        // declarations the indexed path hops from.
+        addResolverNeighbours(root, files, [...files], scan.specifierIndex);
+        return {
+          anchor: "symbol",
+          mode: "scoped",
+          files: [...files].sort(),
+          notes: [],
+          index: probe.status,
+        };
       }
-      const scan = scanIncludeSet(
-        root,
-        collectFiles(runtimeIndexContext()),
-        names,
-      );
-      const files = new Set(scan.matched);
-      // Hop from every mentioning file: without the index a use is
-      // indistinguishable from a declaration, so this is a superset of the
-      // declarations the indexed path hops from.
-      addResolverNeighbours(root, files, [...files], scan.specifierIndex);
+      const declarations = symbolFilesFromIndex(db, names);
+      const files = new Set(declarations);
+      for (const file of nameKeyedFilesFromIndex(db, names, sql)) {
+        files.add(file);
+      }
+      const depth = planDepth(plan, params);
+      if (scope === "calls") {
+        for (const file of callClosureFiles(db, names, depth)) files.add(file);
+        // `symbol-neighborhood` also reports one-hop file dependencies of the
+        // declaring files; the call walk does not cover those.
+        addIndexNeighbours(db, files, [...declarations]);
+      } else if (scope === "ancestors" || scope === "descendants") {
+        for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {
+          files.add(file);
+        }
+      } else {
+        // One hop out from where the identifier is declared; the name-keyed
+        // tables already list every file that mentions it, so hopping from
+        // those too would only pull in unrelated neighbours of call sites.
+        addIndexNeighbours(db, files, [...declarations]);
+      }
       return {
         anchor: "symbol",
         mode: "scoped",
@@ -484,35 +586,7 @@ function buildSymbolPlan(
         notes: [],
         index: probe.status,
       };
-    }
-    const declarations = symbolFilesFromIndex(db, names);
-    const files = new Set(declarations);
-    for (const file of nameKeyedFilesFromIndex(db, names, sql)) {
-      files.add(file);
-    }
-    const depth = planDepth(plan, params);
-    if (scope === "calls") {
-      for (const file of callClosureFiles(db, names, depth)) files.add(file);
-      // `symbol-neighborhood` also reports one-hop file dependencies of the
-      // declaring files; the call walk does not cover those.
-      addIndexNeighbours(db, files, [...declarations]);
-    } else if (scope === "ancestors" || scope === "descendants") {
-      for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {
-        files.add(file);
-      }
-    } else {
-      // One hop out from where the identifier is declared; the name-keyed
-      // tables already list every file that mentions it, so hopping from
-      // those too would only pull in unrelated neighbours of call sites.
-      addIndexNeighbours(db, files, [...declarations]);
-    }
-    return {
-      anchor: "symbol",
-      mode: "scoped",
-      files: [...files].sort(),
-      notes: [],
-      index: probe.status,
-    };
+    });
   } finally {
     db?.close();
   }
@@ -603,12 +677,15 @@ function symbolPlanTables(
  * connection open. `tables` is what the selected plan actually reads: additive
  * tables do not bump the schema version, so an index written before one of
  * them existed keeps its version and is never rebuilt — checking only the two
- * core tables would then hand the plan a raw `no such table`. Callers must
- * `close()` a returned handle.
+ * core tables would then hand the plan a raw `no such table`. `requiredColumns`
+ * covers the same gap for additive columns (an old `calls` without
+ * `provenance`), which a table-name probe cannot see. Callers must `close()` a
+ * returned handle.
  */
 function probePlannerIndex(
   databasePath: string,
   tables: readonly string[],
+  requiredColumns: Readonly<Record<string, readonly string[]>> = {},
 ): OpenedIndex {
   if (!existsSync(databasePath)) return { status: "no-index" };
   let db: CodemapDatabase | undefined;
@@ -628,6 +705,18 @@ function probePlannerIndex(
     if (tables.some((table) => !present.has(table))) {
       closeQuietly(db);
       return { status: "incomplete-index" };
+    }
+    for (const [table, columns] of Object.entries(requiredColumns)) {
+      const presentColumns = new Set(
+        db
+          .query<{ name: string }>(`PRAGMA table_info("${table}")`)
+          .all()
+          .map((row) => row.name),
+      );
+      if (columns.some((column) => !presentColumns.has(column))) {
+        closeQuietly(db);
+        return { status: "legacy-index" };
+      }
     }
     const open = db;
     // Hand the handle to the caller before leaving the guarded block, so a
@@ -706,7 +795,182 @@ function nameKeyedFilesFromIndex(
 
 /** `true` when `sql` reads `table` in a FROM or JOIN clause. */
 function readsTable(sql: string, table: string): boolean {
-  return new RegExp(`\\b(?:from|join)\\s+"?${table}"?\\b`, "i").test(sql);
+  const name = escapeRegExp(table);
+  const tick = String.fromCharCode(0x60);
+  // Project recipes quote `references` (a SQL keyword) and may quote any table
+  // with double quotes, backticks, or brackets. The lookahead replaces `\b` so
+  // a closing quote followed by whitespace still matches.
+  const pattern = `\\b(?:from|join)\\s+(?:\\w+\\.)?(?:\\[${name}\\]|"${name}"|${tick}${name}${tick}|${name})(?![\\w$])`;
+  return new RegExp(pattern, "i").test(sql);
+}
+
+/**
+ * `true` when every name predicate the recipe's SQL applies to a table the
+ * planner reads is exact equality (`column = ?`). A `LIKE`, `IN`, `GLOB`, or
+ * range predicate matches names the planner's exact lookup would miss, so it
+ * must fall back to `full` rather than plan a subset of the run's files.
+ */
+function namePredicatesAreExact(sql: string): boolean {
+  const sources = [{ table: "symbols", column: "name" }, ...NAME_KEYED_SOURCES];
+  for (const source of sources) {
+    if (!readsTable(sql, source.table)) continue;
+    if (!namePredicateIsExact(sql, source.column)) return false;
+  }
+  return true;
+}
+
+/**
+ * Column references for `column`: bare, table-qualified, or quoted the way
+ * SQLite allows (`"name"`, `[name]`, `` `name` ``).
+ */
+function columnReferencePattern(column: string): RegExp {
+  const name = escapeRegExp(column);
+  const tick = String.fromCharCode(0x60);
+  const qualifier = String.raw`(?:[A-Za-z_][\w$]*\s*\.\s*)*`;
+  const quoted = String.raw`(?:${name}|"${name}"|\[${name}\]|${tick}${name}${tick})`;
+  return new RegExp(String.raw`(?<![\w$])${qualifier}${quoted}(?![\w$])`, "gi");
+}
+
+/** Comparison and clause boundaries the name scan stops at. */
+const NAME_COMPARISON =
+  /^(?:<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|GLOB|MATCH|REGEXP|BETWEEN|IN|IS)(?![\w$]))/i;
+const NAME_CLAUSE_END =
+  /^(?:FROM|WHERE|SELECT|AND|OR|ON|JOIN|USING|GROUP|ORDER|HAVING|LIMIT|AS|UNION|THEN|WHEN|ELSE|END|SET|ASC|DESC)(?![\w$])/i;
+
+/**
+ * `true` only for the conservative shapes the planner's exact-name lookup
+ * reproduces: the column is a bare operand of `=` or of an `IN` list of
+ * placeholders. Everything else — a function (`upper(name)`), a `COLLATE`, a
+ * pattern or range operator, a subquery `IN`, `IS NOT NULL` — compares names a
+ * plain equality never yields, so the plan must fall back to `full`.
+ *
+ * An occurrence that reaches a clause boundary with no comparison at all is not
+ * a predicate (select list, `ORDER BY`, a CTE column list): it cannot widen the
+ * file set, so it does not disqualify the plan.
+ */
+function namePredicateIsExact(sql: string, column: string): boolean {
+  // String literals can spell a column name; they are values, not references.
+  const stripped = sql.replace(/'(?:[^']|'')*'/g, "''");
+  for (const match of stripped.matchAll(columnReferencePattern(column))) {
+    const after = match.index + match[0].length;
+    if (!nameOccurrenceIsExact(stripped, match.index, after)) return false;
+  }
+  return true;
+}
+
+/**
+ * `true` when the reference at `at` is one the exact-name lookup reproduces.
+ *
+ * A bare column compared with `=` to a value, or with `IN` to a list of
+ * placeholders, is exact. A column wrapped in an expression is exact only for
+ * the guard shape the shipped graph walks use — `instr(visited, … || name || …)
+ * = 0` — where the column is not the value the guard inspects and the
+ * comparison is against something other than a bound value or literal.
+ * Everything else is a name filter the lookup cannot reproduce.
+ */
+function nameOccurrenceIsExact(
+  sql: string,
+  at: number,
+  after: number,
+): boolean {
+  const { insideParens, earlierArgument } = enclosingParens(sql, at);
+  let depth = 0;
+  // Anything between the column and a comparison means the column is part of a
+  // larger expression: `upper(name) = ?`, `name COLLATE NOCASE = ?`.
+  let expression = false;
+  for (let i = after; i < sql.length; i += 1) {
+    const rest = sql.slice(i);
+    if (/^\s/u.test(rest)) continue;
+    const char = sql[i];
+    if (char === "(") {
+      depth += 1;
+      expression = true;
+      continue;
+    }
+    if (char === ")") {
+      // Either closes a group inside the operand, or leaves the group the
+      // column sits in — `count(name)`, `coalesce(name, x)`.
+      if (depth > 0) depth -= 1;
+      expression = true;
+      continue;
+    }
+    if (char === ";") return true;
+    if (char === ",") {
+      // At the top level a comma ends the expression the column belongs to,
+      // unless it separates arguments of the call the column sits in.
+      if (depth === 0 && !insideParens) return true;
+      expression = true;
+      continue;
+    }
+    const clauseEnd = NAME_CLAUSE_END.exec(rest);
+    if (clauseEnd !== null) {
+      if (depth === 0) return true;
+      expression = true;
+      i += clauseEnd[0].length - 1;
+      continue;
+    }
+    const comparison = NAME_COMPARISON.exec(rest);
+    if (comparison !== null) {
+      const operand = rest.slice(comparison[0].length);
+      const operator = comparison[0].toUpperCase().replace(/\s+/g, " ");
+      if (!expression) {
+        if (operator === "=") return isValueOperand(operand);
+        return operator === "IN" && isPlaceholderList(operand);
+      }
+      // The column sits inside an expression, so the comparison judges the
+      // expression's result, not the name. A comparison against the bound value
+      // (or a literal) matches names the exact lookup misses, as
+      // `upper(name) = ?` does. A guard that filters on something else —
+      // `instr(path, … || name || …) = 0` — leaves it complete, but only while
+      // the column is not itself the value the guard inspects, as it would be
+      // in `instr(name, 'x') = 0`.
+      return (
+        operator === "=" && !COMPARES_TO_VALUE.test(operand) && earlierArgument
+      );
+    }
+    expression = true;
+  }
+  return true;
+}
+
+/** `true` when a comparison's right operand is a bound value or a literal. */
+const COMPARES_TO_VALUE = /^\s*(?:\?|'')/;
+
+/**
+ * `true` when a comparison's right operand is a value — a placeholder, a
+ * literal, or a column — rather than an expression (`upper(?)`), a subquery, or
+ * a group, any of which could compare the column to names the anchor misses.
+ */
+function isValueOperand(rest: string): boolean {
+  return !/^\s*\(|^\s*[A-Za-z_][\w$]*\s*\(/u.test(rest);
+}
+
+/**
+ * The parenthesis the reference at `at` sits in, if any, and whether another
+ * argument precedes the reference inside it: `instr(path, name)` rather than
+ * `instr(name, …)`. Scanned backwards, so a `)` opens a nested group and the
+ * enclosing `(` ends the search.
+ */
+function enclosingParens(
+  sql: string,
+  at: number,
+): { insideParens: boolean; earlierArgument: boolean } {
+  let depth = 0;
+  let earlierArgument = false;
+  for (let i = at - 1; i >= 0; i -= 1) {
+    const char = sql[i];
+    if (char === ")") depth += 1;
+    else if (char === "(") {
+      if (depth === 0) return { insideParens: true, earlierArgument };
+      depth -= 1;
+    } else if (char === "," && depth === 0) earlierArgument = true;
+  }
+  return { insideParens: false, earlierArgument: false };
+}
+
+/** `true` when an `IN` operand is nothing but bind placeholders. */
+function isPlaceholderList(rest: string): boolean {
+  return /^\s*\(\s*\?(?:\s*,\s*\?)*\s*\)/u.test(rest);
 }
 
 /** One import hop out from `targets`, using persisted `dependencies` edges. */
@@ -792,9 +1056,11 @@ function collectSymbolFiles(
 }
 
 /**
- * Bidirectional `calls` closure to `depth` hops, mapped back to the files that
- * declare each reached name — the walk `symbol-neighborhood` performs. The
- * recipe counts only AST-provenance edges, so the walk does too.
+ * Bidirectional `calls` closure to `depth` hops: the files that declare each
+ * reached name, and the file that records each traversed edge. An edge can be
+ * recorded in a file that declares neither endpoint (a top-level `<module>`
+ * call), and a scoped index needs that row for the run's walk to reach the
+ * same names.
  */
 function callClosureFiles(
   db: CodemapDatabase,
@@ -809,17 +1075,20 @@ function callClosureFiles(
     for (const chunk of chunked(frontier, 500)) {
       const placeholders = chunk.map(() => "?").join(", ");
       const rows = db
-        .query<{ name: string }>(
-          `SELECT DISTINCT callee_name AS name FROM calls
+        .query<{ name: string; file_path: string }>(
+          `SELECT DISTINCT callee_name AS name, file_path FROM calls
              WHERE caller_name IN (${placeholders})
                AND (provenance IS NULL OR provenance = 'ast')
            UNION
-           SELECT DISTINCT caller_name AS name FROM calls
+           SELECT DISTINCT caller_name AS name, file_path FROM calls
              WHERE callee_name IN (${placeholders})
                AND (provenance IS NULL OR provenance = 'ast')`,
         )
         .all(...chunk, ...chunk);
-      for (const row of rows) discovered.push(row.name);
+      for (const row of rows) {
+        discovered.push(row.name);
+        files.add(row.file_path);
+      }
     }
     frontier = collectSymbolFiles(db, discovered, seen, files);
   }
@@ -903,9 +1172,28 @@ function scanImportSpecifiers(
   return scanIncludeSet(root, includeFiles, []).specifierIndex;
 }
 
-/** Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`, `require("…")`. */
-const SPECIFIER_PATTERN =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"'\r\n]+)["']/g;
+/**
+ * Whitespace and JS comments allowed between a specifier keyword, its call
+ * parenthesis, and its string literal. Each iteration consumes one whitespace
+ * character, one whole block comment, or a line comment through the end of its
+ * line, so there is exactly one way to match a run of whitespace, comments or
+ * slashes, and no exponential number of partitions to backtrack through.
+ */
+const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n]))*`;
+
+/**
+ * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
+ * `require("…")`, and the same with comments between the keyword, the call
+ * parenthesis, and the string literal.
+ */
+const SPECIFIER_PATTERN = new RegExp(
+  String.raw`(?:\bfrom\b|\bimport\b|\brequire\b)` +
+    SPECIFIER_TRIVIA +
+    String.raw`\(?` +
+    SPECIFIER_TRIVIA +
+    String.raw`["']([^"'\r\n]+)["']`,
+  "g",
+);
 
 function importSpecifiers(source: string): string[] {
   const out: string[] = [];
@@ -977,31 +1265,49 @@ function specifiersOf(
 }
 
 /**
- * Name fragments a resolving specifier could carry for one of `targets`: the
- * file's own stem, and its directory name (for `./auth` → `auth/index.ts`).
+ * Lowercased name fragments a resolving specifier could carry for one of
+ * `targets`: the file's own stem, and its parent directory name (for `./auth`
+ * → `auth/index.ts`). Both sets are built once per plan, for every importer.
  */
-function candidateHints(targets: readonly string[]): ReadonlySet<string> {
-  const hints = new Set<string>();
-  for (const target of targets) {
-    const stem = basename(target, extname(target));
-    if (stem.length > 0) hints.add(stem);
-    const directory = basename(dirname(target));
-    if (directory.length > 0) hints.add(directory);
-  }
-  return hints;
+interface CandidateHints {
+  readonly stems: ReadonlySet<string>;
+  readonly directories: ReadonlySet<string>;
 }
 
-function isImportCandidate(
-  specifier: string,
-  hints: ReadonlySet<string>,
-): boolean {
+function candidateHints(targets: readonly string[]): CandidateHints {
+  const stems = new Set<string>();
+  const directories = new Set<string>();
+  for (const target of targets) {
+    const stem = basename(target, extname(target)).toLowerCase();
+    if (stem.length > 0) stems.add(stem);
+    const directory = basename(dirname(target)).toLowerCase();
+    if (directory.length > 0) directories.add(directory);
+  }
+  return { stems, directories };
+}
+function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   // Relative specifiers name the target path directly; anything else may be
   // an alias or a package map the resolver still has to confirm.
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return true;
-  for (const hint of hints) {
-    if (specifier.includes(hint)) return true;
+  // Case-mismatched specifiers still resolve on case-insensitive filesystems,
+  // so hints are compared folded. Both hint sets are folded once, in
+  // `candidateHints`, and this check needs no filesystem call.
+  const lowered = specifier.toLowerCase();
+  for (const stem of hints.stems) {
+    if (lowered.includes(stem)) return true;
   }
-  return false;
+  // A directory import is the one relative form whose last segment need not
+  // mention the target: the specifier names the directory whose `index.*` is
+  // the target. Only `.`, `..`, a trailing slash, or a last segment equal to a
+  // target's parent-directory name can be one — any other extensionless
+  // specifier (`./permissions`) names a file the stem hint already ruled out,
+  // so it is dropped instead of being resolved.
+  if (specifier.endsWith("/")) return true;
+  const trimmed = specifier.replace(/\/+$/u, "");
+  const last = trimmed.slice(trimmed.lastIndexOf("/") + 1).toLowerCase();
+  return (
+    last === "" || last === "." || last === ".." || hints.directories.has(last)
+  );
 }
 
 /** Resolution memo keyed by importer kind, importer directory, and specifier. */

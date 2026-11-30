@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
+
+import { resolveCodemapConfig } from "../config";
+import * as resolverModule from "../resolver";
+import { initCodemap } from "../runtime";
+import { buildQueryPlan } from "./query-planner";
+
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "codemap-query-planner-"));
+  write("package.json", "{}\n");
+  write(
+    "src/lib/permissions.ts",
+    [
+      'import { helper } from "./helpers";',
+      "export function usePermissions(): string {",
+      "  return helper();",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  write(
+    "src/lib/helpers.ts",
+    'export function helper(): string {\n  return "ok";\n}\n',
+  );
+  initCodemap(resolveCodemapConfig(root, undefined));
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function write(relPath: string, text: string): void {
+  const path = join(root, relPath);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text, "utf8");
+}
+
+/**
+ * Stand-in for `oxc-resolver` that records every specifier the planner asks
+ * about. Nothing is resolved unless `resolve` says so, so a test can assert
+ * which specifiers the prefilter let through.
+ */
+function stubResolver(
+  seen: string[],
+  resolve: (specifier: string) => string | null = () => null,
+) {
+  return spyOn(resolverModule, "getRuntimeModuleResolver").mockReturnValue({
+    resolveModuleSpecifier: (_importer: string, specifier: string) => {
+      seen.push(specifier);
+      return resolve(specifier);
+    },
+    createLocalModuleResolver: () => {
+      throw new Error("the planner only resolves specifiers");
+    },
+    refreshModuleResolution: () => {},
+    syncResolverInputs: () => {},
+  } as never);
+}
+
+function planFileAnchor(filePath: string) {
+  return buildQueryPlan({
+    anchor: "file",
+    params: { file_path: filePath },
+    root,
+    databasePath: join(root, "state", "index.db"),
+  });
+}
+
+describe("query-planner — importer prefilter", () => {
+  it("does not resolve a relative specifier that cannot name the target", () => {
+    write(
+      "src/lib/other.ts",
+      [
+        'import { usePermissions } from "./permissions";',
+        "export const other = usePermissions;",
+        "",
+      ].join("\n"),
+    );
+    // Extensionless, and unrelated to the anchor: `./docs` used to pass the
+    // prefilter on its shape alone, so every relative import in the include set
+    // reached the resolver. `./schema.graphql` is the dotted case, which must
+    // cost no `statSync` either.
+    write(
+      "src/lib/nosy.ts",
+      [
+        'import { doc } from "./docs";',
+        'import { schema } from "./schema.graphql";',
+        "export const nosy = [doc, schema];",
+        "",
+      ].join("\n"),
+    );
+    const seen: string[] = [];
+    const spy = stubResolver(seen, (specifier) =>
+      specifier === "./permissions" ? "src/lib/permissions.ts" : null,
+    );
+    try {
+      const plan = planFileAnchor("src/lib/permissions.ts");
+      expect(plan.mode).toBe("scoped");
+      expect(plan.files).toContain("src/lib/other.ts");
+      expect(plan.files).not.toContain("src/lib/nosy.ts");
+      // The hinted sibling import is resolved; the two unrelated ones never
+      // reach the resolver.
+      expect(seen).toContain("./permissions");
+      expect(seen).not.toContain("./docs");
+      expect(seen).not.toContain("./schema.graphql");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("query-planner — specifier scan", () => {
+  it("scans a long run of comments in linear time", () => {
+    // A lazy comment branch under a star could partition 40 `/*a*/` runs an
+    // exponential number of ways before giving up on the non-string.
+    write(
+      "src/lib/bomb.ts",
+      `const value = require${"/*a*/".repeat(40)} foo();\nexport const bomb = value;\n`,
+    );
+    const spy = stubResolver([]);
+    try {
+      const start = performance.now();
+      const plan = buildQueryPlan({
+        anchor: "symbol",
+        params: { name: "usePermissions" },
+        root,
+        databasePath: join(root, "state", "index.db"),
+      });
+      const elapsed = performance.now() - start;
+      expect(plan.mode).toBe("scoped");
+      // Exponential backtracking on 40 comments never finishes; a loose bound
+      // keeps the test immune to a loaded runner.
+      expect(elapsed).toBeLessThan(2000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("scans a run of line-comment slashes in linear time", () => {
+    // `//[^\r\n]*` could split a slash run into many line comments when the
+    // string check fails, so 40 `//` pairs would backtrack exponentially.
+    write(
+      "src/lib/slashes.ts",
+      `const value = require ${"//".repeat(40)}\n.resolve("x");\nexport const slashes = value;\n`,
+    );
+    const spy = stubResolver([]);
+    try {
+      const start = performance.now();
+      const plan = buildQueryPlan({
+        anchor: "symbol",
+        params: { name: "usePermissions" },
+        root,
+        databasePath: join(root, "state", "index.db"),
+      });
+      expect(plan.mode).toBe("scoped");
+      expect(performance.now() - start).toBeLessThan(2000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("scans a long whitespace run in linear time", () => {
+    // `\s+` under a star could split 60 spaces 2^59 ways before failing.
+    write(
+      "src/lib/spaces.ts",
+      `const value = require${" ".repeat(60)}foo();\nexport const spaces = value;\n`,
+    );
+    const spy = stubResolver([]);
+    try {
+      const start = performance.now();
+      const plan = buildQueryPlan({
+        anchor: "symbol",
+        params: { name: "usePermissions" },
+        root,
+        databasePath: join(root, "state", "index.db"),
+      });
+      expect(plan.mode).toBe("scoped");
+      expect(performance.now() - start).toBeLessThan(2000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

@@ -156,6 +156,12 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
     case "transitive-needs-index": {
       return "mode: full — this recipe walks a graph past the anchor's one hop, which the planner can only read from an existing index; index the repo first to plan this run.";
     }
+    case "name-predicate-not-exact": {
+      return "mode: full — this recipe matches the name with a pattern rather than one exact value, so the files it reads cannot be enumerated from the anchor; run it against the whole repo.";
+    }
+    case "calls-without-provenance": {
+      return "mode: full — the index's `calls` table predates `provenance`, which this recipe's call walk filters on; re-index to add the column, or run the recipe against the whole repo.";
+    }
     default: {
       return "mode: full — whole-repo recipe; it needs a complete index, not a scoped one.";
     }
@@ -163,10 +169,11 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
 }
 
 /**
- * The scoped-mode index note distinguishes the three ways the fallback can
- * happen: no index, an index without the planner tables, and a read-only open
- * failure. Only the first is fixed by indexing the repo; the second needs a
- * full re-index; the third needs the file itself looked at.
+ * The scoped-mode index note distinguishes the ways the fallback can happen: no
+ * index, an index without the planner tables, a stale index, and a read-only
+ * open failure. Only the first is fixed by indexing the repo; the second needs
+ * a full re-index; the stale index needs the re-index the run would perform; the
+ * last needs the file itself looked at.
  */
 function formatIndexNote(
   status: PlannerIndexStatus,
@@ -182,6 +189,12 @@ function formatIndexNote(
     }
     case "incomplete-index": {
       return `note: the index at the configured database path has no planner tables this plan reads — ${scan} Run a full index to plan from it.`;
+    }
+    case "stale-index": {
+      return `note: the index at the configured database path is older than the checkout — ${scan} Re-index to plan from it.`;
+    }
+    case "legacy-index": {
+      return `note: the index at the configured database path predates a column this plan reads — ${scan} Re-index to plan from it.`;
     }
     case "unreadable-index": {
       return `note: the index at the configured database path could not be opened read-only — ${scan} Check the database file before trusting a scoped plan.`;
