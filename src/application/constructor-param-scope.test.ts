@@ -61,6 +61,7 @@ interface ResolvedReference {
   file_path: string;
   name: string;
   line: number;
+  column_start: number;
   reference_kind: string;
   resolution_kind: string;
   target_file: string | null;
@@ -82,11 +83,22 @@ function resolveImport(from: string, source: string): string | null {
 function resolveProject(files: Record<string, string>): {
   references: ResolvedReference[];
   symbols: Map<string, SymbolRow>;
+  /** First value-space reference on the line (member references excluded). */
   at: (
     file_path: string,
     name: string,
     line: number,
   ) => ResolvedReference | undefined;
+  valueRefsAt: (
+    file_path: string,
+    name: string,
+    line: number,
+  ) => ResolvedReference[];
+  memberRefsAt: (
+    file_path: string,
+    name: string,
+    line: number,
+  ) => ResolvedReference[];
 } {
   const db = openCodemapDatabase(":memory:");
   try {
@@ -126,9 +138,10 @@ function resolveProject(files: Record<string, string>): {
         file_path: string;
         name: string;
         line_start: number;
+        column_start: number;
         kind: string;
       }>(
-        `SELECT id, file_path, name, line_start, kind FROM "references" ORDER BY id`,
+        `SELECT id, file_path, name, line_start, column_start, kind FROM "references" ORDER BY id`,
       )
       .all()
       .map((ref) => {
@@ -149,6 +162,7 @@ function resolveProject(files: Record<string, string>): {
           file_path: ref.file_path,
           name: ref.name,
           line: ref.line_start,
+          column_start: ref.column_start,
           reference_kind: ref.kind,
           resolution_kind: binding?.resolution_kind ?? "missing",
           target_file: target?.file_path ?? null,
@@ -157,18 +171,28 @@ function resolveProject(files: Record<string, string>): {
           target_scope_local_id: target?.scope_local_id ?? null,
         };
       });
+    const valueRefsAt = (file_path: string, name: string, line: number) =>
+      references.filter(
+        (ref) =>
+          ref.file_path === file_path &&
+          ref.name === name &&
+          ref.line === line &&
+          ref.reference_kind !== "member",
+      );
     return {
       references,
       symbols: new Map(
         rows.map((row) => [`${row.name}@${row.line_start}`, row]),
       ),
-      at: (file_path, name, line) =>
-        references.find(
+      at: (file_path, name, line) => valueRefsAt(file_path, name, line)[0],
+      valueRefsAt,
+      memberRefsAt: (file_path, name, line) =>
+        references.filter(
           (ref) =>
             ref.file_path === file_path &&
             ref.name === name &&
             ref.line === line &&
-            ref.reference_kind !== "member",
+            ref.reference_kind === "member",
         ),
     };
   } finally {
@@ -197,15 +221,26 @@ describe("#384 constructor parameters scope to the constructor", () => {
   });
 
   it("binds the reference inside the constructor body to the parameter", () => {
-    const { at } = resolveProject({
+    // The declaration and the use sit on separate lines: line 3's value-space
+    // reference is the parameter's own declaration span, line 5's is the body
+    // use, so the body assertion cannot be satisfied by the declaration.
+    const bodyUse = `    bus.start();`;
+    const { at, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
       "src/service.ts": `${IMPORT_STUB}export class Service {
-  constructor(bus: { start(): void }) { bus.start(); }
+  constructor(bus: { start(): void }) {
+${bodyUse}
+  }
 }
 `,
     });
 
-    const inside = at("src/service.ts", "bus", 3);
+    const declaration = valueRefsAt("src/service.ts", "bus", 3);
+    expect(declaration).toHaveLength(1);
+    const inside = at("src/service.ts", "bus", 4);
+    expect(valueRefsAt("src/service.ts", "bus", 4)).toHaveLength(1);
+    // The column pins the body use, not the declaration span on line 3.
+    expect(inside?.column_start).toBe(bodyUse.indexOf("bus"));
     expect(inside?.resolution_kind).toBe("same-file");
     expect(inside?.target_kind).toBe("param");
     expect(inside?.target_name).toBe("bus");
@@ -213,7 +248,7 @@ describe("#384 constructor parameters scope to the constructor", () => {
   });
 
   it("keeps parameter properties on the `this.x` path", () => {
-    const { at } = resolveProject({
+    const { at, memberRefsAt, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
       "src/service.ts": `${IMPORT_STUB}export class Service {
   constructor(private bus: { start(): void }) { bus.start(); }
@@ -223,8 +258,12 @@ describe("#384 constructor parameters scope to the constructor", () => {
 `,
     });
 
-    // `this.bus` is a member reference, never a value binding.
-    expect(at("src/service.ts", "bus", 4)).toBeUndefined();
+    // `this.bus` is a member reference, never a value binding — and it is
+    // really there: deleting it from the fixture empties this list.
+    const members = memberRefsAt("src/service.ts", "bus", 4);
+    expect(members).toHaveLength(1);
+    expect(members[0]?.target_kind).not.toBe("param");
+    expect(valueRefsAt("src/service.ts", "bus", 4)).toEqual([]);
     // Inside the constructor the bare name still binds the parameter.
     expect(at("src/service.ts", "bus", 3)?.target_kind).toBe("param");
     // A sibling method's bare name is the import, not the parameter property.
@@ -244,6 +283,151 @@ describe("#384 constructor parameters scope to the constructor", () => {
 
     expect(at("src/service.ts", "bus", 4)?.resolution_kind).toBe("imported");
     expect(at("src/service.ts", "bus", 3)?.target_kind).toBe("param");
+  });
+
+  it("treats a static method keyed `constructor` as a static method", () => {
+    const source = `${IMPORT_STUB}export class Service {
+  static constructor(bus: number) { void bus; }
+  static wire() { bus.on("x", () => {}); }
+  read() { bus.on("y", () => {}); }
+}
+`;
+    const { at } = resolveProject({
+      [BUS_FILE]: BUS_SOURCE,
+      "src/service.ts": source,
+    });
+
+    // Its own parameter binds inside its body only.
+    expect(at("src/service.ts", "bus", 3)?.target_kind).toBe("param");
+    for (const line of [4, 5]) {
+      expect(at("src/service.ts", "bus", line)?.resolution_kind).toBe(
+        "imported",
+      );
+      expect(at("src/service.ts", "bus", line)?.target_file).toBe(BUS_FILE);
+    }
+
+    const data = extractFileData(
+      "/proj/src/service.ts",
+      source,
+      "src/service.ts",
+    );
+    const param = data.symbols.find(
+      (symbol) => symbol.kind === "param" && symbol.name === "bus",
+    );
+    const scope = data.scopes.find(
+      (candidate) => candidate.local_id === param?.scope_local_id,
+    );
+    // `node.kind` is `method` for any static member, so a static method keyed
+    // `constructor` pushes a plain method scope — not a constructor scope and
+    // not the class scope.
+    expect([scope?.kind, scope?.owner_symbol_name]).toEqual([
+      "method",
+      "constructor",
+    ]);
+    expect(
+      data.scopes.find(
+        (candidate) => candidate.local_id === scope?.parent_local_id,
+      )?.kind,
+    ).toBe("class");
+    // `function_params` files it as a method owned by that method, so no row
+    // claims a constructor the class does not have.
+    expect(
+      data.functionParams
+        .filter((row) => row.name === "bus")
+        .map((row) => [row.owner_kind, row.owner_name]),
+    ).toEqual([["method", "constructor"]]);
+    expect(
+      data.functionParams.filter((row) => row.owner_kind === "constructor"),
+    ).toEqual([]);
+    // The member's own symbol is a method, not a constructor.
+    expect(
+      data.symbols.find((symbol) => symbol.name === "constructor")?.kind,
+    ).toBe("method");
+  });
+
+  it("keeps overload parameters aligned with overloaded methods", () => {
+    const source = `${IMPORT_STUB}export class Service {
+  wire(bus: number): void;
+  wire(bus: string): void;
+  wire(bus: any) { bus.on("x", () => {}); }
+  constructor(bus: number);
+  constructor(bus: string);
+  constructor(bus: any) { bus.on("y", () => {}); }
+  read() { bus.on("z", () => {}); }
+}
+`;
+    const { at, symbols } = resolveProject({
+      [BUS_FILE]: BUS_SOURCE,
+      "src/service.ts": source,
+    });
+
+    // Inside the implementation body the name binds that signature's own
+    // parameter, not an earlier overload's.
+    const implementationParam = symbols.get("bus@8");
+    expect(implementationParam?.kind).toBe("param");
+    expect(at("src/service.ts", "bus", 8)?.target_kind).toBe("param");
+    expect(at("src/service.ts", "bus", 8)?.target_scope_local_id).toBe(
+      implementationParam?.scope_local_id,
+    );
+    // The sibling method still sees the module import.
+    expect(at("src/service.ts", "bus", 9)?.resolution_kind).toBe("imported");
+
+    const data = extractFileData(
+      "/proj/src/service.ts",
+      source,
+      "src/service.ts",
+    );
+    const paramNames = data.symbols
+      .filter((symbol) => symbol.kind === "param")
+      .map((symbol) => `${symbol.name}@${symbol.line_start}`);
+    const paramRows = data.functionParams.map(
+      (row) => `${row.owner_kind}:${row.owner_name}:${row.name}`,
+    );
+    // Decision (#395): one `param` symbol + one `function_params` row per
+    // overload signature, for constructors exactly as for ordinary methods.
+    // Each signature pushes its own method scope, so the rows are distinct.
+    // Special-casing bodyless signatures is not "clean": ambient `.d.ts`
+    // class members are bodyless too and keep their declared parameters.
+    expect(paramNames).toEqual([
+      "bus@3",
+      "bus@4",
+      "bus@5",
+      "bus@6",
+      "bus@7",
+      "bus@8",
+    ]);
+    expect(paramRows).toEqual([
+      "method:wire:bus",
+      "method:wire:bus",
+      "method:wire:bus",
+      "constructor:Service:bus",
+      "constructor:Service:bus",
+      "constructor:Service:bus",
+    ]);
+    const scopes = data.symbols
+      .filter((symbol) => symbol.kind === "param")
+      .map((symbol) => {
+        const scope = data.scopes.find(
+          (candidate) => candidate.local_id === symbol.scope_local_id,
+        );
+        return `${scope?.kind}:${scope?.owner_symbol_name}`;
+      });
+    expect(scopes).toEqual([
+      "method:wire",
+      "method:wire",
+      "method:wire",
+      "method:constructor",
+      "method:constructor",
+      "method:constructor",
+    ]);
+    // One scope per signature: no two rows share a scope.
+    expect(
+      new Set(
+        data.symbols
+          .filter((symbol) => symbol.kind === "param")
+          .map((symbol) => symbol.scope_local_id),
+      ).size,
+    ).toBe(6);
   });
 
   it("scopes a class expression's constructor parameters to the constructor", () => {

@@ -183,6 +183,14 @@ export const scopesExtractor: TierExtractor = {
           // method's parameters. One scope walk then answers bindings and the
           // evented-call resolver alike: a sibling method never sees them and
           // falls through to the module binding of the same name.
+          //
+          // #395: an overload signature is its own `MethodDefinition` and so
+          // pushes its own method scope, which makes an overload set emit one
+          // `param` row per signature — for constructors exactly as for
+          // ordinary methods. Kept aligned on purpose rather than skipped when
+          // `node.value.body == null`: bodyless `declare class` members in
+          // `.d.ts` files share that shape and must keep their declared
+          // parameters, so the split needs its own decision.
           const isConstructor = node.kind === "constructor";
           const ownerKind = isConstructor
             ? "constructor"
