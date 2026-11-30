@@ -66,13 +66,15 @@ function inspectIndex(
  *
  * A preview must not write, so it cannot refresh. `stale` means the index is
  * behind by additions or input changes: a run would refill those rows, and a
- * scoped index built from the stale file set would miss them. `deleted-only`
- * means no file was added or changed: deletions (and derived-table inputs such
- * as churn/boundaries) can only enlarge a plan because a refreshed run drops
- * those rows, so the preview may keep using the index and still be a superset
- * of what the run reads.
+ * scoped index built from the stale file set would miss them. A deletion is
+ * stale too: a refresh re-resolves unchanged importers of a deleted file, so
+ * their edges can move to files the stale index never links. `inputs-only`
+ * means no file was added, changed or deleted, only derived-table inputs such
+ * as churn or boundaries. A refreshed run only rewrites those rows, so the
+ * preview may keep using the index and still be a superset of what the run
+ * reads.
  */
-export type PlanIndexFreshness = "current" | "deleted-only" | "stale";
+export type PlanIndexFreshness = "current" | "inputs-only" | "stale";
 
 /** See {@link PlanIndexFreshness}. Reuses the query path's freshness checks. */
 export function inspectPlanIndex(
@@ -84,8 +86,10 @@ export function inspectPlanIndex(
     if (mode === undefined) return "current";
     if (mode === "full") return "stale";
     const diff = getChangedFiles(db, context.config);
-    if (diff === null || diff.changed.length > 0) return "stale";
-    return "deleted-only";
+    if (diff === null || diff.changed.length > 0 || diff.deleted.length > 0) {
+      return "stale";
+    }
+    return "inputs-only";
   } catch {
     // A probe that cannot complete is not evidence of freshness.
     return "stale";

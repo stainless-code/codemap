@@ -649,6 +649,10 @@ describe("query --print-plan — file anchor", () => {
         "",
       ].join("\n"),
     );
+    // With auto-index off the run reads that same index, so the plan trusts
+    // it. With auto-index on, the deletion makes the index stale and the plan
+    // falls back to a superset (covered by the stale-index tests).
+    write("state/config.json", JSON.stringify({ autoIndex: false }));
     index();
     rmSync(join(root, "src/lib/base.ts"));
     const plan = printPlanJson(
@@ -1133,6 +1137,21 @@ describe("query --print-plan — stale index", () => {
     const plan = printPlanJson(...args);
     expect(plan.files).toContain("src/lib/fresh.ts");
     expectPlanCoversRun(plan, ...args);
+  });
+
+  it("treats an index that predates a deletion as stale", () => {
+    index();
+    // A refresh re-resolves importers of a deleted file, so their edges can
+    // move to files the stale index never links.
+    rmSync(join(root, "src/lib/decoy.ts"));
+    const args = [
+      "--recipe",
+      "find-references",
+      "--params",
+      "name=usePermissions",
+    ];
+    expect(printPlanText(...args)).toContain("older than the checkout");
+    expectPlanCoversRun(printPlanJson(...args), ...args);
   });
 
   it("trusts the index when auto-index is disabled, matching the run", () => {

@@ -137,7 +137,31 @@ describe("query-planner — specifier scan", () => {
       });
       const elapsed = performance.now() - start;
       expect(plan.mode).toBe("scoped");
-      expect(elapsed).toBeLessThan(100);
+      // Exponential backtracking on 40 comments never finishes; a loose bound
+      // keeps the test immune to a loaded runner.
+      expect(elapsed).toBeLessThan(2000);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("scans a long whitespace run in linear time", () => {
+    // `\s+` under a star could split 60 spaces 2^59 ways before failing.
+    write(
+      "src/lib/spaces.ts",
+      `const value = require${" ".repeat(60)}foo();\nexport const spaces = value;\n`,
+    );
+    const spy = stubResolver([]);
+    try {
+      const start = performance.now();
+      const plan = buildQueryPlan({
+        anchor: "symbol",
+        params: { name: "usePermissions" },
+        root,
+        databasePath: join(root, "state", "index.db"),
+      });
+      expect(plan.mode).toBe("scoped");
+      expect(performance.now() - start).toBeLessThan(2000);
     } finally {
       spy.mockRestore();
     }

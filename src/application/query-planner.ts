@@ -1174,11 +1174,11 @@ function scanImportSpecifiers(
 
 /**
  * Whitespace and JS comments allowed between a specifier keyword, its call
- * parenthesis, and its string literal. Every branch consumes at least one
- * character along exactly one path, so a long run of comments cannot be
- * partitioned the exponential number of ways a lazy comment matcher allowed.
+ * parenthesis, and its string literal. Each iteration consumes one whitespace
+ * character or one whole comment, along exactly one path, so a long run of
+ * whitespace or comments can't be partitioned an exponential number of ways.
  */
-const SPECIFIER_TRIVIA = String.raw`(?:\s+|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*)*`;
+const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*)*`;
 
 /**
  * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
