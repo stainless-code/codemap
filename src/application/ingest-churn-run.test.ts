@@ -171,18 +171,21 @@ describe("ingestChurnFromJsonFile", () => {
         });
         writeFileSync(
           join(root, "churn.json"),
-          JSON.stringify([
-            {
-              file_path: "src/manual.ts",
-              commit_count: 42,
+          JSON.stringify(
+            [
+              ["src/a.ts", 5],
+              ["src/manual.ts", 42],
+            ].map(([file_path, commit_count]) => ({
+              file_path,
+              commit_count,
               weighted_commits: 40.5,
               lines_added: 7,
               lines_removed: 2,
               last_commit_at: null,
               churn_trend: null,
               computed_at: "2026-06-10T00:00:00Z",
-            },
-          ]),
+            })),
+          ),
         );
 
         const result = ingestChurnFromJsonFile(db, {
@@ -192,7 +195,10 @@ describe("ingestChurnFromJsonFile", () => {
         });
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        expect(result.ingested).toBe(1);
+        // At least one row has to match an indexed file: a payload that matches
+        // nothing is refused (see the mis-pointed test), so the preserved-set
+        // behaviour is exercised with a usable payload.
+        expect(result.ingested).toBe(2);
         expect(result.skipped_unindexed).toBe(1);
         // Preserved but hidden: the gap fill filters to indexed paths.
         expect(
@@ -207,6 +213,183 @@ describe("ingestChurnFromJsonFile", () => {
             )
             .get(),
         ).toEqual({ commit_count: 42 });
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("normalizes payload paths to project-relative POSIX keys", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-ingest-churn-paths-"));
+    try {
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        for (const path of ["src/a.ts", "src/b.ts", "src/c.ts"]) {
+          insertFile(db, {
+            path,
+            content_hash: path,
+            size: 10,
+            line_count: 1,
+            language: "typescript",
+            last_modified: 1,
+            indexed_at: 1,
+          });
+        }
+        const row = (file_path: string, commit_count: number) => ({
+          file_path,
+          commit_count,
+          weighted_commits: commit_count,
+          lines_added: 1,
+          lines_removed: 0,
+          last_commit_at: null,
+          churn_trend: null,
+          computed_at: "2026-06-10T00:00:00Z",
+        });
+        writeFileSync(
+          join(root, "churn.json"),
+          JSON.stringify([
+            // Absolute path under the root, a `./` prefix and a Windows-style
+            // path: all three name indexed files, so all three must apply.
+            row(join(root, "src/a.ts"), 1),
+            row("./src/b.ts", 2),
+            row("src\\c.ts", 3),
+            // Escapes the project root: it can never be an indexed path and
+            // must be dropped, never stored.
+            row("../outside.ts", 4),
+            // Same file as the first row after normalization: one PK, kept once.
+            row("src/a.ts", 5),
+          ]),
+        );
+
+        const result = ingestChurnFromJsonFile(db, {
+          projectRoot: root,
+          path: "churn.json",
+          manual: true,
+        });
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.ingested).toBe(3);
+        expect(result.skipped_unindexed).toBe(0);
+        expect(
+          db
+            .query(
+              "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+            )
+            .all(),
+        ).toEqual([
+          { file_path: "src/a.ts", commit_count: 1 },
+          { file_path: "src/b.ts", commit_count: 2 },
+          { file_path: "src/c.ts", commit_count: 3 },
+        ]);
+        expect(
+          db
+            .query("SELECT file_path FROM file_churn_ingest ORDER BY file_path")
+            .all(),
+        ).toEqual([
+          { file_path: "src/a.ts" },
+          { file_path: "src/b.ts" },
+          { file_path: "src/c.ts" },
+        ]);
+      } finally {
+        closeDb(db);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a payload that matches no indexed path without wiping the set", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-ingest-churn-refuse-"));
+    try {
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        insertFile(db, {
+          path: "src/a.ts",
+          content_hash: "a",
+          size: 10,
+          line_count: 1,
+          language: "typescript",
+          last_modified: 1,
+          indexed_at: 1,
+        });
+        const row = (file_path: string, commit_count: number) => ({
+          file_path,
+          commit_count,
+          weighted_commits: commit_count,
+          lines_added: 1,
+          lines_removed: 0,
+          last_commit_at: null,
+          churn_trend: null,
+          computed_at: "2026-06-10T00:00:00Z",
+        });
+
+        // A working manual ingest first.
+        writeFileSync(
+          join(root, "good.json"),
+          JSON.stringify([row("src/a.ts", 42)]),
+        );
+        expect(
+          ingestChurnFromJsonFile(db, {
+            projectRoot: root,
+            path: "good.json",
+            manual: true,
+          }).ok,
+        ).toBe(true);
+
+        // A payload pointed at another checkout's paths: every row misses the
+        // non-empty index, so replacing the preserved set would only destroy
+        // the values that work today.
+        writeFileSync(
+          join(root, "mispointed.json"),
+          JSON.stringify([row("/elsewhere/src/b.ts", 1), row("other/c.ts", 2)]),
+        );
+        const result = ingestChurnFromJsonFile(db, {
+          projectRoot: root,
+          path: "mispointed.json",
+          manual: true,
+        });
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.error).toContain("no row matching an indexed file");
+        expect(result.error).toContain("project-relative");
+        expect(
+          db
+            .query(
+              "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+            )
+            .all(),
+        ).toEqual([{ file_path: "src/a.ts", commit_count: 42 }]);
+        expect(
+          db
+            .query(
+              "SELECT commit_count FROM file_churn WHERE file_path = 'src/a.ts'",
+            )
+            .get(),
+        ).toEqual({ commit_count: 42 });
+
+        // A payload whose rows all escape the root is refused for the same
+        // reason, with the set still intact.
+        writeFileSync(
+          join(root, "escaping.json"),
+          JSON.stringify([row("../outside.ts", 1)]),
+        );
+        const escaping = ingestChurnFromJsonFile(db, {
+          projectRoot: root,
+          path: "escaping.json",
+          manual: true,
+        });
+        expect(escaping.ok).toBe(false);
+        if (escaping.ok) return;
+        expect(escaping.error).toContain("outside the project root");
+        expect(
+          db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_ingest")
+            .get(),
+        ).toEqual({ n: 1 });
       } finally {
         closeDb(db);
       }

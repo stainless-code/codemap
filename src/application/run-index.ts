@@ -240,6 +240,12 @@ export interface RunIndexOptions {
    * would emit `fatal: not a git repository` and stamp an empty string.
    */
   commit?: string;
+  /**
+   * `--discard-legacy-churn`: on the first rebuild of a pre-#380 index whose
+   * churn rows cannot be classified as manual or derived, drop them instead of
+   * stopping with a recovery message. See `adoptLegacyIngestedChurn`.
+   */
+  discardLegacyChurn?: boolean;
 }
 
 let indexRunChain: Promise<unknown> = Promise.resolve();
@@ -459,6 +465,7 @@ async function runCodemapIndexBody(
           performance: wantPerformance,
           collectMs,
           commit,
+          discardLegacyChurn: options.discardLegacyChurn === true,
         },
         context,
       );
@@ -569,6 +576,7 @@ async function runCodemapIndexBody(
             performance: wantPerformance,
             collectMs: fallbackCollectMs,
             commit,
+            discardLegacyChurn: options.discardLegacyChurn === true,
           },
           context,
         );

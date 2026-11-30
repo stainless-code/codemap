@@ -494,13 +494,19 @@ export function refreshFileChurn(
       projectRoot,
       churnFile: configChurnFile,
     });
-    const rowCount = countFileChurn(db);
     if (!loaded?.ok) {
       const reason = loaded?.error ?? "config churn.file ingest failed";
       if (!quiet) console.error(`[churn] ${reason}`);
+      // The configured file can no longer be read, so its rows can never be
+      // recomputed this pass and would keep scoring a stale config forever
+      // (docs/architecture.md § file_churn_ingest). Drop only `config` rows —
+      // Git rows are this same file's fallback, not its output — and let
+      // preserved manual rows fill the gaps of whatever survives.
+      db.run("DELETE FROM file_churn WHERE source = 'config'");
+      fillIngestedChurnGaps(db);
       return {
         ok: false,
-        rowCount,
+        rowCount: countFileChurn(db),
         elapsedMs: Math.round(performance.now() - t0),
         reason,
       };

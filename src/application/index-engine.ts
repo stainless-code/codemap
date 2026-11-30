@@ -139,6 +139,20 @@ function persistTierSubstrate(
   if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
 }
 
+/**
+ * A full rebuild stopped before `dropAll()` because the legacy `file_churn`
+ * rows it found cannot be proven manual or derived. The index is untouched, so
+ * the message (built by `legacyChurnRefusalMessage`) is the whole recovery
+ * path: the user chooses between `--discard-legacy-churn` and making the
+ * derived source answer again.
+ */
+export class LegacyChurnRefusalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LegacyChurnRefusalError";
+  }
+}
+
 /** Cap for Git plumbing output (a 100k-file tree is ~5 MB of NUL-separated paths). */
 const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
 
@@ -839,6 +853,8 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
+    /** `--discard-legacy-churn`: drop unclassifiable pre-#380 churn rows instead of refusing. */
+    discardLegacyChurn?: boolean;
   },
   context = runtimeIndexContext(),
 ): Promise<IndexRunStats> {
@@ -868,14 +884,17 @@ export async function indexFiles(
     // is exact (manual rows only). A legacy index without the column adopts
     // every row Git can never recompute (untracked paths), and everything when
     // the pass has no derived churn source at all.
-    adoptLegacyIngestedChurn(db, {
+    const adoption = adoptLegacyIngestedChurn(db, {
       derivedSourceAvailable: () =>
         hasDerivedChurnSource({
           projectRoot: config.root,
           churnFile: config.churn.file,
         }),
       trackedPaths: () => listGitTrackedFiles(config.root),
+      discardLegacyChurn: options?.discardLegacyChurn === true,
     });
+    // Nothing has been dropped yet, so refusing here leaves the index intact.
+    if (!adoption.ok) throw new LegacyChurnRefusalError(adoption.error);
     dropAll(db);
     createTables(db);
     db.run("PRAGMA synchronous = OFF");

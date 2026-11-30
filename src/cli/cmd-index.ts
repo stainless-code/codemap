@@ -1,6 +1,9 @@
 import { extname } from "node:path";
 
-import { VALID_EXTENSIONS } from "../application/index-engine";
+import {
+  LegacyChurnRefusalError,
+  VALID_EXTENSIONS,
+} from "../application/index-engine";
 import { IndexLockHeldError } from "../application/index-lock";
 import { runCodemapIndex } from "../application/run-index";
 import { closeDb, openDb } from "../db";
@@ -38,11 +41,17 @@ export async function runIndexCmd(opts: {
       await runCodemapIndex(db, {
         mode: fullRebuild ? "full" : "incremental",
         performance: reportPerformance,
+        discardLegacyChurn: args.includes("--discard-legacy-churn"),
       });
     }
   } catch (err) {
     if (err instanceof IndexLockHeldError) {
       console.error(err.message);
+      process.exit(1);
+    }
+    // Nothing was dropped: print the recovery message, not a stack trace.
+    if (err instanceof LegacyChurnRefusalError) {
+      console.error(`codemap: ${err.message}`);
       process.exit(1);
     }
     throw err;

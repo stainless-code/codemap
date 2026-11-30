@@ -733,17 +733,9 @@ export function createTables(db: CodemapDatabase) {
     -- fill filters to indexed paths instead, so a thin pass cannot destroy user
     -- data. Config churn.file is re-read every pass, so it stays derived
     -- and is deliberately NOT copied here. See docs/architecture.md
-    -- § file_churn.
-    CREATE TABLE IF NOT EXISTS file_churn_ingest (
-      file_path        TEXT PRIMARY KEY,
-      commit_count     INTEGER NOT NULL,
-      weighted_commits REAL NOT NULL,
-      lines_added      INTEGER NOT NULL,
-      lines_removed    INTEGER NOT NULL,
-      last_commit_at   TEXT,
-      churn_trend      TEXT,
-      computed_at      TEXT NOT NULL
-    ) STRICT;
+    -- § file_churn. Its DDL is a named constant because legacy adoption creates
+    -- this one table alone on a pre-#380 schema (see adoptLegacyIngestedChurn).
+    ${FILE_CHURN_INGEST_DDL}
 
     -- User-data table: per-recipe last_run_at + run_count for agent-host
     -- ranking. Joined inline into --recipes-json / codemap://recipes via
@@ -817,6 +809,26 @@ export function upsertSourceFts(
     content,
   ]);
 }
+
+/**
+ * `file_churn_ingest` DDL, shared by `createTables` and legacy adoption.
+ *
+ * Adoption runs against a schema it has not rebuilt yet (pre-#380 v40, an
+ * earlier-v41 dev index), so it must create *only* this missing table: running
+ * the whole `createTables` DDL there touches tables whose columns the legacy
+ * schema may not have. Kept comment-free because a test splits the surrounding
+ * `createTables` SQL on `;` and asserts no fragment is a bare comment.
+ */
+const FILE_CHURN_INGEST_DDL = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
+      file_path        TEXT PRIMARY KEY,
+      commit_count     INTEGER NOT NULL,
+      weighted_commits REAL NOT NULL,
+      lines_added      INTEGER NOT NULL,
+      lines_removed    INTEGER NOT NULL,
+      last_commit_at   TEXT,
+      churn_trend      TEXT,
+      computed_at      TEXT NOT NULL
+    ) STRICT;`;
 
 /**
  * `source_fts` isn't FK-linked to `files` (FTS5 virtual tables can't be FK
@@ -2285,6 +2297,24 @@ export function fillIngestedChurnGaps(db: CodemapDatabase) {
 }
 
 /**
+ * Outcome of {@link adoptLegacyIngestedChurn}: `ok: false` means the rebuild
+ * must stop before `dropAll()`, and nothing was written.
+ */
+export type AdoptLegacyChurnResult =
+  | { ok: true }
+  | {
+      ok: false;
+      /** Recovery message shown verbatim; nothing was written. */
+      error: string;
+    };
+
+/** Recovery text for a legacy index whose churn rows cannot be classified. */
+export function legacyChurnRefusalMessage(rowCount: number): string {
+  const one = rowCount === 1;
+  return `this index holds ${rowCount} churn row${one ? "" : "s"} that ${one ? "predates" : "predate"} per-row provenance, and a derived churn source (Git or churn.file) is configured without a tracked-file list to say which rows it can recompute — so ${one ? "it cannot" : "they cannot"} be classified as manual or derived. Nothing was dropped. Re-run \`codemap --full --discard-legacy-churn\` to drop ${one ? "it" : "them"}, then \`codemap ingest-churn <file>\` to restore the values you ingested by hand; or make \`git ls-files\` / \`churn.file\` work again and re-run \`codemap --full\` to keep ${one ? "it" : "them"}.`;
+}
+
+/**
  * Adopt manually ingested churn into `file_churn_ingest` before a rebuild
  * drops `file_churn`.
  *
@@ -2300,10 +2330,16 @@ export function fillIngestedChurnGaps(db: CodemapDatabase) {
  * so the issue's own repro — a hand-ingested untracked file in a Git repo —
  * survives), and when nothing derived exists at all every row is adopted. Rows
  * for tracked paths stay derived when a derived source can recompute them.
- * `trackedPaths` is `null` when Git cannot answer (no repository); the
- * conservative no-derived-source rule then applies unchanged.
  *
- * Both branches merge per row with `INSERT OR IGNORE`, so an index whose
+ * The one legacy shape no rule can decide is a derived source that exists while
+ * the tracked-file list cannot be produced (a non-Git checkout that configures
+ * `churn.file`, or a failed `git ls-files`): every row would look recomputable
+ * and `dropAll()` would silently destroy hand-ingested values. That case
+ * **refuses** — this returns `{ ok: false }` with a recovery message and
+ * writes nothing, so the caller can stop before `dropAll()`. The explicit
+ * `discardLegacyChurn` opt-out restores the old drop-them behaviour.
+ *
+ * Both adopt branches merge per row with `INSERT OR IGNORE`, so an index whose
  * preserved set already holds rows still adopts the rest instead of aborting.
  */
 export function adoptLegacyIngestedChurn(
@@ -2313,17 +2349,16 @@ export function adoptLegacyIngestedChurn(
     derivedSourceAvailable: boolean | (() => boolean);
     /** Paths Git tracks, or `null` when Git cannot answer. May be a thunk. */
     trackedPaths?: Set<string> | null | (() => Set<string> | null);
+    /** `--discard-legacy-churn`: drop unclassifiable legacy rows instead of refusing. */
+    discardLegacyChurn?: boolean;
   },
-) {
+): AdoptLegacyChurnResult {
   const table = (name: string) =>
     db
       .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
       .get(name);
   // Fresh DB (first full index) or a just-dropped one: nothing to adopt.
-  if (!table("meta") || !table("file_churn")) return;
-  // Pre-#380 index: create the preserved table (additive DDL, IF NOT EXISTS)
-  // before the caller drops `file_churn`. Safe on a legacy schema.
-  if (!table("file_churn_ingest")) createTables(db);
+  if (!table("meta") || !table("file_churn")) return { ok: true };
   // A row answers `{ "1": 1 }`; a miss answers `null` under `bun:sqlite` and
   // `undefined` under `better-sqlite3` (src/sqlite-db.ts), so test truthiness
   // instead of comparing against either runtime's miss value.
@@ -2335,10 +2370,11 @@ export function adoptLegacyIngestedChurn(
       .get(),
   );
   if (hasProvenance) {
+    ensureFileChurnIngestTable(db);
     db.run(
       `INSERT OR IGNORE INTO file_churn_ingest (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn WHERE source = 'manual'`,
     );
-    return;
+    return { ok: true };
   }
   // Legacy rows carry no provenance. Adopt every path Git can never recompute
   // (untracked), plus everything when the pass has no derived source at all.
@@ -2347,7 +2383,7 @@ export function adoptLegacyIngestedChurn(
   const legacy = db
     .query<FileChurnRow>(`SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`)
     .all();
-  if (legacy.length === 0) return;
+  if (legacy.length === 0) return { ok: true };
   const derived =
     typeof options.derivedSourceAvailable === "function"
       ? options.derivedSourceAvailable()
@@ -2357,6 +2393,12 @@ export function adoptLegacyIngestedChurn(
         ? options.trackedPaths()
         : options.trackedPaths) ?? null)
     : null;
+  // Unprovable: a derived source exists but nothing can say which rows it can
+  // recompute, so adopting would guess and dropping would lose user data.
+  if (derived && tracked === null && !options.discardLegacyChurn) {
+    return { ok: false, error: legacyChurnRefusalMessage(legacy.length) };
+  }
+  ensureFileChurnIngestTable(db);
   const adopt = legacy.filter(
     (r) => !derived || (tracked !== null && !tracked.has(r.file_path)),
   );
@@ -2367,6 +2409,23 @@ export function adoptLegacyIngestedChurn(
     "(?,?,?,?,?,?,?,?)",
     pushFileChurnValues,
   );
+  return { ok: true };
+}
+
+/**
+ * Create the preserved table on a pre-#380 schema — this table alone.
+ *
+ * A full `createTables()` would be wrong here: it runs every current
+ * `CREATE TABLE` / `CREATE INDEX` against a schema that is still legacy, so any
+ * statement naming a column that index lacks aborts the rebuild before
+ * `dropAll()` can repair it.
+ */
+function ensureFileChurnIngestTable(db: CodemapDatabase): void {
+  const exists = db
+    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get("file_churn_ingest");
+  if (exists) return;
+  db.run(FILE_CHURN_INGEST_DDL);
 }
 
 /**

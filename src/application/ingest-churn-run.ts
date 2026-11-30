@@ -12,6 +12,7 @@ import {
 } from "../db";
 import type { FileChurnRow } from "../db";
 import type { CodemapDatabase } from "../sqlite-db";
+import { toProjectRelative } from "./validate-engine";
 
 export interface IngestChurnRunOk {
   ok: true;
@@ -65,6 +66,51 @@ function parseChurnTrendField(value: unknown): string | null {
     );
   }
   return value;
+}
+
+/**
+ * Project-relative POSIX form of a payload `file_path`, or `null` when the value
+ * cannot name an indexed path.
+ *
+ * `file_churn.file_path` and `files.path` are both project-relative and
+ * forward-slashed, so a payload carrying absolute paths, a `./` prefix, Windows
+ * separators, or another root would silently match nothing. Coverage ingestion
+ * normalizes through the same projection (`toProjectRelative`); churn rows
+ * needed it too, because a mis-pointed payload now replaces the preserved set.
+ * Values that land outside the project root are dropped rather than stored —
+ * `../elsewhere.ts` can never be an indexed path.
+ */
+function normalizeChurnFilePath(
+  projectRoot: string,
+  filePath: string,
+): string | null {
+  const posix = filePath.split("\\").join("/");
+  const rel = toProjectRelative(projectRoot, posix);
+  const stripped = rel.replace(/^(?:\.\/)+/, "").replace(/\/{2,}/g, "/");
+  if (stripped === "" || stripped === ".") return null;
+  if (stripped === ".." || stripped.startsWith("../")) return null;
+  return stripped;
+}
+
+/**
+ * Normalize every payload row's path, dropping rows that escape the root and
+ * keeping the first row per normalized path (two spellings of one file — `./a.ts`
+ * and `a.ts` — are one `file_churn_ingest` primary key).
+ */
+function normalizeChurnRows(
+  projectRoot: string,
+  rows: FileChurnRow[],
+): FileChurnRow[] {
+  const byPath = new Map<string, FileChurnRow>();
+  for (const row of rows) {
+    const file_path = normalizeChurnFilePath(projectRoot, row.file_path);
+    if (file_path === null || byPath.has(file_path)) continue;
+    byPath.set(
+      file_path,
+      file_path === row.file_path ? row : { ...row, file_path },
+    );
+  }
+  return [...byPath.values()];
 }
 
 export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
@@ -123,6 +169,12 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
  * the gap fill filters to indexed paths, so widening the scope brings the row
  * back instead of losing it. `shadowed` counts the preserved rows a derived row
  * currently covers, so a caller is told its values do not apply.
+ *
+ * Paths are normalized before anything is written (see
+ * `normalizeChurnFilePath`), and a manual payload whose rows *all* miss the
+ * non-empty index is refused with the preserved set untouched: a mis-pointed
+ * payload must never wipe manual churn that currently applies. Rows that
+ * normalize outside the project root are dropped, never stored.
  */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
@@ -146,27 +198,45 @@ export function ingestChurnFromJsonFile(
     };
   }
 
+  if (rows.length === 0) {
+    return { ok: false, error: "churn JSON must contain at least one row" };
+  }
+
+  const normalized = normalizeChurnRows(options.projectRoot, rows);
   const indexed = new Set(
     db
       .query<{ path: string }>("SELECT path FROM files")
       .all()
       .map((r) => r.path),
   );
-  const unindexed = rows.filter((r) => !indexed.has(r.file_path)).length;
+  const unindexed = normalized.filter((r) => !indexed.has(r.file_path)).length;
   let ingested: number;
-
-  if (rows.length === 0) {
-    return { ok: false, error: "churn JSON must contain at least one row" };
-  }
 
   if (options.manual) {
     // User data: store the whole payload. The gap fill filters to indexed
     // paths, so a path that is only momentarily out of the index snapshot
     // keeps its row and reappears when it is back in scope.
-    replaceIngestedFileChurn(db, rows);
-    ingested = rows.length;
+    //
+    // But a payload that matches nothing at all is far more likely mis-pointed
+    // (absolute paths from another checkout, backslashes, `./` prefixes) than
+    // an index that genuinely shares no file with it, and it would replace the
+    // preserved set — wiping manual churn that works. Refuse, change nothing.
+    if (normalized.length === 0) {
+      return {
+        ok: false,
+        error: `churn JSON has no usable file_path: all ${rows.length} row${rows.length === 1 ? "" : "s"} point outside the project root (${options.projectRoot}). Nothing was replaced — check the paths are project-relative.`,
+      };
+    }
+    if (indexed.size > 0 && unindexed === normalized.length) {
+      return {
+        ok: false,
+        error: `churn JSON has no row matching an indexed file (${normalized.length} checked). Nothing was replaced — check the paths are project-relative (${options.projectRoot} is the project root).`,
+      };
+    }
+    replaceIngestedFileChurn(db, normalized);
+    ingested = normalized.length;
   } else {
-    const kept = rows.filter((r) => indexed.has(r.file_path));
+    const kept = normalized.filter((r) => indexed.has(r.file_path));
     if (kept.length === 0) {
       return {
         ok: false,

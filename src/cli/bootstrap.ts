@@ -96,6 +96,10 @@ Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-d
 
 Options:
   --full          Full rebuild
+  --discard-legacy-churn
+                  First rebuild of a pre-#380 index: drop churn rows that
+                  cannot be classified as manual or derived instead of
+                  stopping to ask. Only applies to a full rebuild.
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --performance   Print per-phase timing breakdown + top-10 slowest files
                   (full rebuild only)
@@ -180,7 +184,12 @@ export function validateIndexModeArgs(rest: string[]): void {
   let i = 0;
   while (i < rest.length) {
     const a = rest[i];
-    if (a === "--full" || a === "--performance" || a === "--with-fts") {
+    if (
+      a === "--full" ||
+      a === "--performance" ||
+      a === "--with-fts" ||
+      a === "--discard-legacy-churn"
+    ) {
       i++;
       continue;
     }

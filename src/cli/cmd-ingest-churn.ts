@@ -23,6 +23,11 @@ shadowed that way. Re-ingesting updates the values immediately and a
 smaller set removes only manual rows. Rows for paths the current index
 does not list are still preserved and apply once the path is indexed
 again. Enables \`churn-complexity-hotspots\`.
+\`file_path\` values are normalized to project-relative POSIX keys (an
+absolute path under the root, a \`./\` prefix, or Windows separators all
+work); paths resolving outside the root are dropped. A payload whose rows
+all miss a non-empty index is refused with the ingested set untouched —
+check the paths are project-relative.
 JSON must be an array of objects with \`file_path\`, \`commit_count\`,
 \`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (default
 0), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |

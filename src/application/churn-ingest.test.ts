@@ -618,6 +618,67 @@ describe("ingested churn preservation", () => {
     }
   });
 
+  it("a churn.file that no longer loads drops its stale config rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-broken-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      // Hand-ingested row: preserved, and the only thing that can survive a
+      // pass with no usable derived source.
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      const configPath = join(projectRoot, "config-churn.json");
+      writeFileSync(configPath, churnRows([["src/a.ts", 5]]));
+      const loaded = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(loaded.reason).toBe("config churn.file");
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 5, source: "config" },
+        { file_path: "src/manual.ts", commit_count: 42, source: "manual" },
+      ]);
+
+      // The configured file is gone (deleted, or unreadable): its rows can
+      // never be recomputed, so a full refresh must stop scoring them instead
+      // of keeping a stale config forever (docs/architecture.md § file_churn_ingest).
+      rmSync(configPath);
+      const failed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(failed.ok).toBe(false);
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/manual.ts", commit_count: 42, source: "manual" },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("config churn.file wins for its paths; manual rows fill the rest", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-config-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));

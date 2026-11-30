@@ -22,6 +22,7 @@ import {
   replaceFileChurn,
   replaceIngestedFileChurn,
   adoptLegacyIngestedChurn,
+  legacyChurnRefusalMessage,
   pruneFileChurnOrphans,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
@@ -36,11 +37,18 @@ import type { BindValues, CodemapDatabase } from "./sqlite-db";
 // `.get()` returns `undefined` for a miss where `bun:sqlite` returns `null`, so
 // a no-row check in db.ts must hold under both. Loaded lazily and skipped when
 // the native binding is unavailable instead of failing the whole suite.
+//
+// `require` succeeding is not enough: the JS wrapper loads while its compiled
+// `.node` binary may not (ABI mismatch, no prebuild for this platform), and
+// that throws at construction instead. Construct once inside the guard so the
+// suite skips rather than fails in that case.
 let BetterSqlite: typeof import("better-sqlite3") | null = null;
 try {
-  BetterSqlite = createRequire(import.meta.url)(
+  const ctor = createRequire(import.meta.url)(
     "better-sqlite3",
   ) as typeof import("better-sqlite3");
+  new ctor(":memory:").close();
+  BetterSqlite = ctor;
 } catch {
   BetterSqlite = null;
 }
@@ -909,8 +917,9 @@ describe("SQLite layer (in-memory)", () => {
           .all(),
       ).toEqual([{ file_path: "untracked.ts", commit_count: 42 }]);
 
-      // No Git answer at all: the conservative rule stands, nothing is adopted
-      // while a derived source can recompute the rows.
+      // No Git answer at all while a derived source exists: nothing can tell a
+      // manual row from a derived one, so adoption refuses (see the refusal
+      // test below) instead of guessing.
       const noGit = openCodemapDatabase(":memory:");
       try {
         createTables(noGit);
@@ -928,10 +937,12 @@ describe("SQLite layer (in-memory)", () => {
         noGit.run(
           "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
         );
-        adoptLegacyIngestedChurn(noGit, {
-          derivedSourceAvailable: true,
-          trackedPaths: null,
-        });
+        expect(
+          adoptLegacyIngestedChurn(noGit, {
+            derivedSourceAvailable: true,
+            trackedPaths: null,
+          }).ok,
+        ).toBe(false);
         expect(noGit.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
       } finally {
         closeDb(noGit);
@@ -982,6 +993,134 @@ describe("SQLite layer (in-memory)", () => {
         { file_path: "a.ts", commit_count: 1 },
         { file_path: "b.ts", commit_count: 2 },
       ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("refuses an unclassifiable legacy table and drops nothing", () => {
+    const setup = () => {
+      const db = openCodemapDatabase(":memory:");
+      createSchema(db);
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+      db.run("DROP TABLE file_churn_ingest");
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+      );
+      return db;
+    };
+
+    // A `churn.file` is configured (derived source) but Git cannot list tracked
+    // files (no repository): every row would look recomputable, so the rebuild
+    // must stop before `dropAll()` instead of silently dropping user data.
+    const refused = setup();
+    try {
+      const result = adoptLegacyIngestedChurn(refused, {
+        derivedSourceAvailable: true,
+        trackedPaths: null,
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toBe(legacyChurnRefusalMessage(1));
+      expect(result.error).toContain("manual or derived");
+      expect(result.error).toContain("--discard-legacy-churn");
+      // Nothing was dropped and nothing was guessed — not even the preserved
+      // table: refusing writes nothing at all.
+      expect(
+        refused.query("SELECT commit_count FROM file_churn").all(),
+      ).toEqual([{ commit_count: 42 }]);
+      expect(
+        refused
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
+          )
+          .get(),
+      ).toBeNull();
+    } finally {
+      closeDb(refused);
+    }
+
+    // The explicit opt-out proceeds; it is the old drop-them behaviour.
+    const discarded = setup();
+    try {
+      expect(
+        adoptLegacyIngestedChurn(discarded, {
+          derivedSourceAvailable: true,
+          trackedPaths: null,
+          discardLegacyChurn: true,
+        }).ok,
+      ).toBe(true);
+      expect(
+        discarded.query("SELECT 1 FROM file_churn_ingest").get(),
+      ).toBeNull();
+    } finally {
+      closeDb(discarded);
+    }
+  });
+
+  it("adopts on a legacy schema without running the current DDL", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      // Earlier-v41 shape: no churn provenance, no preserved table, and the
+      // `evented_calls` column a later CREATE INDEX in the current DDL names.
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+      db.run("DROP TABLE file_churn_ingest");
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+      );
+      db.run("DROP INDEX idx_evented_calls_key");
+      db.run("ALTER TABLE evented_calls DROP COLUMN receiver_key");
+      // A table only the current schema has: adoption must not create it — the
+      // rebuild that follows is the only thing allowed to run the full DDL.
+      db.run("DROP TABLE jsx_elements");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(
+        adoptLegacyIngestedChurn(db, { derivedSourceAvailable: false }),
+      ).toEqual({ ok: true });
+
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
+      expect(
+        db
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'jsx_elements'",
+          )
+          .get(),
+      ).toBeNull();
+      // `dropAll()` + `createTables()` is what repairs the shape; adoption
+      // leaves it exactly as it found it.
+      expect(
+        db
+          .query(
+            "SELECT 1 FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
+          )
+          .get(),
+      ).toBeNull();
     } finally {
       closeDb(db);
     }

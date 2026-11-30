@@ -28,6 +28,7 @@ import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import * as bindingsEngine from "./bindings-engine";
 import { upsertCoverageRows } from "./coverage-engine";
+import { LegacyChurnRefusalError } from "./index-engine";
 import { computeIndexFreshness } from "./index-freshness";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import {
@@ -1522,6 +1523,157 @@ describe("runCodemapIndex", () => {
       }
     });
 
+    test("--full rebuilds an earlier-v41 index that lost receiver_key", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-legacy-evented-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "b.ts"), "export const b = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          // Earlier-v41 index: the EventEmitter dispatch substrate predates
+          // `receiver_key`, and churn predates provenance and the preserved
+          // table. Adoption runs against exactly this schema, before the
+          // rebuild that repairs it.
+          db.run("DROP TABLE file_churn_ingest");
+          db.run("ALTER TABLE file_churn DROP COLUMN source");
+          db.run(
+            "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+          );
+          db.run("DROP INDEX idx_evented_calls_key");
+          db.run("ALTER TABLE evented_calls DROP COLUMN receiver_key");
+
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+
+          // Rebuilt, not aborted: the column is back and the index is whole.
+          expect(
+            db
+              .query(
+                "SELECT 1 FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
+              )
+              .get(),
+          ).not.toBeNull();
+          expect(
+            db.query<{ n: number }>("SELECT COUNT(*) AS n FROM files").get(),
+          ).toEqual({ n: 2 });
+          // Non-git root with no derived source: the row was adopted, so the
+          // drop-and-rebuild did not cost the user their churn.
+          expect(
+            db
+              .query(
+                "SELECT commit_count, source FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42, source: "manual" });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("refuses an unclassifiable legacy table before dropAll, then honors the opt-out", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-legacy-refuse-"));
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "b.ts"), "export const b = 1;");
+        writeFileSync(
+          join(root, "churn.json"),
+          JSON.stringify([
+            {
+              file_path: "a.ts",
+              commit_count: 77,
+              weighted_commits: 70,
+              lines_added: 9,
+              lines_removed: 1,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            },
+          ]),
+        );
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          // Pre-#380 index whose rows predate provenance, in a checkout that is
+          // not a Git work tree but does configure `churn.file`: a derived
+          // source exists, yet no tracked-file list can say which rows it can
+          // recompute. The rebuild must stop here.
+          db.run("DROP TABLE file_churn_ingest");
+          db.run("ALTER TABLE file_churn DROP COLUMN source");
+          db.run(
+            "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+          );
+          initCodemap(
+            resolveCodemapConfig(root, { churn: { file: "churn.json" } }),
+          );
+
+          const filesBefore = db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM files")
+            .get();
+          const refusal = await runCodemapIndex(db, {
+            mode: "full",
+            quiet: true,
+          }).then(
+            () => null,
+            (error: unknown) => error,
+          );
+          expect(refusal).toBeInstanceOf(LegacyChurnRefusalError);
+          const message = (refusal as Error).message;
+          expect(message).toContain(
+            "cannot be classified as manual or derived",
+          );
+          expect(message).toContain("--discard-legacy-churn");
+
+          // Stopped before `dropAll()`: files, meta and the legacy rows are all
+          // still there.
+          expect(
+            db.query<{ n: number }>("SELECT COUNT(*) AS n FROM files").get(),
+          ).toEqual(filesBefore);
+          expect(
+            db
+              .query(
+                "SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42 });
+
+          // The explicit opt-out drops what cannot be classified and rebuilds;
+          // the configured churn.file then supplies the derived rows.
+          await runCodemapIndex(db, {
+            mode: "full",
+            quiet: true,
+            discardLegacyChurn: true,
+          });
+          expect(
+            db
+              .query(
+                "SELECT commit_count, source FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 77, source: "config" });
+          expect(
+            db
+              .query<{ n: number }>(
+                "SELECT COUNT(*) AS n FROM file_churn_ingest",
+              )
+              .get(),
+          ).toEqual({ n: 0 });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     test("a manual re-ingest for a momentarily unindexed path is preserved", async () => {
       const root = mkdtempSync(join(tmpdir(), "codemap-reingest-unindexed-"));
       try {
@@ -1543,18 +1695,23 @@ describe("runCodemapIndex", () => {
 
           writeFileSync(
             join(root, "churn.json"),
-            JSON.stringify([
-              {
-                file_path: "manual.ts",
-                commit_count: 42,
+            JSON.stringify(
+              // `a.ts` keeps the payload applicable (a payload matching
+              // nothing is refused); `manual.ts` is the out-of-scope row.
+              [
+                ["a.ts", 5],
+                ["manual.ts", 42],
+              ].map(([file_path, commit_count]) => ({
+                file_path,
+                commit_count,
                 weighted_commits: 40.5,
                 lines_added: 7,
                 lines_removed: 2,
                 last_commit_at: null,
                 churn_trend: null,
                 computed_at: "2026-06-10T00:00:00Z",
-              },
-            ]),
+              })),
+            ),
           );
           const ingest = ingestChurnFromJsonFile(db, {
             projectRoot: root,
@@ -1563,7 +1720,7 @@ describe("runCodemapIndex", () => {
           });
           expect(ingest.ok).toBe(true);
           if (!ingest.ok) return;
-          expect(ingest.ingested).toBe(1);
+          expect(ingest.ingested).toBe(2);
           // Preserved, but not visible while the path is out of scope.
           expect(
             db
