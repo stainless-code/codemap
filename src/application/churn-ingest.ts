@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import {
+  clearDerivedFileChurn,
+  fillIngestedChurnGaps,
   getMeta,
   mergeFileChurnForPaths,
   META_CHURN_CONFIG_FINGERPRINT,
@@ -19,30 +21,66 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
-import { ingestChurnFromConfigPath } from "./ingest-churn-run";
+import {
+  ingestChurnFromConfigPath,
+  previewConfigChurnPaths,
+} from "./ingest-churn-run";
 
 export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
 const MIN_COMMITS_FOR_TREND = 4;
 const TREND_ACCELERATING_RATIO = 0.6;
 const TREND_COOLING_RATIO = 0.4;
 
-/** Strip inherited GIT_* so subprocess targets the resolved repo root. */
+/**
+ * Strip inherited GIT_* so subprocess targets the resolved repo root, and pin a
+ * fixed locale: `probeGitWorkTree` classifies Git's "not a git repository"
+ * diagnostic by matching English stderr text, so a localized Git must not be
+ * able to change the answer (`listGitFiles` pins `LC_ALL` for the same reason).
+ */
 function gitSpawnEnv(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (k.startsWith("GIT_")) continue;
     e[k] = v;
   }
+  e.LC_ALL = "C";
+  e.LANG = "C";
   return e;
 }
 
-function gitTopLevel(projectRoot: string): string | null {
+type GitWorkTreeProbe =
+  | { kind: "worktree"; root: string }
+  /** Git ran and said this is not a work tree: no later pass can recompute. */
+  | { kind: "not-a-repository" }
+  /** Git could not answer (missing binary, dubious ownership, corrupt `.git`). */
+  | { kind: "unavailable"; detail: string };
+
+/**
+ * Ask Git whether `projectRoot` belongs to a work tree.
+ *
+ * The three answers are not interchangeable. Only `not-a-repository` proves no
+ * later pass can reproduce a derived row. `unavailable` may be transient (a
+ * missing `git` binary, a `safe.directory` / dubious-ownership refusal, an
+ * unreadable `.git`), so callers keep derived rows for it — the same rule the
+ * `git log` failure branch follows.
+ */
+function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: projectRoot,
     env: gitSpawnEnv(),
+    encoding: "utf-8",
   });
-  if (r.status !== 0) return null;
-  return r.stdout.toString().trim();
+  const top = r.stdout?.trim() ?? "";
+  if (r.status === 0 && top.length > 0) return { kind: "worktree", root: top };
+  const stderr = r.stderr?.trim() ?? "";
+  if (
+    stderr.includes("not a git repository") ||
+    stderr.includes("this operation must be run in a work tree")
+  ) {
+    return { kind: "not-a-repository" };
+  }
+  const detail = r.error?.message || stderr || "git rev-parse failed";
+  return { kind: "unavailable", detail };
 }
 
 function toPosix(p: string): string {
@@ -282,6 +320,42 @@ function optionalRuntimeChurnFile(): string | null {
 }
 
 /**
+ * `git log --numstat` over the project pathspec (or `scopePaths`), limited to
+ * `<since>..HEAD` when `since` is set. Shared by the refresh and by
+ * {@link previewDerivedFileChurn}, so the legacy gate judges exactly the rows
+ * the refresh would write.
+ */
+function runGitNumstatLog(
+  gitRootRaw: string,
+  projectPrefix: string,
+  since: string | null,
+  scopePaths?: string[],
+): { ok: true; stdout: string } | { ok: false; stderr: string } {
+  const pathspecArgs =
+    scopePaths !== undefined
+      ? scopePaths.map((p) => indexedToGitPath(p, projectPrefix))
+      : [projectPrefix === "" || projectPrefix === "." ? "." : projectPrefix];
+  const logArgs = [
+    "log",
+    "--numstat",
+    "--format=COMMIT %H %ct",
+    ...(since ? [`${since}..HEAD`] : []),
+    "--",
+    ...pathspecArgs,
+  ];
+  const log = spawnSync("git", logArgs, {
+    cwd: gitRootRaw,
+    env: gitSpawnEnv(),
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (log.status !== 0) {
+    return { ok: false, stderr: log.stderr?.toString().trim() || "unknown" };
+  }
+  return { ok: true, stdout: log.stdout };
+}
+
+/**
  * Populate `file_churn` from `git log --numstat` scoped to indexed paths.
  */
 export function ingestFileChurnFromGit(
@@ -315,27 +389,12 @@ export function ingestFileChurnFromGit(
     elapsedMs: Math.round(performance.now() - t0),
   });
 
-  if (!existsSync(resolve(projectRoot, ".git"))) {
-    const top = gitTopLevel(projectRoot);
-    if (!top) {
-      if (!merge) replaceFileChurn(db, []);
-      const reason = "skipped: not a git repository (file_churn empty)";
-      if (!quiet) console.error(`[churn] ${reason}`);
-      const fallback = tryConfigChurnFallback(
-        db,
-        projectRoot,
-        quiet,
-        finish,
-        churnFile,
-      );
-      return fallback ?? finish({ ok: false, rowCount: 0, reason });
-    }
-  }
-
-  const gitRootRaw = gitTopLevel(projectRoot);
-  if (!gitRootRaw) {
-    if (!merge) replaceFileChurn(db, []);
-    const reason = "skipped: git unavailable (file_churn empty)";
+  const probe = probeGitWorkTree(projectRoot);
+  if (probe.kind !== "worktree") {
+    const reason =
+      probe.kind === "not-a-repository"
+        ? "skipped: not a git repository"
+        : `skipped: git unavailable (${probe.detail})`;
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
       db,
@@ -344,8 +403,20 @@ export function ingestFileChurnFromGit(
       finish,
       churnFile,
     );
-    return fallback ?? finish({ ok: false, rowCount: 0, reason });
+    if (fallback) return fallback;
+    // Genuinely not a Git work tree: no later pass can reproduce the rows a
+    // Git-backed pass wrote, and a removed `churn.file` leaves its config rows
+    // unreachable the same way. A full refresh therefore clears every derived
+    // row (git AND config) instead of feeding stale churn forever; preserved
+    // manual rows then fill the gaps below. A Git that merely could not answer
+    // (missing binary, dubious ownership, unreadable `.git`) keeps the derived
+    // rows: that loss may be transient, exactly like a failed `git log`.
+    if (probe.kind === "not-a-repository" && !merge) clearDerivedFileChurn(db);
+    fillIngestedChurnGaps(db);
+    return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
+
+  const gitRootRaw = probe.root;
 
   const indexedPaths = new Set(
     db
@@ -354,40 +425,24 @@ export function ingestFileChurnFromGit(
       .map((r) => r.path),
   );
   if (indexedPaths.size === 0) {
-    replaceFileChurn(db, []);
-    return finish({ ok: true, rowCount: 0 });
+    // Nothing to derive for an empty index: keep whatever rows survived and
+    // let the gap fill (which filters to indexed paths) decide visibility.
+    fillIngestedChurnGaps(db);
+    return finish({ ok: true, rowCount: countFileChurn(db) });
   }
 
   const gitRoot = resolveRealPath(gitRootRaw);
   const projectPrefix = toPosix(relative(gitRoot, projectRoot));
 
-  let pathspecArgs: string[];
-  let scopeFilter: Set<string> | undefined;
-  if (merge && scopePaths) {
-    scopeFilter = new Set(scopePaths);
-    pathspecArgs = scopePaths.map((p) => indexedToGitPath(p, projectPrefix));
-  } else {
-    pathspecArgs = [
-      projectPrefix === "" || projectPrefix === "." ? "." : projectPrefix,
-    ];
-  }
-
-  const logArgs = [
-    "log",
-    "--numstat",
-    "--format=COMMIT %H %ct",
-    ...(since ? [`${since}..HEAD`] : []),
-    "--",
-    ...pathspecArgs,
-  ];
-  const log = spawnSync("git", logArgs, {
-    cwd: gitRootRaw,
-    env: gitSpawnEnv(),
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (log.status !== 0) {
-    const reason = `skipped: git log failed (${log.stderr?.toString().trim() || "unknown"})`;
+  const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
+  const log = runGitNumstatLog(
+    gitRootRaw,
+    projectPrefix,
+    since,
+    merge ? scopePaths : undefined,
+  );
+  if (!log.ok) {
+    const reason = `skipped: git log failed (${log.stderr})`;
     if (!quiet) console.error(`[churn] ${reason}`);
     const fallback = tryConfigChurnFallback(
       db,
@@ -396,7 +451,12 @@ export function ingestFileChurnFromGit(
       finish,
       churnFile,
     );
-    return fallback ?? finish({ ok: false, rowCount: 0, reason });
+    if (fallback) return fallback;
+    // Unusable history this pass: keep existing derived rows (a transient git
+    // error must not wipe them) and let the preserved manual rows fill only the
+    // gaps — they never replace a derived row that survived.
+    fillIngestedChurnGaps(db);
+    return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
 
   const computedAt = new Date().toISOString();
@@ -409,10 +469,10 @@ export function ingestFileChurnFromGit(
   const rows = accsToRows(byFile, computedAt);
 
   if (merge && scopePaths) {
-    mergeFileChurnForPaths(db, rows, scopePaths);
+    mergeFileChurnForPaths(db, rows, scopePaths, "git");
     pruneFileChurnOrphans(db);
   } else {
-    replaceFileChurn(db, rows);
+    replaceFileChurn(db, rows, "git");
   }
 
   const rowCount = countFileChurn(db);
@@ -423,6 +483,67 @@ export function ingestFileChurnFromGit(
   }
   stampChurnMeta(db, projectRoot, halfLife, since);
   return finish({ ok: true, rowCount });
+}
+
+/**
+ * Paths the derived churn refresh of a full rebuild would write, computed
+ * without writing anything.
+ *
+ * A rebuild drops `file_churn`, so a legacy row without provenance is only safe
+ * to drop when the refresh that follows the rebuild rewrites a row for its path.
+ * "Git could list the path" is not that: a file only staged in Git's index, or a
+ * tracked path whose commits all predate `churn.since`, yields no `git log` row
+ * at all. This walks the same decision tree as `refreshFileChurn` (config
+ * `churn.file` first, then Git) through the same `runGitNumstatLog` /
+ * `parseGitNumstatLog` / `previewConfigChurnPaths` code, so the gate and the
+ * write cannot disagree.
+ *
+ * An empty set means no pass can replace anything: a config file that does not
+ * load or matches no indexed path, a Git that cannot answer, a failed `git log`,
+ * or an empty index. Every path is then unrecomputable, so a legacy row stops
+ * the rebuild rather than being guessed at.
+ */
+export function previewDerivedFileChurn(
+  db: CodemapDatabase,
+  options: {
+    projectRoot: string;
+    churnFile?: string | null;
+    halfLifeDays?: number;
+    since?: string | null;
+  },
+): Set<string> {
+  const projectRoot = resolveRealPath(resolve(options.projectRoot));
+  const halfLife = options.halfLifeDays ?? DEFAULT_CHURN_HALF_LIFE_DAYS;
+  const since = options.since?.trim() || null;
+  const churnFile =
+    options.churnFile === undefined
+      ? optionalRuntimeChurnFile()
+      : options.churnFile;
+  const indexedPaths = new Set(
+    db
+      .query<{ path: string }>("SELECT path FROM files")
+      .all()
+      .map((r) => r.path),
+  );
+  if (churnFile) {
+    return previewConfigChurnPaths({ projectRoot, churnFile, indexedPaths });
+  }
+  if (indexedPaths.size === 0) return new Set();
+  const probe = probeGitWorkTree(projectRoot);
+  if (probe.kind !== "worktree") return new Set();
+  const projectPrefix = toPosix(
+    relative(resolveRealPath(probe.root), projectRoot),
+  );
+  const log = runGitNumstatLog(probe.root, projectPrefix, since);
+  if (!log.ok) return new Set();
+  const byFile = parseGitNumstatLog(log.stdout, {
+    indexedPaths,
+    projectPrefix,
+    halfLife,
+  });
+  return new Set(
+    accsToRows(byFile, new Date().toISOString()).map((r) => r.file_path),
+  );
 }
 
 /** Index-time churn refresh — git-native with config JSON fallback. */
@@ -454,13 +575,24 @@ export function refreshFileChurn(
       projectRoot,
       churnFile: configChurnFile,
     });
-    const rowCount = countFileChurn(db);
     if (!loaded?.ok) {
       const reason = loaded?.error ?? "config churn.file ingest failed";
       if (!quiet) console.error(`[churn] ${reason}`);
+      // A file that cannot be read or parsed can never supply its rows again,
+      // so a full refresh drops the stale `config` rows (Git rows are that
+      // pass's fallback, not config output) and lets preserved manual rows fill
+      // the gaps. Two limits keep this from destroying data a later pass would
+      // restore: only a full refresh may do it — a scoped, incremental or idle
+      // pass never recomputed every config row — and only when the payload
+      // itself is unusable. A file that loads but matches no indexed path
+      // (narrowed `include`, thin index) is not broken, so its rows stay.
+      if (mode === "full" && loaded?.cause !== "no-indexed-rows") {
+        db.run("DELETE FROM file_churn WHERE source = 'config'");
+      }
+      fillIngestedChurnGaps(db);
       return {
         ok: false,
-        rowCount,
+        rowCount: countFileChurn(db),
         elapsedMs: Math.round(performance.now() - t0),
         reason,
       };

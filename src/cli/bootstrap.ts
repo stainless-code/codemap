@@ -96,6 +96,13 @@ Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-d
 
 Options:
   --full          Full rebuild
+  --discard-legacy-churn
+                  First rebuild of a pre-#380 index: drop the churn rows the
+                  churn refresh cannot rewrite (Git history, or your configured
+                  churn.file) instead of stopping with a recovery message.
+                  Keep your churn JSON first: nothing is adopted, so re-run
+                  \`codemap ingest-churn <your file>\` afterwards. Applies to
+                  --full, and to a --files run that upgrades to a rebuild.
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
   --performance   Print per-phase timing breakdown + top-10 slowest files
                   (full rebuild only)
@@ -119,6 +126,10 @@ export function parseIndexFilesArgs(rest: string[]): string[] | null {
   const files: string[] = [];
   for (let i = 1; i < rest.length; i++) {
     const a = rest[i];
+    // A global index flag, not a path: a `--files` run upgrades to a full
+    // rebuild whenever the schema or fingerprint says so, which is exactly where
+    // the legacy-churn refusal fires, so the opt-out has to be reachable here.
+    if (a === "--discard-legacy-churn") continue;
     if (a.startsWith("-")) {
       console.error(`codemap: unexpected option "${a}" after --files`);
       console.error("Run codemap --help for usage.");
@@ -180,7 +191,12 @@ export function validateIndexModeArgs(rest: string[]): void {
   let i = 0;
   while (i < rest.length) {
     const a = rest[i];
-    if (a === "--full" || a === "--performance" || a === "--with-fts") {
+    if (
+      a === "--full" ||
+      a === "--performance" ||
+      a === "--with-fts" ||
+      a === "--discard-legacy-churn"
+    ) {
       i++;
       continue;
     }

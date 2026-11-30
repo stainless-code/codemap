@@ -59,7 +59,7 @@ describe("file_churn + churn-complexity-hotspots recipe", () => {
           computed_at: "2026-06-10T00:00:00Z",
         },
       ];
-      replaceFileChurn(db, churn);
+      replaceFileChurn(db, churn, "git");
       db.run(
         `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, complexity)
          VALUES ('src/hot.ts', 'hotFn', 'function', 1, 5, 'hotFn()', 1, 0, NULL, NULL, NULL, NULL, NULL, 1, 4, 0, 5, 0, 12),
@@ -104,28 +104,32 @@ describe("file_churn + churn-complexity-hotspots recipe", () => {
           indexed_at: 1,
         });
       }
-      replaceFileChurn(db, [
-        {
-          file_path: "src/lib/hot.ts",
-          commit_count: 10,
-          weighted_commits: 8,
-          lines_added: 50,
-          lines_removed: 10,
-          last_commit_at: "2026-06-01T00:00:00Z",
-          churn_trend: "stable",
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-        {
-          file_path: "src/other/cold.ts",
-          commit_count: 2,
-          weighted_commits: 20,
-          lines_added: 5,
-          lines_removed: 1,
-          last_commit_at: "2026-01-01T00:00:00Z",
-          churn_trend: "cooling",
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]);
+      replaceFileChurn(
+        db,
+        [
+          {
+            file_path: "src/lib/hot.ts",
+            commit_count: 10,
+            weighted_commits: 8,
+            lines_added: 50,
+            lines_removed: 10,
+            last_commit_at: "2026-06-01T00:00:00Z",
+            churn_trend: "stable",
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+          {
+            file_path: "src/other/cold.ts",
+            commit_count: 2,
+            weighted_commits: 20,
+            lines_added: 5,
+            lines_removed: 1,
+            last_commit_at: "2026-01-01T00:00:00Z",
+            churn_trend: "cooling",
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+        ],
+        "git",
+      );
       db.run(
         `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, complexity)
          VALUES ('src/lib/hot.ts', 'hotFn', 'function', 1, 3, 'hotFn()', 1, 0, NULL, NULL, NULL, NULL, NULL, 1, 4, 0, 3, 0, 5),
@@ -160,19 +164,23 @@ describe("file_churn + churn-complexity-hotspots recipe", () => {
         last_modified: 1,
         indexed_at: 1,
       });
-      insertFileChurn(db, [
-        {
-          file_path: "src/x.ts",
-          commit_count: 1,
-          weighted_commits: 1,
-          lines_added: 1,
-          lines_removed: 0,
-          last_commit_at: null,
-          churn_trend: null,
-          computed_at: "2026-06-10T00:00:00Z",
-        },
-      ]);
-      replaceFileChurn(db, []);
+      insertFileChurn(
+        db,
+        [
+          {
+            file_path: "src/x.ts",
+            commit_count: 1,
+            weighted_commits: 1,
+            lines_added: 1,
+            lines_removed: 0,
+            last_commit_at: null,
+            churn_trend: null,
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+        ],
+        "git",
+      );
+      replaceFileChurn(db, [], "git");
       const count = db
         .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn")
         .get();

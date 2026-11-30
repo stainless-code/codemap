@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { LegacyChurnRefusalError } from "./application/index-engine";
 import { main } from "./cli/index.js";
 
 export * from "./api";
@@ -47,6 +48,15 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   main().catch((err) => {
+    // A legacy-churn refusal stops the rebuild with nothing dropped: it is a
+    // user-facing stop with a recovery message, not a crash, so print the
+    // message alone instead of a stack trace. Reached from the auto-index path
+    // too (`codemap query` / `context` / `affected`), which has no catch of its
+    // own; `codemap index` maps it the same way.
+    if (err instanceof LegacyChurnRefusalError) {
+      console.error(`codemap: ${err.message}`);
+      process.exit(1);
+    }
     console.error(err);
     process.exit(1);
   });

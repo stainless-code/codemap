@@ -7,21 +7,47 @@ import {
   META_CHURN_INDEXED_COMMIT,
   pruneFileChurnOrphans,
   replaceFileChurn,
+  replaceIngestedFileChurn,
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
 import type { CodemapDatabase } from "../sqlite-db";
+import { toProjectRelative } from "./validate-engine";
 
 export interface IngestChurnRunOk {
   ok: true;
+  /** Rows written to the preserved set (manual) or to `file_churn` (config). */
   ingested: number;
+  /**
+   * Rows whose path is not in the current index snapshot. A manual ingest keeps
+   * them in `file_churn_ingest`, so they apply once the path is indexed again.
+   */
+  preserved_unindexed: number;
+  /**
+   * @deprecated Alias of `preserved_unindexed`, same value. Kept because the
+   * CLI `--json` envelope, the MCP `ingest_churn` result and the HTTP route
+   * published this name before #380 renamed the meaning.
+   */
   skipped_unindexed: number;
+  /** Preserved rows a derived (git/config) row shadows for the same path. */
+  shadowed: number;
   sourcePath: string;
 }
 
 export interface IngestChurnRunError {
   ok: false;
   error: string;
+  /**
+   * Why the payload could not be applied.
+   *
+   * `no-indexed-rows`: the file loaded and parsed, but shares no path with the
+   * current index (narrowed `include`, thin or empty index). That is not a
+   * broken file, so a caller that clears stale derived rows on a broken config
+   * must keep them here — they still apply once the path is back in scope.
+   * Absent means the payload itself is unusable (missing, unreadable, invalid,
+   * or every path resolves outside the project root).
+   */
+  cause?: "no-indexed-rows";
 }
 
 export type IngestChurnRunResult = IngestChurnRunOk | IngestChurnRunError;
@@ -51,6 +77,51 @@ function parseChurnTrendField(value: unknown): string | null {
     );
   }
   return value;
+}
+
+/**
+ * Project-relative POSIX form of a payload `file_path`, or `null` when the value
+ * cannot name an indexed path.
+ *
+ * `file_churn.file_path` and `files.path` are both project-relative and
+ * forward-slashed, so a payload carrying absolute paths, a `./` prefix, Windows
+ * separators, or another root would silently match nothing. Coverage ingestion
+ * normalizes through the same projection (`toProjectRelative`); churn rows
+ * needed it too, because a mis-pointed payload now replaces the preserved set.
+ * Values that land outside the project root are dropped rather than stored —
+ * `../elsewhere.ts` can never be an indexed path.
+ */
+function normalizeChurnFilePath(
+  projectRoot: string,
+  filePath: string,
+): string | null {
+  const posix = filePath.split("\\").join("/");
+  const rel = toProjectRelative(projectRoot, posix);
+  const stripped = rel.replace(/^(?:\.\/)+/, "").replace(/\/{2,}/g, "/");
+  if (stripped === "" || stripped === ".") return null;
+  if (stripped === ".." || stripped.startsWith("../")) return null;
+  return stripped;
+}
+
+/**
+ * Normalize every payload row's path, dropping rows that escape the root and
+ * keeping the first row per normalized path (two spellings of one file — `./a.ts`
+ * and `a.ts` — are one `file_churn_ingest` primary key).
+ */
+function normalizeChurnRows(
+  projectRoot: string,
+  rows: FileChurnRow[],
+): FileChurnRow[] {
+  const byPath = new Map<string, FileChurnRow>();
+  for (const row of rows) {
+    const file_path = normalizeChurnFilePath(projectRoot, row.file_path);
+    if (file_path === null || byPath.has(file_path)) continue;
+    byPath.set(
+      file_path,
+      file_path === row.file_path ? row : { ...row, file_path },
+    );
+  }
+  return [...byPath.values()];
 }
 
 export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
@@ -91,16 +162,21 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
 }
 
 /**
- * Load churn rows from JSON and replace `file_churn` (indexed paths only).
- * Used by `codemap ingest-churn` and config `churn.file` fallback.
+ * Read, parse and normalize a churn JSON payload. Writes nothing, so a caller
+ * can ask what the payload would contribute before replacing anything.
  */
-export function ingestChurnFromJsonFile(
-  db: CodemapDatabase,
-  options: { projectRoot: string; path: string },
-): IngestChurnRunResult {
-  const absPath = isAbsolute(options.path)
-    ? options.path
-    : resolve(options.projectRoot, options.path);
+function loadChurnPayload(
+  projectRoot: string,
+  path: string,
+):
+  | {
+      ok: true;
+      absPath: string;
+      rows: FileChurnRow[];
+      normalized: FileChurnRow[];
+    }
+  | { ok: false; error: string } {
+  const absPath = isAbsolute(path) ? path : resolve(projectRoot, path);
   if (!existsSync(absPath)) {
     return { ok: false, error: `churn file not found: ${absPath}` };
   }
@@ -115,35 +191,125 @@ export function ingestChurnFromJsonFile(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+  if (rows.length === 0) {
+    return { ok: false, error: "churn JSON must contain at least one row" };
+  }
+  return {
+    ok: true,
+    absPath,
+    rows,
+    normalized: normalizeChurnRows(projectRoot, rows),
+  };
+}
 
+/**
+ * Paths a configured `churn.file` payload would contribute as derived `config`
+ * rows for `indexedPaths` — the read-only half of the config ingest, so a
+ * legacy-upgrade gate can ask what the refresh would write without writing it.
+ *
+ * Empty when the file cannot be loaded or parsed, or when no row matches an
+ * indexed path: the cases where the config branch writes no derived row either.
+ */
+export function previewConfigChurnPaths(options: {
+  projectRoot: string;
+  churnFile: string | null;
+  indexedPaths: Set<string>;
+}): Set<string> {
+  if (!options.churnFile) return new Set();
+  const loaded = loadChurnPayload(options.projectRoot, options.churnFile);
+  if (!loaded.ok) return new Set();
+  return new Set(
+    loaded.normalized
+      .map((r) => r.file_path)
+      .filter((path) => options.indexedPaths.has(path)),
+  );
+}
+
+/**
+ * Load churn rows from JSON and write them to `file_churn` (indexed paths only).
+ *
+ * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
+ * replaces the preserved set in `file_churn_ingest`, which survives schema
+ * rebuilds and fills `file_churn` gaps on every refresh. Manual rows never
+ * override: a Git/config row for the same path stays and only the preserved
+ * copy changes. The ingest replaces the whole preserved set and deletes only
+ * `source = 'manual'` rows from `file_churn`, then gap-fills, so updated values
+ * reach recipes immediately and Git rows are never touched. Config
+ * `churn.file` passes `false`: the file is re-read on every index pass, so it
+ * rides the derived replace path (`source = 'config'`) and must never become
+ * permanent user data.
+ *
+ * The preserved set keeps every row of the payload, including paths the current
+ * index snapshot does not list (narrowed include globs, sparse checkout): only
+ * the gap fill filters to indexed paths, so widening the scope brings the row
+ * back instead of losing it. `shadowed` counts the preserved rows a derived row
+ * currently covers, so a caller is told its values do not apply.
+ *
+ * Paths are normalized before anything is written (see
+ * `normalizeChurnFilePath`), and a manual payload whose rows *all* miss the
+ * non-empty index is refused with the preserved set untouched: a mis-pointed
+ * payload must never wipe manual churn that currently applies. Rows that
+ * normalize outside the project root are dropped, never stored.
+ */
+export function ingestChurnFromJsonFile(
+  db: CodemapDatabase,
+  options: { projectRoot: string; path: string; manual?: boolean },
+): IngestChurnRunResult {
+  const loaded = loadChurnPayload(options.projectRoot, options.path);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
+  const { rows, normalized, absPath } = loaded;
   const indexed = new Set(
     db
       .query<{ path: string }>("SELECT path FROM files")
       .all()
       .map((r) => r.path),
   );
-  const kept: FileChurnRow[] = [];
-  let skipped = 0;
-  for (const row of rows) {
-    if (!indexed.has(row.file_path)) {
-      skipped += 1;
-      continue;
+  const unindexed = normalized.filter((r) => !indexed.has(r.file_path)).length;
+  let ingested: number;
+
+  if (options.manual) {
+    // User data: store the whole payload. The gap fill filters to indexed
+    // paths, so a path that is only momentarily out of the index snapshot
+    // keeps its row and reappears when it is back in scope.
+    //
+    // But a payload that matches nothing at all is far more likely mis-pointed
+    // (absolute paths from another checkout, backslashes, `./` prefixes) than
+    // an index that genuinely shares no file with it, and it would replace the
+    // preserved set — wiping manual churn that works. Refuse, change nothing.
+    if (normalized.length === 0) {
+      return {
+        ok: false,
+        error: `churn JSON has no usable file_path: all ${rows.length} row${rows.length === 1 ? "" : "s"} point outside the project root (${options.projectRoot}). Nothing was replaced — check the paths are project-relative.`,
+      };
     }
-    kept.push(row);
+    if (indexed.size > 0 && unindexed === normalized.length) {
+      return {
+        ok: false,
+        cause: "no-indexed-rows",
+        error: `churn JSON has no row matching an indexed file (${normalized.length} checked). Nothing was replaced — check the paths are project-relative (${options.projectRoot} is the project root).`,
+      };
+    }
+    replaceIngestedFileChurn(db, normalized);
+    ingested = normalized.length;
+  } else {
+    const kept = normalized.filter((r) => indexed.has(r.file_path));
+    if (kept.length === 0) {
+      return {
+        ok: false,
+        cause: "no-indexed-rows",
+        error: `churn JSON has no rows for indexed files (${unindexed} skipped)`,
+      };
+    }
+    replaceFileChurn(db, kept, "config");
+    ingested = kept.length;
   }
-
-  if (kept.length === 0) {
-    return {
-      ok: false,
-      error:
-        rows.length === 0
-          ? "churn JSON must contain at least one row"
-          : `churn JSON has no rows for indexed files (${skipped} skipped)`,
-    };
-  }
-
-  replaceFileChurn(db, kept);
   pruneFileChurnOrphans(db);
+  const shadowed =
+    db
+      .query<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM file_churn_ingest i WHERE EXISTS (SELECT 1 FROM file_churn f WHERE f.file_path = i.file_path AND f.source <> 'manual')",
+      )
+      .get()?.n ?? 0;
   const headResult = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: options.projectRoot,
     env: gitSpawnEnv(),
@@ -159,8 +325,10 @@ export function ingestChurnFromJsonFile(
 
   return {
     ok: true,
-    ingested: kept.length,
-    skipped_unindexed: skipped,
+    ingested,
+    preserved_unindexed: unindexed,
+    skipped_unindexed: unindexed,
+    shadowed,
     sourcePath: absPath,
   };
 }

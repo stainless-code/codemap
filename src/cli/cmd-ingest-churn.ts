@@ -1,4 +1,5 @@
 import { ingestChurnFromJsonFile } from "../application/ingest-churn-run";
+import type { IngestChurnRunOk } from "../application/ingest-churn-run";
 import { closeDb, createSchema, openDb } from "../db";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -15,13 +16,26 @@ export function printIngestChurnCmdHelp(): void {
 
 Import precomputed git churn metrics into \`file_churn\` for non-git
 repositories or CI fixtures (same JSON shape as config \`churn.file\`).
-Replaces all \`file_churn\` rows — include every indexed path you want
-retained. Enables \`churn-complexity-hotspots\`. JSON must be an array of
-objects with \`file_path\`, \`commit_count\`, \`weighted_commits\`, optional
-\`lines_added\` / \`lines_removed\` (default 0), \`last_commit_at\` /
-\`churn_trend\` (\`accelerating\` | \`stable\` | \`cooling\`) /
-\`computed_at\` (defaults to current time). Run \`codemap\` (index) first —
-only indexed paths are kept; unindexed paths are skipped.
+Replaces the ingested set: rows you ingest are preserved as manual churn
+and fill \`file_churn\` only where no derived row exists — a Git/config
+row is never overridden, and the output reports how many rows are
+shadowed that way. Re-ingesting updates the values immediately and a
+smaller set removes only manual rows. Rows for paths the current index
+does not list are still preserved and apply once the path is indexed
+again. Enables \`churn-complexity-hotspots\`.
+An index too old to record churn provenance is never classified: its
+rebuild stops and tells you to run \`codemap --full --discard-legacy-churn\`
+first, then this command to restore the values you ingested by hand.
+\`file_path\` values are normalized to project-relative POSIX keys (an
+absolute path under the root, a \`./\` prefix, or Windows separators all
+work); paths resolving outside the root are dropped. A payload whose rows
+all miss a non-empty index is refused with the ingested set untouched —
+check the paths are project-relative.
+JSON must be an array of objects with \`file_path\`, \`commit_count\`,
+\`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (default
+0), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |
+\`cooling\`) / \`computed_at\` (defaults to current time). Run \`codemap\`
+(index) first — an empty index has nothing to apply the rows to.
 
 Args:
   <path>          Path to JSON file (relative to project root or absolute)
@@ -31,7 +45,11 @@ Flags:
   --help, -h      Show this help
 
 Output (JSON):
-  { "ingested": N, "skipped_unindexed": K, "sourcePath": "..." }
+  { "ingested": N, "preserved_unindexed": K, "skipped_unindexed": K,
+    "shadowed": M, "sourcePath": "..." }
+  \`skipped_unindexed\` is a deprecated alias of \`preserved_unindexed\`
+  (same value, kept for callers that read the pre-#380 field name).
+  \`shadowed\` counts preserved rows a Git/config row currently covers.
 
 Examples:
   codemap ingest-churn metrics/churn.json
@@ -80,6 +98,48 @@ export function parseIngestChurnRest(
   return { kind: "run", path, json };
 }
 
+/** Fields of a successful ingest the output surfaces read. */
+export type IngestChurnOutput = Pick<
+  IngestChurnRunOk,
+  "ingested" | "preserved_unindexed" | "shadowed" | "sourcePath"
+>;
+
+/**
+ * Result envelope for `--json`, and the shape the MCP `ingest_churn` tool and
+ * the HTTP `ingest_churn` route publish.
+ *
+ * Rows outside the current index snapshot are **preserved**, not dropped, so
+ * `preserved_unindexed` is the honest name. `skipped_unindexed` stays as a
+ * deprecated alias of the same value: pre-#380 callers read it.
+ */
+export function ingestChurnEnvelope(result: IngestChurnOutput) {
+  return {
+    ingested: result.ingested,
+    preserved_unindexed: result.preserved_unindexed,
+    skipped_unindexed: result.preserved_unindexed,
+    shadowed: result.shadowed,
+    sourcePath: result.sourcePath,
+  };
+}
+
+/**
+ * Human-readable line. Never calls a preserved row "skipped": the row is
+ * stored in `file_churn_ingest` and applies as soon as the path is indexed.
+ */
+export function ingestChurnSummary(result: IngestChurnOutput): string {
+  const notes: string[] = [];
+  if (result.preserved_unindexed > 0) {
+    notes.push(
+      `${result.preserved_unindexed} rows preserved outside the current index`,
+    );
+  }
+  if (result.shadowed > 0) {
+    notes.push(`${result.shadowed} shadowed by a Git/config row`);
+  }
+  const head = `  Stored ${result.ingested} churn rows from ${result.sourcePath}`;
+  return notes.length > 0 ? `${head} (${notes.join(", ")})` : head;
+}
+
 export async function runIngestChurnCmd(opts: IngestChurnOpts): Promise<void> {
   await bootstrapCodemap(opts);
   const db = openDb();
@@ -96,26 +156,16 @@ export async function runIngestChurnCmd(opts: IngestChurnOpts): Promise<void> {
     const result = ingestChurnFromJsonFile(db, {
       projectRoot: opts.root,
       path: opts.path,
+      manual: true,
     });
     if (!result.ok) {
       console.error(result.error);
       process.exit(1);
     }
     if (opts.json) {
-      console.log(
-        JSON.stringify({
-          ingested: result.ingested,
-          skipped_unindexed: result.skipped_unindexed,
-          sourcePath: result.sourcePath,
-        }),
-      );
+      console.log(JSON.stringify(ingestChurnEnvelope(result)));
     } else {
-      console.log(
-        `  Ingested ${result.ingested} file_churn rows from ${result.sourcePath}` +
-          (result.skipped_unindexed > 0
-            ? ` (${result.skipped_unindexed} skipped — not in index)`
-            : ""),
-      );
+      console.log(ingestChurnSummary(result));
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

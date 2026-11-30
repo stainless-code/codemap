@@ -14,6 +14,7 @@ import {
   createSchema,
   getMeta,
   insertFile,
+  insertFileChurn,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
   setMeta,
@@ -25,6 +26,7 @@ import {
   ingestFileChurnFromGit,
   refreshFileChurn,
 } from "./churn-ingest";
+import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 
 let projectRoot: string;
 
@@ -493,6 +495,854 @@ describe("refreshFileChurn", () => {
       });
       expect(result.reason).toBe("deletions: churn pruned via CASCADE");
       expect(getMeta(db, META_CHURN_INDEXED_COMMIT)).toBeTruthy();
+    } finally {
+      closeDb(db);
+    }
+  });
+});
+// #380: `file_churn_ingest` is user data that survives every rebuild, and one
+// rule governs how it reaches `file_churn`: **manual rows fill gaps and never
+// override.** A derived row (Git, config `churn.file`) always wins; a
+// hand-ingested row appears only for indexed paths no derived writer covered.
+describe("ingested churn preservation", () => {
+  const churnRows = (entries: Array<[string, number]>) =>
+    JSON.stringify(
+      entries.map(([file_path, commit_count]) => ({
+        file_path,
+        commit_count,
+        weighted_commits: commit_count / 2,
+        lines_added: 7,
+        lines_removed: 2,
+        last_commit_at: "2026-06-01T00:00:00Z",
+        churn_trend: "stable",
+        computed_at: "2026-06-10T00:00:00Z",
+      })),
+    );
+
+  const indexFiles = (
+    db: ReturnType<typeof openCodemapDatabase>,
+    paths: string[],
+  ) => {
+    for (const path of paths) {
+      insertFile(db, {
+        path,
+        content_hash: path,
+        size: 10,
+        line_count: 1,
+        language: "typescript",
+        last_modified: 1,
+        indexed_at: 1,
+      });
+    }
+  };
+
+  const churnOf = (db: ReturnType<typeof openCodemapDatabase>, path: string) =>
+    db
+      .query("SELECT commit_count FROM file_churn WHERE file_path = ?")
+      .get(path);
+
+  const ingest = (db: ReturnType<typeof openCodemapDatabase>, json: string) => {
+    writeFileSync(join(projectRoot, "manual.json"), json);
+    const result = ingestChurnFromJsonFile(db, {
+      projectRoot,
+      path: "manual.json",
+      manual: true,
+    });
+    expect(result.ok).toBe(true);
+  };
+
+  afterEach(() => {
+    rmSync(projectRoot, { recursive: true, force: true });
+  });
+
+  it("a derived path keeps its git row; an untracked one is gap-filled", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-git-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    // Untracked file: git has no churn rows for it — the ingest-churn use case.
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+
+      ingest(
+        db,
+        churnRows([
+          ["src/manual.ts", 42],
+          ["src/a.ts", 42],
+        ]),
+      );
+      // Manual never overrides: the git-tracked path keeps its derived row.
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+      // Nothing derived for the untracked path, so the manual row fills the gap.
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+
+      writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
+      // Stage a.ts only: src/manual.ts must stay untracked so git has no churn
+      // row for it (the case `codemap ingest-churn` exists for).
+      git(["add", "src/a.ts"]);
+      git(["commit", "-m", "edit a", "--no-gpg-sign"]);
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(true);
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+      // Preserved, and untouched by the derived pass.
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 42 },
+        { file_path: "src/manual.ts", commit_count: 42 },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("a churn.file that no longer loads drops its stale config rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-broken-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      // Hand-ingested row: preserved, and the only thing that can survive a
+      // pass with no usable derived source.
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      const configPath = join(projectRoot, "config-churn.json");
+      writeFileSync(configPath, churnRows([["src/a.ts", 5]]));
+      const loaded = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(loaded.reason).toBe("config churn.file");
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 5, source: "config" },
+        { file_path: "src/manual.ts", commit_count: 42, source: "manual" },
+      ]);
+
+      // The configured file is gone (deleted, or unreadable): its rows can
+      // never be recomputed, so a full refresh must stop scoring them instead
+      // of keeping a stale config forever (docs/architecture.md § file_churn_ingest).
+      rmSync(configPath);
+      const failed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(failed.ok).toBe(false);
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/manual.ts", commit_count: 42, source: "manual" },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("a broken config churn.file only clears its rows on a full refresh", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-modes-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      const configPath = join(projectRoot, "config-churn.json");
+      writeFileSync(configPath, churnRows([["src/a.ts", 5]]));
+      const loaded = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(loaded.reason).toBe("config churn.file");
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+
+      // Unreadable from now on. Only a full refresh recomputed every config
+      // row, so only a full refresh may drop them: a scoped, incremental or
+      // idle pass never touched paths it did not visit.
+      writeFileSync(configPath, "{ not json");
+      for (const mode of ["incremental", "idle"] as const) {
+        const failed = refreshFileChurn(db, {
+          projectRoot,
+          mode,
+          halfLifeDays: 90,
+          since: null,
+          churnFile: configPath,
+          quiet: true,
+          changedPaths: mode === "incremental" ? ["src/a.ts"] : undefined,
+        });
+        expect(failed.ok).toBe(false);
+        expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+      }
+
+      const failed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(failed.ok).toBe(false);
+      expect(churnOf(db, "src/a.ts")).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("a config churn.file that matches no indexed path keeps its rows", () => {
+    // The payload is valid — a narrowed `include` or a thin index simply
+    // shares no path with it — so its rows are not stale and must survive.
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-nomatch-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      const configPath = join(projectRoot, "config-churn.json");
+      writeFileSync(configPath, churnRows([["src/a.ts", 5]]));
+      refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+
+      writeFileSync(configPath, churnRows([["src/not-indexed.ts", 9]]));
+      const failed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(failed.ok).toBe(false);
+      expect(failed.reason).toContain("no rows for indexed files");
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("keeps derived rows when git cannot start or refuses", () => {
+    // A missing `git` binary and a `safe.directory` / dubious-ownership refusal
+    // both mean Git could not answer — not that this is a non-Git checkout. A
+    // later pass can still recompute the rows, so they stay, exactly like a
+    // failed `git log`.
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-git-down-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    const seedRows = () => {
+      db.run("DELETE FROM file_churn");
+      insertFileChurn(
+        db,
+        [
+          {
+            file_path: "src/a.ts",
+            commit_count: 5,
+            weighted_commits: 4,
+            lines_added: 9,
+            lines_removed: 1,
+            last_commit_at: null,
+            churn_trend: null,
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+        ],
+        "git",
+      );
+      insertFileChurn(
+        db,
+        [
+          {
+            file_path: "src/b.ts",
+            commit_count: 6,
+            weighted_commits: 5,
+            lines_added: 3,
+            lines_removed: 0,
+            last_commit_at: null,
+            churn_trend: null,
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+        ],
+        "config",
+      );
+    };
+    const expectKept = (pathPrefix: string, keepRestOfPath: boolean) => {
+      const previousPath = process.env.PATH;
+      try {
+        process.env.PATH = keepRestOfPath
+          ? `${pathPrefix}:${previousPath ?? ""}`
+          : pathPrefix;
+        const refreshed = refreshFileChurn(db, {
+          projectRoot,
+          mode: "full",
+          halfLifeDays: 90,
+          since: null,
+          quiet: true,
+        });
+        expect(refreshed.ok).toBe(false);
+        expect(refreshed.reason).toContain("git unavailable");
+        expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+        expect(churnOf(db, "src/b.ts")).toEqual({ commit_count: 6 });
+      } finally {
+        process.env.PATH = previousPath;
+      }
+    };
+
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/b.ts"]);
+
+      // Present but refusing (dubious ownership, `safe.directory`, corrupt
+      // `.git`): the message is not "not a git repository".
+      const refusing = mkdtempSync(
+        join(tmpdir(), "codemap-churn-git-refuses-"),
+      );
+      try {
+        writeFileSync(
+          join(refusing, "git"),
+          "#!/bin/sh\necho 'fatal: detected dubious ownership in repository at /x' >&2\nexit 128\n",
+          { mode: 0o755 },
+        );
+        seedRows();
+        expectKept(refusing, true);
+      } finally {
+        rmSync(refusing, { recursive: true, force: true });
+      }
+
+      // Absent entirely.
+      const empty = mkdtempSync(join(tmpdir(), "codemap-churn-git-absent-"));
+      try {
+        seedRows();
+        expectKept(empty, false);
+      } finally {
+        rmSync(empty, { recursive: true, force: true });
+      }
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("config churn.file wins for its paths; manual rows fill the rest", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-config-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingest(
+        db,
+        churnRows([
+          ["src/a.ts", 42],
+          ["src/manual.ts", 42],
+        ]),
+      );
+
+      writeFileSync(
+        join(projectRoot, "config-churn.json"),
+        churnRows([["src/a.ts", 5]]),
+      );
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: join(projectRoot, "config-churn.json"),
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(true);
+      expect(refreshed.reason).toBe("config churn.file");
+      // Config wrote a.ts; the manual row only fills the path it left empty.
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 5 },
+        { file_path: "src/manual.ts", commit_count: 42 },
+      ]);
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", commit_count: 42 },
+        { file_path: "src/manual.ts", commit_count: 42 },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (a): an unusable `--churn-since` ref makes `git log` exit non-zero.
+  // That pass writes no derived rows, so the rows already there are the only
+  // derived data left — the preserved copy must not replace them.
+  it("a failed git log keeps derived rows and only fills gaps", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-bad-ref-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
+    commitAll("edit");
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+
+      ingest(
+        db,
+        churnRows([
+          ["src/a.ts", 42],
+          ["src/manual.ts", 42],
+        ]),
+      );
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: "refs/heads/no-such-ref",
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("git log failed");
+      // Derived row kept, manual row not substituted for it.
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (b): a file Git does not track can only ever have a hand-ingested
+  // row, so every refresh must leave it in place — full and scoped merge alike.
+  it("manual churn for an untracked indexed file survives full and incremental passes", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-untracked-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      const full = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(full.ok).toBe(true);
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+
+      // Scoped merge that touches the tracked file only.
+      writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
+      git(["add", "src/a.ts"]);
+      git(["commit", "-m", "edit a", "--no-gpg-sign"]);
+      const merged = refreshFileChurn(db, {
+        projectRoot,
+        mode: "incremental",
+        changedPaths: ["src/a.ts"],
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(merged.ok).toBe(true);
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+
+      // Scoped merge that touches the untracked file: its row is deleted and
+      // re-filled from the preserved copy, never dropped.
+      writeFileSync(
+        join(projectRoot, "src/manual.ts"),
+        "export const m = 2;\n",
+      );
+      const mergedUntracked = refreshFileChurn(db, {
+        projectRoot,
+        mode: "incremental",
+        changedPaths: ["src/manual.ts"],
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(mergedUntracked.ok).toBe(true);
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (c): `ingest-churn` for a Git-tracked path must not park a manual
+  // value in the derived table — the derived row wins now and on every later
+  // pass, including passes that never revisit the file.
+  it("ingest-churn on a tracked file leaves no manual value behind", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-tracked-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 2;\n");
+    commitAll("edit");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+
+      ingest(db, churnRows([["src/a.ts", 42]]));
+      // The manual row is preserved, but the derived row is what recipes see.
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+      expect(
+        db
+          .query(
+            "SELECT commit_count FROM file_churn_ingest WHERE file_path = ?",
+          )
+          .get("src/a.ts"),
+      ).toEqual({ commit_count: 42 });
+
+      // A scoped merge on an unrelated file must not resurrect the manual value
+      // for the unchanged tracked path either.
+      setMeta(db, META_CHURN_CONFIG_FINGERPRINT, "90|");
+      writeFileSync(join(projectRoot, "src/b.ts"), "export const b = 1;\n");
+      git(["add", "src/b.ts"]);
+      git(["commit", "-m", "add b", "--no-gpg-sign"]);
+      indexFiles(db, ["src/b.ts"]);
+      const merged = refreshFileChurn(db, {
+        projectRoot,
+        mode: "incremental",
+        changedPaths: ["src/b.ts"],
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(merged.ok).toBe(true);
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 2 });
+      expect(churnOf(db, "src/b.ts")).toEqual({ commit_count: 1 });
+      expect(
+        db
+          .query<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM file_churn WHERE commit_count = 42",
+          )
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (1): dropping a path from the manual set must not delete a
+  // Git-derived row for it — the manual ingest never wrote that row.
+  it("a smaller manual re-ingest keeps git-derived rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-smaller-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+
+      ingest(
+        db,
+        churnRows([
+          ["src/a.ts", 42],
+          ["src/manual.ts", 42],
+        ]),
+      );
+      // Smaller set: src/a.ts is no longer hand-ingested.
+      ingest(db, churnRows([["src/manual.ts", 7]]));
+
+      // Git still owns src/a.ts.
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 1 });
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 7 });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "src/manual.ts", commit_count: 7 }]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (2): re-ingesting updated metrics must reach `file_churn`
+  // immediately, not wait for the next index pass.
+  it("re-ingesting updated values updates file_churn immediately", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-reingest-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/manual.ts"]);
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+
+      ingest(db, churnRows([["src/manual.ts", 99]]));
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 99 });
+      expect(
+        db
+          .query(
+            "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'src/manual.ts'",
+          )
+          .get(),
+      ).toEqual({ commit_count: 99 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // Finding (3): provenance is per row, not a meta key naming the invoked
+  // writer. A manual ingest in a Git repo leaves the Git row `git` and the
+  // untracked row `manual`.
+  it("records churn provenance per row instead of a writer marker", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-provenance-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    mkdirSync(join(projectRoot, "src"), { recursive: true });
+    writeFileSync(join(projectRoot, "src/a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+    writeFileSync(join(projectRoot, "src/manual.ts"), "export const m = 1;\n");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/manual.ts"]);
+      ingestFileChurnFromGit(db, { projectRoot, quiet: true });
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      expect(
+        db
+          .query("SELECT file_path, source FROM file_churn ORDER BY file_path")
+          .all(),
+      ).toEqual([
+        { file_path: "src/a.ts", source: "git" },
+        { file_path: "src/manual.ts", source: "manual" },
+      ]);
+      expect(getMeta(db, "churn_source")).toBeUndefined();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // A project that loses Git history permanently (deleted `.git`, exported
+  // tarball) can never recompute the rows a Git pass wrote, so a full refresh
+  // clears them instead of feeding stale churn to `churn-complexity-hotspots`.
+  it("a full refresh in a non-git checkout clears stale git rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stale-git-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      insertFileChurn(
+        db,
+        [
+          {
+            file_path: "src/a.ts",
+            commit_count: 5,
+            weighted_commits: 4,
+            lines_added: 9,
+            lines_removed: 1,
+            last_commit_at: null,
+            churn_trend: null,
+            computed_at: "2026-06-10T00:00:00Z",
+          },
+        ],
+        "git",
+      );
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("not a git repository");
+      expect(churnOf(db, "src/a.ts")).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // The same rule has to cover a config writer: removing `churn.file` leaves
+  // rows no later pass can recompute, so a full refresh drops them (git AND
+  // config) and lets the preserved manual value reach the path instead of
+  // shadowing it forever.
+  it("a full refresh in a non-git checkout clears stale config rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stale-config-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    writeFileSync(
+      join(projectRoot, "churn.json"),
+      churnRows([["src/config.ts", 5]]),
+    );
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/config.ts", "src/manual.ts"]);
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      const fromConfig = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        churnFile: "churn.json",
+        quiet: true,
+      });
+      expect(fromConfig.reason).toBe("config churn.file");
+      expect(churnOf(db, "src/config.ts")).toEqual({ commit_count: 5 });
+      expect(
+        db
+          .query(
+            "SELECT source FROM file_churn WHERE file_path = 'src/config.ts'",
+          )
+          .get(),
+      ).toEqual({ source: "config" });
+
+      // `churn.file` removed in a checkout that is not a Git repository.
+      rmSync(join(projectRoot, "churn.json"));
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        churnFile: null,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("not a git repository");
+      expect(churnOf(db, "src/config.ts")).toBeNull();
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("non-git refresh keeps manually ingested rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-nogit-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/manual.ts"]);
+      ingest(db, churnRows([["src/manual.ts", 42]]));
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      // No Git repo: the derived pass is a no-op, not a wipe of manual rows.
+      expect(refreshed.ok).toBe(false);
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+      expect(
+        (
+          db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn")
+            .get() as {
+            n: number;
+          }
+        ).n,
+      ).toBe(1);
     } finally {
       closeDb(db);
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 
 import {
@@ -11,12 +12,18 @@ import {
   deleteFileData,
   deleteQueryBaseline,
   dropAll,
+  fillIngestedChurnGaps,
   getMeta,
   getAllFileHashes,
   getQueryBaseline,
   insertFile,
   insertSymbols,
   listQueryBaselines,
+  replaceFileChurn,
+  replaceIngestedFileChurn,
+  adoptLegacyIngestedChurn,
+  legacyChurnRefusalMessage,
+  pruneFileChurnOrphans,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -24,6 +31,54 @@ import {
   upsertSourceFts,
 } from "./db";
 import { openCodemapDatabase } from "./sqlite-db";
+import type { BindValues, CodemapDatabase } from "./sqlite-db";
+
+// `better-sqlite3` is the adapter Node runs (src/sqlite-db.ts openRaw). Its
+// `.get()` returns `undefined` for a miss where `bun:sqlite` returns `null`, so
+// a no-row check in db.ts must hold under both. Loaded lazily and skipped when
+// the native binding is unavailable instead of failing the whole suite.
+//
+// `require` succeeding is not enough: the JS wrapper loads while its compiled
+// `.node` binary may not (ABI mismatch, no prebuild for this platform), and
+// that throws at construction instead. Construct once inside the guard so the
+// suite skips rather than fails in that case.
+let BetterSqlite: typeof import("better-sqlite3") | null = null;
+try {
+  const ctor = createRequire(import.meta.url)(
+    "better-sqlite3",
+  ) as typeof import("better-sqlite3");
+  new ctor(":memory:").close();
+  BetterSqlite = ctor;
+} catch {
+  BetterSqlite = null;
+}
+
+/** Minimal `CodemapDatabase` over `better-sqlite3` (Node's miss value). */
+function openBetterSqliteDatabase(): CodemapDatabase & { raw: any } {
+  if (!BetterSqlite) throw new Error("better-sqlite3 is unavailable");
+  const raw = new BetterSqlite(":memory:");
+  return {
+    raw,
+    run(sql: string, params?: BindValues) {
+      const stmt = raw.prepare(sql);
+      if (params !== undefined && params.length > 0) stmt.run(...params);
+      else stmt.run();
+    },
+    query<T>(sql: string) {
+      const stmt = raw.prepare(sql);
+      return {
+        get: (...params: unknown[]) => stmt.get(...params) as T | undefined,
+        all: (...params: unknown[]) => stmt.all(...params) as T[],
+      };
+    },
+    transaction<T>(fn: () => T): () => T {
+      return raw.transaction(fn) as unknown as () => T;
+    },
+    close() {
+      raw.close();
+    },
+  };
+}
 
 describe("createTables() DDL — Node split-on-`;` invariant", () => {
   // `bun test` masks this regression class; see `.agents/lessons.md`
@@ -145,6 +200,32 @@ describe("SQLite layer (in-memory)", () => {
         { name: "banned_call_rules" },
         { name: "banned_import_rules" },
       ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("refuses earlier v41 indexes missing churn provenance and rebuilds once", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      // A dev v41 index built before `file_churn.source` existed. SCHEMA_VERSION
+      // is still 41 (v41 is unreleased), so the same-version check must catch it.
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(
+        db
+          .query(
+            "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
+          )
+          .get(),
+      ).toEqual({ name: "source" });
+      expect(schemaNeedsRebuild(db)).toBe(false);
     } finally {
       closeDb(db);
     }
@@ -508,6 +589,469 @@ describe("SQLite layer (in-memory)", () => {
         .query("SELECT file_path FROM coverage ORDER BY file_path, line_start")
         .all() as Array<{ file_path: string }>;
       expect(remaining.map((r) => r.file_path)).toEqual(["a.ts", "a.ts"]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("file_churn_ingest survives dropAll() and fills only the gaps", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+
+      replaceIngestedFileChurn(db, [
+        {
+          file_path: "a.ts",
+          commit_count: 7,
+          weighted_commits: 6.5,
+          lines_added: 20,
+          lines_removed: 3,
+          last_commit_at: "2026-06-01T00:00:00Z",
+          churn_trend: "stable",
+          computed_at: "2026-06-10T00:00:00Z",
+        },
+      ]);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 7 });
+
+      // dropAll() is what --full / SCHEMA_VERSION rebuilds invoke. Derived
+      // churn is dropped; the user-data copy must survive.
+      dropAll(db);
+      createTables(db);
+      createIndexes(db);
+      const ingestCount = () =>
+        (
+          db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_ingest")
+            .get() as { n: number }
+        ).n;
+      expect(ingestCount()).toBe(1);
+
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+
+      // A derived pass writes only its own paths: everything it left empty is
+      // filled from the preserved copy.
+      replaceFileChurn(db, [], "git");
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 7 });
+      expect(ingestCount()).toBe(1);
+
+      // A derived row for the same path wins over the preserved copy.
+      replaceFileChurn(
+        db,
+        [
+          {
+            file_path: "a.ts",
+            commit_count: 3,
+            weighted_commits: 2.5,
+            lines_added: 11,
+            lines_removed: 4,
+            last_commit_at: "2026-06-02T00:00:00Z",
+            churn_trend: null,
+            computed_at: "2026-06-11T00:00:00Z",
+          },
+        ],
+        "git",
+      );
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 3 });
+
+      // ... and a later gap fill never overrides it.
+      fillIngestedChurnGaps(db);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 3 });
+
+      // No derived row for the path: the gap fill applies, filtered to
+      // indexed paths.
+      replaceFileChurn(db, [], "git");
+      fillIngestedChurnGaps(db);
+      expect(
+        db
+          .query("SELECT commit_count FROM file_churn WHERE file_path = 'a.ts'")
+          .get(),
+      ).toEqual({ commit_count: 7 });
+      expect(
+        (
+          db
+            .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn")
+            .get() as {
+            n: number;
+          }
+        ).n,
+      ).toBe(1);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("never prunes file_churn_ingest against a thin files snapshot", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      replaceIngestedFileChurn(db, [
+        {
+          file_path: "a.ts",
+          commit_count: 7,
+          weighted_commits: 6.5,
+          lines_added: 20,
+          lines_removed: 3,
+          last_commit_at: null,
+          churn_trend: null,
+          computed_at: "2026-06-10T00:00:00Z",
+        },
+      ]);
+
+      // Empty index pass: prune drops the derived row, keeps the user row, and
+      // the gap fill has nothing to filter in because `files` is empty.
+      db.run("DELETE FROM files");
+      pruneFileChurnOrphans(db);
+      fillIngestedChurnGaps(db);
+      expect(
+        db.query("SELECT 1 FROM file_churn WHERE file_path = 'a.ts'").get(),
+      ).toBeNull();
+      expect(
+        db
+          .query("SELECT 1 FROM file_churn_ingest WHERE file_path = 'a.ts'")
+          .get(),
+      ).not.toBeNull();
+
+      // File back in scope: the preserved row fills the gap again.
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      fillIngestedChurnGaps(db);
+      expect(db.query("SELECT commit_count FROM file_churn").get()).toEqual({
+        commit_count: 7,
+      });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it.skipIf(BetterSqlite === null)(
+    "detects a missing provenance column through the Node adapter's undefined miss",
+    () => {
+      // A pre-#380 `file_churn` (no `source` column), built straight on
+      // better-sqlite3 so `.get()` answers `undefined` for a miss exactly as it
+      // does under Node.
+      const db = openBetterSqliteDatabase();
+      try {
+        expect(db.query("SELECT 1 AS one WHERE 0").get()).toBeUndefined();
+        db.raw.exec(`
+          CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+          CREATE TABLE file_churn (
+            file_path TEXT PRIMARY KEY,
+            commit_count INTEGER NOT NULL,
+            weighted_commits REAL NOT NULL,
+            lines_added INTEGER NOT NULL,
+            lines_removed INTEGER NOT NULL,
+            last_commit_at TEXT,
+            churn_trend TEXT,
+            computed_at TEXT NOT NULL
+          ) STRICT;
+          INSERT INTO meta (key, value) VALUES ('schema_version', '40');
+          INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at)
+            VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z');
+        `);
+
+        // Must not take the provenance branch (which would run
+        // `WHERE source = 'manual'` against a table without the column), and
+        // must not adopt: the derived refresh rewrites the row, so nothing is
+        // copied.
+        expect(
+          adoptLegacyIngestedChurn(db, { derivedPaths: new Set(["a.ts"]) }),
+        ).toEqual({ ok: true });
+        // No preserved table: adoption never ran, so nothing was created.
+        expect(
+          db
+            .query(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
+            )
+            .get() ?? null,
+        ).toBeNull();
+
+        // Nothing produces a derived row, so nothing proves the row
+        // recomputable: stop.
+        expect(
+          adoptLegacyIngestedChurn(db, { derivedPaths: new Set() }).ok,
+        ).toBe(false);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  /** A pre-#380 index: no `source` column, so provenance is unknowable. */
+  const legacyChurnDb = (rows: Array<[path: string, count: number]>) => {
+    const db = openCodemapDatabase(":memory:");
+    createTables(db);
+    createIndexes(db);
+    db.run("ALTER TABLE file_churn DROP COLUMN source");
+    for (const [path, count] of rows) {
+      insertFile(db, {
+        path,
+        content_hash: `h-${path}`,
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z')",
+        [path, count, count],
+      );
+    }
+    return db;
+  };
+
+  const churnRowsOf = (db: CodemapDatabase) =>
+    db
+      .query(
+        "SELECT file_path, commit_count FROM file_churn ORDER BY file_path",
+      )
+      .all();
+
+  it("rebuilds when the derived refresh produces a row for every legacy path", () => {
+    const db = legacyChurnDb([
+      ["a.ts", 1],
+      ["b.ts", 2],
+    ]);
+    try {
+      expect(
+        adoptLegacyIngestedChurn(db, {
+          derivedPaths: new Set(["a.ts", "b.ts", "c.ts"]),
+        }),
+      ).toEqual({ ok: true });
+      // Nothing is adopted: the rebuild rewrites both rows.
+      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("stops when the derived refresh produces no row for a legacy path", () => {
+    const db = legacyChurnDb([
+      ["derived.ts", 7],
+      ["manual.ts", 42],
+    ]);
+    try {
+      const result = adoptLegacyIngestedChurn(db, {
+        derivedPaths: new Set(["derived.ts"]),
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      // Only the row nothing rewrites is counted.
+      expect(result.error).toBe(legacyChurnRefusalMessage(1));
+      expect(result.error).toContain("produces no row");
+      expect(result.error).toContain("Keep your churn JSON");
+      expect(result.error).toContain("--discard-legacy-churn");
+      expect(result.error).toContain("codemap ingest-churn <your file>");
+      // Nothing was written, dropped, or guessed — not even a preserved row.
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "derived.ts", commit_count: 7 },
+        { file_path: "manual.ts", commit_count: 42 },
+      ]);
+      expect(db.query("SELECT 1 FROM file_churn_ingest").all()).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("stops when nothing is recomputable at all", () => {
+    // A non-Git checkout with no loadable `churn.file`: no path can be proven
+    // recomputable, so the upgrade stops rather than guess.
+    const db = legacyChurnDb([["a.ts", 42]]);
+    try {
+      const result = adoptLegacyIngestedChurn(db, { derivedPaths: new Set() });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toBe(legacyChurnRefusalMessage(1));
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "a.ts", commit_count: 42 },
+      ]);
+      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("--discard-legacy-churn proceeds and adopts nothing", () => {
+    const db = legacyChurnDb([
+      ["derived.ts", 7],
+      ["manual.ts", 42],
+    ]);
+    try {
+      // No derived-row computation at all: the user already answered.
+      expect(
+        adoptLegacyIngestedChurn(db, {
+          derivedPaths: () => {
+            throw new Error("must not compute derived rows when discarding");
+          },
+          discardLegacyChurn: true,
+        }),
+      ).toEqual({ ok: true });
+      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "derived.ts", commit_count: 7 },
+        { file_path: "manual.ts", commit_count: 42 },
+      ]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("leaves a legacy schema alone instead of running the current DDL", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      insertFile(db, {
+        path: "a.ts",
+        content_hash: "h-a.ts",
+        size: 1,
+        line_count: 1,
+        language: "ts",
+        last_modified: 0,
+        indexed_at: 0,
+      });
+      // Earlier-v41 shape: no churn provenance, no preserved table, and the
+      // `evented_calls` column a later CREATE INDEX in the current DDL names.
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+      db.run("DROP TABLE file_churn_ingest");
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('a.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+      );
+      db.run("DROP INDEX idx_evented_calls_key");
+      db.run("ALTER TABLE evented_calls DROP COLUMN receiver_key");
+      // A table only the current schema has: adoption must not create it — the
+      // rebuild that follows is the only thing allowed to run the full DDL.
+      db.run("DROP TABLE jsx_elements");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(
+        adoptLegacyIngestedChurn(db, { derivedPaths: new Set(["a.ts"]) }),
+      ).toEqual({ ok: true });
+
+      // A recomputable legacy table needs no preserved copy: the rebuild keeps
+      // the shape exactly as it found it and the derived refresh rewrites it.
+      expect(
+        db
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
+          )
+          .get(),
+      ).toBeNull();
+      expect(
+        db
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'jsx_elements'",
+          )
+          .get(),
+      ).toBeNull();
+      expect(
+        db
+          .query(
+            "SELECT 1 FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
+          )
+          .get(),
+      ).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("adopts only manual rows from a v41 index with per-row provenance", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      for (const path of ["a.ts", "b.ts"]) {
+        insertFile(db, {
+          path,
+          content_hash: `h-${path}`,
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+      }
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('a.ts', 1, 1, 1, 0, NULL, NULL, '2026-06-10T00:00:00Z', 'git')",
+      );
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('b.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z', 'manual')",
+      );
+
+      // Per-row provenance is exact, so no derived rows are computed: only
+      // `manual` rows are user data, and only the ones the preserved set is
+      // missing.
+      const noProbe = () => {
+        throw new Error(
+          "must not compute derived rows when provenance is per row",
+        );
+      };
+      adoptLegacyIngestedChurn(db, { derivedPaths: noProbe });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "b.ts", commit_count: 42 }]);
+
+      // Idempotent: an existing preserved value wins.
+      db.run("UPDATE file_churn_ingest SET commit_count = 7");
+      adoptLegacyIngestedChurn(db, { derivedPaths: noProbe });
+      expect(
+        db.query("SELECT commit_count FROM file_churn_ingest").all(),
+      ).toEqual([{ commit_count: 7 }]);
     } finally {
       closeDb(db);
     }

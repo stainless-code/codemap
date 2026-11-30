@@ -1,6 +1,9 @@
 import { extname } from "node:path";
 
-import { VALID_EXTENSIONS } from "../application/index-engine";
+import {
+  LegacyChurnRefusalError,
+  VALID_EXTENSIONS,
+} from "../application/index-engine";
 import { IndexLockHeldError } from "../application/index-lock";
 import { runCodemapIndex } from "../application/run-index";
 import { closeDb, openDb } from "../db";
@@ -20,6 +23,7 @@ export async function runIndexCmd(opts: {
 
   const args = opts.rest;
   const targetFiles = parseIndexFilesArgs(args);
+  const discardLegacyChurn = args.includes("--discard-legacy-churn");
   const db = openDb();
   try {
     if (targetFiles !== null) {
@@ -28,9 +32,13 @@ export async function runIndexCmd(opts: {
           console.warn(`  ${f}: non-standard extension, indexing as text`);
         }
       }
+      // `--files` upgrades to a full rebuild whenever the schema or the
+      // fingerprint says so, which is exactly where the legacy refusal fires —
+      // so the opt-out has to reach that route too.
       await runCodemapIndex(db, {
         mode: "files",
         files: targetFiles,
+        discardLegacyChurn,
       });
     } else {
       const fullRebuild = args.includes("--full");
@@ -38,11 +46,17 @@ export async function runIndexCmd(opts: {
       await runCodemapIndex(db, {
         mode: fullRebuild ? "full" : "incremental",
         performance: reportPerformance,
+        discardLegacyChurn,
       });
     }
   } catch (err) {
     if (err instanceof IndexLockHeldError) {
       console.error(err.message);
+      process.exit(1);
+    }
+    // Nothing was dropped: print the recovery message, not a stack trace.
+    if (err instanceof LegacyChurnRefusalError) {
+      console.error(`codemap: ${err.message}`);
       process.exit(1);
     }
     throw err;

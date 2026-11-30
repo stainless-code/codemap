@@ -40,6 +40,13 @@ export type { IndexFreshness } from "./application/index-freshness";
 export type { GateEnvelope, GateFormat } from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
+/**
+ * A full rebuild stopped before dropping anything because a legacy `file_churn`
+ * row could not be replaced by the churn refresh this rebuild runs. `message` is
+ * the whole recovery path; the index is untouched. Exported so SDK callers can
+ * discriminate the refusal from other index failures by type, not message text.
+ */
+export { LegacyChurnRefusalError } from "./application/index-engine";
 
 /**
  * Database handle returned by `openDb()`; use with {@link runCodemapIndex} in advanced scenarios.

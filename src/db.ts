@@ -266,7 +266,7 @@ export function createTables(db: CodemapDatabase) {
       export_count INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
-    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn).
+    -- Git churn metrics per indexed file (populated each index pass via churn-ingest, golden uses seed-file-churn). Every row records its writer in the source column: 'git' / 'config' from a derived refresh, 'manual' from a gap fill out of file_churn_ingest. Derived refreshes delete only rows WHERE source <> 'manual' and INSERT OR REPLACE their own rows, so derived wins over a manual row for the same path, while a path no derived writer covers keeps its hand-ingested row. See docs/architecture.md § file_churn.
     CREATE TABLE IF NOT EXISTS file_churn (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       commit_count INTEGER NOT NULL,
@@ -275,7 +275,8 @@ export function createTables(db: CodemapDatabase) {
       lines_removed INTEGER NOT NULL,
       last_commit_at TEXT,
       churn_trend TEXT,
-      computed_at TEXT NOT NULL
+      computed_at TEXT NOT NULL,
+      source TEXT NOT NULL CHECK (source IN ('git', 'config', 'manual'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS imports (
@@ -721,6 +722,22 @@ export function createTables(db: CodemapDatabase) {
       PRIMARY KEY (file_path, name, line_start)
     ) STRICT, WITHOUT ROWID;
 
+    -- User-data table: per-file churn ingested by hand via codemap ingest-churn
+    -- (or MCP/HTTP ingest_churn). Derived git/config churn lives in file_churn,
+    -- which dropAll() drops on every --full / SCHEMA_VERSION rebuild. This copy
+    -- has no FK (so DROP TABLE files cannot CASCADE it away) and is excluded
+    -- from dropAll() like query_baselines / coverage. A derived refresh leaves
+    -- it untouched, fillIngestedChurnGaps copies its rows into file_churn as
+    -- source = 'manual' only for indexed paths that have no derived row
+    -- (INSERT OR IGNORE). It is never pruned against the files snapshot — the
+    -- fill filters to indexed paths instead, so a thin pass cannot destroy user
+    -- data. Config churn.file is re-read every pass, so it stays derived
+    -- and is deliberately NOT copied here. See docs/architecture.md
+    -- § file_churn. Its DDL is a named constant because adoption creates this
+    -- one table alone on a v41 index built before it existed (see
+    -- adoptLegacyIngestedChurn).
+    ${FILE_CHURN_INGEST_DDL}
+
     -- User-data table: per-recipe last_run_at + run_count for agent-host
     -- ranking. Joined inline into --recipes-json / codemap://recipes via
     -- loadRecipeRecency. Like query_baselines / coverage, intentionally absent
@@ -736,9 +753,9 @@ export function createTables(db: CodemapDatabase) {
 
     -- Config-derived: reconcileBoundaryRules clears and re-fills from
     -- .codemap/config boundaries on every index pass. Dropped on --full
-    -- like the other index tables (unlike query_baselines / coverage which
-    -- are user data and persist). Joined against dependencies by the
-    -- bundled boundary-violations recipe.
+    -- like the other index tables (unlike query_baselines / coverage /
+    -- file_churn_ingest which are user data and persist). Joined against
+    -- dependencies by the bundled boundary-violations recipe.
     CREATE TABLE IF NOT EXISTS boundary_rules (
       name      TEXT PRIMARY KEY,
       from_glob TEXT NOT NULL,
@@ -793,6 +810,27 @@ export function upsertSourceFts(
     content,
   ]);
 }
+
+/**
+ * `file_churn_ingest` DDL, shared by `createTables` and adoption.
+ *
+ * Adoption runs against a schema it has not rebuilt yet (a dev v41 index built
+ * before this table existed), so it must create *only* this missing table:
+ * running the whole `createTables` DDL there touches tables whose columns the
+ * older schema may not have. Kept comment-free because a test splits the
+ * surrounding `createTables` SQL on `;` and asserts no fragment is a bare
+ * comment.
+ */
+const FILE_CHURN_INGEST_DDL = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
+      file_path        TEXT PRIMARY KEY,
+      commit_count     INTEGER NOT NULL,
+      weighted_commits REAL NOT NULL,
+      lines_added      INTEGER NOT NULL,
+      lines_removed    INTEGER NOT NULL,
+      last_commit_at   TEXT,
+      churn_trend      TEXT,
+      computed_at      TEXT NOT NULL
+    ) STRICT;`;
 
 /**
  * `source_fts` isn't FK-linked to `files` (FTS5 virtual tables can't be FK
@@ -994,7 +1032,7 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evented_calls'",
       )
       .get() == null,
-  // Earlier v41 builds carry `evented_calls` without the scope-qualified
+  // Earlier v41 builds lack the scope-qualified
   // receiver identity, so the same-file join cannot distinguish bindings.
   (db) =>
     db
@@ -1018,6 +1056,15 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
       .get();
     return scopes ? !scopes.sql.includes("'namespace'") : false;
   },
+  // Earlier v41 builds lack per-row churn provenance. SCHEMA_VERSION stays 41
+  // because v41 is unreleased (0.11.7 shipped v40); a v41 index built before
+  // `file_churn.source` existed rebuilds once here instead of on a bump.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
+      )
+      .all().length !== 1,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -2165,31 +2212,249 @@ export interface FileChurnRow {
   computed_at: string;
 }
 
-export function insertFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
-  batchInsert(
-    db,
-    rows,
-    "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at)",
-    "(?,?,?,?,?,?,?,?)",
-    (r, v) =>
-      v.push(
-        r.file_path,
-        r.commit_count,
-        r.weighted_commits,
-        r.lines_added,
-        r.lines_removed,
-        r.last_commit_at,
-        r.churn_trend,
-        r.computed_at,
-      ),
+/** Provenance of one `file_churn` row: the writer that produced it. */
+export type ChurnSource = "git" | "config" | "manual";
+/** Derived writers own rows they can recompute; manual rows only come from the gap fill. */
+export type DerivedChurnSource = Exclude<ChurnSource, "manual">;
+
+const FILE_CHURN_COLUMNS =
+  "file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at";
+const FILE_CHURN_PROVENANCE_COLUMNS = `${FILE_CHURN_COLUMNS}, source`;
+
+function pushFileChurnValues(r: FileChurnRow, v: BindValues) {
+  v.push(
+    r.file_path,
+    r.commit_count,
+    r.weighted_commits,
+    r.lines_added,
+    r.lines_removed,
+    r.last_commit_at,
+    r.churn_trend,
+    r.computed_at,
   );
 }
 
-/** Replace all churn rows (full-rebuild git ingest or golden seed-file-churn). */
-export function replaceFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
+/**
+ * Write derived churn rows, replacing any row already at the same path.
+ *
+ * `source` is the writer's provenance and every caller passes it: a default
+ * would let a non-Git writer (golden fixtures, config JSON) record itself as
+ * `git` and misreport who can recompute the row. `INSERT OR REPLACE` is
+ * deliberate: a derived writer wins over a manual gap fill for the same path,
+ * so a tracked file switches from the hand-ingested value to Git's (or
+ * config's) value the moment a derived refresh covers it.
+ */
+export function insertFileChurn(
+  db: CodemapDatabase,
+  rows: FileChurnRow[],
+  source: ChurnSource,
+) {
+  batchInsert(
+    db,
+    rows,
+    `INSERT OR REPLACE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS})`,
+    "(?,?,?,?,?,?,?,?,?)",
+    (r, v) => {
+      pushFileChurnValues(r, v);
+      v.push(source);
+    },
+  );
+}
+
+function insertIngestedFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
+  batchInsert(
+    db,
+    rows,
+    `INSERT INTO file_churn_ingest (${FILE_CHURN_COLUMNS})`,
+    "(?,?,?,?,?,?,?,?)",
+    pushFileChurnValues,
+  );
+}
+
+/**
+ * Fill `file_churn` gaps from the user-ingested copy. One rule: **manual rows
+ * fill gaps and never override.**
+ *
+ * `file_churn_ingest` is user data (survives `dropAll()`, like query_baselines
+ * / coverage). `INSERT OR IGNORE` keys on the `file_churn` PK, so every path a
+ * derived writer filled — git, config `churn.file`, golden seed — keeps its
+ * derived row, and a hand-ingested value appears (tagged `source = 'manual'`)
+ * only where nothing derived exists: an untracked file, a non-git project, or a
+ * pass whose git log failed.
+ *
+ * Callers run this after every derived write (`replaceFileChurn` /
+ * `mergeFileChurnForPaths` already do) and on the passes that write no derived
+ * rows at all (git absent, git log unusable). A derived write replaces the row
+ * first, so a path that later gains git history switches to derived.
+ *
+ * The preserved copy is never pruned against the current `files` snapshot — a
+ * thin or empty pass (narrowed include globs, empty checkout) must not destroy
+ * rows the user ingested by hand. Paths this pass does not index are filtered
+ * here instead, so a later pass with the file back in scope fills them again.
+ */
+export function fillIngestedChurnGaps(db: CodemapDatabase) {
+  db.run(
+    `INSERT OR IGNORE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS}, 'manual' FROM file_churn_ingest WHERE file_path IN (SELECT path FROM files)`,
+  );
+}
+
+/**
+ * Outcome of {@link adoptLegacyIngestedChurn}: `ok: false` means the rebuild
+ * must stop before `dropAll()`, and nothing was written.
+ */
+export type AdoptLegacyChurnResult =
+  | { ok: true }
+  | {
+      ok: false;
+      /** Recovery message shown verbatim; nothing was written. */
+      error: string;
+    };
+
+/** Recovery text for a legacy index whose churn rows nothing can recompute. */
+export function legacyChurnRefusalMessage(rowCount: number): string {
+  const one = rowCount === 1;
+  const them = one ? "it" : "them";
+  return `this index holds ${rowCount} churn row${one ? "" : "s"} from an older version that may include manually ingested data, and the churn refresh this rebuild runs (Git history, or a configured \`churn.file\`) produces no row for ${them}. Nothing was dropped. Keep your churn JSON (or a copy of the values you ingested) first, then re-run \`codemap --full --discard-legacy-churn\` to drop ${them} and \`codemap ingest-churn <your file>\` to restore the values you ingested by hand.`;
+}
+
+/**
+ * Preserve provable user churn before a rebuild drops `file_churn`, or stop the
+ * rebuild when provenance is unknowable.
+ *
+ * A v41 index that records `file_churn.source` is exact: copy only rows tagged
+ * `manual` that the preserved set is missing, before `dropAll()` removes them.
+ * No guessing and no probe — a Git/config row never becomes user data.
+ *
+ * A legacy index without the column (pre-#380 v40, or a dev v41 built before
+ * provenance) cannot say who wrote a row, so no row is ever classified or
+ * adopted: promoting a Git-recomputable row would turn derived churn into
+ * permanent user data, and `dropAll()` would silently destroy a hand-ingested
+ * one. The rebuild therefore proceeds only when the derived refresh it runs
+ * **produces a row for every** legacy `file_churn.file_path` — the caller
+ * computes those paths without writing (`previewDerivedFileChurn`). Tracked-path
+ * membership is not the test: a file only staged in the Git index, or one whose
+ * commits all predate `churn.since`, is tracked yet yields no derived row, so
+ * its legacy value would be dropped with nothing to replace it. Otherwise it
+ * returns `{ ok: false }` with a recovery message and writes nothing, so the
+ * caller stops before `dropAll()`. `discardLegacyChurn` is the explicit opt-out:
+ * it proceeds and adopts nothing.
+ */
+export function adoptLegacyIngestedChurn(
+  db: CodemapDatabase,
+  options: {
+    /**
+     * Paths the derived churn refresh this rebuild runs produces a row for,
+     * computed without writing. A legacy row is safe to drop only when its path
+     * is in here; an absent set means nothing is recomputable. May be a thunk, so
+     * an ordinary rebuild spawns no extra process.
+     */
+    derivedPaths?: Set<string> | (() => Set<string>);
+    /** `--discard-legacy-churn`: drop legacy rows instead of stopping. */
+    discardLegacyChurn?: boolean;
+  },
+): AdoptLegacyChurnResult {
+  const table = (name: string) =>
+    db
+      .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(name);
+  // Fresh DB (first full index) or a just-dropped one: nothing to adopt.
+  if (!table("meta") || !table("file_churn")) return { ok: true };
+  // A row answers `{ "1": 1 }`; a miss answers `null` under `bun:sqlite` and
+  // `undefined` under `better-sqlite3` (src/sqlite-db.ts), so test truthiness
+  // instead of comparing against either runtime's miss value.
+  const hasProvenance = Boolean(
+    db
+      .query(
+        "SELECT 1 FROM pragma_table_info('file_churn') WHERE name = 'source'",
+      )
+      .get(),
+  );
+  if (hasProvenance) {
+    ensureFileChurnIngestTable(db);
+    db.run(
+      `INSERT OR IGNORE INTO file_churn_ingest (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn WHERE source = 'manual'`,
+    );
+    return { ok: true };
+  }
+  // Legacy rows carry no provenance: never classify, never adopt. The derived
+  // rows are computed only when there are rows to judge and the user has not
+  // opted out, so an ordinary full rebuild spawns no extra process.
+  const legacy = db
+    .query<FileChurnRow>(`SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`)
+    .all();
+  if (legacy.length === 0 || options.discardLegacyChurn) return { ok: true };
+  const derived =
+    typeof options.derivedPaths === "function"
+      ? options.derivedPaths()
+      : (options.derivedPaths ?? new Set<string>());
+  const unrecomputable = legacy.filter((r) => !derived.has(r.file_path)).length;
+  if (unrecomputable > 0) {
+    return { ok: false, error: legacyChurnRefusalMessage(unrecomputable) };
+  }
+  return { ok: true };
+}
+
+/**
+ * Create the preserved table on a pre-#380 schema — this table alone.
+ *
+ * A full `createTables()` would be wrong here: it runs every current
+ * `CREATE TABLE` / `CREATE INDEX` against a schema that is still legacy, so any
+ * statement naming a column that index lacks aborts the rebuild before
+ * `dropAll()` can repair it.
+ */
+function ensureFileChurnIngestTable(db: CodemapDatabase): void {
+  const exists = db
+    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get("file_churn_ingest");
+  if (exists) return;
+  db.run(FILE_CHURN_INGEST_DDL);
+}
+
+/**
+ * Replace the preserved user-ingested churn set, then refresh its manual rows
+ * in `file_churn`.
+ *
+ * `codemap ingest-churn` replaces the whole ingested set (matching the pre-#380
+ * replace semantics) so re-ingesting a smaller file list leaves no stale
+ * manual rows. Only rows tagged `source = 'manual'` are deleted from
+ * `file_churn`; Git/config rows are never touched. The gap fill then writes the
+ * new values for every indexed path no derived writer covers, so re-ingesting
+ * updated metrics shows up immediately instead of waiting for the next index
+ * pass.
+ */
+export function replaceIngestedFileChurn(
+  db: CodemapDatabase,
+  rows: FileChurnRow[],
+) {
   const persist = db.transaction(() => {
-    db.run("DELETE FROM file_churn");
-    insertFileChurn(db, rows);
+    db.run("DELETE FROM file_churn_ingest");
+    insertIngestedFileChurn(db, rows);
+    db.run("DELETE FROM file_churn WHERE source = 'manual'");
+    fillIngestedChurnGaps(db);
+  });
+  persist();
+}
+
+/**
+ * Replace derived churn rows (full-rebuild git / config ingest, golden
+ * seed-file-churn).
+ *
+ * Only derived rows are deleted (`source <> 'manual'`), so manual gap fills for
+ * untracked paths survive a derived refresh. The derived rows are inserted with
+ * `INSERT OR REPLACE`, so a derived row wins over a manual row for the same
+ * path. Gaps left by the derived write are filled from the preserved copy
+ * (`fillIngestedChurnGaps`). `source` is required for the same reason as
+ * `insertFileChurn`.
+ */
+export function replaceFileChurn(
+  db: CodemapDatabase,
+  rows: FileChurnRow[],
+  source: DerivedChurnSource,
+) {
+  const persist = db.transaction(() => {
+    db.run("DELETE FROM file_churn WHERE source <> 'manual'");
+    insertFileChurn(db, rows, source);
+    fillIngestedChurnGaps(db);
   });
   persist();
 }
@@ -2199,22 +2464,58 @@ export const META_CHURN_INDEXED_COMMIT = "churn_indexed_commit";
 /** `meta` key: `halfLifeDays|since` fingerprint for idle skip after config changes. */
 export const META_CHURN_CONFIG_FINGERPRINT = "churn_config_fingerprint";
 
-/** Replace churn rows for `scopePaths` only; other paths are left unchanged. */
+/**
+ * Replace derived churn rows for `scopePaths` only; other paths are unchanged.
+ *
+ * Each scoped path loses its derived row and is re-inserted, so a scoped path
+ * that produced no derived row gets the manual gap fill instead — the same rule
+ * as a full pass, applied to the scope. A manual row at a scoped path is left
+ * alone unless the derived write covers it (`INSERT OR REPLACE`). `source` is
+ * required for the same reason as `insertFileChurn`.
+ */
 export function mergeFileChurnForPaths(
   db: CodemapDatabase,
   rows: FileChurnRow[],
   scopePaths: Iterable<string>,
+  source: DerivedChurnSource,
 ) {
   const persist = db.transaction(() => {
     for (const p of scopePaths) {
-      db.run("DELETE FROM file_churn WHERE file_path = ?", [p]);
+      db.run(
+        "DELETE FROM file_churn WHERE file_path = ? AND source <> 'manual'",
+        [p],
+      );
     }
-    insertFileChurn(db, rows);
+    insertFileChurn(db, rows, source);
+    fillIngestedChurnGaps(db);
   });
   persist();
 }
 
-/** Drop churn rows whose `file_path` is no longer indexed. */
+/**
+ * Delete every derived churn row, keeping the preserved manual set.
+ *
+ * Used by the passes with no derived source at all — a checkout that is no
+ * longer a Git repository, `git` unresolvable, or a `churn.file` that was
+ * removed — where a full refresh can never reproduce the rows a previous Git
+ * **or** config pass wrote. Keeping them would feed stale churn to
+ * `churn-complexity-hotspots` forever, and `INSERT OR IGNORE` gap fills could
+ * never apply a preserved value for the same path. `replaceFileChurn` performs
+ * the same delete before its own insert.
+ */
+export function clearDerivedFileChurn(db: CodemapDatabase) {
+  db.run("DELETE FROM file_churn WHERE source <> 'manual'");
+}
+
+/**
+ * Drop churn rows whose `file_path` is no longer indexed (derived rows and
+ * manual gap fills alike).
+ *
+ * Deliberately does **not** prune `file_churn_ingest`: user data must survive a
+ * thin pass. The gap fill filters to indexed paths instead (see
+ * `fillIngestedChurnGaps`), so a later pass with the file back in scope
+ * restores its manual row.
+ */
 export function pruneFileChurnOrphans(db: CodemapDatabase) {
   db.run(
     "DELETE FROM file_churn WHERE file_path NOT IN (SELECT path FROM files)",
