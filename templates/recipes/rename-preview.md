@@ -75,7 +75,7 @@ Several rows may land on one line (`fn(fn(x))` emits a call row and a reference 
 - A namespace receiver more than two columns from its member (`L ?. fn`, or `L` on one line and `.fn()` on the next) — the site is skipped rather than edited.
 - A two-column gap without a column-correlated `?.` proof — `String(L?.fn)` cannot be told apart from `wrap(L).fn`, and an unrelated `L.fn()` on the same line must not lend the proof — so it is skipped. `calls` keeps one row per scope and callee, so a repeated call in the same scope (e.g. a second `L?.fn()` on the same line) is skipped too.
 - Non-call `L?.fn` property access (`const f = L?.fn;`) has no `calls` fact at that column, so it gets no row (known limit). Update that token by hand after the rename.
-- An optional call on another spelling (`L!.fn?.()`, `L .fn?.()`) passes the `?.` proof, so its `L?.fn` row fails apply's drift check and the rename stops with `line content drifted`. Nothing is written; fix that site by hand and rerun (#408).
+- An optional call on another spelling (`L!.fn?.()`, `L .fn?.()`) passes the `?.` proof, so its `L?.fn` row fails apply's drift check and the rename stops with `line content drifted`. Nothing is written; fix that site by hand, run `codemap` to refresh the index, then rerun (#408).
 - A two-column gap other than `?.` (`L .fn`, `L. fn`, `L!.fn`, `wrap(a, L).fn`, `[L].fn`) gets no row. It stays byte-identical; the rest of the rename still applies.
 - `before_pattern` occurrences beyond the rows on the line: one row edits one occurrence. Two rows that resolve to the same span abort the run with `duplicate edit on same line`.
 
