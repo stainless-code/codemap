@@ -46,10 +46,12 @@ Flags:
 
 Output (JSON):
   { "ingested": N, "preserved_unindexed": K, "skipped_unindexed": K,
-    "shadowed": M, "sourcePath": "..." }
+    "shadowed": M, "dropped_paths": D, "sourcePath": "..." }
   \`skipped_unindexed\` is a deprecated alias of \`preserved_unindexed\`
   (same value, kept for callers that read the pre-#380 field name).
   \`shadowed\` counts preserved rows a Git/config row currently covers.
+  \`dropped_paths\` counts payload rows normalization discarded (paths
+  outside the project root, and repeat spellings of an already-seen path).
 
 Examples:
   codemap ingest-churn metrics/churn.json
@@ -101,7 +103,11 @@ export function parseIngestChurnRest(
 /** Fields of a successful ingest the output surfaces read. */
 export type IngestChurnOutput = Pick<
   IngestChurnRunOk,
-  "ingested" | "preserved_unindexed" | "shadowed" | "sourcePath"
+  | "ingested"
+  | "preserved_unindexed"
+  | "shadowed"
+  | "dropped_paths"
+  | "sourcePath"
 >;
 
 /**
@@ -118,6 +124,7 @@ export function ingestChurnEnvelope(result: IngestChurnOutput) {
     preserved_unindexed: result.preserved_unindexed,
     skipped_unindexed: result.preserved_unindexed,
     shadowed: result.shadowed,
+    dropped_paths: result.dropped_paths,
     sourcePath: result.sourcePath,
   };
 }
@@ -135,6 +142,9 @@ export function ingestChurnSummary(result: IngestChurnOutput): string {
   }
   if (result.shadowed > 0) {
     notes.push(`${result.shadowed} shadowed by a Git/config row`);
+  }
+  if (result.dropped_paths > 0) {
+    notes.push(`${result.dropped_paths} rows dropped by path normalization`);
   }
   const head = `  Stored ${result.ingested} churn rows from ${result.sourcePath}`;
   return notes.length > 0 ? `${head} (${notes.join(", ")})` : head;

@@ -714,6 +714,67 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  // #398 item 8: `file_churn_ingest` + `file_churn` are one transaction. A
+  // failure mid-write (here the second row of the batch violates the PK) must
+  // leave both tables exactly as they were instead of half-applied.
+  it("rolls back both churn tables when a row fails mid-write", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      for (const path of ["a.ts", "b.ts"]) {
+        insertFile(db, {
+          path,
+          content_hash: `h-${path}`,
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+      }
+      const row = (file_path: string, commit_count: number) => ({
+        file_path,
+        commit_count,
+        weighted_commits: commit_count / 2,
+        lines_added: 1,
+        lines_removed: 0,
+        last_commit_at: null,
+        churn_trend: null,
+        computed_at: "2026-06-10T00:00:00Z",
+      });
+      replaceIngestedFileChurn(db, [row("a.ts", 7), row("b.ts", 8)]);
+
+      const snapshot = () => ({
+        ingest: db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+        churn: db
+          .query(
+            "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+          )
+          .all(),
+      });
+      const before = snapshot();
+      expect(before.ingest).toEqual([
+        { file_path: "a.ts", commit_count: 7 },
+        { file_path: "b.ts", commit_count: 8 },
+      ]);
+      expect(before.churn).toHaveLength(2);
+
+      // Two rows for one primary key: the first insert lands, the second throws.
+      expect(() =>
+        replaceIngestedFileChurn(db, [row("b.ts", 99), row("b.ts", 98)]),
+      ).toThrow();
+      // Neither the replaced set nor the derived table moved.
+      expect(snapshot()).toEqual(before);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("never prunes file_churn_ingest against a thin files snapshot", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -987,6 +1048,15 @@ describe("SQLite layer (in-memory)", () => {
           )
           .get(),
       ).toBeNull();
+      // The rows are held aside for the refresh, though (#398): staging one
+      // small table is what lets it promote anything the refresh does not
+      // rewrite, and the legacy rows themselves are untouched.
+      expect(
+        db.query("SELECT file_path, commit_count FROM file_churn_legacy").all(),
+      ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
+      expect(churnRowsOf(db)).toEqual([
+        { file_path: "a.ts", commit_count: 42 },
+      ]);
       expect(
         db
           .query(

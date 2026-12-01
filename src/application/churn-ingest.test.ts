@@ -10,13 +10,17 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import {
+  adoptLegacyIngestedChurn,
   closeDb,
   createSchema,
+  createTables,
+  dropAll,
   getMeta,
   insertFile,
   insertFileChurn,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
+  SCHEMA_VERSION,
   setMeta,
 } from "../db";
 import { initCodemap } from "../runtime";
@@ -1314,6 +1318,172 @@ describe("ingested churn preservation", () => {
     }
   });
 
+  /** One derived `file_churn` row, complete enough to insert directly. */
+  const derivedRow = (file_path: string, commit_count: number) => ({
+    file_path,
+    commit_count,
+    weighted_commits: commit_count / 2,
+    lines_added: 7,
+    lines_removed: 2,
+    last_commit_at: null,
+    churn_trend: null,
+    computed_at: "2026-06-10T00:00:00Z",
+  });
+
+  // #398 item 2: a linked worktree whose git dir is momentarily unavailable
+  // reports `not a git repository: <gitdir>`, which is not proof that this
+  // checkout has no repository — a later pass with the gitdir back can still
+  // recompute its rows, so they must survive.
+  it("keeps derived rows when a linked worktree's git dir is unavailable", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-gitdir-gone-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    // `.git` is a file pointing at a gitdir that is not there (pruned worktree,
+    // unmounted path). Git answers `not a git repository: <gitdir>`, not the
+    // `(or any of the parent directories)` form a plain non-repo gets.
+    writeFileSync(
+      join(projectRoot, ".git"),
+      "gitdir: ../elsewhere/.git/worktrees/gone\n",
+    );
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      insertFileChurn(db, [derivedRow("src/a.ts", 5)], "git");
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("git unavailable");
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // #398 item 3: a configured but unreadable `churn.file` must not short-circuit
+  // the work-tree probe. A checkout that is genuinely not a Git work tree can
+  // never recompute its stale `git` rows either, so a full refresh has to reach
+  // the probe and clear them.
+  it("an unreadable churn.file still clears stale git rows in a non-git checkout", () => {
+    projectRoot = mkdtempSync(
+      join(tmpdir(), "codemap-churn-config-broken-git-"),
+    );
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    const configPath = join(projectRoot, "config-churn.json");
+    writeFileSync(configPath, "{ not json");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      insertFileChurn(db, [derivedRow("src/a.ts", 5)], "git");
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("not a git repository");
+      expect(churnOf(db, "src/a.ts")).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // #398 item 4: clearing every derived row is a full-refresh decision. A pass
+  // that never recomputed each config row (idle, incremental) must not delete
+  // them just because the checkout has no Git repository.
+  it("idle and incremental non-git passes keep config rows", () => {
+    projectRoot = mkdtempSync(
+      join(tmpdir(), "codemap-churn-config-modes-nogit-"),
+    );
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts", "src/b.ts"]);
+      insertFileChurn(db, [derivedRow("src/b.ts", 6)], "config");
+
+      for (const mode of ["idle", "incremental"] as const) {
+        const refreshed = refreshFileChurn(db, {
+          projectRoot,
+          mode,
+          halfLifeDays: 90,
+          since: null,
+          quiet: true,
+        });
+        expect(refreshed.ok).toBe(false);
+        expect(churnOf(db, "src/b.ts")).toEqual({ commit_count: 6 });
+      }
+
+      // A full refresh did recompute every derived row, so nothing can keep it.
+      const full = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+      });
+      expect(full.ok).toBe(false);
+      expect(churnOf(db, "src/b.ts")).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  // #398 item 5: a config payload whose every path normalizes away is broken,
+  // not a thin index sharing no path with a valid payload — treating it as
+  // `no-indexed-rows` would keep scoring stale config churn forever.
+  it("a config payload that normalizes to nothing is not no-indexed-rows", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-config-escapes-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    const configPath = join(projectRoot, "config-churn.json");
+    writeFileSync(configPath, churnRows([["src/a.ts", 5]]));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      indexFiles(db, ["src/a.ts"]);
+      const loaded = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(loaded.reason).toBe("config churn.file");
+      expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+
+      // Every row points outside the root, so the payload contributes no path.
+      writeFileSync(configPath, churnRows([["../elsewhere.ts", 9]]));
+      const failed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(failed.ok).toBe(false);
+      expect(failed.reason).toContain("no usable file_path");
+      expect(churnOf(db, "src/a.ts")).toBeNull();
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("non-git refresh keeps manually ingested rows", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-nogit-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
@@ -1343,6 +1513,184 @@ describe("ingested churn preservation", () => {
           }
         ).n,
       ).toBe(1);
+    } finally {
+      closeDb(db);
+    }
+  });
+});
+
+// #398 item 1: the legacy gate previews the derived paths *before* `dropAll()`,
+// but the refresh that follows can disagree with the preview — include rules can
+// exclude a previewed path, `churn.file` can become unreadable in between, and
+// `git log` can fail. Adoption copies the legacy rows aside first, and the
+// refresh promotes every row it did not replace into the preserved (manual)
+// set, so a preview mismatch cannot lose data.
+describe("legacy churn staged across a rebuild (#398)", () => {
+  afterEach(() => {
+    rmSync(projectRoot, { recursive: true, force: true });
+  });
+
+  const insertFiles = (
+    db: ReturnType<typeof openCodemapDatabase>,
+    paths: string[],
+  ) => {
+    for (const path of paths) {
+      insertFile(db, {
+        path,
+        content_hash: path,
+        size: 10,
+        line_count: 1,
+        language: "typescript",
+        last_modified: 1,
+        indexed_at: 1,
+      });
+    }
+  };
+
+  const churnOf = (db: ReturnType<typeof openCodemapDatabase>, path: string) =>
+    db
+      .query("SELECT commit_count FROM file_churn WHERE file_path = ?")
+      .get(path);
+
+  const legacyJson = (entries: Array<[string, number]>) =>
+    JSON.stringify(
+      entries.map(([file_path, commit_count]) => ({
+        file_path,
+        commit_count,
+        weighted_commits: commit_count / 2,
+        lines_added: 7,
+        lines_removed: 2,
+        last_commit_at: null,
+        churn_trend: null,
+        computed_at: "2026-06-10T00:00:00Z",
+      })),
+    );
+
+  /** A pre-#380 index: `files` is populated and `file_churn` has no provenance. */
+  const legacyIndex = (
+    db: ReturnType<typeof openCodemapDatabase>,
+    files: string[],
+    rows: Array<[string, number]>,
+  ) => {
+    createSchema(db);
+    insertFiles(db, files);
+    db.run("ALTER TABLE file_churn DROP COLUMN source");
+    for (const [file_path, commit_count] of rows) {
+      db.run(
+        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
+        [file_path, commit_count, commit_count / 2],
+      );
+    }
+  };
+
+  /** What `indexFiles`' rebuild block does: drop, re-create, re-index `files`. */
+  const dropForRebuild = (
+    db: ReturnType<typeof openCodemapDatabase>,
+    files: string[],
+  ) => {
+    dropAll(db);
+    createTables(db);
+    setMeta(db, "schema_version", String(SCHEMA_VERSION));
+    insertFiles(db, files);
+  };
+
+  it("promotes a legacy row when churn.file becomes unreadable after the preview", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stage-config-"));
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    const configPath = join(projectRoot, "config-churn.json");
+    writeFileSync(configPath, legacyJson([["src/manual.ts", 42]]));
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      legacyIndex(db, ["src/a.ts", "src/manual.ts"], [["src/manual.ts", 42]]);
+      // The preview loaded the config file and promised a derived row for the
+      // legacy path, so the gate lets the rebuild proceed.
+      expect(
+        adoptLegacyIngestedChurn(db, {
+          derivedPaths: new Set(["src/manual.ts"]),
+        }),
+      ).toEqual({ ok: true });
+
+      // ...and between the gate and the refresh the file became unreadable.
+      rmSync(configPath);
+      dropForRebuild(db, ["src/a.ts", "src/manual.ts"]);
+
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: null,
+        churnFile: configPath,
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      // The refresh rewrote nothing for it: the legacy value is promoted, and
+      // from then on it is preserved user data, not a guess.
+      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
+      // The caller's count includes the promoted row: it is read after the
+      // restoration, not from the (empty) derived write.
+      expect(refreshed.rowCount).toBe(1);
+      expect(
+        db
+          .query(
+            "SELECT source FROM file_churn WHERE file_path = 'src/manual.ts'",
+          )
+          .get(),
+      ).toEqual({ source: "manual" });
+      expect(
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual([{ file_path: "src/manual.ts", commit_count: 42 }]);
+      // Nothing is left pending: a second rebuild cannot promote it twice.
+      expect(
+        db
+          .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_legacy")
+          .get(),
+      ).toEqual({ n: 0 });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("promotes a legacy row when git collection fails after the drop", () => {
+    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stage-gitfail-"));
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["config", "commit.gpgsign", "false"]);
+    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+    writeFileSync(join(projectRoot, "a.ts"), "export const a = 1;\n");
+    commitAll("seed");
+
+    const db = openCodemapDatabase(":memory:");
+    try {
+      legacyIndex(db, ["a.ts"], [["a.ts", 42]]);
+      // The preview ran `git log` and promised a derived row for `a.ts`.
+      expect(
+        adoptLegacyIngestedChurn(db, {
+          derivedPaths: new Set(["a.ts"]),
+        }),
+      ).toEqual({ ok: true });
+
+      dropForRebuild(db, ["a.ts"]);
+
+      // `git log` cannot answer after the drop: the pass writes no derived row.
+      const refreshed = refreshFileChurn(db, {
+        projectRoot,
+        mode: "full",
+        halfLifeDays: 90,
+        since: "refs/heads/no-such-ref",
+        quiet: true,
+      });
+      expect(refreshed.ok).toBe(false);
+      expect(refreshed.reason).toContain("git log failed");
+      expect(churnOf(db, "a.ts")).toEqual({ commit_count: 42 });
+      expect(
+        db.query("SELECT file_path, commit_count FROM file_churn_ingest").all(),
+      ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
     } finally {
       closeDb(db);
     }

@@ -13,6 +13,7 @@ const okResult: IngestChurnRunOk = {
   preserved_unindexed: 2,
   skipped_unindexed: 2,
   shadowed: 1,
+  dropped_paths: 0,
   sourcePath: "/tmp/churn.json",
 };
 
@@ -23,8 +24,15 @@ describe("ingestChurnEnvelope", () => {
       preserved_unindexed: 2,
       skipped_unindexed: 2,
       shadowed: 1,
+      dropped_paths: 0,
       sourcePath: "/tmp/churn.json",
     });
+  });
+
+  it("reports rows normalization dropped instead of losing them silently", () => {
+    expect(
+      ingestChurnEnvelope({ ...okResult, dropped_paths: 2 }),
+    ).toMatchObject({ ingested: 3, dropped_paths: 2 });
   });
 
   it("keeps the alias identical to preserved_unindexed", () => {
@@ -51,6 +59,16 @@ describe("ingestChurnSummary", () => {
       }),
     ).toBe("  Stored 3 churn rows from /tmp/churn.json");
   });
+
+  it("reports normalized-away rows as dropped", () => {
+    const line = ingestChurnSummary({
+      ...okResult,
+      preserved_unindexed: 0,
+      shadowed: 0,
+      dropped_paths: 2,
+    });
+    expect(line).toContain("2 rows dropped by path normalization");
+  });
 });
 
 describe("printIngestChurnCmdHelp", () => {
@@ -61,6 +79,7 @@ describe("printIngestChurnCmdHelp", () => {
       const help = log.mock.calls.map((c) => String(c[0])).join("\n");
       expect(help).toContain('"preserved_unindexed": K');
       expect(help).toContain('"shadowed": M');
+      expect(help).toContain('"dropped_paths": D');
       expect(help).toContain("deprecated alias of `preserved_unindexed`");
       expect(help).toContain("preserved and apply once the path is indexed");
     } finally {

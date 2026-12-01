@@ -1485,6 +1485,7 @@ export function handleIngestChurn(
         // Deprecated alias, same value: pre-#380 MCP/HTTP callers read it.
         skipped_unindexed: outcome.preserved_unindexed,
         shadowed: outcome.shadowed,
+        dropped_paths: outcome.dropped_paths,
         sourcePath: outcome.sourcePath,
       });
     } finally {

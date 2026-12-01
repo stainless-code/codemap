@@ -13,12 +13,17 @@ import { join } from "node:path";
 import { isEphemeralMode } from "../runtime";
 
 /**
- * Strip GIT_* env vars before spawning a fixture git command. Inherited
- * `GIT_INDEX_FILE` / `GIT_DIR` (set by an outer git operation, e.g. when
- * codemap runs from inside a husky pre-commit hook) would otherwise route
- * spawned git calls at the WRONG repo's index. The audit worktree path
- * always resolves itself via `cwd`; honoring inherited git env would
- * actively break it.
+ * Strip GIT_* env vars before spawning a git command.
+ *
+ * Inherited `GIT_INDEX_FILE` / `GIT_DIR` (set by an outer git operation, e.g.
+ * when codemap runs from inside a husky pre-commit hook) would otherwise route
+ * spawned git calls at the WRONG repo's index. Every caller resolves its repo
+ * via `cwd`; honoring inherited git env would actively break that.
+ *
+ * `LC_ALL` / `LANG` are pinned to `C` because `probeGitWorkTree`
+ * (`application/churn-ingest.ts`) classifies Git's "not a git repository"
+ * diagnostic by matching English stderr text, so a localized Git must not be
+ * able to change the answer (`listGitFiles` pins `LC_ALL` for the same reason).
  */
 export function gitSpawnEnv(): NodeJS.ProcessEnv {
   const e: NodeJS.ProcessEnv = {};
@@ -26,6 +31,8 @@ export function gitSpawnEnv(): NodeJS.ProcessEnv {
     if (k.startsWith("GIT_")) continue;
     e[k] = v;
   }
+  e.LC_ALL = "C";
+  e.LANG = "C";
   return e;
 }
 
