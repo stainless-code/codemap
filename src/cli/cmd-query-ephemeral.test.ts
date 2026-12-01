@@ -405,6 +405,7 @@ describe("--ephemeral argument validation order", () => {
       // the flag, or it never builds the in-memory index it is about to read.
       await bootstrapCodemap({ root, configFile: undefined, ephemeral: true });
       const before = snapshotTree(stateDir);
+      process.exitCode = 0;
       await runQueryCmd({
         root,
         configFile: undefined,
@@ -416,7 +417,9 @@ describe("--ephemeral argument validation order", () => {
     } finally {
       console.log = originalLog;
       console.error = originalError;
-      process.exitCode = originalExitCode;
+      // Bun ignores `process.exitCode = undefined`, so restore an absent
+      // value as 0 or this run's failure leaks into the test process.
+      process.exitCode = originalExitCode ?? 0;
     }
     const rows = JSON.parse(stdout.join("\n")) as { n: number }[];
     expect(exitCode ?? 0).toBe(0);
@@ -436,6 +439,7 @@ describe("--ephemeral argument validation order", () => {
       stderr.push(args.map((arg) => String(arg)).join(" "));
     };
     try {
+      process.exitCode = 0;
       await runQueryCmd({
         root,
         configFile: undefined,
@@ -446,7 +450,9 @@ describe("--ephemeral argument validation order", () => {
       exitCode = process.exitCode;
     } finally {
       console.error = originalError;
-      process.exitCode = originalExitCode;
+      // Bun ignores `process.exitCode = undefined`, so restore an absent
+      // value as 0 or this run's failure leaks into the test process.
+      process.exitCode = originalExitCode ?? 0;
     }
     const err = stderr.join("\n");
     // The argument checks run first: the ref is rejected, and the build line an
@@ -489,7 +495,9 @@ describe("--ephemeral argument validation order", () => {
       }
     } finally {
       console.error = originalError;
-      process.exitCode = originalExitCode;
+      // Bun ignores `process.exitCode = undefined`, so restore an absent
+      // value as 0 or this run's failure leaks into the test process.
+      process.exitCode = originalExitCode ?? 0;
       closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });
     }
