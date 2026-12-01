@@ -7,6 +7,7 @@ import type {
   CatchClause,
   Decorator,
   Expression,
+  PropertyKey,
   VisitorObject,
 } from "oxc-parser";
 
@@ -45,6 +46,7 @@ export interface ParsedDecorator {
   file_path: string;
   target_kind: "class" | "method" | "property" | "parameter" | "accessor";
   target_line_start: number;
+  target_name: string | null;
   name: string;
   line: number;
   column_start: number;
@@ -74,6 +76,13 @@ function calleeNameFromExpression(
     ) {
       return callee.property.name;
     }
+  }
+  return null;
+}
+
+function memberName(key: PropertyKey): string | null {
+  if (key.type === "Identifier" || key.type === "PrivateIdentifier") {
+    return key.name;
   }
   return null;
 }
@@ -281,6 +290,7 @@ export const behavioralExtractor: TierExtractor = {
       dec: Decorator,
       targetKind: ParsedDecorator["target_kind"],
       targetLineStart: number,
+      targetName: string | null,
     ) {
       const line = offsetToLine(lineMap, dec.start);
       const lineStartOffset = lineMap[line - 1] ?? 0;
@@ -293,6 +303,7 @@ export const behavioralExtractor: TierExtractor = {
         file_path: relPath,
         target_kind: targetKind,
         target_line_start: targetLineStart,
+        target_name: targetName,
         name: decoratorName(dec, source),
         line,
         column_start: dec.start - lineStartOffset,
@@ -353,7 +364,7 @@ export const behavioralExtractor: TierExtractor = {
       ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
         const targetLine = offsetToLine(lineMap, node.id?.start ?? node.start);
         for (const dec of node.decorators ?? []) {
-          recordDecorator(dec, "class", targetLine);
+          recordDecorator(dec, "class", targetLine, node.id?.name ?? null);
         }
       },
 
@@ -362,14 +373,14 @@ export const behavioralExtractor: TierExtractor = {
         const kind =
           node.kind === "get" || node.kind === "set" ? "accessor" : "method";
         for (const dec of node.decorators ?? []) {
-          recordDecorator(dec, kind, targetLine);
+          recordDecorator(dec, kind, targetLine, memberName(node.key));
         }
       },
 
       PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
         const targetLine = offsetToLine(lineMap, node.key.start);
         for (const dec of node.decorators ?? []) {
-          recordDecorator(dec, "property", targetLine);
+          recordDecorator(dec, "property", targetLine, memberName(node.key));
         }
       },
     });

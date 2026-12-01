@@ -1,19 +1,42 @@
 import type { CodemapDatabase } from "../db";
 import type { ParsedDecorator, ParsedJsdocTag } from "../extractors/behavioral";
 
+/** `symbols.kind` values a decorator's `target_kind` can land on. */
+const TARGET_SYMBOL_KINDS: Record<ParsedDecorator["target_kind"], string[]> = {
+  class: ["class"],
+  method: ["method"],
+  property: ["property"],
+  accessor: ["getter", "setter"],
+  parameter: ["param"],
+};
+
 export function insertDecorators(
   db: CodemapDatabase,
   filePath: string,
   rows: ParsedDecorator[],
 ): void {
   for (const d of rows) {
-    const sym = db
-      .query<{ id: number }>(
-        `SELECT id FROM symbols
-         WHERE file_path = ? AND line_start = ?
-         ORDER BY id ASC LIMIT 1`,
-      )
-      .get(filePath, d.target_line_start);
+    // Match name and kind first: a one-line `namespace C { @dec class C {} }`
+    // puts both `C` rows on the decorator's target line.
+    const kinds = TARGET_SYMBOL_KINDS[d.target_kind];
+    const sym =
+      (d.target_name
+        ? db
+            .query<{ id: number }>(
+              `SELECT id FROM symbols
+               WHERE file_path = ? AND line_start = ? AND name = ?
+                 AND kind IN (${kinds.map(() => "?").join(",")})
+               ORDER BY id ASC LIMIT 1`,
+            )
+            .get(filePath, d.target_line_start, d.target_name, ...kinds)
+        : undefined) ??
+      db
+        .query<{ id: number }>(
+          `SELECT id FROM symbols
+           WHERE file_path = ? AND line_start = ?
+           ORDER BY id ASC LIMIT 1`,
+        )
+        .get(filePath, d.target_line_start);
     db.run(
       `INSERT INTO decorators (
         file_path, target_symbol_id, target_kind, name, line, column_start, args_text
