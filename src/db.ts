@@ -137,15 +137,26 @@ export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
   ephemeralHandle.built = false;
 }
 
-/** Close and forget the ephemeral in-memory database (idempotent). */
-export function closeEphemeralDatabase(): void {
+/**
+ * Close and forget the ephemeral in-memory database (idempotent).
+ *
+ * Never throws: the handle is forgotten either way, because the run it served
+ * is over. A failed close is returned instead, so the one caller with someone
+ * to tell (`Codemap#closeAsync()`) can report it while the paths that only need
+ * the handle gone ignore it.
+ *
+ * @returns The error the close threw, or `null` when it closed or there was
+ * nothing to close.
+ */
+export function closeEphemeralDatabase(): Error | null {
   const held = ephemeralHandle;
   ephemeralHandle = null;
-  if (held === null) return;
+  if (held === null) return null;
   try {
     held.db.close();
-  } catch {
-    // Already closed — the run is over either way.
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
   }
 }
 

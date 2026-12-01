@@ -10,11 +10,17 @@ import {
   runExclusive,
 } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
-import { assertBaseSnapshotGateAllowed } from "./application/gate-engine";
+import {
+  assertBaseSnapshotGateAllowed,
+  findScopedGate,
+  requireGateBase,
+} from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
+import { assertSingleQueryStatement } from "./application/query-errors";
 import { readPreparedQuery } from "./application/query-freshness";
+import { assertAdHocSqlAllowed } from "./application/recipes-loader";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
 import { gateArgsSchema, handleGate } from "./application/tool-handlers";
@@ -210,6 +216,11 @@ export class Codemap {
       if (options?.noAutoIndex === true) {
         throw new Error(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
       }
+      // Both refusals follow from the text alone: check the SQL before the
+      // queue and the build, the order `codemap query --ephemeral` uses, so bad
+      // SQL costs one scan instead of a whole index.
+      assertAdHocSqlAllowed(sql);
+      assertSingleQueryStatement(sql);
       // Build (if needed) and read as one queued operation: a queue entry
       // cannot see a half-written index, and a build queued behind this one
       // cannot drop rows under the read.
@@ -246,11 +257,15 @@ export class Codemap {
     const run = async (): Promise<GateEnvelope | string> => {
       // A queued operation can wait for a build, so a fresh ephemeral handle
       // answers with a verdict instead of the not-built refusal a synchronous
-      // read gets. Refuse a gate set that would snapshot the base first: that
-      // refusal is final, and the build it would otherwise pay for is a whole
-      // index.
+      // read gets. Every argument check runs first, before the build: a scoped
+      // gate set without `base`, and a set that would snapshot the base, are
+      // both refused from the config alone, and that refusal is final — the
+      // build it would otherwise pay for is a whole index.
       if (isEphemeralMode()) {
-        assertBaseSnapshotGateAllowed(getCodemapConfig().gates, args.base);
+        const gates = getCodemapConfig().gates;
+        const scoped = findScopedGate(gates);
+        if (scoped !== undefined) requireGateBase(scoped, args.base);
+        assertBaseSnapshotGateAllowed(gates, args.base);
         await ensureEphemeralIndexInOperation();
       }
       const result = await handleGate(args);

@@ -44,6 +44,39 @@ function isGateRow(row: unknown): row is Record<string, unknown> {
 }
 
 /**
+ * The first gate whose scope makes `runGates` need a base: `introduced`
+ * snapshots it, `changed` diffs the live index against it. Every other gate
+ * evaluates without one.
+ */
+export function findScopedGate(
+  config: readonly GateConfig[],
+): GateConfig | undefined {
+  return (
+    config.find((gate) => gate.scope === "introduced") ??
+    config.find((gate) => gate.scope === "changed")
+  );
+}
+
+/**
+ * The `base` a scoped gate requires, or the refusal naming it.
+ *
+ * Shared with `Codemap#gate()`, which runs it before its in-memory build: the
+ * requirement is decided by the config and the argument alone, so neither path
+ * pays for a whole index to learn `--base` is missing.
+ */
+export function requireGateBase(
+  gate: GateConfig,
+  base: string | undefined,
+): string {
+  if (base === undefined) {
+    throw new Error(
+      `Gate "${gate.name}" scope "${gate.scope}" requires --base <ref>.`,
+    );
+  }
+  return base;
+}
+
+/**
  * True when this gate set needs a base snapshot: at least one
  * `introduced`-scoped gate makes `runGates` materialise the base and reindex it
  * under `<state-dir>/audit-cache/`. A `changed`-scoped gate with `--base` only
@@ -156,7 +189,7 @@ export async function runGates(
 ): Promise<GateEnvelope> {
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
-  const scoped = introduced ?? changed;
+  const scoped = findScopedGate(config);
   let changedFiles: Set<string> | undefined;
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const gates = config.map((gate) =>
@@ -172,17 +205,15 @@ export async function runGates(
   }
 
   if (scoped === undefined) return evaluate();
-  if (base === undefined) {
-    throw new Error(
-      `Gate "${scoped.name}" scope "${scoped.scope}" requires --base <ref>.`,
-    );
-  }
+  // Argument check first: the same `--base` requirement `Codemap#gate()`
+  // applies before it builds the in-memory index.
+  const baseRef = requireGateBase(scoped, base);
   // Only an `introduced`-scoped gate snapshots the base. Refuse that case before
   // resolving the ref or the changed-file set, so a fresh ephemeral handle fails
   // fast without starting a git process; a `changed`-scoped gate reads the live
   // index and still evaluates.
-  assertBaseSnapshotGateAllowed(config, base);
-  const resolved = resolveMergeBase(base, root);
+  assertBaseSnapshotGateAllowed(config, baseRef);
+  const resolved = resolveMergeBase(baseRef, root);
   if ("error" in resolved) {
     throw new Error(
       `Gate "${scoped.name}": ${resolved.error.replace(/^codemap audit: /, "")}`,

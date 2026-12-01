@@ -171,6 +171,15 @@ export async function runEphemeralIndex(
 }
 
 /**
+ * Close the handle once, turning a failed close into a rejection: the handle is
+ * forgotten either way, and this is where a caller that can report it does.
+ */
+function closeOnce(): Promise<void> {
+  const failure = closeEphemeralDatabase();
+  return failure === null ? Promise.resolve() : Promise.reject(failure);
+}
+
+/**
  * Discard the process in-memory database: the next operation rebuilds.
  *
  * Queued behind any operation in flight — a `close()` issued after `index()`
@@ -183,9 +192,5 @@ export async function runEphemeralIndex(
  */
 export function closeEphemeral(): Promise<void> {
   if (!isEphemeralMode()) return Promise.resolve();
-  if (!isEphemeralOperationPending()) {
-    closeEphemeralDatabase();
-    return Promise.resolve();
-  }
-  return runExclusive(closeEphemeralDatabase);
+  return isEphemeralOperationPending() ? runExclusive(closeOnce) : closeOnce();
 }

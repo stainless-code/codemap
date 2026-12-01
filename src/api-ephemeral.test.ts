@@ -20,7 +20,6 @@ import { queryRows } from "./application/index-engine";
 import { readIndexFreshness } from "./application/index-freshness";
 import { runCodemapIndexIfNeeded } from "./application/run-index";
 import { bootstrapCodemap } from "./cli/bootstrap-codemap";
-import * as dbModule from "./db";
 import {
   closeDb,
   closeEphemeralDatabase,
@@ -30,6 +29,7 @@ import {
   openReadonlyDb,
   peekEphemeralDatabase,
 } from "./db";
+import type { CodemapDatabase } from "./db";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
 import { snapshotTree } from "./test-helpers/tree-snapshot";
 
@@ -402,6 +402,29 @@ describe("ephemeral reads without an index", () => {
     }
   }, 120_000);
 
+  test("queryAsync checks the SQL before building the in-memory index", async () => {
+    const root = fixtureCopy();
+    try {
+      const cm = await createCodemap({ root, ephemeral: true });
+      expect(peekEphemeralDatabase()).toBeNull();
+      // Both refusals are decided by the text alone, so neither may pay for a
+      // whole in-memory build first — the order `codemap query --ephemeral`
+      // already uses.
+      await expect(cm.queryAsync("DROP TABLE symbols")).rejects.toThrow(
+        "DROP is not allowed in queries",
+      );
+      expect(peekEphemeralDatabase()).toBeNull();
+      await expect(cm.queryAsync("SELECT 1; SELECT 2")).rejects.toThrow(
+        "Use `codemap query batch --stdin`",
+      );
+      expect(peekEphemeralDatabase()).toBeNull();
+      expect(isEphemeralIndexBuilt()).toBe(false);
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test("queryAsync refuses noAutoIndex, like --ephemeral --no-auto-index", async () => {
     const root = fixtureCopy();
     try {
@@ -753,6 +776,40 @@ describe("ephemeral base snapshots", () => {
     }
   }, 120_000);
 
+  test("a scoped gate with no base refuses before building the in-memory index", async () => {
+    const root = gitFixture();
+    try {
+      for (const scope of ["introduced", "changed"] as const) {
+        const cm = await createCodemap({
+          root,
+          ephemeral: true,
+          config: {
+            gates: [
+              {
+                name: "findings",
+                level: "error",
+                scope,
+                sql: "SELECT path FROM files",
+              },
+            ],
+          },
+        });
+        expect(peekEphemeralDatabase()).toBeNull();
+        // The `--base` requirement is final and needs no index: the refusal
+        // must not pay for a whole build to reach it.
+        const refusal = await cm.gate().catch((err: Error) => err);
+        expect(String(refusal)).toMatch(
+          `Gate "findings" scope "${scope}" requires --base <ref>.`,
+        );
+        expect(peekEphemeralDatabase()).toBeNull();
+        expect(isEphemeralIndexBuilt()).toBe(false);
+      }
+    } finally {
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test("an introduced gate refuses before any git process starts", async () => {
     const root = gitFixture();
     const noGit = mkdtempSync(join(realpathSync(tmpdir()), "codemap-no-git-"));
@@ -883,44 +940,51 @@ describe("ephemeral close", () => {
     }
   }, 120_000);
 
-  test("a throwing close rejects closeAsync and is never an unhandled rejection", async () => {
+  test("a failing database close rejects closeAsync and never escapes close()", async () => {
     const root = fixtureCopy();
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {
       unhandled.push(reason);
     };
     process.on("unhandledRejection", onUnhandled);
-    // Delegate to the real close while unarmed: `getEphemeralDatabase` calls it
-    // internally when a config change replaces the handle.
-    const realClose = dbModule.closeEphemeralDatabase;
-    let armed = false;
-    const closeSpy = spyOn(
-      dbModule,
-      "closeEphemeralDatabase",
-    ).mockImplementation(() => {
-      if (armed) throw new Error("ephemeral close failed");
-      realClose();
-    });
+    const handles: CodemapDatabase[] = [];
+    const spies: Array<{ mockRestore: () => void }> = [];
+    // Make the real in-memory handle's `close()` fail, so the failure travels
+    // through `closeEphemeralDatabase()`'s own catch instead of replacing it.
+    const failNextClose = (): void => {
+      const db = peekEphemeralDatabase();
+      if (db === null) throw new Error("expected an in-memory handle");
+      handles.push(db);
+      spies.push(
+        spyOn(db, "close").mockImplementation(() => {
+          throw new Error("ephemeral close failed");
+        }),
+      );
+    };
     try {
       const cm = await createCodemap({ root, ephemeral: true });
       await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
-      // Busy queue: the close lands after the run, in the queue.
-      const indexing = cm.index({ mode: "full", quiet: true });
-      armed = true;
-      // Fire-and-forget close (the synchronous contract `close()` keeps): the
-      // queued failure must not escape as an unhandled rejection.
+      failNextClose();
+      // The synchronous contract `close()` keeps: nothing is thrown here, and
+      // the failure never becomes an unhandled rejection.
       cm.close();
-      expect((await indexing).indexed).toBeGreaterThan(0);
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(unhandled).toEqual([]);
-      // closeAsync() is where a caller sees it.
+      // A failed close still forgets the handle: the run it served is over.
+      expect(peekEphemeralDatabase()).toBeNull();
+      // closeAsync() is where a caller sees the failure.
+      await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+      failNextClose();
       await expect(cm.closeAsync()).rejects.toThrow("ephemeral close failed");
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(unhandled).toEqual([]);
+      expect(peekEphemeralDatabase()).toBeNull();
     } finally {
-      closeSpy.mockRestore();
+      for (const spy of spies) spy.mockRestore();
+      // The failed closes left their connections open; close them for real.
+      for (const db of handles) db.close();
       process.off("unhandledRejection", onUnhandled);
-      realClose();
+      closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);
