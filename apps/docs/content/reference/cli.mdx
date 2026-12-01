@@ -90,7 +90,7 @@ A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex charact
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `valid`   | The row is still returned and its `evidence_hash` is unchanged.                                                                                              |
 | `stale`   | The row is still returned, but its evidence changed — cited code was edited, or the file moved (a line shift rewrites the file, so its content hash changes). |
-| `unknown` | The id is not in the surface (`reason: "not-in-surface"` — an invented or truncated id), or the re-run no longer returns it (`reason: "missing"`).            |
+| `unknown` | The id is not in the surface (`reason: "not-in-surface"` — an invented id), or the re-run no longer returns it (`reason: "missing"`).                      |
 
 Verify refreshes the index first, exactly like `query`; pass `--no-auto-index` to check against the index as it stands. Citations are re-run against the surface's own statement and recorded params, so an ad-hoc SQL surface is checked with the statement it was written from — a citation taken from a surface built from a _different_ statement is `unknown`.
 

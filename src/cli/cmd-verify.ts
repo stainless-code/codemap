@@ -254,9 +254,10 @@ export async function runVerifyCmd(
 
   try {
     await bootstrapCodemap(opts);
-    // `readPreparedQuery` may retry its read after a refresh; the statement runs
-    // once and every retry reuses that result, so a non-deterministic recipe
-    // cannot disagree with itself and the report is printed once.
+    // `readPreparedQuery` runs its callback at most once — retries happen only
+    // before the callback, and every deferred path returns before calling it —
+    // so the statement runs once and the report is printed once. The cache
+    // keeps that true even if the freshness contract ever widens.
     let verified: VerifyRunOutcome | undefined;
     const verify = (): VerifyRunOutcome => {
       verified ??= runVerification(surface, collected.cited, opts.surface);

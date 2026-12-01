@@ -118,19 +118,47 @@ export function collectCitations(
   return [...byId.values()];
 }
 
+/** Sorted evidence hashes for one `signal_id`, copied so inputs stay unmutated. */
+function sortedHashes(hashes: Iterable<string>): string[] {
+  return [...hashes].sort();
+}
+
+/** Group surface rows by `signal_id`, keeping every row's evidence hash. */
+function surfaceEvidenceById(
+  surface: DecisionSurfaceDocument,
+): Map<string, { row_key: string; hashes: string[] }> {
+  const byId = new Map<string, { row_key: string; hashes: string[] }>();
+  for (const row of surface.rows) {
+    const entry = byId.get(row.signal_id);
+    if (entry === undefined) {
+      byId.set(row.signal_id, {
+        row_key: row.row_key,
+        hashes: [row.evidence_hash],
+      });
+      continue;
+    }
+    entry.hashes.push(row.evidence_hash);
+  }
+  for (const entry of byId.values()) entry.hashes = sortedHashes(entry.hashes);
+  return byId;
+}
+
 /**
  * Classify every citation against the surface and the re-run's evidence map.
  * Pure: no I/O, no DB — the re-run happens in {@link rerunSurfaceRows}.
+ *
+ * Several rows may share one `signal_id` (rows that differ only outside the
+ * identity columns), so both sides compare the sorted collection of evidence
+ * hashes under each id — a reordered but unchanged replay stays `valid`,
+ * while a changed member of the collection is `stale`.
  */
 export function classifyCitations(opts: {
   surface: DecisionSurfaceDocument;
-  /** `signal_id` → current `evidence_hash`, from the re-run. */
-  current: ReadonlyMap<string, string>;
+  /** `signal_id` → current `evidence_hash` values, from the re-run. */
+  current: ReadonlyMap<string, readonly string[]>;
   cited: readonly CitedSignal[];
 }): VerifiedCitation[] {
-  const surfaceRows = new Map(
-    opts.surface.rows.map((row) => [row.signal_id, row]),
-  );
+  const surfaceRows = surfaceEvidenceById(opts.surface);
   return opts.cited.map((citation) => {
     const row = surfaceRows.get(citation.signal_id);
     if (row === undefined) {
@@ -146,8 +174,8 @@ export function classifyCitations(opts: {
       row_key: row.row_key,
       sources: [...citation.sources],
     };
-    const currentHash = opts.current.get(citation.signal_id);
-    if (currentHash === undefined) {
+    const currentHashes = opts.current.get(citation.signal_id);
+    if (currentHashes === undefined) {
       return {
         signal_id: citation.signal_id,
         status: "unknown",
@@ -157,10 +185,17 @@ export function classifyCitations(opts: {
     }
     return {
       signal_id: citation.signal_id,
-      status: currentHash === row.evidence_hash ? "valid" : "stale",
+      status: sameHashes(row.hashes, sortedHashes(currentHashes))
+        ? "valid"
+        : "stale",
       ...anchor,
     };
   });
+}
+
+/** Element-wise equality of two already-sorted hash collections. */
+function sameHashes(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((hash, i) => hash === b[i]);
 }
 
 /** Counts + the `ok` flag — the report without its citations. */
@@ -256,14 +291,49 @@ export type ResolvedSurfaceBinds =
   | { ok: false; error: string };
 
 /**
- * Bind values for the surface's recorded params, in the recipe's declaration
- * order.
+ * The parameter order a surface records for its replay, if it carries one.
  *
- * The surface stores params by name, not position, so the re-run needs the
- * current declaration to order `?` placeholders. A param the recipe no longer
- * declares, a required param that vanished, or params recorded for ad-hoc SQL
- * (no declaration at all) means the surface cannot be re-run as written — a
- * config error (`exit 2`), never a citation verdict.
+ * Surfaces written by builds that record the declaration order carry a
+ * `param_order` array naming every declared param in the order `?`
+ * placeholders were bound when the surface was written. It is read
+ * defensively — the document type does not (yet) declare the field — and
+ * any shape other than an exact permutation of the declared names is a
+ * config error, never a guess.
+ */
+function readRecordedParamOrder(surface: DecisionSurfaceDocument): unknown {
+  return (surface as { param_order?: unknown }).param_order;
+}
+
+/** `true` when `value` is an array of strings naming each declared param once. */
+function isPermutationOf(value: unknown, names: readonly string[]): boolean {
+  if (!Array.isArray(value)) return false;
+  if (value.length !== names.length) return false;
+  if (!value.every((item): item is string => typeof item === "string")) {
+    return false;
+  }
+  const declared = new Set(names);
+  const seen = new Set<string>();
+  for (const name of value) {
+    if (!declared.has(name) || seen.has(name)) return false;
+    seen.add(name);
+  }
+  return true;
+}
+
+/**
+ * Bind values for the surface's recorded params, in the order the recorded
+ * SQL's `?` placeholders were bound when the surface was written.
+ *
+ * The surface stores params by name, not position. A surface that records
+ * its `param_order` replays in that order even if the recipe's declaration
+ * has since been reordered. A surface without `param_order` can still be
+ * replayed when the order cannot matter (zero or one declared param); for
+ * two or more it must be refused — binding in the current declaration order
+ * could silently swap values, turning an unchanged citation `unknown`. A
+ * param the recipe no longer declares, a required param that vanished, or
+ * params recorded for ad-hoc SQL (no declaration at all) equally means the
+ * surface cannot be re-run as written — a config error (`exit 2`), never a
+ * citation verdict.
  */
 export function resolveSurfaceBinds(
   surface: DecisionSurfaceDocument,
@@ -291,9 +361,29 @@ export function resolveSurfaceBinds(
     return { ok: true, values: [] };
   }
 
+  let ordered = declared;
+  const recordedOrder = readRecordedParamOrder(surface);
+  if (recordedOrder !== undefined) {
+    const names = declared.map((param) => param.name);
+    if (!isPermutationOf(recordedOrder, names)) {
+      return {
+        ok: false,
+        error: `codemap verify: the surface's recorded parameter order (${JSON.stringify(recordedOrder)}) does not match recipe "${recipeId}"'s declared params (${names.join(", ")}), so the recorded statement cannot be bound safely. Regenerate it with \`codemap query --surface\`.`,
+      };
+    }
+    const order = recordedOrder as string[];
+    const byName = new Map(declared.map((param) => [param.name, param]));
+    ordered = order.map((name) => byName.get(name)!);
+  } else if (declared.length > 1) {
+    return {
+      ok: false,
+      error: `codemap verify: the surface does not record a parameter order for recipe "${recipeId}", which declares ${declared.length} params (${declared.map((param) => param.name).join(", ")}), so the recorded statement cannot be rebound safely (its placeholder order is unknown). Regenerate it with \`codemap query --surface\`.`,
+    };
+  }
+
   const resolved = resolveRecipeParams({
     recipeId,
-    declared,
+    declared: ordered,
     provided: surface.params,
   });
   if (!resolved.ok) {
@@ -306,14 +396,18 @@ export function resolveSurfaceBinds(
 }
 
 export type RerunSurfaceRowsResult =
-  | { ok: true; evidence: Map<string, string>; row_count: number }
+  | {
+      ok: true;
+      evidence: Map<string, readonly string[]>;
+      row_count: number;
+    }
   | { ok: false; error: string };
 
 /**
  * Re-run the surface's statement with its recorded params against the current
- * index, read-only, and return `signal_id` → `evidence_hash` for the rows it
- * returns today. Hashes come from {@link buildDecisionSurface}, the same
- * builder `--surface` writes with.
+ * index, read-only, and return `signal_id` → sorted `evidence_hash` values
+ * for the rows it returns today (several rows can share one id). Hashes come
+ * from {@link buildDecisionSurface}, the same builder `--surface` writes with.
  */
 export function rerunSurfaceRows(opts: {
   surface: DecisionSurfaceDocument;
@@ -337,8 +431,13 @@ export function rerunSurfaceRows(opts: {
           index: readIndexRevision(db, opts.commit),
         }),
     );
-    const evidence = new Map<string, string>();
-    for (const row of doc.rows) evidence.set(row.signal_id, row.evidence_hash);
+    const evidence = new Map<string, string[]>();
+    for (const row of doc.rows) {
+      const hashes = evidence.get(row.signal_id) ?? [];
+      hashes.push(row.evidence_hash);
+      evidence.set(row.signal_id, hashes);
+    }
+    for (const hashes of evidence.values()) hashes.sort();
     return { ok: true, evidence, row_count: doc.rows.length };
   } catch (err) {
     return {

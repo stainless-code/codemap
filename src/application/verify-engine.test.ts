@@ -25,13 +25,14 @@ function makeSurface(
     rows?: Record<string, unknown>[];
     params?: Record<string, string>;
     recipeId?: string | null;
+    identity?: string[] | undefined;
     fileHash?: string;
   } = {},
 ): DecisionSurfaceDocument {
   return buildDecisionSurface({
     recipeId: opts.recipeId === undefined ? "entry" : opts.recipeId,
     sql: "SELECT file_path, name, kind, line_start FROM symbols",
-    identity: undefined,
+    identity: opts.identity,
     params: opts.params ?? {},
     rows: opts.rows ?? [ROW],
     fileHashes: new Map([["src/entry.ts", opts.fileHash ?? "hash-a"]]),
@@ -44,8 +45,17 @@ function makeSurface(
   });
 }
 
-function evidenceOf(surface: DecisionSurfaceDocument): Map<string, string> {
-  return new Map(surface.rows.map((row) => [row.signal_id, row.evidence_hash]));
+function evidenceOf(
+  surface: DecisionSurfaceDocument,
+): Map<string, readonly string[]> {
+  const grouped = new Map<string, string[]>();
+  for (const row of surface.rows) {
+    const hashes = grouped.get(row.signal_id) ?? [];
+    hashes.push(row.evidence_hash);
+    grouped.set(row.signal_id, hashes);
+  }
+  for (const hashes of grouped.values()) hashes.sort();
+  return grouped;
 }
 
 describe("parseCitationIds", () => {
@@ -141,6 +151,61 @@ describe("classifyCitations", () => {
       recipe_id: "entry",
       row_key: surface.rows[0]!.row_key,
     });
+  });
+
+  // Rows that differ only outside the identity columns share a `signal_id`
+  // but keep distinct evidence hashes. A replay that returns them in another
+  // order must not report the unchanged citation stale.
+  function sharedIdSurface(): DecisionSurfaceDocument {
+    return makeSurface({
+      identity: ["name"],
+      rows: [
+        {
+          file_path: "src/entry.ts",
+          name: "entry",
+          kind: "function",
+          line_start: 1,
+        },
+        {
+          file_path: "src/entry.ts",
+          name: "entry",
+          kind: "class",
+          line_start: 5,
+        },
+      ],
+    });
+  }
+
+  it("stays valid when rows under a shared id replay in reverse order", () => {
+    const surface = sharedIdSurface();
+    const [first, second] = surface.rows;
+    expect(first!.signal_id).toBe(second!.signal_id);
+    expect(first!.evidence_hash).not.toBe(second!.evidence_hash);
+    // Deliberately unsorted: comparison owns the ordering, not the caller.
+    const current = new Map<string, readonly string[]>([
+      [first!.signal_id, [second!.evidence_hash, first!.evidence_hash]],
+    ]);
+    const [citation] = classifyCitations({
+      surface,
+      current,
+      cited: [{ signal_id: first!.signal_id, sources: ["--cite"] }],
+    });
+    expect(citation?.status).toBe("valid");
+  });
+
+  it("reports stale when one of several rows under a shared id changed", () => {
+    const surface = sharedIdSurface();
+    const [first] = surface.rows;
+    const changedHash = "a".repeat(64);
+    const current = new Map<string, readonly string[]>([
+      [first!.signal_id, [changedHash, first!.evidence_hash]],
+    ]);
+    const [citation] = classifyCitations({
+      surface,
+      current,
+      cited: [{ signal_id: first!.signal_id, sources: ["--cite"] }],
+    });
+    expect(citation?.status).toBe("stale");
   });
 });
 
@@ -238,5 +303,46 @@ describe("resolveSurfaceBinds", () => {
       ok: true,
       values: ["entry"],
     });
+  });
+
+  // The replay binds the *recorded* SQL, so bind order must follow the order
+  // the surface recorded (`param_order`), not the recipe's current
+  // declaration order. Two-parameter recipe: declares [name, file_path].
+  function multiParamSurface(): DecisionSurfaceDocument {
+    return makeSurface({
+      recipeId: "find-symbol-references",
+      params: { name: "entry", file_path: "src/entry.ts" },
+    });
+  }
+
+  it("refuses a multi-param surface with no recorded parameter order", () => {
+    const resolved = resolveSurfaceBinds(multiParamSurface());
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) expect(resolved.error).toContain("parameter order");
+  });
+
+  it("binds in the recorded order when the surface records one", () => {
+    const surface = multiParamSurface();
+    (surface as { param_order?: string[] }).param_order = ["file_path", "name"];
+    expect(resolveSurfaceBinds(surface)).toEqual({
+      ok: true,
+      values: ["src/entry.ts", "entry"],
+    });
+  });
+
+  it("refuses a recorded order that does not match the declaration", () => {
+    const surface = multiParamSurface();
+    (surface as { param_order?: string[] }).param_order = ["name"];
+    const resolved = resolveSurfaceBinds(surface);
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) expect(resolved.error).toContain("parameter order");
+  });
+
+  it("refuses a malformed recorded order", () => {
+    const surface = multiParamSurface();
+    (surface as { param_order?: unknown }).param_order = "name,file_path";
+    const resolved = resolveSurfaceBinds(surface);
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) expect(resolved.error).toContain("parameter order");
   });
 });

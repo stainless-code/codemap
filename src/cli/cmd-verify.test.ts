@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -457,6 +458,147 @@ describe("codemap verify", () => {
       expect(String(missingRequired.json?.error)).toContain(
         'missing required param "name"',
       );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a tampered surface whose recorded SQL writes, without writing any file", () => {
+    const root = makeProject();
+    try {
+      const { path } = surfaceEntry(root);
+      // The replay runs the recorded statement read-only. A user-supplied
+      // surface that records a writing statement must be refused before
+      // anything is written: exit 2, and the target never appears.
+      const probe = join(root, ".codemap", "probe.db");
+      const doc = readJson<{ recipe: { sql: string } }>(path);
+      const writing = [
+        [`VACUUM INTO '${probe}'`, "not allowed in queries"],
+        [`ATTACH DATABASE '${probe}' AS probe`, "not allowed in queries"],
+        // A CTE-prefixed write passes the first-keyword allow-list, so only
+        // the read-only connection keeps it from executing.
+        ["WITH x AS (SELECT 1) DELETE FROM symbols", "readonly"],
+      ] as const;
+      for (const [sql, expectedError] of writing) {
+        doc.recipe.sql = sql;
+        writeFileSync(path, JSON.stringify(doc));
+        const refused = verify(
+          root,
+          "--surface",
+          path,
+          "--cite",
+          FABRICATED,
+          "--json",
+        );
+        expect(refused.exitCode, sql).toBe(2);
+        expect(String(refused.json?.error), sql).toContain(expectedError);
+        expect(existsSync(probe), sql).toBe(false);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("replays a two-parameter surface in the recorded order after the declaration changes", () => {
+    const root = makeProject();
+    try {
+      const recipes = join(root, ".codemap", "recipes");
+      writeFileSync(
+        join(recipes, "by-two.sql"),
+        "SELECT file_path, name FROM symbols WHERE name = ? AND file_path = ? ORDER BY file_path",
+      );
+      const frontmatter = (first: string, second: string): string =>
+        `---\nparams:\n  - name: ${first}\n    type: string\n    required: true\n  - name: ${second}\n    type: string\n    required: true\n---\nSymbols by name and file.\n`;
+      writeFileSync(
+        join(recipes, "by-two.md"),
+        frontmatter("name", "file_path"),
+      );
+
+      const path = join(root, ".codemap", "surfaces", "by-two.json");
+      const written = run(
+        root,
+        "query",
+        "--json",
+        "--recipe",
+        "by-two",
+        "--params",
+        "name=entry,file_path=src/entry.ts",
+        "--surface",
+        path,
+      );
+      expect(written.exitCode, written.stderr).toBe(0);
+      const doc = readJson<{
+        param_order?: string[];
+        rows: { signal_id: string }[];
+      }>(path);
+      const signalId = doc.rows[0]!.signal_id;
+      doc.param_order = ["name", "file_path"];
+      writeFileSync(path, JSON.stringify(doc));
+
+      // The declaration order swaps after the surface was written. Binding in
+      // the new order would swap the values and lose the row; the recorded
+      // order keeps the replay correct.
+      writeFileSync(
+        join(recipes, "by-two.md"),
+        frontmatter("file_path", "name"),
+      );
+      const verified = verify(
+        root,
+        "--surface",
+        path,
+        "--cite",
+        signalId,
+        "--json",
+      );
+      expect(verified.exitCode, verified.stdout).toBe(0);
+      expect(verified.json?.counts).toEqual({
+        total: 1,
+        valid: 1,
+        stale: 0,
+        unknown: 0,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("exits 2 for a multi-parameter surface without a recorded parameter order", () => {
+    const root = makeProject();
+    try {
+      const recipes = join(root, ".codemap", "recipes");
+      writeFileSync(
+        join(recipes, "by-two.sql"),
+        "SELECT file_path, name FROM symbols WHERE name = ? AND file_path = ? ORDER BY file_path",
+      );
+      writeFileSync(
+        join(recipes, "by-two.md"),
+        "---\nparams:\n  - name: name\n    type: string\n    required: true\n  - name: file_path\n    type: string\n    required: true\n---\nSymbols by name and file.\n",
+      );
+      const path = join(root, ".codemap", "surfaces", "by-two.json");
+      const written = run(
+        root,
+        "query",
+        "--json",
+        "--recipe",
+        "by-two",
+        "--params",
+        "name=entry,file_path=src/entry.ts",
+        "--surface",
+        path,
+      );
+      expect(written.exitCode, written.stderr).toBe(0);
+      const signalId = readJson<{ rows: { signal_id: string }[] }>(path)
+        .rows[0]!.signal_id;
+      const verified = verify(
+        root,
+        "--surface",
+        path,
+        "--cite",
+        signalId,
+        "--json",
+      );
+      expect(verified.exitCode).toBe(2);
+      expect(String(verified.json?.error)).toContain("parameter order");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
