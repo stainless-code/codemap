@@ -298,6 +298,13 @@ export function detectClones(
 ): CloneGroup[] {
   const minTokens = options.minTokens ?? DEFAULT_MIN_CLONE_TOKENS;
   const mode = options.mode ?? "strict";
+  // Streams are always strict-normalised. Refuse to label strict results as
+  // another mode; `renamed` / `loose` arrive with #333.
+  if (mode !== "strict") {
+    throw new TypeError(
+      `[clones] mode ${JSON.stringify(mode)} is not implemented (only "strict" exists today; renamed/loose arrive in #333)`,
+    );
+  }
   const maxGroups = options.maxGroups ?? MAX_CLONE_GROUPS;
   const maxInstances =
     options.maxInstancesPerGroup ?? MAX_CLONE_INSTANCES_PER_GROUP;

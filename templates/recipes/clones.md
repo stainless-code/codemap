@@ -35,4 +35,4 @@ codemap query --recipe clones --params path_prefix=src/lib/
 
 **`clones` vs `duplicates`:** `duplicates` compares one canonical hash per whole function body, so it catches structural twins but misses copy-paste inside larger functions, partial spans, and anything below function granularity. `clones` compares raw token runs anywhere in a file, so a block moved into a longer function still groups. `duplicates` needs no opt-in; `clones` costs a tokenisation pass plus a suffix-array build on every index run while enabled.
 
-Empty when the detector is off — that is the default. Results cap at 50 rows per query (no truncation marker).
+Empty when the detector is off — that is the default. Results cap at 50 groups per query (no truncation marker, and no group is cut mid-way).

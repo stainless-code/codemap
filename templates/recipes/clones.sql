@@ -13,23 +13,31 @@ filtered AS (
   JOIN clone_instances i ON i.group_id = g.id
   CROSS JOIN params p
   WHERE g.token_length >= p.min_tokens
-    AND (p.path_prefix = '' OR i.file_path LIKE p.path_prefix || '%')
+    AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
 ),
 scoped AS (
   SELECT
     filtered.*,
     COUNT(*) OVER (PARTITION BY group_id) AS instance_count
   FROM filtered
+),
+grouped AS (
+  SELECT DISTINCT group_id, mode, token_length, instance_count FROM scoped
+),
+top_groups AS (
+  SELECT group_id, mode, token_length, instance_count
+  FROM grouped
+  ORDER BY token_length DESC, instance_count DESC, group_id
+  LIMIT 50
 )
 SELECT
-  group_id,
-  mode,
-  token_length,
-  instance_count,
-  file_path,
-  line_start,
-  line_end
-FROM scoped
-WHERE instance_count >= (SELECT min_count FROM params)
-ORDER BY token_length DESC, instance_count DESC, group_id, file_path, line_start
-LIMIT 50;
+  s.group_id,
+  s.mode,
+  s.token_length,
+  s.instance_count,
+  s.file_path,
+  s.line_start,
+  s.line_end
+FROM scoped s
+JOIN top_groups t ON t.group_id = s.group_id
+ORDER BY s.token_length DESC, s.instance_count DESC, s.group_id, s.file_path, s.line_start;

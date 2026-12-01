@@ -208,6 +208,21 @@ describe("detectClones", () => {
     expect(detectClones([stream("a.ts", block)], { minTokens: 0 })).toEqual([]);
   });
 
+  it("rejects unimplemented modes instead of mislabelling strict results", () => {
+    // Streams are always strict-normalised; a caller asking for renamed or
+    // loose must get an error, not strict groups wearing another label.
+    expect(() =>
+      detectClones([stream("a.ts", block), stream("b.ts", [...block])], {
+        mode: "renamed",
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      detectClones([stream("a.ts", block), stream("b.ts", [...block])], {
+        mode: "loose",
+      }),
+    ).toThrow(/strict/);
+  });
+
   it("covers every repeated run of at least minTokens (completeness)", () => {
     const random = pseudoRandom(7);
     for (let round = 0; round < 25; round++) {

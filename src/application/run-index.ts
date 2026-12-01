@@ -16,6 +16,9 @@ import {
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
+
+/** `meta` key recording the clone settings the derived pass was built with. */
+const META_CLONES_SETTINGS_KEY = "clones_settings";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import {
@@ -93,6 +96,47 @@ function detectClonesToggleChange(
   if (lastEnabled === wantEnabled) return false;
   console.error(
     `[clones] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so clone_token_streams covers every file.`,
+  );
+  return true;
+}
+
+/**
+ * `meta` value for {@link META_CLONES_SETTINGS_KEY}: the clone settings the
+ * cached stream table + derived groups were built with — `[enabled, minTokens,
+ * mode]`. Kept in `run-index` (not `db.ts`) to stay within the clone-toggle
+ * scope; a later cleanup may move it next to `META_CLONES_ENABLED_KEY`.
+ */
+function clonesSettingsValue(config: IndexContext["config"]): string {
+  return JSON.stringify([
+    config.clones.enabled,
+    config.clones.minTokens,
+    config.clones.mode,
+  ]);
+}
+
+/**
+ * Clone settings that change results (`enabled`, `minTokens`, `mode`) must
+ * invalidate the derived pass: an `minTokens` edit leaves the extraction
+ * fingerprint untouched, so an unchanged tree would go idle and keep stale
+ * groups. A missing settings record means the index predates it (legacy or
+ * first run) — with clones enabled the stream cache may be partial, so force
+ * a full rebuild instead of seeding silently.
+ *
+ * Scoped (`files`) runs are deliberately out of scope: they claim partial
+ * coverage by construction and re-derive the clone pass over the cached
+ * streams, so promoting them would defeat scoping (the call site gates on
+ * `mode === "incremental"`).
+ */
+function detectClonesSettingsChange(
+  db: CodemapDatabase,
+  config: IndexContext["config"],
+): boolean {
+  const want = clonesSettingsValue(config);
+  const last = getMeta(db, META_CLONES_SETTINGS_KEY);
+  if (last === undefined) return config.clones.enabled;
+  if (last === want) return false;
+  console.error(
+    `[clones] settings change detected; upgrading this run to a full rebuild so clone groups are recomputed.`,
   );
   return true;
 }
@@ -539,6 +583,10 @@ async function runCodemapIndexBody(
     previous = readIndexFingerprint(db);
     if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
     if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
+    // Only whole-tree incremental runs: a scoped (`files`) run declares partial
+    // coverage and re-derives the clone pass anyway, so it must not promote.
+    if (mode === "incremental" && detectClonesSettingsChange(db, config))
+      mode = "full";
     if (
       previous === undefined
         ? mode === "incremental" &&
@@ -773,6 +821,10 @@ async function runCodemapIndexBody(
         churn: churnCurrent ? fingerprint.churn : "",
       });
     }
+    // Record the settings this run's clone pass used, so the next run can
+    // see a later settings edit (and a full rebuild's dropAll wipe is healed
+    // here, after indexFiles reseeded the other clone meta).
+    setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettingsValue(config));
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") markFullCoverage(db);
   })();

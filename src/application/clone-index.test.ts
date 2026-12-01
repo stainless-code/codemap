@@ -168,4 +168,102 @@ describe("clone detection is opt-in", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("forces a full rebuild when the clones meta key is missing but clones are enabled (item 1)", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    try {
+      db = openCodemapDatabase(":memory:");
+      // Index with clones off, then delete the meta row a pre-feature index
+      // would not have (the row this branch added).
+      initCodemap(resolveCodemapConfig(root, { include: ["**/*.ts"] }));
+      configureResolver(root, null);
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      db.run("DELETE FROM meta WHERE key = 'clones_enabled'");
+
+      // Now enable clones: incremental must upgrade to full so every file is
+      // tokenised, not just changed ones.
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        }),
+      );
+      configureResolver(root, null);
+      const result = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect(result.mode).toBe("full");
+      expect(cloneRecipeRows(db)).toHaveLength(2);
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("recomputes clone groups when minTokens changes on an unchanged tree (item 2)", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    try {
+      db = openCodemapDatabase(":memory:");
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        }),
+      );
+      configureResolver(root, null);
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(cloneRecipeRows(db)).toHaveLength(2);
+
+      // Raise the floor above every stored group without touching the tree:
+      // the derived pass must rerun (full rebuild) instead of keeping stale
+      // groups on the idle branch.
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true, minTokens: 100_000 },
+        }),
+      );
+      configureResolver(root, null);
+      const result = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect(result.mode).toBe("full");
+      expect(cloneRecipeRows(db)).toEqual([]);
+      expect(countRows(db, "clone_groups")).toBe(0);
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stays scoped (no full promotion) for a files run with clones enabled", async () => {
+    // Gards the settings check: a fresh scoped run has no clones_settings
+    // record, but scoped runs declare partial coverage by construction and
+    // must not be promoted to a full rebuild.
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    try {
+      db = openCodemapDatabase(":memory:");
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        }),
+      );
+      configureResolver(root, null);
+      const result = await runCodemapIndex(db, {
+        mode: "files",
+        files: ["a.ts"],
+        quiet: true,
+      });
+      expect(result.mode).toBe("files");
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
