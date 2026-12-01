@@ -64,6 +64,12 @@ export interface ParsedFile {
   decorators?: import("./extractors/behavioral").ParsedDecorator[];
   jsdocTags?: import("./extractors/behavioral").ParsedJsdocTag[];
   hasSideEffects?: number;
+  /**
+   * Normalised clone-detection token stream — populated by the worker only
+   * when `WorkerInput.clonesEnabled`; the indexer writes it to
+   * `clone_token_streams`. Absent keeps worker→main serialization cost zero.
+   */
+  cloneTokens?: import("./extractors/clone-tokens").CloneTokenStream;
   /** CSS-only fields (populated when `category === "css"`). */
   cssVariables?: CssVariableRow[];
   cssClasses?: CssClassRow[];

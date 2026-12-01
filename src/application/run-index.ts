@@ -8,6 +8,7 @@ import {
   closeDb,
   EPHEMERAL_NOT_BUILT_MESSAGE,
   getMeta,
+  META_CLONES_ENABLED_KEY,
   META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
   reconcileRulePacks,
@@ -70,6 +71,28 @@ function detectFts5ToggleChange(
   if (lastEnabled === wantEnabled) return false;
   console.error(
     `[fts5] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so source_fts is consistently populated.`,
+  );
+  return true;
+}
+
+/**
+ * Clone detection has the same toggle semantics as FTS5: the derived pass can
+ * only be correct when every file has a cached token stream, and only a full
+ * rebuild tokenises every file. First run (`undefined` meta) seeds silently.
+ */
+function detectClonesToggleChange(
+  db: CodemapDatabase,
+  wantEnabled: boolean,
+): boolean {
+  const lastValue = getMeta(db, META_CLONES_ENABLED_KEY);
+  if (lastValue === undefined) {
+    setMeta(db, META_CLONES_ENABLED_KEY, wantEnabled ? "1" : "0");
+    return false;
+  }
+  const lastEnabled = lastValue === "1";
+  if (lastEnabled === wantEnabled) return false;
+  console.error(
+    `[clones] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so clone_token_streams covers every file.`,
   );
   return true;
 }
@@ -515,6 +538,7 @@ async function runCodemapIndexBody(
     createSchema(db);
     previous = readIndexFingerprint(db);
     if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
+    if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
     if (
       previous === undefined
         ? mode === "incremental" &&

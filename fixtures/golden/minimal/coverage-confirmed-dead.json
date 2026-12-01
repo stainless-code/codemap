@@ -20,6 +20,46 @@
     "reason": "no_callers_and_coverage_unmeasured"
   },
   {
+    "name": "summariseOrders",
+    "kind": "function",
+    "file_path": "src/bench/clone-block-a.ts",
+    "line_start": 16,
+    "coverage_pct": 0,
+    "caller_count": 0,
+    "confidence": "medium",
+    "reason": "no_callers_and_coverage_unmeasured"
+  },
+  {
+    "name": "summariseOrdersWithAudit",
+    "kind": "function",
+    "file_path": "src/bench/clone-block-b.ts",
+    "line_start": 7,
+    "coverage_pct": 0,
+    "caller_count": 0,
+    "confidence": "medium",
+    "reason": "no_callers_and_coverage_unmeasured"
+  },
+  {
+    "name": "clampPercent",
+    "kind": "function",
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "line_start": 5,
+    "coverage_pct": 0,
+    "caller_count": 0,
+    "confidence": "medium",
+    "reason": "no_callers_and_coverage_unmeasured"
+  },
+  {
+    "name": "describePercent",
+    "kind": "function",
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "line_start": 10,
+    "coverage_pct": 0,
+    "caller_count": 0,
+    "confidence": "medium",
+    "reason": "no_callers_and_coverage_unmeasured"
+  },
+  {
     "name": "duplicateAlpha",
     "kind": "function",
     "file_path": "src/bench/duplicate-body-a.ts",

@@ -47,6 +47,7 @@ import {
   insertTryCatchRows,
   getAllFileHashes,
   upsertSourceFts,
+  META_CLONES_ENABLED_KEY,
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
@@ -80,6 +81,10 @@ import {
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
 import { previewDerivedFileChurn } from "./churn-ingest";
+import {
+  cacheCloneTokenStream,
+  persistCloneDetection,
+} from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
@@ -627,7 +632,7 @@ function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
   indexedPaths: Set<string>,
-  { config: { root, stateDir }, resolver }: IndexContext,
+  { config: { root, stateDir, clones }, resolver }: IndexContext,
 ) {
   let indexed = 0;
 
@@ -673,6 +678,17 @@ function insertParsedResults(
 
       if (parsed.content !== undefined) {
         upsertSourceFts(db, parsed.fileRow.path, parsed.content);
+      }
+
+      // Opt-in clone detection: the worker only emits a stream when
+      // `clones.enabled`, so this write is unreachable on a default run.
+      if (clones.enabled && parsed.cloneTokens !== undefined) {
+        cacheCloneTokenStream(
+          db,
+          parsed.fileRow.content_hash,
+          clones.mode,
+          parsed.cloneTokens,
+        );
       }
 
       try {
@@ -905,6 +921,7 @@ export async function indexFiles(
     // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
     // next run's toggle-change detection has a reference point.
     setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
+    setMeta(db, META_CLONES_ENABLED_KEY, config.clones.enabled ? "1" : "0");
     setMeta(db, "schema_version", String(SCHEMA_VERSION));
   } else {
     createSchema(db);
@@ -1114,6 +1131,21 @@ export async function indexFiles(
       callScopePaths,
       config.synthesis.heuristicCalls,
     );
+  }
+
+  // Derived clone pass — recomputed from the token-stream cache on every run
+  // while enabled (full or incremental), so recipes never read a half-updated
+  // snapshot. Skipped entirely when off: no tokenisation, no rows.
+  if (config.clones.enabled) {
+    const cloneStats = persistCloneDetection(db, {
+      minTokens: config.clones.minTokens,
+      mode: config.clones.mode,
+    });
+    if (!quiet) {
+      console.error(
+        `[clones] ${cloneStats.groups} groups / ${cloneStats.instances} instances (mode=${config.clones.mode}, min_tokens=${config.clones.minTokens})`,
+      );
+    }
   }
 
   const elapsed = Math.round(performance.now() - startTime);

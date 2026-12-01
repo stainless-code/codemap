@@ -1,0 +1,171 @@
+import { describe, expect, it } from "bun:test";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { resolveCodemapConfig } from "../config";
+import type { CodemapUserConfig } from "../config";
+import type { CodemapDatabase } from "../db";
+import { parseWorkerInput } from "../parse-worker-core";
+import { configureResolver } from "../resolver";
+import { initCodemap } from "../runtime";
+import { openCodemapDatabase } from "../sqlite-db";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { runCodemapIndex } from "./run-index";
+
+installCodemapTestTeardown();
+
+/** ~57 normalised tokens — comfortably above the default 40-token floor. */
+const SHARED_BLOCK = `  const rows = orders
+    .filter((order) => order.status !== "cancelled")
+    .map((order) => ({
+      id: order.id,
+      total: order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0),
+    }))
+    .filter((row) => row.total > 0);`;
+
+const FILE_A = `export function summariseA(orders) {\n${SHARED_BLOCK}\n  return rows.length;\n}\n`;
+
+// Same block, wrapped in a larger function so the clone sits inside a longer span.
+const FILE_B = `export function summariseB(orders, audit) {\n  audit.push({ step: "start" });\n  if (audit.length > 10) audit.shift();\n${SHARED_BLOCK}\n  audit.push({ step: "done" });\n  return rows.length;\n}\n`;
+
+/** Two short identical snippets — each well under the token floor. */
+const SHORT_CLONES = `export function shortA(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n\nexport function shortB(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n`;
+
+function makeRoot(files: Record<string, string>): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "clones-index-")));
+  for (const [path, source] of Object.entries(files)) {
+    writeFileSync(join(root, path), source);
+  }
+  writeFileSync(join(root, "package.json"), '{ "name": "clones-fixture" }\n');
+  return root;
+}
+
+async function indexRoot(
+  root: string,
+  userConfig: CodemapUserConfig,
+): Promise<{ db: CodemapDatabase; close: () => void }> {
+  const db = openCodemapDatabase(":memory:");
+  initCodemap(resolveCodemapConfig(root, userConfig));
+  configureResolver(root, null);
+  await runCodemapIndex(db, { mode: "full", quiet: true });
+  return { db, close: () => closeQuietly(db) };
+}
+
+function closeQuietly(db: CodemapDatabase): void {
+  try {
+    db.close();
+  } catch {
+    // Already closed by the runtime teardown.
+  }
+}
+
+function cloneRecipeRows(db: CodemapDatabase) {
+  const sql = readFileSync(
+    new URL("../../templates/recipes/clones.sql", import.meta.url),
+    "utf8",
+  );
+  return db
+    .query<{
+      group_id: number;
+      mode: string;
+      token_length: number;
+      instance_count: number;
+      file_path: string;
+      line_start: number;
+      line_end: number;
+    }>(sql)
+    .all(40, 2, "");
+}
+
+function countRows(db: CodemapDatabase, table: string): number {
+  return db.query<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table}`).get()!.c;
+}
+
+describe("clone detection is opt-in", () => {
+  it("tokenises nothing and fills no clone table while disabled", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    try {
+      // The worker only emits a stream when asked, so a default run has no
+      // tokenisation to pay for at all.
+      const off = parseWorkerInput({ files: ["a.ts"], projectRoot: root });
+      expect(off.results[0]?.cloneTokens).toBeUndefined();
+      const on = parseWorkerInput({
+        files: ["a.ts"],
+        projectRoot: root,
+        clonesEnabled: true,
+      });
+      expect(on.results[0]?.cloneTokens?.tokens.length).toBeGreaterThan(40);
+
+      const { db } = await indexRoot(root, { include: ["**/*.ts"] });
+      expect(countRows(db, "clone_groups")).toBe(0);
+      expect(countRows(db, "clone_instances")).toBe(0);
+      expect(countRows(db, "clone_token_streams")).toBe(0);
+      expect(cloneRecipeRows(db)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("groups planted clones across files, including inside a larger function", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      const rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.file_path)).toEqual(["a.ts", "b.ts"]);
+      expect(new Set(rows.map((row) => row.group_id)).size).toBe(1);
+      expect(rows[0]!.mode).toBe("strict");
+      expect(rows[0]!.token_length).toBeGreaterThanOrEqual(40);
+      expect(rows[0]!.instance_count).toBe(2);
+      // The clone in `b.ts` starts below its first line — it sits inside a
+      // larger function, which whole-function hashing would miss.
+      expect(rows[1]!.line_start).toBeGreaterThan(2);
+      expect(countRows(db, "clone_token_streams")).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("never reports spans under the configured token floor", async () => {
+    const root = makeRoot({ "short.ts": SHORT_CLONES });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true, minTokens: 40 },
+      });
+      expect(countRows(db, "clone_token_streams")).toBe(1);
+      expect(cloneRecipeRows(db)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refreshes clone groups on an incremental run", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      expect(cloneRecipeRows(db)).toHaveLength(2);
+
+      // Drop the copy in `b.ts`: the group must disappear without --full.
+      writeFileSync(join(root, "b.ts"), "export const b = 1;\n");
+      await runCodemapIndex(db, { mode: "incremental", quiet: true });
+      expect(cloneRecipeRows(db)).toEqual([]);
+      expect(countRows(db, "clone_groups")).toBe(0);
+      expect(countRows(db, "clone_instances")).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

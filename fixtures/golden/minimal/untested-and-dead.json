@@ -12,6 +12,30 @@
     "coverage_pct": 0
   },
   {
+    "name": "summariseOrders",
+    "file_path": "src/bench/clone-block-a.ts",
+    "line_start": 16,
+    "coverage_pct": 0
+  },
+  {
+    "name": "summariseOrdersWithAudit",
+    "file_path": "src/bench/clone-block-b.ts",
+    "line_start": 7,
+    "coverage_pct": 0
+  },
+  {
+    "name": "clampPercent",
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "line_start": 5,
+    "coverage_pct": 0
+  },
+  {
+    "name": "describePercent",
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "line_start": 10,
+    "coverage_pct": 0
+  },
+  {
     "name": "duplicateAlpha",
     "file_path": "src/bench/duplicate-body-a.ts",
     "line_start": 1,

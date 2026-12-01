@@ -19,6 +19,13 @@ export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
  */
 export const META_FTS5_ENABLED_KEY = "fts5_enabled";
 
+/**
+ * `meta` key tracking the clone-detection state at the last reindex; mismatch
+ * with the current resolved config triggers a forced `--full` rebuild, so the
+ * token-stream cache is either complete or absent (never partial).
+ */
+export const META_CLONES_ENABLED_KEY = "clones_enabled";
+
 export type { CodemapDatabase };
 
 /**
@@ -808,6 +815,43 @@ export function createTables(db: CodemapDatabase) {
       callee_glob TEXT NOT NULL,
       message     TEXT
     ) STRICT, WITHOUT ROWID;
+
+    -- Opt-in clone detection (config clones.enabled / --with-clones).
+    -- Per-file normalised token streams, keyed by content hash so an unchanged
+    -- file is never re-tokenised and identical files share one row. Empty
+    -- unless the toggle is on. Additive tables, so no SCHEMA_VERSION bump
+    -- (docs/architecture.md section Schema Versioning).
+    CREATE TABLE IF NOT EXISTS clone_token_streams (
+      content_hash TEXT NOT NULL,
+      mode         TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
+      token_count  INTEGER NOT NULL,
+      tokens       TEXT NOT NULL,
+      lines        TEXT NOT NULL,
+      PRIMARY KEY (content_hash, mode)
+    ) STRICT, WITHOUT ROWID;
+
+    -- Derived substrate: persistCloneDetection recomputes both tables from
+    -- clone_token_streams on every index pass while enabled, so a recipe can
+    -- never read a half-updated clone snapshot. Ids are assigned in the
+    -- detection pass's deterministic order — goldens depend on that.
+    CREATE TABLE IF NOT EXISTS clone_groups (
+      id             INTEGER PRIMARY KEY,
+      mode           TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
+      token_length   INTEGER NOT NULL,
+      instance_count INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE IF NOT EXISTS clone_instances (
+      id           INTEGER PRIMARY KEY,
+      group_id     INTEGER NOT NULL REFERENCES clone_groups(id) ON DELETE CASCADE,
+      file_path    TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      line_start   INTEGER NOT NULL,
+      line_end     INTEGER NOT NULL,
+      token_start  INTEGER NOT NULL,
+      token_length INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS idx_clone_instances_file ON clone_instances(file_path);
+    CREATE INDEX IF NOT EXISTS idx_clone_instances_group ON clone_instances(group_id);
   `);
 
   // Separate statement: FTS5 virtual-table CREATE doesn't accept STRICT and
@@ -1183,6 +1227,9 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS css_classes;
     DROP TABLE IF EXISTS css_keyframes;
     DROP TABLE IF EXISTS source_fts;
+    DROP TABLE IF EXISTS clone_instances;
+    DROP TABLE IF EXISTS clone_groups;
+    DROP TABLE IF EXISTS clone_token_streams;
     DROP TABLE IF EXISTS boundary_rules;
     DROP TABLE IF EXISTS banned_import_rules;
     DROP TABLE IF EXISTS banned_call_rules;
@@ -1805,6 +1852,136 @@ export function insertCssKeyframes(
     "INSERT INTO css_keyframes (file_path, name, line_number)",
     "(?,?,?)",
     (k, v) => v.push(k.file_path, k.name, k.line_number),
+  );
+}
+
+/**
+ * Clone-detection substrate (`clone_groups` / `clone_instances` /
+ * `clone_token_streams`). Written only when `clones.enabled` is on; the
+ * derived pass in `application/clone-detection.ts` owns group/instance
+ * ordering and ids.
+ */
+export interface CloneGroupRow {
+  id: number;
+  mode: string;
+  token_length: number;
+  instance_count: number;
+}
+
+export interface CloneInstanceRow {
+  group_id: number;
+  file_path: string;
+  line_start: number;
+  line_end: number;
+  token_start: number;
+  token_length: number;
+}
+
+/** One cached token stream joined to its file, ordered by path. */
+export interface CachedCloneTokenStream {
+  file_path: string;
+  tokens: string[];
+  lines: number[];
+}
+
+export function insertCloneGroups(
+  db: CodemapDatabase,
+  groups: CloneGroupRow[],
+) {
+  batchInsert(
+    db,
+    groups,
+    "INSERT INTO clone_groups (id, mode, token_length, instance_count)",
+    "(?,?,?,?)",
+    (g, v) => v.push(g.id, g.mode, g.token_length, g.instance_count),
+  );
+}
+
+export function insertCloneInstances(
+  db: CodemapDatabase,
+  instances: CloneInstanceRow[],
+) {
+  batchInsert(
+    db,
+    instances,
+    "INSERT INTO clone_instances (group_id, file_path, line_start, line_end, token_start, token_length)",
+    "(?,?,?,?,?,?)",
+    (i, v) =>
+      v.push(
+        i.group_id,
+        i.file_path,
+        i.line_start,
+        i.line_end,
+        i.token_start,
+        i.token_length,
+      ),
+  );
+}
+
+/** Clear the derived clone tables (both directions of the toggle use this). */
+export function deleteCloneDetection(db: CodemapDatabase) {
+  db.run("DELETE FROM clone_instances");
+  db.run("DELETE FROM clone_groups");
+}
+
+/**
+ * Cache one file's normalised token stream under its content hash. Upsert:
+ * the same content indexed twice (identical files, re-run) writes once.
+ */
+export function upsertCloneTokenStream(
+  db: CodemapDatabase,
+  contentHash: string,
+  mode: string,
+  tokens: readonly string[],
+  lines: readonly number[],
+) {
+  db.run(
+    `INSERT INTO clone_token_streams (content_hash, mode, token_count, tokens, lines)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(content_hash, mode) DO UPDATE SET
+       token_count = excluded.token_count,
+       tokens = excluded.tokens,
+       lines = excluded.lines`,
+    [
+      contentHash,
+      mode,
+      tokens.length,
+      JSON.stringify(tokens),
+      JSON.stringify(lines),
+    ],
+  );
+}
+
+/**
+ * Every cached stream for `mode`, joined to the files that currently have that
+ * content — identical files yield one stream each, and a stale cache row for a
+ * deleted file drops out without a join error.
+ */
+export function readCloneTokenStreams(
+  db: CodemapDatabase,
+  mode: string,
+): CachedCloneTokenStream[] {
+  return db
+    .query<{ file_path: string; tokens: string; lines: string }>(
+      `SELECT f.path AS file_path, s.tokens AS tokens, s.lines AS lines
+       FROM clone_token_streams s
+       JOIN files f ON f.content_hash = s.content_hash
+       WHERE s.mode = ?
+       ORDER BY f.path`,
+    )
+    .all(mode)
+    .map((row) => ({
+      file_path: row.file_path,
+      tokens: JSON.parse(row.tokens) as string[],
+      lines: JSON.parse(row.lines) as number[],
+    }));
+}
+
+/** Drop cached streams whose content no file has any more (bounds growth). */
+export function pruneCloneTokenStreams(db: CodemapDatabase) {
+  db.run(
+    `DELETE FROM clone_token_streams
+     WHERE content_hash NOT IN (SELECT content_hash FROM files)`,
   );
 }
 

@@ -59,6 +59,7 @@ Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on
 | Aggregate counts (all indexed tables) | `index-table-stats`                                      |
 | `meta`                                | `meta-fts5-enabled`, `call-resolution-stats` (residual)  |
 | `source_fts`                          | `source-fts-row-count`                                   |
+| `clone_groups` / `clone_instances`    | `clones`                                                 |
 | `file_metrics`                        | `file-metrics-complexity-fixture`                        |
 | `file_churn`                          | `churn-complexity-hotspots` (seed via `seed-file-churn`) |
 | `scopes`                              | `scopes-product-card`                                    |

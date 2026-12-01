@@ -13,6 +13,11 @@ export interface ParseContext {
    */
   relPath: string;
   source: string;
+  /**
+   * Emit the normalised clone-detection token stream (`clones.enabled`).
+   * Default off — no tokenisation, no `clone_token_streams` rows.
+   */
+  collectCloneTokens?: boolean;
 }
 
 /**
@@ -54,6 +59,7 @@ export type ParsedFilePayload = Pick<
   | "cssImports"
   | "parseErrors"
   | "parseError"
+  | "cloneTokens"
 >;
 
 /**

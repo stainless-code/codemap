@@ -98,9 +98,11 @@ A local SQLite database (`.codemap/index.db`) indexes the project tree and store
 | `cli/`                                                                                                                                                        | CLI — bootstrap argv, lazy command modules, `query` / `validate` / `context` / `agents init` / index modes                                                                                                                                                                                                                                                                                                                                                                                   |
 | `api.ts`                                                                                                                                                      | Programmatic API — `createCodemap`, `Codemap`, `runCodemapIndex`                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `application/`                                                                                                                                                | Pure transport-agnostic engines (`run-index`, `index-engine`, `query-engine`, `query-planner`, `scoped-index`, `index-coverage`, `query-baseline`, `ingest-coverage-run`, `audit-engine`, `context-engine`, `validate-engine`, `show-engine`, `search-query-parser`, `search-engine`, `show-search-mode`, `impact-engine`, `affected-engine`, `trace-engine`, `output-budget`, `apply-engine`, `coverage-engine`, `query-recipes`, `recipes-loader`, `mcp-server`, `http-server`, `watcher`) |
+| `application/clone-detection.ts`                                                                                                                              | Token-level clone detection: suffix array + LCP over cached token streams → `clone_groups` / `clone_instances`                                                                                                                                                                                                                                                                                                                                                                               |
 | `worker-pool.ts`                                                                                                                                              | Parallel parse workers (Bun / Node)                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `db.ts`                                                                                                                                                       | SQLite adapter — schema DDL, typed CRUD, connection management                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `parser.ts`                                                                                                                                                   | TS/TSX/JS/JSX extraction via `oxc-parser` — symbols (with JSDoc + generics + return types), type members, imports, exports, components, markers                                                                                                                                                                                                                                                                                                                                              |
+| `extractors/clone-tokens.ts`                                                                                                                                  | Opt-in normalised token stream (second `Visitor` pass over the same AST) for clone detection                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `css-parser.ts`                                                                                                                                               | CSS extraction via `lightningcss` — custom properties, classes, keyframes, `@theme` blocks                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `resolver.ts`                                                                                                                                                 | Import path resolution via `oxc-resolver` — respects `tsconfig` aliases, builds dependency graph                                                                                                                                                                                                                                                                                                                                                                                             |
 | `constants.ts`                                                                                                                                                | Shared constants — e.g. `LANG_MAP`                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -305,6 +307,8 @@ Optional **`<state-dir>/config.{ts,js,json}`** (default `.codemap/config.*`; def
 **Exports:** `codemapUserConfigSchema`, `parseCodemapUserConfig`, `defineConfig`, and **`CodemapUserConfig`** (inferred type) from the package entry — see **`src/config.ts`** / **`dist/index.d.mts`**.
 
 **`synthesis.heuristicCalls`** (optional, default `false`) — when `true`, runs callback synthesis after each `resolveCalls` pass (`deleteHeuristicCalls` → `resolveCalls` → `synthesizeCallbackCalls`). Two passes insert `provenance = 'heuristic'` edges: JSX parent→child composition ([#164](https://github.com/stainless-code/codemap/pull/164)) and EventEmitter handler dispatch ([#318](https://github.com/stainless-code/codemap/issues/318)) joining `evented_calls` registrations to matching `.emit` sites. When `false`, every resolve pass deletes all `provenance = 'heuristic'` rows index-wide before resolving. Opt-in recipe: `calls-including-heuristic`. **Deferred (separate design):** class `setState`→render callback heuristics. See [§ `calls`](#calls--function-scoped-call-edges-deduped-per-file-strict) for the matching rules and limits.
+
+**`clones`** (optional, default `{ enabled: false, minTokens: 40, mode: "strict" }`) — opt-in token-level clone detection. `enabled: true` (or `--with-clones` at index time; the CLI flag wins and logs a stderr line when it overrides `enabled: false`) tokenises every indexed TS/JS file, caches the streams in `clone_token_streams`, and fills `clone_groups` / `clone_instances` on every index pass. `minTokens` is the shortest repeated run stored, so the `clones` recipe can narrow the threshold but never widen it below the index's value. `mode` is recorded per group; `strict` (exact normalised tokens) is the only implemented mode — `renamed` and `loose` are #333. Off means zero cost: no tokenisation pass, no cache rows, no clone rows. See [§ `clone_groups` / `clone_instances`](#clone_groups--clone_instances--clone-detection-derived-strict).
 
 **Gates.** Copyable consumer-owned policies are documented in the [write your own gates guide](../apps/docs/content/guides/gates.mdx). No default gates ship. The optional `gates` array defines CI thresholds over queries. `codemap gate` resolves recipe IDs and params through the recipe registry and executes both recipe and inline SQL via the shared query engine. It compares each result count to the configured `max`, which defaults to zero. Scope defaults to `all`. Both scoped modes resolve the merge base with `HEAD`. `introduced` runs the same SQL and bindings against the shared audit snapshot cache and keeps head rows with keys absent at the base. `changed` uses the query changed-file set and requires a matching path column. Only an exceeded `error` threshold makes a completed evaluation fail CI. Audit reports structural deltas independently of gate config. CLI, MCP, HTTP, and the API evaluate the loaded configuration through `handleGate`. MCP sends the gate envelope in the first content block and appends freshness metadata separately. The shared formatter uses failed gates for SARIF and annotations, and orders failed gates before passed gates in markdown.
 
@@ -596,9 +600,9 @@ Every row records its writer in `source`: `git` (git log), `config` (configured 
 | lines_added      | INTEGER | Sum of added lines from numstat                                            |
 | lines_removed    | INTEGER | Sum of removed lines from numstat                                          |
 | last_commit_at   | TEXT    | ISO timestamp of most recent commit touching the file                      |
-| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"` — nullable in v1             |
+| churn_trend      | TEXT    | `"accelerating"` \                                                         | `"stable"` \ | `"cooling"` — nullable in v1 |
 | computed_at      | TEXT    | ISO timestamp when ingest last ran                                         |
-| source           | TEXT    | Writer provenance: `"git"` \| `"config"` \| `"manual"` (NOT NULL, CHECK)   |
+| source           | TEXT    | Writer provenance: `"git"` \                                               | `"config"` \ | `"manual"` (NOT NULL, CHECK) |
 
 Powers **`churn-complexity-hotspots`** recipe (`hotspot_score`, `hotspot_score_normalized`; file or symbol grain via `by_symbol`). Non-git / fixtures: **`codemap ingest-churn`**, MCP/HTTP **`ingest_churn`**, or config **`churn.file`**. Distinct from outcome alias **`hotspots`** → `fan-in`. MCP/HTTP **`ingest_churn`** passes `confineToRoot` into `ingestChurnFromJsonFile` — a payload path outside the project root (relative escape, absolute path, or symlink) is refused before the file is read; CLI and config `churn.file` keep local-trust reads. JSON parse failures report the path only, never the file's bytes.
 
@@ -790,12 +794,12 @@ Parsed from `// codemap-ignore-next-line <recipe-id>` and `// codemap-ignore-fil
 
 ### `meta` — Key-value metadata (`STRICT, WITHOUT ROWID`)
 
-| Column | Type    | Description                                                                |
-| ------ | ------- | -------------------------------------------------------------------------- |
-| key    | TEXT PK | e.g. `schema_version`, `last_indexed_commit`, `indexed_at`, `fts5_enabled` |
-| value  | TEXT    | Stored value                                                               |
+| Column | Type    | Description                                                                                  |
+| ------ | ------- | -------------------------------------------------------------------------------------------- |
+| key    | TEXT PK | e.g. `schema_version`, `last_indexed_commit`, `indexed_at`, `fts5_enabled`, `clones_enabled` |
+| value  | TEXT    | Stored value                                                                                 |
 
-The `fts5_enabled` key tracks the FTS5 toggle state at the last reindex; mismatch with the resolved config (config + `--with-fts` CLI) auto-upgrades the next incremental run to a full rebuild so `source_fts` is consistently populated. `resolution_coverage` holds the JSON import-resolution snapshot from the last index run so `context` and `index_freshness` read it without scanning `imports`. `index_coverage` marks a scoped (partial) index (`full` when absent), and `index_coverage_anchors` / `index_coverage_files` / `index_coverage_include_set` record which anchor values and files the scoped plans covered and the include-set size at the time, so `index_freshness.coverage` can report the ratio — see [§ Scoped indexing](#scoped-indexing). A partial index deliberately has no `last_indexed_commit`: that absence is what forces a whole-repo run to rebuild first.
+The `fts5_enabled` key tracks the FTS5 toggle state at the last reindex; mismatch with the resolved config (config + `--with-fts` CLI) auto-upgrades the next incremental run to a full rebuild so `source_fts` is consistently populated. `clones_enabled` does the same for the clone tables — only a full pass tokenises every file, so the toggle change has to rebuild rather than fill a partial cache. `resolution_coverage` holds the JSON import-resolution snapshot from the last index run so `context` and `index_freshness` read it without scanning `imports`. `index_coverage` marks a scoped (partial) index (`full` when absent), and `index_coverage_anchors` / `index_coverage_files` / `index_coverage_include_set` record which anchor values and files the scoped plans covered and the include-set size at the time, so `index_freshness.coverage` can report the ratio — see [§ Scoped indexing](#scoped-indexing). A partial index deliberately has no `last_indexed_commit`: that absence is what forces a whole-repo run to rebuild first.
 
 ### `source_fts` — Opt-in FTS5 virtual table over file content
 
@@ -859,16 +863,16 @@ A full refresh in a checkout that is genuinely not a Git work tree — `git rev-
 
 A `churn.file` that is still configured but no longer loads gets the narrower version of the same rule, and only on a full refresh: `refreshFileChurn` deletes only its own `source = 'config'` rows, then still runs the Git branch — with the broken file excluded from that branch's fallback — because a checkout that is not a Git work tree cannot reproduce its stale `git` rows either, and the pass reports the config failure it started with. A deleted or unreadable config therefore cannot keep scoring stale churn, and preserved manual rows fill the gaps. Three limits keep that from destroying rows a later pass would restore: a scoped (`codemap --files`), incremental, deletion-only or idle pass never clears derived rows, because it never recomputed all of them (`ingestFileChurnFromGit` clears only on `mode === "full"`); a file that loads but shares no path with the current index (a narrowed `include`, a thin or empty index) is not broken, so its rows stay; and a payload whose every path normalizes away is broken rather than empty-after-filtering, so it clears like an unreadable one. Preserved manual rows then fill the gaps.
 
-| Column           | Type    | Description                                            |
-| ---------------- | ------- | ------------------------------------------------------ |
-| file_path        | TEXT PK | Project-relative path; matches `file_churn.file_path`  |
-| commit_count     | INTEGER | Distinct commits touching the file in the ingest       |
-| weighted_commits | REAL    | Recency-weighted commit count from the ingest          |
-| lines_added      | INTEGER | Sum of added lines from the ingest                     |
-| lines_removed    | INTEGER | Sum of removed lines from the ingest                   |
-| last_commit_at   | TEXT    | ISO timestamp of the most recent commit, or NULL       |
-| churn_trend      | TEXT    | `"accelerating"` \| `"stable"` \| `"cooling"`, or NULL |
-| computed_at      | TEXT    | ISO timestamp when the ingest ran                      |
+| Column           | Type    | Description                                           |
+| ---------------- | ------- | ----------------------------------------------------- |
+| file_path        | TEXT PK | Project-relative path; matches `file_churn.file_path` |
+| commit_count     | INTEGER | Distinct commits touching the file in the ingest      |
+| weighted_commits | REAL    | Recency-weighted commit count from the ingest         |
+| lines_added      | INTEGER | Sum of added lines from the ingest                    |
+| lines_removed    | INTEGER | Sum of removed lines from the ingest                  |
+| last_commit_at   | TEXT    | ISO timestamp of the most recent commit, or NULL      |
+| churn_trend      | TEXT    | `"accelerating"` \                                    | `"stable"` \ | `"cooling"`, or NULL |
+| computed_at      | TEXT    | ISO timestamp when the ingest ran                     |
 
 ### `file_churn_legacy` — Legacy rebuild staging (internal) (`STRICT`)
 
@@ -931,6 +935,46 @@ Dropped on every `--full` / `SCHEMA_VERSION` rebuild like the other index tables
 
 Keep both tables tiny by construction — one row per declared rule. `name` is unique per kind, enforced by the config schema (`rules.<i>.name`) so a duplicate is a config error, not a raw UNIQUE failure mid-index. Glob complexity stays in SQLite's `GLOB`; richer predicates (allowlists, exceptions, verdicts) are out of scope — rows are predicates for gates and agents to interpret ([Moat A](./roadmap.md#moats-load-bearing)).
 
+### `clone_token_streams` — Normalised token streams (opt-in) (`STRICT, WITHOUT ROWID`)
+
+Per-file token stream for clone detection, written only when the resolved config has `clones.enabled` (config `clones.enabled: true` or `--with-clones` at index time). Keyed by **`content_hash`** — the same SHA-256 `files.content_hash` — so an unchanged file is never re-tokenised, identical files share one row, and a rename reuses the stream. `mode` is part of the key because a stream is normalised per mode. `tokens` / `lines` are JSON arrays: `tokens[i]` is the normalised token at 1-based `lines[i]`, which is what lets the derived pass map a span back to a line range without the source.
+
+| Column       | Type          | Description                                                                                         |
+| ------------ | ------------- | --------------------------------------------------------------------------------------------------- |
+| content_hash | TEXT PK (1/2) | SHA-256 of the raw file bytes — the same value `files.content_hash` holds.                          |
+| mode         | TEXT PK (2/2) | `strict` today; `renamed` / `loose` are declared in the CHECK constraint so #333 is additive.       |
+| token_count  | INTEGER       | Number of normalised tokens, so `SUM(token_count)` answers "tokens tokenised" without parsing JSON. |
+| tokens       | TEXT          | JSON array of normalised token strings.                                                             |
+| lines        | TEXT          | JSON array of 1-based line numbers, one per token.                                                  |
+
+Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.ts`), not a lexer: a second `Visitor` pass over `result.program` emits identifiers, literals, operators and statement kinds, and drops whitespace, punctuation and comments. The pass runs only when `ParseContext.collectCloneTokens` is set, so a default (clones-off) run pays neither a second parse nor a tokenisation walk. `pruneCloneTokenStreams` drops rows whose content hash no indexed file has any more.
+
+### `clone_groups` / `clone_instances` — Clone detection (derived) (`STRICT`)
+
+Recomputed from `clone_token_streams` by `persistCloneDetection` (`src/application/clone-detection.ts`) on **every** index pass while `clones.enabled` is on — full or incremental — so recipes never read a half-updated clone snapshot ([No split-brain incremental index](./roadmap.md#floors-v1-product-shape)). Empty when the toggle is off: no tokenisation, no rows.
+
+The pass concatenates every cached stream into one integer array with a **separator unique to each file** (so no repeated run can cross a file boundary), builds a **suffix array** by prefix doubling (O(n log n)), computes the **LCP array** with Kasai's algorithm, and enumerates the LCP-intervals (suffix-tree internal nodes). Each interval is a right-maximal repeat; an interval is kept when it is at least `clones.minTokens` tokens long, has at least two occurrences, is **left-maximal** (occurrences are not all preceded by the same token — that longer run is the one worth reporting), and is not contained in an already-kept group (containment pruning kills nested sub-repeats). Runs repeated more than 100 times are skipped as boilerplate, and at most 500 groups are stored.
+
+Group ids and instance order are assigned deterministically — groups by `(token_length desc, instance_count desc, first instance)`, instances by `(file_path, token_start)` — so two runs over the same tree write byte-identical rows and goldens stay stable.
+
+| Column (`clone_groups`) | Type       | Description                                                              |
+| ----------------------- | ---------- | ------------------------------------------------------------------------ |
+| id                      | INTEGER PK | Deterministic rank of the group in the detection pass, starting at 1.    |
+| mode                    | TEXT       | Matching mode recorded on the group (`strict` today).                    |
+| token_length            | INTEGER    | Length of the repeated run in normalised tokens (`>= clones.minTokens`). |
+| instance_count          | INTEGER    | Number of occurrences (files × positions) in the group.                  |
+
+| Column (`clone_instances`) | Type       | Description                                                                      |
+| -------------------------- | ---------- | -------------------------------------------------------------------------------- |
+| id                         | INTEGER PK | Insertion order — groups in rank order, instances by `(file_path, token_start)`. |
+| group_id                   | INTEGER    | FK → `clone_groups.id` (`ON DELETE CASCADE`).                                    |
+| file_path                  | TEXT       | FK → `files.path` (`ON DELETE CASCADE`).                                         |
+| line_start / line_end      | INTEGER    | 1-based span of the run in the file — the range to hand to `snippet`.            |
+| token_start                | INTEGER    | 0-based index of the first token in that file's stream.                          |
+| token_length               | INTEGER    | Token count of this instance (equals the group's `token_length`).                |
+
+Both tables are additive and derived, so a v41 index that predates them is **not** a rebuild trigger. The toggle itself is: `meta.clones_enabled` records the state at the last reindex and a mismatch upgrades the next incremental run to a full rebuild, because only a full pass tokenises every file. Bundled recipe `clones` (groups with instances) is documented in [`templates/recipes/clones.md`](../templates/recipes/clones.md); `duplicates` stays the whole-function structural matcher.
+
 ### Indexes
 
 All tables have covering indexes tuned for AI agent query patterns. See [Covering indexes](#covering-indexes) and [Partial indexes](#partial-indexes) for the full list.
@@ -953,6 +997,7 @@ Uses the Rust-based `oxc-parser` via NAPI bindings to parse TypeScript/TSX/JS/JS
 - **Exports**: Named exports, default exports, re-exports
 - **Components**: React components detected via PascalCase name + (JSX return **or** hook usage). A PascalCase function in `.tsx`/`.jsx` that neither returns JSX nor calls hooks is indexed only as a symbol, not a component. Extracts props type and hooks used
 - **Markers**: `TODO`, `FIXME`, `HACK`, `NOTE` comments with line numbers
+- **Clone tokens** (opt-in): a second `Visitor` pass over the same AST emits the normalised token stream for clone detection — see [`clone_token_streams`](#clone_token_streams--normalised-token-streams-opt-in-strict-without-rowid) and **`src/extractors/clone-tokens.ts`**
 
 ### CSS — `css-parser.ts` (`lightningcss`)
 
@@ -1219,6 +1264,8 @@ The `meta` table stores `schema_version`. The canonical version is `SCHEMA_VERSI
 **When to bump.** Only when a DDL change FORCES a rebuild — i.e. an existing `.codemap/index.db` from the previous version would be incorrect or incompatible with the new code (column drop, type change, breaking constraint shift, table rename). Purely additive tables / columns / indexes that land via `CREATE … IF NOT EXISTS` on next boot DON'T need a bump — that's the `query_baselines` / `coverage` / `recipe_recency` precedent (each landed without a bump and existing DBs picked them up automatically). Bumping triggers `dropAll()` and a full reindex; doing it for additive changes burns ~85ms (per `benchmark.md`) for zero migration benefit. See also [`.agents/lessons.md`](../.agents/lessons.md) "changesets bump policy (pre-v1)" — a `SCHEMA_VERSION` bump always rides with a `minor` changeset; additive tables ride patch.
 
 When `SCHEMA_VERSION` changes, the indexer auto-detects the mismatch and triggers a full rebuild — no manual intervention needed.
+
+**Additive tables (clone detection).** `clone_token_streams`, `clone_groups` and `clone_instances` landed in the unreleased v41 with `CREATE TABLE IF NOT EXISTS`, so they need neither a `SCHEMA_VERSION` bump nor a same-version rebuild check: an older v41 index gains empty tables on the next `createSchema()` and fills them on the next run with `clones.enabled` (the toggle check in `run-index.ts` upgrades that run to a full rebuild).
 
 **Unreleased additive-but-rebuild-forcing DDL.** A column that is additive yet cannot land via `CREATE … IF NOT EXISTS` (e.g. `file_churn.source NOT NULL`, added in the unreleased v41) registers a same-version check in `schemaRebuildChecks` (`src/db.ts`) instead of bumping a version nobody has shipped. An index built before the column exists rebuilds once, then the check is satisfied. Bump the real `SCHEMA_VERSION` instead once the version is released.
 

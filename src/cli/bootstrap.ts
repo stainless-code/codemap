@@ -199,6 +199,7 @@ export function validateIndexModeArgs(rest: string[]): void {
       a === "--full" ||
       a === "--performance" ||
       a === "--with-fts" ||
+      a === "--with-clones" ||
       a === "--discard-legacy-churn"
     ) {
       i++;
@@ -240,6 +241,7 @@ export function parseBootstrapArgs(argv: string[]) {
   let configFile: string | undefined;
   let stateDir: string | undefined;
   let fts5Cli: boolean | undefined;
+  let clonesCli: boolean | undefined;
   let churnSinceCli: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -263,6 +265,11 @@ export function parseBootstrapArgs(argv: string[]) {
       rest.push(a);
       continue;
     }
+    if (a === "--with-clones") {
+      clonesCli = true;
+      rest.push(a);
+      continue;
+    }
     if (a === "--churn-since" && argv[i + 1]) {
       churnSinceCli = argv[++i];
       rest.push("--churn-since", churnSinceCli);
@@ -273,5 +280,13 @@ export function parseBootstrapArgs(argv: string[]) {
   if (!root) root = process.cwd();
   // --state-dir wins over CODEMAP_STATE_DIR (precedence per plan §D7).
   if (!stateDir) stateDir = process.env.CODEMAP_STATE_DIR;
-  return { root, configFile, stateDir, fts5Cli, churnSinceCli, rest };
+  return {
+    root,
+    configFile,
+    stateDir,
+    fts5Cli,
+    clonesCli,
+    churnSinceCli,
+    rest,
+  };
 }

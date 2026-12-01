@@ -28,6 +28,10 @@
     "deps": 1
   },
   {
+    "from_path": "src/bench/clone-block-b.ts",
+    "deps": 1
+  },
+  {
     "from_path": "src/bench/homonym-consumer-a.ts",
     "deps": 1
   },

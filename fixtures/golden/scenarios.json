@@ -473,6 +473,11 @@
       "recipe": "duplicates"
     },
     {
+      "id": "clones",
+      "prompt": "Which copy-pasted token spans does the clone detector group across files?",
+      "recipe": "clones"
+    },
+    {
       "id": "churn-complexity-hotspots",
       "prompt": "Files ranked by git churn × cyclomatic complexity (hotspot_score).",
       "recipe": "churn-complexity-hotspots",

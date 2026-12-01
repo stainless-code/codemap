@@ -41,6 +41,8 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   suppressions: "suppressions-orphan",
   source_fts: "source-fts-row-count",
   meta: "meta-fts5-enabled",
+  clone_groups: "clones",
+  clone_instances: "clones",
 };
 
 function loadScenarios() {

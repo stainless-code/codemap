@@ -291,6 +291,7 @@ async function parseOneFile(
   relPath: string,
   projectRoot: string,
   fts5Enabled: boolean,
+  clonesEnabled: boolean,
   timeoutEnv: string | undefined,
 ): Promise<ParsedFile> {
   const timeoutMs = computeParseTimeoutMs(
@@ -301,6 +302,7 @@ async function parseOneFile(
     files: [relPath],
     projectRoot,
     fts5Enabled,
+    clonesEnabled,
   };
   try {
     const output = await session.parse(input, timeoutMs);
@@ -320,6 +322,7 @@ async function parseChunkFiles(
   files: readonly string[],
   projectRoot: string,
   fts5Enabled: boolean,
+  clonesEnabled: boolean,
   timeoutEnv: string | undefined,
 ): Promise<ParsedFile[]> {
   if (files.length === 0) return [];
@@ -330,13 +333,19 @@ async function parseChunkFiles(
         files[0]!,
         projectRoot,
         fts5Enabled,
+        clonesEnabled,
         timeoutEnv,
       ),
     ];
   }
 
   const timeoutMs = chunkBudgetMs(files, projectRoot, timeoutEnv);
-  const input: WorkerInput = { files: [...files], projectRoot, fts5Enabled };
+  const input: WorkerInput = {
+    files: [...files],
+    projectRoot,
+    fts5Enabled,
+    clonesEnabled,
+  };
   try {
     const output = await session.parse(input, timeoutMs);
     return output.results;
@@ -348,6 +357,7 @@ async function parseChunkFiles(
       files.slice(0, mid),
       projectRoot,
       fts5Enabled,
+      clonesEnabled,
       timeoutEnv,
     );
     const right = await parseChunkFiles(
@@ -355,6 +365,7 @@ async function parseChunkFiles(
       files.slice(mid),
       projectRoot,
       fts5Enabled,
+      clonesEnabled,
       timeoutEnv,
     );
     return [...left, ...right];
@@ -372,11 +383,15 @@ function splitWorkerChunks(filePaths: readonly string[]): string[][] {
 
 export function parseFilesParallel(
   filePaths: string[],
-  config?: Pick<ResolvedCodemapConfig, "root" | "fts5">,
+  config?: Pick<ResolvedCodemapConfig, "root" | "fts5" | "clones">,
 ): Promise<ParsedFile[]> {
   if (filePaths.length === 0) return Promise.resolve([]);
 
-  const { root: projectRoot, fts5: fts5Enabled } = config ?? getCodemapConfig();
+  const {
+    root: projectRoot,
+    fts5: fts5Enabled,
+    clones: { enabled: clonesEnabled },
+  } = config ?? getCodemapConfig();
   const timeoutEnv = process.env.CODEMAP_PARSE_TIMEOUT_MS;
   if (
     timeoutEnv !== undefined &&
@@ -390,8 +405,12 @@ export function parseFilesParallel(
 
   if (filePaths.length <= INLINE_PARSE_MAX) {
     return Promise.resolve(
-      parseWorkerInput({ files: [...filePaths], projectRoot, fts5Enabled })
-        .results,
+      parseWorkerInput({
+        files: [...filePaths],
+        projectRoot,
+        fts5Enabled,
+        clonesEnabled,
+      }).results,
     );
   }
 
@@ -413,6 +432,7 @@ export function parseFilesParallel(
               slice,
               projectRoot,
               fts5Enabled,
+              clonesEnabled,
               timeoutEnv,
             )),
           );
