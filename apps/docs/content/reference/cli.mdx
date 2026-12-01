@@ -73,6 +73,39 @@ codemap query batch --file queries.json --summary --compact
 
 Outcome aliases (pass query flags through): `dead-code`, `deprecated`, `boundaries`, `hotspots` (→ `fan-in`), `coverage-gaps`.
 
+## verify
+
+`codemap verify` checks that the findings a review cites are real and current. It re-runs the recipe recorded in a decision surface against the current index and reports every cited `signal_id`.
+
+```bash
+codemap verify --surface <file> --cite <signal_id>
+codemap verify --surface <file> --doc review.md
+codemap verify --surface <file> --cite <signal_id> --doc review.md --json
+codemap verify --surface <file> --doc review.md --no-auto-index
+```
+
+A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. `--cite` and `--doc` compose, and an id cited twice is reported once.
+
+| Status    | Meaning                                                                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `valid`   | The row is still returned and its `evidence_hash` is unchanged.                                                                                              |
+| `stale`   | The row is still returned, but its evidence changed — cited code was edited, or the file moved (a line shift rewrites the file, so its content hash changes). |
+| `unknown` | The id is not in the surface (`reason: "not-in-surface"` — an invented or truncated id), or the re-run no longer returns it (`reason: "missing"`).            |
+
+Verify refreshes the index first, exactly like `query`; pass `--no-auto-index` to check against the index as it stands. Citations are re-run against the surface's own statement and recorded params, so an ad-hoc SQL surface is checked with the statement it was written from — a citation taken from a surface built from a _different_ statement is `unknown`.
+
+`--json` prints `{"surface", "surface_version", "ok", "counts": {"total", "valid", "stale", "unknown"}, "citations": [...]}`. Each citation carries `signal_id`, `status`, and `sources`, plus `recipe_id` and `row_key` when the id was in the surface.
+
+Exit codes:
+
+| Code | Meaning                                                                                                                                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Every citation is valid.                                                                                                                                                        |
+| `1`  | At least one citation is `stale` or `unknown`.                                                                                                                                  |
+| `2`  | Usage or config error: bad flags, no citations, an unreadable or version-mismatched surface, params that no longer bind, or a recipe that cannot be re-run.                      |
+
+A `2` is never reported as a citation verdict — a broken surface must not look like an unverified review.
+
 ## recipes
 
 ```bash
