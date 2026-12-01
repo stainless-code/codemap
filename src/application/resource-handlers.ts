@@ -15,6 +15,7 @@
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { assembleAgentContent, assembleMcpInstructions } from "./agent-content";
+import { withCompleteIndex } from "./index-guard";
 import {
   getQueryRecipeCatalogEntry,
   listQueryRecipeCatalog,
@@ -86,6 +87,24 @@ export function readResource(uri: string): ResourcePayload | undefined {
  * `GET /resources`. Mirrors what `ResourceTemplate.list` returns
  * for the recipes URI plus schema / skill / rule / mcp-instructions / files / symbols URIs.
  */
+/**
+ * {@link readResource} for the transports. `codemap://files/{path}` and
+ * `codemap://symbols/{name}` answer from index rows, so they go through the
+ * partial-index guard like every other whole-index reader; the static
+ * resources (recipes, schema, skill, rule, instructions) do not read the index.
+ */
+export async function readResourceGuarded(
+  uri: string,
+): Promise<ResourcePayload | undefined> {
+  if (uri.startsWith("codemap://files/")) {
+    return withCompleteIndex("codemap://files", () => readResource(uri));
+  }
+  if (uri.startsWith("codemap://symbols/")) {
+    return withCompleteIndex("codemap://symbols", () => readResource(uri));
+  }
+  return readResource(uri);
+}
+
 export function listResources(): { uri: string; description: string }[] {
   const out: { uri: string; description: string }[] = [
     {

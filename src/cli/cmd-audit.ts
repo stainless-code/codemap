@@ -7,6 +7,7 @@ import {
   V1_DELTAS,
 } from "../application/audit-engine";
 import type { AuditEnvelope } from "../application/audit-engine";
+import { withCompleteIndex } from "../application/index-guard";
 import { formatAuditSarif } from "../application/output-formatters";
 import type { AuditSarifDelta } from "../application/output-formatters";
 import { runCodemapIndex } from "../application/run-index";
@@ -351,50 +352,67 @@ export async function runAuditCmd(opts: {
   try {
     await bootstrapCodemap(opts);
 
-    const db = openDb();
-    try {
-      // Auto-incremental-index prelude — same code path as a bare `codemap`
-      // invocation. Sub-second when no source changed since last index.
-      // Default behaviour per the codemap rule's "re-index after editing source"
-      // discipline; --no-index is the escape hatch for frozen-DB CI scenarios.
-      if (!opts.noIndex) {
-        await runCodemapIndex(db, { mode: "incremental", quiet: true });
+    // Auto-incremental-index prelude — same code path as a bare `codemap`
+    // invocation. Sub-second when no source changed since last index.
+    // Default behaviour per the codemap rule's "re-index after editing source"
+    // discipline; --no-index is the escape hatch for frozen-DB CI scenarios.
+    // It keeps its own queue slot and lock, so it runs before the guard: a
+    // scoped index has no commit stamp, so this prelude already rebuilds fully
+    // and clears the partial marker.
+    if (!opts.noIndex) {
+      const writeDb = openDb();
+      try {
+        await runCodemapIndex(writeDb, { mode: "incremental", quiet: true });
+      } finally {
+        closeDb(writeDb);
       }
-
-      const result =
-        opts.base !== undefined
-          ? await runAuditFromRef({
-              db,
-              ref: opts.base,
-              perDeltaOverrides: opts.perDelta,
-              projectRoot: getProjectRoot(),
-              reindex: makeWorktreeReindex(),
-            })
-          : runAudit({
-              db,
-              baselines: resolveAuditBaselines({
-                db,
-                baselinePrefix: opts.baselinePrefix,
-                perDelta: opts.perDelta,
-              }),
-            });
-
-      if ("error" in result) {
-        emitAuditError(result.error, opts.format);
-        return;
-      }
-      renderAudit(result, { format: opts.format, summary: opts.summary });
-
-      // `--ci` gates the runner step on additions (non-zero exit).
-      if (opts.ci === true) {
-        const hasAdditions = Object.values(result.deltas).some(
-          (d) => d.added.length > 0,
-        );
-        if (hasAdditions) process.exitCode = 1;
-      }
-    } finally {
-      closeDb(db, { readonly: opts.noIndex });
     }
+
+    // With no prelude (`--no-index`), nothing may be written, so the guard
+    // refuses a partial index instead of upgrading it: the audit compares the
+    // whole tree against its baselines.
+    await withCompleteIndex(
+      "codemap audit",
+      async () => {
+        const db = openDb();
+        try {
+          const result =
+            opts.base !== undefined
+              ? await runAuditFromRef({
+                  db,
+                  ref: opts.base,
+                  perDeltaOverrides: opts.perDelta,
+                  projectRoot: getProjectRoot(),
+                  reindex: makeWorktreeReindex(),
+                })
+              : runAudit({
+                  db,
+                  baselines: resolveAuditBaselines({
+                    db,
+                    baselinePrefix: opts.baselinePrefix,
+                    perDelta: opts.perDelta,
+                  }),
+                });
+
+          if ("error" in result) {
+            emitAuditError(result.error, opts.format);
+            return;
+          }
+          renderAudit(result, { format: opts.format, summary: opts.summary });
+
+          // `--ci` gates the runner step on additions (non-zero exit).
+          if (opts.ci === true) {
+            const hasAdditions = Object.values(result.deltas).some(
+              (d) => d.added.length > 0,
+            );
+            if (hasAdditions) process.exitCode = 1;
+          }
+        } finally {
+          closeDb(db, { readonly: true });
+        }
+      },
+      { allowUpgrade: false },
+    );
   } catch (err) {
     emitAuditError(
       err instanceof Error ? err.message : String(err),

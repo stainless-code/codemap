@@ -1,99 +1,28 @@
 import { existsSync } from "node:fs";
 
-import { closeDb, getMeta, openReadonlyDb, schemaNeedsRebuild } from "../db";
-import type { CodemapDatabase } from "../db";
-import { getCodemapConfig } from "../runtime";
-import {
-  getChangedFiles,
-  getCurrentCommit,
-  runtimeIndexContext,
-} from "./index-engine";
-import type { IndexContext } from "./index-engine";
-import {
-  computeIndexFingerprint,
-  readIndexFingerprint,
-} from "./index-fingerprint";
+import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
+import { getCodemapConfig, getDatabasePath } from "../runtime";
+import type { IndexCoverage } from "./index-coverage";
+import { readCoveredFiles, readIndexCoverage } from "./index-coverage";
 import { readCheapIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
+import { uncoveredPlanRefusal, withCompleteIndex } from "./index-guard";
+import { inspectIndex } from "./index-inspection";
+import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
+import { runScopedIndexQuery } from "./scoped-index";
+import type { PreparedQueryScope } from "./scoped-index";
 import type { IndexResult } from "./types";
 import { drainWatchSync, getWatchSyncState } from "./watcher";
 
-function inspectIndex(
-  db: CodemapDatabase,
-  { config }: IndexContext,
-): "full" | "incremental" | undefined {
-  if (
-    schemaNeedsRebuild(db) ||
-    !db
-      .query(
-        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'",
-      )
-      .get() ||
-    getMeta(db, "schema_version") === undefined ||
-    getMeta(db, "last_indexed_commit") === undefined
-  ) {
-    return "full";
-  }
-
-  const previous = readIndexFingerprint(db);
-  const current = computeIndexFingerprint(
-    config,
-    getCurrentCommit(config.root),
-  );
-  // Resolver inputs — the configured tsconfig, every file it `extends`, and
-  // every in-root and ancestor package.json — live in `extraction`. Any refresh
-  // re-syncs the module resolver from that same snapshot before resolving
-  // imports, so the `resolved_path` values match the fingerprint that is
-  // persisted.
-  if (previous?.extraction !== current.extraction) return "full";
-
-  const diff = getChangedFiles(db, config);
-  if (diff === null) return "full";
-  if (
-    previous.boundaries !== current.boundaries ||
-    previous.rules !== current.rules ||
-    previous.churn !== current.churn ||
-    diff.changed.length > 0 ||
-    diff.deleted.length > 0
-  ) {
-    return "incremental";
-  }
-}
-
 /**
- * Freshness verdict for a read-only preview over an already-open index.
- *
- * A preview must not write, so it cannot refresh. `stale` means the index is
- * behind by additions or input changes: a run would refill those rows, and a
- * scoped index built from the stale file set would miss them. A deletion is
- * stale too: a refresh re-resolves unchanged importers of a deleted file, so
- * their edges can move to files the stale index never links. `inputs-only`
- * means no file was added, changed or deleted, only derived-table inputs such
- * as churn or boundaries. A refreshed run only rewrites those rows, so the
- * preview may keep using the index and still be a superset of what the run
- * reads.
+ * What the run is anchored on, when the caller knows. A recipe run passes its
+ * anchor and bound params so the planner can index only the files it reads;
+ * ad-hoc SQL omits it and always takes the full-index path.
  */
-export type PlanIndexFreshness = "current" | "inputs-only" | "stale";
-
-/** See {@link PlanIndexFreshness}. Reuses the query path's freshness checks. */
-export function inspectPlanIndex(
-  db: CodemapDatabase,
-  context: IndexContext = runtimeIndexContext(),
-): PlanIndexFreshness {
-  try {
-    const mode = inspectIndex(db, context);
-    if (mode === undefined) return "current";
-    if (mode === "full") return "stale";
-    const diff = getChangedFiles(db, context.config);
-    if (diff === null || diff.changed.length > 0 || diff.deleted.length > 0) {
-      return "stale";
-    }
-    return "inputs-only";
-  } catch {
-    // A probe that cannot complete is not evidence of freshness.
-    return "stale";
-  }
+export interface PreparedQueryOptions {
+  noAutoIndex?: boolean | undefined;
+  scope?: PreparedQueryScope | undefined;
 }
 
 function watcherHasWork(): boolean {
@@ -106,28 +35,55 @@ function watcherHasWork(): boolean {
  * the callback: it may print rows or write a baseline, so replaying it would
  * duplicate output and side effects. Watcher contention and a refresh that
  * landed after the callback are handled by the next query, not by a retry.
+ *
+ * With a recipe `scope` and no usable index, the run is answered from a scoped
+ * index: exactly the files the planner names are indexed as one increment of
+ * the persistent index, and the result carries partial coverage. An existing
+ * full index keeps the ordinary incremental refresh.
  */
 export async function readPreparedQuery<T>(
   read: (freshness: IndexFreshness | null) => T,
-  noAutoIndex?: boolean,
+  options: boolean | PreparedQueryOptions = {},
 ): Promise<T> {
+  const opts: PreparedQueryOptions =
+    typeof options === "boolean" ? { noAutoIndex: options } : options;
   const config = getCodemapConfig();
   if (config.databasePath === ":memory:") return read(null);
-  if (noAutoIndex === true || !config.autoIndex) {
-    if (existsSync(config.databasePath)) {
-      const db = openReadonlyDb();
-      try {
-        if (schemaNeedsRebuild(db)) {
-          throw new Error(
-            "The index is from an older build. Run `codemap --full`.",
-          );
-        }
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    }
-    return read(null);
+  if (opts.noAutoIndex === true || !config.autoIndex) {
+    // Nothing may be written, so a partial index answers only a run whose own
+    // plan it already covers; every other run goes through the guard, which
+    // refuses with the `codemap --full` hint. `allowUpgrade: false` closes the
+    // race where the index turned partial between this probe and the guard:
+    // the flag promises no writes, not a rebuild.
+    const allowPartial = planIsCovered(opts.scope);
+    return withCompleteIndex(
+      "This query",
+      () => {
+        assertSchemaIsCurrent(config.databasePath);
+        // An allowed run on a partial index still reports what it covers: the
+        // partial answer stays visible instead of looking like the whole tree.
+        return allowPartial ? read(readCheapIndexFreshness()) : read(null);
+      },
+      { allowPartial, allowUpgrade: false },
+    );
   }
+
+  if (opts.scope !== undefined && !watcherHasWork()) {
+    const scoped = await runScopedIndexQuery(opts.scope, (run) => {
+      const freshness = readCheapIndexFreshness();
+      if (freshness === null) return read(null);
+      return read({
+        ...freshness,
+        auto_indexed: {
+          mode: run.mode,
+          files: run.files,
+          elapsed_ms: run.elapsed_ms,
+        },
+      });
+    });
+    if (scoped !== undefined) return scoped.read;
+  }
+
   const started = performance.now();
   let watchDeadline: number | undefined;
   let refresh: IndexResult | null = null;
@@ -147,7 +103,15 @@ export async function readPreparedQuery<T>(
     const result = await runCodemapIndexIfNeeded(
       (db, context) => {
         watcherPending = watcherHasWork();
-        return watcherPending ? undefined : inspectIndex(db, context);
+        if (watcherPending) return undefined;
+        // A partial index must never answer a run the scoped path declined
+        // (a whole-repo recipe, or a plan the planner cannot scope). Trust the
+        // coverage marker over the commit stamp: only a full rebuild covers
+        // the tree. This is the whole-index guard's upgrade done inside the
+        // slot this loop already holds — the guard cannot wrap this loop
+        // without nesting the index queue.
+        if (readIndexCoverage(db).coverage === "partial") return "full";
+        return inspectIndex(db, context);
       },
       (indexed) => {
         refresh = indexed ?? refresh;
@@ -171,6 +135,73 @@ export async function readPreparedQuery<T>(
       },
     );
     if (result !== deferred) return result;
+  }
+}
+
+/**
+ * Whether a run with automatic indexing off may read from a partial index: only
+ * when the index covers every file the run's plan names, which is what makes
+ * `{ allowPartial: true }` honest at the guard. A partial index answered
+ * outside its coverage returns empty or incomplete rows with exit code 0, so
+ * anything else refuses here — with the uncovered files named, which only this
+ * caller can work out.
+ */
+function planIsCovered(scope: PreparedQueryScope | undefined): boolean {
+  const databasePath = getDatabasePath();
+  if (!existsSync(databasePath)) return false;
+  let coverage: IndexCoverage;
+  let covered: string[] = [];
+  try {
+    const db = openReadonlyDb();
+    try {
+      coverage = readIndexCoverage(db);
+      if (coverage.coverage === "partial") covered = readCoveredFiles(db);
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  } catch {
+    // An unreadable index is reported by the query path itself.
+    return false;
+  }
+  if (coverage.coverage !== "partial") return false;
+  const planFiles = scope === undefined ? undefined : scopedPlanFiles(scope);
+  const coveredSet = new Set(covered);
+  const uncovered =
+    planFiles === undefined
+      ? []
+      : planFiles.filter((file) => !coveredSet.has(file));
+  if (planFiles !== undefined && uncovered.length === 0) return true;
+  throw uncoveredPlanRefusal(coverage, uncovered);
+}
+
+/** Refuse an index older than this build before any run reads it. */
+function assertSchemaIsCurrent(databasePath: string): void {
+  if (!existsSync(databasePath)) return;
+  const db = openReadonlyDb();
+  try {
+    if (schemaNeedsRebuild(db)) {
+      throw new Error(
+        "The index is from an older build. Run `codemap --full`.",
+      );
+    }
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+/** The files a scoped plan names, or `undefined` when the run is whole-repo. */
+function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
+  try {
+    const plan = buildQueryPlan({
+      anchor: scope.anchor,
+      params: scope.params,
+      sql: scope.sql,
+      plan: scope.plan,
+      autoIndex: false,
+    });
+    return plan.mode === "scoped" ? plan.files : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -200,4 +231,18 @@ export function reportQueryFreshness(freshness: IndexFreshness | null): void {
     // eslint-disable-next-line no-console -- CLI status goes to stderr
     console.error(freshness.warning);
   }
+  if (freshness?.coverage.coverage === "partial") {
+    // eslint-disable-next-line no-console -- CLI status goes to stderr
+    console.error(formatCoverageLine(freshness.coverage));
+  }
+}
+
+/** One line naming how much of the repo a partial index covers, and for what. */
+export function formatCoverageLine(coverage: IndexCoverage): string {
+  const ratio = `${coverage.indexed_files} of ${coverage.include_set_files} files`;
+  const anchors =
+    coverage.anchors.length > 0
+      ? ` (scoped to ${coverage.anchors.join(", ")})`
+      : "";
+  return `Index coverage: ${coverage.coverage} — ${ratio} indexed${anchors}.`;
 }

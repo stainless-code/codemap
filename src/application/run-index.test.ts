@@ -545,7 +545,7 @@ describe("runCodemapIndex", () => {
         const liveConfig = getCodemapConfig();
         // A second request during the reindex must see the live project:
         // base.ts exists only in the extracted base snapshot.
-        const liveValidate = handleValidate({ paths: ["base.ts"] });
+        const liveValidate = await handleValidate({ paths: ["base.ts"] });
         expect(liveValidate).toEqual({
           ok: true,
           format: "json",
@@ -572,7 +572,9 @@ describe("runCodemapIndex", () => {
           expect(spy).toHaveBeenCalled();
           expect(getProjectRoot()).toBe(liveConfig.root);
           expect(getCodemapConfig()).toBe(liveConfig);
-          expect(handleValidate({ paths: ["base.ts"] })).toEqual(liveValidate);
+          expect(await handleValidate({ paths: ["base.ts"] })).toEqual(
+            liveValidate,
+          );
         } finally {
           resume.resolve();
           spy.mockRestore();

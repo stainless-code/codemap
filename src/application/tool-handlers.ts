@@ -55,8 +55,10 @@ import { formatGateResult, GATE_FORMATS, runGates } from "./gate-engine";
 import type { GateEnvelope, GateFormat } from "./gate-engine";
 import { findImpact } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
+import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
+import { withCompleteIndex } from "./index-guard";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { BadgeStyle } from "./output-formatters";
@@ -91,6 +93,7 @@ import type {
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
 import { runCodemapIndex } from "./run-index";
+import type { PreparedQueryScope } from "./scoped-index";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
 import {
@@ -133,16 +136,24 @@ export type PreparedToolResult = ToolResult & {
 
 export async function withPreparedQuery(
   query: () => ToolResult,
+  scope?: PreparedQueryScope | undefined,
 ): Promise<PreparedToolResult> {
   try {
-    return await readPreparedQuery((freshness) => {
-      const result = query();
-      return freshness === null
-        ? result
-        : { ...result, queryFreshness: freshness };
-    });
+    return await readPreparedQuery(
+      (freshness) => {
+        const result = query();
+        return freshness === null
+          ? result
+          : { ...result, queryFreshness: freshness };
+      },
+      { scope },
+    );
   } catch (error) {
-    return err(error instanceof Error ? error.message : String(error), 500);
+    return err(
+      error instanceof Error ? error.message : String(error),
+      // A partial-index refusal is the caller's to fix with `codemap --full`.
+      error instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -534,7 +545,11 @@ type GateToolResult =
 export async function handleGate(args: GateArgs): Promise<GateToolResult> {
   try {
     const { gates, root } = getCodemapConfig();
-    const envelope = await runGates(gates, root, args.base);
+    // Gate rows are counts over the whole tree; a subset would report `pass`
+    // for files the index never saw, so the guard owns this read.
+    const envelope = await withCompleteIndex("codemap gate", () =>
+      runGates(gates, root, args.base),
+    );
     const { format = "json" } = args;
     if (format === "json") return { ok: true, format, payload: envelope };
     return {
@@ -590,49 +605,69 @@ export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
   const watchKeepsIndexFresh = isWatchActive() && args.no_index !== false;
   const shouldRunPrelude = !args.no_index && !watchKeepsIndexFresh;
   try {
-    const db = openDb();
-    try {
-      if (shouldRunPrelude) {
+    // The prelude is an index-run entry point, so it keeps its own queue slot
+    // and lock: the guard cannot wrap it without nesting both. It also settles
+    // the partial case by itself — a scoped index has no commit stamp, so the
+    // incremental diff falls back to a full rebuild and clears the marker.
+    if (shouldRunPrelude) {
+      const db = openDb();
+      try {
         await runCodemapIndex(db, { mode: "incremental", quiet: true });
+      } finally {
+        closeDb(db);
       }
-      const perDelta: Record<string, string> = {};
-      if (args.baselines) {
-        for (const [k, v] of Object.entries(args.baselines)) {
-          if (typeof v === "string") perDelta[k] = v;
-        }
-      }
-      const result =
-        args.base !== undefined
-          ? await runAuditFromRef({
-              db,
-              ref: args.base,
-              perDeltaOverrides: perDelta,
-              projectRoot: getProjectRoot(),
-              reindex: makeWorktreeReindex(),
-            })
-          : runAudit({
-              db,
-              baselines: resolveAuditBaselines({
-                db,
-                baselinePrefix: args.baseline_prefix,
-                perDelta,
-              }),
-            });
-      if ("error" in result) {
-        return err(result.error);
-      }
-      if (args.summary) {
-        return ok(collapseAuditEnvelopeForSummary(result));
-      }
-      return ok(result);
-    } finally {
-      // Mark the connection readonly when no write happened — same
-      // condition as `shouldRunPrelude`. Without this, closeDb runs a
-      // checkpoint pass that's wasted on a watcher-fresh DB.
-      closeDb(db, { readonly: !shouldRunPrelude });
     }
+    // With no prelude — `--no-index`, or a watcher that owns the refresh —
+    // nothing may be written, so a partial index is refused rather than
+    // upgraded: the audit compares the whole tree against the baselines.
+    return await withCompleteIndex(
+      "codemap audit",
+      async () => {
+        const db = openDb();
+        try {
+          const perDelta: Record<string, string> = {};
+          if (args.baselines) {
+            for (const [k, v] of Object.entries(args.baselines)) {
+              if (typeof v === "string") perDelta[k] = v;
+            }
+          }
+          const result =
+            args.base !== undefined
+              ? await runAuditFromRef({
+                  db,
+                  ref: args.base,
+                  perDeltaOverrides: perDelta,
+                  projectRoot: getProjectRoot(),
+                  reindex: makeWorktreeReindex(),
+                })
+              : runAudit({
+                  db,
+                  baselines: resolveAuditBaselines({
+                    db,
+                    baselinePrefix: args.baseline_prefix,
+                    perDelta,
+                  }),
+                });
+          if ("error" in result) {
+            return err(result.error);
+          }
+          if (args.summary) {
+            return ok(collapseAuditEnvelopeForSummary(result));
+          }
+          return ok(result);
+        } finally {
+          // The connection only reads now; the prelude wrote on its own
+          // handle, and a checkpoint pass on a watcher-fresh DB is wasted.
+          closeDb(db, { readonly: true });
+        }
+      },
+      { allowUpgrade: false },
+    );
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -652,22 +687,29 @@ export interface ContextArgs {
   include_codebase_map?: boolean;
 }
 
-export function handleContext(args: ContextArgs): ToolResult {
+export async function handleContext(args: ContextArgs): Promise<ToolResult> {
   try {
-    const db = openDb();
-    try {
-      const envelope = buildContextEnvelope(db, getProjectRoot(), {
-        compact: args.compact === true,
-        intent: args.intent ?? null,
-        include_snippets: args.include_snippets,
-        include_codebase_map: args.include_codebase_map,
-      });
-      return ok(envelope);
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+    // Hubs, markers and the codebase map are whole-tree answers: a scoped index
+    // would summarize a subset, so the guard owns this read too.
+    const envelope = await withCompleteIndex("codemap context", () => {
+      const db = openDb();
+      try {
+        return buildContextEnvelope(db, getProjectRoot(), {
+          compact: args.compact === true,
+          intent: args.intent ?? null,
+          include_snippets: args.include_snippets,
+          include_codebase_map: args.include_codebase_map,
+        });
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
+    return ok(envelope);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -681,17 +723,24 @@ export interface ValidateArgs {
   paths?: string[];
 }
 
-export function handleValidate(args: ValidateArgs): ToolResult {
+export async function handleValidate(args: ValidateArgs): Promise<ToolResult> {
   try {
-    const db = openDb();
-    try {
-      const rows = computeValidateRows(db, getProjectRoot(), args.paths ?? []);
-      return ok(rows);
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+    // "In sync" is a claim about every file; a partial index would speak for a
+    // subset, so the guard answers or refuses.
+    const rows = await withCompleteIndex("codemap validate", () => {
+      const db = openDb();
+      try {
+        return computeValidateRows(db, getProjectRoot(), args.paths ?? []);
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
+    return ok(rows);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -829,8 +878,8 @@ export interface ShowArgs {
   with_fts?: boolean;
 }
 
-export function handleShow(args: ShowArgs, root: string): ToolResult {
-  return handleShowLike(args, root, (lookup) => {
+export function handleShow(args: ShowArgs, root: string): Promise<ToolResult> {
+  return handleShowLike("codemap show", args, root, (lookup) => {
     const result = buildShowResult(lookup.matches);
     if (lookup.warning !== undefined) result.warning = lookup.warning;
     return result;
@@ -855,8 +904,11 @@ export interface SnippetArgs {
   with_fts?: boolean;
 }
 
-export function handleSnippet(args: SnippetArgs, root: string): ToolResult {
-  return handleShowLike(args, root, (lookup, db) => {
+export function handleSnippet(
+  args: SnippetArgs,
+  root: string,
+): Promise<ToolResult> {
+  return handleShowLike("codemap snippet", args, root, (lookup, db) => {
     const result = buildSnippetResult({
       db,
       matches: lookup.matches,
@@ -867,30 +919,38 @@ export function handleSnippet(args: SnippetArgs, root: string): ToolResult {
   });
 }
 
-function handleShowLike<T>(
+async function handleShowLike<T>(
+  read: string,
   args: ShowArgs,
   root: string,
   build: (
     lookup: ReturnType<typeof executeShowLookup>,
     db: ReturnType<typeof openDb>,
   ) => T,
-): ToolResult {
+): Promise<ToolResult> {
   try {
     const mode = resolveShowLookupMode(args, root);
     if (!mode.ok) return err(mode.error, 400);
 
-    const db = openDb();
-    try {
-      const lookup = executeShowLookup(db, mode, {
-        withFtsCli: args.with_fts === true,
-        exactKind: args.kind,
-      });
-      return ok(build(lookup, db));
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+    // A lookup over a scoped index would answer for the files a plan happened
+    // to cover, so the guard owns the read.
+    return await withCompleteIndex(read, () => {
+      const db = openDb();
+      try {
+        const lookup = executeShowLookup(db, mode, {
+          withFtsCli: args.with_fts === true,
+          exactKind: args.kind,
+        });
+        return ok(build(lookup, db));
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -910,31 +970,39 @@ export interface AffectedArgs {
   max_depth?: number;
 }
 
-export function handleAffected(args: AffectedArgs, root: string): ToolResult {
+export async function handleAffected(
+  args: AffectedArgs,
+  root: string,
+): Promise<ToolResult> {
   try {
-    const pathsResult = resolveAffectedChangedPaths({
-      root,
-      paths: args.paths,
-      changedSince: args.changed_since,
-      errorStyle: "agent",
-    });
-    if (!pathsResult.ok) return err(pathsResult.error);
+    return await withCompleteIndex("codemap affected", () => {
+      const pathsResult = resolveAffectedChangedPaths({
+        root,
+        paths: args.paths,
+        changedSince: args.changed_since,
+        errorStyle: "agent",
+      });
+      if (!pathsResult.ok) return err(pathsResult.error);
 
-    const result = executeAffectedTests({
-      root,
-      changedPaths: pathsResult.paths,
-      testGlob: args.test_glob,
-      maxDepth: args.max_depth,
+      const result = executeAffectedTests({
+        root,
+        changedPaths: pathsResult.paths,
+        testGlob: args.test_glob,
+        maxDepth: args.max_depth,
+      });
+      if (!result.ok) {
+        return err(result.error, result.kind === "internal" ? 500 : undefined);
+      }
+      if (pathsResult.paths.length > 0) {
+        tryRecordRecipeRun("affected-tests");
+      }
+      return ok(result.rows, result.warning);
     });
-    if (!result.ok) {
-      return err(result.error, result.kind === "internal" ? 500 : undefined);
-    }
-    if (pathsResult.paths.length > 0) {
-      tryRecordRecipeRun("affected-tests");
-    }
-    return ok(result.rows, result.warning);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -960,33 +1028,39 @@ export interface ImpactArgs {
   summary?: boolean;
 }
 
-export function handleImpact(args: ImpactArgs): ToolResult {
+export async function handleImpact(args: ImpactArgs): Promise<ToolResult> {
   try {
-    const db = openDb();
-    try {
-      const inPath =
-        args.in !== undefined && args.in.length > 0
-          ? toProjectRelative(getProjectRoot(), args.in)
-          : undefined;
-      const result = findImpact(db, {
-        target: args.target,
-        direction: args.direction,
-        via: args.via,
-        depth: args.depth,
-        limit: args.limit,
-        inPath,
-      });
-      // mirrors cmd-impact.ts: trim `matches`, keep `summary.nodes`.
-      const payload =
-        args.summary === true
+    // The walk reads edges the scoped plans may never have written for the rest
+    // of the tree, so a blast radius over a partial index is not an answer.
+    const payload = await withCompleteIndex("codemap impact", () => {
+      const db = openDb();
+      try {
+        const inPath =
+          args.in !== undefined && args.in.length > 0
+            ? toProjectRelative(getProjectRoot(), args.in)
+            : undefined;
+        const result = findImpact(db, {
+          target: args.target,
+          direction: args.direction,
+          via: args.via,
+          depth: args.depth,
+          limit: args.limit,
+          inPath,
+        });
+        // mirrors cmd-impact.ts: trim `matches`, keep `summary.nodes`.
+        return args.summary === true
           ? { ...result, matches: [] as typeof result.matches }
           : result;
-      return ok(payload);
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
+    return ok(payload);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -1008,33 +1082,41 @@ export interface TraceArgs {
   budget_chars?: number;
 }
 
-export function handleTrace(args: TraceArgs, root: string): ToolResult {
+export async function handleTrace(
+  args: TraceArgs,
+  root: string,
+): Promise<ToolResult> {
   try {
-    const pathResult = executeCallPath({
-      root,
-      from: args.from,
-      to: args.to,
-      maxDepth: args.max_depth,
-      via: args.via,
+    return await withCompleteIndex("codemap trace", () => {
+      const pathResult = executeCallPath({
+        root,
+        from: args.from,
+        to: args.to,
+        maxDepth: args.max_depth,
+        via: args.via,
+      });
+      if (!pathResult.ok) {
+        return err(
+          pathResult.error,
+          pathResult.kind === "internal" ? 500 : undefined,
+        );
+      }
+      const payload = composeTraceResult({
+        root,
+        from: args.from,
+        to: args.to,
+        via: args.via,
+        path: pathResult.rows,
+        budgetChars: args.budget_chars,
+      });
+      tryRecordRecipeRun("call-path");
+      return ok(payload);
     });
-    if (!pathResult.ok) {
-      return err(
-        pathResult.error,
-        pathResult.kind === "internal" ? 500 : undefined,
-      );
-    }
-    const payload = composeTraceResult({
-      root,
-      from: args.from,
-      to: args.to,
-      via: args.via,
-      path: pathResult.rows,
-      budgetChars: args.budget_chars,
-    });
-    tryRecordRecipeRun("call-path");
-    return ok(payload);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -1054,25 +1136,33 @@ export interface ExploreArgs {
   budget_chars?: number;
 }
 
-export function handleExplore(args: ExploreArgs, root: string): ToolResult {
+export async function handleExplore(
+  args: ExploreArgs,
+  root: string,
+): Promise<ToolResult> {
   try {
-    const composed = composeExploreResult({
-      root,
-      names: args.names,
-      depth: args.depth,
-      kind: args.kind,
-      budgetChars: args.budget_chars,
+    return await withCompleteIndex("codemap explore", () => {
+      const composed = composeExploreResult({
+        root,
+        names: args.names,
+        depth: args.depth,
+        kind: args.kind,
+        budgetChars: args.budget_chars,
+      });
+      if (!composed.ok) {
+        return err(
+          composed.error,
+          composed.kind === "internal" ? 500 : undefined,
+        );
+      }
+      tryRecordRecipeRun("symbol-neighborhood");
+      return ok(composed.result);
     });
-    if (!composed.ok) {
-      return err(
-        composed.error,
-        composed.kind === "internal" ? 500 : undefined,
-      );
-    }
-    tryRecordRecipeRun("symbol-neighborhood");
-    return ok(composed.result);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 
@@ -1092,30 +1182,38 @@ export interface NodeArgs {
   budget_chars?: number;
 }
 
-export function handleNode(args: NodeArgs, root: string): ToolResult {
+export async function handleNode(
+  args: NodeArgs,
+  root: string,
+): Promise<ToolResult> {
   try {
-    const inPath =
-      args.in !== undefined && args.in.length > 0
-        ? toProjectRelative(root, args.in)
-        : undefined;
-    const composed = composeNodeResult({
-      root,
-      name: args.name,
-      kind: args.kind,
-      inPath,
-      includeSnippets: args.include_snippets,
-      budgetChars: args.budget_chars,
+    return await withCompleteIndex("codemap node", () => {
+      const inPath =
+        args.in !== undefined && args.in.length > 0
+          ? toProjectRelative(root, args.in)
+          : undefined;
+      const composed = composeNodeResult({
+        root,
+        name: args.name,
+        kind: args.kind,
+        inPath,
+        includeSnippets: args.include_snippets,
+        budgetChars: args.budget_chars,
+      });
+      if (!composed.ok) {
+        return err(
+          composed.error,
+          composed.kind === "internal" ? 500 : undefined,
+        );
+      }
+      tryRecordRecipeRun("symbol-neighborhood");
+      return ok(composed.result);
     });
-    if (!composed.ok) {
-      return err(
-        composed.error,
-        composed.kind === "internal" ? 500 : undefined,
-      );
-    }
-    tryRecordRecipeRun("symbol-neighborhood");
-    return ok(composed.result);
   } catch (e) {
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return err(
+      e instanceof Error ? e.message : String(e),
+      e instanceof PartialIndexError ? 400 : 500,
+    );
   }
 }
 

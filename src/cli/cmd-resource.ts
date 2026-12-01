@@ -1,3 +1,4 @@
+import { withCompleteIndex } from "../application/index-guard";
 import {
   buildFileRollup,
   buildSchemaCatalog,
@@ -85,7 +86,11 @@ export async function runFileCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    const payload = buildFileRollup(opts.path);
+    // Same guard as the `codemap://files/{path}` resource: a partial index
+    // would answer "unknown file" for a file it simply did not index.
+    const payload = await withCompleteIndex("codemap file", () =>
+      buildFileRollup(opts.path),
+    );
     if (payload === undefined) {
       emitJsonError(unknownFileResourceError(opts.path));
       return;
@@ -237,7 +242,10 @@ export async function runSymbolsCmd(
 ): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    const payload = buildSymbolLookup(opts.name, opts.inPath);
+    // Same guard as the `codemap://symbols/{name}` resource (see `codemap file`).
+    const payload = await withCompleteIndex("codemap symbols", () =>
+      buildSymbolLookup(opts.name, opts.inPath),
+    );
     if (payload === undefined) {
       emitJsonError(unknownSymbolResourceError(opts.name, opts.inPath));
       return;

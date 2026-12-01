@@ -9,6 +9,7 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import * as resolverModule from "../resolver";
+import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { buildQueryPlan } from "./query-planner";
 
@@ -188,5 +189,73 @@ describe("query-planner — specifier scan", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("query-planner — file anchor importers without an index", () => {
+  it("walks the reverse closure on disk, through barrel files", () => {
+    write(
+      "src/lib/base.ts",
+      'export function base(): string {\n  return "b";\n}\n',
+    );
+    // A barrel re-exports the anchor: it imports the target, so it is one hop
+    // away and the next hop has to resolve the barrel's own specifier.
+    write(
+      "src/lib/index.ts",
+      'export { base } from "./base";\nexport const lib = 1;\n',
+    );
+    write(
+      "src/app/uses.ts",
+      'import { base } from "../lib";\nexport const uses = base;\n',
+    );
+    write(
+      "src/app/uses.test.ts",
+      'import { uses } from "./uses";\nexpect(uses).toBeDefined();\n',
+    );
+    configureResolver(root, null);
+    const plan = buildQueryPlan({
+      anchor: "file",
+      params: { changed_files: "src/lib/base.ts", max_depth: 50 },
+      plan: { scope: "importers", depthParam: "max_depth", prefixParams: [] },
+      root,
+      databasePath: join(root, "state", "index.db"),
+    });
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toEqual([
+      "src/app/uses.test.ts",
+      "src/app/uses.ts",
+      "src/lib/base.ts",
+      "src/lib/index.ts",
+    ]);
+  });
+});
+
+describe("query-planner — deleted directory imports", () => {
+  it('follows `import "."` to a deleted directory\'s index file', () => {
+    // `local.ts` imports its own directory, which resolved to `index.ts`
+    // before that file was deleted. The resolver reads the filesystem, so it
+    // cannot confirm the importer; the specifier is compared with the gone
+    // path instead.
+    write("src/lib/local.ts", 'import ".";\nexport const local = 1;\n');
+    write("src/lib/index.ts", "export const lib = 1;\n");
+    rmSync(join(root, "src/lib/index.ts"));
+    configureResolver(root, null);
+    const plan = planFileAnchor("src/lib/index.ts");
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toContain("src/lib/local.ts");
+  });
+
+  it("ignores a `..` specifier that would escape the project root", () => {
+    // `local.ts` sits at the root, so `..` normalizes above it. The gone-path
+    // comparison must keep rejecting that, or any deleted anchor would match.
+    write("local.ts", 'import "..";\nexport const local = 1;\n');
+    write("src/lib/uses.ts", 'import "./index";\nexport const uses = 1;\n');
+    write("src/lib/index.ts", "export const lib = 1;\n");
+    rmSync(join(root, "src/lib/index.ts"));
+    configureResolver(root, null);
+    const plan = planFileAnchor("src/lib/index.ts");
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toContain("src/lib/uses.ts");
+    expect(plan.files).not.toContain("local.ts");
   });
 });

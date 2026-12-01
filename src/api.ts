@@ -37,6 +37,10 @@ export type {
   IndexTableStats,
 } from "./application/types";
 export type { IndexFreshness } from "./application/index-freshness";
+export type {
+  IndexCoverage,
+  IndexCoverageState,
+} from "./application/index-coverage";
 export type { GateEnvelope, GateFormat } from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";

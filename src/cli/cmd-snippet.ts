@@ -1,3 +1,4 @@
+import { withCompleteIndex } from "../application/index-guard";
 import { buildSnippetResult } from "../application/show-engine";
 import type { SnippetResult } from "../application/show-engine";
 import {
@@ -102,49 +103,57 @@ export async function runSnippetCmd(opts: SnippetOpts): Promise<void> {
       return;
     }
 
-    const db = openDb();
-    try {
-      const { matches, warning } = executeShowLookup(db, mode, {
-        withFtsCli: opts.withFts,
-        exactKind: opts.kind,
-      });
-      if (warning !== undefined) {
-        console.error(`codemap snippet: ${warning}`);
-      }
+    // Same guard as `show`: a scoped index cannot answer a whole-tree lookup.
+    await withCompleteIndex("codemap snippet", () => {
+      const db = openDb();
+      try {
+        const { matches, warning } = executeShowLookup(db, mode, {
+          withFtsCli: opts.withFts,
+          exactKind: opts.kind,
+        });
+        if (warning !== undefined) {
+          console.error(`codemap snippet: ${warning}`);
+        }
 
-      const isQuery = mode.kind === "query";
-      if (matches.length === 0) {
-        if (isQuery) {
-          const empty = buildSnippetResult({ db, matches, projectRoot });
-          if (warning !== undefined) empty.warning = warning;
-          if (opts.json) {
-            console.log(JSON.stringify(empty));
+        const isQuery = mode.kind === "query";
+        if (matches.length === 0) {
+          if (isQuery) {
+            const empty = buildSnippetResult({ db, matches, projectRoot });
+            if (warning !== undefined) empty.warning = warning;
+            if (opts.json) {
+              console.log(JSON.stringify(empty));
+              return;
+            }
+            console.error(
+              `codemap snippet: no symbols matched --query "${opts.query}". Try \`codemap show --query '${opts.query}' --print-sql\`.`,
+            );
+            process.exitCode = 1;
             return;
           }
-          console.error(
-            `codemap snippet: no symbols matched --query "${opts.query}". Try \`codemap show --query '${opts.query}' --print-sql\`.`,
+          const inPath = mode.kind === "exact" ? mode.inPath : undefined;
+          emitErrorMaybeJson(
+            buildExactNameEmptyMessage(
+              "snippet",
+              opts.name!,
+              opts.kind,
+              inPath,
+            ),
+            opts.json,
           );
-          process.exitCode = 1;
           return;
         }
-        const inPath = mode.kind === "exact" ? mode.inPath : undefined;
-        emitErrorMaybeJson(
-          buildExactNameEmptyMessage("snippet", opts.name!, opts.kind, inPath),
-          opts.json,
-        );
-        return;
-      }
 
-      const result = buildSnippetResult({ db, matches, projectRoot });
-      if (warning !== undefined) result.warning = warning;
-      if (opts.json) {
-        console.log(JSON.stringify(result));
-        return;
+        const result = buildSnippetResult({ db, matches, projectRoot });
+        if (warning !== undefined) result.warning = warning;
+        if (opts.json) {
+          console.log(JSON.stringify(result));
+          return;
+        }
+        renderSnippetTerminal(result);
+      } finally {
+        closeDb(db, { readonly: true });
       }
-      renderSnippetTerminal(result);
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, opts.json);

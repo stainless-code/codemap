@@ -12,23 +12,31 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
-import { closeDb, createTables, insertFile, openDb } from "../db";
+import { closeDb, createTables, insertFile, openDb, setMeta } from "../db";
 import { upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
 import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
 import {
+  META_COVERAGE_FILES,
+  META_COVERAGE_STATE,
+  readIndexCoverage,
+} from "./index-coverage";
+import { buildRecipeScope } from "./query-recipes";
+import {
   handleApply,
   handleApplyDiffInput,
   handleApplyRows,
   handleContext,
+  handleImpact,
   handleIngestCoverage,
   handleQuery,
   withPreparedQuery,
   handleQueryRecipe,
   handleShow,
   handleSnippet,
+  handleValidate,
 } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -583,15 +591,18 @@ describe("handleQueryRecipe params", () => {
 });
 
 describe("handleShow / handleSnippet — field-qualified query", () => {
-  it("show query zero-match returns {matches:[]} not error", () => {
-    const result = handleShow({ query: "name:NoSuchSymbol" }, projectRoot);
+  it("show query zero-match returns {matches:[]} not error", async () => {
+    const result = await handleShow(
+      { query: "name:NoSuchSymbol" },
+      projectRoot,
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.payload).toEqual({ matches: [] });
   });
 
-  it("show with_fts on empty source_fts returns warning", () => {
-    const result = handleShow(
+  it("show with_fts on empty source_fts returns warning", async () => {
+    const result = await handleShow(
       { query: "freeTextToken", with_fts: true },
       projectRoot,
     );
@@ -602,8 +613,11 @@ describe("handleShow / handleSnippet — field-qualified query", () => {
     expect(payload.warning).toContain("source_fts is empty");
   });
 
-  it("snippet query zero-match returns {matches:[]} not error", () => {
-    const result = handleSnippet({ query: "name:NoSuchSymbol" }, projectRoot);
+  it("snippet query zero-match returns {matches:[]} not error", async () => {
+    const result = await handleSnippet(
+      { query: "name:NoSuchSymbol" },
+      projectRoot,
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.payload).toEqual({ matches: [] });
@@ -983,8 +997,8 @@ describe("handleApplyDiffInput", () => {
 });
 
 describe("handleContext", () => {
-  it("returns the bootstrap envelope with start_here", () => {
-    const result = handleContext({});
+  it("returns the bootstrap envelope with start_here", async () => {
+    const result = await handleContext({});
     expect(result.ok).toBe(true);
     if (result.ok) {
       const payload = result.payload as Record<string, unknown>;
@@ -995,8 +1009,8 @@ describe("handleContext", () => {
     }
   });
 
-  it("treats whitespace-only intent as no intent", () => {
-    const result = handleContext({ intent: "   " });
+  it("treats whitespace-only intent as no intent", async () => {
+    const result = await handleContext({ intent: "   " });
     expect(result.ok).toBe(true);
     if (result.ok) {
       const payload = result.payload as {
@@ -1008,8 +1022,11 @@ describe("handleContext", () => {
     }
   });
 
-  it("omits start_here when compact even with include_snippets", () => {
-    const result = handleContext({ compact: true, include_snippets: true });
+  it("omits start_here when compact even with include_snippets", async () => {
+    const result = await handleContext({
+      compact: true,
+      include_snippets: true,
+    });
     expect(result.ok).toBe(true);
     if (result.ok) {
       const payload = result.payload as Record<string, unknown>;
@@ -1020,8 +1037,8 @@ describe("handleContext", () => {
     }
   });
 
-  it("includes map_id and codebase_map by default", () => {
-    const result = handleContext({});
+  it("includes map_id and codebase_map by default", async () => {
+    const result = await handleContext({});
     expect(result.ok).toBe(true);
     if (result.ok) {
       const payload = result.payload as {
@@ -1033,8 +1050,8 @@ describe("handleContext", () => {
     }
   });
 
-  it("omits map fields when include_codebase_map is false", () => {
-    const result = handleContext({ include_codebase_map: false });
+  it("omits map fields when include_codebase_map is false", async () => {
+    const result = await handleContext({ include_codebase_map: false });
     expect(result.ok).toBe(true);
     if (result.ok) {
       const payload = result.payload as Record<string, unknown>;
@@ -1092,5 +1109,75 @@ it("returns an error when a recipe query outlasts the watcher wait", async () =>
   expect(await withPreparedQuery(query)).toMatchObject({
     ok: true,
     payload: [],
+  });
+});
+
+describe("partial-index refusals", () => {
+  /** Mark the index as covering `covered` only. */
+  function markPartial(covered: string[]): void {
+    const db = openDb();
+    try {
+      setMeta(db, META_COVERAGE_STATE, "partial");
+      setMeta(db, META_COVERAGE_FILES, JSON.stringify(covered));
+    } finally {
+      closeDb(db);
+    }
+  }
+
+  it("maps the prepared-query refusal to a 400, not a 500", async () => {
+    // Auto-index off, so the prepared-query path refuses a partial index whose
+    // coverage does not include this run's plan.
+    writeFileSync(
+      join(projectRoot, "src/other.ts"),
+      "export const other = 1;\n",
+    );
+    markPartial(["src/query.ts"]);
+    initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
+    const result = await withPreparedQuery(
+      () => ({ ok: true, format: "json", payload: null }),
+      buildRecipeScope("affected-tests", {
+        changed_files: "src/other.ts",
+      }),
+    );
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (!result.ok) expect(result.error).toMatch(/partial/i);
+  });
+
+  it("maps a validate refusal on a partial index to a 400", async () => {
+    markPartial(["src/query.ts"]);
+    initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
+    expect(await handleValidate({ paths: ["src/query.ts"] })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
+  });
+
+  it("maps an impact refusal on a partial index to a 400", async () => {
+    markPartial(["src/query.ts"]);
+    initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
+    expect(await handleImpact({ target: "runQuery" })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
+  });
+
+  it("maps a show refusal on a partial index to a 400", async () => {
+    markPartial(["src/query.ts"]);
+    initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
+    const result = await handleShow({ name: "runQuery" }, projectRoot);
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    if (!result.ok) expect(result.error).toMatch(/codemap --full/);
+  });
+
+  it("answers a whole-index read after upgrading the partial index when auto-index is on", async () => {
+    markPartial(["src/query.ts"]);
+    const result = await handleValidate({ paths: ["src/query.ts"] });
+    expect(result.ok).toBe(true);
+    const db = openDb();
+    try {
+      expect(readIndexCoverage(db).coverage).toBe("full");
+    } finally {
+      closeDb(db);
+    }
   });
 });

@@ -31,7 +31,9 @@ import {
   readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
+import type { PreparedQueryOptions } from "../application/query-freshness";
 import {
+  buildRecipeScope,
   getQueryRecipeActionsRendered,
   getQueryRecipeCatalogEntry,
   getQueryRecipeIdentity,
@@ -895,7 +897,9 @@ Read-only SQL against the codemap index. Builds or refreshes the index when need
 The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a bounded result set.
 
 Flags:
-  --no-auto-index         Query the existing index without building or refreshing it.
+  --no-auto-index         Query the existing index without building or refreshing it. A
+                          partial (scoped) index still answers a scoped recipe; a
+                          whole-repo run on one refuses instead of reading it.
   --ephemeral             Answer from an in-memory index and write nothing: no
                           <state-dir>/index.db, no WAL/SHM, no index.lock, no audit
                           cache, no .gitignore / config reconciliation, no baselines,
@@ -982,7 +986,8 @@ Flags:
   --print-plan            With --recipe and --params: print the project files a scoped index would
                           need for this run (symbol/file anchors) or "full" (global recipes).
                           Reads the existing index when present, otherwise text-scans the include
-                          set; never indexes and never runs the query. With --json:
+                          set (a file-anchored importer closure is walked on disk, through
+                          barrels); never indexes and never runs the query. With --json:
                           {anchor, mode: "scoped" | "full", files: [...]}. No DB writes.
   --help, -h              Show this help.
 
@@ -1323,6 +1328,13 @@ export async function runQueryCmd(opts: {
     // Ephemeral: the build and the read are one queued operation, so no other
     // ephemeral caller in this process can mutate the in-memory index between
     // them. A persistent run needs no queue — it has its own connection.
+    const preparedQuery: PreparedQueryOptions = {
+      noAutoIndex: opts.noAutoIndex,
+      scope:
+        opts.recipeId === undefined
+          ? undefined
+          : buildRecipeScope(opts.recipeId, opts.recipeParams),
+    };
     const runRead = async (): Promise<void> => {
       if (isEphemeralMode()) {
         // Build the whole index in memory first — there is nothing on disk to
@@ -1337,7 +1349,7 @@ export async function runQueryCmd(opts: {
           );
         }
       }
-      await readPreparedQuery(readAndPrint, opts.noAutoIndex);
+      await readPreparedQuery(readAndPrint, preparedQuery);
     };
     if (isEphemeralMode()) await runExclusive(runRead);
     else await runRead();

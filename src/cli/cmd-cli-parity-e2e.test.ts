@@ -223,3 +223,40 @@ describe("CLI parity e2e — fixtures/minimal", () => {
     expect(payload.start_here.hub_leaders.length).toBeGreaterThan(0);
   });
 });
+
+describe("CLI parity e2e — partial index guard", () => {
+  const partialRoot = isolatedMinimalFixture();
+  const anchor = "src/lib/complexity-fixture.ts";
+
+  beforeAll(async () => {
+    // A scoped `affected` run leaves a partial index behind.
+    const scoped = await runCli(["affected", anchor, "--json"], {
+      env: { CODEMAP_ROOT: partialRoot },
+    });
+    expect(scoped.exitCode).toBe(0);
+    // Freeze it: every guarded read must refuse rather than rebuild.
+    writeFileSync(
+      join(partialRoot, ".codemap", "config.json"),
+      '{"autoIndex": false}\n',
+    );
+  }, 180_000);
+
+  it.each([
+    ["file", anchor],
+    ["symbols", "deeplyNested"],
+  ])(
+    "%s refuses a partial index with automatic indexing off",
+    async (verb, arg) => {
+      const r = await runCli([verb, arg, "--compact"], {
+        env: { CODEMAP_ROOT: partialRoot },
+      });
+      expect(r.exitCode).toBe(1);
+      // The verb answers the resource's JSON envelope, not an "unknown …"
+      // miss that a partial index would otherwise produce.
+      const payload = JSON.parse(r.out) as { error: string };
+      expect(payload.error).toMatch(/partial/i);
+      expect(payload.error).toContain("codemap --full");
+    },
+    120_000,
+  );
+});

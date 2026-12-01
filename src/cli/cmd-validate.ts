@@ -1,3 +1,4 @@
+import { withCompleteIndex } from "../application/index-guard";
 import { computeValidateRows } from "../application/validate-engine";
 import type { ValidateRow } from "../application/validate-engine";
 import { closeDb, openDb } from "../db";
@@ -39,6 +40,10 @@ Flags:
   --json      Emit a JSON array of {path, status[, reason]} objects (for agents).
               Exits 1 when any row is returned (including rejected).
   --help, -h  Show this help.
+
+A scoped (partial) index covers only the files earlier scoped runs needed, so
+"in sync" would speak for files it never saw: validate refuses and asks for a
+complete index (\`codemap --full\`) instead.
 
 Examples:
   codemap validate                       # check every indexed file
@@ -88,13 +93,19 @@ export async function runValidateCmd(opts: ValidateOpts): Promise<void> {
   const json = opts.json === true;
   try {
     await bootstrapCodemap(opts);
-    const db = openDb();
-    let rows: ValidateRow[];
-    try {
-      rows = computeValidateRows(db, getProjectRoot(), opts.paths);
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+    // "Everything in sync" must speak for every file: a partial index is
+    // upgraded (auto-index on) or refused (off) by the shared guard.
+    const rows: ValidateRow[] = await withCompleteIndex(
+      "codemap validate",
+      () => {
+        const db = openDb();
+        try {
+          return computeValidateRows(db, getProjectRoot(), opts.paths);
+        } finally {
+          closeDb(db, { readonly: true });
+        }
+      },
+    );
     if (json) {
       console.log(JSON.stringify(rows));
     } else if (rows.length === 0) {

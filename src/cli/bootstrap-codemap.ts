@@ -16,9 +16,9 @@ import {
 
 /**
  * Per-command bootstrap: resolve the state-dir, run the self-healing
- * reconcilers (D11), load user config, init runtime singletons, configure
- * the resolver. Adding a new self-healing file is a one-line addition
- * after `ensureStateConfig` below.
+ * reconcilers (D11) unless the caller is read-only, load user config, init
+ * runtime singletons, configure the resolver. Adding a new self-healing file
+ * is a one-line addition after `ensureStateConfig` below.
  */
 export interface BootstrapCodemapOpts {
   root: string;
@@ -34,6 +34,13 @@ export interface BootstrapCodemapOpts {
    * nothing under `<state-dir>` is created or rewritten.
    */
   ephemeral?: boolean | undefined;
+  /**
+   * Skip the state-dir write reconcilers ({@link ensureStateGitignore},
+   * {@link ensureStateConfig}). Set by a command that promises to write
+   * nothing: repairing `.codemap/` first would fail on a read-only mount
+   * before the run ever reads the index.
+   */
+  readOnly?: boolean | undefined;
 }
 
 export async function bootstrapCodemap(
@@ -56,7 +63,8 @@ export async function bootstrapCodemap(
   // Ephemeral runs write nothing, so both reconcilers (which create
   // `<state-dir>/`, write `.gitignore`, and rewrite drifted `config.json`) are
   // skipped. Config is still read from the state dir — reads are side-effect free.
-  if (!ephemeral) {
+  // A read-only command (`readOnly`) skips them for the same reason.
+  if (!ephemeral && opts.readOnly !== true) {
     ensureStateGitignore(stateDir);
     ensureStateConfig(stateDir);
   }

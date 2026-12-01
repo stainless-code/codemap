@@ -211,7 +211,7 @@ export async function runTraceCmd(
       return;
     }
     const root = getProjectRoot();
-    const result = handleTrace(validated.data, root);
+    const result = await handleTrace(validated.data, root);
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -361,7 +361,7 @@ export async function runExploreCmd(
       return;
     }
     const root = getProjectRoot();
-    const result = handleExplore(validated.data, root);
+    const result = await handleExplore(validated.data, root);
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -519,7 +519,7 @@ export async function runNodeCmd(
       return;
     }
     const root = getProjectRoot();
-    const result = handleNode(validated.data, root);
+    const result = await handleNode(validated.data, root);
     emitToolResult(result, { json: true, pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -170,6 +170,12 @@ describe("computeIndexFreshness", () => {
 describe("resolveTransportIndexFreshness", () => {
   it("reuses embedded index_freshness without opening the DB", () => {
     const embedded = {
+      coverage: {
+        coverage: "full" as const,
+        indexed_files: 0,
+        include_set_files: 0,
+        anchors: [],
+      },
       parse_error_files: 0,
       head_commit: null,
       last_indexed_commit: null,
@@ -194,6 +200,12 @@ describe("resolveTransportIndexFreshness", () => {
 
 describe("mergeIndexFreshnessIntoJsonPayload", () => {
   const freshness = {
+    coverage: {
+      coverage: "full" as const,
+      indexed_files: 3,
+      include_set_files: 3,
+      anchors: [],
+    },
     parse_error_files: 0,
     head_commit: "a".repeat(40),
     last_indexed_commit: "b".repeat(40),

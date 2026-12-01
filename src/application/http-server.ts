@@ -12,6 +12,7 @@ import {
   getTsconfigPath,
   initCodemap,
 } from "../runtime";
+import { PartialIndexError } from "./index-coverage";
 import {
   readCheapIndexFreshness,
   resolveTransportIndexFreshness,
@@ -21,7 +22,8 @@ import type { IndexFreshness } from "./index-freshness";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { buildHttpToolCatalogEntry } from "./mcp-tool-annotations";
 import { withQueryFreshness } from "./query-freshness";
-import { listResources, readResource } from "./resource-handlers";
+import { buildRecipeScope } from "./query-recipes";
+import { listResources, readResourceGuarded } from "./resource-handlers";
 import {
   assertServeBindRequiresToken,
   isLoopbackHost,
@@ -329,7 +331,15 @@ export async function handleRequest(
         opts.version,
       );
     }
-    const payload = readResource(uri);
+    let payload: Awaited<ReturnType<typeof readResourceGuarded>>;
+    try {
+      payload = await readResourceGuarded(uri);
+    } catch (error) {
+      if (error instanceof PartialIndexError) {
+        return writeJson(res, 400, { error: error.message }, opts.version);
+      }
+      throw error;
+    }
     if (payload === undefined) {
       return writeJson(
         res,
@@ -524,8 +534,9 @@ async function dispatchTool(
     case "query_recipe": {
       const r = validate(queryRecipeArgsSchema, args, "query_recipe");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await withPreparedQuery(() =>
-        handleQueryRecipe(r.value, opts.root),
+      result = await withPreparedQuery(
+        () => handleQueryRecipe(r.value, opts.root),
+        buildRecipeScope(r.value.recipe, r.value.params),
       );
       break;
     }
@@ -552,55 +563,55 @@ async function dispatchTool(
     case "context": {
       const r = validate(contextArgsSchema, args, "context");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleContext(r.value);
+      result = await handleContext(r.value);
       break;
     }
     case "validate": {
       const r = validate(validateArgsSchema, args, "validate");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleValidate(r.value);
+      result = await handleValidate(r.value);
       break;
     }
     case "show": {
       const r = validate(showArgsSchema, args, "show");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleShow(r.value, opts.root);
+      result = await handleShow(r.value, opts.root);
       break;
     }
     case "snippet": {
       const r = validate(snippetArgsSchema, args, "snippet");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleSnippet(r.value, opts.root);
+      result = await handleSnippet(r.value, opts.root);
       break;
     }
     case "impact": {
       const r = validate(impactArgsSchema, args, "impact");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleImpact(r.value);
+      result = await handleImpact(r.value);
       break;
     }
     case "affected": {
       const r = validate(affectedArgsSchema, args, "affected");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleAffected(r.value, opts.root);
+      result = await handleAffected(r.value, opts.root);
       break;
     }
     case "trace": {
       const r = validate(traceArgsSchema, args, "trace");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleTrace(r.value, opts.root);
+      result = await handleTrace(r.value, opts.root);
       break;
     }
     case "explore": {
       const r = validate(exploreArgsSchema, args, "explore");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleExplore(r.value, opts.root);
+      result = await handleExplore(r.value, opts.root);
       break;
     }
     case "node": {
       const r = validate(nodeArgsSchema, args, "node");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleNode(r.value, opts.root);
+      result = await handleNode(r.value, opts.root);
       break;
     }
     case "apply": {

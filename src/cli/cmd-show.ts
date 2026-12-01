@@ -1,3 +1,4 @@
+import { withCompleteIndex } from "../application/index-guard";
 import { buildShowResult } from "../application/show-engine";
 import type { ShowResult } from "../application/show-engine";
 import {
@@ -119,33 +120,37 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
       return;
     }
 
-    const db = openDb();
-    try {
-      const { matches, warning } = executeShowLookup(db, mode, {
-        withFtsCli: opts.withFts,
-        exactKind: opts.kind,
-      });
-      if (warning !== undefined) {
-        console.error(`codemap show: ${warning}`);
-      }
+    // A lookup over a partial (scoped) index would answer for the files a plan
+    // happened to cover; the guard upgrades or refuses first.
+    await withCompleteIndex("codemap show", () => {
+      const db = openDb();
+      try {
+        const { matches, warning } = executeShowLookup(db, mode, {
+          withFtsCli: opts.withFts,
+          exactKind: opts.kind,
+        });
+        if (warning !== undefined) {
+          console.error(`codemap show: ${warning}`);
+        }
 
-      const isQuery = mode.kind === "query";
-      renderShowMatches(matches, {
-        json: opts.json,
-        warning,
-        isQuery,
-        emptyMessage: isQuery
-          ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL.`
-          : buildExactNameEmptyMessage(
-              "show",
-              opts.name!,
-              opts.kind,
-              mode.kind === "exact" ? mode.inPath : undefined,
-            ),
-      });
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+        const isQuery = mode.kind === "query";
+        renderShowMatches(matches, {
+          json: opts.json,
+          warning,
+          isQuery,
+          emptyMessage: isQuery
+            ? `codemap show: no symbols matched --query "${opts.query}". Try --print-sql to inspect the generated SQL.`
+            : buildExactNameEmptyMessage(
+                "show",
+                opts.name!,
+                opts.kind,
+                mode.kind === "exact" ? mode.inPath : undefined,
+              ),
+        });
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, opts.json);

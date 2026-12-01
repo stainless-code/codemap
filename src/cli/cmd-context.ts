@@ -104,7 +104,7 @@ export function parseContextRest(rest: string[]):
 export async function runContextCmd(opts: ContextOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    const result = handleContext({
+    const result = await handleContext({
       compact: opts.compact,
       intent: opts.intent ?? undefined,
       include_snippets: opts.includeSnippets,

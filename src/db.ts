@@ -1151,6 +1151,10 @@ export function setMeta(db: CodemapDatabase, key: string, value: string) {
   ]);
 }
 
+export function deleteMeta(db: CodemapDatabase, key: string) {
+  db.run("DELETE FROM meta WHERE key = ?", [key]);
+}
+
 /** One row in `boundary_rules`. Shape mirrors the Zod `boundaries` field. */
 export interface BoundaryRuleRow {
   name: string;

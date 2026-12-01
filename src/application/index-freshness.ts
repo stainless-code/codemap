@@ -3,6 +3,8 @@ import type { CodemapDatabase } from "../db";
 import { countParseErrorFiles, getMeta } from "../db";
 import { isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import { readIndexCoverage } from "./index-coverage";
+import type { IndexCoverage } from "./index-coverage";
 import { getChangedFiles, getCurrentCommit } from "./index-engine";
 import { readResolutionCoverage } from "./resolution-coverage";
 import type { ResolutionCoverage } from "./resolution-coverage";
@@ -15,10 +17,19 @@ import { getWatchSyncState, isWatchActive } from "./watcher";
  */
 export interface IndexFreshness {
   auto_indexed?: {
-    mode: "full" | "incremental";
+    /**
+     * `scoped` is the scoped-index path (#304): only the files a recipe's plan
+     * needed were indexed, so the result carries `coverage: "partial"`.
+     */
+    mode: "full" | "incremental" | "scoped";
     files: number;
     elapsed_ms: number;
   };
+  /**
+   * Whether the index holds the whole tree or only the files scoped plans
+   * covered, with the counts that make the difference visible.
+   */
+  coverage: IndexCoverage;
   parse_error_files: number;
   head_commit: string | null;
   last_indexed_commit: string | null;
@@ -63,6 +74,7 @@ export function computeIndexFreshness(
     headCommit !== null && lastIndexed !== null && headCommit !== lastIndexed;
 
   const freshness: IndexFreshness = {
+    coverage: readIndexCoverage(db),
     parse_error_files: countParseErrorFiles(db),
     head_commit: headCommit,
     last_indexed_commit: lastIndexed,
@@ -139,6 +151,15 @@ function buildFreshnessWarning(
       return `Index sync pending — ${n} file(s) queued; query results may not reflect the latest edits yet.`;
     }
     return "Index reindex in progress; query results may not reflect the latest edits yet.";
+  }
+  if (f.coverage.coverage === "partial") {
+    // A scoped index never claims the tree, so "no indexed commit" would be the
+    // wrong explanation. Say what is covered instead.
+    const anchors =
+      f.coverage.anchors.length > 0
+        ? ` scoped to ${f.coverage.anchors.join(", ")};`
+        : "";
+    return `Index coverage is partial — ${f.coverage.indexed_files} of ${f.coverage.include_set_files} files indexed;${anchors} run \`codemap\` for a full index before trusting a whole-repo answer.`;
   }
   if (f.history_incompatible === true) {
     return "Git history is incompatible with the indexed commit; run `codemap --full` to rebuild.";
