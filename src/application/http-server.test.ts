@@ -21,7 +21,12 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
 import { getDatabasePath, initCodemap } from "../runtime";
+import {
+  createOutsidePayload,
+  linkOutside,
+} from "../test-helpers/outside-payload";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { canCreateSymlinks } from "../test/symlink-capable";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
@@ -1875,4 +1880,111 @@ it("keeps query arrays stable across HTTP refreshes, opt-outs, and MCP refreshes
     await client.close();
     await server.close();
   }
+});
+
+describe("http-server — ingest payload confinement (#397)", () => {
+  it.skipIf(!canCreateSymlinks())(
+    "ingest_churn refuses payload paths that escape the project root",
+    async () => {
+      const outside = createOutsidePayload(
+        benchDir,
+        "churn.json",
+        "SECRET-CHURN-BYTES not json",
+      );
+      linkOutside(benchDir, "escalate-churn.json", outside.absPath);
+      try {
+        serverHandle = await startServer();
+        for (const path of [
+          outside.escapePath,
+          outside.absPath,
+          "escalate-churn.json",
+        ]) {
+          const r = await postTool(serverHandle.port, "ingest_churn", { path });
+          expect(r.status).toBe(400);
+          expect(r.json.error).toMatch(/project root/);
+          expect(r.json.error).not.toMatch(/not valid JSON/);
+          expect(r.json.error).not.toContain("SECRET-CHURN-BYTES");
+        }
+        const db = openDb();
+        try {
+          const rows =
+            db
+              .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
+              .get()?.c ?? 0;
+          expect(rows).toBe(0);
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(outside.dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("ingest_churn parse errors never echo file content", async () => {
+    writeFileSync(join(benchDir, "bad-churn.json"), "SECRET-CHURN-BYTES");
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "ingest_churn", {
+      path: "bad-churn.json",
+    });
+    expect(r.status).toBe(400);
+    expect(r.json.error).toMatch(/not valid JSON/);
+    expect(r.json.error).not.toContain("SECRET-CHURN-BYTES");
+  });
+
+  it.skipIf(!canCreateSymlinks())(
+    "ingest_coverage refuses payload paths that escape the project root",
+    async () => {
+      const outside = createOutsidePayload(
+        benchDir,
+        "coverage-final.json",
+        "SECRET-COVERAGE-BYTES not json",
+      );
+      linkOutside(benchDir, "escalate-coverage.json", outside.absPath);
+      try {
+        serverHandle = await startServer();
+        for (const path of [
+          outside.escapePath,
+          outside.absPath,
+          "escalate-coverage.json",
+        ]) {
+          const r = await postTool(serverHandle.port, "ingest_coverage", {
+            path,
+          });
+          expect(r.status).toBe(400);
+          expect(r.json.error).toMatch(/project root/);
+          expect(r.json.error).not.toMatch(/not valid JSON/);
+          expect(r.json.error).not.toContain("SECRET-COVERAGE-BYTES");
+        }
+        const runtime = await postTool(serverHandle.port, "ingest_coverage", {
+          path: outside.dir,
+          runtime: true,
+        });
+        expect(runtime.status).toBe(400);
+        expect(runtime.json.error).toMatch(/project root/);
+      } finally {
+        rmSync(outside.dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("ingest_coverage parse errors never echo file content", async () => {
+    writeFileSync(
+      join(benchDir, "bad-coverage-final.json"),
+      "SECRET-COVERAGE-BYTES",
+    );
+    const v8Dir = join(benchDir, "bad-v8");
+    mkdirSync(v8Dir);
+    writeFileSync(join(v8Dir, "coverage-1.json"), "SECRET-COVERAGE-BYTES");
+    serverHandle = await startServer();
+    for (const body of [
+      { path: "bad-coverage-final.json" },
+      { path: "bad-v8", runtime: true },
+    ]) {
+      const r = await postTool(serverHandle.port, "ingest_coverage", body);
+      expect(r.status).toBe(400);
+      expect(r.json.error).toMatch(/not valid JSON/);
+      expect(r.json.error).not.toContain("SECRET-COVERAGE-BYTES");
+    }
+  });
 });

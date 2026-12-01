@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import type { CodemapDatabase } from "../db";
+import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 import { toProjectRelative } from "./validate-engine";
 
 /**
@@ -24,7 +25,17 @@ export type CoverageFormat = "istanbul" | "lcov" | "v8";
 
 export interface IngestResult {
   ingested: { symbols: number; files: number };
-  skipped: { unmatched_files: number; statements_no_symbol: number };
+  skipped: {
+    unmatched_files: number;
+    statements_no_symbol: number;
+    /**
+     * Payload-named paths withheld because they resolve outside the project
+     * root (`../`, an absolute path elsewhere, or a symlink out of the root).
+     * Counted before any read, so their contents never reach the process; a
+     * subset of `unmatched_files` — they map to no indexed file either way.
+     */
+    outside_root: number;
+  };
   pruned_orphans: number;
   format: CoverageFormat;
 }
@@ -36,6 +47,13 @@ interface UpsertOpts {
   format: CoverageFormat;
   /** Absolute path of the source artifact, recorded in `meta` for freshness checks. */
   sourcePath: string;
+  /**
+   * Payload-named paths a parser refused to read because they resolve outside
+   * the project root (V8 `script.url`s, which are opened). Reported as
+   * `skipped.outside_root` and `skipped.unmatched_files` — a refused path
+   * never becomes a {@link CoverageRow}, so it cannot be counted there.
+   */
+  refusedOutsideRootPaths?: string[];
 }
 
 /**
@@ -53,14 +71,25 @@ export function upsertCoverageRows(opts: UpsertOpts): IngestResult {
   // Normalise paths once up-front. Istanbul writes absolute paths;
   // toProjectRelative reuses the same projection validate-engine ships (D8).
   // Drop rows whose normalised path escapes the project root (relative path
-  // would start with `..`) — they get tracked in `skipped.unmatched_files`.
+  // would start with `..`) — they get tracked in `skipped.unmatched_files` and
+  // in `skipped.outside_root`, since a payload named a path the index cannot
+  // hold.
   const filesSeen = new Set<string>();
   const filesUnmatched = new Set<string>();
+  const filesOutsideRoot = new Set<string>();
+  // A parser that had to refuse a read (V8 `script.url`) reports the path
+  // instead of a row: it still counts as a payload-named path the index cannot
+  // hold, and as a path outside the root.
+  for (const refused of opts.refusedOutsideRootPaths ?? []) {
+    filesOutsideRoot.add(refused);
+    filesUnmatched.add(refused);
+  }
   const normalised: CoverageRow[] = [];
   for (const row of rows) {
     const rel = toProjectRelative(projectRoot, row.file_path);
     if (rel.startsWith("..")) {
       filesUnmatched.add(row.file_path);
+      filesOutsideRoot.add(row.file_path);
       continue;
     }
     normalised.push({ ...row, file_path: rel });
@@ -210,6 +239,7 @@ export function upsertCoverageRows(opts: UpsertOpts): IngestResult {
     skipped: {
       unmatched_files: filesUnmatched.size,
       statements_no_symbol: statementsNoSymbol,
+      outside_root: filesOutsideRoot.size,
     },
     pruned_orphans: pruned,
     format,
@@ -392,10 +422,19 @@ interface V8ParserOpts {
  * Parse merged V8 ScriptCoverage entries and dispatch to {@link upsertCoverageRows}.
  * Per-line hit counts: walk each function's ranges largest→smallest, last write
  * wins → innermost-wins semantics matching V8's documented model.
+ *
+ * Every `file://` `script.url` is a path the *payload* named — untrusted
+ * whenever the dump was written by an agent (MCP / HTTP `apply` tools write
+ * files) or committed to the repo. Each one is confined to the project root
+ * before `readFileSync` on every transport: a script outside the root maps to
+ * no indexed file, so reading it can only leak bytes or waste I/O. Escapes are
+ * skipped and counted in `skipped.outside_root`.
  */
 export function ingestV8(opts: V8ParserOpts): IngestResult {
-  const { scripts, sourcePath, ...rest } = opts;
+  const { scripts, sourcePath, projectRoot, ...rest } = opts;
   const rows: CoverageRow[] = [];
+  /** Paths the payload named that the root does not contain; never opened. */
+  const refusedOutsideRoot: string[] = [];
 
   // Group by URL so duplicate dumps (multi-process test run) merge before
   // emit; otherwise upsert would inflate `total_statements`.
@@ -410,12 +449,21 @@ export function ingestV8(opts: V8ParserOpts): IngestResult {
   }
 
   for (const [url, urlScripts] of scriptsByUrl) {
-    let absPath: string;
+    let target: string;
     try {
-      absPath = fileURLToPath(url);
+      target = fileURLToPath(url);
     } catch {
       continue;
     }
+    // Content-named path: `script.url` comes from the dump, not from the
+    // caller. `resolveConfinedPayloadPath` applies the same string / symlink /
+    // realpath checks `validate` uses, on every transport.
+    const confined = resolveConfinedPayloadPath(projectRoot, target);
+    if (!confined.ok) {
+      refusedOutsideRoot.push(target);
+      continue;
+    }
+    const absPath = confined.absPath;
     let source: string;
     try {
       source = readFileSync(absPath, "utf-8");
@@ -464,9 +512,11 @@ export function ingestV8(opts: V8ParserOpts): IngestResult {
 
   return upsertCoverageRows({
     ...rest,
+    projectRoot,
     rows,
     format: "v8",
     sourcePath,
+    refusedOutsideRootPaths: refusedOutsideRoot,
   });
 }
 

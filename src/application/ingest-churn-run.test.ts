@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { closeDb, createSchema, insertFile, insertFileChurn } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
+  createOutsidePayload,
+  linkOutside,
+} from "../test-helpers/outside-payload";
+import { canCreateSymlinks } from "../test/symlink-capable";
+import {
   ingestChurnFromJsonFile,
   parseChurnJsonPayload,
 } from "./ingest-churn-run";
@@ -512,6 +517,166 @@ describe("ingestChurnFromJsonFile", () => {
         closeDb(db);
       }
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ingestChurnFromJsonFile — confineToRoot (#397)", () => {
+  function seededDb() {
+    const db = openCodemapDatabase(":memory:");
+    createSchema(db);
+    insertFile(db, {
+      path: "src/a.ts",
+      content_hash: "a",
+      size: 10,
+      line_count: 1,
+      language: "typescript",
+      last_modified: 1,
+      indexed_at: 1,
+    });
+    return db;
+  }
+
+  function churnRows(db: ReturnType<typeof seededDb>): number {
+    return (
+      db.query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn").get()
+        ?.c ?? 0
+    );
+  }
+
+  const validPayload = JSON.stringify([
+    { file_path: "src/a.ts", commit_count: 3, weighted_commits: 2 },
+  ]);
+
+  it("refuses a ../ escape without reading the file", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-churn-confine-"));
+    const outside = createOutsidePayload(
+      root,
+      "churn.json",
+      "SECRET CHURN BYTES — not json",
+    );
+    const db = seededDb();
+    try {
+      const result = ingestChurnFromJsonFile(db, {
+        projectRoot: root,
+        path: outside.escapePath,
+        confineToRoot: true,
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toMatch(/project root/);
+      expect(result.error).not.toMatch(/not valid JSON/);
+      expect(result.error).not.toContain("SECRET CHURN BYTES");
+      expect(churnRows(db)).toBe(0);
+    } finally {
+      closeDb(db);
+      rmSync(outside.dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an absolute path outside the project root", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-churn-confine-"));
+    const outside = createOutsidePayload(root, "churn.json", validPayload);
+    const db = seededDb();
+    try {
+      const result = ingestChurnFromJsonFile(db, {
+        projectRoot: root,
+        path: outside.absPath,
+        confineToRoot: true,
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toMatch(/project root/);
+      expect(churnRows(db)).toBe(0);
+    } finally {
+      closeDb(db);
+      rmSync(outside.dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!canCreateSymlinks())(
+    "refuses a symlink inside the root that points outside",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-churn-confine-"));
+      const outside = createOutsidePayload(root, "churn.json", validPayload);
+      linkOutside(root, "linked-churn.json", outside.absPath);
+      const db = seededDb();
+      try {
+        const result = ingestChurnFromJsonFile(db, {
+          projectRoot: root,
+          path: "linked-churn.json",
+          confineToRoot: true,
+        });
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.error).toMatch(/project root|symlink/i);
+        expect(churnRows(db)).toBe(0);
+      } finally {
+        closeDb(db);
+        rmSync(outside.dir, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("reads a confined payload that lives inside the root", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-churn-confine-"));
+    writeFileSync(join(root, "churn.json"), validPayload);
+    const db = seededDb();
+    try {
+      const result = ingestChurnFromJsonFile(db, {
+        projectRoot: root,
+        path: "churn.json",
+        confineToRoot: true,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.ingested).toBe(1);
+    } finally {
+      closeDb(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("parse errors never echo file content", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-churn-confine-"));
+    writeFileSync(join(root, "bad.json"), "SECRET CHURN BYTES — not json");
+    const db = seededDb();
+    try {
+      const result = ingestChurnFromJsonFile(db, {
+        projectRoot: root,
+        path: "bad.json",
+        confineToRoot: true,
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toMatch(/not valid JSON/);
+      expect(result.error).toContain("bad.json");
+      expect(result.error).not.toContain("SECRET CHURN BYTES");
+    } finally {
+      closeDb(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("without confineToRoot (CLI) still reads an outside path", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-churn-cli-"));
+    const outside = createOutsidePayload(root, "churn.json", validPayload);
+    const db = seededDb();
+    try {
+      const result = ingestChurnFromJsonFile(db, {
+        projectRoot: root,
+        path: outside.escapePath,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.ingested).toBe(1);
+    } finally {
+      closeDb(db);
+      rmSync(outside.dir, { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
     }
   });

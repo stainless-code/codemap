@@ -33,15 +33,18 @@ holds both \`coverage-final.json\` and \`lcov.info\` (no precedence guess).
 Flags:
   --runtime       Treat <path> as a NODE_V8_COVERAGE directory and merge
                   every \`coverage-*.json\` inside it. Skip files whose
-                  \`url\` isn't \`file://\` (Node internals, eval). Local
-                  use only — no SaaS aggregation.
+                  \`url\` isn't \`file://\` (Node internals, eval). Script
+                  URLs that resolve outside the project root are skipped
+                  and counted (never read). Local use only — no SaaS
+                  aggregation.
   --json          Emit the result envelope on stdout. Default: human text.
   --help, -h      Show this help.
 
 Output (JSON):
   { "format": "istanbul"|"lcov"|"v8",
     "ingested": { "symbols": N, "files": M },
-    "skipped": { "unmatched_files": K, "statements_no_symbol": S },
+    "skipped": { "unmatched_files": K, "statements_no_symbol": S,
+                 "outside_root": O },
     "pruned_orphans": O }
 
 Examples:
@@ -148,9 +151,16 @@ function renderTerminal(result: IngestResult, sourcePath: string): void {
   console.log(
     `  ingested: ${result.ingested.symbols} symbols / ${result.ingested.files} files`,
   );
-  if (result.skipped.unmatched_files > 0) {
+  if (result.skipped.outside_root > 0) {
     console.log(
-      `  skipped:  ${result.skipped.unmatched_files} unmatched file(s) outside project root`,
+      `  skipped:  ${result.skipped.outside_root} payload-named file(s) outside the project root — refused before any read`,
+    );
+  }
+  const unmatchedOnly =
+    result.skipped.unmatched_files - result.skipped.outside_root;
+  if (unmatchedOnly > 0) {
+    console.log(
+      `  skipped:  ${unmatchedOnly} unmatched file(s) outside project root`,
     );
   }
   if (result.skipped.statements_no_symbol > 0) {

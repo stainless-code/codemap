@@ -1430,6 +1430,9 @@ export async function handleIngestCoverage(
         projectRoot: root,
         path: args.path,
         runtime: args.runtime,
+        // MCP + HTTP callers are untrusted: refuse payload paths that escape
+        // the project root instead of reading arbitrary files (#397).
+        confineToRoot: true,
       });
     } finally {
       closeDb(db);
@@ -1471,6 +1474,9 @@ export function handleIngestChurn(
         projectRoot: root,
         path: args.path,
         manual: true,
+        // MCP + HTTP callers are untrusted: refuse payload paths that escape
+        // the project root instead of reading arbitrary files (#397).
+        confineToRoot: true,
       });
       if (!outcome.ok) return err(outcome.error);
       return ok({
