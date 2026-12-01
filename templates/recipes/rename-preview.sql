@@ -30,15 +30,15 @@ definition_rows AS (
   WHERE p.in_file IS NULL OR s.file_path LIKE p.in_file || '%'
 ),
 import_rows AS (
-  -- Per-binding import specifier rows. `import_specifiers.line` is the
-  -- specifier token's own line, so multi-line import statements rename on the
-  -- right line; `imported_column` is the original named token (the `fn` in
-  -- `import { fn as g }`), so aliased imports rename the specifier and leave
-  -- every `g` use alone.
+  -- Per-binding import specifier rows addressed at the original named token
+  -- (the `fn` in `import { fn as g }`), so aliased imports rename the specifier
+  -- and leave every `g` use alone. `imported_line` / `imported_column` locate
+  -- that token. `line` is the alias token's line, which differs when the
+  -- specifier spans lines.
   SELECT DISTINCT
     isp.file_path,
-    isp.line AS line_start,
-    isp.line AS line_end,
+    COALESCE(isp.imported_line, isp.line) AS line_start,
+    COALESCE(isp.imported_line, isp.line) AS line_end,
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'import_specifier' AS location_kind,
@@ -84,6 +84,7 @@ call_rows AS (
         JOIN bindings b ON b.reference_id = r.id
         WHERE r.file_path = c.file_path
           AND r.line_start = c.line_start
+          AND r.column_start = c.column_start
           AND r.name = p.old_name
           AND b.resolved_symbol_id IN (SELECT id FROM target_symbols)
       )
@@ -115,18 +116,25 @@ re_export_rows AS (
 -- Namespace-member usages: `import * as L from "./lib"; L.fn()`.
 -- The member identifier is a `references.kind='member'` row (the bindings engine
 -- skips member refs — a property name is not a binding), so the receiver is
--- matched structurally: the value/type reference ending immediately before the
--- member's dot, in the same scope, must still resolve to a namespace import, and
--- that import must resolve to the symbol's own file or re-export it through a
--- barrel. The pattern is qualified (`L.fn` → `L.newName`) so a homonym reached
--- through a different receiver on the same line keeps its name.
+-- matched structurally: the value/type reference ending one or two columns
+-- before the member, in the same scope, must still resolve to a namespace
+-- import, and that import must resolve to the symbol's own file or re-export it
+-- through a barrel. There is one row per member token, addressed at the receiver
+-- with a qualified pattern: a dot for a one-column gap, the optional-chain
+-- operator for two. Another two-column separator (`L .fn`, `[L].fn`) does not
+-- match at that column. `apply` then looks for the pattern elsewhere on the line
+-- and reports drift when it finds none (see the recipe's documented limits).
 namespace_member_rows AS (
   SELECT
     m.file_path,
     m.line_start,
     m.line_start AS line_end,
-    recv.name || '.' || p.old_name AS before_pattern,
-    recv.name || '.' || p.new_name AS after_pattern,
+    recv.name
+      || CASE m.column_start - recv.column_end WHEN 1 THEN '.' ELSE '?.' END
+      || p.old_name AS before_pattern,
+    recv.name
+      || CASE m.column_start - recv.column_end WHEN 1 THEN '.' ELSE '?.' END
+      || p.new_name AS after_pattern,
     'namespace_member' AS location_kind,
     COALESCE(MIN(rec.hops), 0) AS chain_depth,
     recv.column_start AS column_start
@@ -137,7 +145,7 @@ namespace_member_rows AS (
    AND recv.line_start = m.line_start
    AND recv.scope_local_id = m.scope_local_id
    AND recv.kind IN ('value', 'type')
-   AND recv.column_end = m.column_start - 1
+   AND m.column_start - recv.column_end IN (1, 2)
   -- The receiver must still *be* the namespace import: a local variable that
   -- shadows `L` resolves same-file, and must not drag `L.fn` into the rename.
   JOIN bindings rb
@@ -163,40 +171,63 @@ namespace_member_rows AS (
         AND (p.include_re_exports IS NULL OR p.include_re_exports != 0)
       )
     )
+    -- A two-column gap also fits `wrap(L).fn`, a member of the call result.
+    -- When another token opens onto the receiver like that, require a recorded
+    -- `L.fn` call on the line (calls are only named for a plain receiver).
+    AND (
+      m.column_start - recv.column_end = 1
+      OR NOT EXISTS (
+        SELECT 1
+        FROM "references" opener
+        WHERE opener.file_path = recv.file_path
+          AND opener.line_start = recv.line_start
+          AND opener.column_end = recv.column_start - 1
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM calls c
+        WHERE c.file_path = m.file_path
+          AND c.line_start = m.line_start
+          AND c.callee_name = recv.name || '.' || m.name
+      )
+    )
     AND (p.in_file IS NULL OR m.file_path LIKE p.in_file || '%')
     AND (
       p.include_tests
       OR (m.file_path NOT LIKE '%test.%' AND m.file_path NOT LIKE '%spec.%')
     )
-  GROUP BY m.file_path, m.line_start, recv.name, p.old_name, p.new_name
+  -- One row per member token. Grouping only merges several chain paths.
+  GROUP BY m.file_path, m.line_start, m.column_start, p.old_name, p.new_name
 ),
 -- Imports that resolve to a barrel re-exporting the target (consumer names the
--- symbol in specifiers but resolved_path is the barrel file, not the defining module).
+-- symbol in specifiers but resolved_path is the barrel file, not the defining
+-- module). Addressed at the original named token, as in `import_rows`.
 barrel_import_rows AS (
   SELECT DISTINCT
-    i.file_path,
-    i.line_number AS line_start,
-    i.line_number AS line_end,
+    isp.file_path,
+    COALESCE(isp.imported_line, isp.line) AS line_start,
+    COALESCE(isp.imported_line, isp.line) AS line_end,
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'barrel_import_specifier' AS location_kind,
     rec.hops AS chain_depth,
-    NULL AS column_start
-  FROM imports i
-  JOIN json_each(i.specifiers) spec
+    COALESCE(isp.imported_column, isp.column_start) AS column_start
+  FROM import_specifiers isp
+  JOIN imports i ON i.id = isp.import_id
   JOIN re_export_chains rec
-    ON rec.from_file = i.resolved_path AND rec.from_name = spec.value
+    ON rec.from_file = i.resolved_path AND rec.from_name = isp.imported_name
   JOIN target_symbols s
     ON rec.to_file = s.file_path AND rec.to_name = s.name
   CROSS JOIN params p
-  WHERE spec.value = p.old_name
+  WHERE isp.kind = 'named'
+    AND isp.imported_name = p.old_name
     AND (p.include_re_exports IS NULL OR p.include_re_exports != 0)
     AND i.resolved_path IS NOT NULL
     AND i.resolved_path != s.file_path
-    AND (p.in_file IS NULL OR i.file_path LIKE p.in_file || '%')
+    AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
     AND (
       p.include_tests
-      OR (i.file_path NOT LIKE '%test.%' AND i.file_path NOT LIKE '%spec.%')
+      OR (isp.file_path NOT LIKE '%test.%' AND isp.file_path NOT LIKE '%spec.%')
     )
 ),
 -- Binding-resolved identifier sites not already covered by definition / call CTEs.
@@ -224,12 +255,14 @@ reference_rows AS (
       p.include_tests
       OR (r.file_path NOT LIKE '%test.%' AND r.file_path NOT LIKE '%spec.%')
     )
+    -- Only a declaration's own name token belongs to `definition_rows`.
+    -- Every other use inside the definition (recursion) needs its own row.
     AND NOT EXISTS (
       SELECT 1
       FROM target_symbols s2
-      WHERE s2.id = s.id
-        AND s2.file_path = r.file_path
-        AND r.line_start BETWEEN s2.line_start AND s2.line_end
+      WHERE s2.file_path = r.file_path
+        AND s2.line_start = r.line_start
+        AND s2.name_column_start = r.column_start
     )
     -- Only the reference that sits under the callee token is redundant; a
     -- second occurrence of the name on the same line (nested call
@@ -243,15 +276,21 @@ reference_rows AS (
         AND c.column_start = r.column_start
         AND (c.provenance IS NULL OR c.provenance = 'ast')
     )
-    -- Import specifiers are their own row kind (`import_rows`) — never also a
-    -- binding reference. `import_specifiers.line` is the specifier token's
-    -- line, so this also covers multi-line import statements.
+    -- Import specifiers are their own row kind (`import_rows`,
+    -- `barrel_import_rows`) — never also a binding reference. Only the
+    -- specifier's own tokens are excluded, not other uses on their lines.
     AND NOT EXISTS (
       SELECT 1
       FROM import_specifiers isp2
       WHERE isp2.file_path = r.file_path
-        AND isp2.line = r.line_start
         AND isp2.imported_name = p.old_name
+        AND (
+          (isp2.line = r.line_start AND isp2.column_start = r.column_start)
+          OR (
+            isp2.imported_line = r.line_start
+            AND isp2.imported_column = r.column_start
+          )
+        )
     )
 ),
 -- jsx_elements covers member/namespaced tags where references suppress JSXMemberExpression.

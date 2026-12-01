@@ -26,6 +26,7 @@ import {
   applyLineClaims,
   claimLineEdit,
   occurrenceColumns,
+  orderForClaim,
 } from "../line-edits";
 import type { LineEdit, LineEditClaim } from "../line-edits";
 import {
@@ -706,30 +707,39 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
       continue;
     }
     const lines = source.split(/\r?\n/);
-    // Per line: original text, the spans rows own on it, and how many claims
-    // each distinct `before_pattern` owns (see `ambiguity_count`).
+    // Per line: original text, the spans rows own on it, and the distinct
+    // `before_pattern`s that own one (see `ambiguity_count`).
     const perLine = new Map<
       number,
-      { actual: string; claims: LineEditClaim[]; claimed: Map<string, number> }
+      { actual: string; claims: LineEditClaim[]; patterns: Set<string> }
     >();
-    for (const { lineStart, edit } of rows) {
+    const entries = rows.map(({ lineStart, edit }) => {
       const actual = lines[lineStart - 1];
-      if (actual === undefined) {
-        markSkipped(
-          file,
-          warnings,
-          "stale",
-          `${canonicalPath}:${lineStart}: stale line range`,
-        );
-        continue;
-      }
       let line = perLine.get(lineStart);
-      if (line === undefined) {
-        line = { actual, claims: [], claimed: new Map() };
+      if (line === undefined && actual !== undefined) {
+        line = { actual, claims: [], patterns: new Set() };
         perLine.set(lineStart, line);
       }
-      const outcome = claimLineEdit(line.actual, edit, line.claims);
-      if (outcome.kind === "not-found") {
+      return { lineStart, edit, line };
+    });
+    // Claim in `apply`'s order, then report in input-row order.
+    const outcomes = new Map(
+      orderForClaim(entries, (entry) => entry.edit.column_start).map(
+        (entry) => [
+          entry,
+          entry.line &&
+            claimLineEdit(entry.line.actual, entry.edit, entry.line.claims),
+        ],
+      ),
+    );
+    for (const entry of entries) {
+      const { lineStart, edit, line } = entry;
+      const outcome = outcomes.get(entry);
+      if (
+        line === undefined ||
+        outcome === undefined ||
+        outcome.kind === "not-found"
+      ) {
         markSkipped(
           file,
           warnings,
@@ -739,28 +749,35 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
         continue;
       }
       if (outcome.kind === "already-claimed") {
-        // Mirror `apply`: the row cannot own a distinct span on this line.
-        const warning = `${canonicalPath}:${lineStart}: duplicate edit on same line (every ${JSON.stringify(edit.before_pattern)} occurrence is already claimed)`;
-        if (file.warnings === undefined) file.warnings = [];
-        file.warnings.push(warning);
-        warnings.push(warning);
+        // Mirror `apply`: the row cannot own a distinct span on this line, and
+        // that conflict aborts the run, so the file is not clean.
+        markSkipped(
+          file,
+          warnings,
+          "stale",
+          `${canonicalPath}:${lineStart}: duplicate edit on same line (every ${JSON.stringify(edit.before_pattern)} occurrence is already claimed)`,
+        );
         continue;
       }
-      line.claimed.set(
-        edit.before_pattern,
-        (line.claimed.get(edit.before_pattern) ?? 0) + 1,
-      );
+      line.patterns.add(edit.before_pattern);
     }
 
-    for (const [lineStart, { actual, claims, claimed }] of perLine) {
+    for (const [lineStart, { actual, claims, patterns }] of perLine) {
       if (claims.length === 0) continue;
       const updated = applyLineClaims(actual, claims);
       let ambiguityCount = 0;
       let occurrenceTotal = 0;
-      for (const [before, owned] of claimed) {
-        const total = occurrenceColumns(actual, before).length;
-        occurrenceTotal += total;
-        ambiguityCount += Math.max(0, total - owned);
+      for (const before of patterns) {
+        const columns = occurrenceColumns(actual, before);
+        occurrenceTotal += columns.length;
+        // Unaddressed: no row's span (whatever its pattern) touches it.
+        ambiguityCount += columns.filter(
+          (start) =>
+            !claims.some(
+              (c) =>
+                start < c.column_end && c.column_start < start + before.length,
+            ),
+        ).length;
       }
       if (ambiguityCount > 0) {
         warnings.push(
@@ -878,7 +895,6 @@ function readString(
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-/** `after_pattern` may be `""` for deletions; other diff fields stay non-empty. */
 function readDiffColumnStart(row: Record<string, unknown>): number | undefined {
   const value = row["column_start"];
   if (value === undefined || value === null) return undefined;
@@ -887,6 +903,7 @@ function readDiffColumnStart(row: Record<string, unknown>): number | undefined {
     : undefined;
 }
 
+/** `after_pattern` may be `""` for deletions; other diff fields stay non-empty. */
 function readDiffAfterPattern(
   row: Record<string, unknown>,
   key: string,

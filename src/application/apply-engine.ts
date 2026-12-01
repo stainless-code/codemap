@@ -46,7 +46,7 @@ import {
 import { isAbsolute, resolve } from "node:path";
 
 import { hashContent } from "../hash";
-import { applyLineClaims, claimLineEdit } from "../line-edits";
+import { applyLineClaims, claimLineEdit, orderForClaim } from "../line-edits";
 import type { LineEditClaim } from "../line-edits";
 import {
   canonicalFsPath,
@@ -309,10 +309,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   }
   for (const bucket of readyByLine.values()) {
     const claimsForLine: LineEditClaim[] = [];
-    const ordered = [...bucket].sort(
-      (a, b) => columnHintRank(a.columnStart) - columnHintRank(b.columnStart),
-    );
-    for (const entry of ordered) {
+    for (const entry of orderForClaim(bucket, (row) => row.columnStart)) {
       const outcome = claimLineEdit(
         entry.actual,
         {
@@ -532,11 +529,6 @@ function readPositiveInt(
   return Number.isInteger(value) && typeof value === "number" && value > 0
     ? value
     : undefined;
-}
-
-/** Hinted rows claim before unhinted ones (lower rank wins). */
-function columnHintRank(columnStart: number | undefined): number {
-  return columnStart === undefined ? 1 : 0;
 }
 
 /** Optional non-negative 0-based column (`column_start`); `0` is valid. */

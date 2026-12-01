@@ -61,10 +61,23 @@ export type LineEditClaimResult =
   | { kind: "already-claimed" };
 
 /**
+ * Order rows for claiming: those carrying a `column_start` come before
+ * unhinted ones (stable within each class), so an unhinted row takes a free
+ * occurrence instead of stealing the span a hinted row addresses.
+ */
+export function orderForClaim<T>(
+  rows: readonly T[],
+  columnStart: (row: T) => number | undefined,
+): T[] {
+  const rank = (row: T) => (columnStart(row) === undefined ? 1 : 0);
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
  * Claim one occurrence of `edit.before_pattern` on `line`, given the spans
  * earlier rows already own. Pushes the winning claim onto `claims` so callers
  * can resolve several rows against one line in the order they resolve them
- * (the apply engine resolves column-hinted rows first on a line).
+ * (see {@link orderForClaim}).
  */
 export function claimLineEdit(
   line: string,

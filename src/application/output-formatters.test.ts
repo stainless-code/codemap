@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { applyDiffPayload } from "./apply-engine";
 import {
   buildBadgeSummary,
   buildCodeClimateFingerprint,
@@ -993,6 +994,77 @@ describe("formatDiff / formatDiffJson", () => {
         w.includes("duplicate edit on same line"),
       ),
     ).toBe(true);
+    // Apply aborts the whole run on this conflict — the file is not clean.
+    expect(payload.files[0].stale).toBe(true);
+    expect(payload.summary.skipped).toBe(1);
+  });
+
+  it("claims column-hinted rows first, matching what apply writes", () => {
+    writeFileSync(join(workDir, "src/order.ts"), "foo(foo);\nfoo(foo);\n");
+    const rows = [1, 2].flatMap((line_start) => [
+      {
+        file_path: "src/order.ts",
+        line_start,
+        before_pattern: "foo",
+        after_pattern: "unhinted",
+      },
+      {
+        file_path: "src/order.ts",
+        line_start,
+        before_pattern: "foo",
+        after_pattern: "hinted",
+        column_start: 0,
+      },
+    ]);
+    const payload = JSON.parse(formatDiffJson({ projectRoot: workDir, rows }));
+    expect(payload.warnings).toEqual([]);
+    expect(
+      payload.files[0].hunks.map(
+        (h: { old_start: number; lines: { text: string }[] }) => [
+          h.old_start,
+          h.lines[1]!.text,
+        ],
+      ),
+    ).toEqual([
+      [1, "hinted(unhinted);"],
+      [2, "hinted(unhinted);"],
+    ]);
+    const applied = applyDiffPayload({
+      rows,
+      projectRoot: workDir,
+      dryRun: false,
+    });
+    expect(applied.conflicts).toEqual([]);
+    expect(readFileSync(join(workDir, "src/order.ts"), "utf8")).toBe(
+      "hinted(unhinted);\nhinted(unhinted);\n",
+    );
+  });
+
+  it("does not count an occurrence another pattern's row owns as ambiguous", () => {
+    writeFileSync(join(workDir, "src/span.ts"), "L.fn(fn);\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/span.ts",
+            line_start: 1,
+            before_pattern: "L.fn",
+            after_pattern: "L.run",
+            column_start: 0,
+          },
+          {
+            file_path: "src/span.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 5,
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks[0].ambiguity_count).toBe(0);
+    expect(payload.warnings).toEqual([]);
   });
 
   it("marks missing rows when source file is gone", () => {
