@@ -27,7 +27,11 @@ import type { ReExportChainRow } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { executeAffectedTests } from "./affected-engine";
-import { resolveReExportChains } from "./bindings-engine";
+import type { StarRouteCacheStats } from "./bindings-engine";
+import {
+  resolveReExportChains,
+  STAR_ROUTE_CACHE_LIMITS,
+} from "./bindings-engine";
 import { executeQuery } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeSql } from "./query-recipes";
@@ -1123,6 +1127,144 @@ describe("#366 barrel and import aliases", () => {
       ).toHaveLength(4_000);
       expect(chains.every((chain) => chain.truncated === 1)).toBe(true);
       expect(queuedSteps).toBe(12_000);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("bounds the star-route cache for barrels with heavily overlapping exports", async () => {
+    // Every relay stars the same two leaves, and both leaves export the same
+    // 2,500 names, so every name has two branches and resolves as ambiguous.
+    const names = Array.from({ length: 2_500 }, (_, i) => `n${i}`);
+    const leafSource = names
+      .map((name) => `export const ${name} = 1;`)
+      .join("\n");
+    write("leaf0.ts", leafSource);
+    write("leaf1.ts", leafSource);
+    for (let relay = 0; relay < 40; relay++) {
+      write(
+        `relay${relay}.ts`,
+        'export * from "./leaf0";\nexport * from "./leaf1";',
+      );
+    }
+    write(
+      "root.ts",
+      Array.from(
+        { length: 40 },
+        (_, relay) => `export * from "./relay${relay}";`,
+      ).join("\n"),
+    );
+    await indexProject();
+
+    const db = openDb();
+    try {
+      let stats: StarRouteCacheStats | undefined;
+      const chains = resolveReExportChains(db, undefined, (reported) => {
+        stats = reported;
+      });
+      // Overlapping branches make every name ambiguous, so the pass emits no
+      // chains at all: every retained or recomputed route was pure overhead.
+      expect(chains).toHaveLength(0);
+      if (!stats) throw new Error("re-export pass reported no cache stats");
+      expect(stats.materializedBranchRefs).toBeLessThanOrEqual(
+        STAR_ROUTE_CACHE_LIMITS.totalBranchRefs,
+      );
+      expect(stats.onDemandReachEntries).toBeLessThanOrEqual(
+        STAR_ROUTE_CACHE_LIMITS.totalReachEntries,
+      );
+      expect(stats.onDemandBarrels).toBeGreaterThan(0);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("routes on-demand star barrels to the same chains as the materialised tables", async () => {
+    // Resolvable, non-ambiguous chains: each name has one terminal binding, so
+    // dropping a name changes the rows instead of only the intermediate walk.
+    write("leafA.ts", "export const alpha = 1;\nexport const beta = 2;");
+    write("leafB.ts", "export const gamma = 3;\nexport const delta = 4;");
+    write("mid.ts", 'export * from "./leafA";\nexport * from "./leafB";');
+    write("mirror.ts", 'export * from "./leafA";');
+    write("both.ts", 'export * from "./mid";\nexport * from "./mirror";');
+    write(
+      "top.ts",
+      'export * from "./both";\nexport { alpha as renamed } from "./leafA";',
+    );
+    // Two branches that reach *different* declarations of one name: dropping a
+    // branch turns an omitted ambiguous name into a row.
+    write("leafC.ts", "export const alpha = 99;");
+    write("conflict.ts", 'export * from "./leafA";\nexport * from "./leafC";');
+    // Two branches whose walks end at different unresolved files: the row keeps
+    // the first branch, so reordering the branches rewrites it.
+    write("ext1.ts", 'export { tau } from "pkg-one";');
+    write("ext2.ts", 'export { tau } from "pkg-two";');
+    write("ordered.ts", 'export * from "./ext1";\nexport * from "./ext2";');
+    await indexProject();
+
+    const db = openDb();
+    try {
+      const eager = resolveReExportChains(db);
+      // Two star branches, one binding: the eager pass materialises real tables.
+      expect(eager).toContainEqual({
+        from_file: "both.ts",
+        from_name: "alpha",
+        to_file: "leafA.ts",
+        to_name: "alpha",
+        hops: 2,
+        truncated: 0,
+      });
+      expect(eager).toContainEqual({
+        from_file: "top.ts",
+        from_name: "alpha",
+        to_file: "leafA.ts",
+        to_name: "alpha",
+        hops: 3,
+        truncated: 0,
+      });
+      // The ambiguous name stays out, and the unresolved walk keeps branch one.
+      expect(
+        eager.filter(
+          (chain) =>
+            chain.from_file === "conflict.ts" && chain.from_name === "alpha",
+        ),
+      ).toEqual([]);
+      expect(eager).toContainEqual({
+        from_file: "ordered.ts",
+        from_name: "tau",
+        to_file: "ext1.ts",
+        to_name: "tau",
+        hops: 1,
+        truncated: 1,
+      });
+
+      // Both on-demand flavours: file-indexed lookups, and the reach rescan the
+      // pass falls back to once the index budget is spent.
+      for (const starRouteCache of [
+        { totalBranchRefs: 0 },
+        { totalBranchRefs: 0, totalReachEntries: 0 },
+      ]) {
+        let stats: StarRouteCacheStats | undefined;
+        const onDemand = resolveReExportChains(
+          db,
+          undefined,
+          (reported) => {
+            stats = reported;
+          },
+          { starRouteCache },
+        );
+        if (!stats) throw new Error("re-export pass reported no cache stats");
+        // The seam put every star barrel on the on-demand path without touching
+        // the production budget.
+        expect(stats.materializedBranchRefs).toBe(0);
+        expect(stats.onDemandBarrels).toBeGreaterThan(0);
+        if (starRouteCache.totalReachEntries === 0) {
+          // No index budget: every lookup rescans the reach lists instead.
+          expect(stats.onDemandReachEntries).toBe(0);
+        } else {
+          expect(stats.onDemandReachEntries).toBeGreaterThan(0);
+        }
+        expect(onDemand).toEqual(eager);
+      }
     } finally {
       closeDb(db);
     }
