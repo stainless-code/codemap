@@ -53,7 +53,7 @@ codemap query --ci              # SARIF + non-zero on findings + quiet
 `--surface <file>` writes a decision surface for the run: a versioned JSON artifact (`{"version": 1, "recipe", "params", "param_order", "index", "row_count", "rows"}`) listing every result row with a `signal_id`, an `evidence_hash`, its `row_key`, the row itself, and the `files` it cites with their `files.content_hash`. Stdout is unchanged — the artifact is additive. Use it when an agent will cite findings: cite by `signal_id`, and `codemap verify` (next) re-runs `recipe` with `params` in `param_order` on the current index to report each citation as valid or stale.
 
 - `signal_id` is `sig_` plus 32 hex chars of `sha256(recipe id, normalised params, row_key)`. Ad-hoc SQL has no recipe id, so its trimmed statement text stands in. Ids survive re-runs and line shifts, because `row_key` never includes positions.
-- `evidence_hash` is the sha256 of the row's cited columns plus `files.content_hash` for every path the row cites. Cited columns are the result columns minus line / column positions, volatile columns (`*_at`, `indexed_at`, `last_modified`, `run_count`, …), integer `id` / `*_id` columns, and `row_key`. Positions are excluded so `signal_id` survives a move, but `evidence_hash` still tracks file bytes: inserting or removing lines changes the file's `content_hash`, so `evidence_hash` changes too. Editing cited content changes it the same way.
+- `evidence_hash` is the sha256 of the row's cited columns plus `files.content_hash` for every path the row cites. Cited columns are the result columns minus line / column positions, volatile columns (`*_at`, `indexed_at`, `last_modified`, `run_count`, …), integer `id` / `*_id` columns, and the anchor columns (`signal_id`, `evidence_hash`, `row_key`). Positions are excluded so `signal_id` survives a move, but `evidence_hash` still tracks file bytes: inserting or removing lines changes the file's `content_hash`, so `evidence_hash` changes too. Editing cited content changes it the same way. Anchors are never evidence, which is what lets `apply` recompute a row's hash from the row itself — [Apply → Evidence-anchored rows](/guides/apply#evidence-anchored-rows).
 - `params` is normalised: names sorted, values rendered as canonical strings, omitted optional params absent. Defaults are included. `param_order` lists the declared param names in the order the SQL's `?` placeholders bound — `verify` replays that order, so reordering a recipe's param declaration afterwards does not mis-bind.
 - `index` records `commit` (`git rev-parse HEAD`, empty when git is unavailable), `last_indexed_commit`, `schema_version`, and `index_fingerprint`. There is no timestamp and no file count, so re-running on an unchanged index rewrites byte-identical content.
 
@@ -86,11 +86,11 @@ codemap verify --surface <file> --doc review.md --no-auto-index
 
 A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. `--cite` and `--doc` compose, and an id cited twice is reported once.
 
-| Status    | Meaning                                                                                                                                                     |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `valid`   | The row is still returned and its `evidence_hash` is unchanged.                                                                                              |
+| Status    | Meaning                                                                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `valid`   | The row is still returned and its `evidence_hash` is unchanged.                                                                                               |
 | `stale`   | The row is still returned, but its evidence changed — cited code was edited, or the file moved (a line shift rewrites the file, so its content hash changes). |
-| `unknown` | The id is not in the surface (`reason: "not-in-surface"` — an invented id), or the re-run no longer returns it (`reason: "missing"`).                      |
+| `unknown` | The id is not in the surface (`reason: "not-in-surface"` — an invented id), or the re-run no longer returns it (`reason: "missing"`).                         |
 
 Verify refreshes the index first, exactly like `query`; pass `--no-auto-index` to check against the index as it stands. Citations are re-run against the surface's own statement and recorded params, bound in the surface's recorded `param_order`, so an ad-hoc SQL surface is checked with the statement it was written from — a citation taken from a surface built from a _different_ statement is `unknown`. A multi-parameter surface without a recorded order is a config error (`2`) — regenerate it with `codemap query --surface`.
 
@@ -98,11 +98,11 @@ Verify refreshes the index first, exactly like `query`; pass `--no-auto-index` t
 
 Exit codes:
 
-| Code | Meaning                                                                                                                                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Every citation is valid.                                                                                                                                                        |
-| `1`  | At least one citation is `stale` or `unknown`.                                                                                                                                  |
-| `2`  | Usage or config error: bad flags, no citations, an unreadable or version-mismatched surface, params that no longer bind, or a recipe that cannot be re-run.                      |
+| Code | Meaning                                                                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Every citation is valid.                                                                                                                                    |
+| `1`  | At least one citation is `stale` or `unknown`.                                                                                                              |
+| `2`  | Usage or config error: bad flags, no citations, an unreadable or version-mismatched surface, params that no longer bind, or a recipe that cannot be re-run. |
 
 A `2` is never reported as a citation verdict — a broken surface must not look like an unverified review.
 

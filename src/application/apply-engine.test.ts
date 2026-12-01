@@ -12,8 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { hashContent } from "../hash";
 import { applyDiffPayload } from "./apply-engine";
 import type { ApplyJsonPayload } from "./apply-engine";
+import { computeEvidenceHash } from "./decision-surface";
 
 function tmpProject(): string {
   return mkdtempSync(join(tmpdir(), "codemap-apply-test-"));
@@ -1111,5 +1113,250 @@ describe("applyDiffPayload", () => {
       expect(result.files).toEqual([{ file_path: "a.ts", rows_applied: 0 }]);
       expect(readSource(root, "a.ts")).toBe(before);
     });
+  });
+});
+
+/**
+ * Evidence anchors ([#341](https://github.com/stainless-code/codemap/issues/341)):
+ * a row that carries `evidence_hash` from a decision surface is recomputed
+ * against the current index before phase 2 runs. Rows without the column are
+ * untouched — the same row shape applies today.
+ */
+describe("applyDiffPayload evidence anchors", () => {
+  const content = "const foo = 1;\nconst bar = 2;\n";
+  const signalId = "sig_0123456789abcdef0123456789abcdef";
+
+  /** What `files.content_hash` holds for `a.ts` at some index revision. */
+  function indexOf(hash: string): Map<string, string> {
+    return new Map([["a.ts", hash]]);
+  }
+
+  function indexedContentHash(
+    hashes: ReadonlyMap<string, string>,
+  ): (filePath: string) => string | undefined {
+    return (filePath) => hashes.get(filePath);
+  }
+
+  /** A row as it comes out of a surface: the diff columns plus the anchor. */
+  function anchored(
+    hashes: ReadonlyMap<string, string>,
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    const row = {
+      file_path: "a.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "baz",
+      ...overrides,
+    };
+    return {
+      ...row,
+      signal_id: signalId,
+      evidence_hash: computeEvidenceHash({ row, fileHashes: hashes }),
+    };
+  }
+
+  it("applies a row whose evidence still matches the index", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+
+    const result = applyDiffPayload({
+      rows: [anchored(hashes)],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toBe(true);
+    expect(result.hint).toBeUndefined();
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+  });
+
+  it("refuses a row whose cited file changed in the index, writing nothing", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const atSurface = indexOf(hashContent(content));
+    const edited = `${content}// local edit\n`;
+    writeSource(root, "a.ts", edited);
+    // Reindexed after the edit: disk and index agree, the surface's hash does not.
+    const now = indexOf(hashContent(edited));
+
+    const result = applyDiffPayload({
+      rows: [anchored(atSurface)],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(now),
+    });
+
+    expect(result.applied).toBe(false);
+    expect(result.files).toEqual([]);
+    expect(result.conflicts).toEqual([
+      {
+        file_path: "a.ts",
+        line_start: 1,
+        before_pattern: "foo",
+        actual_at_line: "",
+        reason: "evidence stale",
+        signal_id: signalId,
+      },
+    ]);
+    expect(result.hint).toContain("Re-run the recipe");
+    expect(readSource(root, "a.ts")).toBe(edited);
+  });
+
+  it("refuses an anchored row when there is no index to check it against", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+
+    const result = applyDiffPayload({
+      rows: [anchored(hashes)],
+      projectRoot: root,
+      dryRun: false,
+    });
+
+    expect(result.conflicts).toEqual([
+      {
+        file_path: "a.ts",
+        line_start: 1,
+        before_pattern: "foo",
+        actual_at_line: "",
+        reason: "evidence unverifiable",
+        signal_id: signalId,
+      },
+    ]);
+    expect(result.hint).toContain("no index is available");
+    expect(readSource(root, "a.ts")).toBe(content);
+  });
+
+  it("refuses a malformed evidence_hash instead of ignoring the anchor", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+
+    const result = applyDiffPayload({
+      rows: [
+        {
+          file_path: "a.ts",
+          line_start: 1,
+          before_pattern: "foo",
+          after_pattern: "baz",
+          evidence_hash: "not-a-hash",
+        },
+      ],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts.map((c) => c.reason)).toEqual([
+      "invalid evidence_hash",
+    ]);
+    expect(readSource(root, "a.ts")).toBe(content);
+  });
+
+  it("accepts a surface row verbatim — columns under `row`, anchor beside it", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+    const flat = anchored(hashes);
+    const surfaceRow = {
+      signal_id: flat.signal_id,
+      evidence_hash: flat.evidence_hash,
+      row_key: JSON.stringify({ file_path: "a.ts" }),
+      row: {
+        file_path: "a.ts",
+        line_start: 1,
+        before_pattern: "foo",
+        after_pattern: "baz",
+      },
+      files: [{ path: "a.ts", content_hash: hashes.get("a.ts") }],
+    };
+
+    const result = applyDiffPayload({
+      rows: [surfaceRow],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+  });
+
+  it("leaves rows without an evidence_hash alone, even with a signal_id", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+
+    const result = applyDiffPayload({
+      rows: [
+        {
+          file_path: "a.ts",
+          line_start: 1,
+          before_pattern: "foo",
+          after_pattern: "baz",
+          signal_id: signalId,
+        },
+      ],
+      projectRoot: root,
+      dryRun: false,
+      // No index at all: an unanchored row never asks for one.
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toBe(true);
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+  });
+
+  it("keeps a line shift out of the evidence — positions are not evidence", () => {
+    const root = tmpProject();
+    const shifted = "const bar = 2;\nconst foo = 1;\n";
+    writeSource(root, "a.ts", shifted);
+    const hashes = indexOf(hashContent(shifted));
+    // Hashed at line 1; applied at line 2.
+    const row = anchored(hashes, { line_start: 2 });
+
+    const result = applyDiffPayload({
+      rows: [row],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(readSource(root, "a.ts")).toBe("const bar = 2;\nconst baz = 1;\n");
+  });
+
+  it("refuses the whole run when one anchored row is stale", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const atSurface = indexOf(hashContent(content));
+    const edited = `${content}// local edit\n`;
+    writeSource(root, "a.ts", edited);
+    const now = indexOf(hashContent(edited));
+
+    const result = applyDiffPayload({
+      rows: [
+        // Clean row, first — it must not be written either.
+        {
+          file_path: "a.ts",
+          line_start: 2,
+          before_pattern: "bar",
+          after_pattern: "qux",
+        },
+        anchored(atSurface),
+      ],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(now),
+    });
+
+    expect(result.applied).toBe(false);
+    expect(result.summary.rows_applied).toBe(0);
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.conflicts[0]?.reason).toBe("evidence stale");
+    expect(readSource(root, "a.ts")).toBe(edited);
   });
 });

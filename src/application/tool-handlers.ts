@@ -1228,6 +1228,18 @@ export const applyRowSchema = z.object({
     .string()
     .optional()
     .describe("SHA-256 hex of the file contents when the row was computed"),
+  signal_id: z
+    .string()
+    .optional()
+    .describe(
+      "`signal_id` of the decision-surface row this edit came from (reporting only)",
+    ),
+  evidence_hash: z
+    .string()
+    .optional()
+    .describe(
+      "`evidence_hash` of the decision-surface row; when present the row is refused if its evidence no longer matches the index",
+    ),
 });
 
 export const applyArgsSchema = {
@@ -1282,6 +1294,8 @@ export interface ApplyRowsArgs {
     before_pattern: string;
     after_pattern: string;
     if_hash?: string | undefined;
+    signal_id?: string | undefined;
+    evidence_hash?: string | undefined;
   }>;
   dry_run?: boolean;
   yes?: boolean;

@@ -126,7 +126,6 @@ const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   "last_run_at",
   "mtime",
   "run_count",
-  "row_key",
 ]);
 
 function isVolatileColumn(column: string): boolean {
@@ -135,11 +134,29 @@ function isVolatileColumn(column: string): boolean {
 }
 
 /**
+ * The anchor itself, never evidence: the citation id, the evidence hash and
+ * the derived `row_key`. Skipped by {@link citedColumns} so an anchored row
+ * (a surface row, or a flattened apply row that carries the same two columns)
+ * hashes exactly like the row the surface was built from — which is what lets
+ * `apply` recompute a row's evidence with {@link computeEvidenceHash} instead
+ * of re-running the recipe ([#341](https://github.com/stainless-code/codemap/issues/341)).
+ *
+ * Hashing the anchor would also be circular: `evidence_hash` cannot be an
+ * input to itself.
+ */
+const ANCHOR_COLUMNS: ReadonlySet<string> = new Set([
+  "signal_id",
+  "evidence_hash",
+  "row_key",
+]);
+
+/**
  * "Cited columns" — the deterministic definition the evidence hash uses:
  * every column of the result row **except** line / column positions,
  * volatility-stamped columns ({@link VOLATILE_COLUMNS}, anything ending
- * `_at`), integer `id` / `*_id` surrogates, and the derived `row_key`.
- * Sorted by name, so column order in the SQL never changes the hash.
+ * `_at`), integer `id` / `*_id` surrogates, and the anchor columns
+ * ({@link ANCHOR_COLUMNS}). Sorted by name, so column order in the SQL never
+ * changes the hash.
  */
 export function citedColumns(row: Record<string, unknown>): string[] {
   return Object.entries(row)
@@ -147,7 +164,8 @@ export function citedColumns(row: Record<string, unknown>): string[] {
       ([column, value]) =>
         !isPositionColumn(column) &&
         !isVolatileColumn(column) &&
-        !isIntegerIdColumn(column, value),
+        !isIntegerIdColumn(column, value) &&
+        !ANCHOR_COLUMNS.has(column.toLowerCase()),
     )
     .map(([column]) => column)
     .sort();

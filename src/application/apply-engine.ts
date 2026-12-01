@@ -36,6 +36,11 @@
  * - **EOL.** Phase-2 splits on raw `"\n"` (NOT `/\r?\n/`) so CRLF lines
  *   keep their trailing `\r` and round-trip on rejoin. Patterns containing
  *   `\r` are out of scope for v1.
+ * - **Evidence anchors.** A row that carries `evidence_hash` (a decision
+ *   surface row, [#337](https://github.com/stainless-code/codemap/issues/337))
+ *   is recomputed against the current index and refused when the hash no
+ *   longer matches ([#341](https://github.com/stainless-code/codemap/issues/341))
+ *   — see {@link checkEvidence}. Rows without the column are untouched.
  */
 
 import { randomBytes } from "node:crypto";
@@ -57,6 +62,7 @@ import {
   isWithinProjectRoot,
   pathTraversesSymlinkOutsideRoot,
 } from "../path-containment";
+import { computeEvidenceHash, referencedFiles } from "./decision-surface";
 
 /** Required input columns on every recipe row. */
 export interface ApplyInputRow extends Record<string, unknown> {
@@ -72,6 +78,14 @@ export interface ApplyInputRow extends Record<string, unknown> {
    */
   column_start?: number;
   if_hash?: string;
+  /** Citation id of the row this edit came from — reporting only (see `evidence_hash`). */
+  signal_id?: string;
+  /**
+   * Evidence hash the row was computed from (`query --surface`). When present,
+   * phase 1 recomputes it against the current index and refuses the row if it
+   * no longer matches. Absent → the row behaves exactly as before.
+   */
+  evidence_hash?: string;
 }
 
 export interface ApplyDiffPayloadOpts {
@@ -104,6 +118,8 @@ export interface ConflictRow {
   actual_at_line: string;
   /** Human-readable reason; one of the fixed strings below. */
   reason: ConflictReason;
+  /** `signal_id` of the refused row, set whenever the row carried one. */
+  signal_id?: string;
 }
 
 export type ConflictReason =
@@ -115,7 +131,30 @@ export type ConflictReason =
   | "path targets Git metadata"
   | "file content changed since rows were computed"
   | "invalid if_hash"
-  | "duplicate edit on same line";
+  | "duplicate edit on same line"
+  | "evidence stale"
+  | "evidence unverifiable"
+  | "invalid evidence_hash";
+
+/** Conflict reasons that mean "this row's recorded evidence no longer holds". */
+const EVIDENCE_REASONS: ReadonlySet<ConflictReason> = new Set<ConflictReason>([
+  "evidence stale",
+  "evidence unverifiable",
+]);
+
+/**
+ * How to get back to a clean run after an evidence refusal. One hint for the
+ * batch: every refused row has the same remedy, and repeating it per row would
+ * bury the row list.
+ */
+function evidenceHint(conflicts: readonly ConflictRow[]): string | undefined {
+  const refused = conflicts.filter((c) => EVIDENCE_REASONS.has(c.reason));
+  if (refused.length === 0) return undefined;
+  if (refused.some((c) => c.reason === "evidence unverifiable")) {
+    return `codemap apply: ${refused.length} row(s) carry an evidence_hash this run cannot check — no index is available. Build one with \`codemap\`, re-run the recipe, and apply the fresh rows.`;
+  }
+  return `codemap apply: ${refused.length} row(s) are anchored to evidence that changed. Re-run the recipe (or \`codemap query --surface\`) against the current index and apply the fresh rows.`;
+}
 
 /** Q5 envelope shape — single shape across `dry-run` and `apply` modes. */
 export interface ApplyJsonPayload {
@@ -124,6 +163,8 @@ export interface ApplyJsonPayload {
   applied: boolean;
   files: ApplyFile[];
   conflicts: ConflictRow[];
+  /** Set only when a row was refused over stale evidence: how to refresh the rows. */
+  hint?: string;
   /** Set when `--until-empty` runs the fixpoint loop. */
   passes?: number;
   terminated_by?: "empty" | "cap" | "conflicts" | "complete";
@@ -156,6 +197,8 @@ interface SequencedConflict extends ConflictRow {
 /** Internal — a validated row awaiting its column claim. */
 interface ReadyRow {
   seq: number;
+  /** `signal_id` of the anchored surface row, carried onto its conflicts. */
+  signalId: string | undefined;
   canonicalPath: string;
   lineStart: number;
   before: string;
@@ -188,8 +231,12 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   let validRows = 0;
   const distinctInputFiles = new Set<string>();
 
-  for (const row of rows) {
+  for (const input of rows) {
     const seq = rowSeq++;
+    // An anchored row may be a surface row verbatim (`row` holds the recipe
+    // columns, the anchor sits beside it) or the flattened form. Rows without
+    // `evidence_hash` are read exactly as before.
+    const { row, signalId, evidenceHash } = readEvidenceAnchor(input);
     const filePath = readString(row, "file_path");
     const lineStart = readPositiveInt(row, "line_start");
     const before = readString(row, "before_pattern");
@@ -218,6 +265,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
         actual_at_line,
         reason,
         seq,
+        ...(signalId === undefined ? {} : { signal_id: signalId }),
       });
     };
     if (!target.ok) {
@@ -269,6 +317,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
         actual_at_line: "",
         reason: "line out of range",
         seq,
+        ...(signalId === undefined ? {} : { signal_id: signalId }),
       });
       continue;
     }
@@ -280,14 +329,32 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
         actual_at_line: actual,
         reason: "line content drifted",
         seq,
+        ...(signalId === undefined ? {} : { signal_id: signalId }),
       });
       continue;
+    }
+
+    // Evidence anchor before claiming: the line-level checks above report the
+    // more actionable problem when both are wrong, and an anchored row that
+    // fails here must not claim a column span (a later clean row on the same
+    // line is then judged on its own merits).
+    if (evidenceHash !== undefined) {
+      const evidence = checkEvidence({
+        row,
+        recorded: evidenceHash,
+        indexedContentHash: opts.indexedContentHash,
+      });
+      if (!evidence.ok) {
+        conflict(evidence.reason);
+        continue;
+      }
     }
 
     // Defer column claiming to the pass below so rows carrying a
     // `column_start` resolve before unhinted rows on the same line.
     ready.push({
       seq,
+      signalId,
       canonicalPath,
       lineStart,
       before,
@@ -330,6 +397,9 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
           actual_at_line: entry.actual,
           reason: "line content drifted",
           seq: entry.seq,
+          ...(entry.signalId === undefined
+            ? {}
+            : { signal_id: entry.signalId }),
         });
         continue;
       }
@@ -344,6 +414,9 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
           actual_at_line: entry.actual,
           reason: "duplicate edit on same line",
           seq: entry.seq,
+          ...(entry.signalId === undefined
+            ? {}
+            : { signal_id: entry.signalId }),
         });
         continue;
       }
@@ -367,6 +440,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   );
 
   const filesWithConflicts = new Set(conflicts.map((c) => c.file_path)).size;
+  const hint = evidenceHint(conflicts);
 
   // Q2 (c) — any conflict aborts the run; dry-run never writes. Same Q5 envelope.
   if (dryRun || conflicts.length > 0) {
@@ -382,6 +456,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
       applied: false,
       files,
       conflicts,
+      ...(hint === undefined ? {} : { hint }),
       summary: {
         files: distinctInputFiles.size,
         files_modified: 0,
@@ -456,6 +531,77 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 type ApplyTarget =
   | { ok: true; path: string; inputPath: string }
   | { ok: false; path: string; reason: ConflictReason };
+
+/**
+ * Split one input row into the row body phase 1 works on and its anchor.
+ *
+ * `codemap query --surface` writes `{signal_id, evidence_hash, row_key, row,
+ * files}`, so the columns live under `row`; `apply --rows` also accepts that
+ * shape verbatim (surface rows are copied, not reshaped). A flattened row
+ * (`{...row, signal_id, evidence_hash}`) keeps its columns at the top level.
+ * The nested form only applies to anchored rows — a row without
+ * `evidence_hash` is read as-is, exactly as before.
+ */
+function readEvidenceAnchor(input: Record<string, unknown>): {
+  row: Record<string, unknown>;
+  signalId: string | undefined;
+  evidenceHash: string | undefined;
+} {
+  const signalId =
+    typeof input.signal_id === "string" ? input.signal_id : undefined;
+  const rawEvidence = input.evidence_hash;
+  if (rawEvidence === undefined)
+    return { row: input, signalId, evidenceHash: undefined };
+  const nested = input.row;
+  const row =
+    typeof nested === "object" && nested !== null && !Array.isArray(nested)
+      ? (nested as Record<string, unknown>)
+      : input;
+  // A non-string `evidence_hash` still anchors the row — it is refused as
+  // malformed by {@link checkEvidence} instead of silently losing its anchor.
+  return {
+    row,
+    signalId,
+    evidenceHash: typeof rawEvidence === "string" ? rawEvidence : "",
+  };
+}
+
+/**
+ * Recompute an anchored row's evidence and compare it with the hash the row
+ * was computed from.
+ *
+ * The recomputation is the same one `query --surface` ran: {@link citedColumns}
+ * of the row (positions and anchors excluded) plus the current
+ * `files.content_hash` of every file the row cites. Nothing is re-run — the row
+ * itself is the evidence, so an edit that only moved lines still matches and an
+ * edit that changed cited content does not.
+ *
+ * The index is the file-hash source, not the working tree: phase 1 already
+ * refuses a row whose target drifted on disk (`if_hash` / `files.content_hash`
+ * check), so the only thing left to catch here is the index itself having moved
+ * — a reindex after an edit, or rows carried over from an older index.
+ */
+function checkEvidence(opts: {
+  row: Record<string, unknown>;
+  recorded: string;
+  indexedContentHash: ((filePath: string) => string | undefined) | undefined;
+}): { ok: true } | { ok: false; reason: ConflictReason } {
+  if (!/^[a-f0-9]{64}$/i.test(opts.recorded)) {
+    return { ok: false, reason: "invalid evidence_hash" };
+  }
+  if (opts.indexedContentHash === undefined) {
+    return { ok: false, reason: "evidence unverifiable" };
+  }
+  const fileHashes = new Map<string, string>();
+  for (const path of referencedFiles(opts.row)) {
+    const hash = opts.indexedContentHash(path);
+    if (hash !== undefined) fileHashes.set(path, hash);
+  }
+  const actual = computeEvidenceHash({ row: opts.row, fileHashes });
+  return actual === opts.recorded.toLowerCase()
+    ? { ok: true }
+    : { ok: false, reason: "evidence stale" };
+}
 
 function isGitMetadata(path: string): boolean {
   // Either separator: callers may pass resolve() output or POSIX-style rows.

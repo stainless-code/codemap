@@ -1,0 +1,5 @@
+---
+"@stainless-code/codemap": patch
+---
+
+`codemap apply` refuses rows whose evidence is stale. A row that carries an `evidence_hash` (a decision-surface row from `codemap query --surface`, passed verbatim or flattened with `signal_id`) is recomputed against the current index before anything is written: cited columns plus `files.content_hash` for every path the row cites, the same rules `--surface` used. A row whose evidence changed is refused with reason `evidence stale` (or `evidence unverifiable` when there is no index to check against, or `invalid evidence_hash`), the conflict names its `signal_id`, file and line, and the payload's `hint` says to re-run the recipe and apply the fresh rows. The refusal is an ordinary apply conflict, so the existing all-or-nothing rule holds: one stale row stops the whole batch and nothing lands on disk. Line shifts stay valid — positions are not evidence. Rows without `evidence_hash` behave exactly as before, and `apply_rows` / `apply_diff_input` over MCP and HTTP go through the same engine.

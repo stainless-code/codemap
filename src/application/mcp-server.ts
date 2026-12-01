@@ -501,7 +501,7 @@ function registerApplyRowsTool(server: McpServer, opts: ServerOpts): void {
     "apply_rows",
     withToolAnnotations("apply_rows", {
       description:
-        "Apply explicit diff rows (agent-in-the-loop) — same phase-1/2 engine as `apply` but rows are supplied directly instead of from recipe SQL. Args: rows (array of {file_path, line_start, before_pattern, after_pattern}), dry_run, yes (required for writes).",
+        "Apply explicit diff rows (agent-in-the-loop) — same phase-1/2 engine as `apply` but rows are supplied directly instead of from recipe SQL. Args: rows (array of {file_path, line_start, before_pattern, after_pattern}, plus optional if_hash, and signal_id + evidence_hash to anchor a row to a decision surface — an anchored row is refused when its evidence no longer matches the index), dry_run, yes (required for writes).",
       inputSchema: applyRowsArgsSchema,
     }),
     (args) => wrapToolResult(handleApplyRows(args, opts.root)),

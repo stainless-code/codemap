@@ -18,6 +18,7 @@ import { hashContent } from "../hash";
 import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
+import { computeEvidenceHash } from "./decision-surface";
 import {
   META_COVERAGE_FILES,
   META_COVERAGE_STATE,
@@ -901,6 +902,64 @@ describe("handleApplyRows", () => {
         "export function runQry() {}\n",
       );
     }
+  });
+
+  it("refuses an anchored row once its evidence no longer matches the index", async () => {
+    const source = "export function runQuery() {}\n";
+    const edited = `${source}// local edit\n`;
+    const path = join(projectRoot, "src", "query.ts");
+    writeFileSync(path, source);
+    const row = {
+      file_path: "src/query.ts",
+      line_start: 1,
+      before_pattern: "runQuery",
+      after_pattern: "runQry",
+    };
+    const anchored = {
+      ...row,
+      signal_id: "sig_0123456789abcdef0123456789abcdef",
+      evidence_hash: computeEvidenceHash({
+        row,
+        fileHashes: new Map([["src/query.ts", hashContent(source)]]),
+      }),
+    };
+
+    // Against the index the surface was written from, the row is applicable.
+    expect(
+      await handleApplyRows({ rows: [anchored], dry_run: true }, projectRoot),
+    ).toMatchObject({ ok: true, payload: { applied: false, conflicts: [] } });
+
+    // Edit + reindex: disk and index agree again, the surface's hash does not.
+    writeFileSync(path, edited);
+    const db = openDb();
+    try {
+      db.run("UPDATE files SET content_hash = ? WHERE path = 'src/query.ts'", [
+        hashContent(edited),
+      ]);
+    } finally {
+      closeDb(db);
+    }
+
+    expect(
+      await handleApplyRows({ rows: [anchored], yes: true }, projectRoot),
+    ).toMatchObject({
+      ok: true,
+      payload: {
+        mode: "apply",
+        applied: false,
+        files: [],
+        conflicts: [
+          {
+            file_path: "src/query.ts",
+            line_start: 1,
+            reason: "evidence stale",
+            signal_id: "sig_0123456789abcdef0123456789abcdef",
+          },
+        ],
+        hint: expect.stringContaining("Re-run the recipe"),
+      },
+    });
+    expect(readFileSync(path, "utf8")).toBe(edited);
   });
 });
 
