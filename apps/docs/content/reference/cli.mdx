@@ -91,11 +91,13 @@ Browse bundled and project-local recipes by category. A term matches the recipe 
 codemap show <name> [--kind …] [--in <path>] [--query '…'] [--print-sql]
 codemap snippet <name> […]
 codemap impact <target> [--direction up|down|both] [--via …] [--depth N] [--in <file>]
-codemap affected [paths…] [--stdin] [--changed-since <ref>] [--json]
+codemap affected [paths…] [--stdin] [--changed-since <ref>] [--no-auto-index] [--json]
 codemap trace --from <a> --to <b>
 codemap explore <name>… [--depth N] [--kind …] [--budget-chars N]
 codemap node <name>
 ```
+
+`codemap affected` may build or extend the index: with no usable index it indexes the changed files' importer closure (a scoped index) and reports `coverage: partial` on stderr. Pass `--no-auto-index` for a read-only run (frozen index in CI): it reads the existing index, answers a partial index only when that index covers the run's own plan, refuses with the `codemap --full` hint otherwise, and reports a missing index instead of creating one. `codemap file` and `codemap symbols` answer through the same partial-index guard as their `codemap://files/{path}` and `codemap://symbols/{name}` resources.
 
 ## Resource twins
 

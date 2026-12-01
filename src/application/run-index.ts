@@ -3,6 +3,7 @@ import { isAbsolute, normalize, resolve, sep } from "node:path";
 
 import {
   createSchema,
+  deleteMeta,
   openDb,
   closeDb,
   getMeta,
@@ -15,6 +16,11 @@ import {
 import type { CodemapDatabase } from "../db";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
+import {
+  beginPartialCoverage,
+  markFullCoverage,
+  markPartialCoverage,
+} from "./index-coverage";
 import {
   collectFiles,
   fetchTableStats,
@@ -294,6 +300,29 @@ function enqueueIndexRun<T>(operation: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * Run `operation` in this process's index queue slot and under the
+ * cross-process `<state-dir>/index.lock`, so nothing can rebuild the index
+ * between a write and the read that follows it.
+ *
+ * An operation that must also index calls {@link runScopedIndexFilesLocked}
+ * rather than an enqueuing entry point: nesting the queue or re-acquiring the
+ * lock from the same process deadlocks.
+ */
+export function runExclusiveIndexOperation<T>(
+  operation: () => Promise<T> | T,
+): Promise<T> {
+  return enqueueIndexRun(async () => {
+    const context = runtimeIndexContext();
+    const release = await waitForIndexLock(context.config.stateDir);
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  });
+}
+
 async function withIndexLock<T>(
   context: IndexContext,
   operation: () => Promise<T>,
@@ -332,6 +361,84 @@ function reconcileConfigDerivedRules(
     )
     .get();
   if (rulePackTables?.n === 2) reconcileRulePacks(db, config.rules);
+}
+
+/**
+ * Index exactly `files` as one increment of the persistent index, then record
+ * that the index is now partial (scoped) coverage.
+ *
+ * Shares the in-process queue and the cross-process index lock with every other
+ * run. A scoped run never stamps `last_indexed_commit`: the index is known to
+ * be behind the tree, and leaving the stamp absent is what makes a whole-repo
+ * recipe rebuild before answering.
+ */
+export function runScopedIndexFiles(options: {
+  files: readonly string[];
+  anchors: readonly string[];
+  includeSetFiles: number;
+  quiet?: boolean | undefined;
+}): Promise<IndexResult> {
+  return runExclusiveIndexOperation(() => runScopedIndexFilesLocked(options));
+}
+
+/**
+ * {@link runScopedIndexFiles} for a caller that already holds the queue slot
+ * and the index lock — the scoped path reads its result under the same
+ * serialization, so it cannot release and re-acquire in between.
+ */
+export async function runScopedIndexFilesLocked(options: {
+  files: readonly string[];
+  anchors: readonly string[];
+  includeSetFiles: number;
+  quiet?: boolean | undefined;
+}): Promise<IndexResult> {
+  const context = runtimeIndexContext();
+  const db = openDb();
+  try {
+    // Before the first row, not after the last: a scoped run that commits part
+    // of its plan and then throws would otherwise leave an index whose absent
+    // marker reads as complete. Claiming nothing yet is the honest state, and a
+    // promoted run clears it through `markFullCoverage`. The schema comes
+    // first because a scoped run is exactly the one that can start from an
+    // empty file — the marker needs a `meta` table to live in.
+    createSchema(db);
+    beginPartialCoverage(db, {
+      anchors: options.anchors,
+      includeSetFiles: options.includeSetFiles,
+    });
+    const result = await runCodemapIndexBody(
+      db,
+      {
+        mode: "files",
+        files: [...options.files],
+        quiet: options.quiet ?? true,
+      },
+      context,
+    );
+    // The body promotes a `mode: "files"` run to a full rebuild when the schema
+    // changed, the fts5 toggle flipped, or the extraction fingerprint moved. It
+    // has already marked full coverage and stamped the commit inside that run;
+    // partial bookkeeping here would relabel a complete index `partial` with
+    // `indexed_files == include_set_files`, and dropping the stamp would force
+    // a whole-tree rebuild on every later whole-repo run.
+    if (result.mode === "full") return result;
+    markPartialCoverage(db, {
+      anchors: options.anchors,
+      // What the run actually wrote, not what it was asked to write: an
+      // unreadable file — or one whose parse failed — has no `files` row, so
+      // claiming it would let a later run answer from nothing.
+      files: options.files,
+      includeSetFiles: options.includeSetFiles,
+    });
+    // A targeted write stamps `last_indexed_commit` with HEAD, which would
+    // make the scoped index look complete-at-HEAD. Drop the stamp: the marker,
+    // not the commit, is what says how much is indexed, and an absent stamp is
+    // what makes a whole-repo run rebuild first.
+    deleteMeta(db, "last_indexed_commit");
+    return result;
+  } finally {
+    closeDb(db);
+  }
 }
 
 /** Inspect, refresh and read while holding the same queue slot and process lock. */
@@ -630,12 +737,21 @@ async function runCodemapIndexBody(
     // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
       setMeta(db, "last_indexed_commit", commit);
-    if (result.mode === "full" || previous !== undefined) {
+    // Every run that wrote rows records what it extracted from, a scoped
+    // (`files`) run included: without it a later run cannot see that the
+    // resolver inputs moved, and hash-based skipping keeps the stale edges.
+    if (
+      result.mode === "full" ||
+      result.mode === "files" ||
+      previous !== undefined
+    ) {
       persistIndexFingerprint(db, {
         ...fingerprint,
         churn: churnCurrent ? fingerprint.churn : "",
       });
     }
+    // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
+    if (result.mode === "full") markFullCoverage(db);
   })();
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);

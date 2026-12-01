@@ -1,12 +1,19 @@
+import { existsSync } from "node:fs";
 import { stdin as input } from "node:process";
 
 import {
   executeAffectedTests,
+  joinChangedPaths,
   normalizeChangedPathList,
   resolveAffectedChangedPaths,
 } from "../application/affected-engine";
+import {
+  readPreparedQuery,
+  reportQueryFreshness,
+} from "../application/query-freshness";
+import { buildRecipeScope } from "../application/query-recipes";
 import { tryRecordRecipeRun } from "../application/recipe-recency";
-import { getProjectRoot } from "../runtime";
+import { getCodemapConfig, getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
 export {
@@ -22,6 +29,11 @@ export interface AffectedOpts {
   testGlob: string | undefined;
   maxDepth: number | undefined;
   json: boolean;
+  /**
+   * Read the existing index and never write it: no scoped index, no refresh,
+   * and no recipe-recency bump. Mirrors `codemap query --no-auto-index`.
+   */
+  noAutoIndex?: boolean | undefined;
 }
 
 /**
@@ -39,10 +51,13 @@ export async function readChangedPathsFromStdin(): Promise<string[]> {
 }
 
 export function printAffectedCmdHelp(): void {
-  console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--json] [<path>...]
+  console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--no-auto-index] [--json] [<path>...]
 
 List test files transitively impacted by changed source files (reverse BFS on
 \`dependencies\`). Output is file paths only — CI composes the runner command.
+With no index yet, a scoped index of the changed files' importer closure answers
+the run; partial coverage is reported on stderr. Pass \`--no-auto-index\` to read
+the existing index only (no scoped index, no refresh — for read-only CI).
 
 Path sources (first match wins):
   1. Positional <path>... arguments
@@ -53,6 +68,10 @@ Path sources (first match wins):
 Flags:
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
                         max_depth. changed_files is built automatically.
+  --no-auto-index       Read the existing index without building or refreshing it.
+                        A partial index answers only a plan it already covers;
+                        anything else refuses with the \`codemap --full\` hint, and
+                        a missing index is reported instead of created.
   --json                Emit JSON array of {test_path, impact_depth, actions?}.
   --help, -h            Show this help.
 
@@ -61,6 +80,7 @@ Examples:
   git diff --name-only origin/main | codemap affected --stdin --json
   codemap affected src/lib/cache.ts --json
   codemap affected --params test_glob='src/**/__tests__/*' --json
+  codemap affected src/lib/cache.ts --no-auto-index --json
 `);
 }
 
@@ -75,6 +95,7 @@ export function parseAffectedRest(rest: string[]):
       testGlob: string | undefined;
       maxDepth: number | undefined;
       json: boolean;
+      noAutoIndex: true | undefined;
     } {
   if (rest[0] !== "affected") {
     throw new Error("parseAffectedRest: expected affected");
@@ -89,6 +110,7 @@ export function parseAffectedRest(rest: string[]):
   let testGlob: string | undefined;
   let maxDepth: number | undefined;
   let json = false;
+  let noAutoIndex: true | undefined;
   const positionalPaths: string[] = [];
 
   for (let i = 1; i < rest.length; i++) {
@@ -99,6 +121,10 @@ export function parseAffectedRest(rest: string[]):
     }
     if (a === "--json") {
       json = true;
+      continue;
+    }
+    if (a === "--no-auto-index") {
+      noAutoIndex = true;
       continue;
     }
     if (a === "--changed-since") {
@@ -176,6 +202,7 @@ export function parseAffectedRest(rest: string[]):
     testGlob,
     maxDepth,
     json,
+    noAutoIndex,
   };
 }
 
@@ -198,53 +225,35 @@ async function resolveChangedPaths(opts: {
 }
 
 /**
- * Run `codemap affected`. Bootstraps, executes the `affected-tests` recipe.
+ * Run `codemap affected`. Bootstraps, then executes the `affected-tests` recipe
+ * against a prepared index: with no usable index the run is answered from a
+ * scoped index of the changed files' importer closure, so the first call in an
+ * unindexed repo succeeds instead of erroring. `--no-auto-index` keeps the run
+ * read-only: bootstrap skips the state-dir reconcilers, and the existing index
+ * answers, or the run refuses and says why.
  */
 export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
   try {
-    await bootstrapCodemap(opts);
-
-    const result = executeAffectedTests({
-      root: getProjectRoot(),
-      changedPaths: opts.changedPaths,
-      testGlob: opts.testGlob,
-      maxDepth: opts.maxDepth,
-    });
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
-
-    if (opts.changedPaths.length > 0) {
-      tryRecordRecipeRun("affected-tests");
-    }
-
-    const rows = result.rows;
-    if (result.warning !== undefined) {
-      console.error(result.warning);
-    }
-
-    if (opts.json) {
-      console.log(JSON.stringify(rows));
+    await bootstrapCodemap({ ...opts, readOnly: opts.noAutoIndex === true });
+    if (opts.changedPaths.length === 0) {
+      runRecipeAndPrintRows(opts);
       return;
     }
-
-    if (rows.length === 0) {
-      console.log(
-        opts.changedPaths.length === 0
-          ? "(no changed files — no affected tests)"
-          : "(no affected test files)",
-      );
-      return;
-    }
-
-    for (const row of rows) {
-      if (typeof row === "object" && row !== null && "test_path" in row) {
-        const r = row as { test_path: string; impact_depth?: number };
-        const depth =
-          r.impact_depth === undefined ? "" : `\t(depth ${r.impact_depth})`;
-        console.log(`${r.test_path}${depth}`);
-      }
-    }
+    assertIndexExistsForReadOnlyRun(opts);
+    await readPreparedQuery(
+      (freshness) => {
+        reportQueryFreshness(freshness);
+        runRecipeAndPrintRows(opts);
+      },
+      {
+        scope: buildRecipeScope("affected-tests", {
+          changed_files: joinChangedPaths(opts.changedPaths),
+          ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
+          ...(opts.maxDepth !== undefined ? { max_depth: opts.maxDepth } : {}),
+        }),
+        ...(opts.noAutoIndex === true ? { noAutoIndex: true } : {}),
+      },
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (opts.json) {
@@ -253,6 +262,65 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
       console.error(message);
     }
     process.exitCode = 1;
+  }
+}
+
+/**
+ * A read-only `affected` run has nothing to fall back on: say there is no index
+ * instead of letting the recipe trip over a missing table.
+ */
+function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
+  if (opts.noAutoIndex !== true) return;
+  const { databasePath } = getCodemapConfig();
+  if (databasePath === ":memory:" || existsSync(databasePath)) return;
+  throw new Error(
+    `codemap affected: no index to read at ${databasePath}, and --no-auto-index forbids building one. Run \`codemap\` once to build the index, then re-run with --no-auto-index.`,
+  );
+}
+
+/** Execute `affected-tests` and render its rows (the body of `runAffectedCmd`). */
+function runRecipeAndPrintRows(opts: AffectedOpts): void {
+  const result = executeAffectedTests({
+    root: getProjectRoot(),
+    changedPaths: opts.changedPaths,
+    testGlob: opts.testGlob,
+    maxDepth: opts.maxDepth,
+  });
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+
+  if (opts.changedPaths.length > 0 && opts.noAutoIndex !== true) {
+    // Recency is a write; a read-only run must not attempt one.
+    tryRecordRecipeRun("affected-tests");
+  }
+
+  const rows = result.rows;
+  if (result.warning !== undefined) {
+    console.error(result.warning);
+  }
+
+  if (opts.json) {
+    console.log(JSON.stringify(rows));
+    return;
+  }
+
+  if (rows.length === 0) {
+    console.log(
+      opts.changedPaths.length === 0
+        ? "(no changed files — no affected tests)"
+        : "(no affected test files)",
+    );
+    return;
+  }
+
+  for (const row of rows) {
+    if (typeof row === "object" && row !== null && "test_path" in row) {
+      const r = row as { test_path: string; impact_depth?: number };
+      const depth =
+        r.impact_depth === undefined ? "" : `\t(depth ${r.impact_depth})`;
+      console.log(`${r.test_path}${depth}`);
+    }
   }
 }
 
@@ -286,5 +354,6 @@ export async function runAffectedFromParsed(opts: {
     testGlob: opts.parsed.testGlob,
     maxDepth: opts.parsed.maxDepth,
     json: opts.parsed.json,
+    noAutoIndex: opts.parsed.noAutoIndex,
   });
 }

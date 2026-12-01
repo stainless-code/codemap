@@ -4,6 +4,7 @@ import type {
   ImpactDirection,
   ImpactResult,
 } from "../application/impact-engine";
+import { withCompleteIndex } from "../application/index-guard";
 import { toProjectRelative } from "../application/validate-engine";
 import { closeDb, openDb } from "../db";
 import { getProjectRoot } from "../runtime";
@@ -77,6 +78,10 @@ Output (JSON, all cases):
                  "terminated_by": "depth|limit|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
     "skipped_scope"?: { "reason": "..." } }
+
+A scoped (partial) index covers only the files earlier scoped runs needed; the
+walk needs edges for the whole tree, so impact refuses and asks for a complete
+index (\`codemap --full\`) instead.
 
 Examples:
   codemap impact handleQuery
@@ -259,24 +264,30 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);
 
-    const db = openDb();
-    let result: ImpactResult;
-    try {
-      const inPath =
-        opts.inPath !== undefined && opts.inPath.length > 0
-          ? toProjectRelative(getProjectRoot(), opts.inPath)
-          : undefined;
-      result = findImpact(db, {
-        target: opts.target,
-        direction: opts.direction,
-        via: opts.via,
-        depth: opts.depth,
-        limit: opts.limit,
-        inPath,
-      });
-    } finally {
-      closeDb(db, { readonly: true });
-    }
+    // The walk needs the tree's edges, which a scoped index never wrote for
+    // most files; the shared guard upgrades or refuses.
+    const result: ImpactResult = await withCompleteIndex(
+      "codemap impact",
+      () => {
+        const db = openDb();
+        try {
+          const inPath =
+            opts.inPath !== undefined && opts.inPath.length > 0
+              ? toProjectRelative(getProjectRoot(), opts.inPath)
+              : undefined;
+          return findImpact(db, {
+            target: opts.target,
+            direction: opts.direction,
+            via: opts.via,
+            depth: opts.depth,
+            limit: opts.limit,
+            inPath,
+          });
+        } finally {
+          closeDb(db, { readonly: true });
+        }
+      },
+    );
 
     // --summary trims `matches` but keeps `summary.nodes` so
     // `jq '.summary.nodes'` still works in CI gates.

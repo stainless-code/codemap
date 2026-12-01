@@ -793,9 +793,9 @@ describe("query --print-plan — file anchor", () => {
     expect(deeper.files).toContain("tests/deep.test.ts");
   });
 
-  it("reports full when a transitive recipe has no index to walk", () => {
-    // The reverse closure needs persisted edges; without them a scoped plan
-    // would under-cover the run, so the plan says full instead.
+  it("walks the importer closure on disk when no index exists", () => {
+    // The reverse walk repeats the importer prefilter and resolver per hop, so
+    // a scoped index can cover it before any persisted edge exists.
     expect(existsSync(join(root, "state", "index.db"))).toBe(false);
     const params = "changed_files=src/lib/permissions.ts";
     const plan = printPlanJson(
@@ -804,15 +804,23 @@ describe("query --print-plan — file anchor", () => {
       "--params",
       params,
     );
-    expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
+    expect(plan.anchor).toBe("file");
+    expect(plan.mode).toBe("scoped");
+    expect(plan.files).toEqual([
+      "src/app/panel.ts",
+      "src/lib/other.ts",
+      "src/lib/permissions.ts",
+    ]);
     const text = printPlanText(
       "--recipe",
       "affected-tests",
       "--params",
       params,
     );
-    expect(text).toContain("walks a graph past the anchor's one hop");
-    expect(text).toContain("index the repo first");
+    expect(text).toContain("mode: scoped (3 files)");
+    expect(text).toContain("no index at the configured database path");
+    // Planning is still a read: it never makes the index.
+    expect(existsSync(join(root, "state", "index.db"))).toBe(false);
   });
 });
 

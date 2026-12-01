@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, extname, resolve } from "node:path";
+import { basename, dirname, extname, posix, resolve } from "node:path";
 
 import {
   pathEscapesProjectRoot,
@@ -10,8 +10,9 @@ import { getRuntimeModuleResolver, importerKind } from "../resolver";
 import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { openCodemapDatabase } from "../sqlite-db";
+import { readIndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
-import { inspectPlanIndex } from "./query-freshness";
+import { inspectPlanIndex } from "./index-inspection";
 import { readSnapshot } from "./read-snapshot";
 import type { RecipeParamValues } from "./recipe-params";
 import { FILE_ANCHOR_PARAMS, SYMBOL_ANCHOR_PARAMS } from "./recipes-loader";
@@ -224,6 +225,7 @@ function buildFilePlan(
 ): QueryPlan {
   const anchors = selectFileAnchors(root, params, plan);
   let probe = probePlannerIndex(databasePath, filePlanTables(anchors));
+  probe = discardPartialProbe(probe);
   if (
     autoIndex &&
     probe.db !== undefined &&
@@ -252,7 +254,15 @@ function buildFilePlan(
       if (anchors.supplied === 0) {
         return fullPlan("file", "no-anchor-value", anchors.notes, probe.status);
       }
-      if (files.size === 0 && anchors.dropped === anchors.supplied) {
+      // Anchors gone from disk that no index row covers have no rows of their
+      // own, but the run still reads the edges pointing at them: a deletion's
+      // affected tests are exactly the files whose specifier names the deleted
+      // path. They seed the walk without becoming planned files.
+      const gone = anchors.missing
+        .map((entry) => entry.relPath)
+        .filter((relPath) => !files.has(relPath));
+      const rejected = files.size === 0 && anchors.dropped === anchors.supplied;
+      if (rejected && gone.length === 0) {
         return fullPlan(
           "file",
           "anchors-rejected",
@@ -261,9 +271,37 @@ function buildFilePlan(
         );
       }
       const seeds = [...files];
+      const goneSet = new Set(gone);
+      const walkSeeds = [...new Set([...seeds, ...gone])];
       const scope = plan?.scope ?? "neighbours";
       if (scope !== "neighbours") {
-        if (db === undefined) {
+        if (db !== undefined) {
+          if (scope === "importers") {
+            const depth = planDepth(plan, params);
+            for (const file of reverseDependencyClosure(db, walkSeeds, depth)) {
+              // The walk returns its seeds too; a gone anchor is a read path,
+              // not a file a scoped index can write.
+              if (goneSet.has(file)) continue;
+              files.add(file);
+            }
+          }
+        } else if (scope === "importers") {
+          // The reverse walk the recipe performs is a prefilter-and-resolve
+          // step repeated per hop; without persisted edges it runs on disk.
+          const depth = planDepth(plan, params);
+          const specifiers = scanImportSpecifiers(
+            root,
+            collectFiles(runtimeIndexContext()),
+          );
+          reverseResolverClosure(
+            root,
+            files,
+            walkSeeds,
+            depth,
+            specifiers,
+            goneSet,
+          );
+        } else {
           return fullPlan(
             "file",
             "transitive-needs-index",
@@ -271,20 +309,25 @@ function buildFilePlan(
             probe.status,
           );
         }
-        if (scope === "importers") {
-          const depth = planDepth(plan, params);
-          for (const file of reverseDependencyClosure(db, seeds, depth)) {
-            files.add(file);
-          }
-        }
       } else if (db !== undefined) {
-        addIndexNeighbours(db, files, seeds);
+        addIndexNeighbours(db, files, walkSeeds);
       } else {
         addResolverNeighbours(
           root,
           files,
-          seeds,
+          walkSeeds,
           scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
+          goneSet,
+        );
+      }
+      if (rejected && files.size === 0) {
+        // Every supplied value is a deleted path and nothing in the tree names
+        // one: there is no file set to scope, so the run needs the whole repo.
+        return fullPlan(
+          "file",
+          "anchors-rejected",
+          anchors.notes,
+          probe.status,
         );
       }
       return {
@@ -521,6 +564,7 @@ function buildSymbolPlan(
   if (probe.status === "legacy-index") {
     return fullPlan("symbol", "calls-without-provenance", [], "legacy-index");
   }
+  probe = discardPartialProbe(probe);
   if (
     autoIndex &&
     probe.db !== undefined &&
@@ -727,6 +771,31 @@ function probePlannerIndex(
     closeQuietly(db);
     return { status: "unreadable-index" };
   }
+}
+
+/**
+ * Drop a probe whose index is only partially covered.
+ *
+ * A partial index holds the files earlier scoped runs covered, and its
+ * `dependencies` rows describe those files alone. Trusting them for a closure
+ * silently under-covers every other anchor — with automatic indexing off there
+ * is no refresh to fill the gap — so a partial index is never a planning source
+ * for a graph walk. It is treated like a stale index: close it, and let the
+ * plan fall back to the on-disk walk (or report `full` when the walk needs
+ * persisted edges).
+ */
+function discardPartialProbe(probe: OpenedIndex): OpenedIndex {
+  if (probe.db === undefined) return probe;
+  const db = probe.db;
+  let partial: boolean;
+  try {
+    partial = readIndexCoverage(db).coverage === "partial";
+  } catch {
+    partial = false;
+  }
+  if (!partial) return probe;
+  closeQuietly(db);
+  return { status: "stale-index" };
 }
 
 function closeQuietly(db: CodemapDatabase | undefined): void {
@@ -1223,6 +1292,7 @@ function addResolverNeighbours(
   files: Set<string>,
   targets: readonly string[],
   specifierIndex: ReadonlyMap<string, readonly string[]>,
+  gone: ReadonlySet<string> = NO_PATHS,
 ): void {
   if (targets.length === 0) return;
   const resolver = getRuntimeModuleResolver();
@@ -1236,6 +1306,34 @@ function addResolverNeighbours(
     }
   }
 
+  addResolverImporters(
+    root,
+    files,
+    targets,
+    specifierIndex,
+    resolver,
+    resolved,
+    gone,
+  );
+}
+
+/**
+ * Files among the scanned specifiers that resolve to one of `targets` — the
+ * importer half of {@link addResolverNeighbours}, shared with the multi-hop
+ * reverse walk {@link reverseResolverClosure}. The prefilter is the same one:
+ * a relative specifier must mention a target's stem or directory, while a bare
+ * specifier may be a path alias, so it always resolves.
+ */
+function addResolverImporters(
+  root: string,
+  files: Set<string>,
+  targets: readonly string[],
+  specifierIndex: ReadonlyMap<string, readonly string[]>,
+  resolver: ReturnType<typeof getRuntimeModuleResolver>,
+  resolved: ResolutionCache,
+  gone: ReadonlySet<string> = NO_PATHS,
+): void {
+  if (targets.length === 0) return;
   const targetSet = new Set(targets);
   const hints = candidateHints(targets);
   for (const [candidate, specifiers] of specifierIndex) {
@@ -1248,8 +1346,124 @@ function addResolverNeighbours(
         files.add(candidate);
         break;
       }
+      // A deleted anchor resolves to nothing, so the resolver cannot confirm
+      // its importers. Compare the specifier with the deleted path instead:
+      // the prefilter already ruled out a specifier that cannot name it.
+      if (
+        path === null &&
+        gone.size > 0 &&
+        specifierNamesGonePath(candidate, specifier, gone)
+      ) {
+        files.add(candidate);
+        break;
+      }
     }
   }
+}
+
+/** A path set no caller passes: the prefilter's "nothing is deleted" default. */
+const NO_PATHS: ReadonlySet<string> = new Set<string>();
+
+/** Source extensions a specifier may name a `.ts`/`.js` target with. */
+const SOURCE_EXTENSIONS: readonly string[] = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".json",
+];
+
+/** `path` without a source extension, so `.js` and `.ts` forms compare equal. */
+function withoutSourceExtension(path: string): string {
+  const ext = extname(path).toLowerCase();
+  return SOURCE_EXTENSIONS.includes(ext) ? path.slice(0, -ext.length) : path;
+}
+
+/**
+ * `true` when `importer`'s relative `specifier` textually names one of `gone` —
+ * anchors deleted from disk that no index row covers. The resolver reads the
+ * filesystem, so it cannot confirm an import of a path that is no longer there;
+ * the joined specifier is compared with the deleted path and its import forms
+ * (extensionless, extension-swapped, and a directory's `index.*`). A match only
+ * ever widens the plan to a superset of the files the run reads.
+ */
+function specifierNamesGonePath(
+  importer: string,
+  specifier: string,
+  gone: ReadonlySet<string>,
+): boolean {
+  // `.` and `..` are relative specifiers too: an importer in `src/lib` that
+  // says `import "."` names `src/lib/index` and nothing else.
+  if (
+    specifier !== "." &&
+    specifier !== ".." &&
+    !specifier.startsWith("./") &&
+    !specifier.startsWith("../")
+  ) {
+    return false;
+  }
+  const joined = posix.normalize(
+    posix.join(posix.dirname(importer), specifier),
+  );
+  if (joined === ".." || joined.startsWith("../")) return false;
+  const forms = new Set([
+    withoutSourceExtension(joined),
+    withoutSourceExtension(posix.join(joined, "index")),
+  ]);
+  for (const target of gone) {
+    if (forms.has(withoutSourceExtension(target))) return true;
+  }
+  return false;
+}
+
+/**
+ * Reverse closure without an index: repeat the importer prefilter and resolver
+ * confirmation one hop at a time, to `depth` hops — the walk `affected-tests`
+ * performs on `dependencies`. Mirrors {@link reverseDependencyClosure}: the
+ * seeds are depth 0, and every importer of a reached file is one hop further.
+ * Repeating is what follows barrel files: a barrel imports the anchor, and the
+ * next hop resolves the barrel's own specifiers. The include set is scanned
+ * once, so the cost is one pass over the tree plus one resolution per
+ * candidate specifier per hop.
+ */
+function reverseResolverClosure(
+  root: string,
+  files: Set<string>,
+  seeds: readonly string[],
+  depth: number,
+  specifierIndex: ReadonlyMap<string, readonly string[]>,
+  gone: ReadonlySet<string> = NO_PATHS,
+): Set<string> {
+  const seen = new Set(seeds);
+  let frontier = [...seeds];
+  if (frontier.length === 0) return seen;
+  const resolver = getRuntimeModuleResolver();
+  const resolved = new ResolutionCache();
+  for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
+    const found = new Set<string>();
+    addResolverImporters(
+      root,
+      found,
+      frontier,
+      specifierIndex,
+      resolver,
+      resolved,
+      gone,
+    );
+    const next: string[] = [];
+    for (const candidate of found) {
+      if (seen.has(candidate)) continue;
+      seen.add(candidate);
+      files.add(candidate);
+      next.push(candidate);
+    }
+    frontier = next;
+  }
+  return seen;
 }
 
 /** Specifiers of `relPath`, read on demand when it is not in the scan. */

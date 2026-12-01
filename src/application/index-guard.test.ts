@@ -1,0 +1,681 @@
+import { Database } from "bun:sqlite";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  spyOn,
+} from "bun:test";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { readResourceGuarded } from "./resource-handlers";
+
+installCodemapTestTeardown();
+
+import { resolveCodemapConfig } from "../config";
+import { closeDb, openDb } from "../db";
+import type { CodemapDatabase } from "../db";
+import { configureResolver } from "../resolver";
+import {
+  getCodemapConfig,
+  getProjectRoot,
+  getTsconfigPath,
+  initCodemap,
+} from "../runtime";
+import { executeAffectedTests } from "./affected-engine";
+import {
+  markPartialCoverage,
+  readCoveredFiles,
+  readIndexCoverage,
+} from "./index-coverage";
+import { readIndexFingerprint } from "./index-fingerprint";
+import { withCompleteIndex } from "./index-guard";
+import { acquireIndexLock } from "./index-lock";
+import { createMcpServer } from "./mcp-server";
+import { readPreparedQuery } from "./query-freshness";
+import { buildRecipeScope } from "./query-recipes";
+import * as resolutionCoverage from "./resolution-coverage";
+import { runScopedIndexFiles } from "./run-index";
+import {
+  handleAffected,
+  handleAudit,
+  handleContext,
+  handleExplore,
+  handleGate,
+  handleImpact,
+  handleNode,
+  handleShow,
+  handleSnippet,
+  handleTrace,
+  handleValidate,
+} from "./tool-handlers";
+
+const FIXTURE = join(import.meta.dir, "../../fixtures/minimal");
+const ANCHOR = "src/lib/complexity-fixture.ts";
+const SYMBOL = "deeplyNested";
+
+let root: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "codemap-index-guard-"));
+  cpSync(FIXTURE, root, {
+    recursive: true,
+    filter: (path) => !/[/\\]\.codemap[/\\](index\.db.*|.*\.lock)$/.test(path),
+  });
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Point the runtime at the fixture copy, with the options the test needs. */
+function init(options: {
+  autoIndex: boolean;
+  gates?: ReturnType<typeof filesCapGate>;
+}): void {
+  initCodemap(
+    resolveCodemapConfig(root, {
+      autoIndex: options.autoIndex,
+      ...(options.gates === undefined ? {} : { gates: options.gates }),
+    }),
+  );
+  configureResolver(getProjectRoot(), getTsconfigPath());
+}
+
+/** A gate that would report `pass` over a partial index but fail over the tree. */
+function filesCapGate(max: number) {
+  return [
+    {
+      name: "files-cap",
+      sql: "SELECT path FROM files",
+      level: "error" as const,
+      max,
+    },
+  ];
+}
+
+/** Leave a partial (scoped) index behind, the state every reader must survive. */
+async function writeScopedIndex(
+  files: readonly string[] = [ANCHOR],
+): Promise<void> {
+  await runScopedIndexFiles({
+    files: [...files],
+    anchors: [...files],
+    includeSetFiles: 47,
+    quiet: true,
+  });
+}
+
+function write(relPath: string, text: string): void {
+  const path = join(root, relPath);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text, "utf8");
+}
+
+function withDb<T>(fn: (db: CodemapDatabase) => T): T {
+  const db = openDb();
+  try {
+    return fn(db);
+  } finally {
+    closeDb(db);
+  }
+}
+
+function coverageState(): string {
+  return withDb((db) => readIndexCoverage(db).coverage);
+}
+
+describe("index guard — gate", () => {
+  it("refuses a partial index with automatic indexing off instead of passing", async () => {
+    init({ autoIndex: false, gates: filesCapGate(3) });
+    await writeScopedIndex();
+
+    const result = await handleGate({});
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/partial/i);
+    expect(result.error).toContain("codemap --full");
+  });
+
+  it("runs a full index and evaluates the gates when automatic indexing is on", async () => {
+    init({ autoIndex: true, gates: filesCapGate(3) });
+    await writeScopedIndex();
+    expect(coverageState()).toBe("partial");
+
+    const result = await handleGate({});
+    expect(result.ok).toBe(true);
+    if (!result.ok || typeof result.payload === "string") return;
+    // The scoped index holds a handful of files and would have reported `pass`
+    // against a max of 3; the rebuilt index counts the tree and fails.
+    expect(result.payload.status).toBe("fail");
+    expect(result.payload.gates[0]?.count).toBeGreaterThan(3);
+    expect(coverageState()).toBe("full");
+  }, 120_000);
+});
+
+describe("index guard — every whole-index reader", () => {
+  /**
+   * The guard sits in front of each reader, so a partial index with automatic
+   * indexing off reaches none of them: the reader's own body is never entered.
+   */
+  const readers: Array<{
+    name: string;
+    read: () => Promise<{
+      ok: boolean;
+      error?: string;
+      status?: number | string;
+    }>;
+  }> = [
+    { name: "gate", read: () => handleGate({}) },
+    { name: "show", read: () => handleShow({ name: SYMBOL }, root) },
+    { name: "snippet", read: () => handleSnippet({ name: SYMBOL }, root) },
+    { name: "trace", read: () => handleTrace({ from: "a", to: "b" }, root) },
+    { name: "explore", read: () => handleExplore({ names: ["a"] }, root) },
+    { name: "node", read: () => handleNode({ name: "a" }, root) },
+    { name: "audit", read: () => handleAudit({ no_index: true }) },
+    { name: "context", read: () => handleContext({}) },
+    { name: "validate", read: () => handleValidate({}) },
+    { name: "impact", read: () => handleImpact({ target: "a" }) },
+    {
+      name: "affected",
+      read: () => handleAffected({ paths: [ANCHOR] }, root),
+    },
+  ];
+
+  for (const reader of readers) {
+    it(`${reader.name} refuses a partial index with automatic indexing off`, async () => {
+      init({ autoIndex: false });
+      await writeScopedIndex();
+      const result = await reader.read();
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/partial/i);
+      expect(result.error).toContain("codemap --full");
+      // `gate` reports its verdict in `status`; every other reader maps the
+      // refusal to a client error (400), not a server fault.
+      if (reader.name !== "gate") expect(result.status).toBe(400);
+    });
+  }
+
+  it("show upgrades and answers when automatic indexing is on", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    const result = await handleShow({ name: SYMBOL }, root);
+    expect(result.ok).toBe(true);
+    expect(coverageState()).toBe("full");
+  }, 120_000);
+});
+
+describe("index guard — resources that read the index", () => {
+  it.each([
+    `codemap://symbols/${SYMBOL}`,
+    `codemap://files/${encodeURIComponent(ANCHOR)}`,
+  ])(
+    "%s refuses a partial index with automatic indexing off",
+    async (uri) => {
+      init({ autoIndex: false });
+      await writeScopedIndex();
+      await expect(readResourceGuarded(uri)).rejects.toThrow(/partial/i);
+      expect(coverageState()).toBe("partial");
+    },
+    120_000,
+  );
+
+  it("a symbol resource upgrades and answers when automatic indexing is on", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    const payload = await readResourceGuarded(`codemap://symbols/${SYMBOL}`);
+    expect(payload).toBeDefined();
+    expect(coverageState()).toBe("full");
+  }, 120_000);
+
+  it("static resources never touch the guard", async () => {
+    init({ autoIndex: false });
+    await writeScopedIndex();
+    expect(await readResourceGuarded("codemap://schema")).toBeDefined();
+    expect(coverageState()).toBe("partial");
+  }, 120_000);
+});
+
+describe("index guard — the bypass", () => {
+  it("answers through the guard when the caller proved its plan is covered", async () => {
+    init({ autoIndex: false });
+    await writeScopedIndex();
+    let ran = false;
+    const value = await withCompleteIndex(
+      "codemap show",
+      () => {
+        ran = true;
+        return "answered";
+      },
+      { allowPartial: true },
+    );
+    expect(value).toBe("answered");
+    expect(ran).toBe(true);
+    expect(coverageState()).toBe("partial");
+  });
+
+  it("refuses a partial index when the caller forbade writes", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    await expect(
+      withCompleteIndex("codemap audit", () => "answered", {
+        allowUpgrade: false,
+      }),
+    ).rejects.toThrow(/partial/i);
+    expect(coverageState()).toBe("partial");
+  });
+
+  it("answers a full index without indexing again", async () => {
+    init({ autoIndex: false });
+    const value = await withCompleteIndex("codemap show", () => "answered");
+    expect(value).toBe("answered");
+  });
+
+  it("runs the answer after releasing the queue slot and the index lock", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    const stateDir = getCodemapConfig().stateDir;
+    let acquired = false;
+    await withCompleteIndex("codemap gate", () => {
+      // A reader that indexes internally (`gate --base`'s worktree snapshot)
+      // takes the lock from its own handle, so the upgrade must have released
+      // it first — otherwise that reader would deadlock on the queue.
+      const release = acquireIndexLock(stateDir);
+      acquired = true;
+      release();
+      return undefined;
+    });
+    expect(acquired).toBe(true);
+    expect(coverageState()).toBe("full");
+  }, 120_000);
+
+  it("still answers a scoped recipe run from a covering partial index", async () => {
+    init({ autoIndex: true });
+    const scope = buildRecipeScope("affected-tests", {
+      changed_files: ANCHOR,
+    });
+    expect(scope).toBeDefined();
+    const scoped = await readPreparedQuery(
+      () => {
+        const result = executeAffectedTests({
+          root,
+          changedPaths: [ANCHOR],
+        });
+        if (!result.ok) throw new Error(result.error);
+        return result.rows;
+      },
+      { scope },
+    );
+    expect(scoped.length).toBeGreaterThan(0);
+    expect(coverageState()).toBe("partial");
+
+    // The same run with automatic indexing off is the bypass: its plan is
+    // covered, so it answers from the partial index instead of refusing.
+    const again = await readPreparedQuery(
+      () => {
+        const result = executeAffectedTests({
+          root,
+          changedPaths: [ANCHOR],
+        });
+        if (!result.ok) throw new Error(result.error);
+        return result.rows;
+      },
+      { scope, noAutoIndex: true },
+    );
+    expect(again).toEqual(scoped);
+  }, 120_000);
+});
+
+describe("index guard — unreadable index", () => {
+  it("refuses instead of answering when the index file is damaged", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    // A file that exists but holds no SQLite database: the coverage read fails,
+    // and a failed read says nothing about coverage — never "not partial".
+    writeFileSync(getCodemapConfig().databasePath, "not a sqlite database");
+    let ran = false;
+    await expect(
+      withCompleteIndex("codemap show", () => {
+        ran = true;
+        return "answered";
+      }),
+    ).rejects.toThrow(/could not read the index/i);
+    expect(ran).toBe(false);
+  });
+
+  it("refuses when the index path cannot be opened at all", async () => {
+    init({ autoIndex: false });
+    const databasePath = getCodemapConfig().databasePath;
+    rmSync(databasePath, { force: true });
+    mkdirSync(databasePath);
+    await expect(
+      withCompleteIndex("codemap gate", () => "answered"),
+    ).rejects.toThrow(/could not read the index/i);
+  });
+
+  it("propagates a coverage read failure instead of reporting full", () => {
+    init({ autoIndex: false });
+    const db = openDb();
+    closeDb(db);
+    expect(() => readIndexCoverage(db)).toThrow();
+  });
+});
+
+describe("coverage union", () => {
+  it("drops a previously covered file that no longer has indexed rows", async () => {
+    init({ autoIndex: true });
+    write("src/lib/dropped.ts", "export const dropped = 1;\n");
+    await writeScopedIndex([ANCHOR, "src/lib/dropped.ts"]);
+    expect(withDb((db) => readCoveredFiles(db))).toContain(
+      "src/lib/dropped.ts",
+    );
+
+    // An unreadable file (or a parse failure) loses its rows in the write.
+    withDb((db) =>
+      db.run("DELETE FROM files WHERE path = ?", ["src/lib/dropped.ts"]),
+    );
+    withDb((db) =>
+      markPartialCoverage(db, {
+        anchors: [ANCHOR],
+        files: [ANCHOR],
+        includeSetFiles: 47,
+      }),
+    );
+    const covered = withDb((db) => readCoveredFiles(db));
+    expect(covered).toContain(ANCHOR);
+    expect(covered).not.toContain("src/lib/dropped.ts");
+  }, 60_000);
+});
+
+describe("interrupted scoped run", () => {
+  it("leaves the index marked partial when a later phase throws", async () => {
+    init({ autoIndex: false });
+    const spy = spyOn(
+      resolutionCoverage,
+      "persistResolutionCoverage",
+    ).mockImplementation(() => {
+      throw new Error("injected: resolution coverage write failed");
+    });
+    try {
+      await expect(writeScopedIndex()).rejects.toThrow(/injected/);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Rows were committed before the throw, so the index holds data — but not
+    // the tree. An absent marker would read as `full` and let this answer.
+    expect(coverageState()).toBe("partial");
+    const read = await handleValidate({});
+    expect(read.ok).toBe(false);
+    if (read.ok) return;
+    expect(read.error).toMatch(/partial/i);
+  }, 120_000);
+});
+
+describe("extraction fingerprint", () => {
+  it("records one on an index a scoped run created, so a moved input promotes", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    expect(withDb((db) => readIndexFingerprint(db))).toBeDefined();
+
+    // A resolver input the extraction fingerprint covers moves; the next scoped
+    // run must notice and rebuild instead of hash-skipping the stale edges.
+    write("package.json", '{"imports":{"#lib/*":"./src/lib/*"}}\n');
+    const promoted = await runScopedIndexFiles({
+      files: [ANCHOR],
+      anchors: [ANCHOR],
+      includeSetFiles: 47,
+      quiet: true,
+    });
+    expect(promoted.mode).toBe("full");
+    expect(coverageState()).toBe("full");
+  }, 120_000);
+});
+
+describe("stale importer edges", () => {
+  it("reconciles an importer that stopped importing the anchor", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("package.json", "{}\n");
+    write("src/lib/anchor.ts", "export const anchor = 1;\n");
+    write(
+      "src/__tests__/anchor.test.ts",
+      'import { anchor } from "../lib/anchor";\nexpect(anchor).toBe(1);\n',
+    );
+    init({ autoIndex: true });
+
+    const affected = () => {
+      const result = executeAffectedTests({
+        root,
+        changedPaths: ["src/lib/anchor.ts"],
+      });
+      if (!result.ok) throw new Error(result.error);
+      return (result.rows as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      );
+    };
+    const run = () =>
+      readPreparedQuery((freshness) => freshness, {
+        scope: buildRecipeScope("affected-tests", {
+          changed_files: "src/lib/anchor.ts",
+        }),
+      });
+
+    await run();
+    expect(affected()).toEqual(["src/__tests__/anchor.test.ts"]);
+
+    // The test drops the import; the disk plan for the next run excludes it,
+    // so only a reconciliation of the indexed importers can drop its edge.
+    write("src/__tests__/anchor.test.ts", "export const unrelated = 1;\n");
+    await run();
+
+    expect(affected()).toEqual([]);
+    expect(
+      withDb(
+        (db) =>
+          db
+            .query<{ n: number }>(
+              `SELECT count(*) AS n FROM dependencies WHERE from_path = ? AND to_path = ?`,
+            )
+            .get("src/__tests__/anchor.test.ts", "src/lib/anchor.ts")?.n,
+      ),
+    ).toBe(0);
+  }, 180_000);
+});
+
+describe("MCP transports", () => {
+  async function callTool(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{ isError: boolean; payload: any }> {
+    const server = createMcpServer({ version: "0.0.0-test", root });
+    const client = new Client({ name: "index-guard-test", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    try {
+      const result = (await client.callTool({ name, arguments: args })) as {
+        isError?: boolean;
+        content?: Array<{ type?: string; text?: string }>;
+      };
+      const first = result.content?.[0];
+      return {
+        isError: result.isError === true,
+        payload: first?.text === undefined ? undefined : JSON.parse(first.text),
+      };
+    } finally {
+      await server.close();
+    }
+  }
+
+  it("refuses MCP affected on a partial index with automatic indexing off", async () => {
+    init({ autoIndex: false });
+    await writeScopedIndex();
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(true);
+    expect(String(result.payload.error)).toMatch(/partial/i);
+    expect(String(result.payload.error)).toContain("codemap --full");
+  });
+
+  it("runs a full index for MCP affected when automatic indexing is on", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(false);
+    expect(Array.isArray(result.payload)).toBe(true);
+    expect(coverageState()).toBe("full");
+  }, 120_000);
+
+  it("refuses MCP show on a partial index with automatic indexing off", async () => {
+    init({ autoIndex: false });
+    await writeScopedIndex();
+    const result = await callTool("show", { name: SYMBOL });
+    expect(result.isError).toBe(true);
+    expect(String(result.payload.error)).toMatch(/partial/i);
+  });
+});
+
+describe("CLI transports", () => {
+  const repoRoot = join(import.meta.dir, "..", "..");
+  const indexTs = join(repoRoot, "src", "index.ts");
+  let bunBin: string;
+
+  beforeAll(() => {
+    const found = Bun.which("bun");
+    if (!found) throw new Error("index-guard.test: cannot locate Bun.");
+    bunBin = found;
+  });
+
+  /** Run the CLI against the fixture copy with an `autoIndex` config file. */
+  function configureAutoIndex(autoIndex: boolean): void {
+    const stateDir = join(root, ".codemap");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(
+      join(stateDir, "config.json"),
+      JSON.stringify({ autoIndex, gates: filesCapGate(3) }),
+    );
+  }
+
+  async function runCli(
+    args: string[],
+    stdin?: string,
+  ): Promise<{ exitCode: number; out: string; err: string }> {
+    const proc = Bun.spawn([bunBin, indexTs, ...args], {
+      cwd: repoRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: stdin === undefined ? "ignore" : "pipe",
+      env: { ...process.env, CODEMAP_ROOT: root },
+    });
+    if (stdin !== undefined) proc.stdin?.write(stdin);
+    proc.stdin?.end();
+    const exitCode = await proc.exited;
+    return {
+      exitCode,
+      out: await new Response(proc.stdout).text(),
+      err: await new Response(proc.stderr).text(),
+    };
+  }
+
+  function metaCoverage(): string | undefined {
+    const path = join(root, ".codemap", "index.db");
+    if (!existsSync(path)) return undefined;
+    const db = new Database(path, { readonly: true });
+    try {
+      return db
+        .query<{ value: string }, [string]>(
+          "SELECT value FROM meta WHERE key = ?",
+        )
+        .get("index_coverage")?.value;
+    } finally {
+      db.close();
+    }
+  }
+
+  it("refuses `codemap gate` on a partial index with automatic indexing off", async () => {
+    // A scoped run leaves the index partial; the CLI then reads it.
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    configureAutoIndex(false);
+
+    const result = await runCli(["gate", "--json"]);
+    expect(result.exitCode).toBe(1);
+    expect(`${result.out}${result.err}`).toMatch(/partial/i);
+    expect(`${result.out}${result.err}`).toContain("codemap --full");
+    expect(metaCoverage()).toBe("partial");
+  }, 180_000);
+
+  it("rebuilds for `codemap gate` when automatic indexing is on", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    configureAutoIndex(true);
+
+    const result = await runCli(["gate", "--json"]);
+    // Exit 1 is the gate's own verdict now, not a refusal.
+    expect(result.exitCode).toBe(1);
+    const envelope = JSON.parse(result.out) as {
+      status: string;
+      gates: Array<{ count: number }>;
+    };
+    expect(envelope.status).toBe("fail");
+    expect(envelope.gates[0]?.count).toBeGreaterThan(3);
+    expect(metaCoverage()).toBe("full");
+  }, 180_000);
+
+  it("refuses `codemap show` on a partial index with automatic indexing off", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    configureAutoIndex(false);
+
+    const result = await runCli(["show", SYMBOL, "--json"]);
+    expect(result.exitCode).toBe(1);
+    expect(`${result.out}${result.err}`).toMatch(/partial/i);
+  }, 180_000);
+
+  it("rebuilds for `codemap show` when automatic indexing is on", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    configureAutoIndex(true);
+
+    const result = await runCli(["show", SYMBOL, "--json"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.out).toContain(SYMBOL);
+    expect(metaCoverage()).toBe("full");
+  }, 180_000);
+
+  it("answers `codemap affected --stdin` and refuses it with automatic indexing off", async () => {
+    init({ autoIndex: true });
+    const scoped = await runCli(
+      ["affected", "--stdin", "--json"],
+      `${ANCHOR}\n`,
+    );
+    expect(scoped.exitCode).toBe(0);
+    expect(JSON.parse(scoped.out).length).toBeGreaterThan(0);
+
+    configureAutoIndex(false);
+    const refused = await runCli(
+      ["affected", "--stdin", "--json"],
+      "src/lib/cache.ts\n",
+    );
+    expect(refused.exitCode).toBe(1);
+    expect(`${refused.out}${refused.err}`).toMatch(/partial/i);
+    expect(`${refused.out}${refused.err}`).toContain("codemap --full");
+  }, 240_000);
+});

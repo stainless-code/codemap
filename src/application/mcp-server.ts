@@ -28,9 +28,9 @@ import {
 } from "./mcp-tool-allowlist";
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
-import { listQueryRecipeCatalog } from "./query-recipes";
+import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
-import { readResource } from "./resource-handlers";
+import { readResource, readResourceGuarded } from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import {
   createManagedWatchSession,
@@ -269,7 +269,10 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
     }),
     async (args) =>
       wrapToolResult(
-        await withPreparedQuery(() => handleQueryRecipe(args, opts.root)),
+        await withPreparedQuery(
+          () => handleQueryRecipe(args, opts.root),
+          buildRecipeScope(args.recipe, args.params),
+        ),
       ),
   );
 }
@@ -309,7 +312,7 @@ function registerContextTool(server: McpServer): void {
         "Project bootstrap snapshot — returns the same envelope `codemap context` prints (project root, schema version, file count, start_here shortcuts, map_id + codebase_map routing card, recipe catalog, index_freshness). Pass include_snippets for one-line export previews on hub leaders (ignored when compact: true). Omit map fields with compact: true or include_codebase_map: false.",
       inputSchema: contextArgsSchema,
     }),
-    (args) => wrapToolResult(handleContext(args)),
+    async (args) => wrapToolResult(await handleContext(args)),
   );
 }
 
@@ -321,7 +324,7 @@ function registerValidateTool(server: McpServer): void {
         "Compare on-disk SHA-256 of indexed files to the indexed `files.content_hash` column. Returns only out-of-sync rows with status `stale` / `missing` / `unindexed` / `rejected` (fresh paths omitted; `rejected` includes optional `reason`: path escapes project root | path escapes via symlink | path resolves outside project root). Output `path` keys are project-relative POSIX paths. Empty `paths` validates every indexed file. Useful for 'codemap doctor' agents that diagnose a stale index before issuing structural queries.",
       inputSchema: validateArgsSchema,
     }),
-    (args) => wrapToolResult(handleValidate(args)),
+    async (args) => wrapToolResult(await handleValidate(args)),
   );
 }
 
@@ -393,7 +396,7 @@ function registerShowTool(server: McpServer, opts: ServerOpts): void {
         "Look up symbol(s) by exact name or field-qualified `query` search; returns {matches: [{name, kind, file_path, line_start, line_end, signature, ...}], disambiguation?, warning?}. Fast tier: exact `name` (optional `kind`, `in` filters) or `query` with lone `name:Token` (no %/_ wildcards, no other query fields) uses equality index (`name = ?`). Slow tier: `name:%pat%` substring LIKE, multi-field query, or free text (name LIKE or source_fts with with_fts when indexed — FTS matches file bodies and returns every symbol in matching files). Use `snippet` for source text; use `query` tool for arbitrary SQL.",
       inputSchema: showArgsSchema,
     }),
-    (args) => wrapToolResult(handleShow(args, opts.root)),
+    async (args) => wrapToolResult(await handleShow(args, opts.root)),
   );
 }
 
@@ -405,7 +408,7 @@ function registerSnippetTool(server: McpServer, opts: ServerOpts): void {
         "Same lookup tiers as `show` (fast: exact `name` with optional `kind`/`in`, or lone `name:Token` without wildcards → equality index; slow: substring LIKE, multi-field query, or free text with optional `with_fts` — FTS matches file bodies and returns every symbol in matching files) but each match carries `source` (file lines from disk at line_start..line_end) plus `stale` (true when content_hash drifted since indexing — line range may have shifted; agent decides whether to act or re-index) and `missing` (true when file is gone). Returns `{matches, disambiguation?, warning?}`; source/stale/missing are additive fields on each match.",
       inputSchema: snippetArgsSchema,
     }),
-    (args) => wrapToolResult(handleSnippet(args, opts.root)),
+    async (args) => wrapToolResult(await handleSnippet(args, opts.root)),
   );
 }
 
@@ -417,7 +420,7 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
         "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command.",
       inputSchema: affectedArgsSchema,
     }),
-    (args) => wrapToolResult(handleAffected(args, opts.root)),
+    async (args) => wrapToolResult(await handleAffected(args, opts.root)),
   );
 }
 
@@ -429,7 +432,7 @@ function registerImpactTool(server: McpServer): void {
         "Walk the dependency / calls / imports graph from <target> and return the blast radius. Replaces composing `WITH RECURSIVE` queries by hand. Args: target (symbol name or file path), direction (up|down|both, default both), via (dependencies|calls|imports|all, default all — symbol targets walk calls; file targets walk dependencies+imports; mismatched explicit choices land in skipped_backends), depth (default 3, 0=unbounded but cycle-detected and limit-capped), limit (default 500), in (disambiguate symbol homonyms by defining file — prefix/exact like show), summary (returns target+summary only). Homonym symbols without in union per-defining-file call graphs. Result envelope: {target, direction, via, depth_limit, matches: [{depth, direction, edge, kind, name?, file_path}], summary: {nodes, max_depth_reached, by_kind, terminated_by: 'depth'|'limit'|'exhausted'}, skipped_scope?}.",
       inputSchema: impactArgsSchema,
     }),
-    (args) => wrapToolResult(handleImpact(args)),
+    async (args) => wrapToolResult(await handleImpact(args)),
   );
 }
 
@@ -441,7 +444,7 @@ function registerTraceTool(server: McpServer, opts: ServerOpts): void {
         "Shortest call path between two symbols plus budget-capped snippets. Composes `call-path` recipe + disk reads (cross-file callee lookup). Args: from, to, max_depth?, via (calls|dependencies|all), budget_chars (adaptive default 15k/10k/6k when omitted; snippet source text only). Returns {from, to, via?, path, snippets, truncated, truncation?, snippets_skipped_reason?}. `truncated` is true when snippet budget hit (`truncation.snippets`); dependency hops omit auto-snippets (`snippets_skipped_reason`). Fall back to `query_recipe` call-path when unsure.",
       inputSchema: traceArgsSchema,
     }),
-    (args) => wrapToolResult(handleTrace(args, opts.root)),
+    async (args) => wrapToolResult(await handleTrace(args, opts.root)),
   );
 }
 
@@ -453,7 +456,7 @@ function registerExploreTool(server: McpServer, opts: ServerOpts): void {
         "Multi-symbol neighborhood survey with budget-capped snippets. Composes `symbol-neighborhood` (once per deduped name) + disk reads. Args: names (non-empty array), depth?, kind?, budget_chars (adaptive default 15k/10k/6k snippet chars when omitted). Returns {names, rows, snippets, truncated, truncation?} — `truncation.rows` when adaptive row cap hit (500/250/125 by repo size), `truncation.snippets` when budget hit. Fall back to `query_recipe` symbol-neighborhood.",
       inputSchema: exploreArgsSchema,
     }),
-    (args) => wrapToolResult(handleExplore(args, opts.root)),
+    async (args) => wrapToolResult(await handleExplore(args, opts.root)),
   );
 }
 
@@ -465,7 +468,7 @@ function registerNodeTool(server: McpServer, opts: ServerOpts): void {
         "One-hop symbol survey: `show` center + scoped depth-1 `symbol-neighborhood` + optional inline snippets. When center is unique (`in` or single match), neighborhood filters to that instance's connected files. Args: name, kind?, in?, include_snippets (default false), budget_chars? (adaptive default 15k/10k/6k when snippets enabled and omitted; snippet source only). Returns {center, neighborhood, snippets, truncated, truncation?}. `truncated` only when `include_snippets: true` and snippet budget hit.",
       inputSchema: nodeArgsSchema,
     }),
-    (args) => wrapToolResult(handleNode(args, opts.root)),
+    async (args) => wrapToolResult(await handleNode(args, opts.root)),
   );
 }
 
@@ -595,13 +598,13 @@ function registerResources(server: McpServer): void {
         "Per-file roll-up: symbols, imports, exports, coverage. Encode `{path}` URI-style. Reads live (no caching).",
       mimeType: "application/json",
     },
-    (uri, variables) => {
+    async (uri, variables) => {
       const path = decodeURIComponent(
         typeof variables.path === "string"
           ? variables.path
           : String(variables.path),
       );
-      const payload = readResource(
+      const payload = await readResourceGuarded(
         `codemap://files/${encodeURIComponent(path)}`,
       );
       return readTemplateResource(uri.toString(), payload, "file");
@@ -616,7 +619,7 @@ function registerResources(server: McpServer): void {
         "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
       mimeType: "application/json",
     },
-    (uri, variables) => {
+    async (uri, variables) => {
       const name =
         typeof variables.name === "string"
           ? variables.name
@@ -634,7 +637,7 @@ function registerResources(server: McpServer): void {
           : `codemap://symbols/${encodeURIComponent(name)}`;
       return readTemplateResource(
         uri.toString(),
-        readResource(resourceUri),
+        await readResourceGuarded(resourceUri),
         "symbol",
       );
     },

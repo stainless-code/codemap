@@ -16,6 +16,7 @@ import type {
   RecipeAnchor,
   RecipePlanHints,
 } from "./recipes-loader";
+import type { PreparedQueryScope } from "./scoped-index";
 import { resolveStateDir } from "./state-dir";
 
 export type {
@@ -358,6 +359,32 @@ export function unknownQueryRecipeMessage(
     ? ` Did you mean ${matches.map((name) => `\`${name}\``).join(", ")}?`
     : "";
   return `${command}: unknown recipe "${id}".${hint} Run \`codemap recipes <term>\` to search the catalog.`;
+}
+
+/**
+ * The planner scope of one recipe run: its anchor, the params the run binds
+ * (defaults applied), the SQL the plan scopes by-name tables from, and the
+ * graph walk it declares. `undefined` for an unknown recipe or invalid params —
+ * the run itself reports those; the scope is only an indexing hint.
+ */
+export function buildRecipeScope(
+  id: string,
+  provided: RecipeParamValues | undefined,
+): PreparedQueryScope | undefined {
+  const entry = getQueryRecipeCatalogEntry(id);
+  if (entry === undefined) return undefined;
+  const resolved = resolveRecipeParams({
+    recipeId: id,
+    declared: entry.params,
+    provided,
+  });
+  if (!resolved.ok) return undefined;
+  return {
+    anchor: entry.anchor,
+    params: recipeParamValuesFromResolved(entry.params, resolved.values),
+    sql: entry.sql,
+    plan: entry.plan,
+  };
 }
 
 export function getQueryRecipeIdentity(
