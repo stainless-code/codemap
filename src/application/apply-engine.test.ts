@@ -1174,6 +1174,37 @@ describe("applyDiffPayload evidence anchors", () => {
     expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
   });
 
+  it("excludes the apply control if_hash from the recomputed evidence", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+    // A surface row hashed without if_hash (recipe columns only); the
+    // flattened apply row adds the control column on top.
+    const row = {
+      file_path: "a.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "baz",
+    };
+    const flat = {
+      ...row,
+      if_hash: hashContent(content),
+      signal_id: signalId,
+      evidence_hash: computeEvidenceHash({ row, fileHashes: hashes }),
+    };
+
+    const result = applyDiffPayload({
+      rows: [flat],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toBe(true);
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+  });
+
   it("refuses a row whose cited file changed in the index, writing nothing", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
@@ -1327,6 +1358,38 @@ describe("applyDiffPayload evidence anchors", () => {
 
     expect(result.conflicts).toEqual([]);
     expect(readSource(root, "a.ts")).toBe("const bar = 2;\nconst baz = 1;\n");
+  });
+
+  it("applies a row whose path is not spelled like the index key (./a.ts)", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+    // Evidence as `query --surface` computes it: lookups go through the
+    // raw row path, so `./a.ts` hashes with a null file hash here and at
+    // apply time. The two nulls agree, and phase 1's canonical lookup
+    // guards the disk — no false refusal.
+    const row = {
+      file_path: "./a.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "baz",
+    };
+    const flat = {
+      ...row,
+      signal_id: signalId,
+      evidence_hash: computeEvidenceHash({ row, fileHashes: hashes }),
+    };
+
+    const result = applyDiffPayload({
+      rows: [flat],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toBe(true);
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
   });
 
   it("refuses the whole run when one anchored row is stale", () => {

@@ -573,8 +573,9 @@ function readEvidenceAnchor(input: Record<string, unknown>): {
  * The recomputation is the same one `query --surface` ran: {@link citedColumns}
  * of the row (positions and anchors excluded) plus the current
  * `files.content_hash` of every file the row cites. Nothing is re-run — the row
- * itself is the evidence, so an edit that only moved lines still matches and an
- * edit that changed cited content does not.
+ * itself is the evidence. Positions alone never stale a row, while any edit to
+ * a cited file — including one that only moved lines — changes its
+ * `content_hash` after a reindex and stales it.
  *
  * The index is the file-hash source, not the working tree: phase 1 already
  * refuses a row whose target drifted on disk (`if_hash` / `files.content_hash`
@@ -592,12 +593,17 @@ function checkEvidence(opts: {
   if (opts.indexedContentHash === undefined) {
     return { ok: false, reason: "evidence unverifiable" };
   }
+  // `if_hash` is an apply control (a phase-1 freshness guard), not a recipe
+  // column: a surface row never carries it, so it must not enter the
+  // recomputed hash either.
+  const row: Record<string, unknown> = { ...opts.row };
+  delete row.if_hash;
   const fileHashes = new Map<string, string>();
-  for (const path of referencedFiles(opts.row)) {
+  for (const path of referencedFiles(row)) {
     const hash = opts.indexedContentHash(path);
     if (hash !== undefined) fileHashes.set(path, hash);
   }
-  const actual = computeEvidenceHash({ row: opts.row, fileHashes });
+  const actual = computeEvidenceHash({ row, fileHashes });
   return actual === opts.recorded.toLowerCase()
     ? { ok: true }
     : { ok: false, reason: "evidence stale" };

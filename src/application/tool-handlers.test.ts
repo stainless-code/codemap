@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { z } from "zod";
+
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb, setMeta } from "../db";
 import { upsertQueryBaseline } from "../db";
@@ -26,6 +28,7 @@ import {
 } from "./index-coverage";
 import { buildRecipeScope } from "./query-recipes";
 import {
+  applyRowsArgsSchema,
   handleApply,
   handleApplyDiffInput,
   handleApplyRows,
@@ -960,6 +963,36 @@ describe("handleApplyRows", () => {
       },
     });
     expect(readFileSync(path, "utf8")).toBe(edited);
+  });
+
+  it("keeps extra recipe columns (name) through the transport schema — an anchored row still applies", async () => {
+    const source = "export function runQuery() {}\n";
+    const path = join(projectRoot, "src", "query.ts");
+    writeFileSync(path, source);
+    const row = {
+      file_path: "src/query.ts",
+      line_start: 1,
+      before_pattern: "runQuery",
+      after_pattern: "runQry",
+      name: "runQuery",
+    };
+    const anchored = {
+      ...row,
+      signal_id: "sig_0123456789abcdef0123456789abcdef",
+      evidence_hash: computeEvidenceHash({
+        row,
+        fileHashes: new Map([["src/query.ts", hashContent(source)]]),
+      }),
+    };
+    // Exactly what http-server.validate does before handleApplyRows.
+    const parsed = z.object(applyRowsArgsSchema).parse({
+      rows: [anchored],
+      dry_run: true,
+    });
+    expect(await handleApplyRows(parsed, projectRoot)).toMatchObject({
+      ok: true,
+      payload: { applied: false, conflicts: [] },
+    });
   });
 });
 

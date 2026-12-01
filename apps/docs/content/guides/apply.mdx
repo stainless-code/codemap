@@ -99,9 +99,10 @@ re-run the recipe against the current index and apply the fresh rows. A row
 that cannot be checked at all (`evidence unverifiable` — no index) or carries a
 malformed hash (`invalid evidence_hash`) is refused the same way.
 
-Moving code does not invalidate an anchor: line numbers are not evidence, so a
-row still applies after its lines shift. Editing the cited file, or any column
-the row reports, does.
+Positions aren't evidence: line numbers are excluded from the hash. But
+editing a cited file changes its content hash after a reindex and invalidates
+saved evidence — moving code within a cited file is an edit to that file, so
+it stales the anchor too. Changing any column the row reports does as well.
 
 Rows without `evidence_hash` behave exactly as before.
 
