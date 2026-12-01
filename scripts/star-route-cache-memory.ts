@@ -281,7 +281,7 @@ try {
             files: relays + leaves + 1,
             route_branch_refs:
               shape === "wide" ? (relays + 1) * leaves * names : null,
-            ambiguous: shape === "overlap",
+            ambiguous: shape === "overlap" && leaves > 1,
           },
           wall_ms: { runs: wallTimes, median: median(wallTimes) },
           chains: timed[0].chains,

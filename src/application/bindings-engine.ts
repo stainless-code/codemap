@@ -1301,9 +1301,11 @@ const MAX_REEXPORT_DEPTH = 10;
  * reference per (exported name, star target) pair, so heavily overlapping
  * barrels would retain the full cross-product. A barrel whose table does not
  * fit the remaining budget keeps no table and answers each lookup from a file →
- * targets index instead, so retained memory stays bounded and a lookup never
- * rescans every target's reach. Exported so the regression test can assert the
- * ceilings.
+ * targets index instead, so retained memory stays bounded. The index has its own
+ * budget (`totalReachEntries`); once a pass has spent both, the remaining
+ * barrels answer lookups by scanning their targets' reaches. That trades CPU for
+ * a hard memory ceiling, and only happens after both budgets are spent. Exported
+ * so the regression test can assert the ceilings.
  */
 export interface StarRouteCacheLimits {
   /** Branch references retained across every materialised table in one pass. */
