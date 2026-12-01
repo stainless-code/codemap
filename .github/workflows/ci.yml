@@ -281,7 +281,7 @@ jobs:
         # Blume 2.1.3 subtree is docs build-time only (no src/ or published-tarball reach):
         # brace-expansion via typedoc minimatch + Blume epub-gen-memory ejs jake filelist minimatch,
         # http-cache-semantics via Blume @scalar/astro, source-map-js via Blume astro unifont css-tree.
-        # Runtime-touching advisories (fast-uri, proxy-addr via MCP SDK; tinypool via oxfmt) are
+        # Runtime-touching advisories (fast-uri, proxy-addr, cross-spawn via MCP SDK; tinypool via oxfmt) are
         # fixed with package.json overrides instead — never ignored.
         # Docs/release-tooling-only transitives, likewise no src/ reach — ignored, not overridden:
         # dompurify + sharp + undici + astro's zod via Blume (static docs build; undici 7.29.x
