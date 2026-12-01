@@ -42,6 +42,7 @@ function symbolRow(
           "SELECT id, kind, line_start FROM symbols WHERE file_path = ? AND name = ? ORDER BY id ASC LIMIT 1",
         )
         .get(REL_PATH, name);
+  expect(row).not.toBeNull();
   expect(row).toBeDefined();
   return row!;
 }
@@ -55,6 +56,7 @@ function decoratorRow(
       "SELECT target_symbol_id FROM decorators WHERE file_path = ? AND name = ?",
     )
     .get(REL_PATH, name);
+  expect(row).not.toBeNull();
   expect(row).toBeDefined();
   return row!;
 }
@@ -82,6 +84,19 @@ namespace N { @dec export class C {} }
   it("targets the class when a merged namespace of the same name shares its line", () => {
     const src = `function dec(_t: unknown) {}
 namespace C { @dec export class C {} }
+`;
+    const { db } = indexSource(src);
+    const classC = symbolRow(db, "C", "class");
+    const namespaceC = symbolRow(db, "C", "namespace");
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(classC.id);
+    expect(decRow.target_symbol_id).not.toBe(namespaceC.id);
+    db.close();
+  });
+
+  it("targets the unexported class in a merged namespace of the same name", () => {
+    const src = `function dec(_t: unknown) {}
+namespace C { @dec class C {} }
 `;
     const { db } = indexSource(src);
     const classC = symbolRow(db, "C", "class");
@@ -228,7 +243,7 @@ class B {
     db.close();
   });
 
-  it("falls back for a computed member without naming a non-member symbol", () => {
+  it("leaves a computed member unresolved without naming a sibling", () => {
     const src = `function dec(..._a: unknown[]) {}
 class B { @dec [Symbol("g")]() {} }
 `;
@@ -238,13 +253,23 @@ class B { @dec [Symbol("g")]() {} }
     expect(dec).toBeDefined();
     expect(dec!.target_name).toBeNull();
     const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBeNull();
     expect(decRow.target_symbol_id).not.toBe(classB.id);
-    if (decRow.target_symbol_id !== null) {
-      const resolvedKind = db
-        .query<{ kind: string }>("SELECT kind FROM symbols WHERE id = ?")
-        .get(decRow.target_symbol_id)?.kind;
-      expect(resolvedKind).toBe("method");
-    }
+    db.close();
+  });
+
+  it("does not fall back to a sibling when a computed method shares its line", () => {
+    const src = `function dec(..._a: unknown[]) {}
+class B { @dec ["a" + "b"]() {} other() {} }
+`;
+    const { db, data } = indexSource(src);
+    const other = symbolRow(db, "other", "method");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_name).toBeNull();
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBeNull();
+    expect(decRow.target_symbol_id).not.toBe(other.id);
     db.close();
   });
 
