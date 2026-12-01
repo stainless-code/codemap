@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
-import { applyLineClaims, claimLineEdit } from "./line-edits";
+import {
+  applyLineClaims,
+  claimLineEdit,
+  occurrenceColumns,
+} from "./line-edits";
 import type { LineEditClaim } from "./line-edits";
 
 function claim(
@@ -97,6 +101,51 @@ describe("claimLineEdit", () => {
 
   it("treats an empty before_pattern as not-found (never matches anywhere)", () => {
     expect(claim("const foo = 1;", "", "x")).toEqual({ kind: "not-found" });
+  });
+
+  // Reviewer finding 1: every candidate start must be searched, so an
+  // occurrence that overlaps an earlier exact occurrence can still win.
+  it("finds overlapping start columns of the pattern", () => {
+    expect(occurrenceColumns("ababa", "aba")).toEqual([0, 2]);
+  });
+
+  it("claims a later overlapping start when the leftmost candidate is taken", () => {
+    const claims: LineEditClaim[] = [];
+    expect(claim("ababa", "a", "x", claims)).toEqual({
+      kind: "claimed",
+      claim: { column_start: 0, column_end: 1, after_pattern: "x" },
+    });
+    expect(claim("ababa", "aba", "Y", claims)).toEqual({
+      kind: "claimed",
+      claim: { column_start: 2, column_end: 5, after_pattern: "Y" },
+    });
+  });
+
+  it("still rejects every overlapping candidate span when all are taken", () => {
+    const claims: LineEditClaim[] = [
+      { column_start: 0, column_end: 3, after_pattern: "x" },
+    ];
+    expect(claim("ababa", "aba", "Y", claims)).toEqual({
+      kind: "already-claimed",
+    });
+  });
+
+  // Reviewer finding 3 (was refuted): a successful claim is pushed onto the
+  // caller's claims array, so the next row on the same line sees it.
+  it("adds the winning claim to the caller's claims array", () => {
+    const claims: LineEditClaim[] = [];
+    expect(claim("foo foo", "foo", "x", claims)).toEqual({
+      kind: "claimed",
+      claim: { column_start: 0, column_end: 3, after_pattern: "x" },
+    });
+    expect(claim("foo foo", "foo", "y", claims)).toEqual({
+      kind: "claimed",
+      claim: { column_start: 4, column_end: 7, after_pattern: "y" },
+    });
+    expect(claims).toEqual([
+      { column_start: 0, column_end: 3, after_pattern: "x" },
+      { column_start: 4, column_end: 7, after_pattern: "y" },
+    ]);
   });
 });
 

@@ -13,7 +13,9 @@
  *
  * - **Same-line edits.** Several rows may target one line; each row claims a
  *   distinct occurrence (`column_start` when the row carries it, leftmost
- *   otherwise — `src/line-edits.ts`). Claims are applied right-to-left by
+ *   otherwise — `src/line-edits.ts`). Rows carrying a `column_start` claim
+ *   first on each line, so an unhinted row cannot steal the exact span a
+ *   later hinted row addresses. Claims are applied right-to-left by
  *   column so a longer replacement never shifts a pending offset. A row
  *   whose only remaining candidate span is already owned by an earlier row
  *   (identical or overlapping) is still refused with
@@ -143,6 +145,22 @@ interface PendingEdit {
   claim: LineEditClaim;
 }
 
+/** Internal — a phase-1 conflict tagged with its input-row index. */
+interface SequencedConflict extends ConflictRow {
+  seq: number;
+}
+
+/** Internal — a validated row awaiting its column claim. */
+interface ReadyRow {
+  seq: number;
+  canonicalPath: string;
+  lineStart: number;
+  before: string;
+  after: string;
+  columnStart: number | undefined;
+  actual: string;
+}
+
 /**
  * Run the apply pipeline. Always runs phase 1 (validation); phase 2 (write)
  * is gated on `!dryRun && conflicts.length === 0`.
@@ -150,20 +168,25 @@ interface PendingEdit {
 export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   const { rows, projectRoot, dryRun } = opts;
 
-  const conflicts: ConflictRow[] = [];
+  // Phase-1 conflicts, tagged with their input-row index so the claim pass
+  // (below) can report them in row order even though it resolves hinted rows
+  // first.
+  const sequencedConflicts: SequencedConflict[] = [];
   const pending = new Map<string, PendingEdit[]>();
   // Phase-1 reads each file at most once; phase 2 reuses the cached source.
   const sourceCache = new Map<string, { source: string; hash: string }>();
   const resolvedRoot = resolve(projectRoot);
   const realRoot = canonicalFsPath(resolvedRoot);
-  // Tracks the column spans rows already own per `(file_path, line_start)` so
-  // a second row claims a *different* occurrence (or conflicts when there is
-  // none left) instead of aborting every multi-row line.
-  const claimsByLine = new Map<string, Map<number, LineEditClaim[]>>();
+  // Validated rows waiting to claim a column span, in row order. Claiming
+  // happens after this loop, hinted rows first per line, so a row without
+  // `column_start` cannot steal the span a later hinted row names.
+  const ready: ReadyRow[] = [];
+  let rowSeq = 0;
   let validRows = 0;
   const distinctInputFiles = new Set<string>();
 
   for (const row of rows) {
+    const seq = rowSeq++;
     const filePath = readString(row, "file_path");
     const lineStart = readPositiveInt(row, "line_start");
     const before = readString(row, "before_pattern");
@@ -185,12 +208,13 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     const canonicalPath = target.path;
     distinctInputFiles.add(canonicalPath);
     const conflict = (reason: ConflictReason, actual_at_line = "") => {
-      conflicts.push({
+      sequencedConflicts.push({
         file_path: target.ok ? canonicalPath : filePath,
         line_start: lineStart,
         before_pattern: before,
         actual_at_line,
         reason,
+        seq,
       });
     };
     if (!target.ok) {
@@ -235,76 +259,112 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     const lines = source.split(/\r?\n/);
     const actual = lines[lineStart - 1];
     if (actual === undefined) {
-      conflicts.push({
+      sequencedConflicts.push({
         file_path: canonicalPath,
         line_start: lineStart,
         before_pattern: before,
         actual_at_line: "",
         reason: "line out of range",
+        seq,
       });
       continue;
     }
     if (!actual.includes(before)) {
-      conflicts.push({
+      sequencedConflicts.push({
         file_path: canonicalPath,
         line_start: lineStart,
         before_pattern: before,
         actual_at_line: actual,
         reason: "line content drifted",
+        seq,
       });
       continue;
     }
 
-    // Resolve this row's occurrence on the line. `line-edits.ts` owns the
-    // column arithmetic so the diff preview picks the same span.
-    const lineClaims = claimsByLine.get(canonicalPath);
-    const claimsForLine = lineClaims?.get(lineStart) ?? [];
-    const outcome = claimLineEdit(
+    // Defer column claiming to the pass below so rows carrying a
+    // `column_start` resolve before unhinted rows on the same line.
+    ready.push({
+      seq,
+      canonicalPath,
+      lineStart,
+      before,
+      after,
+      columnStart,
       actual,
-      {
-        before_pattern: before,
-        after_pattern: after,
-        column_start: columnStart,
-      },
-      claimsForLine,
-    );
-    if (outcome.kind === "not-found") {
-      conflicts.push({
-        file_path: canonicalPath,
-        line_start: lineStart,
-        before_pattern: before,
-        actual_at_line: actual,
-        reason: "line content drifted",
-      });
-      continue;
-    }
-    if (outcome.kind === "already-claimed") {
-      // Every candidate span for this row is already owned by another row on
-      // this line (identical or overlapping). Keep refusing: silently picking
-      // a neighbouring span would edit the wrong occurrence.
-      conflicts.push({
-        file_path: canonicalPath,
-        line_start: lineStart,
-        before_pattern: before,
-        actual_at_line: actual,
-        reason: "duplicate edit on same line",
-      });
-      continue;
-    }
-    if (lineClaims === undefined) {
-      claimsByLine.set(canonicalPath, new Map([[lineStart, claimsForLine]]));
-    } else if (!lineClaims.has(lineStart)) {
-      lineClaims.set(lineStart, claimsForLine);
-    }
+    });
+  }
 
-    const edit: PendingEdit = { line_start: lineStart, claim: outcome.claim };
-    const edits = pending.get(canonicalPath);
-    if (edits === undefined) {
-      pending.set(canonicalPath, [edit]);
+  // Claim pass: per `(file_path, line_start)`, resolve hinted rows before
+  // unhinted ones (stable within each class), so an unhinted row takes a
+  // free occurrence instead of stealing the span a hinted row addresses.
+  const readyByLine = new Map<string, ReadyRow[]>();
+  for (const entry of ready) {
+    const key = JSON.stringify([entry.canonicalPath, entry.lineStart]);
+    const bucket = readyByLine.get(key);
+    if (bucket === undefined) {
+      readyByLine.set(key, [entry]);
     } else {
-      edits.push(edit);
+      bucket.push(entry);
     }
   }
+  for (const bucket of readyByLine.values()) {
+    const claimsForLine: LineEditClaim[] = [];
+    const ordered = [...bucket].sort(
+      (a, b) => columnHintRank(a.columnStart) - columnHintRank(b.columnStart),
+    );
+    for (const entry of ordered) {
+      const outcome = claimLineEdit(
+        entry.actual,
+        {
+          before_pattern: entry.before,
+          after_pattern: entry.after,
+          column_start: entry.columnStart,
+        },
+        claimsForLine,
+      );
+      if (outcome.kind === "not-found") {
+        sequencedConflicts.push({
+          file_path: entry.canonicalPath,
+          line_start: entry.lineStart,
+          before_pattern: entry.before,
+          actual_at_line: entry.actual,
+          reason: "line content drifted",
+          seq: entry.seq,
+        });
+        continue;
+      }
+      if (outcome.kind === "already-claimed") {
+        // Every candidate span for this row is already owned by another row on
+        // this line (identical or overlapping). Keep refusing: silently picking
+        // a neighbouring span would edit the wrong occurrence.
+        sequencedConflicts.push({
+          file_path: entry.canonicalPath,
+          line_start: entry.lineStart,
+          before_pattern: entry.before,
+          actual_at_line: entry.actual,
+          reason: "duplicate edit on same line",
+          seq: entry.seq,
+        });
+        continue;
+      }
+      const edit: PendingEdit = {
+        line_start: entry.lineStart,
+        claim: outcome.claim,
+      };
+      const edits = pending.get(entry.canonicalPath);
+      if (edits === undefined) {
+        pending.set(entry.canonicalPath, [edit]);
+      } else {
+        edits.push(edit);
+      }
+    }
+  }
+
+  // Report conflicts in input-row order, as if claiming were inline.
+  sequencedConflicts.sort((a, b) => a.seq - b.seq);
+  const conflicts: ConflictRow[] = sequencedConflicts.map(
+    ({ seq: _seq, ...rest }) => rest,
+  );
 
   const filesWithConflicts = new Set(conflicts.map((c) => c.file_path)).size;
 
@@ -472,6 +532,11 @@ function readPositiveInt(
   return Number.isInteger(value) && typeof value === "number" && value > 0
     ? value
     : undefined;
+}
+
+/** Hinted rows claim before unhinted ones (lower rank wins). */
+function columnHintRank(columnStart: number | undefined): number {
+  return columnStart === undefined ? 1 : 0;
 }
 
 /** Optional non-negative 0-based column (`column_start`); `0` is valid. */

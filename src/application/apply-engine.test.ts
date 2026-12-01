@@ -944,6 +944,62 @@ describe("applyDiffPayload", () => {
       expect(result.conflicts[0]?.reason).toBe("duplicate edit on same line");
       expect(readSource(root, "d.ts")).toBe("const foo = 1;\n");
     });
+
+    it("resolves a column-hinted row before an unhinted row on the same line", () => {
+      // Reviewer finding 2: the unhinted row must not steal the span the
+      // later hinted row addresses; the unhinted row takes a free occurrence.
+      const root = tmpProject();
+      writeSource(root, "a.ts", "foo(); foo();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "bar",
+          },
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "baz",
+            column_start: 0,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(result.conflicts).toEqual([]);
+      expect(readSource(root, "a.ts")).toBe("baz(); bar();\n");
+    });
+
+    it("falls back to a free occurrence when an unhashed row's column is stale", () => {
+      // Reviewer finding 4 (was refuted): `column_start` is a documented
+      // hint (pattern on disk is authoritative), so the drifted column
+      // resolves to the free occurrence instead of conflicting.
+      const root = tmpProject();
+      writeSource(root, "f.ts", "baz(); bar();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "f.ts",
+            line_start: 1,
+            before_pattern: "bar",
+            after_pattern: "qux",
+            column_start: 0,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(readSource(root, "f.ts")).toBe("baz(); qux();\n");
+    });
   });
 
   describe("same-line ambiguity (F3 — documented limitation)", () => {

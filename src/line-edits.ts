@@ -63,7 +63,8 @@ export type LineEditClaimResult =
 /**
  * Claim one occurrence of `edit.before_pattern` on `line`, given the spans
  * earlier rows already own. Pushes the winning claim onto `claims` so callers
- * can resolve several rows against one line in row order.
+ * can resolve several rows against one line in the order they resolve them
+ * (the apply engine resolves column-hinted rows first on a line).
  */
 export function claimLineEdit(
   line: string,
@@ -121,7 +122,13 @@ export function applyLineClaims(
   return out;
 }
 
-/** 0-based start columns of every non-overlapping occurrence of `needle`. */
+/**
+ * 0-based start columns of every occurrence of `needle`, including starts
+ * that overlap an earlier occurrence (e.g. `aba` at columns 0 and 2 in
+ * `ababa`). The search steps by one character so no candidate start is
+ * skipped; {@link claimLineEdit} still rejects a candidate whose span
+ * overlaps a span another row owns.
+ */
 export function occurrenceColumns(line: string, needle: string): number[] {
   if (needle.length === 0) return [];
   const columns: number[] = [];
@@ -130,7 +137,7 @@ export function occurrenceColumns(line: string, needle: string): number[] {
     const pos = line.indexOf(needle, idx);
     if (pos === -1) break;
     columns.push(pos);
-    idx = pos + needle.length;
+    idx = pos + 1;
   }
   return columns;
 }
