@@ -14396,14 +14396,14 @@
         "name": "--color-brand",
         "value": "rgb(51, 102, 204)",
         "scope": ":root",
-        "line_number": 1
+        "line_number": 2
       },
       {
         "file_path": "src/theme.css",
         "name": "--spacing-md",
         "value": "1rem",
         "scope": ":root",
-        "line_number": 1
+        "line_number": 3
       }
     ],
     "classes": [

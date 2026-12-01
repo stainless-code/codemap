@@ -55,6 +55,7 @@ import type {
   DependencyRow,
   DynamicImportRow,
   ImportKind,
+  ImportRow,
 } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
@@ -109,6 +110,40 @@ export function runtimeIndexContext(): IndexContext {
 }
 
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
+
+/**
+ * `imports` rows for a CSS {@link ParsedFile}.
+ *
+ * @remarks
+ * Prefers `cssImports`, whose rows carry their real 1-based line. Parsers and
+ * adapters written against the older `cssImportSources: string[]` shape carry
+ * no line at all — the real line is not derivable at this point (no source
+ * reaches the index engine), so those become rows at the documented default
+ * line `1`, keeping `ParsedFile.cssImportSources`'s compatibility promise.
+ */
+export function cssImportRowsFor(
+  filePath: string,
+  parsed: Pick<ParsedFile, "cssImports" | "cssImportSources">,
+): ImportRow[] {
+  if (parsed.cssImports?.length) {
+    return parsed.cssImports.map(({ source, line_number }) => ({
+      file_path: filePath,
+      source,
+      resolved_path: null,
+      specifiers: "[]",
+      is_type_only: 0,
+      line_number,
+    }));
+  }
+  return (parsed.cssImportSources ?? []).map((source) => ({
+    file_path: filePath,
+    source,
+    resolved_path: null,
+    specifiers: "[]",
+    is_type_only: 0,
+    line_number: 1,
+  }));
+}
 
 function persistTierSubstrate(
   db: CodemapDatabase,
@@ -655,18 +690,9 @@ function insertParsedResults(
           }
           if (parsed.markers?.length) insertMarkers(db, parsed.markers);
 
-          if (parsed.cssImports?.length) {
-            insertImports(
-              db,
-              parsed.cssImports.map(({ source, line_number }) => ({
-                file_path: parsed.relPath,
-                source,
-                resolved_path: null,
-                specifiers: "[]",
-                is_type_only: 0,
-                line_number,
-              })),
-            );
+          {
+            const cssImportRows = cssImportRowsFor(parsed.relPath, parsed);
+            if (cssImportRows.length) insertImports(db, cssImportRows);
           }
         } else {
           const absPath = join(root, parsed.relPath);

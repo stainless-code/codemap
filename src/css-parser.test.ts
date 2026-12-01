@@ -57,6 +57,51 @@ describe("extractCssData importSources", () => {
     ]);
   });
 
+  it("keeps an import nested on an already-seen line", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@import "./a.css"; @layer base { @import "./b.css"; }\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([
+      { source: "./a.css", line_number: 1 },
+      { source: "./b.css", line_number: 1 },
+    ]);
+  });
+
+  it("emits two imports on one line once each", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@import "./a.css"; @import url(b.css);\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([
+      { source: "./a.css", line_number: 1 },
+      { source: "b.css", line_number: 1 },
+    ]);
+  });
+
+  it("emits a repeated import on one line once per statement", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@import "./a.css"; @layer base { @import "./a.css"; }\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([
+      { source: "./a.css", line_number: 1 },
+      { source: "./a.css", line_number: 1 },
+    ]);
+  });
+
+  it("emits an import Lightning CSS dropped, once at its real line", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '.a { color: red; }\n@import "./x.css";\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([{ source: "./x.css", line_number: 2 }]);
+  });
+
   it("places the last of many imports on its own line", () => {
     const count = 2000;
     const source = Array.from(
@@ -98,6 +143,70 @@ describe("extractCssData line numbers", () => {
     );
     expect(data.keyframes).toEqual([
       { file_path: "styles.css", name: "fadeIn", line_number: 3 },
+    ]);
+  });
+
+  it("places each custom property on its declaration line", () => {
+    const data = extractCssData(
+      "/proj/theme.css",
+      ":root {\n  --color-brand: #3366cc;\n  --spacing-md: 1rem;\n}\n",
+      "theme.css",
+    );
+    expect(data.variables).toEqual([
+      {
+        file_path: "theme.css",
+        name: "--color-brand",
+        value: "rgb(51, 102, 204)",
+        scope: ":root",
+        line_number: 2,
+      },
+      {
+        file_path: "theme.css",
+        name: "--spacing-md",
+        value: "1rem",
+        scope: ":root",
+        line_number: 3,
+      },
+    ]);
+  });
+
+  it("places a same-named property in a later rule at that rule's line", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      ":root {\n  --x: 1;\n}\n.a {\n  --x: 2;\n}\n",
+      "styles.css",
+    );
+    expect(data.variables.map((v) => v.line_number)).toEqual([2, 5]);
+  });
+
+  it("keeps @theme and declaration rows on the shared declaration line", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      "@theme {\n  --pad: 1px;\n}\n\n.a {\n  --pad: 2px;\n}\n",
+      "styles.css",
+    );
+    expect(data.variables).toEqual([
+      {
+        file_path: "styles.css",
+        name: "--pad",
+        value: "1px",
+        scope: "@theme",
+        line_number: 2,
+      },
+      {
+        file_path: "styles.css",
+        name: "--pad",
+        value: "1px",
+        scope: ":root",
+        line_number: 2,
+      },
+      {
+        file_path: "styles.css",
+        name: "--pad",
+        value: "2px",
+        scope: ":root",
+        line_number: 6,
+      },
     ]);
   });
 

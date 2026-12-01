@@ -10,7 +10,7 @@ installCodemapTestTeardown();
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
 import { initCodemap } from "../runtime";
-import { printQueryResult } from "./index-engine";
+import { cssImportRowsFor, printQueryResult } from "./index-engine";
 import { executeQuery } from "./query-engine";
 
 let benchDir: string;
@@ -75,6 +75,54 @@ describe("printQueryResult", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("creates import rows from legacy cssImportSources at the default line", () => {
+    expect(
+      cssImportRowsFor("styles.css", { cssImportSources: ["./base.css"] }),
+    ).toEqual([
+      {
+        file_path: "styles.css",
+        source: "./base.css",
+        resolved_path: null,
+        specifiers: "[]",
+        is_type_only: 0,
+        line_number: 1,
+      },
+    ]);
+  });
+
+  it("prefers lined cssImports rows over legacy sources", () => {
+    expect(
+      cssImportRowsFor("styles.css", {
+        cssImports: [
+          { source: "./a.css", line_number: 3 },
+          { source: "./b.css", line_number: 5 },
+        ],
+        cssImportSources: ["./a.css", "./b.css"],
+      }),
+    ).toEqual([
+      {
+        file_path: "styles.css",
+        source: "./a.css",
+        resolved_path: null,
+        specifiers: "[]",
+        is_type_only: 0,
+        line_number: 3,
+      },
+      {
+        file_path: "styles.css",
+        source: "./b.css",
+        resolved_path: null,
+        specifiers: "[]",
+        is_type_only: 0,
+        line_number: 5,
+      },
+    ]);
+  });
+
+  it("returns no rows when neither field is present", () => {
+    expect(cssImportRowsFor("styles.css", {})).toEqual([]);
   });
 
   it("returns SELECT rows on success", () => {
