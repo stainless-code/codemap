@@ -438,7 +438,9 @@ describe("runQueryCmd — --surface refusals for direct callers", () => {
     } finally {
       console.log = originalLog;
       console.error = originalError;
-      process.exitCode = originalExitCode;
+      // Bun ignores `process.exitCode = undefined`, so restore an absent
+      // value as 0 or this run's failure leaks into the test process.
+      process.exitCode = originalExitCode ?? 0;
       rmSync(root, { recursive: true, force: true });
     }
   });
