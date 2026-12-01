@@ -8,9 +8,11 @@
  * A row addresses `(file_path, line_start)` plus `before_pattern`; the column
  * is resolved here. Several rows may target the same line — each claims one
  * occurrence (leftmost unclaimed by default, or the exact occurrence when the
- * row carries `column_start`). Claims are applied right-to-left so replacing a
- * shorter pattern with a longer one never shifts an offset that is still
- * pending.
+ * row carries `column_start`). A row with `column_start` claims only at that
+ * exact column: if the line no longer holds the pattern there it is drift
+ * (`not-found`), never a scan to another occurrence — a wrong edit is worse
+ * than no edit. Claims are applied right-to-left so replacing a shorter
+ * pattern with a longer one never shifts an offset that is still pending.
  *
  * Lives at `src/` (not under `cli/` or `application/`) because it is a pure
  * string utility with no dependency direction — same pattern as
@@ -24,12 +26,13 @@ export interface LineEdit {
   /** Replacement text; `""` is the deletion case. */
   after_pattern: string;
   /**
-   * Optional explicit 0-based column of `before_pattern` on the line — a
-   * **hint**, not a hard address. When the text there is the pattern, that
-   * occurrence is the one this row edits; when the column is stale (hand-built
-   * index, shifted line), resolution falls back to the leftmost occurrence no
-   * other row owns. The pattern on disk stays authoritative; a line that no
-   * longer contains it is reported as drift by the caller.
+   * Optional explicit 0-based column of `before_pattern` on the line — the
+   * exact occurrence this row addresses. When the text there is the pattern,
+   * that occurrence is the one this row edits; when it is not (hand-built
+   * index, shifted line) the row is `line content drifted` — it never falls
+   * back to another occurrence on the line, even when the pattern appears
+   * elsewhere (a string literal, a second call). Rows without `column_start`
+   * keep the leftmost-unclaimed-occurrence rule.
    */
   column_start?: number;
 }
@@ -47,9 +50,9 @@ export interface LineEditClaim {
 /**
  * Outcome of {@link claimLineEdit}:
  * - `claimed` — the edit owns a column span.
- * - `not-found` — `before_pattern` is absent from the line: the row's line
- *   drifted (a stale `column_start` is not `not-found`; it falls back to the
- *   scan).
+ * - `not-found` — `before_pattern` is absent from the line, or the row carries
+ *   a `column_start` where the line no longer holds the pattern: the row's
+ *   line drifted. An explicit column never scans to another occurrence.
  * - `already-claimed` — the pattern is there but every candidate span is
  *   already owned by another row on this line, or the explicit column holds
  *   the pattern on a span another row owns. Callers surface this as a
@@ -87,15 +90,16 @@ export function claimLineEdit(
   const { before_pattern: before, after_pattern: after } = edit;
   if (before.length === 0) return { kind: "not-found" };
   const column = edit.column_start;
-  if (
-    column !== undefined &&
-    Number.isInteger(column) &&
-    column >= 0 &&
-    line.startsWith(before, column)
-  ) {
-    // The hint holds: this is the occurrence the row addresses. A span another
-    // row already owns is a real conflict (duplicate / overlapping edit), never
-    // a reason to silently spread to the next occurrence.
+  if (column !== undefined && Number.isInteger(column) && column >= 0) {
+    if (!line.startsWith(before, column)) {
+      // An explicit column addresses only that exact column. A stale column
+      // is drift — never a scan to another occurrence (a string literal, a
+      // second call), which would silently edit the wrong occurrence.
+      return { kind: "not-found" };
+    }
+    // The column holds: this is the occurrence the row addresses. A span
+    // another row already owns is a real conflict (duplicate / overlapping
+    // edit), never a reason to silently spread to the next occurrence.
     const span = { column_start: column, column_end: column + before.length };
     if (claims.some((c) => overlaps(c, span))) {
       return { kind: "already-claimed" };

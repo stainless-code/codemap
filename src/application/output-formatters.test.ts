@@ -966,6 +966,29 @@ describe("formatDiff / formatDiffJson", () => {
     );
   });
 
+  it("marks a stale column stale instead of previewing another occurrence", () => {
+    // R1 lockstep: preview uses the same claimLineEdit as apply, so a stale
+    // column is stale (no fallback hunk), never a preview of the wrong site.
+    writeFileSync(join(workDir, "src/stale.ts"), "baz(); bar();\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/stale.ts",
+            line_start: 1,
+            before_pattern: "bar",
+            after_pattern: "qux",
+            column_start: 0,
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].stale).toBe(true);
+    expect(payload.files[0].hunks).toHaveLength(0);
+    expect(payload.summary.skipped).toBe(1);
+  });
+
   it("warns about a row whose span another row on the line already owns", () => {
     writeFileSync(join(workDir, "src/dup.ts"), "const foo = 1;\n");
     const payload = JSON.parse(

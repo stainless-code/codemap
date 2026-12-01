@@ -34,7 +34,9 @@ import_rows AS (
   -- (the `fn` in `import { fn as g }`), so aliased imports rename the specifier
   -- and leave every `g` use alone. `imported_line` / `imported_column` locate
   -- that token. `line` is the alias token's line, which differs when the
-  -- specifier spans lines.
+  -- specifier spans lines. A self-aliased specifier (`fn as fn`) carries two
+  -- tokens both named `fn`; the second branch renames the local token too,
+  -- so uses renamed to the new name stay bound.
   SELECT DISTINCT
     isp.file_path,
     COALESCE(isp.imported_line, isp.line) AS line_start,
@@ -51,6 +53,33 @@ import_rows AS (
   CROSS JOIN params p
   WHERE isp.kind = 'named'
     AND isp.imported_name = p.old_name
+    AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
+    AND (
+      p.include_tests
+      OR (isp.file_path NOT LIKE '%test.%' AND isp.file_path NOT LIKE '%spec.%')
+    )
+  UNION ALL
+  SELECT DISTINCT
+    isp.file_path,
+    isp.line AS line_start,
+    isp.line AS line_end,
+    p.old_name AS before_pattern,
+    p.new_name AS after_pattern,
+    'import_specifier' AS location_kind,
+    0 AS chain_depth,
+    isp.column_start AS column_start
+  FROM import_specifiers isp
+  JOIN imports i ON i.id = isp.import_id
+  JOIN target_symbols s
+    ON i.resolved_path = s.file_path AND isp.imported_name = s.name
+  CROSS JOIN params p
+  WHERE isp.kind = 'named'
+    AND isp.imported_name = p.old_name
+    AND isp.local_name = p.old_name
+    AND (
+      COALESCE(isp.imported_line, isp.line) != isp.line
+      OR COALESCE(isp.imported_column, isp.column_start) != isp.column_start
+    )
     AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
     AND (
       p.include_tests
@@ -121,9 +150,11 @@ re_export_rows AS (
 -- import, and that import must resolve to the symbol's own file or re-export it
 -- through a barrel. There is one row per member token, addressed at the receiver
 -- with a qualified pattern: a dot for a one-column gap, the optional-chain
--- operator for two. Another two-column separator (`L .fn`, `[L].fn`) does not
--- match at that column. `apply` then looks for the pattern elsewhere on the line
--- and reports drift when it finds none (see the recipe's documented limits).
+-- operator for two. A two-column row is emitted only when a `calls` row on
+-- that line proves `?.` at that member occurrence (`is_optional_chain = 1`
+-- and `column_start` matching the member token) — column-correlated, never
+-- line-only. Non-call `L?.fn` property access has no such fact and gets no
+-- row (documented limit). Kept 1-column `L.fn` rows stay as they are.
 namespace_member_rows AS (
   SELECT
     m.file_path,
@@ -171,24 +202,21 @@ namespace_member_rows AS (
         AND (p.include_re_exports IS NULL OR p.include_re_exports != 0)
       )
     )
-    -- A two-column gap also fits `wrap(L).fn`, a member of the call result.
-    -- When another token opens onto the receiver like that, require a recorded
-    -- `L.fn` call on the line (calls are only named for a plain receiver).
+    -- A two-column gap also fits `wrap(L).fn` and `L!.fn`. Emit an `L?.fn`
+    -- row only with a column-correlated proof that the separator is `?.`:
+    -- a `calls` row on that line with `is_optional_chain = 1` whose
+    -- `column_start` matches this member occurrence. Line-only proof would
+    -- lend the row from an unrelated `L.fn()` on the same line.
     AND (
       m.column_start - recv.column_end = 1
-      OR NOT EXISTS (
-        SELECT 1
-        FROM "references" opener
-        WHERE opener.file_path = recv.file_path
-          AND opener.line_start = recv.line_start
-          AND opener.column_end = recv.column_start - 1
-      )
       OR EXISTS (
         SELECT 1
         FROM calls c
         WHERE c.file_path = m.file_path
           AND c.line_start = m.line_start
+          AND c.column_start = m.column_start
           AND c.callee_name = recv.name || '.' || m.name
+          AND c.is_optional_chain = 1
       )
     )
     AND (p.in_file IS NULL OR m.file_path LIKE p.in_file || '%')
@@ -201,7 +229,8 @@ namespace_member_rows AS (
 ),
 -- Imports that resolve to a barrel re-exporting the target (consumer names the
 -- symbol in specifiers but resolved_path is the barrel file, not the defining
--- module). Addressed at the original named token, as in `import_rows`.
+-- module). Addressed at the original named token, as in `import_rows`,
+-- including the self-aliased second token.
 barrel_import_rows AS (
   SELECT DISTINCT
     isp.file_path,
@@ -221,6 +250,38 @@ barrel_import_rows AS (
   CROSS JOIN params p
   WHERE isp.kind = 'named'
     AND isp.imported_name = p.old_name
+    AND (p.include_re_exports IS NULL OR p.include_re_exports != 0)
+    AND i.resolved_path IS NOT NULL
+    AND i.resolved_path != s.file_path
+    AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
+    AND (
+      p.include_tests
+      OR (isp.file_path NOT LIKE '%test.%' AND isp.file_path NOT LIKE '%spec.%')
+    )
+  UNION ALL
+  SELECT DISTINCT
+    isp.file_path,
+    isp.line AS line_start,
+    isp.line AS line_end,
+    p.old_name AS before_pattern,
+    p.new_name AS after_pattern,
+    'barrel_import_specifier' AS location_kind,
+    rec.hops AS chain_depth,
+    isp.column_start AS column_start
+  FROM import_specifiers isp
+  JOIN imports i ON i.id = isp.import_id
+  JOIN re_export_chains rec
+    ON rec.from_file = i.resolved_path AND rec.from_name = isp.imported_name
+  JOIN target_symbols s
+    ON rec.to_file = s.file_path AND rec.to_name = s.name
+  CROSS JOIN params p
+  WHERE isp.kind = 'named'
+    AND isp.imported_name = p.old_name
+    AND isp.local_name = p.old_name
+    AND (
+      COALESCE(isp.imported_line, isp.line) != isp.line
+      OR COALESCE(isp.imported_column, isp.column_start) != isp.column_start
+    )
     AND (p.include_re_exports IS NULL OR p.include_re_exports != 0)
     AND i.resolved_path IS NOT NULL
     AND i.resolved_path != s.file_path

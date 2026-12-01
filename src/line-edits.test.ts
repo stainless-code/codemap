@@ -64,13 +64,19 @@ describe("claimLineEdit", () => {
     });
   });
 
-  it("falls back to the leftmost unclaimed occurrence when the column hint is stale", () => {
-    // A hand-built or shifted index can carry a column that no longer holds
-    // the token; the pattern on disk decides, so the row still resolves.
+  it("conflicts when the explicit column no longer holds the pattern", () => {
+    // R1: a row with column_start claims only at that exact column. A stale
+    // column is `line content drifted`, never a scan to another occurrence —
+    // the scan would edit a different occurrence (wrong edit > no edit).
     const outcome = claim("a.fn() + b.fn();", "fn", "next", [], 4);
-    expect(outcome).toEqual({
-      kind: "claimed",
-      claim: { column_start: 2, column_end: 4, after_pattern: "next" },
+    expect(outcome).toEqual({ kind: "not-found" });
+  });
+
+  it("conflicts on a stale column even when another occurrence exists", () => {
+    // `bar(); bar()` → `baz(); bar()`: a row for column 0 must not silently
+    // rename the second call.
+    expect(claim("baz(); bar();", "bar", "qux", [], 0)).toEqual({
+      kind: "not-found",
     });
   });
 

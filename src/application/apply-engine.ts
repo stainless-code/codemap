@@ -12,15 +12,18 @@
  * Four behaviours called out here because the code alone won't betray them:
  *
  * - **Same-line edits.** Several rows may target one line; each row claims a
- *   distinct occurrence (`column_start` when the row carries it, leftmost
- *   otherwise — `src/line-edits.ts`). Rows carrying a `column_start` claim
- *   first on each line, so an unhinted row cannot steal the exact span a
- *   later hinted row addresses. Claims are applied right-to-left by
- *   column so a longer replacement never shifts a pending offset. A row
- *   whose only remaining candidate span is already owned by an earlier row
- *   (identical or overlapping) is still refused with
- *   `duplicate edit on same line` — that conflict is what keeps a genuinely
- *   ambiguous row set from silently editing the wrong occurrence.
+ *   distinct occurrence (`column_start` when the row carries it — only at
+ *   that exact column — leftmost otherwise; `src/line-edits.ts`). Rows
+ *   carrying a `column_start` claim first on each line, so an unhinted row
+ *   cannot steal the exact span a later hinted row addresses; a hinted row
+ *   whose column no longer holds the pattern is `line content drifted`,
+ *   never a scan to another occurrence (a string literal, a second call).
+ *   Claims are applied right-to-left by column so a longer replacement
+ *   never shifts a pending offset. A row whose only remaining candidate
+ *   span is already owned by an earlier row (identical or overlapping) is
+ *   still refused with `duplicate edit on same line` — that conflict is
+ *   what keeps a genuinely ambiguous row set from silently editing the
+ *   wrong occurrence.
  * - **Phase-2 I/O failures are NOT transactional across files.** Q2 (c)
  *   guarantees no partial state when phase 1 collects a conflict — phase 2
  *   doesn't run. But once phase 2 starts, a `writeFileSync` / `renameSync`
@@ -62,10 +65,10 @@ export interface ApplyInputRow extends Record<string, unknown> {
   before_pattern: string;
   after_pattern: string;
   /**
-   * Optional 0-based column of `before_pattern` on `line_start` — a hint that
-   * picks which occurrence the row edits. When it no longer holds the pattern
-   * (hand-built index, shifted line) the row falls back to the leftmost
-   * occurrence no other row on that line owns. See `src/line-edits.ts`.
+   * Optional 0-based column of `before_pattern` on `line_start` — the exact
+   * occurrence the row edits. A stale column (hand-built index, shifted line)
+   * is `line content drifted`; the row never falls back to another
+   * occurrence. See `src/line-edits.ts`.
    */
   column_start?: number;
   if_hash?: string;

@@ -1036,7 +1036,13 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
-    it("renames optional-chain namespace members", async () => {
+    it("renames only the optional-chain call the calls row proves at its column", async () => {
+      // R2: an `L?.fn` row needs a column-correlated `is_optional_chain = 1`
+      // proof. `calls` keeps one row per scope and callee, and non-call
+      // property access has no fact — both get no row (documented limits).
+      // In this file the outer `L?.fn(...)` is the proved call; the nested
+      // call, the repeated calls on the next line, and the property access
+      // below stay byte-identical.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1049,19 +1055,80 @@ export function staleOne(): number { return 2; }
       });
       expectFile("use.ts", [
         'import * as L from "./lib";',
-        "export const a = String(L?.renamed(L?.renamed(1)));",
-        "export const b = L?.renamed() + L?.renamed();",
-        "export const c = L?.renamed;",
+        "export const a = String(L?.renamed(L?.fn(1)));",
+        "export const b = L?.fn() + L?.fn();",
+        "export const c = L?.fn;",
+      ]);
+    });
+
+    it("emits no row for wrap(L).fn when an unrelated L.fn() is on the same line", async () => {
+      // R2: the `?.` proof must correlate by column. An unrelated `L.fn()`
+      // call on the line must not lend `wrap(L).fn` an `L?.fn` row — with no
+      // row the valid rename still applies and the site stays byte-identical.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "declare const wrap: any;",
+          "export const v = L.fn() + wrap(L).fn;",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "declare const wrap: any;",
+        "export const v = L.renamed() + wrap(L).fn;",
+      ]);
+    });
+
+    it("emits no row for L!.fn and never edits a string literal holding L?.fn", async () => {
+      // R2 + R1: `L!.fn` has no optional-chain proof, so it gets no row. The
+      // string on the same line holding `L?.fn` must stay byte-identical.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          'const r = L!.fn; const label = "L?.fn";',
+          "export const v = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        'const r = L!.fn; const label = "L?.fn";',
+        "export const v = L.renamed();",
+      ]);
+    });
+
+    it("emits no row for non-call L?.fn property access (known limit)", async () => {
+      // R2: without a `calls` row proving `?.` at that column there is no
+      // fact to emit on — no row, no edit.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L?.fn;",
+          "export const b = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export const a = L?.fn;",
+        "export const b = L.renamed();",
       ]);
     });
 
     it("qualifies namespace rows with the receiver, at the receiver's column", async () => {
+      // The optional line comes first so `calls` records it — `calls` keeps
+      // one row per scope and callee, so an earlier `L.fn` would consume the
+      // proof slot and `L?.fn` would get no row (R2 column proof).
       await indexFiles({
         "lib.ts": lib,
         "use.ts": [
           'import * as L from "./lib";',
-          "export const a = L.fn(L.fn(1));",
           "export const b = L?.fn();",
+          "export const a = L.fn(L.fn(1));",
           "",
         ].join("\n"),
       });
@@ -1089,16 +1156,17 @@ export function staleOne(): number { return 2; }
           (a, b) => Number(a[0]) - Number(b[0]) || Number(a[1]) - Number(b[1]),
         );
       expect(rows).toEqual([
-        [2, 17, "L.fn", "L.renamed"],
-        [2, 22, "L.fn", "L.renamed"],
-        [3, 17, "L?.fn", "L?.renamed"],
+        [2, 17, "L?.fn", "L?.renamed"],
+        [3, 17, "L.fn", "L.renamed"],
+        [3, 22, "L.fn", "L.renamed"],
       ]);
     });
 
-    // The recipe cannot read the separator. A two-column gap that is not `?.`
-    // gets the `L?.fn` pattern, which apply does not find on the line.
+    // Other two-column spellings are not renamed by design. With the
+    // column-correlated `?.` proof (R2) they get no row — the site stays
+    // byte-identical and the definition rename still applies.
     it.each(["L .fn()", "L. fn()", "L!.fn()", "wrap(a, L).fn", "[L].fn"])(
-      "refuses the whole rename rather than editing `%s`",
+      "leaves `%s` without a row and still renames the definition",
       async (site) => {
         const use = [
           'import * as L from "./lib";',
@@ -1109,19 +1177,11 @@ export function staleOne(): number { return 2; }
         await indexFiles({ "lib.ts": lib, "use.ts": use });
         const r = await applyRename();
         const env = JSON.parse(r.out);
-        expect(r.exitCode).toBe(1);
-        expect(env.applied).toBe(false);
-        expect(env.conflicts).toEqual([
-          {
-            file_path: "src/occ/use.ts",
-            line_start: 3,
-            before_pattern: "L?.fn",
-            actual_at_line: `export const b = ${site};`,
-            reason: "line content drifted",
-          },
-        ]);
+        expect(r.exitCode).toBe(0);
+        expect(env.applied).toBe(true);
+        expect(env.conflicts).toEqual([]);
         expect(readFile("src/occ/use.ts")).toBe(use);
-        expect(readFile("src/occ/lib.ts")).toBe(lib);
+        expect(readFile("src/occ/lib.ts")).toContain("renamed");
       },
     );
 
@@ -1170,6 +1230,31 @@ export function staleOne(): number { return 2; }
         ...untouched,
         "export const kept = L.renamed();",
       ]);
+    });
+
+    it("renames both specifier tokens for a self-aliased import so uses stay bound", async () => {
+      // R3: `import { fn as fn }` carries two `fn` tokens. Renaming only the
+      // imported token (`renamed as fn`) while uses rename to `renamed`
+      // would leave an unbound name. Both tokens rename together.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import { fn as fn } from "./lib";',
+          "fn(); const use = fn;",
+          "",
+        ].join("\n"),
+      });
+      const body = readFile("src/occ/use.ts");
+      expect(body).toBe(
+        [
+          'import { renamed as renamed } from "./lib";',
+          "renamed(); const use = renamed;",
+          "",
+        ].join("\n"),
+      );
+      // Every use stays bound: the import binds `renamed` and no bare `fn`
+      // remains as an identifier.
+      expect(body).not.toMatch(/\bfn\b/);
     });
 
     it("leaves a shadowed call on the same line as a bound one", async () => {

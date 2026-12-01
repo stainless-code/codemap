@@ -869,9 +869,10 @@ describe("applyDiffPayload", () => {
       expect(readSource(root, "b.ts")).toBe("other.fn() + mine.run();\n");
     });
 
-    it("treats column_start as a hint: a stale column falls back to the pattern", () => {
-      // Hand-built indexes (and any row set whose column no longer holds the
-      // token) still apply — the pattern on disk is authoritative.
+    it("conflicts on a stale column instead of falling back to the pattern", () => {
+      // R1: a row with column_start claims only at that exact column. When the
+      // line no longer holds the pattern there it is `line content drifted` —
+      // never a scan to another occurrence (wrong edit > no edit).
       const root = tmpProject();
       writeSource(root, "c.ts", "mine.fn();\n");
 
@@ -889,8 +890,38 @@ describe("applyDiffPayload", () => {
         dryRun: false,
       });
 
-      expect(result.applied).toBe(true);
-      expect(readSource(root, "c.ts")).toBe("mine.run();\n");
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "c.ts")).toBe("mine.fn();\n");
+    });
+
+    it("conflicts on a stale column rather than editing a string literal elsewhere on the line", () => {
+      // R1 string-literal case: the `L?.fn` row's column points at `L!.fn`
+      // (no match at that column) while the same text appears inside a string.
+      // The scan fallback used to rewrite the string; now it conflicts and
+      // the string is unchanged.
+      const root = tmpProject();
+      writeSource(root, "a.ts", 'const r = L!.fn; const label = "L?.fn";\n');
+      // Column of `L` in `L!.fn` (0-based): "const r = " is 10 chars.
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "L?.fn",
+            after_pattern: "L?.renamed",
+            column_start: 10,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "a.ts")).toBe(
+        'const r = L!.fn; const label = "L?.fn";\n',
+      );
     });
 
     it("still reports drift when the pattern is gone from the line", () => {
@@ -976,10 +1007,9 @@ describe("applyDiffPayload", () => {
       expect(readSource(root, "a.ts")).toBe("baz(); bar();\n");
     });
 
-    it("falls back to a free occurrence when an unhashed row's column is stale", () => {
-      // Reviewer finding 4 (was refuted): `column_start` is a documented
-      // hint (pattern on disk is authoritative), so the drifted column
-      // resolves to the free occurrence instead of conflicting.
+    it("conflicts when an explicit column is stale rather than renaming the second call", () => {
+      // R1 stale-column case: `bar(); bar()` became `baz(); bar()`. A row for
+      // column 0 must conflict, never silently rename the second call.
       const root = tmpProject();
       writeSource(root, "f.ts", "baz(); bar();\n");
 
@@ -997,8 +1027,9 @@ describe("applyDiffPayload", () => {
         dryRun: false,
       });
 
-      expect(result.applied).toBe(true);
-      expect(readSource(root, "f.ts")).toBe("baz(); qux();\n");
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "f.ts")).toBe("baz(); bar();\n");
     });
   });
 
