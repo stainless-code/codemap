@@ -205,6 +205,8 @@ describe("ingestChurnFromJsonFile", () => {
         // behaviour is exercised with a usable payload.
         expect(result.ingested).toBe(2);
         expect(result.skipped_unindexed).toBe(1);
+        // Nothing was lost to normalization here.
+        expect(result.dropped_paths).toBe(0);
         // Preserved but hidden: the gap fill filters to indexed paths.
         expect(
           db
@@ -278,6 +280,9 @@ describe("ingestChurnFromJsonFile", () => {
         if (!result.ok) return;
         expect(result.ingested).toBe(3);
         expect(result.skipped_unindexed).toBe(0);
+        // Reported, not silent: `../outside.ts` escapes the root and
+        // `src/a.ts` collapsed onto an earlier row.
+        expect(result.dropped_paths).toBe(2);
         expect(
           db
             .query(

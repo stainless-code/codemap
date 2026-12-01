@@ -11,6 +11,7 @@ import {
   META_CHURN_INDEXED_COMMIT,
   pruneFileChurnOrphans,
   replaceFileChurn,
+  restoreLegacyFileChurn,
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
@@ -21,6 +22,7 @@ import {
   getProjectRoot,
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
+import { gitSpawnEnv } from "./audit-worktree";
 import {
   ingestChurnFromConfigPath,
   previewConfigChurnPaths,
@@ -30,23 +32,6 @@ export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
 const MIN_COMMITS_FOR_TREND = 4;
 const TREND_ACCELERATING_RATIO = 0.6;
 const TREND_COOLING_RATIO = 0.4;
-
-/**
- * Strip inherited GIT_* so subprocess targets the resolved repo root, and pin a
- * fixed locale: `probeGitWorkTree` classifies Git's "not a git repository"
- * diagnostic by matching English stderr text, so a localized Git must not be
- * able to change the answer (`listGitFiles` pins `LC_ALL` for the same reason).
- */
-function gitSpawnEnv(): NodeJS.ProcessEnv {
-  const e: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("GIT_")) continue;
-    e[k] = v;
-  }
-  e.LC_ALL = "C";
-  e.LANG = "C";
-  return e;
-}
 
 type GitWorkTreeProbe =
   | { kind: "worktree"; root: string }
@@ -73,6 +58,15 @@ function probeGitWorkTree(projectRoot: string): GitWorkTreeProbe {
   const top = r.stdout?.trim() ?? "";
   if (r.status === 0 && top.length > 0) return { kind: "worktree", root: top };
   const stderr = r.stderr?.trim() ?? "";
+  // A linked worktree whose git dir is momentarily unavailable — a pruned
+  // `worktrees/<name>`, an unmounted path — reports `not a git repository:
+  // <gitdir>` (with a colon and a path). A plain non-repository reports `not a
+  // git repository (or any of the parent directories): .git`. Only the second
+  // proves no later pass can recompute the rows, so the first stays
+  // `unavailable` and the derived rows survive.
+  if (/not a git repository:\s*\S/.test(stderr)) {
+    return { kind: "unavailable", detail: stderr };
+  }
   if (
     stderr.includes("not a git repository") ||
     stderr.includes("this operation must be run in a work tree")
@@ -115,6 +109,16 @@ function indexedToGitPath(filePath: string, projectPrefix: string): string {
 export type ChurnTrend = "accelerating" | "stable" | "cooling";
 
 export type ChurnRefreshMode = "full" | "incremental" | "idle" | "deletions";
+
+export interface ChurnRefreshOptions {
+  quiet?: boolean;
+  projectRoot?: string;
+  halfLifeDays?: number;
+  since?: string | null;
+  churnFile?: string | null;
+  mode?: ChurnRefreshMode;
+  changedPaths?: string[];
+}
 
 export interface ChurnIngestResult {
   ok: boolean;
@@ -368,6 +372,12 @@ export function ingestFileChurnFromGit(
     quiet?: boolean;
     /** When set, only these indexed paths are recomputed (merge, not full replace). */
     scopePaths?: string[];
+    /**
+     * The refresh this call belongs to. Only `full` recomputed every derived
+     * row, so only `full` may clear them (see the not-a-repository branch).
+     * Defaults to `full` for direct callers.
+     */
+    mode?: ChurnRefreshMode;
   },
 ): ChurnIngestResult {
   const t0 = performance.now();
@@ -380,6 +390,7 @@ export function ingestFileChurnFromGit(
     options.churnFile === undefined
       ? optionalRuntimeChurnFile()
       : options.churnFile;
+  const mode = options.mode ?? "full";
   const merge = scopePaths !== undefined && scopePaths.length > 0;
 
   const finish = (
@@ -408,10 +419,15 @@ export function ingestFileChurnFromGit(
     // Git-backed pass wrote, and a removed `churn.file` leaves its config rows
     // unreachable the same way. A full refresh therefore clears every derived
     // row (git AND config) instead of feeding stale churn forever; preserved
-    // manual rows then fill the gaps below. A Git that merely could not answer
-    // (missing binary, dubious ownership, unreadable `.git`) keeps the derived
-    // rows: that loss may be transient, exactly like a failed `git log`.
-    if (probe.kind === "not-a-repository" && !merge) clearDerivedFileChurn(db);
+    // manual rows then fill the gaps below. Two limits: a Git that merely could
+    // not answer (missing binary, dubious ownership, unreadable `.git`) keeps
+    // the derived rows, because that loss may be transient, exactly like a
+    // failed `git log`; and only a full refresh clears anything at all — an
+    // idle, deletion-only or scoped pass never recomputed every config row, so
+    // deleting them would drop rows it cannot restore (#398).
+    if (probe.kind === "not-a-repository" && !merge && mode === "full") {
+      clearDerivedFileChurn(db);
+    }
     fillIngestedChurnGaps(db);
     return finish({ ok: false, rowCount: countFileChurn(db), reason });
   }
@@ -546,18 +562,44 @@ export function previewDerivedFileChurn(
   );
 }
 
-/** Index-time churn refresh — git-native with config JSON fallback. */
+/**
+ * Index-time churn refresh — git-native with config JSON fallback.
+ *
+ * Also the point a legacy rebuild's staged churn rejoins the index: if
+ * `adoptLegacyIngestedChurn` copied a pre-#380 `file_churn` aside before
+ * `dropAll()`, every row this refresh did not replace is promoted to preserved
+ * (manual) user data once it returns — see `restoreLegacyFileChurn` (#398).
+ */
 export function refreshFileChurn(
   db: CodemapDatabase,
-  options?: {
-    quiet?: boolean;
-    projectRoot?: string;
-    halfLifeDays?: number;
-    since?: string | null;
-    churnFile?: string | null;
-    mode?: ChurnRefreshMode;
-    changedPaths?: string[];
-  },
+  options?: ChurnRefreshOptions,
+): ChurnIngestResult {
+  const result = refreshThenRestore(db, options);
+  // Count after the restoration: a refresh that wrote nothing (an unreadable
+  // `churn.file`, a failed `git log`) still promotes the staged legacy rows,
+  // and the caller's count must include them (#398).
+  return { ...result, rowCount: countFileChurn(db) };
+}
+
+/** The refresh itself, with staged-churn restoration on success and failure. */
+function refreshThenRestore(
+  db: CodemapDatabase,
+  options?: ChurnRefreshOptions,
+): ChurnIngestResult {
+  try {
+    return runFileChurnRefresh(db, options);
+  } finally {
+    // After the derived write, never before: a path the refresh covered must
+    // keep the refreshed value, and a path it could not cover (an include rule
+    // that dropped it, an unreadable `churn.file`, a failed `git log`) keeps its
+    // legacy value as preserved manual churn instead of losing it.
+    restoreLegacyFileChurn(db);
+  }
+}
+
+function runFileChurnRefresh(
+  db: CodemapDatabase,
+  options?: ChurnRefreshOptions,
 ): ChurnIngestResult {
   const t0 = performance.now();
   const quiet = options?.quiet ?? false;
@@ -566,10 +608,11 @@ export function refreshFileChurn(
   const halfLifeDays = options?.halfLifeDays ?? getChurnHalfLifeDays();
   const since = options?.since !== undefined ? options.since : getChurnSince();
 
-  const configChurnFile =
+  let configChurnFile =
     options?.churnFile === undefined
       ? optionalRuntimeChurnFile()
       : options.churnFile;
+  let configFailure: string | null = null;
   if (configChurnFile) {
     const loaded = ingestChurnFromConfigPath(db, {
       projectRoot,
@@ -578,37 +621,57 @@ export function refreshFileChurn(
     if (!loaded?.ok) {
       const reason = loaded?.error ?? "config churn.file ingest failed";
       if (!quiet) console.error(`[churn] ${reason}`);
-      // A file that cannot be read or parsed can never supply its rows again,
-      // so a full refresh drops the stale `config` rows (Git rows are that
-      // pass's fallback, not config output) and lets preserved manual rows fill
-      // the gaps. Two limits keep this from destroying data a later pass would
-      // restore: only a full refresh may do it — a scoped, incremental or idle
-      // pass never recomputed every config row — and only when the payload
-      // itself is unusable. A file that loads but matches no indexed path
-      // (narrowed `include`, thin index) is not broken, so its rows stay.
-      if (mode === "full" && loaded?.cause !== "no-indexed-rows") {
-        db.run("DELETE FROM file_churn WHERE source = 'config'");
+      // A file that loads but matches no indexed path (narrowed `include`, thin
+      // index) is not broken: it still applies once the paths are back in scope.
+      // Only a full refresh may act on a broken one — a scoped, incremental or
+      // idle pass never recomputed every config row.
+      if (mode !== "full" || loaded?.cause === "no-indexed-rows") {
+        fillIngestedChurnGaps(db);
+        return {
+          ok: false,
+          rowCount: countFileChurn(db),
+          elapsedMs: Math.round(performance.now() - t0),
+          reason,
+        };
       }
-      fillIngestedChurnGaps(db);
+      // A file that cannot be read or parsed can never supply its rows again, so
+      // a full refresh drops the stale `config` rows and lets preserved manual
+      // rows fill the gaps. It then still reaches the work-tree probe below —
+      // a checkout that is genuinely not a Git work tree cannot reproduce its
+      // stale `git` rows either (#398) — with the broken file excluded from the
+      // git fallback, which would only fail again.
+      db.run("DELETE FROM file_churn WHERE source = 'config'");
+      configFailure = reason;
+      configChurnFile = null;
+    } else {
+      if (!quiet) {
+        console.error(
+          `[churn] file_churn loaded from config churn.file: ${loaded.ingested} files`,
+        );
+      }
       return {
-        ok: false,
-        rowCount: countFileChurn(db),
+        ok: true,
+        rowCount: loaded.ingested,
         elapsedMs: Math.round(performance.now() - t0),
-        reason,
+        reason: "config churn.file",
       };
     }
-    if (!quiet) {
-      console.error(
-        `[churn] file_churn loaded from config churn.file: ${loaded.ingested} files`,
-      );
-    }
-    return {
-      ok: true,
-      rowCount: loaded.ingested,
-      elapsedMs: Math.round(performance.now() - t0),
-      reason: "config churn.file",
-    };
   }
+
+  /** Report a broken `churn.file` alongside whatever the git pass managed. */
+  const finish = (result: ChurnIngestResult): ChurnIngestResult => {
+    if (!configFailure) return result;
+    // Still `ok: false`: the configured source is unusable, so the next pass
+    // must retry it instead of trusting the churn fingerprint.
+    return {
+      ok: false,
+      rowCount: result.rowCount,
+      elapsedMs: Math.round(performance.now() - t0),
+      reason: result.reason
+        ? `${configFailure}; ${result.reason}`
+        : configFailure,
+    };
+  };
 
   const head = resolveGitHead(projectRoot);
   const prevHead = getMeta(db, META_CHURN_INDEXED_COMMIT) ?? null;
@@ -645,6 +708,7 @@ export function refreshFileChurn(
     since: since ?? null,
     churnFile: configChurnFile,
     quiet,
+    mode,
   };
 
   if (
@@ -653,11 +717,13 @@ export function refreshFileChurn(
     options.changedPaths.length > 0 &&
     storedFp === fp
   ) {
-    return ingestFileChurnFromGit(db, {
-      ...base,
-      scopePaths: options.changedPaths,
-    });
+    return finish(
+      ingestFileChurnFromGit(db, {
+        ...base,
+        scopePaths: options.changedPaths,
+      }),
+    );
   }
 
-  return ingestFileChurnFromGit(db, base);
+  return finish(ingestFileChurnFromGit(db, base));
 }

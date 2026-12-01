@@ -11,10 +11,12 @@ installCodemapTestTeardown();
 import { loadUserConfig, resolveCodemapConfig } from "../config";
 import type { CodemapDatabase } from "../db";
 import {
+  adoptLegacyIngestedChurn,
   closeDb,
   createIndexes,
   createSchema,
   createTables,
+  dropAll,
   getMeta,
   openDb,
   setMeta,
@@ -1546,6 +1548,79 @@ describe("runCodemapIndex", () => {
       }
     });
 
+    // #398 item 1: the legacy gate previews derived paths against the *current*
+    // index snapshot, and the rebuild that follows can narrow it. A path the
+    // preview counted but the re-indexed scope no longer lists gets no derived
+    // row, so the legacy value must be promoted instead of dropped.
+    test("keeps a legacy row the re-indexed include no longer covers", async () => {
+      const root = mkdtempSync(join(tmpdir(), "codemap-legacy-include-"));
+      projectRoot = root;
+      try {
+        writeFileSync(join(root, "a.ts"), "export const a = 1;");
+        writeFileSync(join(root, "b.ts"), "export const b = 1;");
+        initCodemap(resolveCodemapConfig(root, {}));
+        configureResolver(root, null);
+        git(["init", "-q", "-b", "main"]);
+        git(["config", "user.email", "t@example.com"]);
+        git(["config", "user.name", "T"]);
+        git(["config", "commit.gpgsign", "false"]);
+        git(["add", "a.ts", "b.ts"]);
+        git(["commit", "-m", "seed", "--no-gpg-sign"]);
+
+        const db = openCodemapDatabase(":memory:");
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          db.run("DELETE FROM file_churn");
+          db.run("ALTER TABLE file_churn DROP COLUMN source");
+          insertLegacyChurn(db, "a.ts", 7);
+          insertLegacyChurn(db, "b.ts", 42);
+
+          // The preview still sees both paths in the index snapshot, so the gate
+          // lets the rebuild proceed; the narrowed include then excludes b.ts.
+          initCodemap(resolveCodemapConfig(root, { include: ["a.ts"] }));
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+
+          expect(
+            db.query("SELECT path FROM files ORDER BY path").all(),
+          ).toEqual([{ path: "a.ts" }]);
+          // b.ts is out of scope: promoted to the preserved set (hidden from
+          // file_churn until the path is indexed again), never dropped.
+          expect(
+            db
+              .query(
+                "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+              )
+              .all(),
+          ).toEqual([{ file_path: "b.ts", commit_count: 42 }]);
+          expect(
+            db.query("SELECT 1 FROM file_churn WHERE file_path = 'b.ts'").get(),
+          ).toBeNull();
+          expect(
+            db
+              .query(
+                "SELECT commit_count, source FROM file_churn WHERE file_path = 'a.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 1, source: "git" });
+
+          // Widening the scope brings the preserved value back.
+          initCodemap(resolveCodemapConfig(root, {}));
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+          expect(
+            db
+              .query(
+                "SELECT commit_count FROM file_churn_ingest WHERE file_path = 'b.ts'",
+              )
+              .get(),
+          ).toEqual({ commit_count: 42 });
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     test("--discard-legacy-churn proceeds and adopts nothing", async () => {
       const root = mkdtempSync(join(tmpdir(), "codemap-legacy-discard-"));
       projectRoot = root;
@@ -1588,6 +1663,123 @@ describe("runCodemapIndex", () => {
         rmSync(root, { recursive: true, force: true });
       }
     });
+
+    /**
+     * The state a rebuild killed after `dropAll()`/`createTables()` leaves: the
+     * gate already staged the legacy rows, `dropAll()` keeps the staging table,
+     * and `file_churn` is either empty and re-created with `source`
+     * (`recreated`) or gone together with `meta` (`dropped`).
+     */
+    const interruptRebuild = (
+      db: CodemapDatabase,
+      shape: "recreated" | "dropped",
+    ) => {
+      db.run("DELETE FROM file_churn");
+      db.run("ALTER TABLE file_churn DROP COLUMN source");
+      insertLegacyChurn(db, "a.ts", 7);
+      insertLegacyChurn(db, "manual.ts", 42);
+      expect(
+        adoptLegacyIngestedChurn(db, {
+          derivedPaths: new Set(["a.ts", "manual.ts"]),
+        }),
+      ).toEqual({ ok: true });
+      dropAll(db);
+      if (shape === "recreated") createTables(db);
+    };
+
+    const interruptedRoot = async (
+      prefix: string,
+      shape: "recreated" | "dropped",
+    ) => {
+      const root = mkdtempSync(join(tmpdir(), prefix));
+      projectRoot = root;
+      writeFileSync(join(root, "a.ts"), "export const a = 1;");
+      writeFileSync(join(root, "manual.ts"), "export const m = 1;");
+      initCodemap(resolveCodemapConfig(root, {}));
+      configureResolver(root, null);
+      git(["init", "-q", "-b", "main"]);
+      git(["config", "user.email", "t@example.com"]);
+      git(["config", "user.name", "T"]);
+      git(["config", "commit.gpgsign", "false"]);
+      git(["add", "a.ts"]);
+      git(["commit", "-m", "seed", "--no-gpg-sign"]);
+
+      const db = openCodemapDatabase(":memory:");
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      interruptRebuild(db, shape);
+      return { root, db };
+    };
+
+    test.each(["recreated", "dropped"] as const)(
+      "--discard-legacy-churn clears staged churn an interrupted rebuild left (%s)",
+      async (shape) => {
+        const { root, db } = await interruptedRoot(
+          "codemap-legacy-discard-staged-",
+          shape,
+        );
+        try {
+          await runCodemapIndex(db, {
+            mode: "full",
+            quiet: true,
+            discardLegacyChurn: true,
+          });
+
+          // The rows the user discarded are gone, and the refresh cannot
+          // promote them back: `manual.ts` is untracked, so Git wrote no row
+          // for it and the staging table must not supply one.
+          expect(db.query("SELECT file_path FROM file_churn").all()).toEqual([
+            { file_path: "a.ts" },
+          ]);
+          expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+          expect(
+            db
+              .query<{ n: number }>(
+                "SELECT COUNT(*) AS n FROM file_churn_legacy",
+              )
+              .get(),
+          ).toEqual({ n: 0 });
+        } finally {
+          closeDb(db);
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
+
+    test.each(["recreated", "dropped"] as const)(
+      "a rebuild without the flag restores staged churn after an interrupted run (%s)",
+      async (shape) => {
+        const { root, db } = await interruptedRoot(
+          "codemap-legacy-restore-staged-",
+          shape,
+        );
+        try {
+          await runCodemapIndex(db, { mode: "full", quiet: true });
+
+          // Staging is the point: the row Git cannot rewrite survives as
+          // preserved manual data, and the row it rewrote stays derived.
+          expect(
+            db
+              .query(
+                "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+              )
+              .all(),
+          ).toEqual([
+            { file_path: "a.ts", commit_count: 1, source: "git" },
+            { file_path: "manual.ts", commit_count: 42, source: "manual" },
+          ]);
+          expect(
+            db
+              .query(
+                "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
+              )
+              .all(),
+          ).toEqual([{ file_path: "manual.ts", commit_count: 42 }]);
+        } finally {
+          closeDb(db);
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
 
     test("stops a legacy upgrade on a non-git root before a version-mismatch drop", async () => {
       const root = mkdtempSync(join(tmpdir(), "codemap-legacy-nogit-stop-"));

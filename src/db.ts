@@ -738,6 +738,13 @@ export function createTables(db: CodemapDatabase) {
     -- adoptLegacyIngestedChurn).
     ${FILE_CHURN_INGEST_DDL}
 
+    -- Per-rebuild holding area for a pre-#380 file_churn (#398). Adoption
+    -- copies those rows here before dropAll() removes file_churn, and the
+    -- derived refresh that follows promotes every row it did not replace into
+    -- file_churn_ingest, so a preview/refresh mismatch cannot lose data. It is
+    -- empty between runs and, like file_churn_ingest, excluded from dropAll().
+    ${FILE_CHURN_LEGACY_DDL}
+
     -- User-data table: per-recipe last_run_at + run_count for agent-host
     -- ranking. Joined inline into --recipes-json / codemap://recipes via
     -- loadRecipeRecency. Like query_baselines / coverage, intentionally absent
@@ -822,6 +829,24 @@ export function upsertSourceFts(
  * comment.
  */
 const FILE_CHURN_INGEST_DDL = `CREATE TABLE IF NOT EXISTS file_churn_ingest (
+      file_path        TEXT PRIMARY KEY,
+      commit_count     INTEGER NOT NULL,
+      weighted_commits REAL NOT NULL,
+      lines_added      INTEGER NOT NULL,
+      lines_removed    INTEGER NOT NULL,
+      last_commit_at   TEXT,
+      churn_trend      TEXT,
+      computed_at      TEXT NOT NULL
+    ) STRICT;`;
+
+/**
+ * `file_churn_legacy` DDL: the staging table a legacy rebuild fills before
+ * `dropAll()` (#398), shared by `createTables` and adoption.
+ *
+ * Same shape as the preserved copy: a pre-#380 row has no provenance to carry.
+ * Kept comment-free for the same reason as `FILE_CHURN_INGEST_DDL`.
+ */
+const FILE_CHURN_LEGACY_DDL = `CREATE TABLE IF NOT EXISTS file_churn_legacy (
       file_path        TEXT PRIMARY KEY,
       commit_count     INTEGER NOT NULL,
       weighted_commits REAL NOT NULL,
@@ -2265,11 +2290,17 @@ export function insertFileChurn(
   );
 }
 
-function insertIngestedFileChurn(db: CodemapDatabase, rows: FileChurnRow[]) {
+function insertChurnCopy(
+  db: CodemapDatabase,
+  table: "file_churn_ingest" | "file_churn_legacy",
+  rows: FileChurnRow[],
+  /** The staging copy lets a newer legacy value win over a stale one. */
+  conflict: "" | " OR REPLACE" = "",
+) {
   batchInsert(
     db,
     rows,
-    `INSERT INTO file_churn_ingest (${FILE_CHURN_COLUMNS})`,
+    `INSERT${conflict} INTO ${table} (${FILE_CHURN_COLUMNS})`,
     "(?,?,?,?,?,?,?,?)",
     pushFileChurnValues,
   );
@@ -2341,7 +2372,14 @@ export function legacyChurnRefusalMessage(rowCount: number): string {
  * its legacy value would be dropped with nothing to replace it. Otherwise it
  * returns `{ ok: false }` with a recovery message and writes nothing, so the
  * caller stops before `dropAll()`. `discardLegacyChurn` is the explicit opt-out:
- * it proceeds and adopts nothing.
+ * it proceeds, adopts nothing, and clears `file_churn_legacy` first and
+ * unconditionally — in every schema state, so a rebuild killed after
+ * `dropAll()`/`createTables()` cannot promote a discarded set later.
+ *
+ * Passing the gate only means the preview *expects* a replacement, so the rows
+ * are then copied into `file_churn_legacy` ({@link restoreLegacyFileChurn}): the
+ * refresh that follows can still disagree with the preview, and any row it does
+ * not rewrite is promoted to preserved user data instead of being dropped (#398).
  */
 export function adoptLegacyIngestedChurn(
   db: CodemapDatabase,
@@ -2357,12 +2395,17 @@ export function adoptLegacyIngestedChurn(
     discardLegacyChurn?: boolean;
   },
 ): AdoptLegacyChurnResult {
-  const table = (name: string) =>
-    db
-      .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-      .get(name);
+  // The user answered for good: drop any staged set first and unconditionally,
+  // before every early return below. A rebuild killed after `dropAll()` /
+  // `createTables()` leaves `file_churn_legacy` populated (it survives
+  // `dropAll`) with `file_churn` empty and already carrying `source`, so no
+  // branch below would reach the discard again — and the refresh that follows
+  // would promote the discarded rows into permanent manual data.
+  if (options.discardLegacyChurn) clearStagedLegacyFileChurn(db);
   // Fresh DB (first full index) or a just-dropped one: nothing to adopt.
-  if (!table("meta") || !table("file_churn")) return { ok: true };
+  if (!hasTable(db, "meta") || !hasTable(db, "file_churn")) {
+    return { ok: true };
+  }
   // A row answers `{ "1": 1 }`; a miss answers `null` under `bun:sqlite` and
   // `undefined` under `better-sqlite3` (src/sqlite-db.ts), so test truthiness
   // instead of comparing against either runtime's miss value.
@@ -2386,7 +2429,9 @@ export function adoptLegacyIngestedChurn(
   const legacy = db
     .query<FileChurnRow>(`SELECT ${FILE_CHURN_COLUMNS} FROM file_churn`)
     .all();
-  if (legacy.length === 0 || options.discardLegacyChurn) return { ok: true };
+  if (legacy.length === 0) return { ok: true };
+  // Already cleared above, in every schema state.
+  if (options.discardLegacyChurn) return { ok: true };
   const derived =
     typeof options.derivedPaths === "function"
       ? options.derivedPaths()
@@ -2395,7 +2440,70 @@ export function adoptLegacyIngestedChurn(
   if (unrecomputable > 0) {
     return { ok: false, error: legacyChurnRefusalMessage(unrecomputable) };
   }
+  // The preview above judged paths against the index snapshot that is about to
+  // be replaced, so the refresh can still disagree with it (an include rule
+  // drops a previewed path, `churn.file` becomes unreadable, `git log` fails).
+  // Copy the rows aside first; `restoreLegacyFileChurn` promotes whatever the
+  // refresh does not rewrite, so a mismatch can never lose data.
+  stageLegacyFileChurn(db, legacy);
   return { ok: true };
+}
+
+function hasTable(db: CodemapDatabase, name: string): boolean {
+  // A row answers `{ "1": 1 }`; a miss answers `null` under `bun:sqlite` and
+  // `undefined` under `better-sqlite3` (src/sqlite-db.ts), so test truthiness.
+  return Boolean(
+    db
+      .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(name),
+  );
+}
+
+/** Copy `rows` into the staging table, replacing any left by an earlier run. */
+function stageLegacyFileChurn(db: CodemapDatabase, rows: FileChurnRow[]): void {
+  if (!hasTable(db, "file_churn_legacy")) db.run(FILE_CHURN_LEGACY_DDL);
+  insertChurnCopy(db, "file_churn_legacy", rows, " OR REPLACE");
+}
+
+function clearStagedLegacyFileChurn(db: CodemapDatabase): void {
+  if (!hasTable(db, "file_churn_legacy")) return;
+  db.run("DELETE FROM file_churn_legacy");
+}
+
+/**
+ * Promote staged legacy churn the derived refresh did not replace, then empty
+ * the staging area.
+ *
+ * `adoptLegacyIngestedChurn` copies a pre-#380 `file_churn` aside before a
+ * rebuild drops it, because the gate's preview and the refresh that follows can
+ * disagree: the re-indexed `include` may no longer list a previewed path, the
+ * configured `churn.file` may become unreadable, or `git log` may fail. A staged
+ * row with **no `file_churn` row after the refresh** was not replaced, so it
+ * becomes preserved user data (`file_churn_ingest`, tagged `manual` by the gap
+ * fill) instead of vanishing. A path the refresh covered — derived or manual
+ * gap fill — keeps that row and the staged copy is dropped.
+ *
+ * Promotion is filtered by the gap fill, not here: a path a thinned index no
+ * longer lists stays in the preserved set and reappears when it is in scope
+ * again, the same rule manual ingests follow. Returns the number of rows the
+ * staging area held.
+ */
+export function restoreLegacyFileChurn(db: CodemapDatabase): number {
+  if (!hasTable(db, "file_churn_legacy")) return 0;
+  const staged =
+    db.query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_legacy").get()
+      ?.n ?? 0;
+  if (staged === 0) return 0;
+  ensureFileChurnIngestTable(db);
+  const persist = db.transaction(() => {
+    db.run(
+      `INSERT OR IGNORE INTO file_churn_ingest (${FILE_CHURN_COLUMNS}) SELECT ${FILE_CHURN_COLUMNS} FROM file_churn_legacy WHERE file_path NOT IN (SELECT file_path FROM file_churn)`,
+    );
+    db.run("DELETE FROM file_churn_legacy");
+    fillIngestedChurnGaps(db);
+  });
+  persist();
+  return staged;
 }
 
 /**
@@ -2407,10 +2515,7 @@ export function adoptLegacyIngestedChurn(
  * `dropAll()` can repair it.
  */
 function ensureFileChurnIngestTable(db: CodemapDatabase): void {
-  const exists = db
-    .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get("file_churn_ingest");
-  if (exists) return;
+  if (hasTable(db, "file_churn_ingest")) return;
   db.run(FILE_CHURN_INGEST_DDL);
 }
 
@@ -2432,7 +2537,7 @@ export function replaceIngestedFileChurn(
 ) {
   const persist = db.transaction(() => {
     db.run("DELETE FROM file_churn_ingest");
-    insertIngestedFileChurn(db, rows);
+    insertChurnCopy(db, "file_churn_ingest", rows);
     db.run("DELETE FROM file_churn WHERE source = 'manual'");
     fillIngestedChurnGaps(db);
   });

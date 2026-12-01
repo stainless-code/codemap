@@ -1226,6 +1226,7 @@ describe("MCP server — ingest_churn tool", () => {
         preserved_unindexed: 0,
         skipped_unindexed: 0,
         shadowed: 0,
+        dropped_paths: 0,
       });
       // `manual: true` is what makes the row outlive a rebuild: it lands in the
       // preserved set, not only in `file_churn`.

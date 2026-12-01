@@ -12,6 +12,7 @@ import {
 } from "../db";
 import type { FileChurnRow } from "../db";
 import type { CodemapDatabase } from "../sqlite-db";
+import { gitSpawnEnv } from "./audit-worktree";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 import { toProjectRelative } from "./validate-engine";
 
@@ -32,6 +33,13 @@ export interface IngestChurnRunOk {
   skipped_unindexed: number;
   /** Preserved rows a derived (git/config) row shadows for the same path. */
   shadowed: number;
+  /**
+   * Payload rows path normalization discarded: paths that resolve outside the
+   * project root, and later spellings of a path an earlier row already claimed.
+   * They are never stored, so the output says so instead of leaving the row
+   * count unexplained.
+   */
+  dropped_paths: number;
   sourcePath: string;
 }
 
@@ -52,16 +60,6 @@ export interface IngestChurnRunError {
 }
 
 export type IngestChurnRunResult = IngestChurnRunOk | IngestChurnRunError;
-
-/** Strip inherited GIT_* so subprocess targets the project repo. */
-function gitSpawnEnv(): NodeJS.ProcessEnv {
-  const e: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("GIT_")) continue;
-    e[k] = v;
-  }
-  return e;
-}
 
 const CHURN_TREND_VALUES = new Set(["accelerating", "stable", "cooling"]);
 
@@ -332,6 +330,16 @@ export function ingestChurnFromJsonFile(
   } else {
     const kept = normalized.filter((r) => indexed.has(r.file_path));
     if (kept.length === 0) {
+      // A payload whose only paths normalized away is unusable, not merely out
+      // of scope: a narrowed `include` or a thin index hides a payload that
+      // loads, it does not empty one. Only the genuine no-match case keeps the
+      // stale `config` rows (#398).
+      if (normalized.length === 0) {
+        return {
+          ok: false,
+          error: `churn JSON has no usable file_path: all ${rows.length} row${rows.length === 1 ? "" : "s"} point outside the project root (${options.projectRoot})`,
+        };
+      }
       return {
         ok: false,
         cause: "no-indexed-rows",
@@ -367,6 +375,7 @@ export function ingestChurnFromJsonFile(
     preserved_unindexed: unindexed,
     skipped_unindexed: unindexed,
     shadowed,
+    dropped_paths: rows.length - normalized.length,
     sourcePath: absPath,
   };
 }
