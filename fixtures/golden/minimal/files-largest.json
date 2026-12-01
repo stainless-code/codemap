@@ -108,15 +108,15 @@
     "language": "ts"
   },
   {
+    "path": "src/bench/rename-complete/lib.ts",
+    "line_count": 13,
+    "size": 405,
+    "language": "ts"
+  },
+  {
     "path": "src/orphan.ts",
     "line_count": 13,
     "size": 347,
     "language": "ts"
-  },
-  {
-    "path": "package.json",
-    "line_count": 11,
-    "size": 238,
-    "language": "json"
   }
 ]

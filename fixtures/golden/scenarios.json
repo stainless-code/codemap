@@ -901,6 +901,43 @@
       }
     },
     {
+      "id": "rename-preview-namespace-member",
+      "prompt": "Namespace-member usage: `Fixture.usedViaNamespace()` renames through the namespace import",
+      "recipe": "rename-preview",
+      "params": {
+        "old": "usedViaNamespace",
+        "new": "usedViaNamespaceNext"
+      }
+    },
+    {
+      "id": "rename-preview-namespace-star-barrel",
+      "prompt": "`Lib.renameMe()` reaches its definition through the star barrel — scoped to the definition file",
+      "recipe": "rename-preview",
+      "params": {
+        "old": "renameMe",
+        "new": "renameMeNext",
+        "define_in": "src/bench/rename-complete/lib.ts"
+      }
+    },
+    {
+      "id": "rename-preview-namespace-star-barrel-unscoped",
+      "prompt": "Unscoped `renameMe` also renames the homonym module and its namespace consumer",
+      "recipe": "rename-preview",
+      "params": {
+        "old": "renameMe",
+        "new": "renameMeNext"
+      }
+    },
+    {
+      "id": "rename-preview-same-line",
+      "prompt": "Two occurrences of the symbol on one line — both rows carry their own column",
+      "recipe": "rename-preview",
+      "params": {
+        "old": "sameLineTarget",
+        "new": "sameLineTargetNext"
+      }
+    },
+    {
       "id": "rename-preview-homonym-scoped",
       "prompt": "Rename helper→worker scoped to homonym-helper-a only",
       "recipe": "rename-preview",

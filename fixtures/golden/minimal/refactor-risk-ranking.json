@@ -8,6 +8,14 @@
     "risk_score": 300
   },
   {
+    "file_path": "src/bench/rename-complete/lib.ts",
+    "exported_count": 2,
+    "fan_in": 2,
+    "avg_coverage_pct": 0,
+    "measured_symbols": 0,
+    "risk_score": 300
+  },
+  {
     "file_path": "src/lib/cache.ts",
     "exported_count": 2,
     "fan_in": 2,
@@ -73,6 +81,14 @@
   },
   {
     "file_path": "src/bench/jsx-ui-namespace.ts",
+    "exported_count": 1,
+    "fan_in": 1,
+    "avg_coverage_pct": 0,
+    "measured_symbols": 0,
+    "risk_score": 200
+  },
+  {
+    "file_path": "src/bench/rename-complete/homonym.ts",
     "exported_count": 1,
     "fan_in": 1,
     "avg_coverage_pct": 0,
@@ -218,22 +234,6 @@
   {
     "file_path": "src/orphan.ts",
     "exported_count": 2,
-    "fan_in": 0,
-    "avg_coverage_pct": 0,
-    "measured_symbols": 0,
-    "risk_score": 100
-  },
-  {
-    "file_path": "src/types/heritage-qualified.ts",
-    "exported_count": 3,
-    "fan_in": 0,
-    "avg_coverage_pct": 0,
-    "measured_symbols": 0,
-    "risk_score": 100
-  },
-  {
-    "file_path": "src/types/homonym-mammal.ts",
-    "exported_count": 1,
     "fan_in": 0,
     "avg_coverage_pct": 0,
     "measured_symbols": 0,

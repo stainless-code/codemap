@@ -24,27 +24,37 @@ definition_rows AS (
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'definition' AS location_kind,
-    0 AS chain_depth
+    0 AS chain_depth,
+    s.name_column_start AS column_start
   FROM target_symbols s, params p
   WHERE p.in_file IS NULL OR s.file_path LIKE p.in_file || '%'
 ),
 import_rows AS (
+  -- Per-binding import specifier rows. `import_specifiers.line` is the
+  -- specifier token's own line, so multi-line import statements rename on the
+  -- right line; `imported_column` is the original named token (the `fn` in
+  -- `import { fn as g }`), so aliased imports rename the specifier and leave
+  -- every `g` use alone.
   SELECT DISTINCT
-    i.file_path,
-    i.line_number AS line_start,
-    i.line_number AS line_end,
+    isp.file_path,
+    isp.line AS line_start,
+    isp.line AS line_end,
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'import_specifier' AS location_kind,
-    0 AS chain_depth
-  FROM imports i
-  JOIN target_symbols s ON i.resolved_path = s.file_path
-  JOIN json_each(i.specifiers) spec ON spec.value = s.name
+    0 AS chain_depth,
+    COALESCE(isp.imported_column, isp.column_start) AS column_start
+  FROM import_specifiers isp
+  JOIN imports i ON i.id = isp.import_id
+  JOIN target_symbols s
+    ON i.resolved_path = s.file_path AND isp.imported_name = s.name
   CROSS JOIN params p
-  WHERE (p.in_file IS NULL OR i.file_path LIKE p.in_file || '%')
+  WHERE isp.kind = 'named'
+    AND isp.imported_name = p.old_name
+    AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
     AND (
       p.include_tests
-      OR (i.file_path NOT LIKE '%test.%' AND i.file_path NOT LIKE '%spec.%')
+      OR (isp.file_path NOT LIKE '%test.%' AND isp.file_path NOT LIKE '%spec.%')
     )
 ),
 call_rows AS (
@@ -55,7 +65,8 @@ call_rows AS (
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'call_site' AS location_kind,
-    0 AS chain_depth
+    0 AS chain_depth,
+    c.column_start AS column_start
   FROM calls c
   CROSS JOIN params p
   WHERE c.callee_name = p.old_name
@@ -86,7 +97,8 @@ re_export_rows AS (
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     're_export' AS location_kind,
-    rec.hops AS chain_depth
+    rec.hops AS chain_depth,
+    NULL AS column_start
   FROM exports e
   JOIN re_export_chains rec
     ON rec.from_file = e.file_path AND rec.from_name = e.name
@@ -100,6 +112,64 @@ re_export_rows AS (
       OR (e.file_path NOT LIKE '%test.%' AND e.file_path NOT LIKE '%spec.%')
     )
 ),
+-- Namespace-member usages: `import * as L from "./lib"; L.fn()`.
+-- The member identifier is a `references.kind='member'` row (the bindings engine
+-- skips member refs — a property name is not a binding), so the receiver is
+-- matched structurally: the value/type reference ending immediately before the
+-- member's dot, in the same scope, must still resolve to a namespace import, and
+-- that import must resolve to the symbol's own file or re-export it through a
+-- barrel. The pattern is qualified (`L.fn` → `L.newName`) so a homonym reached
+-- through a different receiver on the same line keeps its name.
+namespace_member_rows AS (
+  SELECT
+    m.file_path,
+    m.line_start,
+    m.line_start AS line_end,
+    recv.name || '.' || p.old_name AS before_pattern,
+    recv.name || '.' || p.new_name AS after_pattern,
+    'namespace_member' AS location_kind,
+    COALESCE(MIN(rec.hops), 0) AS chain_depth,
+    recv.column_start AS column_start
+  FROM "references" m
+  JOIN params p ON m.name = p.old_name
+  JOIN "references" recv
+    ON recv.file_path = m.file_path
+   AND recv.line_start = m.line_start
+   AND recv.scope_local_id = m.scope_local_id
+   AND recv.kind IN ('value', 'type')
+   AND recv.column_end = m.column_start - 1
+  -- The receiver must still *be* the namespace import: a local variable that
+  -- shadows `L` resolves same-file, and must not drag `L.fn` into the rename.
+  JOIN bindings rb
+    ON rb.reference_id = recv.id
+   AND rb.resolution_kind = 'imported'
+  JOIN import_specifiers isp
+    ON isp.file_path = m.file_path
+   AND isp.kind = 'namespace'
+   AND isp.local_name = recv.name
+  JOIN imports i ON i.id = isp.import_id
+  JOIN target_symbols s ON s.name = m.name
+  LEFT JOIN re_export_chains rec
+    ON rec.from_file = i.resolved_path
+   AND rec.from_name = m.name
+   AND rec.to_file = s.file_path
+   AND rec.to_name = s.name
+  WHERE m.kind = 'member'
+    AND i.resolved_path IS NOT NULL
+    AND (
+      i.resolved_path = s.file_path
+      OR (
+        rec.to_file IS NOT NULL
+        AND (p.include_re_exports IS NULL OR p.include_re_exports != 0)
+      )
+    )
+    AND (p.in_file IS NULL OR m.file_path LIKE p.in_file || '%')
+    AND (
+      p.include_tests
+      OR (m.file_path NOT LIKE '%test.%' AND m.file_path NOT LIKE '%spec.%')
+    )
+  GROUP BY m.file_path, m.line_start, recv.name, p.old_name, p.new_name
+),
 -- Imports that resolve to a barrel re-exporting the target (consumer names the
 -- symbol in specifiers but resolved_path is the barrel file, not the defining module).
 barrel_import_rows AS (
@@ -110,7 +180,8 @@ barrel_import_rows AS (
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'barrel_import_specifier' AS location_kind,
-    rec.hops AS chain_depth
+    rec.hops AS chain_depth,
+    NULL AS column_start
   FROM imports i
   JOIN json_each(i.specifiers) spec
   JOIN re_export_chains rec
@@ -129,6 +200,10 @@ barrel_import_rows AS (
     )
 ),
 -- Binding-resolved identifier sites not already covered by definition / call CTEs.
+-- `r.name = p.old_name` keeps aliased bindings alone: `import { fn as g }` renames
+-- the import specifier (`fn`) and leaves every `g` use byte-identical. Without
+-- the filter the alias use emits a `before_pattern` the line does not contain,
+-- which would abort the whole rename with `line content drifted`.
 reference_rows AS (
   SELECT DISTINCT
     r.file_path,
@@ -137,12 +212,14 @@ reference_rows AS (
     p.old_name AS before_pattern,
     p.new_name AS after_pattern,
     'reference' AS location_kind,
-    0 AS chain_depth
+    0 AS chain_depth,
+    r.column_start AS column_start
   FROM bindings b
   JOIN "references" r ON r.id = b.reference_id
   JOIN target_symbols s ON s.id = b.resolved_symbol_id
   CROSS JOIN params p
   WHERE (p.in_file IS NULL OR r.file_path LIKE p.in_file || '%')
+    AND r.name = p.old_name
     AND (
       p.include_tests
       OR (r.file_path NOT LIKE '%test.%' AND r.file_path NOT LIKE '%spec.%')
@@ -154,20 +231,27 @@ reference_rows AS (
         AND s2.file_path = r.file_path
         AND r.line_start BETWEEN s2.line_start AND s2.line_end
     )
+    -- Only the reference that sits under the callee token is redundant; a
+    -- second occurrence of the name on the same line (nested call
+    -- `fn(fn(x))`) keeps its own row.
     AND NOT EXISTS (
       SELECT 1
       FROM calls c
       WHERE c.file_path = r.file_path
         AND c.line_start = r.line_start
         AND c.callee_name = p.old_name
+        AND c.column_start = r.column_start
         AND (c.provenance IS NULL OR c.provenance = 'ast')
     )
+    -- Import specifiers are their own row kind (`import_rows`) — never also a
+    -- binding reference. `import_specifiers.line` is the specifier token's
+    -- line, so this also covers multi-line import statements.
     AND NOT EXISTS (
       SELECT 1
-      FROM imports i2
-      JOIN json_each(i2.specifiers) spec2 ON spec2.value = p.old_name
-      WHERE i2.file_path = r.file_path
-        AND i2.line_number = r.line_start
+      FROM import_specifiers isp2
+      WHERE isp2.file_path = r.file_path
+        AND isp2.line = r.line_start
+        AND isp2.imported_name = p.old_name
     )
 ),
 -- jsx_elements covers member/namespaced tags where references suppress JSXMemberExpression.
@@ -189,7 +273,8 @@ jsx_element_rows AS (
         p.new_name
     END AS after_pattern,
     'jsx_element' AS location_kind,
-    0 AS chain_depth
+    0 AS chain_depth,
+    NULL AS column_start
   FROM jsx_elements j
   CROSS JOIN params p
   WHERE j.component_name = p.old_name
@@ -241,7 +326,8 @@ jsx_closing_rows AS (
         p.new_name
     END AS after_pattern,
     'jsx_closing' AS location_kind,
-    0 AS chain_depth
+    0 AS chain_depth,
+    NULL AS column_start
   FROM jsx_elements j
   CROSS JOIN params p
   WHERE j.component_name = p.old_name
@@ -291,6 +377,9 @@ FROM re_export_rows
 UNION ALL
 SELECT *
 FROM barrel_import_rows
+UNION ALL
+SELECT *
+FROM namespace_member_rows
 UNION ALL
 SELECT *
 FROM reference_rows

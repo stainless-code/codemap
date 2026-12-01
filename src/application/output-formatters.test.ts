@@ -909,6 +909,92 @@ describe("formatDiff / formatDiffJson", () => {
     );
   });
 
+  it("collapses several rows on one line into a single hunk", () => {
+    writeFileSync(
+      join(workDir, "src/same-line.ts"),
+      'import { foo } from "./m"; foo();\n',
+    );
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/same-line.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "barbar",
+          },
+          {
+            file_path: "src/same-line.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "barbar",
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks).toHaveLength(1);
+    expect(payload.files[0].hunks[0].lines).toEqual([
+      { type: "remove", text: 'import { foo } from "./m"; foo();' },
+      { type: "add", text: 'import { barbar } from "./m"; barbar();' },
+    ]);
+    // Both occurrences are edited — nothing left over to warn about.
+    expect(payload.files[0].hunks[0].ambiguity_count).toBe(0);
+    expect(payload.warnings).toEqual([]);
+    expect(payload.summary.hunks).toBe(1);
+  });
+
+  it("uses column_start to preview the addressed occurrence", () => {
+    writeFileSync(join(workDir, "src/cols.ts"), "mine.fn() + theirs.fn();\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/cols.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 19,
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks[0].lines[1].text).toBe(
+      "mine.fn() + theirs.run();",
+    );
+  });
+
+  it("warns about a row whose span another row on the line already owns", () => {
+    writeFileSync(join(workDir, "src/dup.ts"), "const foo = 1;\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/dup.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "bar",
+          },
+          {
+            file_path: "src/dup.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "baz",
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks).toHaveLength(1);
+    expect(payload.files[0].hunks[0].lines[1].text).toBe("const bar = 1;");
+    expect(
+      payload.warnings.some((w: string) =>
+        w.includes("duplicate edit on same line"),
+      ),
+    ).toBe(true);
+  });
+
   it("marks missing rows when source file is gone", () => {
     const payload = JSON.parse(
       formatDiffJson({

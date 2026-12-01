@@ -23,6 +23,12 @@ import { join, resolve } from "node:path";
 
 import type { GateConfig } from "../config";
 import {
+  applyLineClaims,
+  claimLineEdit,
+  occurrenceColumns,
+} from "../line-edits";
+import type { LineEdit, LineEditClaim } from "../line-edits";
+import {
   canonicalizeProjectFilePath,
   pathEscapesProjectRoot,
 } from "../path-containment";
@@ -521,8 +527,10 @@ export interface DiffHunk {
   new_count: number;
   lines: DiffLine[];
   /**
-   * Extra `before_pattern` matches on the line beyond the first (apply engine
-   * rewrites the leftmost only — same contract as `applyDiffPayload`).
+   * Occurrences of `before_pattern` on the line that no row claimed (0 when
+   * every occurrence is addressed). Both the preview and `apply` edit the
+   * claimed spans right-to-left, so a non-zero count names occurrences left
+   * alone by the write.
    */
   ambiguity_count: number;
 }
@@ -622,11 +630,23 @@ export function formatMermaid(opts: MermaidOpts): string {
  * line still contains `before_pattern`; rows where the file is gone or the
  * line drifted are kept in `files` with a `stale` / `missing` flag so callers
  * can decide what to do. Performs no writes.
+ *
+ * Rows are grouped per `(file_path, line_start)` and resolved through the same
+ * `src/line-edits.ts` column arithmetic `apply` executes, so several rows on
+ * one line produce **one** hunk showing every edit and `ambiguity_count` only
+ * counts occurrences no row claimed. Preview and execution stay in lockstep.
  */
 export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
   const files = new Map<string, DiffFile>();
   const warnings: string[] = [];
   const resolvedRoot = resolve(opts.projectRoot);
+
+  // Group rows by canonical file first: rows on one line claim separate
+  // occurrences (`line-edits.ts`) and the file is read once.
+  const pending = new Map<
+    string,
+    { file: DiffFile; rows: { lineStart: number; edit: LineEdit }[] }
+  >();
 
   for (const row of opts.rows) {
     const filePath = readString(row, "file_path");
@@ -655,6 +675,24 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
 
     const canonicalPath = canonicalizeProjectFilePath(resolvedRoot, filePath);
     const file = ensureDiffFile(files, canonicalPath);
+    const columnStart = readDiffColumnStart(row);
+    const bucket = pending.get(canonicalPath);
+    const queued = {
+      lineStart,
+      edit: {
+        before_pattern: before,
+        after_pattern: after,
+        column_start: columnStart,
+      },
+    };
+    if (bucket === undefined) {
+      pending.set(canonicalPath, { file, rows: [queued] });
+    } else {
+      bucket.rows.push(queued);
+    }
+  }
+
+  for (const [canonicalPath, { file, rows }] of pending) {
     let source: string;
     try {
       source = readFileSync(join(resolvedRoot, canonicalPath), "utf8");
@@ -668,39 +706,79 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
       continue;
     }
     const lines = source.split(/\r?\n/);
-    const actual = lines[lineStart - 1];
-    if (actual === undefined || !actual.includes(before)) {
-      markSkipped(
-        file,
-        warnings,
-        "stale",
-        `${canonicalPath}:${lineStart}: stale line range`,
+    // Per line: original text, the spans rows own on it, and how many claims
+    // each distinct `before_pattern` owns (see `ambiguity_count`).
+    const perLine = new Map<
+      number,
+      { actual: string; claims: LineEditClaim[]; claimed: Map<string, number> }
+    >();
+    for (const { lineStart, edit } of rows) {
+      const actual = lines[lineStart - 1];
+      if (actual === undefined) {
+        markSkipped(
+          file,
+          warnings,
+          "stale",
+          `${canonicalPath}:${lineStart}: stale line range`,
+        );
+        continue;
+      }
+      let line = perLine.get(lineStart);
+      if (line === undefined) {
+        line = { actual, claims: [], claimed: new Map() };
+        perLine.set(lineStart, line);
+      }
+      const outcome = claimLineEdit(line.actual, edit, line.claims);
+      if (outcome.kind === "not-found") {
+        markSkipped(
+          file,
+          warnings,
+          "stale",
+          `${canonicalPath}:${lineStart}: stale line range`,
+        );
+        continue;
+      }
+      if (outcome.kind === "already-claimed") {
+        // Mirror `apply`: the row cannot own a distinct span on this line.
+        const warning = `${canonicalPath}:${lineStart}: duplicate edit on same line (every ${JSON.stringify(edit.before_pattern)} occurrence is already claimed)`;
+        if (file.warnings === undefined) file.warnings = [];
+        file.warnings.push(warning);
+        warnings.push(warning);
+        continue;
+      }
+      line.claimed.set(
+        edit.before_pattern,
+        (line.claimed.get(edit.before_pattern) ?? 0) + 1,
       );
-      continue;
     }
 
-    // `String.prototype.replace(string, string)` interprets `$&` / `$`/`$1`...
-    // in the replacement argument per ECMAScript GetSubstitution. Identifiers
-    // legitimately containing `$` (`$inject`, `$$factory`) would otherwise be
-    // silently mangled. Pre-escape so the replacement is literal.
-    const updated = actual.replace(before, after.replace(/\$/g, "$$$$"));
-    const ambiguityCount = countBeforePatternOccurrences(actual, before) - 1;
-    if (ambiguityCount > 0) {
-      warnings.push(
-        `${canonicalPath}:${lineStart}: before_pattern appears ${ambiguityCount + 1} times on line; diff-json previews first match only`,
-      );
+    for (const [lineStart, { actual, claims, claimed }] of perLine) {
+      if (claims.length === 0) continue;
+      const updated = applyLineClaims(actual, claims);
+      let ambiguityCount = 0;
+      let occurrenceTotal = 0;
+      for (const [before, owned] of claimed) {
+        const total = occurrenceColumns(actual, before).length;
+        occurrenceTotal += total;
+        ambiguityCount += Math.max(0, total - owned);
+      }
+      if (ambiguityCount > 0) {
+        warnings.push(
+          `${canonicalPath}:${lineStart}: before_pattern appears ${occurrenceTotal} times on line; ${ambiguityCount} unaddressed (rows edit their addressed occurrences only)`,
+        );
+      }
+      file.hunks.push({
+        old_start: lineStart,
+        old_count: 1,
+        new_start: lineStart,
+        new_count: 1,
+        lines: [
+          { type: "remove", text: actual },
+          { type: "add", text: updated },
+        ],
+        ambiguity_count: ambiguityCount,
+      });
     }
-    file.hunks.push({
-      old_start: lineStart,
-      old_count: 1,
-      new_start: lineStart,
-      new_count: 1,
-      lines: [
-        { type: "remove", text: actual },
-        { type: "add", text: updated },
-      ],
-      ambiguity_count: ambiguityCount,
-    });
   }
 
   const fileList = [...files.values()];
@@ -768,19 +846,6 @@ export function formatDiffJson(opts: DiffOpts): string {
   return JSON.stringify(buildDiffJson(opts), null, 2);
 }
 
-function countBeforePatternOccurrences(line: string, before: string): number {
-  if (before.length === 0) return 0;
-  let count = 0;
-  let idx = 0;
-  while (true) {
-    const pos = line.indexOf(before, idx);
-    if (pos === -1) break;
-    count++;
-    idx = pos + before.length;
-  }
-  return count;
-}
-
 function ensureDiffFile(
   files: Map<string, DiffFile>,
   filePath: string,
@@ -814,6 +879,14 @@ function readString(
 }
 
 /** `after_pattern` may be `""` for deletions; other diff fields stay non-empty. */
+function readDiffColumnStart(row: Record<string, unknown>): number | undefined {
+  const value = row["column_start"];
+  if (value === undefined || value === null) return undefined;
+  return Number.isInteger(value) && typeof value === "number" && value >= 0
+    ? value
+    : undefined;
+}
+
 function readDiffAfterPattern(
   row: Record<string, unknown>,
   key: string,

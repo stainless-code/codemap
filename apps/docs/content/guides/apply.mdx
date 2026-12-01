@@ -35,6 +35,8 @@ codemap apply rename-preview \
 
 `codemap rename` is `apply rename-preview` with friendlier argv. Homonyms: pass `--define-in <file_path>` to anchor the definition file (`--in-file` only narrows output paths).
 
+Rename covers definitions, import specifiers (an aliased `import { fn as g }` renames only `fn`), call sites, binding-resolved references, JSX tags, namespace members (`import * as L from "./lib"; L.fn()` → `L.newName`), and consumers reached through `export *` barrels. Several edits on one line are fine — each row addresses its own column and the line is rewritten right-to-left, so `import { fn } from "./m"; fn();` renames both occurrences. Two rows that would land on the same span still fail with a `duplicate edit on same line` conflict before anything is written.
+
 ```bash
 codemap rename usePermissions useAccess --kind function --dry-run
 codemap rename helper worker --define-in lib/helper.ts --yes

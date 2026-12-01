@@ -1,0 +1,22 @@
+[
+  {
+    "file_path": "src/bench/call-attribution/exports.tsx",
+    "line_start": 3,
+    "line_end": 3,
+    "before_pattern": "usedViaNamespace",
+    "after_pattern": "usedViaNamespaceNext",
+    "location_kind": "definition",
+    "chain_depth": 0,
+    "column_start": 16
+  },
+  {
+    "file_path": "src/bench/call-attribution/usage.tsx",
+    "line_start": 18,
+    "line_end": 18,
+    "before_pattern": "Fixture.usedViaNamespace",
+    "after_pattern": "Fixture.usedViaNamespaceNext",
+    "location_kind": "namespace_member",
+    "chain_depth": 0,
+    "column_start": 2
+  }
+]

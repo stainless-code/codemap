@@ -750,6 +750,122 @@ export function staleOne(): number { return 2; }
     });
   });
 
+  describe("rename-preview complete rename (namespace, star barrel, same line)", () => {
+    // `compute` is defined once and reached four ways: a namespace import of
+    // the defining module, a namespace import of an `export *` barrel, an
+    // import specifier + call sharing one line, and an aliased import. A
+    // same-named homonym lives in another module and must stay untouched.
+    beforeEach(async () => {
+      mkdirSync(join(projectRoot, "src", "rename"), { recursive: true });
+      writeFileSync(
+        join(projectRoot, "src", "rename", "lib.ts"),
+        "export function compute(value: number): number {\n  return value * 2;\n}\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "rename", "barrel.ts"),
+        'export * from "./lib";\n',
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "rename", "homonym.ts"),
+        "export function compute(value: number): number {\n  return value - 1;\n}\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "rename", "consumer.ts"),
+        [
+          'import * as Calc from "./lib";',
+          'import * as Shop from "./barrel";',
+          'import * as Other from "./homonym";',
+          'import { compute as calc } from "./lib";',
+          'import { compute } from "./lib"; const sameLinePlain = compute(6);',
+          "",
+          "export const viaModule = Calc.compute(2);",
+          "export const viaBarrel = Shop.compute(3);",
+          "export const viaHomonym = Other.compute(4);",
+          "export const viaAlias = calc(5);",
+          "",
+          "// Local `Calc` shadows the namespace import — same-file binding, not the",
+          "// namespace, so `Calc.compute` here must keep its name.",
+          "export function shadowed(seed: number): number {",
+          "  const Calc = { compute: (value: number) => value };",
+          "  return Calc.compute(seed);",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+    });
+
+    it("renames namespace members, star-barrel consumers and same-line pairs", async () => {
+      const r = await runCli(
+        [
+          "rename",
+          "compute",
+          "calculate",
+          "--define-in",
+          "src/rename/lib.ts",
+          "--yes",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.conflicts).toEqual([]);
+
+      const lib = readFile("src/rename/lib.ts");
+      expect(lib).toContain("export function calculate");
+
+      const consumer = readFile("src/rename/consumer.ts");
+      // Namespace member of the defining module.
+      expect(consumer).toContain("Calc.calculate(2)");
+      expect(consumer).toContain('import * as Calc from "./lib";');
+      // Namespace member reached through the `export *` barrel.
+      expect(consumer).toContain("Shop.calculate(3)");
+      // Aliased import: the specifier's original name is renamed, the local
+      // alias `calc` (and its uses) stay byte-identical.
+      expect(consumer).toContain("import { calculate as calc }");
+      expect(consumer).toContain("viaAlias = calc(5)");
+
+      // Homonym module + its namespace member are untouched.
+      expect(readFile("src/rename/homonym.ts")).toContain(
+        "export function compute",
+      );
+      expect(consumer).toContain("Other.compute(4)");
+      expect(consumer).not.toContain("Other.calculate");
+      // A local that shadows the namespace import is a same-file binding, so
+      // its member access is not a namespace-member use.
+      expect(consumer).toContain("return Calc.compute(seed);");
+    });
+
+    it("renames both occurrences when they share one line", async () => {
+      const r = await runCli(
+        [
+          "rename",
+          "compute",
+          "calculate",
+          "--define-in",
+          "src/rename/lib.ts",
+          "--yes",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const consumer = readFile("src/rename/consumer.ts");
+      // The import specifier and the call on line 5 were both edited — no
+      // `duplicate edit on same line` abort.
+      expect(consumer).toContain(
+        'import { calculate } from "./lib"; const sameLinePlain = calculate(6);',
+      );
+    });
+  });
+
   describe("migrate-jsx-prop", () => {
     beforeEach(async () => {
       writeFileSync(

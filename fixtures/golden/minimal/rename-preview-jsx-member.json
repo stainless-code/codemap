@@ -6,6 +6,7 @@
     "before_pattern": "UI.UiPanel",
     "after_pattern": "UI.TilePanel",
     "location_kind": "jsx_element",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": null
   }
 ]

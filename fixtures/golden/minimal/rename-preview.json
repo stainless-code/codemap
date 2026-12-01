@@ -6,7 +6,8 @@
     "before_pattern": "usePermissions",
     "after_pattern": "useAccess",
     "location_kind": "import_specifier",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 9
   },
   {
     "file_path": "src/components/shop/ProductCard.tsx",
@@ -15,7 +16,8 @@
     "before_pattern": "usePermissions",
     "after_pattern": "useAccess",
     "location_kind": "call_site",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 16
   },
   {
     "file_path": "src/components/shop/ShopButton.tsx",
@@ -24,7 +26,8 @@
     "before_pattern": "usePermissions",
     "after_pattern": "useAccess",
     "location_kind": "import_specifier",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 9
   },
   {
     "file_path": "src/components/shop/ShopButton.tsx",
@@ -33,7 +36,8 @@
     "before_pattern": "usePermissions",
     "after_pattern": "useAccess",
     "location_kind": "call_site",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 16
   },
   {
     "file_path": "src/usePermissions.ts",
@@ -42,6 +46,7 @@
     "before_pattern": "usePermissions",
     "after_pattern": "useAccess",
     "location_kind": "definition",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 16
   }
 ]

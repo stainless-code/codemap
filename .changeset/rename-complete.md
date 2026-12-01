@@ -1,0 +1,5 @@
+---
+"@stainless-code/codemap": patch
+---
+
+Complete `rename`: namespace members, star-barrel consumers, and same-line edits. `rename-preview` now emits `namespace_member` rows, so `import * as L from "./lib"; L.fn()` becomes `L.newName` — qualified, so a homonym behind a different receiver keeps its name, and resolved through `re_export_chains` so `import * as L from "./barrel"; L.fn()` (an `export *` barrel) works too. Import rows are now built from `import_specifiers`, so `import { fn as g }` renames `fn` and leaves `g` alone, and a multi-line import statement renames on the specifier's own line instead of the statement's first line. `apply` no longer aborts a whole rename with `duplicate edit on same line` when an import specifier and a call share a line: each row claims its own column span (explicit `column_start`, else the leftmost unclaimed occurrence) and each line is rewritten right-to-left, while rows that would land on the same or an overlapping span still conflict before anything is written. `--format diff-json` groups rows per line the same way, so the preview shows every edit.
