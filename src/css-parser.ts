@@ -38,16 +38,15 @@ export function extractCssData(
   const keyframes: CssKeyframeRow[] = [];
   const markers: MarkerRow[] = [];
   const importSources: CssImportRow[] = [];
-  // One row per `(line, source)` — Lightning CSS and the raw-source scan must
-  // not double-report the same `@import`.
-  const seenImports = new Set<string>();
+  // Statements the AST already reported, by 1-based line. The raw-source scan
+  // is a fallback for rules Lightning CSS dropped, so it must not re-report a
+  // statement the AST saw — even when the two disagree on the URL text, because
+  // the AST unescapes it (`@import "./a\\.css"` arrives as `./a.css`).
+  const astImportLines = new Set<number>();
   const addImport = (source: string, lineNumber: number) => {
     const trimmed = source.trim();
     if (trimmed === "") return;
     const line = lineNumber > 0 ? lineNumber : 1;
-    const key = `${line}\u0000${trimmed}`;
-    if (seenImports.has(key)) return;
-    seenImports.add(key);
     importSources.push({ source: trimmed, line_number: line });
   };
   const isModule = relPath.endsWith(".module.css");
@@ -78,14 +77,14 @@ export function extractCssData(
         Rule: {
           import(rule) {
             // The AST carries the real `@import` line; the raw-source scan
-            // below only fills in rules Lightning CSS dropped. Its `loc.line`
-            // is 0-based, so +1 makes the row 1-based.
-            const locLine = rule.value.loc?.line;
-            addImport(rule.value.url, locLine === undefined ? 0 : locLine + 1);
+            // below only fills in rules Lightning CSS dropped.
+            const line = locationLine(rule.value);
+            if (hasLocation(rule.value)) astImportLines.add(line);
+            addImport(rule.value.url, line);
             return undefined;
           },
           style(rule) {
-            const line = rule.value.loc?.line ?? 0;
+            const line = locationLine(rule.value);
             extractClassNames(
               rule.value.selectors,
               relPath,
@@ -102,13 +101,13 @@ export function extractCssData(
               keyframes.push({
                 file_path: relPath,
                 name,
-                line_number: rule.value.loc?.line ?? 0,
+                line_number: locationLine(rule.value),
               });
             } else if (name && typeof name === "object" && "value" in name) {
               keyframes.push({
                 file_path: relPath,
                 name: name.value,
-                line_number: rule.value.loc?.line ?? 0,
+                line_number: locationLine(rule.value),
               });
             }
             return undefined;
@@ -138,14 +137,14 @@ export function extractCssData(
     });
   } catch {
     // If Lightning CSS can't parse the file at all, fall back to regex
-    const lines = source.split("\n");
+    const lines = splitLines(source);
     extractCssVariablesRegex(lines, relPath, variables);
     extractCssClassesRegex(lines, relPath, isModule, classes, seenClasses);
     extractCssKeyframesRegex(lines, relPath, keyframes);
   }
 
   // Extract @import sources from raw source (more reliable with Tailwind syntax)
-  extractImportSources(source, addImport);
+  extractImportSources(source, addImport, astImportLines);
 
   markers.push(...extractMarkers(source, relPath));
 
@@ -237,15 +236,31 @@ function isLegacyRgbaColor(value: unknown): value is LegacyRgbaColor {
   );
 }
 
-function locationLine(value: unknown): number {
-  if (!value || typeof value !== "object" || !("loc" in value)) return 0;
+/** `true` when Lightning CSS attached a source location to `value`. */
+function hasLocation(value: unknown): boolean {
+  if (!value || typeof value !== "object" || !("loc" in value)) return false;
   const { loc } = value;
-  return loc &&
+  return (
+    !!loc &&
     typeof loc === "object" &&
     "line" in loc &&
     typeof loc.line === "number"
-    ? loc.line
-    : 0;
+  );
+}
+
+/**
+ * 1-based line of a Lightning CSS node, or `1` when it carries no location.
+ *
+ * @remarks
+ * Every node's `loc.line` is 0-based, so this is the single place that shifts
+ * it. Custom-property declarations (`UnparsedProperty`) have no `loc` in the
+ * binding at all, so they land on `1` — never `0`, because SARIF / annotations /
+ * codeclimate need placeable locations.
+ */
+function locationLine(value: unknown): number {
+  if (!hasLocation(value)) return 1;
+  const { loc } = value as { loc: { line: number } };
+  return loc.line + 1;
 }
 
 function extractClassNames(
@@ -343,26 +358,64 @@ function extractCssKeyframesRegex(
 const IMPORT_QUOTED_RE = /@import\s+(?:url\()?['"]([^'"]+)['"]\)?/g;
 const IMPORT_URL_UNQUOTED_RE = /@import\s+url\(\s*([^'")][^)]*)\s*\)/g;
 
-/** 1-based line of a byte offset in `source`. */
-function lineAtOffset(source: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index; i++) {
-    if (source.charCodeAt(i) === 10) line++;
+/**
+ * Offsets at which each 1-based line starts, counted once per line break.
+ *
+ * @remarks
+ * CR, LF, CRLF and form feed all end a line — the same set the CSS tokenizer
+ * behind Lightning CSS uses — so a raw-scan row lands on the line the AST
+ * reports for the same statement.
+ */
+function lineStarts(source: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    if (code === 13) {
+      if (source.charCodeAt(i + 1) === 10) i++;
+      starts.push(i + 1);
+    } else if (code === 10 || code === 12) {
+      starts.push(i + 1);
+    }
   }
-  return line;
+  return starts;
+}
+
+/** 1-based line of an offset in `source`, from the table `lineStarts` built. */
+function lineAtOffset(starts: number[], index: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (starts[mid] <= index) low = mid;
+    else high = mid - 1;
+  }
+  return low + 1;
+}
+
+/** `source` split on every line break the CSS tokenizer counts. */
+function splitLines(source: string): string[] {
+  return source.split(/\r\n|[\r\n\f]/);
 }
 
 function extractImportSources(
   source: string,
   addImport: (source: string, lineNumber: number) => void,
+  astImportLines: ReadonlySet<number>,
 ) {
+  const starts = lineStarts(source);
+  const add = (rawSource: string, index: number) => {
+    const line = lineAtOffset(starts, index);
+    // The AST already reported this statement, and it unescapes the URL.
+    if (astImportLines.has(line)) return;
+    addImport(rawSource, line);
+  };
   let match: RegExpExecArray | null;
   IMPORT_QUOTED_RE.lastIndex = 0;
   while ((match = IMPORT_QUOTED_RE.exec(source)) !== null) {
-    addImport(match[1], lineAtOffset(source, match.index));
+    add(match[1], match.index);
   }
   IMPORT_URL_UNQUOTED_RE.lastIndex = 0;
   while ((match = IMPORT_URL_UNQUOTED_RE.exec(source)) !== null) {
-    addImport(match[1].trim(), lineAtOffset(source, match.index));
+    add(match[1].trim(), match.index);
   }
 }

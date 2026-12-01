@@ -655,10 +655,10 @@ function insertParsedResults(
           }
           if (parsed.markers?.length) insertMarkers(db, parsed.markers);
 
-          if (parsed.cssImportSources?.length) {
+          if (parsed.cssImports?.length) {
             insertImports(
               db,
-              parsed.cssImportSources.map(({ source, line_number }) => ({
+              parsed.cssImports.map(({ source, line_number }) => ({
                 file_path: parsed.relPath,
                 source,
                 resolved_path: null,

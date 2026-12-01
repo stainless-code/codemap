@@ -1652,7 +1652,7 @@
         "name": "--width",
         "value": "0.5",
         "scope": ":root",
-        "line_number": 0
+        "line_number": 1
       }
     ],
     "classes": [],
@@ -14371,14 +14371,14 @@
         "file_path": "src/styles/button.module.css",
         "name": "primary",
         "is_module": 1,
-        "line_number": 2
+        "line_number": 3
       }
     ],
     "keyframes": [
       {
         "file_path": "src/styles/button.module.css",
         "name": "fadeIn",
-        "line_number": 7
+        "line_number": 8
       }
     ],
     "markers": [],
@@ -14396,14 +14396,14 @@
         "name": "--color-brand",
         "value": "rgb(51, 102, 204)",
         "scope": ":root",
-        "line_number": 0
+        "line_number": 1
       },
       {
         "file_path": "src/theme.css",
         "name": "--spacing-md",
         "value": "1rem",
         "scope": ":root",
-        "line_number": 0
+        "line_number": 1
       }
     ],
     "classes": [
@@ -14411,7 +14411,7 @@
         "file_path": "src/theme.css",
         "name": "container",
         "is_module": 0,
-        "line_number": 5
+        "line_number": 6
       }
     ],
     "keyframes": [],

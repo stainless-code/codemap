@@ -25,6 +25,7 @@ export type {
   UnresolvedSpecifier,
 } from "./application/resolution-coverage";
 export type { ParsedFile } from "./parsed-types";
+export type { CssImportRow } from "./css-parser";
 export { CODEMAP_VERSION } from "./version";
 
 function isMainModule(): boolean {

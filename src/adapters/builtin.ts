@@ -56,7 +56,8 @@ function parseCss(ctx: ParseContext): ParsedFilePayload {
     cssKeyframes: cssData.keyframes,
     markers: cssData.markers,
     suppressions: extractSuppressions(ctx.source, ctx.relPath),
-    cssImportSources: cssData.importSources,
+    cssImportSources: cssData.importSources.map((row) => row.source),
+    cssImports: cssData.importSources,
   };
 }
 
