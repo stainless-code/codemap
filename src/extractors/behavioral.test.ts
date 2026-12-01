@@ -148,6 +148,35 @@ class C {
   });
 });
 
+describe("decorator target_line_start", () => {
+  it("matches the symbol start line for multi-line class and member targets", () => {
+    const src = `function dec(..._a: unknown[]) {}
+@dec
+class A {}
+class B {
+  @dec
+  method(x: number) {}
+  @dec
+  get g() { return 1 } set g(v) {}
+}
+`;
+    const data = extractFileData("/proj/dec.ts", src, "dec.ts");
+    const kinds: Record<string, string> = {
+      class: "class",
+      method: "method",
+      accessor: "getter",
+    };
+    expect(data.decorators).toHaveLength(3);
+    for (const d of data.decorators) {
+      const sym = data.symbols.find(
+        (s) => s.name === d.target_name && s.kind === kinds[d.target_kind],
+      );
+      expect(sym).toBeDefined();
+      expect(d.target_line_start).toBe(sym!.line_start);
+    }
+  });
+});
+
 describe("module side effects", () => {
   it("marks top-level new and update expressions", () => {
     const src = `

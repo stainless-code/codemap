@@ -463,7 +463,7 @@
       {
         "file_path": "__edge__/decorators.ts",
         "target_kind": "method",
-        "target_line_start": 5,
+        "target_line_start": 4,
         "target_name": "method",
         "name": "mark",
         "line": 4,
@@ -1514,7 +1514,7 @@
       {
         "file_path": "__edge__/nested-scopes.ts",
         "target_kind": "method",
-        "target_line_start": 4,
+        "target_line_start": 3,
         "target_name": "draw",
         "name": "logged",
         "line": 3,

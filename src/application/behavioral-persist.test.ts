@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createTables, insertFile, insertSymbols } from "../db";
+import type { ParsedDecorator } from "../extractors/behavioral";
 import { extractFileData } from "../parser";
 import { openCodemapDatabase } from "../sqlite-db";
 import { insertDecorators } from "./behavioral-persist";
@@ -25,12 +26,37 @@ function indexSource(src: string) {
   return { db, data };
 }
 
-function symbolId(db: ReturnType<typeof openCodemapDatabase>, name: string) {
-  return db
-    .query<{ id: number }>(
-      "SELECT id FROM symbols WHERE file_path = ? AND name = ? ORDER BY id ASC LIMIT 1",
+function symbolRow(
+  db: ReturnType<typeof openCodemapDatabase>,
+  name: string,
+  kind?: string,
+) {
+  const row = kind
+    ? db
+        .query<{ id: number; kind: string; line_start: number }>(
+          "SELECT id, kind, line_start FROM symbols WHERE file_path = ? AND name = ? AND kind = ? ORDER BY id ASC LIMIT 1",
+        )
+        .get(REL_PATH, name, kind)
+    : db
+        .query<{ id: number; kind: string; line_start: number }>(
+          "SELECT id, kind, line_start FROM symbols WHERE file_path = ? AND name = ? ORDER BY id ASC LIMIT 1",
+        )
+        .get(REL_PATH, name);
+  expect(row).toBeDefined();
+  return row!;
+}
+
+function decoratorRow(
+  db: ReturnType<typeof openCodemapDatabase>,
+  name = "dec",
+) {
+  const row = db
+    .query<{ target_symbol_id: number | null }>(
+      "SELECT target_symbol_id FROM decorators WHERE file_path = ? AND name = ?",
     )
-    .get(REL_PATH, name)?.id;
+    .get(REL_PATH, name);
+  expect(row).toBeDefined();
+  return row!;
 }
 
 describe("insertDecorators target resolution", () => {
@@ -39,13 +65,11 @@ describe("insertDecorators target resolution", () => {
 namespace N { @dec export class C {} }
 `;
     const { db, data } = indexSource(src);
-    const decRow = db
-      .query<{ target_symbol_id: number | null }>(
-        "SELECT target_symbol_id FROM decorators WHERE file_path = ? AND name = 'dec'",
-      )
-      .get(REL_PATH);
-    expect(decRow?.target_symbol_id).toBe(symbolId(db, "C"));
-    expect(decRow?.target_symbol_id).not.toBe(symbolId(db, "N"));
+    const decRow = decoratorRow(db);
+    const classC = symbolRow(db, "C", "class");
+    const namespaceN = symbolRow(db, "N", "namespace");
+    expect(decRow.target_symbol_id).toBe(classC.id);
+    expect(decRow.target_symbol_id).not.toBe(namespaceN.id);
     expect(
       data.symbols.find((s) => s.name === "N" && s.kind === "namespace"),
     ).toBeDefined();
@@ -60,19 +84,11 @@ namespace N { @dec export class C {} }
 namespace C { @dec export class C {} }
 `;
     const { db } = indexSource(src);
-    const ids = db
-      .query<{ id: number; kind: string }>(
-        "SELECT id, kind FROM symbols WHERE file_path = ? AND name = 'C'",
-      )
-      .all(REL_PATH);
-    const decRow = db
-      .query<{ target_symbol_id: number | null }>(
-        "SELECT target_symbol_id FROM decorators WHERE file_path = ? AND name = 'dec'",
-      )
-      .get(REL_PATH);
-    expect(decRow?.target_symbol_id).toBe(
-      ids.find((r) => r.kind === "class")?.id,
-    );
+    const classC = symbolRow(db, "C", "class");
+    const namespaceC = symbolRow(db, "C", "namespace");
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(classC.id);
+    expect(decRow.target_symbol_id).not.toBe(namespaceC.id);
     db.close();
   });
 
@@ -82,12 +98,177 @@ namespace C { @dec export class C {} }
 export class C {}
 `;
     const { db } = indexSource(src);
-    const decRow = db
-      .query<{ target_symbol_id: number | null }>(
-        "SELECT target_symbol_id FROM decorators WHERE file_path = ? AND name = 'dec'",
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(symbolRow(db, "C", "class").id);
+    db.close();
+  });
+
+  it("targets the unexported class of a multi-line decorator", () => {
+    const src = `function dec(_t: unknown) {}
+@dec
+class C {}
+`;
+    const { db, data } = indexSource(src);
+    const classC = symbolRow(db, "C", "class");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_line_start).toBe(classC.line_start);
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(classC.id);
+    db.close();
+  });
+
+  it("resolves each probe decorator to its own symbol", () => {
+    const src = `function dec(..._a: unknown[]) {}
+@dec
+class A {}
+class B {
+  @dec
+  method(x: number) {}
+  @dec
+  get g() { return 1 } set g(v) {}
+}
+`;
+    const { db, data } = indexSource(src);
+    const kinds: Record<string, string> = {
+      class: "class",
+      method: "method",
+      accessor: "getter",
+    };
+    expect(data.decorators).toHaveLength(3);
+    for (const d of data.decorators) {
+      const sym = data.symbols.find(
+        (s) => s.name === d.target_name && s.kind === kinds[d.target_kind],
+      );
+      expect(sym).toBeDefined();
+      expect(d.target_line_start).toBe(sym!.line_start);
+    }
+    const rows = db
+      .query<{ target_symbol_id: number | null; line: number }>(
+        "SELECT target_symbol_id, line FROM decorators WHERE file_path = ? ORDER BY line ASC",
       )
-      .get(REL_PATH);
-    expect(decRow?.target_symbol_id).toBe(symbolId(db, "C"));
+      .all(REL_PATH);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.target_symbol_id).toBe(symbolRow(db, "A", "class").id);
+    expect(rows[1]!.target_symbol_id).toBe(
+      symbolRow(db, "method", "method").id,
+    );
+    expect(rows[2]!.target_symbol_id).toBe(symbolRow(db, "g", "getter").id);
+    db.close();
+  });
+
+  it("targets the method of a multi-line decorator", () => {
+    const src = `function dec(_t: unknown) {}
+class B {
+  @dec
+  m(x: number) {}
+}
+`;
+    const { db, data } = indexSource(src);
+    const methodM = symbolRow(db, "m", "method");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_line_start).toBe(methodM.line_start);
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(methodM.id);
+    db.close();
+  });
+
+  it("targets the property of a multi-line decorator", () => {
+    const src = `function dec(_t: unknown) {}
+class B {
+  @dec
+  x = 1;
+}
+`;
+    const { db, data } = indexSource(src);
+    const propertyX = symbolRow(db, "x", "property");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_line_start).toBe(propertyX.line_start);
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(propertyX.id);
+    db.close();
+  });
+
+  it("targets the getter a multi-line decorator sits on", () => {
+    const src = `function dec(_t: unknown) {}
+class B {
+  @dec
+  get g() { return 1 }
+}
+`;
+    const { db, data } = indexSource(src);
+    const getterG = symbolRow(db, "g", "getter");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_line_start).toBe(getterG.line_start);
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(getterG.id);
+    db.close();
+  });
+
+  it("targets the setter a multi-line decorator sits on, not the getter", () => {
+    const src = `function dec(_t: unknown) {}
+class B {
+  get g() { return 1 }
+  @dec
+  set g(v) {}
+}
+`;
+    const { db, data } = indexSource(src);
+    const setterG = symbolRow(db, "g", "setter");
+    const getterG = symbolRow(db, "g", "getter");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_line_start).toBe(setterG.line_start);
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(setterG.id);
+    expect(decRow.target_symbol_id).not.toBe(getterG.id);
+    db.close();
+  });
+
+  it("falls back for a computed member without naming a non-member symbol", () => {
+    const src = `function dec(..._a: unknown[]) {}
+class B { @dec [Symbol("g")]() {} }
+`;
+    const { db, data } = indexSource(src);
+    const classB = symbolRow(db, "B", "class");
+    const dec = data.decorators.find((d) => d.name === "dec");
+    expect(dec).toBeDefined();
+    expect(dec!.target_name).toBeNull();
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).not.toBe(classB.id);
+    if (decRow.target_symbol_id !== null) {
+      const resolvedKind = db
+        .query<{ kind: string }>("SELECT kind FROM symbols WHERE id = ?")
+        .get(decRow.target_symbol_id)?.kind;
+      expect(resolvedKind).toBe("method");
+    }
+    db.close();
+  });
+
+  it("resolves by line and kind when target_name is absent", () => {
+    const src = `function dec(_t: unknown) {}
+class B { m() {} }
+`;
+    const { db, data } = indexSource(src);
+    const methodM = symbolRow(db, "m", "method");
+    expect(data.decorators).toHaveLength(0);
+    const rows: ParsedDecorator[] = [
+      {
+        file_path: REL_PATH,
+        target_kind: "method",
+        target_line_start: 2,
+        name: "dec",
+        line: 1,
+        column_start: 0,
+        args_text: null,
+      },
+    ];
+    insertDecorators(db, REL_PATH, rows);
+    const decRow = decoratorRow(db);
+    expect(decRow.target_symbol_id).toBe(methodM.id);
     db.close();
   });
 });

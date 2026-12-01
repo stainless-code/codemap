@@ -46,7 +46,7 @@ export interface ParsedDecorator {
   file_path: string;
   target_kind: "class" | "method" | "property" | "parameter" | "accessor";
   target_line_start: number;
-  target_name: string | null;
+  target_name?: string | null;
   name: string;
   line: number;
   column_start: number;
@@ -362,14 +362,16 @@ export const behavioralExtractor: TierExtractor = {
       },
 
       ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
-        const targetLine = offsetToLine(lineMap, node.id?.start ?? node.start);
+        // `node.start` is the same offset symbolsExtractor uses for
+        // `line_start`, so decorated multi-line targets share a line.
+        const targetLine = offsetToLine(lineMap, node.start);
         for (const dec of node.decorators ?? []) {
           recordDecorator(dec, "class", targetLine, node.id?.name ?? null);
         }
       },
 
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
-        const targetLine = offsetToLine(lineMap, node.key.start);
+        const targetLine = offsetToLine(lineMap, node.start);
         const kind =
           node.kind === "get" || node.kind === "set" ? "accessor" : "method";
         for (const dec of node.decorators ?? []) {
@@ -378,7 +380,7 @@ export const behavioralExtractor: TierExtractor = {
       },
 
       PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
-        const targetLine = offsetToLine(lineMap, node.key.start);
+        const targetLine = offsetToLine(lineMap, node.start);
         for (const dec of node.decorators ?? []) {
           recordDecorator(dec, "property", targetLine, memberName(node.key));
         }

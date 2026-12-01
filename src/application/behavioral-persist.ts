@@ -17,10 +17,13 @@ export function insertDecorators(
 ): void {
   for (const d of rows) {
     // Match name and kind first: a one-line `namespace C { @dec class C {} }`
-    // puts both `C` rows on the decorator's target line.
+    // puts both `C` rows on the decorator's target line. Adapters that do
+    // not supply `target_name` (`undefined`) omit the name and rely on the
+    // kind-restricted line fallback, exactly like a computed member (`null`).
     const kinds = TARGET_SYMBOL_KINDS[d.target_kind];
+    const targetName = d.target_name ?? null;
     const sym =
-      (d.target_name
+      (targetName
         ? db
             .query<{ id: number }>(
               `SELECT id FROM symbols
@@ -28,15 +31,16 @@ export function insertDecorators(
                  AND kind IN (${kinds.map(() => "?").join(",")})
                ORDER BY id ASC LIMIT 1`,
             )
-            .get(filePath, d.target_line_start, d.target_name, ...kinds)
+            .get(filePath, d.target_line_start, targetName, ...kinds)
         : undefined) ??
       db
         .query<{ id: number }>(
           `SELECT id FROM symbols
            WHERE file_path = ? AND line_start = ?
+             AND kind IN (${kinds.map(() => "?").join(",")})
            ORDER BY id ASC LIMIT 1`,
         )
-        .get(filePath, d.target_line_start);
+        .get(filePath, d.target_line_start, ...kinds);
     db.run(
       `INSERT INTO decorators (
         file_path, target_symbol_id, target_kind, name, line, column_start, args_text
