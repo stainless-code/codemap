@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { openCodemapDatabase } from "./sqlite-db";
 
 test.each(["INSERT INTO t VALUES (1)", "INSERT INTO t VALUES (1);"])(
   "retries %s under a held write lock",
@@ -55,3 +59,32 @@ test.each(["INSERT INTO t VALUES (1)", "INSERT INTO t VALUES (1);"])(
     ]);
   },
 );
+
+test("reads a WAL index read-only from a directory nobody can write", () => {
+  const root = mkdtempSync(join(tmpdir(), "codemap-sqlite-ro-"));
+  const path = join(root, "index.db");
+  try {
+    const writer = openCodemapDatabase(path);
+    writer.run("CREATE TABLE t (value INTEGER)");
+    writer.run("INSERT INTO t VALUES (7)");
+    writer.run("PRAGMA wal_checkpoint(TRUNCATE)");
+    writer.close();
+    // Linux SQLite deletes the sidecars on a clean close (as after `--full`);
+    // Apple's build keeps them. Remove them so both see the same state.
+    for (const sidecar of [`${path}-wal`, `${path}-shm`])
+      rmSync(sidecar, { force: true });
+    expect(existsSync(`${path}-wal`)).toBe(false);
+    chmodSync(root, 0o555);
+    const reader = openCodemapDatabase(path, true);
+    try {
+      expect(
+        reader.query<{ value: number }>("SELECT value FROM t").all(),
+      ).toEqual([{ value: 7 }]);
+    } finally {
+      reader.close();
+    }
+  } finally {
+    chmodSync(root, 0o755);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

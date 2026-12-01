@@ -1,6 +1,7 @@
-import { mkdirSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { getDatabasePath } from "./runtime";
 import { retrySqliteBusy } from "./sqlite-busy";
@@ -69,14 +70,39 @@ function runSql(inner: SqliteInner, sql: string, params?: BindValues): void {
   }
 }
 
+/**
+ * A read-only open of a WAL-mode index needs its `-wal`/`-shm` sidecars, or a
+ * directory it can create them in. On a read-only mount neither holds and
+ * SQLite refuses with "attempt to write a readonly database" (Linux builds).
+ * With no `-wal` file there are no unmerged writes, and no writer can create
+ * one in a directory nobody may write to, so the file is safe to open
+ * `immutable`.
+ */
+function readonlyNeedsImmutable(path: string): boolean {
+  if (path === ":memory:" || existsSync(`${path}-wal`)) return false;
+  try {
+    accessSync(dirname(path), constants.W_OK);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 function openRaw(path: string, readonly: boolean): SqliteInner {
   if (typeof Bun !== "undefined") {
-    const { Database } = require("bun:sqlite") as {
+    const { Database, constants: sqlite } = require("bun:sqlite") as {
       Database: new (
         path: string,
-        opts?: { create?: boolean; readonly?: boolean },
+        opts?: { create?: boolean; readonly?: boolean } | number,
       ) => unknown;
+      constants: { SQLITE_OPEN_READONLY: number; SQLITE_OPEN_URI: number };
     };
+    if (readonly && readonlyNeedsImmutable(path)) {
+      return new Database(
+        `${pathToFileURL(path).href}?immutable=1`,
+        sqlite.SQLITE_OPEN_READONLY | sqlite.SQLITE_OPEN_URI,
+      ) as SqliteInner;
+    }
     return new Database(
       path,
       readonly ? { readonly: true } : { create: true },
