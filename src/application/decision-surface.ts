@@ -135,11 +135,15 @@ function isVolatileColumn(column: string): boolean {
 
 /**
  * The anchor itself, never evidence: the citation id, the evidence hash and
- * the derived `row_key`. Skipped by {@link citedColumns} so an anchored row
- * (a surface row, or a flattened apply row that carries the same two columns)
- * hashes exactly like the row the surface was built from — which is what lets
- * `apply` recompute a row's evidence with {@link computeEvidenceHash} instead
- * of re-running the recipe ([#341](https://github.com/stainless-code/codemap/issues/341)).
+ * the derived `row_key`. `if_hash` is an apply control (a phase-1 freshness
+ * guard), not a recipe column: a recipe may emit it, but it is still not
+ * evidence, so it is excluded here — once, in the producer — and never in
+ * `apply`'s recomputation, which then hashes the same columns the surface
+ * did. Skipped by {@link citedColumns} so an anchored row (a surface row, or
+ * a flattened apply row that carries the same two columns) hashes exactly
+ * like the row the surface was built from — which is what lets `apply`
+ * recompute a row's evidence with {@link computeEvidenceHash} instead of
+ * re-running the recipe ([#341](https://github.com/stainless-code/codemap/issues/341)).
  *
  * Hashing the anchor would also be circular: `evidence_hash` cannot be an
  * input to itself.
@@ -148,6 +152,7 @@ const ANCHOR_COLUMNS: ReadonlySet<string> = new Set([
   "signal_id",
   "evidence_hash",
   "row_key",
+  "if_hash",
 ]);
 
 /**

@@ -94,6 +94,16 @@ describe("citedColumns", () => {
       }),
     ).toEqual(["file_path", "name"]);
   });
+
+  it("drops if_hash — an apply control, never recipe evidence", () => {
+    expect(
+      citedColumns({
+        file_path: "src/a.ts",
+        name: "alpha",
+        if_hash: "f".repeat(64),
+      }),
+    ).toEqual(["file_path", "name"]);
+  });
 });
 
 describe("referencedFiles", () => {

@@ -1205,6 +1205,38 @@ describe("applyDiffPayload evidence anchors", () => {
     expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
   });
 
+  it("applies an unchanged row whose recipe emits if_hash — excluded on both sides", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+    // The surface hashed the row WITH its if_hash column (the recipe emits
+    // it); apply must exclude it from the recomputation the same way, or
+    // every unchanged row is falsely refused `evidence stale`.
+    const row = {
+      file_path: "a.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "baz",
+      if_hash: hashContent(content),
+    };
+    const flat = {
+      ...row,
+      signal_id: signalId,
+      evidence_hash: computeEvidenceHash({ row, fileHashes: hashes }),
+    };
+
+    const result = applyDiffPayload({
+      rows: [flat],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toBe(true);
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+  });
+
   it("refuses a row whose cited file changed in the index, writing nothing", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
@@ -1317,6 +1349,39 @@ describe("applyDiffPayload evidence anchors", () => {
     expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
   });
 
+  it("applies a flattened row carrying a metadata column named `row`", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const hashes = indexOf(hashContent(content));
+    // A flattened row's recipe columns stay at the top level — a metadata
+    // column that happens to be named `row` must not be taken for the nested
+    // surface envelope. The evidence was computed over the top level
+    // (including that column), so the row applies from there.
+    const row = {
+      file_path: "a.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "baz",
+      row: { name: "alpha", kind: "function" },
+    };
+    const flat = {
+      ...row,
+      signal_id: signalId,
+      evidence_hash: computeEvidenceHash({ row, fileHashes: hashes }),
+    };
+
+    const result = applyDiffPayload({
+      rows: [flat],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(hashes),
+    });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toBe(true);
+    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+  });
+
   it("leaves rows without an evidence_hash alone, even with a signal_id", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
@@ -1360,14 +1425,14 @@ describe("applyDiffPayload evidence anchors", () => {
     expect(readSource(root, "a.ts")).toBe("const bar = 2;\nconst baz = 1;\n");
   });
 
-  it("applies a row whose path is not spelled like the index key (./a.ts)", () => {
+  it("refuses a cited path that is not an index key (./a.ts) as evidence unverifiable", () => {
     const root = tmpProject();
     writeSource(root, "a.ts", content);
     const hashes = indexOf(hashContent(content));
-    // Evidence as `query --surface` computes it: lookups go through the
-    // raw row path, so `./a.ts` hashes with a null file hash here and at
-    // apply time. The two nulls agree, and phase 1's canonical lookup
-    // guards the disk — no false refusal.
+    // `query --surface` looks the raw row path up in the index, so `./a.ts`
+    // never resolves to the indexed `a.ts` and hashes with a null file hash.
+    // A null on both ends would match vacuously — fail closed instead:
+    // apply cannot prove the cited file is unchanged, so it refuses.
     const row = {
       file_path: "./a.ts",
       line_start: 1,
@@ -1387,9 +1452,57 @@ describe("applyDiffPayload evidence anchors", () => {
       indexedContentHash: indexedContentHash(hashes),
     });
 
-    expect(result.conflicts).toEqual([]);
-    expect(result.applied).toBe(true);
-    expect(readSource(root, "a.ts")).toBe("const baz = 1;\nconst bar = 2;\n");
+    expect(result.applied).toBe(false);
+    expect(result.files).toEqual([]);
+    expect(result.conflicts).toEqual([
+      {
+        file_path: "a.ts",
+        line_start: 1,
+        before_pattern: "foo",
+        actual_at_line: "",
+        reason: "evidence unverifiable",
+        signal_id: signalId,
+      },
+    ]);
+    expect(result.hint).toContain("no index is available");
+    expect(readSource(root, "a.ts")).toBe(content);
+  });
+
+  it("refuses a saved ./a.ts row after an unrelated edit and reindex — never applies on a vacuous match", () => {
+    const root = tmpProject();
+    writeSource(root, "a.ts", content);
+    const atSurface = indexOf(hashContent(content));
+    const row = {
+      file_path: "./a.ts",
+      line_start: 1,
+      before_pattern: "foo",
+      after_pattern: "baz",
+    };
+    const saved = {
+      ...row,
+      signal_id: signalId,
+      evidence_hash: computeEvidenceHash({ row, fileHashes: atSurface }),
+    };
+    // Edit a different line and reindex: the index moved for `a.ts`, but the
+    // saved `./a.ts` lookup still resolves to nothing, so a vacuous match
+    // would let the stale row through.
+    const edited = content.replace("bar", "qux");
+    writeSource(root, "a.ts", edited);
+    const now = indexOf(hashContent(edited));
+
+    const result = applyDiffPayload({
+      rows: [saved],
+      projectRoot: root,
+      dryRun: false,
+      indexedContentHash: indexedContentHash(now),
+    });
+
+    expect(result.applied).toBe(false);
+    expect(result.files).toEqual([]);
+    expect(result.conflicts.map((c) => c.reason)).toEqual([
+      "evidence unverifiable",
+    ]);
+    expect(readSource(root, "a.ts")).toBe(edited);
   });
 
   it("refuses the whole run when one anchored row is stale", () => {

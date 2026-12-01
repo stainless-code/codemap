@@ -151,7 +151,7 @@ function evidenceHint(conflicts: readonly ConflictRow[]): string | undefined {
   const refused = conflicts.filter((c) => EVIDENCE_REASONS.has(c.reason));
   if (refused.length === 0) return undefined;
   if (refused.some((c) => c.reason === "evidence unverifiable")) {
-    return `codemap apply: ${refused.length} row(s) carry an evidence_hash this run cannot check — no index is available. Build one with \`codemap\`, re-run the recipe, and apply the fresh rows.`;
+    return `codemap apply: ${refused.length} row(s) carry an evidence_hash this run cannot check — no index is available, or a cited file is not in it. Build or refresh the index with \`codemap\`, re-run the recipe, and apply the fresh rows.`;
   }
   return `codemap apply: ${refused.length} row(s) are anchored to evidence that changed. Re-run the recipe (or \`codemap query --surface\`) against the current index and apply the fresh rows.`;
 }
@@ -553,9 +553,19 @@ function readEvidenceAnchor(input: Record<string, unknown>): {
   if (rawEvidence === undefined)
     return { row: input, signalId, evidenceHash: undefined };
   const nested = input.row;
-  const row =
+  const nestedRecord =
     typeof nested === "object" && nested !== null && !Array.isArray(nested)
       ? (nested as Record<string, unknown>)
+      : undefined;
+  // A recipe column that happens to be named `row` is not an envelope: when
+  // the top level already carries the edit fields, the row lives there and
+  // the nested object is just metadata. Unwrap only a real nested envelope —
+  // top level lacks the edit fields and `row` holds them.
+  const row =
+    nestedRecord !== undefined &&
+    !hasEditFields(input) &&
+    hasEditFields(nestedRecord)
+      ? nestedRecord
       : input;
   // A non-string `evidence_hash` still anchors the row — it is refused as
   // malformed by {@link checkEvidence} instead of silently losing its anchor.
@@ -564,6 +574,16 @@ function readEvidenceAnchor(input: Record<string, unknown>): {
     signalId,
     evidenceHash: typeof rawEvidence === "string" ? rawEvidence : "",
   };
+}
+
+/** The four columns a row needs before phase 1 can act on it. */
+function hasEditFields(row: Record<string, unknown>): boolean {
+  return (
+    readString(row, "file_path") !== undefined &&
+    readPositiveInt(row, "line_start") !== undefined &&
+    readString(row, "before_pattern") !== undefined &&
+    readStringAllowEmpty(row, "after_pattern") !== undefined
+  );
 }
 
 /**
@@ -593,17 +613,21 @@ function checkEvidence(opts: {
   if (opts.indexedContentHash === undefined) {
     return { ok: false, reason: "evidence unverifiable" };
   }
-  // `if_hash` is an apply control (a phase-1 freshness guard), not a recipe
-  // column: a surface row never carries it, so it must not enter the
-  // recomputed hash either.
-  const row: Record<string, unknown> = { ...opts.row };
-  delete row.if_hash;
+  // `if_hash` needs no delete here: {@link citedColumns} excludes it in the
+  // producer, so the recomputation hashes the same columns the surface did.
   const fileHashes = new Map<string, string>();
-  for (const path of referencedFiles(row)) {
+  for (const path of referencedFiles(opts.row)) {
     const hash = opts.indexedContentHash(path);
-    if (hash !== undefined) fileHashes.set(path, hash);
+    // Fail closed: a cited path that resolves to no indexed file (a spelling
+    // the index never keys on, e.g. `./a.ts`) hashes `null` at both ends, so
+    // a stale row would match vacuously. Refuse instead — the evidence
+    // cannot be proven unchanged.
+    if (hash === undefined) {
+      return { ok: false, reason: "evidence unverifiable" };
+    }
+    fileHashes.set(path, hash);
   }
-  const actual = computeEvidenceHash({ row, fileHashes });
+  const actual = computeEvidenceHash({ row: opts.row, fileHashes });
   return actual === opts.recorded.toLowerCase()
     ? { ok: true }
     : { ok: false, reason: "evidence stale" };

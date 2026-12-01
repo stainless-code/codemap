@@ -96,7 +96,8 @@ An anchored row whose evidence no longer matches is refused with reason
 all-or-nothing rule as every other conflict. The conflict names the row's
 `signal_id`, file and line, and the envelope's `hint` says what to do next:
 re-run the recipe against the current index and apply the fresh rows. A row
-that cannot be checked at all (`evidence unverifiable` — no index) or carries a
+that cannot be checked at all (`evidence unverifiable` — no index, or a cited
+path that is not an index key, such as a `./`-prefixed spelling) or carries a
 malformed hash (`invalid evidence_hash`) is refused the same way.
 
 Positions aren't evidence: line numbers are excluded from the hash. But
