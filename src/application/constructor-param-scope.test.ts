@@ -83,7 +83,7 @@ function resolveImport(from: string, source: string): string | null {
 function resolveProject(files: Record<string, string>): {
   references: ResolvedReference[];
   symbols: Map<string, SymbolRow>;
-  /** First value-space reference on the line (member references excluded). */
+  /** First value-space reference on the line (value references only). */
   at: (
     file_path: string,
     name: string,
@@ -94,6 +94,12 @@ function resolveProject(files: Record<string, string>): {
     name: string,
     line: number,
   ) => ResolvedReference[];
+  valueRefAtColumn: (
+    file_path: string,
+    name: string,
+    line: number,
+    column_start: number,
+  ) => ResolvedReference | undefined;
   memberRefsAt: (
     file_path: string,
     name: string,
@@ -177,7 +183,7 @@ function resolveProject(files: Record<string, string>): {
           ref.file_path === file_path &&
           ref.name === name &&
           ref.line === line &&
-          ref.reference_kind !== "member",
+          ref.reference_kind === "value",
       );
     return {
       references,
@@ -186,6 +192,10 @@ function resolveProject(files: Record<string, string>): {
       ),
       at: (file_path, name, line) => valueRefsAt(file_path, name, line)[0],
       valueRefsAt,
+      valueRefAtColumn: (file_path, name, line, column_start) =>
+        valueRefsAt(file_path, name, line).find(
+          (ref) => ref.column_start === column_start,
+        ),
       memberRefsAt: (file_path, name, line) =>
         references.filter(
           (ref) =>
@@ -222,7 +232,7 @@ describe("#384 constructor parameters scope to the constructor", () => {
 
   it("binds the reference inside the constructor body to the parameter", () => {
     // The declaration and the use sit on separate lines: line 3's value-space
-    // reference is the parameter's own declaration span, line 5's is the body
+    // reference is the parameter's own declaration span, line 4's is the body
     // use, so the body assertion cannot be satisfied by the declaration.
     const bodyUse = `    bus.start();`;
     const { at, valueRefsAt } = resolveProject({
@@ -248,7 +258,7 @@ ${bodyUse}
   });
 
   it("keeps parameter properties on the `this.x` path", () => {
-    const { at, memberRefsAt, valueRefsAt } = resolveProject({
+    const { at, memberRefsAt, valueRefAtColumn, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
       "src/service.ts": `${IMPORT_STUB}export class Service {
   constructor(private bus: { start(): void }) { bus.start(); }
@@ -262,17 +272,26 @@ ${bodyUse}
     // really there: deleting it from the fixture empties this list.
     const members = memberRefsAt("src/service.ts", "bus", 4);
     expect(members).toHaveLength(1);
-    expect(members[0]?.target_kind).not.toBe("param");
+    expect(members[0]?.resolution_kind).toBe("missing");
+    expect(members[0]?.target_kind).toBeNull();
+    expect(members[0]?.target_file).toBeNull();
     expect(valueRefsAt("src/service.ts", "bus", 4)).toEqual([]);
     // Inside the constructor the bare name still binds the parameter.
-    expect(at("src/service.ts", "bus", 3)?.target_kind).toBe("param");
+    // Line 3 holds the `private bus` declaration (column 22) and the body's
+    // `bus.start()` use (column 48): pin the use so the declaration span
+    // cannot satisfy this assertion.
+    expect(valueRefsAt("src/service.ts", "bus", 3)).toHaveLength(2);
+    const paramPropertyUse = valueRefAtColumn("src/service.ts", "bus", 3, 48);
+    expect(paramPropertyUse?.column_start).toBe(48);
+    expect(paramPropertyUse?.resolution_kind).toBe("same-file");
+    expect(paramPropertyUse?.target_kind).toBe("param");
     // A sibling method's bare name is the import, not the parameter property.
     expect(at("src/service.ts", "bus", 5)?.resolution_kind).toBe("imported");
     expect(at("src/service.ts", "bus", 5)?.target_file).toBe(BUS_FILE);
   });
 
   it("does not leak the parameter into a static method", () => {
-    const { at } = resolveProject({
+    const { at, valueRefAtColumn, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
       "src/service.ts": `${IMPORT_STUB}export class Service {
   constructor(bus: number) { void bus; }
@@ -282,7 +301,12 @@ ${bodyUse}
     });
 
     expect(at("src/service.ts", "bus", 4)?.resolution_kind).toBe("imported");
-    expect(at("src/service.ts", "bus", 3)?.target_kind).toBe("param");
+    // Line 3 holds the declaration (column 14) and the body's
+    // `void bus` use (column 34): pin the use.
+    expect(valueRefsAt("src/service.ts", "bus", 3)).toHaveLength(2);
+    expect(valueRefAtColumn("src/service.ts", "bus", 3, 34)?.target_kind).toBe(
+      "param",
+    );
   });
 
   it("treats a static method keyed `constructor` as a static method", () => {
@@ -292,13 +316,18 @@ ${bodyUse}
   read() { bus.on("y", () => {}); }
 }
 `;
-    const { at } = resolveProject({
+    const { at, valueRefAtColumn, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
       "src/service.ts": source,
     });
 
-    // Its own parameter binds inside its body only.
-    expect(at("src/service.ts", "bus", 3)?.target_kind).toBe("param");
+    // Its own parameter binds inside its body only. Line 3 holds the
+    // declaration (column 21) and the body's `void bus` use (column 41):
+    // pin the use so the declaration span cannot satisfy this assertion.
+    expect(valueRefsAt("src/service.ts", "bus", 3)).toHaveLength(2);
+    const staticUse = valueRefAtColumn("src/service.ts", "bus", 3, 41);
+    expect(staticUse?.column_start).toBe(41);
+    expect(staticUse?.target_kind).toBe("param");
     for (const line of [4, 5]) {
       expect(at("src/service.ts", "bus", line)?.resolution_kind).toBe(
         "imported",
@@ -356,17 +385,23 @@ ${bodyUse}
   read() { bus.on("z", () => {}); }
 }
 `;
-    const { at, symbols } = resolveProject({
+    const { at, symbols, valueRefAtColumn, valueRefsAt } = resolveProject({
       [BUS_FILE]: BUS_SOURCE,
       "src/service.ts": source,
     });
 
     // Inside the implementation body the name binds that signature's own
-    // parameter, not an earlier overload's.
+    // parameter, not an earlier overload's. Line 8 holds the implementation
+    // signature's own `bus` declaration (column 14) and the body's
+    // `bus.on("y")` use (column 26): pin the use so the declaration span
+    // cannot satisfy these assertions.
     const implementationParam = symbols.get("bus@8");
     expect(implementationParam?.kind).toBe("param");
-    expect(at("src/service.ts", "bus", 8)?.target_kind).toBe("param");
-    expect(at("src/service.ts", "bus", 8)?.target_scope_local_id).toBe(
+    expect(valueRefsAt("src/service.ts", "bus", 8)).toHaveLength(2);
+    const overloadUse = valueRefAtColumn("src/service.ts", "bus", 8, 26);
+    expect(overloadUse?.column_start).toBe(26);
+    expect(overloadUse?.target_kind).toBe("param");
+    expect(overloadUse?.target_scope_local_id).toBe(
       implementationParam?.scope_local_id,
     );
     // The sibling method still sees the module import.
@@ -431,7 +466,7 @@ ${bodyUse}
   });
 
   it("scopes a class expression's constructor parameters to the constructor", () => {
-    const { at } = resolveProject({
+    const { at, valueRefAtColumn, valueRefsAt } = resolveProject({
       "src/expr.ts": `const x = 1;
 const Service = class {
   constructor(x: number) { void x; }
@@ -440,7 +475,12 @@ const Service = class {
 `,
     });
 
-    expect(at("src/expr.ts", "x", 3)?.target_kind).toBe("param");
+    // Line 3 holds the declaration (column 14) and the body's
+    // `void x` use (column 32): pin the use.
+    expect(valueRefsAt("src/expr.ts", "x", 3)).toHaveLength(2);
+    expect(valueRefAtColumn("src/expr.ts", "x", 3, 32)?.target_kind).toBe(
+      "param",
+    );
     expect(at("src/expr.ts", "x", 4)?.target_kind).toBe("const");
     expect(at("src/expr.ts", "x", 4)?.target_scope_local_id).toBe(0);
   });
