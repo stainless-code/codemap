@@ -222,6 +222,10 @@ CSS custom properties (`--token: value`). `scope` is `:root`, `@theme` (Tailwind
 
 One row per `@decorator` site on classes, methods, properties, or accessors. `target_symbol_id` links to `symbols(id)` post-insert when resolvable. Powers `find-decorator-usage`.
 
+### decision surface / `signal_id` / `evidence_hash`
+
+The verifiable-citation artifact `codemap query --surface <file>` writes (spec [#324](https://github.com/stainless-code/codemap/issues/324)). One JSON document: `version`, `recipe` (`id`, verbatim `sql`, declared `identity`), normalised `params`, the declared `param_order` the SQL's `?` placeholders bound in, the `index` revision, and `rows`. Each row carries a stable `signal_id` (`sig_` + 32 hex of `sha256(recipe key, params, row_key)` — positions are excluded, so line shifts keep the id), an `evidence_hash` (`sha256` of the row's cited columns plus every referenced file's `content_hash` — an edit or a move changes it), its `row_key`, the row itself, and the files it cites. Written atomically, byte-identical on an unchanged index. Canonical prose: [architecture.md § Decision surface](./architecture.md#decision-surface-signal-ids-and-evidence-hashes).
+
 ### DDL
 
 Data Definition Language — the `CREATE TABLE` / `CREATE INDEX` strings in `src/db.ts`. Distinct from **schema** (the conceptual structure) and from **`SCHEMA_VERSION`** (the integer that triggers auto-rebuild on mismatch).
@@ -684,6 +688,10 @@ Staging queue for call sites that **`resolveCalls`** could not bind after the bi
 ---
 
 ## V
+
+### `codemap verify`
+
+CLI subcommand checking citations against a decision surface and the current index: it re-runs the surface's own statement with its recorded params and reports every cited `signal_id` as `valid` (present, evidence unchanged) | `stale` (present, evidence changed) | `unknown` (not in the surface, or the row is gone). Citations come from repeatable `--cite <signal_id>` and/or `--doc <path>` (scanned for `sig_` tokens). Exits `0` when all are valid, `1` when any is stale or unknown, `2` on usage/config errors (unreadable surface, params that no longer bind, index-schema mismatch). Refreshes the index first like `query`; `--no-auto-index` opts out. MCP/HTTP is [#339](https://github.com/stainless-code/codemap/issues/339).
 
 ### visibility tag
 

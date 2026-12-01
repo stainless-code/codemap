@@ -394,6 +394,32 @@ Copies bundled agent templates into .agents/ under the project root.
     return;
   }
 
+  if (rest[0] === "verify") {
+    const { parseVerifyRest, printVerifyCmdHelp, runVerifyCmd } =
+      await import("./cmd-verify.js");
+    const parsed = parseVerifyRest(rest);
+    if (parsed.kind === "help") {
+      printVerifyCmdHelp();
+      return;
+    }
+    if (parsed.kind === "error") {
+      console.error(parsed.message);
+      console.error("Run codemap verify --help for usage.");
+      process.exit(2);
+    }
+    await runVerifyCmd({
+      root,
+      configFile,
+      stateDir,
+      surface: parsed.surface,
+      cites: parsed.cites,
+      docs: parsed.docs,
+      json: parsed.json,
+      noAutoIndex: parsed.noAutoIndex,
+    });
+    return;
+  }
+
   if (rest[0] === "audit") {
     const { parseAuditRest, printAuditCmdHelp, runAuditCmd } =
       await import("./cmd-audit.js");

@@ -253,6 +253,7 @@ describe("buildDecisionSurface", () => {
       sql: "SELECT file_path, name, kind, line_start, line_end FROM symbols",
       identity: undefined,
       params: { name: "alpha" },
+      param_order: ["name"],
       rows: input,
       fileHashes: FILE_HASHES,
       index: INDEX,
@@ -267,6 +268,7 @@ describe("buildDecisionSurface", () => {
       identity: null,
     });
     expect(doc.params).toEqual({ name: "alpha" });
+    expect(doc.param_order).toEqual(["name"]);
     expect(doc.index).toEqual(INDEX);
     expect(doc.row_count).toBe(1);
     expect(doc.rows[0]!.row).toEqual(rows[0]!);
@@ -295,6 +297,7 @@ describe("surface file", () => {
       recipeId: null,
       sql: "SELECT 1 AS one",
       params: {},
+      param_order: [],
       rows: [{ one: 1 }],
       fileHashes: new Map(),
       index: INDEX,

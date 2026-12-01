@@ -84,6 +84,7 @@ describe("codemap query --surface", () => {
       expect(doc.recipe.identity).toBeNull();
       expect(doc.recipe.sql).toContain("FROM symbols");
       expect(doc.params).toEqual({});
+      expect(doc.param_order).toEqual([]);
       expect(doc.index.schema_version).toBeGreaterThan(0);
       expect(doc.index).not.toHaveProperty("indexed_at");
       expect(doc.index).not.toHaveProperty("file_count");
@@ -271,6 +272,7 @@ describe("codemap query --surface", () => {
       const doc = readSurface(surfacePath);
       expect(doc.recipe).toEqual({ id: null, sql, identity: null });
       expect(doc.params).toEqual({});
+      expect(doc.param_order).toEqual([]);
       expect(doc.rows[0]!.signal_id).toMatch(/^sig_[0-9a-f]{32}$/);
       expect(doc.rows[0]!.row).toEqual({
         file_path: "src/entry.ts",
@@ -307,10 +309,13 @@ describe("codemap query --surface", () => {
         surfacePath,
       );
       expect(result.exitCode, result.stderr).toBe(0);
-      expect(readSurface(surfacePath).params).toEqual({
+      const doc = readSurface(surfacePath);
+      expect(doc.params).toEqual({
         symbol_kind: "function",
         symbol_name: "entry",
       });
+      // `params` is sorted for hashing; `param_order` keeps the `?` order.
+      expect(doc.param_order).toEqual(["symbol_name", "symbol_kind"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

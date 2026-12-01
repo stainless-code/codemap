@@ -35,6 +35,9 @@ Context (project snapshot envelope for any agent):
 Audit (structural drift — baseline snapshots or git ref):
   codemap audit [--baseline <prefix>] [--base <ref>] [--json] [--ci] ...
 
+Verify (check citations against a decision surface and the current index):
+  codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
+
 Gates (evaluate configured SQL and recipe thresholds):
   codemap gate [--json] [--list]
 
@@ -160,6 +163,7 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "validate") return;
   if (rest[0] === "context") return;
   if (rest[0] === "audit") return;
+  if (rest[0] === "verify") return;
   if (rest[0] === "gate") return;
   if (rest[0] === "mcp") return;
   if (rest[0] === "serve") return;
