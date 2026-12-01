@@ -11,10 +11,19 @@
  *
  * Four behaviours called out here because the code alone won't betray them:
  *
- * - **Same-line ambiguity.** `actual.replace(before, after)` is first-
- *   occurrence — mirrors `buildDiffJson` verbatim. `const foo = foo();`
- *   with `before = "foo"` rewrites only the leftmost; recipe authors
- *   normalise their SQL or accept the formatter-parity behaviour.
+ * - **Same-line edits.** Several rows may target one line; each row claims a
+ *   distinct occurrence (`column_start` when the row carries it — only at
+ *   that exact column — leftmost otherwise; `src/line-edits.ts`). Rows
+ *   carrying a `column_start` claim first on each line, so an unhinted row
+ *   cannot steal the exact span a later hinted row addresses; a hinted row
+ *   whose column no longer holds the pattern is `line content drifted`,
+ *   never a scan to another occurrence (a string literal, a second call).
+ *   Claims are applied right-to-left by column so a longer replacement
+ *   never shifts a pending offset. A row whose only remaining candidate
+ *   span is already owned by an earlier row (identical or overlapping) is
+ *   still refused with `duplicate edit on same line` — that conflict is
+ *   what keeps a genuinely ambiguous row set from silently editing the
+ *   wrong occurrence.
  * - **Phase-2 I/O failures are NOT transactional across files.** Q2 (c)
  *   guarantees no partial state when phase 1 collects a conflict — phase 2
  *   doesn't run. But once phase 2 starts, a `writeFileSync` / `renameSync`
@@ -40,6 +49,8 @@ import {
 import { isAbsolute, resolve } from "node:path";
 
 import { hashContent } from "../hash";
+import { applyLineClaims, claimLineEdit, orderForClaim } from "../line-edits";
+import type { LineEditClaim } from "../line-edits";
 import {
   canonicalFsPath,
   canonicalizeProjectFilePath,
@@ -53,6 +64,13 @@ export interface ApplyInputRow extends Record<string, unknown> {
   line_start: number;
   before_pattern: string;
   after_pattern: string;
+  /**
+   * Optional 0-based column of `before_pattern` on `line_start` — the exact
+   * occurrence the row edits. A stale column (hand-built index, shifted line)
+   * is `line content drifted`; the row never falls back to another
+   * occurrence. See `src/line-edits.ts`.
+   */
+  column_start?: number;
   if_hash?: string;
 }
 
@@ -124,11 +142,26 @@ export interface ApplyJsonPayload {
   };
 }
 
-/** Internal — one validated edit collected during phase 1. */
+/** Internal — one validated, column-addressed edit collected during phase 1. */
 interface PendingEdit {
   line_start: number;
-  before_pattern: string;
-  after_pattern: string;
+  claim: LineEditClaim;
+}
+
+/** Internal — a phase-1 conflict tagged with its input-row index. */
+interface SequencedConflict extends ConflictRow {
+  seq: number;
+}
+
+/** Internal — a validated row awaiting its column claim. */
+interface ReadyRow {
+  seq: number;
+  canonicalPath: string;
+  lineStart: number;
+  before: string;
+  after: string;
+  columnStart: number | undefined;
+  actual: string;
 }
 
 /**
@@ -138,20 +171,25 @@ interface PendingEdit {
 export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
   const { rows, projectRoot, dryRun } = opts;
 
-  const conflicts: ConflictRow[] = [];
+  // Phase-1 conflicts, tagged with their input-row index so the claim pass
+  // (below) can report them in row order even though it resolves hinted rows
+  // first.
+  const sequencedConflicts: SequencedConflict[] = [];
   const pending = new Map<string, PendingEdit[]>();
   // Phase-1 reads each file at most once; phase 2 reuses the cached source.
   const sourceCache = new Map<string, { source: string; hash: string }>();
   const resolvedRoot = resolve(projectRoot);
   const realRoot = canonicalFsPath(resolvedRoot);
-  // Tracks `(file_path, line_start)` tuples already collected so the
-  // duplicate-edit conflict fires in phase 1 — without it the second row
-  // would split phase 2 mid-loop and leak Q2 (c) all-or-nothing.
-  const seenLines = new Map<string, Set<number>>();
+  // Validated rows waiting to claim a column span, in row order. Claiming
+  // happens after this loop, hinted rows first per line, so a row without
+  // `column_start` cannot steal the span a later hinted row names.
+  const ready: ReadyRow[] = [];
+  let rowSeq = 0;
   let validRows = 0;
   const distinctInputFiles = new Set<string>();
 
   for (const row of rows) {
+    const seq = rowSeq++;
     const filePath = readString(row, "file_path");
     const lineStart = readPositiveInt(row, "line_start");
     const before = readString(row, "before_pattern");
@@ -159,6 +197,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     // strips the leftmost match. Empty `before_pattern` stays disallowed
     // (would match anywhere on the line, including the start).
     const after = readStringAllowEmpty(row, "after_pattern");
+    const columnStart = readColumnStart(row, "column_start");
     if (
       filePath === undefined ||
       lineStart === undefined ||
@@ -172,12 +211,13 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     const canonicalPath = target.path;
     distinctInputFiles.add(canonicalPath);
     const conflict = (reason: ConflictReason, actual_at_line = "") => {
-      conflicts.push({
+      sequencedConflicts.push({
         file_path: target.ok ? canonicalPath : filePath,
         line_start: lineStart,
         before_pattern: before,
         actual_at_line,
         reason,
+        seq,
       });
     };
     if (!target.ok) {
@@ -222,58 +262,109 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     const lines = source.split(/\r?\n/);
     const actual = lines[lineStart - 1];
     if (actual === undefined) {
-      conflicts.push({
+      sequencedConflicts.push({
         file_path: canonicalPath,
         line_start: lineStart,
         before_pattern: before,
         actual_at_line: "",
         reason: "line out of range",
+        seq,
       });
       continue;
     }
     if (!actual.includes(before)) {
-      conflicts.push({
+      sequencedConflicts.push({
         file_path: canonicalPath,
         line_start: lineStart,
         before_pattern: before,
         actual_at_line: actual,
         reason: "line content drifted",
+        seq,
       });
       continue;
     }
 
-    // Reject the second-and-subsequent rows targeting one line — see
-    // `seenLines` declaration for the Q2 (c) violation this guards.
-    const seen = seenLines.get(canonicalPath);
-    if (seen !== undefined && seen.has(lineStart)) {
-      conflicts.push({
-        file_path: canonicalPath,
-        line_start: lineStart,
-        before_pattern: before,
-        actual_at_line: actual,
-        reason: "duplicate edit on same line",
-      });
-      continue;
-    }
-    if (seen === undefined) {
-      seenLines.set(canonicalPath, new Set([lineStart]));
-    } else {
-      seen.add(lineStart);
-    }
+    // Defer column claiming to the pass below so rows carrying a
+    // `column_start` resolve before unhinted rows on the same line.
+    ready.push({
+      seq,
+      canonicalPath,
+      lineStart,
+      before,
+      after,
+      columnStart,
+      actual,
+    });
+  }
 
-    const edits = pending.get(canonicalPath);
-    if (edits === undefined) {
-      pending.set(canonicalPath, [
-        { line_start: lineStart, before_pattern: before, after_pattern: after },
-      ]);
+  // Claim pass: per `(file_path, line_start)`, resolve hinted rows before
+  // unhinted ones (stable within each class), so an unhinted row takes a
+  // free occurrence instead of stealing the span a hinted row addresses.
+  const readyByLine = new Map<string, ReadyRow[]>();
+  for (const entry of ready) {
+    const key = JSON.stringify([entry.canonicalPath, entry.lineStart]);
+    const bucket = readyByLine.get(key);
+    if (bucket === undefined) {
+      readyByLine.set(key, [entry]);
     } else {
-      edits.push({
-        line_start: lineStart,
-        before_pattern: before,
-        after_pattern: after,
-      });
+      bucket.push(entry);
     }
   }
+  for (const bucket of readyByLine.values()) {
+    const claimsForLine: LineEditClaim[] = [];
+    for (const entry of orderForClaim(bucket, (row) => row.columnStart)) {
+      const outcome = claimLineEdit(
+        entry.actual,
+        {
+          before_pattern: entry.before,
+          after_pattern: entry.after,
+          column_start: entry.columnStart,
+        },
+        claimsForLine,
+      );
+      if (outcome.kind === "not-found") {
+        sequencedConflicts.push({
+          file_path: entry.canonicalPath,
+          line_start: entry.lineStart,
+          before_pattern: entry.before,
+          actual_at_line: entry.actual,
+          reason: "line content drifted",
+          seq: entry.seq,
+        });
+        continue;
+      }
+      if (outcome.kind === "already-claimed") {
+        // Every candidate span for this row is already owned by another row on
+        // this line (identical or overlapping). Keep refusing: silently picking
+        // a neighbouring span would edit the wrong occurrence.
+        sequencedConflicts.push({
+          file_path: entry.canonicalPath,
+          line_start: entry.lineStart,
+          before_pattern: entry.before,
+          actual_at_line: entry.actual,
+          reason: "duplicate edit on same line",
+          seq: entry.seq,
+        });
+        continue;
+      }
+      const edit: PendingEdit = {
+        line_start: entry.lineStart,
+        claim: outcome.claim,
+      };
+      const edits = pending.get(entry.canonicalPath);
+      if (edits === undefined) {
+        pending.set(entry.canonicalPath, [edit]);
+      } else {
+        edits.push(edit);
+      }
+    }
+  }
+
+  // Report conflicts in input-row order, as if claiming were inline.
+  sequencedConflicts.sort((a, b) => a.seq - b.seq);
+  const conflicts: ConflictRow[] = sequencedConflicts.map(
+    ({ seq: _seq, ...rest }) => rest,
+  );
 
   const filesWithConflicts = new Set(conflicts.map((c) => c.file_path)).size;
 
@@ -309,23 +400,27 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     const edits = pending.get(filePath)!;
     const cachedSource = sourceCache.get(filePath)!.source;
     const fileLines = cachedSource.split("\n");
-    // Descending order is a defensive default — single-line replacements
-    // are index-stable today, but multi-line transforms aren't.
-    edits.sort((a, b) => b.line_start - a.line_start);
+    // Group by line so every claim lands exactly once, then apply each line's
+    // claims right-to-left by column (`applyLineClaims`) — offsets stay valid
+    // when a replacement is longer than the pattern it overwrites.
+    const claimsByEditLine = new Map<number, LineEditClaim[]>();
     for (const edit of edits) {
-      const idx = edit.line_start - 1;
+      const lineClaims = claimsByEditLine.get(edit.line_start);
+      if (lineClaims === undefined) {
+        claimsByEditLine.set(edit.line_start, [edit.claim]);
+      } else {
+        lineClaims.push(edit.claim);
+      }
+    }
+    for (const [lineStart, lineClaims] of claimsByEditLine) {
+      const idx = lineStart - 1;
       const actual = fileLines[idx];
-      if (actual === undefined || !actual.includes(edit.before_pattern)) {
+      if (actual === undefined) {
         throw new Error(
-          `apply-engine: phase-2 invariant violated at ${filePath}:${edit.line_start} — phase-1 cache out of sync.`,
+          `apply-engine: phase-2 invariant violated at ${filePath}:${lineStart} — phase-1 cache out of sync.`,
         );
       }
-      // Pre-escape `$` per `String.prototype.replace` GetSubstitution so
-      // identifiers like `$inject` round-trip safely (mirrors `buildDiffJson`).
-      fileLines[idx] = actual.replace(
-        edit.before_pattern,
-        edit.after_pattern.replace(/\$/g, "$$$$"),
-      );
+      fileLines[idx] = applyLineClaims(actual, lineClaims);
     }
 
     const newContent = fileLines.join("\n");
@@ -435,6 +530,18 @@ function readPositiveInt(
 ): number | undefined {
   const value = row[key];
   return Number.isInteger(value) && typeof value === "number" && value > 0
+    ? value
+    : undefined;
+}
+
+/** Optional non-negative 0-based column (`column_start`); `0` is valid. */
+function readColumnStart(
+  row: Record<string, unknown>,
+  key: string,
+): number | undefined {
+  const value = row[key];
+  if (value === undefined || value === null) return undefined;
+  return Number.isInteger(value) && typeof value === "number" && value >= 0
     ? value
     : undefined;
 }

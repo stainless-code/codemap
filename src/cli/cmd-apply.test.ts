@@ -750,6 +750,529 @@ export function staleOne(): number { return 2; }
     });
   });
 
+  describe("rename-preview complete rename (namespace, star barrel, same line)", () => {
+    // `compute` is defined once and reached four ways: a namespace import of
+    // the defining module, a namespace import of an `export *` barrel, an
+    // import specifier + call sharing one line, and an aliased import. A
+    // same-named homonym lives in another module and must stay untouched.
+    beforeEach(async () => {
+      mkdirSync(join(projectRoot, "src", "rename"), { recursive: true });
+      writeFileSync(
+        join(projectRoot, "src", "rename", "lib.ts"),
+        "export function compute(value: number): number {\n  return value * 2;\n}\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "rename", "barrel.ts"),
+        'export * from "./lib";\n',
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "rename", "homonym.ts"),
+        "export function compute(value: number): number {\n  return value - 1;\n}\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "rename", "consumer.ts"),
+        [
+          'import * as Calc from "./lib";',
+          'import * as Shop from "./barrel";',
+          'import * as Other from "./homonym";',
+          'import { compute as calc } from "./lib";',
+          'import { compute } from "./lib"; const sameLinePlain = compute(6);',
+          "",
+          "export const viaModule = Calc.compute(2);",
+          "export const viaBarrel = Shop.compute(3);",
+          "export const viaHomonym = Other.compute(4);",
+          "export const viaAlias = calc(5);",
+          "",
+          "// Local `Calc` shadows the namespace import — same-file binding, not the",
+          "// namespace, so `Calc.compute` here must keep its name.",
+          "export function shadowed(seed: number): number {",
+          "  const Calc = { compute: (value: number) => value };",
+          "  return Calc.compute(seed);",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+    });
+
+    it("renames namespace members, star-barrel consumers and same-line pairs", async () => {
+      const r = await runCli(
+        [
+          "rename",
+          "compute",
+          "calculate",
+          "--define-in",
+          "src/rename/lib.ts",
+          "--yes",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.conflicts).toEqual([]);
+
+      const lib = readFile("src/rename/lib.ts");
+      expect(lib).toContain("export function calculate");
+
+      const consumer = readFile("src/rename/consumer.ts");
+      // Namespace member of the defining module.
+      expect(consumer).toContain("Calc.calculate(2)");
+      expect(consumer).toContain('import * as Calc from "./lib";');
+      // Namespace member reached through the `export *` barrel.
+      expect(consumer).toContain("Shop.calculate(3)");
+      // Aliased import: the specifier's original name is renamed, the local
+      // alias `calc` (and its uses) stay byte-identical.
+      expect(consumer).toContain("import { calculate as calc }");
+      expect(consumer).toContain("viaAlias = calc(5)");
+
+      // Homonym module + its namespace member are untouched.
+      expect(readFile("src/rename/homonym.ts")).toContain(
+        "export function compute",
+      );
+      expect(consumer).toContain("Other.compute(4)");
+      expect(consumer).not.toContain("Other.calculate");
+      // A local that shadows the namespace import is a same-file binding, so
+      // its member access is not a namespace-member use.
+      expect(consumer).toContain("return Calc.compute(seed);");
+    });
+
+    it("renames both occurrences when they share one line", async () => {
+      const r = await runCli(
+        [
+          "rename",
+          "compute",
+          "calculate",
+          "--define-in",
+          "src/rename/lib.ts",
+          "--yes",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const consumer = readFile("src/rename/consumer.ts");
+      // The import specifier and the call on line 5 were both edited — no
+      // `duplicate edit on same line` abort.
+      expect(consumer).toContain(
+        'import { calculate } from "./lib"; const sameLinePlain = calculate(6);',
+      );
+    });
+  });
+
+  describe("rename-preview one addressed row per occurrence", () => {
+    const lib = "export function fn(n: number = 0): number {\n  return n;\n}\n";
+
+    async function indexFiles(files: Record<string, string>): Promise<void> {
+      mkdirSync(join(projectRoot, "src", "occ"), { recursive: true });
+      for (const [name, body] of Object.entries(files)) {
+        writeFileSync(join(projectRoot, "src", "occ", name), body, "utf8");
+      }
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+    }
+
+    async function applyRename(): Promise<CliResult> {
+      return runCli(
+        [
+          "rename",
+          "fn",
+          "renamed",
+          "--define-in",
+          "src/occ/lib.ts",
+          "--yes",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+    }
+
+    async function renameIn(files: Record<string, string>): Promise<void> {
+      await indexFiles(files);
+      const r = await applyRename();
+      const env = JSON.parse(r.out);
+      expect(env.conflicts).toEqual([]);
+      expect(r.exitCode).toBe(0);
+      expect(env.applied).toBe(true);
+    }
+
+    function expectFile(name: string, lines: string[]): void {
+      expect(readFile(`src/occ/${name}`)).toBe([...lines, ""].join("\n"));
+    }
+
+    it("renames every namespace member sharing a line and receiver", async () => {
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L.fn(L.fn(1));",
+          "export const b = L.fn() + L.fn();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export const a = L.renamed(L.renamed(1));",
+        "export const b = L.renamed() + L.renamed();",
+      ]);
+    });
+
+    it("renames a multi-line aliased specifier on the imported token's line", async () => {
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          "import {",
+          "  fn as",
+          "    g,",
+          '} from "./lib";',
+          "export const a = g();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        "import {",
+        "  renamed as",
+        "    g,",
+        '} from "./lib";',
+        "export const a = g();",
+      ]);
+    });
+
+    it("renames a use sharing its line with the import specifier", async () => {
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import { fn } from "./lib"; export const a = fn;',
+          'import { fn as g } from "./lib"; export const b = [g, g];',
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import { renamed } from "./lib"; export const a = renamed;',
+        'import { renamed as g } from "./lib"; export const b = [g, g];',
+      ]);
+    });
+
+    it("renames every recursive use inside the definition", async () => {
+      await renameIn({
+        "lib.ts": [
+          "export function fn(n: number): number { return n ? fn(n - 1) + fn(n - 2) : 1; }",
+          "",
+        ].join("\n"),
+      });
+      expectFile("lib.ts", [
+        "export function renamed(n: number): number { return n ? renamed(n - 1) + renamed(n - 2) : 1; }",
+      ]);
+    });
+
+    it("renames self-references inside a multi-line definition", async () => {
+      await renameIn({
+        "lib.ts": [
+          "export const fn: (n: number) => unknown = (n) => {",
+          "  if (n) return [fn, fn];",
+          "  return fn;",
+          "};",
+          "",
+        ].join("\n"),
+      });
+      expectFile("lib.ts", [
+        "export const renamed: (n: number) => unknown = (n) => {",
+        "  if (n) return [renamed, renamed];",
+        "  return renamed;",
+        "};",
+      ]);
+    });
+
+    it("renames multi-line, substring-sharing and aliased barrel consumers", async () => {
+      await renameIn({
+        "lib.ts": lib,
+        "helper.ts": "export function fnHelper(): number {\n  return 1;\n}\n",
+        "barrel.ts": 'export * from "./lib";\nexport * from "./helper";\n',
+        "multi.ts": [
+          "import {",
+          "  fn,",
+          '} from "./barrel";',
+          "export const a = fn();",
+          "export const b = [fn, fn];",
+          "",
+        ].join("\n"),
+        "substring.ts": [
+          'import { fnHelper, fn } from "./barrel";',
+          "export const a = fn() + fnHelper();",
+          "",
+        ].join("\n"),
+        "alias.ts": [
+          "import {",
+          "  fn as",
+          "    g,",
+          '} from "./barrel";',
+          "export const a = g();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("multi.ts", [
+        "import {",
+        "  renamed,",
+        '} from "./barrel";',
+        "export const a = renamed();",
+        "export const b = [renamed, renamed];",
+      ]);
+      expectFile("substring.ts", [
+        'import { fnHelper, renamed } from "./barrel";',
+        "export const a = renamed() + fnHelper();",
+      ]);
+      expectFile("alias.ts", [
+        "import {",
+        "  renamed as",
+        "    g,",
+        '} from "./barrel";',
+        "export const a = g();",
+      ]);
+    });
+
+    it("renames only the optional-chain call the calls row proves at its column", async () => {
+      // R2: an `L?.fn` row needs a column-correlated `is_optional_chain = 1`
+      // proof. `calls` keeps one row per scope and callee, and non-call
+      // property access has no fact — both get no row (documented limits).
+      // In this file the outer `L?.fn(...)` is the proved call; the nested
+      // call, the repeated calls on the next line, and the property access
+      // below stay byte-identical.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = String(L?.fn(L?.fn(1)));",
+          "export const b = L?.fn() + L?.fn();",
+          "export const c = L?.fn;",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export const a = String(L?.renamed(L?.fn(1)));",
+        "export const b = L?.fn() + L?.fn();",
+        "export const c = L?.fn;",
+      ]);
+    });
+
+    it("emits no row for wrap(L).fn when an unrelated L.fn() is on the same line", async () => {
+      // R2: the `?.` proof must correlate by column. An unrelated `L.fn()`
+      // call on the line must not lend `wrap(L).fn` an `L?.fn` row — with no
+      // row the valid rename still applies and the site stays byte-identical.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "declare const wrap: any;",
+          "export const v = L.fn() + wrap(L).fn;",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "declare const wrap: any;",
+        "export const v = L.renamed() + wrap(L).fn;",
+      ]);
+    });
+
+    it("emits no row for L!.fn and never edits a string literal holding L?.fn", async () => {
+      // R2 + R1: `L!.fn` has no optional-chain proof, so it gets no row. The
+      // string on the same line holding `L?.fn` must stay byte-identical.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          'const r = L!.fn; const label = "L?.fn";',
+          "export const v = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        'const r = L!.fn; const label = "L?.fn";',
+        "export const v = L.renamed();",
+      ]);
+    });
+
+    it("emits no row for non-call L?.fn property access (known limit)", async () => {
+      // R2: without a `calls` row proving `?.` at that column there is no
+      // fact to emit on — no row, no edit.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L?.fn;",
+          "export const b = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export const a = L?.fn;",
+        "export const b = L.renamed();",
+      ]);
+    });
+
+    it("qualifies namespace rows with the receiver, at the receiver's column", async () => {
+      // The optional line comes first so `calls` records it — `calls` keeps
+      // one row per scope and callee, so an earlier `L.fn` would consume the
+      // proof slot and `L?.fn` would get no row (R2 column proof).
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const b = L?.fn();",
+          "export const a = L.fn(L.fn(1));",
+          "",
+        ].join("\n"),
+      });
+      const r = await runCli(
+        [
+          "query",
+          "--json",
+          "--recipe",
+          "rename-preview",
+          "--params",
+          "old=fn,new=renamed,define_in=src/occ/lib.ts",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const rows = (JSON.parse(r.out) as Record<string, unknown>[])
+        .filter((row) => row["location_kind"] === "namespace_member")
+        .map((row) => [
+          row["line_start"],
+          row["column_start"],
+          row["before_pattern"],
+          row["after_pattern"],
+        ])
+        .sort(
+          (a, b) => Number(a[0]) - Number(b[0]) || Number(a[1]) - Number(b[1]),
+        );
+      expect(rows).toEqual([
+        [2, 17, "L?.fn", "L?.renamed"],
+        [3, 17, "L.fn", "L.renamed"],
+        [3, 22, "L.fn", "L.renamed"],
+      ]);
+    });
+
+    // Other two-column spellings are not renamed by design. With the
+    // column-correlated `?.` proof (R2) they get no row — the site stays
+    // byte-identical and the definition rename still applies.
+    it.each(["L .fn()", "L. fn()", "L!.fn()", "wrap(a, L).fn", "[L].fn"])(
+      "leaves `%s` without a row and still renames the definition",
+      async (site) => {
+        const use = [
+          'import * as L from "./lib";',
+          "declare const wrap: any, a: any;",
+          `export const b = ${site};`,
+          "",
+        ].join("\n");
+        await indexFiles({ "lib.ts": lib, "use.ts": use });
+        const r = await applyRename();
+        const env = JSON.parse(r.out);
+        expect(r.exitCode).toBe(0);
+        expect(env.applied).toBe(true);
+        expect(env.conflicts).toEqual([]);
+        expect(readFile("src/occ/use.ts")).toBe(use);
+        expect(readFile("src/occ/lib.ts")).toContain("renamed");
+      },
+    );
+
+    // Columns cannot tell `String(L?.fn)` from `wrap(L).fn`, and `calls` keeps
+    // one row per scope and callee, so these are skipped rather than guessed.
+    it("skips a two-column gap right after an opening token with no call on the line", async () => {
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L?.fn();",
+          "export const b = String(L?.fn);",
+          "export const c = String(L?.fn());",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export const a = L?.renamed();",
+        "export const b = String(L?.fn);",
+        "export const c = String(L?.fn());",
+      ]);
+    });
+
+    it("leaves members that do not hang off the namespace receiver", async () => {
+      const untouched = [
+        "export const a = wrap(L).fn;",
+        "export const b = box.wrap(L).fn();",
+        "export const c = box.L.fn();",
+        "export const d = box.L?.fn;",
+        "export function e(L: { fn: () => number }) { return L?.fn(); }",
+      ];
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "declare const wrap: any, box: any;",
+          ...untouched,
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "declare const wrap: any, box: any;",
+        ...untouched,
+        "export const kept = L.renamed();",
+      ]);
+    });
+
+    it("renames both specifier tokens for a self-aliased import so uses stay bound", async () => {
+      // R3: `import { fn as fn }` carries two `fn` tokens. Renaming only the
+      // imported token (`renamed as fn`) while uses rename to `renamed`
+      // would leave an unbound name. Both tokens rename together.
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import { fn as fn } from "./lib";',
+          "fn(); const use = fn;",
+          "",
+        ].join("\n"),
+      });
+      const body = readFile("src/occ/use.ts");
+      expect(body).toBe(
+        [
+          'import { renamed as renamed } from "./lib";',
+          "renamed(); const use = renamed;",
+          "",
+        ].join("\n"),
+      );
+      // Every use stays bound: the import binds `renamed` and no bare `fn`
+      // remains as an identifier.
+      expect(body).not.toMatch(/\bfn\b/);
+    });
+
+    it("leaves a shadowed call on the same line as a bound one", async () => {
+      await renameIn({
+        "lib.ts": lib,
+        "use.ts": [
+          'import { fn } from "./lib";',
+          "export function a() { fn(); } export function b() { const fn = () => 1; return fn(); }",
+          "",
+        ].join("\n"),
+      });
+      expectFile("use.ts", [
+        'import { renamed } from "./lib";',
+        "export function a() { renamed(); } export function b() { const fn = () => 1; return fn(); }",
+      ]);
+    });
+  });
+
   describe("migrate-jsx-prop", () => {
     beforeEach(async () => {
       writeFileSync(

@@ -10,6 +10,11 @@
     "sample_targets": "[\"src/components/shop/ApiBridge.tsx\",\"src/components/shop/ProductCard.tsx\",\"src/components/shop/ShopButton.default.ts\",\"src/components/shop/ShopButton.tsx\"]"
   },
   {
+    "from_path": "src/bench/rename-complete/consumer.ts",
+    "deps": 2,
+    "sample_targets": "[\"src/bench/rename-complete/barrel.ts\",\"src/bench/rename-complete/homonym.ts\"]"
+  },
+  {
     "from_path": "src/components/shop/ProductCard.tsx",
     "deps": 2,
     "sample_targets": "[\"src/usePermissions.ts\",\"src/utils/date.ts\"]"
@@ -43,10 +48,5 @@
     "from_path": "src/bench/jsx-member-gap.tsx",
     "deps": 1,
     "sample_targets": "[\"src/bench/jsx-ui-namespace.ts\"]"
-  },
-  {
-    "from_path": "src/bench/jsx-synthesis/PageShell.tsx",
-    "deps": 1,
-    "sample_targets": "[\"src/bench/jsx-synthesis/ChildCard.tsx\"]"
   }
 ]

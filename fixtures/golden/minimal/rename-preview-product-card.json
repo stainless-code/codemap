@@ -6,7 +6,8 @@
     "before_pattern": "ProductCard",
     "after_pattern": "ProductCardNext",
     "location_kind": "definition",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 16
   },
   {
     "file_path": "src/components/shop/index.ts",
@@ -15,7 +16,8 @@
     "before_pattern": "ProductCard",
     "after_pattern": "ProductCardNext",
     "location_kind": "re_export",
-    "chain_depth": 1
+    "chain_depth": 1,
+    "column_start": null
   },
   {
     "file_path": "src/consumer.ts",
@@ -24,7 +26,8 @@
     "before_pattern": "ProductCard",
     "after_pattern": "ProductCardNext",
     "location_kind": "barrel_import_specifier",
-    "chain_depth": 1
+    "chain_depth": 1,
+    "column_start": 20
   },
   {
     "file_path": "src/consumer.ts",
@@ -33,6 +36,7 @@
     "before_pattern": "ProductCard",
     "after_pattern": "ProductCardNext",
     "location_kind": "reference",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 46
   }
 ]

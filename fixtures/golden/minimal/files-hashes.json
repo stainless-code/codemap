@@ -126,6 +126,36 @@
     "line_count": 11
   },
   {
+    "path": "src/bench/rename-complete/barrel.ts",
+    "content_hash": "feacbcd35401ea0e48805941ac48b3dc7c5408dc8e8484c7d1c00b83f2726962",
+    "language": "ts",
+    "line_count": 4
+  },
+  {
+    "path": "src/bench/rename-complete/consumer.ts",
+    "content_hash": "00cfaa181bb7c80d9066ab69ba39db8e71b1ddbcc0cea136b827865211aa5988",
+    "language": "ts",
+    "line_count": 12
+  },
+  {
+    "path": "src/bench/rename-complete/homonym.ts",
+    "content_hash": "8d6afe03e9229898129a6c409f22bbc802b318c049408b530c572b9419b83548",
+    "language": "ts",
+    "line_count": 7
+  },
+  {
+    "path": "src/bench/rename-complete/lib.ts",
+    "content_hash": "fc6744ef425b3ae1d13ab81cb7977ca0eca1581d41bb5faa0c21d96f8d35ab22",
+    "language": "ts",
+    "line_count": 13
+  },
+  {
+    "path": "src/bench/rename-complete/same-line.ts",
+    "content_hash": "e56e7a616a53a546d53fe494af8b9496a16b64165a9dd90ece7d42b1a28b93b1",
+    "language": "ts",
+    "line_count": 9
+  },
+  {
     "path": "src/bench/stale-multi-helpers.ts",
     "content_hash": "daf504ab7d2dff9a53564041e6660589e53a7adc2b5a9043512ec73e4545e99b",
     "language": "ts",

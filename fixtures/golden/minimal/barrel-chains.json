@@ -1,5 +1,21 @@
 [
   {
+    "from_file": "src/bench/rename-complete/barrel.ts",
+    "from_name": "renameMe",
+    "to_file": "src/bench/rename-complete/lib.ts",
+    "to_name": "renameMe",
+    "hops": 1,
+    "truncated": 0
+  },
+  {
+    "from_file": "src/bench/rename-complete/barrel.ts",
+    "from_name": "sameLineTarget",
+    "to_file": "src/bench/rename-complete/lib.ts",
+    "to_name": "sameLineTarget",
+    "hops": 1,
+    "truncated": 0
+  },
+  {
     "from_file": "src/components/shop/index.ts",
     "from_name": "ApiBridge",
     "to_file": "src/components/shop/ApiBridge.tsx",

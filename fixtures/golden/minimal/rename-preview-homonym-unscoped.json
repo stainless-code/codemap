@@ -6,7 +6,8 @@
     "before_pattern": "helper",
     "after_pattern": "worker",
     "location_kind": "import_specifier",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 9
   },
   {
     "file_path": "src/bench/homonym-consumer-a.ts",
@@ -15,7 +16,8 @@
     "before_pattern": "helper",
     "after_pattern": "worker",
     "location_kind": "call_site",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 9
   },
   {
     "file_path": "src/bench/homonym-consumer-b.ts",
@@ -24,7 +26,8 @@
     "before_pattern": "helper",
     "after_pattern": "worker",
     "location_kind": "import_specifier",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 9
   },
   {
     "file_path": "src/bench/homonym-consumer-b.ts",
@@ -33,7 +36,8 @@
     "before_pattern": "helper",
     "after_pattern": "worker",
     "location_kind": "call_site",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 9
   },
   {
     "file_path": "src/bench/homonym-helper-a.ts",
@@ -42,7 +46,8 @@
     "before_pattern": "helper",
     "after_pattern": "worker",
     "location_kind": "definition",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 16
   },
   {
     "file_path": "src/bench/homonym-helper-b.ts",
@@ -51,6 +56,7 @@
     "before_pattern": "helper",
     "after_pattern": "worker",
     "location_kind": "definition",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 16
   }
 ]

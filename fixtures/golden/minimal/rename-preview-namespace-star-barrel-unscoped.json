@@ -1,0 +1,42 @@
+[
+  {
+    "file_path": "src/bench/rename-complete/consumer.ts",
+    "line_start": 7,
+    "line_end": 7,
+    "before_pattern": "Lib.renameMe",
+    "after_pattern": "Lib.renameMeNext",
+    "location_kind": "namespace_member",
+    "chain_depth": 1,
+    "column_start": 20
+  },
+  {
+    "file_path": "src/bench/rename-complete/consumer.ts",
+    "line_start": 8,
+    "line_end": 8,
+    "before_pattern": "Hom.renameMe",
+    "after_pattern": "Hom.renameMeNext",
+    "location_kind": "namespace_member",
+    "chain_depth": 0,
+    "column_start": 21
+  },
+  {
+    "file_path": "src/bench/rename-complete/homonym.ts",
+    "line_start": 3,
+    "line_end": 6,
+    "before_pattern": "renameMe",
+    "after_pattern": "renameMeNext",
+    "location_kind": "definition",
+    "chain_depth": 0,
+    "column_start": 16
+  },
+  {
+    "file_path": "src/bench/rename-complete/lib.ts",
+    "line_start": 4,
+    "line_end": 8,
+    "before_pattern": "renameMe",
+    "after_pattern": "renameMeNext",
+    "location_kind": "definition",
+    "chain_depth": 0,
+    "column_start": 16
+  }
+]

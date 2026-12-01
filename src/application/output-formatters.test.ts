@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { applyDiffPayload } from "./apply-engine";
 import {
   buildBadgeSummary,
   buildCodeClimateFingerprint,
@@ -907,6 +908,186 @@ describe("formatDiff / formatDiffJson", () => {
     expect(payload.warnings.some((w: string) => w.includes("2 times"))).toBe(
       true,
     );
+  });
+
+  it("collapses several rows on one line into a single hunk", () => {
+    writeFileSync(
+      join(workDir, "src/same-line.ts"),
+      'import { foo } from "./m"; foo();\n',
+    );
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/same-line.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "barbar",
+          },
+          {
+            file_path: "src/same-line.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "barbar",
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks).toHaveLength(1);
+    expect(payload.files[0].hunks[0].lines).toEqual([
+      { type: "remove", text: 'import { foo } from "./m"; foo();' },
+      { type: "add", text: 'import { barbar } from "./m"; barbar();' },
+    ]);
+    // Both occurrences are edited — nothing left over to warn about.
+    expect(payload.files[0].hunks[0].ambiguity_count).toBe(0);
+    expect(payload.warnings).toEqual([]);
+    expect(payload.summary.hunks).toBe(1);
+  });
+
+  it("uses column_start to preview the addressed occurrence", () => {
+    writeFileSync(join(workDir, "src/cols.ts"), "mine.fn() + theirs.fn();\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/cols.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 19,
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks[0].lines[1].text).toBe(
+      "mine.fn() + theirs.run();",
+    );
+  });
+
+  it("marks a stale column stale instead of previewing another occurrence", () => {
+    // R1 lockstep: preview uses the same claimLineEdit as apply, so a stale
+    // column is stale (no fallback hunk), never a preview of the wrong site.
+    writeFileSync(join(workDir, "src/stale.ts"), "baz(); bar();\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/stale.ts",
+            line_start: 1,
+            before_pattern: "bar",
+            after_pattern: "qux",
+            column_start: 0,
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].stale).toBe(true);
+    expect(payload.files[0].hunks).toHaveLength(0);
+    expect(payload.summary.skipped).toBe(1);
+  });
+
+  it("warns about a row whose span another row on the line already owns", () => {
+    writeFileSync(join(workDir, "src/dup.ts"), "const foo = 1;\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/dup.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "bar",
+          },
+          {
+            file_path: "src/dup.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "baz",
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks).toHaveLength(1);
+    expect(payload.files[0].hunks[0].lines[1].text).toBe("const bar = 1;");
+    expect(
+      payload.warnings.some((w: string) =>
+        w.includes("duplicate edit on same line"),
+      ),
+    ).toBe(true);
+    // Apply aborts the whole run on this conflict — the file is not clean.
+    expect(payload.files[0].stale).toBe(true);
+    expect(payload.summary.skipped).toBe(1);
+  });
+
+  it("claims column-hinted rows first, matching what apply writes", () => {
+    writeFileSync(join(workDir, "src/order.ts"), "foo(foo);\nfoo(foo);\n");
+    const rows = [1, 2].flatMap((line_start) => [
+      {
+        file_path: "src/order.ts",
+        line_start,
+        before_pattern: "foo",
+        after_pattern: "unhinted",
+      },
+      {
+        file_path: "src/order.ts",
+        line_start,
+        before_pattern: "foo",
+        after_pattern: "hinted",
+        column_start: 0,
+      },
+    ]);
+    const payload = JSON.parse(formatDiffJson({ projectRoot: workDir, rows }));
+    expect(payload.warnings).toEqual([]);
+    expect(
+      payload.files[0].hunks.map(
+        (h: { old_start: number; lines: { text: string }[] }) => [
+          h.old_start,
+          h.lines[1]!.text,
+        ],
+      ),
+    ).toEqual([
+      [1, "hinted(unhinted);"],
+      [2, "hinted(unhinted);"],
+    ]);
+    const applied = applyDiffPayload({
+      rows,
+      projectRoot: workDir,
+      dryRun: false,
+    });
+    expect(applied.conflicts).toEqual([]);
+    expect(readFileSync(join(workDir, "src/order.ts"), "utf8")).toBe(
+      "hinted(unhinted);\nhinted(unhinted);\n",
+    );
+  });
+
+  it("does not count an occurrence another pattern's row owns as ambiguous", () => {
+    writeFileSync(join(workDir, "src/span.ts"), "L.fn(fn);\n");
+    const payload = JSON.parse(
+      formatDiffJson({
+        projectRoot: workDir,
+        rows: [
+          {
+            file_path: "src/span.ts",
+            line_start: 1,
+            before_pattern: "L.fn",
+            after_pattern: "L.run",
+            column_start: 0,
+          },
+          {
+            file_path: "src/span.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 5,
+          },
+        ],
+      }),
+    );
+    expect(payload.files[0].hunks[0].ambiguity_count).toBe(0);
+    expect(payload.warnings).toEqual([]);
   });
 
   it("marks missing rows when source file is gone", () => {

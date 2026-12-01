@@ -18,7 +18,7 @@ const SPIKE_SQL = readFileSync(
 );
 
 describe("spike-crap-reachability (fixtures/minimal)", () => {
-  it("assigns 85/40/0% tiers to 1/4/41 function-shaped symbols", async () => {
+  it("assigns 85/40/0% tiers to 8/5/44 function-shaped symbols", async () => {
     await $`bun src/index.ts --full --root ${fixtureRoot}`
       .cwd(REPO_ROOT)
       .quiet();
@@ -33,6 +33,6 @@ describe("spike-crap-reachability (fixtures/minimal)", () => {
     );
     expect(byTier[85]).toBe(8);
     expect(byTier[40]).toBe(5);
-    expect(byTier[0]).toBe(41);
+    expect(byTier[0]).toBe(44);
   });
 });

@@ -1,5 +1,11 @@
 [
   {
+    "path": "src/bench/rename-complete/barrel.ts",
+    "language": "ts",
+    "is_barrel": 1,
+    "has_side_effects": 0
+  },
+  {
     "path": "src/components/shop/index.ts",
     "language": "ts",
     "is_barrel": 1,

@@ -785,6 +785,254 @@ describe("applyDiffPayload", () => {
     });
   });
 
+  describe("same-line edits (column-addressed, applied right-to-left)", () => {
+    it("renames two occurrences on one line when two rows target it", () => {
+      // Pre-fix this aborted the whole run with `duplicate edit on same line`:
+      // `import { foo } from "./m"; foo();` is a legitimate rename shape
+      // (import specifier row + call-site row on the same line).
+      const root = tmpProject();
+      writeSource(root, "x.ts", 'import { foo } from "./m"; foo();\n');
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "x.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "barbar",
+          },
+          {
+            file_path: "x.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "barbar",
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(result.summary.rows_applied).toBe(2);
+      expect(readSource(root, "x.ts")).toBe(
+        'import { barbar } from "./m"; barbar();\n',
+      );
+    });
+
+    it("renames distinct patterns on one line in either row order", () => {
+      const root = tmpProject();
+      writeSource(root, "a.ts", "const foo = helper();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "helperTwo",
+          },
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "bar",
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(readSource(root, "a.ts")).toBe("const bar = helperTwo();\n");
+    });
+
+    it("uses an explicit column_start to pick the addressed occurrence", () => {
+      // Two homonyms on one line: only the second is the target symbol.
+      const root = tmpProject();
+      writeSource(root, "b.ts", "other.fn() + mine.fn();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "b.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 18,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(readSource(root, "b.ts")).toBe("other.fn() + mine.run();\n");
+    });
+
+    it("conflicts on a stale column instead of falling back to the pattern", () => {
+      // R1: a row with column_start claims only at that exact column. When the
+      // line no longer holds the pattern there it is `line content drifted` —
+      // never a scan to another occurrence (wrong edit > no edit).
+      const root = tmpProject();
+      writeSource(root, "c.ts", "mine.fn();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "c.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 0,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "c.ts")).toBe("mine.fn();\n");
+    });
+
+    it("conflicts on a stale column rather than editing a string literal elsewhere on the line", () => {
+      // R1 string-literal case: the `L?.fn` row's column points at `L!.fn`
+      // (no match at that column) while the same text appears inside a string.
+      // The scan fallback used to rewrite the string; now it conflicts and
+      // the string is unchanged.
+      const root = tmpProject();
+      writeSource(root, "a.ts", 'const r = L!.fn; const label = "L?.fn";\n');
+      // Column of `L` in `L!.fn` (0-based): "const r = " is 10 chars.
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "L?.fn",
+            after_pattern: "L?.renamed",
+            column_start: 10,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "a.ts")).toBe(
+        'const r = L!.fn; const label = "L?.fn";\n',
+      );
+    });
+
+    it("still reports drift when the pattern is gone from the line", () => {
+      const root = tmpProject();
+      writeSource(root, "e.ts", "mine.run();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "e.ts",
+            line_start: 1,
+            before_pattern: "fn",
+            after_pattern: "run",
+            column_start: 5,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "e.ts")).toBe("mine.run();\n");
+    });
+
+    it("refuses truly overlapping edits and writes nothing", () => {
+      const root = tmpProject();
+      writeSource(root, "d.ts", "const foo = 1;\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "d.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "bar",
+            column_start: 6,
+          },
+          {
+            file_path: "d.ts",
+            line_start: 1,
+            before_pattern: "oo",
+            after_pattern: "zz",
+            column_start: 7,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("duplicate edit on same line");
+      expect(readSource(root, "d.ts")).toBe("const foo = 1;\n");
+    });
+
+    it("resolves a column-hinted row before an unhinted row on the same line", () => {
+      // Reviewer finding 2: the unhinted row must not steal the span the
+      // later hinted row addresses; the unhinted row takes a free occurrence.
+      const root = tmpProject();
+      writeSource(root, "a.ts", "foo(); foo();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "bar",
+          },
+          {
+            file_path: "a.ts",
+            line_start: 1,
+            before_pattern: "foo",
+            after_pattern: "baz",
+            column_start: 0,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(true);
+      expect(result.conflicts).toEqual([]);
+      expect(readSource(root, "a.ts")).toBe("baz(); bar();\n");
+    });
+
+    it("conflicts when an explicit column is stale rather than renaming the second call", () => {
+      // R1 stale-column case: `bar(); bar()` became `baz(); bar()`. A row for
+      // column 0 must conflict, never silently rename the second call.
+      const root = tmpProject();
+      writeSource(root, "f.ts", "baz(); bar();\n");
+
+      const result = applyDiffPayload({
+        rows: [
+          {
+            file_path: "f.ts",
+            line_start: 1,
+            before_pattern: "bar",
+            after_pattern: "qux",
+            column_start: 0,
+          },
+        ],
+        projectRoot: root,
+        dryRun: false,
+      });
+
+      expect(result.applied).toBe(false);
+      expect(result.conflicts[0]?.reason).toBe("line content drifted");
+      expect(readSource(root, "f.ts")).toBe("baz(); bar();\n");
+    });
+  });
+
   describe("same-line ambiguity (F3 — documented limitation)", () => {
     it("rewrites only the first occurrence on a line — matches buildDiffJson", () => {
       // Pins current behaviour so a future engine change lands as a deliberate
