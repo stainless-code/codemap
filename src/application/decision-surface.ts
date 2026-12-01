@@ -98,6 +98,15 @@ export interface DecisionSurfaceDocument {
   recipe: DecisionSurfaceRecipe;
   /** Normalised params: sorted keys, canonical value strings. */
   params: Record<string, string>;
+  /**
+   * The declared param names in the binding order of `recipe.sql`'s `?`
+   * placeholders — the order {@link resolveRecipeParams} bound them when the
+   * surface was written. `params` alone cannot recover it (sorted keys lose
+   * positions), so `verify` replays in this order even if the recipe's
+   * declaration has since been reordered. Always recorded, including the
+   * zero/one-param cases, for uniformity.
+   */
+  param_order: string[];
   index: DecisionSurfaceIndexRevision;
   row_count: number;
   rows: DecisionSurfaceRow[];
@@ -272,6 +281,8 @@ export function buildDecisionSurface(opts: {
   sql: string;
   identity?: readonly string[] | undefined;
   params: Record<string, string>;
+  /** Declared param names in `?` binding order; see {@link DecisionSurfaceDocument}. */
+  param_order: readonly string[];
   rows: readonly unknown[];
   fileHashes: ReadonlyMap<string, string>;
   index: DecisionSurfaceIndexRevision;
@@ -308,6 +319,7 @@ export function buildDecisionSurface(opts: {
       identity: opts.identity === undefined ? null : [...opts.identity],
     },
     params: opts.params,
+    param_order: [...opts.param_order],
     index: opts.index,
     row_count: rows.length,
     rows,
@@ -402,6 +414,9 @@ export function writeDecisionSurfaceForQuery(opts: {
     opts.declaredParams,
     opts.resolvedParams,
   );
+  // `?` placeholders bind positionally in declaration order (resolveRecipeParams
+  // iterates `declared`), so the recorded order is the declaration itself.
+  const param_order = (opts.declaredParams ?? []).map((param) => param.name);
   let doc: DecisionSurfaceDocument;
   let surfaceRows: Record<string, unknown>[] = [];
   try {
@@ -419,6 +434,7 @@ export function writeDecisionSurfaceForQuery(opts: {
         sql: opts.sql,
         identity: opts.identity,
         params,
+        param_order,
         rows: filtered,
         fileHashes: getAllFileHashes(db),
         index: readIndexRevision(db, opts.commit),

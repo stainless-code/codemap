@@ -24,6 +24,7 @@ function makeSurface(
   opts: {
     rows?: Record<string, unknown>[];
     params?: Record<string, string>;
+    param_order?: string[] | undefined;
     recipeId?: string | null;
     identity?: string[] | undefined;
     fileHash?: string;
@@ -34,6 +35,7 @@ function makeSurface(
     sql: "SELECT file_path, name, kind, line_start FROM symbols",
     identity: opts.identity,
     params: opts.params ?? {},
+    param_order: opts.param_order ?? [],
     rows: opts.rows ?? [ROW],
     fileHashes: new Map([["src/entry.ts", opts.fileHash ?? "hash-a"]]),
     index: {
@@ -298,6 +300,7 @@ describe("resolveSurfaceBinds", () => {
     const surface = makeSurface({
       recipeId: "find-symbol-definitions",
       params: { name: "entry" },
+      param_order: ["name"],
     });
     expect(resolveSurfaceBinds(surface)).toEqual({
       ok: true,
@@ -308,22 +311,29 @@ describe("resolveSurfaceBinds", () => {
   // The replay binds the *recorded* SQL, so bind order must follow the order
   // the surface recorded (`param_order`), not the recipe's current
   // declaration order. Two-parameter recipe: declares [name, file_path].
-  function multiParamSurface(): DecisionSurfaceDocument {
+  function multiParamSurface(param_order?: string[]): DecisionSurfaceDocument {
     return makeSurface({
       recipeId: "find-symbol-references",
       params: { name: "entry", file_path: "src/entry.ts" },
+      param_order: param_order ?? ["name", "file_path"],
     });
   }
 
   it("refuses a multi-param surface with no recorded parameter order", () => {
-    const resolved = resolveSurfaceBinds(multiParamSurface());
+    // A surface written before `param_order` existed — or hand-cut — carries
+    // no field at all; with 2+ params its placeholder order is unknowable.
+    const surface = multiParamSurface();
+    delete (surface as { param_order?: string[] }).param_order;
+    const resolved = resolveSurfaceBinds(surface);
     expect(resolved.ok).toBe(false);
-    if (!resolved.ok) expect(resolved.error).toContain("parameter order");
+    if (!resolved.ok) {
+      expect(resolved.error).toContain("parameter order");
+      expect(resolved.error).toContain("codemap query --surface");
+    }
   });
 
   it("binds in the recorded order when the surface records one", () => {
-    const surface = multiParamSurface();
-    (surface as { param_order?: string[] }).param_order = ["file_path", "name"];
+    const surface = multiParamSurface(["file_path", "name"]);
     expect(resolveSurfaceBinds(surface)).toEqual({
       ok: true,
       values: ["src/entry.ts", "entry"],
@@ -331,15 +341,14 @@ describe("resolveSurfaceBinds", () => {
   });
 
   it("refuses a recorded order that does not match the declaration", () => {
-    const surface = multiParamSurface();
-    (surface as { param_order?: string[] }).param_order = ["name"];
+    const surface = multiParamSurface(["name"]);
     const resolved = resolveSurfaceBinds(surface);
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) expect(resolved.error).toContain("parameter order");
   });
 
   it("refuses a malformed recorded order", () => {
-    const surface = multiParamSurface();
+    const surface = multiParamSurface(["name", "file_path"]);
     (surface as { param_order?: unknown }).param_order = "name,file_path";
     const resolved = resolveSurfaceBinds(surface);
     expect(resolved.ok).toBe(false);

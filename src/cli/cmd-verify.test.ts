@@ -531,9 +531,10 @@ describe("codemap verify", () => {
         param_order?: string[];
         rows: { signal_id: string }[];
       }>(path);
+      // The writer records the binding order of the `?` placeholders — the
+      // replay below uses it as written, with no hand-edit.
+      expect(doc.param_order).toEqual(["name", "file_path"]);
       const signalId = doc.rows[0]!.signal_id;
-      doc.param_order = ["name", "file_path"];
-      writeFileSync(path, JSON.stringify(doc));
 
       // The declaration order swaps after the surface was written. Binding in
       // the new order would swap the values and lose the row; the recorded
@@ -542,6 +543,59 @@ describe("codemap verify", () => {
         join(recipes, "by-two.md"),
         frontmatter("file_path", "name"),
       );
+      const verified = verify(
+        root,
+        "--surface",
+        path,
+        "--cite",
+        signalId,
+        "--json",
+      );
+      expect(verified.exitCode, verified.stdout).toBe(0);
+      expect(verified.json?.counts).toEqual({
+        total: 1,
+        valid: 1,
+        stale: 0,
+        unknown: 0,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("verifies a multi-parameter surface end to end, with no hand-edited order", () => {
+    const root = makeProject();
+    try {
+      const recipes = join(root, ".codemap", "recipes");
+      writeFileSync(
+        join(recipes, "by-two.sql"),
+        "SELECT file_path, name FROM symbols WHERE name = ? AND file_path = ? ORDER BY file_path",
+      );
+      writeFileSync(
+        join(recipes, "by-two.md"),
+        "---\nparams:\n  - name: name\n    type: string\n    required: true\n  - name: file_path\n    type: string\n    required: true\n---\nSymbols by name and file.\n",
+      );
+      const path = join(root, ".codemap", "surfaces", "by-two.json");
+      const written = run(
+        root,
+        "query",
+        "--json",
+        "--recipe",
+        "by-two",
+        "--params",
+        "name=entry,file_path=src/entry.ts",
+        "--surface",
+        path,
+      );
+      expect(written.exitCode, written.stderr).toBe(0);
+      const doc = readJson<{
+        param_order?: string[];
+        rows: { signal_id: string }[];
+      }>(path);
+      // The writer records the binding order of the `?` placeholders.
+      expect(doc.param_order).toEqual(["name", "file_path"]);
+      const signalId = doc.rows[0]!.signal_id;
+
       const verified = verify(
         root,
         "--surface",
@@ -587,8 +641,15 @@ describe("codemap verify", () => {
         path,
       );
       expect(written.exitCode, written.stderr).toBe(0);
-      const signalId = readJson<{ rows: { signal_id: string }[] }>(path)
-        .rows[0]!.signal_id;
+      // Simulate a surface written before the field existed (or hand-cut):
+      // strip the recorded order the writer now always writes.
+      const doc = readJson<{
+        param_order?: string[];
+        rows: { signal_id: string }[];
+      }>(path);
+      const signalId = doc.rows[0]!.signal_id;
+      delete doc.param_order;
+      writeFileSync(path, JSON.stringify(doc));
       const verified = verify(
         root,
         "--surface",
@@ -599,6 +660,7 @@ describe("codemap verify", () => {
       );
       expect(verified.exitCode).toBe(2);
       expect(String(verified.json?.error)).toContain("parameter order");
+      expect(String(verified.json?.error)).toContain("codemap query --surface");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

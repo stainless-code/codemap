@@ -293,11 +293,11 @@ export type ResolvedSurfaceBinds =
 /**
  * The parameter order a surface records for its replay, if it carries one.
  *
- * Surfaces written by builds that record the declaration order carry a
- * `param_order` array naming every declared param in the order `?`
- * placeholders were bound when the surface was written. It is read
- * defensively — the document type does not (yet) declare the field — and
- * any shape other than an exact permutation of the declared names is a
+ * Every surface written by `codemap query --surface` records a `param_order`
+ * array naming every declared param in the order `?` placeholders were bound
+ * when the surface was written. It is still read defensively — a surface
+ * written by a build before the field existed (or hand-cut) may lack it —
+ * and any shape other than an exact permutation of the declared names is a
  * config error, never a guess.
  */
 function readRecordedParamOrder(surface: DecisionSurfaceDocument): unknown {
@@ -426,6 +426,7 @@ export function rerunSurfaceRows(opts: {
           sql: opts.surface.recipe.sql,
           identity: opts.surface.recipe.identity ?? undefined,
           params: opts.surface.params,
+          param_order: opts.surface.param_order ?? [],
           rows,
           fileHashes: getAllFileHashes(db),
           index: readIndexRevision(db, opts.commit),
