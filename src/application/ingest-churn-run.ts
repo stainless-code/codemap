@@ -12,6 +12,7 @@ import {
 } from "../db";
 import type { FileChurnRow } from "../db";
 import type { CodemapDatabase } from "../sqlite-db";
+import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 import { toProjectRelative } from "./validate-engine";
 
 export interface IngestChurnRunOk {
@@ -164,10 +165,14 @@ export function parseChurnJsonPayload(raw: unknown): FileChurnRow[] {
 /**
  * Read, parse and normalize a churn JSON payload. Writes nothing, so a caller
  * can ask what the payload would contribute before replacing anything.
+ *
+ * `confineToRoot` (MCP / HTTP) refuses a payload path outside the project root
+ * before any read; the CLI and config `churn.file` leave it unset.
  */
 function loadChurnPayload(
   projectRoot: string,
   path: string,
+  confineToRoot = false,
 ):
   | {
       ok: true;
@@ -176,15 +181,35 @@ function loadChurnPayload(
       normalized: FileChurnRow[];
     }
   | { ok: false; error: string } {
-  const absPath = isAbsolute(path) ? path : resolve(projectRoot, path);
+  let absPath: string;
+  if (confineToRoot) {
+    const confined = resolveConfinedPayloadPath(projectRoot, path);
+    if (!confined.ok) {
+      return {
+        ok: false,
+        error: `codemap ingest-churn: payload path "${path}" refused — ${confined.reason}. Server transports only read payloads inside the project root; run \`codemap ingest-churn\` locally for files elsewhere.`,
+      };
+    }
+    absPath = confined.absPath;
+  } else {
+    absPath = isAbsolute(path) ? path : resolve(projectRoot, path);
+  }
   if (!existsSync(absPath)) {
     return { ok: false, error: `churn file not found: ${absPath}` };
   }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(readFileSync(absPath, "utf-8")) as unknown;
+  } catch {
+    // Parser messages quote the offending input — report the path only.
+    return {
+      ok: false,
+      error: `codemap ingest-churn: ${absPath} is not valid JSON.`,
+    };
+  }
   let rows: FileChurnRow[];
   try {
-    rows = parseChurnJsonPayload(
-      JSON.parse(readFileSync(absPath, "utf-8")) as unknown,
-    );
+    rows = parseChurnJsonPayload(payload);
   } catch (err) {
     return {
       ok: false,
@@ -250,12 +275,25 @@ export function previewConfigChurnPaths(options: {
  * non-empty index is refused with the preserved set untouched: a mis-pointed
  * payload must never wipe manual churn that currently applies. Rows that
  * normalize outside the project root are dropped, never stored.
+ *
+ * `confineToRoot` is set by the MCP / HTTP handlers: a caller-supplied payload
+ * path must resolve inside the project root, and is refused before any read
+ * otherwise. The CLI leaves it unset — the user can already read those files.
  */
 export function ingestChurnFromJsonFile(
   db: CodemapDatabase,
-  options: { projectRoot: string; path: string; manual?: boolean },
+  options: {
+    projectRoot: string;
+    path: string;
+    manual?: boolean;
+    confineToRoot?: boolean;
+  },
 ): IngestChurnRunResult {
-  const loaded = loadChurnPayload(options.projectRoot, options.path);
+  const loaded = loadChurnPayload(
+    options.projectRoot,
+    options.path,
+    options.confineToRoot === true,
+  );
   if (!loaded.ok) return { ok: false, error: loaded.error };
   const { rows, normalized, absPath } = loaded;
   const indexed = new Set(

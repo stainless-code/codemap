@@ -22,7 +22,12 @@ import {
 } from "../db";
 import { hashContent } from "../hash";
 import { initCodemap } from "../runtime";
+import {
+  createOutsidePayload,
+  linkOutside,
+} from "../test-helpers/outside-payload";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { canCreateSymlinks } from "../test/symlink-capable";
 import { assembleMcpInstructions } from "./agent-content";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import {
@@ -2696,4 +2701,135 @@ it("advertises gate as read-only and idempotent when allowlisted", async () => {
   } finally {
     await server.close();
   }
+});
+
+describe("MCP server — ingest payload confinement (#397)", () => {
+  it.skipIf(!canCreateSymlinks())(
+    "ingest_churn refuses payload paths that escape the project root",
+    async () => {
+      const outside = createOutsidePayload(
+        benchDir,
+        "churn.json",
+        "SECRET-CHURN-BYTES not json",
+      );
+      linkOutside(benchDir, "escalate-churn.json", outside.absPath);
+      const { client, server } = await makeClient();
+      try {
+        for (const path of [
+          outside.escapePath,
+          outside.absPath,
+          "escalate-churn.json",
+        ]) {
+          const r = await client.callTool({
+            name: "ingest_churn",
+            arguments: { path },
+          });
+          expect((r as { isError?: boolean }).isError).toBe(true);
+          const body = readJson(r) as { error: string };
+          expect(body.error).toMatch(/project root/);
+          expect(body.error).not.toMatch(/not valid JSON/);
+          expect(body.error).not.toContain("SECRET-CHURN-BYTES");
+        }
+        const db = openDb();
+        try {
+          const rows =
+            db
+              .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
+              .get()?.c ?? 0;
+          expect(rows).toBe(0);
+        } finally {
+          closeDb(db);
+        }
+      } finally {
+        await server.close();
+        rmSync(outside.dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("ingest_churn parse errors never echo file content", async () => {
+    writeFileSync(join(benchDir, "bad-churn.json"), "SECRET-CHURN-BYTES");
+    const { client, server } = await makeClient();
+    try {
+      const r = await client.callTool({
+        name: "ingest_churn",
+        arguments: { path: "bad-churn.json" },
+      });
+      expect((r as { isError?: boolean }).isError).toBe(true);
+      const body = readJson(r) as { error: string };
+      expect(body.error).toMatch(/not valid JSON/);
+      expect(body.error).not.toContain("SECRET-CHURN-BYTES");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it.skipIf(!canCreateSymlinks())(
+    "ingest_coverage refuses payload paths that escape the project root",
+    async () => {
+      const outside = createOutsidePayload(
+        benchDir,
+        "coverage-final.json",
+        "SECRET-COVERAGE-BYTES not json",
+      );
+      linkOutside(benchDir, "escalate-coverage.json", outside.absPath);
+      const { client, server } = await makeClient();
+      try {
+        for (const path of [
+          outside.escapePath,
+          outside.absPath,
+          "escalate-coverage.json",
+        ]) {
+          const r = await client.callTool({
+            name: "ingest_coverage",
+            arguments: { path },
+          });
+          expect((r as { isError?: boolean }).isError).toBe(true);
+          const body = readJson(r) as { error: string };
+          expect(body.error).toMatch(/project root/);
+          expect(body.error).not.toMatch(/not valid JSON/);
+          expect(body.error).not.toContain("SECRET-COVERAGE-BYTES");
+        }
+        const runtime = await client.callTool({
+          name: "ingest_coverage",
+          arguments: { path: outside.dir, runtime: true },
+        });
+        expect((runtime as { isError?: boolean }).isError).toBe(true);
+        expect((readJson(runtime) as { error: string }).error).toMatch(
+          /project root/,
+        );
+      } finally {
+        await server.close();
+        rmSync(outside.dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("ingest_coverage parse errors never echo file content", async () => {
+    writeFileSync(
+      join(benchDir, "bad-coverage-final.json"),
+      "SECRET-COVERAGE-BYTES",
+    );
+    const v8Dir = join(benchDir, "bad-v8");
+    mkdirSync(v8Dir);
+    writeFileSync(join(v8Dir, "coverage-1.json"), "SECRET-COVERAGE-BYTES");
+    const { client, server } = await makeClient();
+    try {
+      for (const args of [
+        { path: "bad-coverage-final.json" },
+        { path: "bad-v8", runtime: true },
+      ]) {
+        const r = await client.callTool({
+          name: "ingest_coverage",
+          arguments: args,
+        });
+        expect((r as { isError?: boolean }).isError).toBe(true);
+        const body = readJson(r) as { error: string };
+        expect(body.error).toMatch(/not valid JSON/);
+        expect(body.error).not.toContain("SECRET-COVERAGE-BYTES");
+      }
+    } finally {
+      await server.close();
+    }
+  });
 });

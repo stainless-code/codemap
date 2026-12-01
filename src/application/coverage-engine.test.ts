@@ -1,5 +1,6 @@
-import { describe, expect, it } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { describe, expect, it, spyOn } from "bun:test";
+import * as fs from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,6 +13,11 @@ import {
   insertSymbols,
 } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
+import {
+  createOutsidePayload,
+  linkOutside,
+} from "../test-helpers/outside-payload";
+import { canCreateSymlinks } from "../test/symlink-capable";
 import {
   ingestIstanbul,
   ingestLcov,
@@ -430,6 +436,51 @@ describe("coverage-engine", () => {
       }
     });
 
+    it("counts an out-of-root file path as skipped.outside_root and never reads it", () => {
+      const db = setupDb();
+      try {
+        insertFile(db, indexedFile("src/lib/cache.ts"));
+        insertSymbols(db, [fnSym("src/lib/cache.ts", "get", 9, 15)]);
+        const readSpy = spyOn(fs, "readFileSync");
+        try {
+          const result = ingestIstanbul({
+            db,
+            projectRoot: PROJECT_ROOT,
+            sourcePath: "/repo/coverage-final.json",
+            payload: {
+              "/etc/passwd": {
+                path: "/etc/passwd",
+                statementMap: {
+                  "0": {
+                    start: { line: 1, column: 0 },
+                    end: { line: 1, column: 1 },
+                  },
+                },
+                s: { "0": 1 },
+              },
+              "/repo/src/lib/cache.ts": {
+                path: "/repo/src/lib/cache.ts",
+                statementMap: {
+                  "0": {
+                    start: { line: 10, column: 0 },
+                    end: { line: 10, column: 1 },
+                  },
+                },
+                s: { "0": 1 },
+              },
+            },
+          });
+          expect(readSpy.mock.calls.length).toBe(0);
+          expect(result.skipped.outside_root).toBe(1);
+          expect(result.ingested).toEqual({ symbols: 1, files: 1 });
+        } finally {
+          readSpy.mockRestore();
+        }
+      } finally {
+        closeDb(db);
+      }
+    });
+
     it("tolerates malformed file entries (missing statementMap or s)", () => {
       const db = setupDb();
       try {
@@ -552,6 +603,36 @@ describe("coverage-engine", () => {
           payload: lcov,
         });
         expect(result.ingested.symbols).toBe(1);
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    it("counts an out-of-root SF: path as skipped.outside_root and never reads it", () => {
+      const db = lcovDb();
+      try {
+        const readSpy = spyOn(fs, "readFileSync");
+        try {
+          const result = ingestLcov({
+            db,
+            projectRoot: PROJECT_ROOT,
+            sourcePath: "/repo/lcov.info",
+            payload: [
+              "SF:/etc/passwd",
+              "DA:1,1",
+              "end_of_record",
+              "SF:/repo/src/api/client.ts",
+              "DA:6,3",
+              "end_of_record",
+              "",
+            ].join("\n"),
+          });
+          expect(readSpy.mock.calls.length).toBe(0);
+          expect(result.skipped.outside_root).toBe(1);
+          expect(result.ingested.files).toBe(1);
+        } finally {
+          readSpy.mockRestore();
+        }
       } finally {
         closeDb(db);
       }
@@ -759,6 +840,131 @@ describe("coverage-engine", () => {
           ],
         });
         expect(result.ingested).toEqual({ symbols: 0, files: 0 });
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    it("skips a script url outside the project root without reading it (#397)", () => {
+      const { root } = makeTempProject("function a() {}\n");
+      const outside = createOutsidePayload(
+        root,
+        "secret.js",
+        "SECRET SCRIPT SOURCE — must never be opened\n",
+      );
+      const db = setupDb();
+      const readSpy = spyOn(fs, "readFileSync");
+      try {
+        insertFile(db, { ...indexedFile("src/a.ts"), language: "js" });
+        insertSymbols(db, [fnSym("src/a.ts", "a", 1, 1)]);
+        const result = ingestV8({
+          db,
+          projectRoot: root,
+          sourcePath: join(root, ".cov"),
+          scripts: [
+            {
+              scriptId: "1",
+              url: pathToFileURL(outside.absPath).toString(),
+              functions: [
+                {
+                  functionName: "leak",
+                  isBlockCoverage: false,
+                  ranges: [{ startOffset: 0, endOffset: 10, count: 1 }],
+                },
+              ],
+            },
+          ],
+        });
+        // Refused before the read: the payload named it, the root did not.
+        expect(readSpy.mock.calls.length).toBe(0);
+        expect(result.ingested).toEqual({ symbols: 0, files: 0 });
+        expect(result.skipped.outside_root).toBe(1);
+        expect(result.skipped.unmatched_files).toBe(1);
+      } finally {
+        readSpy.mockRestore();
+        closeDb(db);
+        rmSync(outside.dir, { recursive: true, force: true });
+      }
+    });
+
+    it.skipIf(!canCreateSymlinks())(
+      "skips an in-root script path that is a symlink out of the root (#397)",
+      () => {
+        const { root } = makeTempProject("function a() {}\n");
+        const outside = createOutsidePayload(
+          root,
+          "secret.js",
+          "SECRET SCRIPT SOURCE — must never be opened\n",
+        );
+        const link = linkOutside(
+          root,
+          join("src", "linked.js"),
+          outside.absPath,
+        );
+        const db = setupDb();
+        const readSpy = spyOn(fs, "readFileSync");
+        try {
+          insertFile(db, { ...indexedFile("src/linked.js"), language: "js" });
+          const result = ingestV8({
+            db,
+            projectRoot: root,
+            sourcePath: join(root, ".cov"),
+            scripts: [
+              {
+                scriptId: "1",
+                url: pathToFileURL(link).toString(),
+                functions: [
+                  {
+                    functionName: "leak",
+                    isBlockCoverage: false,
+                    ranges: [{ startOffset: 0, endOffset: 10, count: 1 }],
+                  },
+                ],
+              },
+            ],
+          });
+          expect(readSpy.mock.calls.length).toBe(0);
+          expect(result.ingested).toEqual({ symbols: 0, files: 0 });
+          expect(result.skipped.outside_root).toBe(1);
+        } finally {
+          readSpy.mockRestore();
+          closeDb(db);
+          rmSync(outside.dir, { recursive: true, force: true });
+        }
+      },
+    );
+
+    it("ingests an in-root script url and reports outside_root: 0 (#397)", () => {
+      const source = "function a() { return 1; }\n";
+      const { root, url } = makeTempProject(source);
+
+      const db = setupDb();
+      try {
+        insertFile(db, { ...indexedFile("src/a.ts"), language: "ts" });
+        insertSymbols(db, [fnSym("src/a.ts", "a", 1, 1)]);
+
+        const result = ingestV8({
+          db,
+          projectRoot: root,
+          sourcePath: join(root, ".cov"),
+          scripts: [
+            {
+              scriptId: "1",
+              url,
+              functions: [
+                {
+                  functionName: "a",
+                  isBlockCoverage: false,
+                  ranges: [
+                    { startOffset: 0, endOffset: source.length, count: 1 },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        expect(result.ingested).toEqual({ symbols: 1, files: 1 });
+        expect(result.skipped.outside_root).toBe(0);
       } finally {
         closeDb(db);
       }
