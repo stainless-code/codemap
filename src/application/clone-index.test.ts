@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
+import { getMeta, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
 import { parseWorkerInput } from "../parse-worker-core";
 import { configureResolver } from "../resolver";
@@ -352,6 +353,41 @@ describe("clone detection is opt-in", () => {
       configure();
       await runCodemapIndex(db, { mode: "incremental", quiet: true });
       expect(cloneRecipeRows(db)).toHaveLength(2);
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("records a token version so a pre-#420 settings record forces a rebuild (#420)", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    try {
+      db = openCodemapDatabase(":memory:");
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        }),
+      );
+      configureResolver(root, null);
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      const settings = JSON.parse(
+        getMeta(db, "clones_settings") ?? "null",
+      ) as unknown[];
+      expect(settings).toHaveLength(4);
+      expect(settings[0]).toBe(true);
+      expect(settings[1]).toBe(40);
+      expect(settings[2]).toBe("strict");
+
+      // Simulate an index built with the old tokens: its stored record has no
+      // version, so the settings check must promote this incremental run.
+      setMeta(db, "clones_settings", JSON.stringify([true, 40, "strict"]));
+      const result = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect(result.mode).toBe("full");
     } finally {
       if (db) closeQuietly(db);
       rmSync(root, { recursive: true, force: true });

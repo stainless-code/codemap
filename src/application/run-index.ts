@@ -16,6 +16,7 @@ import {
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
+import { CLONE_TOKEN_VERSION } from "../extractors/clone-tokens";
 
 /** `meta` key recording the clone settings the derived pass was built with. */
 const META_CLONES_SETTINGS_KEY = "clones_settings";
@@ -103,14 +104,17 @@ function detectClonesToggleChange(
 /**
  * `meta` value for {@link META_CLONES_SETTINGS_KEY}: the clone settings the
  * cached stream table + derived groups were built with — `[enabled, minTokens,
- * mode]`. Kept in `run-index` (not `db.ts`) to stay within the clone-toggle
- * scope; a later cleanup may move it next to `META_CLONES_ENABLED_KEY`.
+ * mode, tokenVersion]`. The version is part of the value so a stream-format
+ * change forces a rebuild and old and new streams never mix (#420). Kept in
+ * `run-index` (not `db.ts`) to stay within the clone-toggle scope; a later
+ * cleanup may move it next to `META_CLONES_ENABLED_KEY`.
  */
 function clonesSettingsValue(config: IndexContext["config"]): string {
   return JSON.stringify([
     config.clones.enabled,
     config.clones.minTokens,
     config.clones.mode,
+    CLONE_TOKEN_VERSION,
   ]);
 }
 
