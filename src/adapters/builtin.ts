@@ -15,7 +15,9 @@ const TS_JS_EXT = new Set([
 ]);
 
 function parseTsJs(ctx: ParseContext): ParsedFilePayload {
-  const data = extractFileData(ctx.absPath, ctx.source, ctx.relPath);
+  const data = extractFileData(ctx.absPath, ctx.source, ctx.relPath, {
+    collectCloneTokens: ctx.collectCloneTokens === true,
+  });
   return {
     category: "ts",
     parseErrors: data.parseErrors,
@@ -44,6 +46,9 @@ function parseTsJs(ctx: ParseContext): ParsedFilePayload {
     decorators: data.decorators,
     jsdocTags: data.jsdocTags,
     hasSideEffects: data.hasSideEffects,
+    ...(data.cloneTokens !== undefined
+      ? { cloneTokens: data.cloneTokens }
+      : {}),
   };
 }
 

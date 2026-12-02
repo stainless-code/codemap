@@ -17,6 +17,8 @@ export interface WorkerInput {
   projectRoot: string;
   /** Tees `source` into `parsed.content` for the indexer's `source_fts` write. */
   fts5Enabled?: boolean;
+  /** Emits the normalised token stream for `clones.enabled` (default off). */
+  clonesEnabled?: boolean;
 }
 
 export interface WorkerOutput {
@@ -35,7 +37,7 @@ function parseAsTextFallback(
 }
 
 export function parseWorkerInput(input: WorkerInput): WorkerOutput {
-  const { files, projectRoot, fts5Enabled } = input;
+  const { files, projectRoot, fts5Enabled, clonesEnabled } = input;
   const results: ParsedFile[] = [];
 
   for (const relPath of files) {
@@ -87,7 +89,12 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
 
     if (fts5Enabled === true) parsed.content = source;
 
-    const ctx: ParseContext = { absPath, relPath, source };
+    const ctx: ParseContext = {
+      absPath,
+      relPath,
+      source,
+      ...(clonesEnabled === true ? { collectCloneTokens: true } : {}),
+    };
 
     const parseStart = performance.now();
     try {

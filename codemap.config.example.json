@@ -4,6 +4,10 @@
   "synthesis": {
     "heuristicCalls": false
   },
+  "clones": {
+    "enabled": false,
+    "minTokens": 40
+  },
   "apply": {
     "autoApplyRecipes": [
       "migrate-import-source",

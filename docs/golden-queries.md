@@ -86,6 +86,10 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 `duplicates` returns one row per function-shaped symbol in a **`body_hash`** collision group: **`name`**, **`kind`**, **`file_path`**, **`line_start`**, **`line_end`**, **`body_hash`**, **`body_line_count`**, **`duplicate_count`** (in-scope group size after `path_prefix` / `min_body_lines`). Substrate column **`symbols.body_hash`** is populated at index for function-shaped symbols (`function`, `method`, `getter`, `setter`) when `body_line_count >= 2`. Goldens: `duplicates` (includes `src/bench/duplicate-body-{a,b}.ts` pair). False positives possible when unrelated functions share control-flow skeleton or sync vs async/generator bodies match — triage with `snippet`. Recipe caps at **50 rows** (no truncation marker).
 
+### Clone columns (`clones` recipe)
+
+`clones` returns one row per **instance** of a token-level clone group: **`group_id`**, **`mode`**, **`token_length`**, **`instance_count`** (in-scope group size after `path_prefix`), **`file_path`**, **`line_start`**, **`line_end`**. Substrate tables **`clone_groups`** / **`clone_instances`** are populated only when **`clones.enabled`** is on (`--with-clones` at index time; `fixtures/minimal` opts in via `.codemap/config.json`) — off by default, empty otherwise. Every instance is a run of at least **`clones.minTokens`** normalised tokens (default 40) found by a suffix array over the cached token streams, so **spans under the threshold never appear** and the recipe's `min_tokens` param can only narrow further. Goldens: `clones` (includes the `src/bench/clone-block-{a,b}.ts` pair, where `b.ts` holds the same block inside a larger function — a span `duplicates` cannot see — plus `src/bench/clone-under-threshold.ts`, whose short repeats must not surface). Recipe caps at **50 rows** (no truncation marker).
+
 ---
 
 ## Status

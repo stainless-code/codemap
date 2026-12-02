@@ -11,6 +11,7 @@ import {
   STATE_CONFIG_BASENAMES,
   STATE_DB_NAME,
 } from "./application/state-dir";
+import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
 import { canonicalFsPath } from "./path-containment";
 
 async function readJsonFile(filePath: string): Promise<unknown> {
@@ -128,6 +129,35 @@ export const codemapUserConfigSchema = z
       .optional()
       .describe(
         "Enable FTS5 full-text indexing of file content into the `source_fts` virtual table. Default `false` — FTS5 grows `.codemap/index.db` ~30–50% on text-heavy projects. Override at the CLI with `--with-fts` (CLI wins; logs a stderr line on override).",
+      ),
+    clones: z
+      .strictObject({
+        enabled: z
+          .boolean()
+          .optional()
+          .describe(
+            "Populate the `clone_groups` / `clone_instances` tables and cache per-file token streams in `clone_token_streams`. Default `false` — enabling pays tokenisation plus a suffix-array pass on every index run. Override at the CLI with `--with-clones` (CLI wins; logs a stderr line on override).",
+          ),
+        minTokens: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe(
+            "Minimum repeated run length in normalised tokens. Default " +
+              DEFAULT_MIN_CLONE_TOKENS +
+              ". Spans shorter than this are never stored, so the `clones` recipe can only narrow it, not widen it.",
+          ),
+        mode: z
+          .literal("strict")
+          .optional()
+          .describe(
+            "Matching mode recorded on every clone group. `strict` (default) matches exact normalised tokens; `renamed` and `loose` are not implemented yet (#333).",
+          ),
+      })
+      .optional()
+      .describe(
+        "Opt-in token-level clone detection (copy-paste spans across TS/JS files). Off by default.",
       ),
     autoIndex: z
       .boolean()
@@ -417,6 +447,19 @@ export interface ResolvedCodemapConfig {
    * flag; CLI wins.
    */
   readonly fts5: boolean;
+  /**
+   * Opt-in token-level clone detection. `enabled` gates the whole pipeline:
+   * when `false` (default) no file is tokenised and `clone_groups` /
+   * `clone_instances` / `clone_token_streams` stay empty. `minTokens` is the
+   * shortest repeated run the detector stores; `mode` is recorded on every
+   * group (`strict` is the only implemented mode today). Resolved from
+   * `.codemap/config.ts` `clones` plus the `--with-clones` CLI flag; CLI wins.
+   */
+  readonly clones: {
+    readonly enabled: boolean;
+    readonly minTokens: number;
+    readonly mode: "strict";
+  };
   readonly autoIndex: boolean;
   readonly watchSyncTimeoutMs: number;
   /**
@@ -501,6 +544,12 @@ export interface ResolveCodemapConfigOpts {
    * parsing in the bootstrap layer.
    */
   fts5Cli?: boolean | undefined;
+  /**
+   * CLI override for `clones.enabled` — when `true`, forces clone detection
+   * on regardless of `.codemap/config.ts`. Set by `--with-clones` argv
+   * parsing in the bootstrap layer.
+   */
+  clonesCli?: boolean | undefined;
   /** CLI `--churn-since <ref>` — overrides config `churn.since`. */
   churnSinceCli?: string | undefined;
   /**
@@ -569,6 +618,23 @@ export function resolveCodemapConfig(
     fts5 = parsed?.fts5 === true;
   }
 
+  let clonesEnabled: boolean;
+  if (opts.clonesCli === true) {
+    clonesEnabled = true;
+    if (parsed?.clones?.enabled === false) {
+      console.error(
+        "[clones] CLI override: enabled despite config clones.enabled=false",
+      );
+    }
+  } else {
+    clonesEnabled = parsed?.clones?.enabled === true;
+  }
+  const clones = {
+    enabled: clonesEnabled,
+    minTokens: parsed?.clones?.minTokens ?? DEFAULT_MIN_CLONE_TOKENS,
+    mode: parsed?.clones?.mode ?? ("strict" as const),
+  };
+
   const boundaries = (parsed?.boundaries ?? []).map((rule) => ({
     name: rule.name,
     from_glob: rule.from_glob,
@@ -630,6 +696,7 @@ export function resolveCodemapConfig(
     excludeDirNames,
     tsconfigPath,
     fts5,
+    clones,
     boundaries,
     rules,
     autoIndex: parsed?.autoIndex !== false,

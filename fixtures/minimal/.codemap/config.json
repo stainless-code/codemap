@@ -6,6 +6,9 @@
       "to_glob": "src/api/**"
     }
   ],
+  "clones": {
+    "enabled": true
+  },
   "fts5": true,
   "rules": [
     {

@@ -173,6 +173,15 @@
       }
     },
     {
+      "id": "clones-recipe",
+      "goldenId": "clones",
+      "traditional": {
+        "globs": ["src/bench/clone-block-*.ts"],
+        "regex": "const rows = orders",
+        "mode": "files"
+      }
+    },
+    {
       "id": "churn-complexity-hotspots-recipe",
       "goldenId": "churn-complexity-hotspots",
       "traditional": {

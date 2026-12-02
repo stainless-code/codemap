@@ -18,8 +18,15 @@ import { emitJsonError } from "./emit-tool-result.js";
  */
 export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  const { root, configFile, stateDir, fts5Cli, churnSinceCli, rest } =
-    parseBootstrapArgs(argv);
+  const {
+    root,
+    configFile,
+    stateDir,
+    fts5Cli,
+    clonesCli,
+    churnSinceCli,
+    rest,
+  } = parseBootstrapArgs(argv);
 
   if (rest[0] === "--help" || rest[0] === "-h") {
     printCliUsage();
@@ -796,6 +803,7 @@ Copies bundled agent templates into .agents/ under the project root.
     configFile,
     stateDir,
     fts5Cli,
+    clonesCli,
     churnSinceCli,
     rest,
   });

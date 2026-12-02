@@ -178,6 +178,7 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | Id                         | Outcome                                                              |
 | -------------------------- | -------------------------------------------------------------------- |
 | `duplicates`               | Symbols whose `body_hash` collides (identical function bodies)       |
+| `clones`                   | Copy-pasted token spans grouped across files (opt-in `clones.enabled`) |
 | `large-functions`          | Functions / methods with `body_line_count` ≥ 50                      |
 | `deeply-nested-functions`  | Functions with nesting depth ≥ 4                                     |
 | `high-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15)          |

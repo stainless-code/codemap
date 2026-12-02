@@ -1,0 +1,45 @@
+WITH params(min_tokens, min_count, path_prefix) AS (
+  SELECT ?, ?, ?
+),
+filtered AS (
+  SELECT
+    g.id AS group_id,
+    g.mode,
+    g.token_length,
+    i.file_path,
+    i.line_start,
+    i.line_end
+  FROM clone_groups g
+  JOIN clone_instances i ON i.group_id = g.id
+  CROSS JOIN params p
+  WHERE g.token_length >= p.min_tokens
+    AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
+),
+scoped AS (
+  SELECT
+    filtered.*,
+    COUNT(*) OVER (PARTITION BY group_id) AS instance_count
+  FROM filtered
+),
+grouped AS (
+  SELECT DISTINCT group_id, mode, token_length, instance_count FROM scoped
+),
+top_groups AS (
+  SELECT group_id, mode, token_length, instance_count
+  FROM grouped
+  CROSS JOIN params p
+  WHERE instance_count >= p.min_count
+  ORDER BY token_length DESC, instance_count DESC, group_id
+  LIMIT 50
+)
+SELECT
+  s.group_id,
+  s.mode,
+  s.token_length,
+  s.instance_count,
+  s.file_path,
+  s.line_start,
+  s.line_end
+FROM scoped s
+JOIN top_groups t ON t.group_id = s.group_id
+ORDER BY s.token_length DESC, s.instance_count DESC, s.group_id, s.file_path, s.line_start;

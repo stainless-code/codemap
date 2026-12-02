@@ -31,6 +31,8 @@ import type {
 import { behavioralExtractor } from "./extractors/behavioral";
 import { bodyHashExtractor } from "./extractors/body-hash";
 import { callsExtractor } from "./extractors/calls";
+import { cloneTokenVisitor } from "./extractors/clone-tokens";
+import type { CloneTokenStream } from "./extractors/clone-tokens";
 import { commonjsRequireExtractor } from "./extractors/commonjs-require";
 import {
   complexityExtractor,
@@ -83,6 +85,17 @@ interface ExtractedData {
   decorators: import("./extractors/behavioral").ParsedDecorator[];
   jsdocTags: import("./extractors/behavioral").ParsedJsdocTag[];
   hasSideEffects: number;
+  /** Normalised token stream — present only when clone detection is enabled. */
+  cloneTokens?: CloneTokenStream;
+}
+
+export interface ExtractFileOptions {
+  /**
+   * Emit the normalised token stream for clone detection. Off by default: the
+   * tokenisation pass is the whole cost of `clones.enabled`, so a default run
+   * never pays it.
+   */
+  collectCloneTokens?: boolean;
 }
 
 /**
@@ -153,6 +166,7 @@ export function extractFileData(
   filePath: string,
   source: string,
   relPath: string,
+  options: ExtractFileOptions = {},
 ): ExtractedData {
   const ext = extname(filePath).toLowerCase();
   const lang: "ts" | "tsx" | "js" | "jsx" =
@@ -288,6 +302,13 @@ export function extractFileData(
     extractor.finalize?.(ctx);
   }
 
+  // Clone tokens ride the same AST (`result.program`), not a second parse.
+  let cloneTokens: CloneTokenStream | undefined;
+  if (options.collectCloneTokens === true) {
+    cloneTokens = { tokens: [], lines: [] };
+    new Visitor(cloneTokenVisitor(lineMap, cloneTokens)).visit(result.program);
+  }
+
   // `visibility` is a pure function of `doc_comment` — derived in one pass
   // rather than at every push site.
   for (const s of symbols) s.visibility = extractVisibility(s.doc_comment);
@@ -327,6 +348,7 @@ export function extractFileData(
     decorators,
     jsdocTags,
     hasSideEffects: ctx.moduleHasSideEffects ? 1 : 0,
+    ...(cloneTokens !== undefined ? { cloneTokens } : {}),
   };
 }
 

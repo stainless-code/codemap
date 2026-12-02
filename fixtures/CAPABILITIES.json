@@ -185,6 +185,16 @@
       "goldenScenarios": ["duplicates"]
     },
     {
+      "id": "clones.token-level",
+      "description": "Opt-in token-level clone detection: normalised token streams, suffix-array groups, clones recipe",
+      "fixtureFiles": [
+        "src/bench/clone-block-a.ts",
+        "src/bench/clone-block-b.ts",
+        "src/bench/clone-under-threshold.ts"
+      ],
+      "goldenScenarios": ["clones"]
+    },
+    {
       "id": "churn.file-churn",
       "description": "file_churn git metrics and churn-complexity-hotspots recipe",
       "fixtureFiles": [

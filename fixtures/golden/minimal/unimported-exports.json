@@ -45,6 +45,51 @@
     "evidence_json": "[]"
   },
   {
+    "name": "OrderLine",
+    "kind": "type",
+    "file_path": "src/bench/clone-block-a.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "summariseOrders",
+    "kind": "value",
+    "file_path": "src/bench/clone-block-a.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "summariseOrdersWithAudit",
+    "kind": "value",
+    "file_path": "src/bench/clone-block-b.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "clampPercent",
+    "kind": "value",
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "describePercent",
+    "kind": "value",
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
     "name": "duplicateAlpha",
     "kind": "value",
     "file_path": "src/bench/duplicate-body-a.ts",

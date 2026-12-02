@@ -60,6 +60,7 @@ Import resolution depends on the configured `tsconfigPath`, every file it inheri
 | `excludeDirNames`  | Directory name segments to skip (replaces defaults when set)         |
 | `tsconfigPath`     | Alias resolution; `null` disables                                    |
 | `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins               |
+| `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins |
 | `boundaries`       | Architecture rules → `boundary_rules` / `boundary-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |

@@ -56,6 +56,14 @@
     "risk_score": 200
   },
   {
+    "file_path": "src/bench/clone-block-a.ts",
+    "exported_count": 3,
+    "fan_in": 1,
+    "avg_coverage_pct": 0,
+    "measured_symbols": 0,
+    "risk_score": 200
+  },
+  {
     "file_path": "src/bench/homonym-helper-a.ts",
     "exported_count": 1,
     "fan_in": 1,
@@ -136,6 +144,22 @@
     "risk_score": 150
   },
   {
+    "file_path": "src/bench/clone-block-b.ts",
+    "exported_count": 1,
+    "fan_in": 0,
+    "avg_coverage_pct": 0,
+    "measured_symbols": 0,
+    "risk_score": 100
+  },
+  {
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "exported_count": 2,
+    "fan_in": 0,
+    "avg_coverage_pct": 0,
+    "measured_symbols": 0,
+    "risk_score": 100
+  },
+  {
     "file_path": "src/bench/duplicate-body-a.ts",
     "exported_count": 1,
     "fan_in": 0,
@@ -209,30 +233,6 @@
   },
   {
     "file_path": "src/consumer.ts",
-    "exported_count": 2,
-    "fan_in": 0,
-    "avg_coverage_pct": 0,
-    "measured_symbols": 0,
-    "risk_score": 100
-  },
-  {
-    "file_path": "src/env.ts",
-    "exported_count": 2,
-    "fan_in": 0,
-    "avg_coverage_pct": 0,
-    "measured_symbols": 0,
-    "risk_score": 100
-  },
-  {
-    "file_path": "src/namespace.ts",
-    "exported_count": 2,
-    "fan_in": 0,
-    "avg_coverage_pct": 0,
-    "measured_symbols": 0,
-    "risk_score": 100
-  },
-  {
-    "file_path": "src/orphan.ts",
     "exported_count": 2,
     "fan_in": 0,
     "avg_coverage_pct": 0,

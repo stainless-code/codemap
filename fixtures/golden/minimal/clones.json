@@ -1,0 +1,20 @@
+[
+  {
+    "group_id": 1,
+    "mode": "strict",
+    "token_length": 112,
+    "instance_count": 2,
+    "file_path": "src/bench/clone-block-a.ts",
+    "line_start": 16,
+    "line_end": 26
+  },
+  {
+    "group_id": 1,
+    "mode": "strict",
+    "token_length": 112,
+    "instance_count": 2,
+    "file_path": "src/bench/clone-block-b.ts",
+    "line_start": 12,
+    "line_end": 22
+  }
+]

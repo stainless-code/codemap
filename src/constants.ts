@@ -17,3 +17,9 @@ export const LANG_MAP: Record<string, string> = {
   ".json": "json",
   ".sh": "sh",
 };
+
+/**
+ * Default minimum repeated run for clone detection, in normalised tokens
+ * (~10–20 source lines of TS/JS). Config: `clones.minTokens`.
+ */
+export const DEFAULT_MIN_CLONE_TOKENS = 40;
