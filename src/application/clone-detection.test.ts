@@ -1426,3 +1426,37 @@ describe("clone token shape coverage", () => {
     }
   });
 });
+
+describe("clone cut stats", () => {
+  // `if +` is an exact repeat inside the longer renamed run `if + x` / `if + y`.
+  const nested = [
+    stream("a.ts", ["if", "op:+", "id:x"]),
+    stream("b.ts", ["if", "op:+", "id:y"]),
+  ];
+
+  it("does not count a match that sits inside a kept group", () => {
+    const stats = { oversizeGroupsDropped: 0, cappedGroupsDropped: 0 };
+    const kept = detectClones(
+      nested,
+      { minTokens: 2, mode: "renamed", maxGroups: 1 },
+      stats,
+    );
+    expect(kept).toEqual(
+      detectClones(nested, { minTokens: 2, mode: "renamed" }),
+    );
+    expect(stats.cappedGroupsDropped).toBe(0);
+  });
+
+  it("counts a group that the cap removed", () => {
+    const streams = [
+      ...nested,
+      stream("c.ts", ["var:let", "op:-"]),
+      stream("d.ts", ["var:let", "op:-"]),
+    ];
+    const options = { minTokens: 2, mode: "renamed" as const };
+    expect(detectClones(streams, options)).toHaveLength(2);
+    const stats = { oversizeGroupsDropped: 0, cappedGroupsDropped: 0 };
+    detectClones(streams, { ...options, maxGroups: 1 }, stats);
+    expect(stats.cappedGroupsDropped).toBe(1);
+  });
+});

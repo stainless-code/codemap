@@ -659,10 +659,6 @@ export function detectClones(
       oversizeGroupsDropped++;
       continue;
     }
-    if (kept.length >= maxGroups) {
-      cappedGroupsDropped++;
-      continue;
-    }
     const keys = candidate.positions.map((position) =>
       instanceKey(owner[position]!, offset[position]!),
     );
@@ -675,6 +671,10 @@ export function detectClones(
       }
     }
     if (redundant) continue;
+    if (kept.length >= maxGroups) {
+      cappedGroupsDropped++;
+      continue;
+    }
     const index = kept.length;
     kept.push(candidate);
     keptKeys.push(new Set(keys));
