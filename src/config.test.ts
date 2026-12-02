@@ -53,18 +53,15 @@ describe("parseCodemapUserConfig / defineConfig", () => {
     );
   });
 
-  // Item 3: only `strict` tokens are produced, so `renamed`/`loose` must be
-  // rejected at config parse — never stored and read back as strict results.
-  it("rejects unimplemented clone modes at config resolution", () => {
-    expect(() =>
-      parseCodemapUserConfig({ clones: { mode: "renamed" } }),
-    ).toThrow(TypeError);
-    expect(() => parseCodemapUserConfig({ clones: { mode: "loose" } })).toThrow(
-      TypeError,
+  it("accepts every clone mode and rejects unknown values with a clear error", () => {
+    for (const mode of ["strict", "renamed", "loose"] as const) {
+      expect(parseCodemapUserConfig({ clones: { mode } })).toEqual({
+        clones: { mode },
+      });
+    }
+    expect(() => parseCodemapUserConfig({ clones: { mode: "bogus" } })).toThrow(
+      /expected one of/,
     );
-    expect(() =>
-      parseCodemapUserConfig({ clones: { mode: "renamed" } }),
-    ).toThrow(/strict/);
   });
 });
 
