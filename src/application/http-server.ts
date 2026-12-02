@@ -385,27 +385,36 @@ export async function handleRequest(
 }
 
 /**
+ * Request-body caps. `verify` carries a whole inline surface — about 2,700
+ * rows clear the default 1 MiB cap — so it gets its own fixed 16 MiB cap.
+ * Every other route keeps 1 MiB. Real payloads (recipes, baselines) are
+ * otherwise well under 100 KiB.
+ */
+export const DEFAULT_BODY_MAX_BYTES = 1024 * 1024;
+export const VERIFY_BODY_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
  * Read the full request body (JSON-encoded) and parse it. Returns the
  * parsed object on success, or an error envelope on parse failure /
  * empty body. Caller decides whether empty body is OK (some tools take
- * `{}` legitimately — `list_baselines`).
+ * `{}` legitimately — `list_baselines`). The cap counts bytes as chunks
+ * arrive — before any buffering is parsed — so it bites equally with or
+ * without a `Content-Length` (chunked bodies included).
  */
 async function readJsonBody(
   req: IncomingMessage,
+  maxBytes: number = DEFAULT_BODY_MAX_BYTES,
 ): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
   const chunks: Buffer[] = [];
   let total = 0;
-  // Cap at 1 MiB to avoid trivial DoS via gigantic POST bodies. Real tool
-  // payloads (recipes, baselines) are well under 100 KiB.
-  const MAX_BYTES = 1024 * 1024;
   for await (const chunk of req) {
     const buf = chunk as Buffer;
     total += buf.length;
-    if (total > MAX_BYTES) {
+    if (total > maxBytes) {
       req.resume();
       return {
         ok: false,
-        error: `codemap serve: request body exceeds ${MAX_BYTES} bytes.`,
+        error: `codemap serve: request body exceeds ${maxBytes} bytes.`,
       };
     }
     chunks.push(buf);
@@ -517,7 +526,10 @@ async function dispatchTool(
   name: string,
   opts: HttpServerOpts,
 ): Promise<void> {
-  const body = await readJsonBody(req);
+  const body = await readJsonBody(
+    req,
+    name === "verify" ? VERIFY_BODY_MAX_BYTES : DEFAULT_BODY_MAX_BYTES,
+  );
   if (!body.ok) return writeJson(res, 400, { error: body.error }, opts.version);
   const args = body.value as Record<string, unknown>;
 

@@ -630,7 +630,7 @@ export const verifyArgsSchema = {
   surface: z
     .record(z.string(), z.unknown())
     .describe(
-      "Decision surface document (as returned by the `decision_surface` tool). Inline — no path. Over HTTP, request bodies cap at 1 MiB, so a large surface may not fit — narrow the recipe with `params`, or use `codemap verify` against a file.",
+      "Decision surface document (as returned by the `decision_surface` tool). Inline — no path. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
     ),
   cite: z.array(z.string()).optional().describe("`signal_id` values to check."),
   text: z

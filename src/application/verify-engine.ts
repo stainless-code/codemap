@@ -45,7 +45,7 @@ export type CitationUnknownReason = "not-in-surface" | "missing";
 /** One citation and where it was written. */
 export interface CitedSignal {
   signal_id: string;
-  /** `--cite` or the `--doc` path the id came from; deduped, order preserved. */
+  /** Where the id was cited from: `--cite` (CLI) or `cite` (tool), `text`, or the `--doc` path; deduped, order preserved. */
   sources: string[];
 }
 
@@ -520,7 +520,7 @@ export function collectInlineCitations(opts: {
   for (const cite of cites) {
     const problem = signalIdError(cite, { tool: true });
     if (problem !== null) return { ok: false, error: problem };
-    entries.push({ signal_id: cite, source: "--cite" });
+    entries.push({ signal_id: cite, source: "cite" });
   }
   if (text !== undefined) {
     for (const signalId of parseCitationIds(text)) {

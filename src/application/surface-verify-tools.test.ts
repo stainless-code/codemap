@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import type { Server } from "node:http";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -165,6 +166,57 @@ async function postHttpTool(
     status: res.status,
     json: (await res.json()) as Record<string, unknown>,
   };
+}
+
+async function postHttpToolRaw(
+  port: number,
+  name: string,
+  text: string,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  const res = await fetch(`http://127.0.0.1:${port}/tool/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: text,
+  });
+  return {
+    status: res.status,
+    json: (await res.json()) as Record<string, unknown>,
+  };
+}
+
+/** POST with chunked transfer encoding and no content length. */
+async function postHttpChunked(
+  port: number,
+  name: string,
+  chunks: readonly string[],
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path: `/tool/${name}`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Transfer-Encoding": "chunked",
+        },
+      },
+      (res) => {
+        const parts: string[] = [];
+        res.on("data", (chunk: Buffer) => parts.push(chunk.toString("utf8")));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            json: JSON.parse(parts.join("")) as Record<string, unknown>,
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    for (const chunk of chunks) req.write(chunk);
+    req.end();
+  });
 }
 
 let projectRoot: string | undefined;
@@ -435,7 +487,16 @@ describe("verify — handler", () => {
     const toolReport = stripFreshness(result.payload);
     expect(toolReport.ok).toBe(true);
     expect(toolReport.counts).toEqual(cliReport.counts);
-    expect(toolReport.citations).toEqual(cliReport.citations);
+    // Same verdicts as the CLI; only the source spelling differs.
+    expect(toolReport.citations).toEqual(
+      (cliReport.citations as Array<Record<string, unknown>>).map((c) => ({
+        ...c,
+        sources: ["cite"],
+      })),
+    );
+    expect(
+      (cliReport.citations as Array<{ sources: string[] }>)[0]!.sources,
+    ).toEqual(["--cite"]);
     expect(toolReport.surface_version).toBe(cliReport.surface_version);
   });
 
@@ -501,7 +562,16 @@ describe("verify — handler", () => {
     const toolReport = stripFreshness(result.payload);
     expect(toolReport.ok).toBe(false);
     expect(toolReport.counts).toEqual(cliReport.counts);
-    expect(toolReport.citations).toEqual(cliReport.citations);
+    // Same verdicts as the CLI; only the source spelling differs.
+    expect(toolReport.citations).toEqual(
+      (cliReport.citations as Array<Record<string, unknown>>).map((c) => ({
+        ...c,
+        sources: ["cite"],
+      })),
+    );
+    expect(
+      (cliReport.citations as Array<{ sources: string[] }>)[0]!.sources,
+    ).toEqual(["--cite"]);
   });
 
   it("reports an invented id unknown (not-in-surface), matching the CLI", () => {
@@ -529,7 +599,16 @@ describe("verify — handler", () => {
     if (!result.ok) return;
     const toolReport = stripFreshness(result.payload);
     expect(toolReport.counts).toEqual(cliReport.counts);
-    expect(toolReport.citations).toEqual(cliReport.citations);
+    // Same verdicts as the CLI; only the source spelling differs.
+    expect(toolReport.citations).toEqual(
+      (cliReport.citations as Array<Record<string, unknown>>).map((c) => ({
+        ...c,
+        sources: ["cite"],
+      })),
+    );
+    expect(
+      (cliReport.citations as Array<{ sources: string[] }>)[0]!.sources,
+    ).toEqual(["--cite"]);
   });
 
   it("rejects bad input with the tool's messages (cite/text, not CLI flags)", () => {
@@ -607,6 +686,23 @@ describe("verify — handler", () => {
         'recipe "entry" is not available (or declares no params)',
       );
     }
+  });
+
+  it("records cite input with the tool source name `cite`, not the CLI flag", () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const signalId = surface.rows[0]!.signal_id;
+
+    bootInProcess(root);
+    const result = handleVerify({ surface, cite: [signalId] });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const report = result.payload as {
+      citations: Array<{ sources: string[] }>;
+    };
+    expect(report.citations[0]!.sources).toEqual(["cite"]);
   });
 
   it("refuses to re-run a surface whose SQL is not read-only", () => {
@@ -816,7 +912,16 @@ describe("verify — MCP + HTTP", () => {
     expect(mcp.isError).toBe(false);
     const mcpReport = stripFreshness(mcp.payload);
     expect(mcpReport.counts).toEqual(cliReport.counts);
-    expect(mcpReport.citations).toEqual(cliReport.citations);
+    // Same verdicts as the CLI report; only the source spelling differs.
+    const cliCitations: Array<Record<string, unknown>> = cliReport.citations;
+    const toolCitations = cliCitations.map((c) => ({
+      ...c,
+      sources: ["cite"],
+    }));
+    expect(mcpReport.citations).toEqual(toolCitations);
+    expect((cliCitations[0] as { sources: string[] }).sources).toEqual([
+      "--cite",
+    ]);
 
     httpHandle = await startHttpServer(root);
     const http = await postHttpTool(httpHandle.port, "verify", {
@@ -826,7 +931,7 @@ describe("verify — MCP + HTTP", () => {
     expect(http.status).toBe(200);
     const httpReport = stripFreshness(http.json);
     expect(httpReport.counts).toEqual(cliReport.counts);
-    expect(httpReport.citations).toEqual(cliReport.citations);
+    expect(httpReport.citations).toEqual(toolCitations);
   });
 
   it("treats stale and unknown cites as a result, not a transport error", async () => {
@@ -972,6 +1077,183 @@ describe("verify — MCP + HTTP", () => {
       'cite "not-a-signal-id"',
     );
     expect(String(mcpBadId.payload["error"])).not.toContain("--cite");
+  });
+
+  it("records cite with the `cite` source over MCP and HTTP, not `--cite`", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const signalId = surface.rows[0]!.signal_id;
+
+    bootInProcess(root);
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+    const mcp = await callMcp(client, "verify", { surface, cite: [signalId] });
+    expect(mcp.isError).toBe(false);
+    expect(
+      (mcp.payload["citations"] as Array<{ sources: string[] }>)[0]!.sources,
+    ).toEqual(["cite"]);
+
+    httpHandle = await startHttpServer(root);
+    const http = await postHttpTool(httpHandle.port, "verify", {
+      surface,
+      cite: [signalId],
+    });
+    expect(http.status).toBe(200);
+    expect(
+      (http.json["citations"] as Array<{ sources: string[] }>)[0]!.sources,
+    ).toEqual(["cite"]);
+  });
+});
+
+describe("HTTP body limits", () => {
+  it("round-trips a 5000-row surface through verify over HTTP", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    cliSurface(root, join(root, "surface.json"));
+
+    bootInProcess(root);
+    httpHandle = await startHttpServer(root);
+    const sql =
+      "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5000) " +
+      "SELECT 'virtual-' || n || '.ts' AS file_path, 'sym' || n AS name, 'function' AS kind FROM c";
+    const made = await postHttpTool(httpHandle.port, "decision_surface", {
+      sql,
+    });
+    expect(made.status).toBe(200);
+    const surface = made.json as unknown as DecisionSurfaceDocument;
+    expect(surface.rows.length).toBe(5000);
+    // The fixture must actually clear the 1 MiB default cap, or the test
+    // proves nothing about the larger verify limit.
+    expect(JSON.stringify(surface).length).toBeGreaterThan(1024 * 1024);
+
+    const signalId = surface.rows[0]!.signal_id;
+    const http = await postHttpTool(httpHandle.port, "verify", {
+      surface,
+      cite: [signalId],
+    });
+    expect(http.status).toBe(200);
+    expect(
+      (http.json["citations"] as Array<{ status: string }>)[0]!.status,
+    ).toBe("valid");
+  });
+
+  it("refuses a verify body over 16 MiB with a 400", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    cliSurface(root, join(root, "surface.json"));
+
+    bootInProcess(root);
+    httpHandle = await startHttpServer(root);
+    const pad = "x".repeat(16 * 1024 * 1024 + 1);
+    const http = await postHttpToolRaw(
+      httpHandle.port,
+      "verify",
+      `{"surface":{},"text":"${pad}"}`,
+    );
+    expect(http.status).toBe(400);
+    expect(String(http.json["error"])).toContain("exceeds");
+  });
+
+  it("still refuses a 1 MiB + 1 byte body for other tools", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    cliSurface(root, join(root, "surface.json"));
+
+    bootInProcess(root);
+    httpHandle = await startHttpServer(root);
+    const pad = "x".repeat(1024 * 1024);
+    const body = `{"sql":"${pad}"}`;
+    expect(body.length).toBeGreaterThan(1024 * 1024);
+    const http = await postHttpToolRaw(
+      httpHandle.port,
+      "decision_surface",
+      body,
+    );
+    expect(http.status).toBe(400);
+    expect(String(http.json["error"])).toContain("exceeds");
+  });
+
+  it("enforces both limits on chunked bodies without a content length", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const signalId = surface.rows[0]!.signal_id;
+
+    bootInProcess(root);
+    httpHandle = await startHttpServer(root);
+
+    // A small chunked body still parses on both tools.
+    const small = JSON.stringify({ recipe: "entry" });
+    const ok = await postHttpChunked(httpHandle.port, "decision_surface", [
+      small.slice(0, 5),
+      small.slice(5),
+    ]);
+    expect(ok.status).toBe(200);
+
+    // Chunked verify over 16 MiB is refused, not buffered whole first.
+    const verifyPad = "x".repeat(16 * 1024 * 1024 + 1);
+    const overVerify = await postHttpChunked(httpHandle.port, "verify", [
+      '{"surface":{},"text":"',
+      verifyPad,
+      '"}',
+    ]);
+    expect(overVerify.status).toBe(400);
+    expect(String(overVerify.json["error"])).toContain("exceeds");
+
+    // Chunked other-tool body past 1 MiB is refused the same way.
+    const overOther = await postHttpChunked(httpHandle.port, "query", [
+      '{"sql":"',
+      "x".repeat(1024 * 1024),
+      '"}',
+    ]);
+    expect(overOther.status).toBe(400);
+    expect(String(overOther.json["error"])).toContain("exceeds");
+
+    // And a chunked verify body with a real surface still checks.
+    const verifyBody = JSON.stringify({ surface, cite: [signalId] });
+    const checked = await postHttpChunked(httpHandle.port, "verify", [
+      verifyBody.slice(0, 20),
+      verifyBody.slice(20),
+    ]);
+    expect(checked.status).toBe(200);
+    expect(
+      (checked.json["citations"] as Array<{ status: string }>)[0]!.status,
+    ).toBe("valid");
+  });
+});
+
+describe("decision_surface -> verify on a cold index", () => {
+  it("answers valid through the MCP handlers with auto-index on", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    // No CLI seed: no index exists, and nothing indexes the project before
+    // the first tool call — auto-index must build what the calls need.
+    initCodemap(resolveCodemapConfig(root, undefined));
+    _resetRecipesCacheForTests();
+
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+    const made = await callMcp(client, "decision_surface", {
+      recipe: "find-symbol-definitions",
+      params: { name: "entry" },
+    });
+    expect(made.isError).toBe(false);
+    const surface = stripFreshness(made.payload);
+    const rows = (surface as unknown as DecisionSurfaceDocument).rows;
+    expect(rows.length).toBeGreaterThan(0);
+    const signalId = rows[0]!.signal_id;
+
+    const checked = await callMcp(client, "verify", {
+      surface: made.payload,
+      cite: [signalId],
+    });
+    expect(checked.isError).toBe(false);
+    expect(
+      (checked.payload["citations"] as Array<{ status: string }>)[0]!.status,
+    ).toBe("valid");
   });
 });
 
