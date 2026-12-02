@@ -88,9 +88,9 @@ The programmatic API accepts the same arguments in `await codemap.gate({ base: "
 | --------- | ---------------------------------------------------------- | ------------------------------------------------ |
 | `valid`   | The row is there and its evidence is unchanged             | Post it                                          |
 | `stale`   | The cited code changed                                     | Make a new surface, read it, and verify that one |
-| `unknown` | The id isn't in the surface, or the row is no longer there | Cite an id from a new surface, or drop the finding if it is gone |
+| `unknown` | The id is malformed, not in the surface, or the row is no longer there | Cite an id from a new surface, or drop the finding if it is gone |
 
-Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Any other form is skipped in `text` and is an error in `cite`. If there is no valid id to check, the call is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
+Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). A broken id in `text` — a truncated, lengthened, uppercased or mistyped `sig_` token — is reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are ignored, and a malformed `cite` is an error. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. If there is no valid or broken id to check, the call is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
 
 ## Resources
 

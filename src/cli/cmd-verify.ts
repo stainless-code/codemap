@@ -10,7 +10,7 @@ import {
   loadSurfaceForVerify,
   VERIFY_NO_INPUT_ERROR,
   VERIFY_NO_TOKENS_ERROR,
-  parseCitationIds,
+  parseCitationTokens,
   signalIdError,
   verifySurface,
 } from "../application/verify-engine";
@@ -138,7 +138,7 @@ Check citations against a decision surface and the current index.
 Each citation is reported as:
   valid    The row is still returned and its evidence hash is unchanged.
   stale    The row is still returned, but its evidence changed (edited or moved code).
-  unknown  The id is not in the surface, or the row is no longer returned.
+  unknown  The id is malformed, not in the surface, or the row is no longer returned.
 
 Exit codes:
   0  every citation is valid
@@ -162,7 +162,11 @@ export function collectCitedSignals(opts: {
   cites: readonly string[];
   docs: readonly string[];
 }): { ok: true; cited: CitedSignal[] } | { ok: false; error: string } {
-  const entries: { signal_id: string; source: string }[] = [];
+  const entries: {
+    signal_id: string;
+    source: string;
+    malformed?: boolean;
+  }[] = [];
   for (const cite of opts.cites) {
     entries.push({ signal_id: cite, source: "--cite" });
   }
@@ -176,8 +180,12 @@ export function collectCitedSignals(opts: {
         error: `codemap verify: cannot read --doc "${doc}": ${err instanceof Error ? err.message : String(err)}`,
       };
     }
-    for (const signalId of parseCitationIds(text)) {
-      entries.push({ signal_id: signalId, source: doc });
+    for (const token of parseCitationTokens(text)) {
+      entries.push({
+        signal_id: token.signal_id,
+        source: doc,
+        malformed: token.malformed,
+      });
     }
   }
   const cited = collectCitations(entries);
@@ -189,6 +197,7 @@ export function collectCitedSignals(opts: {
 
 /** One-line description of a citation for the text table. */
 function describeCitation(citation: VerifiedCitation): string {
+  if (citation.reason === "malformed") return "malformed citation id";
   if (citation.reason === "not-in-surface") return "not in this surface";
   const recipe = citation.recipe_id ?? "(ad-hoc SQL)";
   const anchor = `${recipe} ${citation.row_key ?? ""}`.trim();

@@ -85,13 +85,13 @@ codemap verify --surface <file> --cite <signal_id> --doc review.md --json
 codemap verify --surface <file> --doc review.md --no-auto-index
 ```
 
-A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. `--cite` and `--doc` compose, and an id cited twice is reported once.
+A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. A broken id in the text — a truncated, lengthened, uppercased or mistyped `sig_` token — is reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are still ignored. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. `--cite` keeps its error for a malformed id. `--cite` and `--doc` compose, and an id cited twice is reported once.
 
 | Status    | Meaning                                                                                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `valid`   | The row is still returned and its `evidence_hash` is unchanged.                                                                                               |
 | `stale`   | The row is still returned, but its evidence changed — cited code was edited, or the file moved (a line shift rewrites the file, so its content hash changes). |
-| `unknown` | The id is not in the surface (`reason: "not-in-surface"` — an invented id), or the re-run no longer returns it (`reason: "missing"`).                         |
+| `unknown` | The id is malformed (`reason: "malformed"` — the token looks like an id but is not one), not in the surface (`reason: "not-in-surface"` — an invented id), or the re-run no longer returns it (`reason: "missing"`). |
 
 Verify refreshes the index first, exactly like `query`; pass `--no-auto-index` to check against the index as it stands. Citations are re-run against the surface's own statement and recorded params, bound in the surface's recorded `param_order`, so an ad-hoc SQL surface is checked with the statement it was written from — a citation taken from a surface built from a _different_ statement is `unknown`. A multi-parameter surface without a recorded order is a config error (`2`) — regenerate it with `codemap query --surface`.
 

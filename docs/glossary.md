@@ -695,7 +695,7 @@ Staging queue for call sites that **`resolveCalls`** could not bind after the bi
 
 ### `codemap verify`
 
-CLI subcommand checking citations against a decision surface and the current index: it re-runs the surface's own statement with its recorded params and reports every cited `signal_id` as `valid` (present, evidence unchanged) | `stale` (present, evidence changed) | `unknown` (not in the surface, or the row is gone). Citations come from repeatable `--cite <signal_id>` and/or `--doc <path>` (scanned for `sig_` tokens). Exits `0` when all are valid, `1` when any is stale or unknown, `2` on usage/config errors (unreadable surface, params that no longer bind, index-schema mismatch). Refreshes the index first like `query`; `--no-auto-index` opts out. MCP/HTTP is [#339](https://github.com/stainless-code/codemap/issues/339).
+CLI subcommand checking citations against a decision surface and the current index: it re-runs the surface's own statement with its recorded params and reports every cited `signal_id` as `valid` (present, evidence unchanged) | `stale` (present, evidence changed) | `unknown` (malformed — a broken `sig_` token in scanned text — not in the surface, or the row is gone). Citations come from repeatable `--cite <signal_id>` and/or `--doc <path>` (scanned for `sig_` tokens). Exits `0` when all are valid, `1` when any is stale or unknown, `2` on usage/config errors (unreadable surface, params that no longer bind, index-schema mismatch). Refreshes the index first like `query`; `--no-auto-index` opts out. MCP/HTTP is [#339](https://github.com/stainless-code/codemap/issues/339).
 
 ### visibility tag
 

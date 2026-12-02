@@ -46,13 +46,10 @@ function makeProject(): string {
 }
 
 function run(root: string, ...args: string[]) {
-  const result = Bun.spawnSync([
-    process.execPath,
-    ENTRY,
-    "--root",
-    root,
-    ...args,
-  ]);
+  const result = Bun.spawnSync(
+    [process.execPath, ENTRY, "--root", root, ...args],
+    { env: { ...process.env } },
+  );
   return {
     exitCode: result.exitCode,
     stdout: result.stdout.toString(),
@@ -319,6 +316,110 @@ describe("codemap verify", () => {
         reason: "not-in-surface",
         sources: [doc],
       });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a broken id in --doc as unknown (malformed) and exits 1", () => {
+    const root = makeProject();
+    try {
+      const { path, signalId } = surfaceEntry(root);
+      const broken = "sig_0000000000000000";
+      const doc = join(root, ".codemap", "review.md");
+      writeFileSync(doc, `Good: ${signalId}.\nBroken: ${broken}.\n`);
+
+      const verified = verify(root, "--surface", path, "--doc", doc, "--json");
+      expect(verified.exitCode).toBe(1);
+      expect(verified.json?.ok).toBe(false);
+      expect(verified.json?.counts).toEqual({
+        total: 2,
+        valid: 1,
+        stale: 0,
+        unknown: 1,
+      });
+      const citations = verified.json?.citations as Record<string, unknown>[];
+      expect(citations[1]).toEqual({
+        signal_id: broken,
+        status: "unknown",
+        reason: "malformed",
+        sources: [doc],
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports truncated and uppercased ids in --doc as malformed", () => {
+    const root = makeProject();
+    try {
+      const { path, signalId } = surfaceEntry(root);
+      const truncated = signalId.slice(0, -1);
+      const upper = `sig_${signalId.slice(4).toUpperCase()}`;
+      const doc = join(root, ".codemap", "review.md");
+      writeFileSync(doc, `Truncated ${truncated} upper ${upper}.\n`);
+
+      const verified = verify(root, "--surface", path, "--doc", doc, "--json");
+      expect(verified.exitCode).toBe(1);
+      expect(verified.json?.counts).toEqual({
+        total: 2,
+        valid: 0,
+        stale: 0,
+        unknown: 2,
+      });
+      const citations = verified.json?.citations as Record<string, unknown>[];
+      expect(citations[0]).toMatchObject({
+        signal_id: truncated,
+        status: "unknown",
+        reason: "malformed",
+      });
+      expect(citations[1]).toMatchObject({
+        signal_id: upper,
+        status: "unknown",
+        reason: "malformed",
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a document with only a broken id as unknown, not a usage error", () => {
+    const root = makeProject();
+    try {
+      const { path } = surfaceEntry(root);
+      const broken = "sig_0000000000000000";
+      const doc = join(root, ".codemap", "review.md");
+      writeFileSync(doc, `Broken: ${broken}.\n`);
+
+      const verified = verify(root, "--surface", path, "--doc", doc, "--json");
+      expect(verified.exitCode).toBe(1);
+      expect(verified.json?.counts).toEqual({
+        total: 1,
+        valid: 0,
+        stale: 0,
+        unknown: 1,
+      });
+      const citations = verified.json?.citations as Record<string, unknown>[];
+      expect(citations[0]).toMatchObject({
+        signal_id: broken,
+        status: "unknown",
+        reason: "malformed",
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("exits 2 when the document has no id-like token", () => {
+    const root = makeProject();
+    try {
+      const { path } = surfaceEntry(root);
+      const doc = join(root, ".codemap", "review.md");
+      writeFileSync(doc, "sig_made_up sig_handler my_sig_00000000 sig_\n");
+
+      const verified = verify(root, "--surface", path, "--doc", doc, "--json");
+      expect(verified.exitCode).toBe(2);
+      expect(String(verified.json?.error)).toContain("no citation tokens");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -884,6 +985,36 @@ describe("parseVerifyRest", () => {
 });
 
 describe("renderVerifyText", () => {
+  it("renders a malformed id in plain words", () => {
+    const lines: string[] = [];
+    const original = console.log;
+    console.log = (line: string) => {
+      lines.push(line);
+    };
+    try {
+      renderVerifyText({
+        surface: "surface.json",
+        surface_version: 1,
+        ok: false,
+        counts: { total: 1, valid: 0, stale: 0, unknown: 1 },
+        citations: [
+          {
+            signal_id: `sig_${"0".repeat(16)}`,
+            status: "unknown",
+            reason: "malformed",
+            sources: ["review.md"],
+          },
+        ],
+      });
+    } finally {
+      console.log = original;
+    }
+    const text = lines.join("\n");
+    expect(text).toContain("malformed");
+    expect(text).not.toContain("not in this surface");
+    expect(text).toContain("1 citation(s): 0 valid, 0 stale, 1 unknown.");
+  });
+
   it("renders every status with its detail and the counts line", () => {
     const lines: string[] = [];
     const original = console.log;

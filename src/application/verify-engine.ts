@@ -31,8 +31,10 @@ import { resolveRecipeParams } from "./recipe-params";
  * - `valid` — the row is present and its evidence hash is unchanged.
  * - `stale` — the row is present but its evidence changed (an edit, a move).
  * - `unknown` — the id is not in the surface, or the re-run no longer returns
- *   it. {@link VerifiedCitation.reason} separates the two: `not-in-surface`
- *   catches invented ids, `missing` catches rows that disappeared.
+ *   it. {@link VerifiedCitation.reason} separates the three: `not-in-surface`
+ *   catches invented ids, `missing` catches rows that disappeared, and
+ *   `malformed` catches a broken `sig_` token in scanned text that looks
+ *   like an id but is not one.
  */
 
 /** Citation verdicts. Anything other than `valid` fails the run. */
@@ -40,11 +42,13 @@ export const CITATION_STATUSES = ["valid", "stale", "unknown"] as const;
 export type CitationStatus = (typeof CITATION_STATUSES)[number];
 
 /** Why an `unknown` citation could not be anchored. */
-export type CitationUnknownReason = "not-in-surface" | "missing";
+export type CitationUnknownReason = "not-in-surface" | "missing" | "malformed";
 
 /** One citation and where it was written. */
 export interface CitedSignal {
   signal_id: string;
+  /** `true` when the cited token looks like a `signal_id` but is not one (scanned text only). */
+  malformed?: boolean;
   /** Where the id was cited from: `--cite` (CLI) or `cite` (tool), `text`, or the `--doc` path; deduped, order preserved. */
   sources: string[];
 }
@@ -83,15 +87,65 @@ export interface VerifyReport {
 /**
  * A citation token is a `signal_id` as it appears in prose or a review:
  * `sig_` plus exactly 32 lowercase hex chars. Markdown needs no special format —
- * `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan the same. The
- * boundaries reject longer / shorter hex runs and uppercased ids, so a
- * truncated or invented id stays visibly unknown instead of matching a prefix.
+ * `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan the same.
+ *
+ * A broken id in scanned text — a truncated, lengthened or uppercased id, or
+ * one with a character changed — is reported `unknown` with reason
+ * `malformed` instead of being skipped, as far as it can be told from a word.
+ * "Looks like an id" is `sig_` (any case) at a word boundary, then 8
+ * or more hex characters, or 16 or more characters that are almost all hex.
+ * Ordinary words (`sig_handler`, `sig_verify256`) are not reported. `--cite` /
+ * `cite` keep their error for a malformed id instead — only scanned text
+ * reports one as a verdict.
  */
-const CITATION_TOKEN = /\bsig_[0-9a-f]{32}\b/g;
+const CITATION_TOKEN = /(?<![0-9A-Za-z]|[0-9A-Za-z]_)sig_\w{8,}/gi;
 
-/** Every `signal_id` in `text`, deduped, in first-appearance order. */
+/** A valid `signal_id`: `sig_` plus exactly 32 lowercase hex. */
+const VALID_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
+
+/** `true` when `fragment` (after `sig_`) reads like a broken id, not a word. */
+function isIdLikeFragment(fragment: string): boolean {
+  const hex = fragment.replace(/[^0-9a-f]/gi, "").length;
+  if (hex === fragment.length) return hex >= 8;
+  return fragment.length >= 16 && hex / fragment.length >= 0.9;
+}
+
+/** One `sig_` token scanned out of text, marked when it is not a valid id. */
+export interface ScannedCitation {
+  signal_id: string;
+  /** `true` when the token looks like an id but is not one. */
+  malformed: boolean;
+}
+
+/**
+ * Every id-like `sig_` token in `text`, deduped, in first-appearance order.
+ * Valid ids carry `malformed: false`; broken ones carry `malformed: true`
+ * for {@link classifyCitations} to report.
+ */
+export function parseCitationTokens(text: string): ScannedCitation[] {
+  const seen = new Set<string>();
+  const tokens: ScannedCitation[] = [];
+  for (const match of text.matchAll(CITATION_TOKEN)) {
+    let end = match[0].length;
+    // Trailing underscores close Markdown emphasis, except in inline code.
+    if (text[match.index + end] !== "`") {
+      while (match[0][end - 1] === "_") end--;
+    }
+    const token = match[0].slice(0, end);
+    if (seen.has(token)) continue;
+    seen.add(token);
+    const malformed = !VALID_SIGNAL_ID.test(token);
+    if (malformed && !isIdLikeFragment(token.slice(4))) continue;
+    tokens.push({ signal_id: token, malformed });
+  }
+  return tokens;
+}
+
+/** Every valid `signal_id` in `text`, deduped, in first-appearance order. */
 export function parseCitationIds(text: string): string[] {
-  return [...new Set(text.match(CITATION_TOKEN) ?? [])];
+  return parseCitationTokens(text)
+    .filter((token) => !token.malformed)
+    .map((token) => token.signal_id);
 }
 
 /**
@@ -99,7 +153,11 @@ export function parseCitationIds(text: string): string[] {
  * they were first cited and every source that mentioned them.
  */
 export function collectCitations(
-  entries: readonly { signal_id: string; source: string }[],
+  entries: readonly {
+    signal_id: string;
+    source: string;
+    malformed?: boolean;
+  }[],
 ): CitedSignal[] {
   const byId = new Map<string, CitedSignal>();
   for (const entry of entries) {
@@ -107,6 +165,7 @@ export function collectCitations(
     if (existing === undefined) {
       byId.set(entry.signal_id, {
         signal_id: entry.signal_id,
+        ...(entry.malformed === true ? { malformed: true } : {}),
         sources: [entry.source],
       });
       continue;
@@ -160,6 +219,16 @@ export function classifyCitations(opts: {
 }): VerifiedCitation[] {
   const surfaceRows = surfaceEvidenceById(opts.surface);
   return opts.cited.map((citation) => {
+    // A broken token in scanned text is unknown before any surface lookup:
+    // it can never anchor, and must fail the run rather than be skipped.
+    if (citation.malformed === true) {
+      return {
+        signal_id: citation.signal_id,
+        status: "unknown",
+        reason: "malformed",
+        sources: [...citation.sources],
+      };
+    }
     const row = surfaceRows.get(citation.signal_id);
     if (row === undefined) {
       return {
@@ -508,8 +577,10 @@ export type CollectCitationsResult =
 
 /**
  * Collect cited ids from inline inputs: `cite` values verbatim (each
- * `signal_id`-validated) plus every `sig_` token scanned out of `text` the
- * way the CLI scans a `--doc` (source `text`). The MCP/HTTP `verify` tool
+ * `signal_id`-validated) plus every id-like `sig_` token scanned out of
+ * `text` the way the CLI scans a `--doc` (source `text`) — a broken token
+ * is carried as `malformed` for {@link classifyCitations} to report, never
+ * skipped. The MCP/HTTP `verify` tool
  * only; the CLI's `--doc` file reading stays in `cmd-verify.ts` and feeds
  * {@link collectCitations} directly. Errors name the tool's inputs (`cite` /
  * `text`), never the CLI's flags (issue #339).
@@ -523,15 +594,23 @@ export function collectInlineCitations(opts: {
   if (cites.length === 0 && text === undefined) {
     return { ok: false, error: VERIFY_TOOL_NO_INPUT_ERROR };
   }
-  const entries: { signal_id: string; source: string }[] = [];
+  const entries: {
+    signal_id: string;
+    source: string;
+    malformed?: boolean;
+  }[] = [];
   for (const cite of cites) {
     const problem = signalIdError(cite, { tool: true });
     if (problem !== null) return { ok: false, error: problem };
     entries.push({ signal_id: cite, source: "cite" });
   }
   if (text !== undefined) {
-    for (const signalId of parseCitationIds(text)) {
-      entries.push({ signal_id: signalId, source: "text" });
+    for (const token of parseCitationTokens(text)) {
+      entries.push({
+        signal_id: token.signal_id,
+        source: "text",
+        malformed: token.malformed,
+      });
     }
   }
   const cited = collectCitations(entries);
