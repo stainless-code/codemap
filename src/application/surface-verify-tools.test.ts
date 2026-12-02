@@ -389,6 +389,23 @@ describe("decision_surface — handler", () => {
     }
     expect(existsSync(evil)).toBe(false);
   });
+
+  it("refuses params with ad-hoc sql instead of ignoring them", () => {
+    const root = makeProject();
+    projectRoot = root;
+    bootInProcess(root);
+
+    const sql = "SELECT file_path, name, kind FROM symbols";
+    const result = handleDecisionSurface(
+      { sql, params: { symbol_name: "entry" } },
+      root,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(400);
+      expect(result.error).toContain("params");
+    }
+  });
 });
 
 describe("verify — handler", () => {
@@ -515,7 +532,7 @@ describe("verify — handler", () => {
     expect(toolReport.citations).toEqual(cliReport.citations);
   });
 
-  it("rejects bad input with the CLI's messages", () => {
+  it("rejects bad input with the tool's messages (cite/text, not CLI flags)", () => {
     const root = makeProject();
     projectRoot = root;
     const surfacePath = join(root, "surface.json");
@@ -528,16 +545,29 @@ describe("verify — handler", () => {
     expect(none.ok).toBe(false);
     if (!none.ok) {
       expect(none.error).toBe(
-        "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.",
+        "codemap verify: nothing to check. Pass `cite` and/or `text` to check.",
       );
+      expect(none.error).not.toContain("--cite");
+      expect(none.error).not.toContain("--doc");
     }
 
     const badId = handleVerify({ surface, cite: ["not-a-signal-id"] });
     expect(badId.ok).toBe(false);
     if (!badId.ok) {
       expect(badId.error).toBe(
-        'codemap verify: --cite "not-a-signal-id" is not a signal_id. Cite the `sig_` id exactly as the surface records it.',
+        'codemap verify: cite "not-a-signal-id" is not a signal_id. Cite the `sig_` id exactly as the surface records it.',
       );
+      expect(badId.error).not.toContain("--cite");
+    }
+
+    const noTokens = handleVerify({ surface, text: "no citations in here" });
+    expect(noTokens.ok).toBe(false);
+    if (!noTokens.ok) {
+      expect(noTokens.error).toBe(
+        "codemap verify: no citation tokens found. Pass `cite`, or cite findings in `text` with their `sig_` id.",
+      );
+      expect(noTokens.error).not.toContain("--cite");
+      expect(noTokens.error).not.toContain("--doc");
     }
 
     const tampered = {
@@ -594,6 +624,52 @@ describe("verify — handler", () => {
     const result = handleVerify({ surface: hostile, cite: [FABRICATED] });
     expect(result.ok).toBe(false);
     expect(existsSync(evil)).toBe(false);
+  });
+
+  it("rejects malformed inline surfaces as a client error, never a server error", () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const signalId = surface.rows[0]!.signal_id;
+
+    bootInProcess(root);
+
+    const row = surface.rows[0]!;
+    const cases: [string, Record<string, unknown>][] = [
+      ["rows: [null]", { ...surface, rows: [null] }],
+      ["rows: [1]", { ...surface, rows: [1] }],
+      [
+        "row without a string signal_id",
+        { ...surface, rows: [{ ...row, signal_id: 123 }] },
+      ],
+      [
+        "non-string recipe.id",
+        { ...surface, recipe: { ...surface.recipe, id: 123 } },
+      ],
+      [
+        "non-string recipe.sql",
+        { ...surface, recipe: { ...surface.recipe, sql: 123 } },
+      ],
+      ["bad param_order", { ...surface, param_order: "symbol_name" }],
+      [
+        "bad identity",
+        { ...surface, recipe: { ...surface.recipe, identity: 123 } },
+      ],
+      ["bad params", { ...surface, params: [] }],
+    ];
+    for (const [label, tampered] of cases) {
+      const result = handleVerify({
+        surface: tampered as unknown as DecisionSurfaceDocument,
+        cite: [signalId],
+      });
+      expect(result.ok, label).toBe(false);
+      if (!result.ok) {
+        expect(result.status, label).toBe(400);
+        expect(result.error, label).toContain("codemap verify:");
+        expect(result.error, label).not.toContain("Cannot read");
+      }
+    }
   });
 });
 
@@ -687,6 +763,29 @@ describe("decision_surface — MCP + HTTP", () => {
     expect(http.status).toBe(400);
     expect(existsSync(evil)).toBe(false);
   });
+
+  it("refuses sql with params over the wire instead of ignoring them", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    bootInProcess(root);
+
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+    const mcp = await callMcp(client, "decision_surface", {
+      sql: "SELECT file_path, name, kind FROM symbols",
+      params: { symbol_name: "entry" },
+    });
+    expect(mcp.isError).toBe(true);
+    expect(String(mcp.payload["error"])).toContain("params");
+
+    httpHandle = await startHttpServer(root);
+    const http = await postHttpTool(httpHandle.port, "decision_surface", {
+      sql: "SELECT file_path, name, kind FROM symbols",
+      params: { symbol_name: "entry" },
+    });
+    expect(http.status).toBe(400);
+    expect(String(http.json["error"])).toContain("params");
+  });
 });
 
 describe("verify — MCP + HTTP", () => {
@@ -778,6 +877,101 @@ describe("verify — MCP + HTTP", () => {
     expect(
       (mcp.payload["citations"] as Array<{ status: string }>)[0]!.status,
     ).toBe("valid");
+  });
+
+  it("rejects malformed inline surfaces over MCP and HTTP as client errors", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const signalId = surface.rows[0]!.signal_id;
+
+    bootInProcess(root);
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+    httpHandle = await startHttpServer(root);
+
+    const row = surface.rows[0]!;
+    const cases: [string, Record<string, unknown>][] = [
+      ["rows: [null]", { ...surface, rows: [null] }],
+      ["rows: [1]", { ...surface, rows: [1] }],
+      [
+        "row without a string signal_id",
+        { ...surface, rows: [{ ...row, signal_id: 123 }] },
+      ],
+      [
+        "non-string recipe.id",
+        { ...surface, recipe: { ...surface.recipe, id: 123 } },
+      ],
+      [
+        "non-string recipe.sql",
+        { ...surface, recipe: { ...surface.recipe, sql: 123 } },
+      ],
+      ["bad param_order", { ...surface, param_order: "symbol_name" }],
+      [
+        "bad identity",
+        { ...surface, recipe: { ...surface.recipe, identity: 123 } },
+      ],
+      ["bad params", { ...surface, params: [] }],
+    ];
+    for (const [label, tampered] of cases) {
+      const mcp = await callMcp(client, "verify", {
+        surface: tampered,
+        cite: [signalId],
+      });
+      expect(mcp.isError, label).toBe(true);
+      expect(String(mcp.payload["error"]), label).toContain("codemap verify:");
+      expect(String(mcp.payload["error"]), label).not.toContain("Cannot read");
+
+      const http = await postHttpTool(httpHandle.port, "verify", {
+        surface: tampered,
+        cite: [signalId],
+      });
+      expect(http.status, label).toBe(400);
+      expect(String(http.json["error"]), label).toContain("codemap verify:");
+    }
+  });
+
+  it("names cite/text in errors over MCP and HTTP, not CLI flags", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+
+    bootInProcess(root);
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+    httpHandle = await startHttpServer(root);
+
+    const mcpNone = await callMcp(client, "verify", { surface });
+    expect(mcpNone.isError).toBe(true);
+    const mcpNoneError = String(mcpNone.payload["error"]);
+    expect(mcpNoneError).toContain("`cite`");
+    expect(mcpNoneError).toContain("`text`");
+    expect(mcpNoneError).not.toContain("--cite");
+    expect(mcpNoneError).not.toContain("--doc");
+    expect(mcpNoneError).not.toContain("<signal_id>");
+    expect(mcpNoneError).not.toContain("<path>");
+
+    const httpNone = await postHttpTool(httpHandle.port, "verify", {
+      surface,
+    });
+    expect(httpNone.status).toBe(400);
+    const httpNoneError = String(httpNone.json["error"]);
+    expect(httpNoneError).toContain("`cite`");
+    expect(httpNoneError).toContain("`text`");
+    expect(httpNoneError).not.toContain("--cite");
+    expect(httpNoneError).not.toContain("--doc");
+
+    const mcpBadId = await callMcp(client, "verify", {
+      surface,
+      cite: ["not-a-signal-id"],
+    });
+    expect(mcpBadId.isError).toBe(true);
+    expect(String(mcpBadId.payload["error"])).toContain(
+      'cite "not-a-signal-id"',
+    );
+    expect(String(mcpBadId.payload["error"])).not.toContain("--cite");
   });
 });
 

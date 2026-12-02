@@ -271,6 +271,46 @@ describe("validateSurfaceForVerify", () => {
     (noRows as { rows: unknown }).rows = null;
     expect(validateSurfaceForVerify(noRows)).toContain("rows");
   });
+
+  it("rejects malformed rows as a client error", () => {
+    const nullRow = makeSurface();
+    (nullRow as { rows: unknown }).rows = [null];
+    expect(validateSurfaceForVerify(nullRow)).toContain("is malformed");
+
+    const numberRow = makeSurface();
+    (numberRow as { rows: unknown }).rows = [1];
+    expect(validateSurfaceForVerify(numberRow)).toContain("is malformed");
+
+    const badId = makeSurface();
+    (badId.rows as unknown[]) = [{ ...badId.rows[0], signal_id: 123 }];
+    expect(validateSurfaceForVerify(badId)).toContain("signal_id");
+  });
+
+  it("rejects malformed recipe, params, param_order and identity", () => {
+    const badRecipeId = makeSurface();
+    (badRecipeId.recipe as { id: unknown }).id = 123;
+    expect(validateSurfaceForVerify(badRecipeId)).toContain("recipe.id");
+
+    const badRecipeSql = makeSurface();
+    (badRecipeSql.recipe as { sql: unknown }).sql = 123;
+    expect(validateSurfaceForVerify(badRecipeSql)).toContain("recipe.sql");
+
+    const badParamOrder = makeSurface();
+    (badParamOrder as { param_order: unknown }).param_order = "name";
+    expect(validateSurfaceForVerify(badParamOrder)).toContain("param_order");
+
+    const badIdentity = makeSurface();
+    (badIdentity.recipe as { identity: unknown }).identity = 123;
+    expect(validateSurfaceForVerify(badIdentity)).toContain("identity");
+
+    const badParams = makeSurface();
+    (badParams as { params: unknown }).params = [];
+    expect(validateSurfaceForVerify(badParams)).toContain("params");
+
+    const nonStringParam = makeSurface({ recipeId: "find-symbol-definitions" });
+    (nonStringParam as { params: unknown }).params = { name: 123 };
+    expect(validateSurfaceForVerify(nonStringParam)).toContain("params");
+  });
 });
 
 describe("resolveSurfaceBinds", () => {

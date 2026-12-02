@@ -794,6 +794,31 @@ describe("codemap verify", () => {
     }
   });
 
+  it("exits 2 on a malformed decision surface file", () => {
+    const root = makeProject();
+    try {
+      const { path, signalId } = surfaceEntry(root);
+      const doc = readJson<Record<string, unknown>>(path);
+      const malformed = join(root, ".codemap", "surfaces", "malformed.json");
+      writeFileSync(malformed, JSON.stringify({ ...doc, rows: [null] }));
+
+      const result = verify(
+        root,
+        "--surface",
+        malformed,
+        "--cite",
+        signalId,
+        "--json",
+      );
+      expect(result.exitCode).toBe(2);
+      const error = String(result.json?.error);
+      expect(error).toContain("codemap verify:");
+      expect(error).not.toContain("Cannot read");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("documents its exit codes in --help", () => {
     const result = Bun.spawnSync([process.execPath, ENTRY, "verify", "--help"]);
     expect(result.exitCode).toBe(0);

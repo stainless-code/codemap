@@ -572,6 +572,11 @@ export function handleDecisionSurface(
     if ((args.recipe == null) === (args.sql == null)) {
       return err("decision_surface: pass exactly one of `sql` or `recipe`.");
     }
+    if (args.sql != null && args.params !== undefined) {
+      return err(
+        "decision_surface: `params` applies only with `recipe`; ad-hoc `sql` has no declared params.",
+      );
+    }
     let sql: string;
     let recipeId: string | null = null;
     let declaredParams: ReturnType<typeof getQueryRecipeParams> | undefined;
@@ -625,7 +630,7 @@ export const verifyArgsSchema = {
   surface: z
     .record(z.string(), z.unknown())
     .describe(
-      "Decision surface document (as returned by the `decision_surface` tool). Inline — no path.",
+      "Decision surface document (as returned by the `decision_surface` tool). Inline — no path. Over HTTP, request bodies cap at 1 MiB, so a large surface may not fit — narrow the recipe with `params`, or use `codemap verify` against a file.",
     ),
   cite: z.array(z.string()).optional().describe("`signal_id` values to check."),
   text: z
@@ -646,11 +651,11 @@ export interface VerifyArgs {
  * report `codemap verify --json` prints (issue #339). `stale` / `unknown`
  * citations are a normal result, not an error; only bad input (no
  * citations, malformed id, invalid surface, params that no longer bind,
- * a re-run failure) is a client error, with the CLI's message. Takes no
- * path: the surface arrives inline and `text` is scanned, never read from
- * disk. The recorded SQL replays under the same read-only guards the CLI
- * uses (`rerunSurfaceRows` → `withQueryRows`), so hostile surfaces cannot
- * write.
+ * a re-run failure) is a client error, with a message naming the tool's
+ * inputs (`cite` / `text`). Takes no path: the surface arrives inline
+ * and `text` is scanned, never read from disk. The recorded SQL replays
+ * under the same read-only guards the CLI uses (`rerunSurfaceRows` →
+ * `withQueryRows`), so hostile surfaces cannot write.
  */
 export function handleVerify(args: VerifyArgs): ToolResult {
   try {

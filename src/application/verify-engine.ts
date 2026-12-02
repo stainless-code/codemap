@@ -264,8 +264,15 @@ export function validateSurfaceForVerify(
   if (surface.version !== DECISION_SURFACE_VERSION) {
     return `codemap verify: decision surface version ${String(surface.version)} is not ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`;
   }
-  if (typeof surface.recipe !== "object" || surface.recipe === null) {
+  if (
+    typeof surface.recipe !== "object" ||
+    surface.recipe === null ||
+    Array.isArray(surface.recipe)
+  ) {
     return "codemap verify: decision surface has no `recipe`.";
+  }
+  if (typeof surface.recipe.id !== "string" && surface.recipe.id !== null) {
+    return "codemap verify: decision surface has no valid `recipe.id` (expected a string recipe id, or `null` for ad-hoc SQL).";
   }
   if (
     typeof surface.recipe.sql !== "string" ||
@@ -273,17 +280,75 @@ export function validateSurfaceForVerify(
   ) {
     return "codemap verify: decision surface has no `recipe.sql` to re-run.";
   }
+  if (
+    surface.recipe.identity !== undefined &&
+    surface.recipe.identity !== null
+  ) {
+    const identity = surface.recipe.identity as unknown;
+    if (
+      !Array.isArray(identity) ||
+      !identity.every((name) => typeof name === "string")
+    ) {
+      return "codemap verify: decision surface `recipe.identity` must be null or an array of column names.";
+    }
+  }
   if (!Array.isArray(surface.rows)) {
     return "codemap verify: decision surface has no `rows` array.";
   }
-  if (typeof surface.params !== "object" || surface.params === null) {
-    return "codemap verify: decision surface has no `params` object.";
+  for (const [index, row] of surface.rows.entries()) {
+    if (!isValidSurfaceRow(row)) {
+      return `codemap verify: decision surface row ${index} is malformed (expected an object with string \`signal_id\`, \`evidence_hash\` and \`row_key\`, a \`row\` object and a \`files\` array).`;
+    }
+  }
+  if (
+    typeof surface.params !== "object" ||
+    surface.params === null ||
+    Array.isArray(surface.params) ||
+    !Object.values(surface.params).every((value) => typeof value === "string")
+  ) {
+    return "codemap verify: decision surface `params` must be an object mapping parameter names to strings.";
+  }
+  const paramOrder = readRecordedParamOrder(surface);
+  if (
+    paramOrder !== undefined &&
+    (!Array.isArray(paramOrder) ||
+      !paramOrder.every((name) => typeof name === "string"))
+  ) {
+    return "codemap verify: decision surface `param_order` must be an array of parameter names.";
   }
   const schemaVersion = surface.index?.schema_version;
   if (schemaVersion !== SCHEMA_VERSION) {
     return `codemap verify: decision surface was written for index schema ${String(schemaVersion)}, this build uses ${SCHEMA_VERSION}. Regenerate it with \`codemap query --surface\`.`;
   }
   return null;
+}
+
+/** One surface row with the shape verify reads (`signal_id` + evidence). */
+function isValidSurfaceRow(row: unknown): boolean {
+  if (typeof row !== "object" || row === null || Array.isArray(row)) {
+    return false;
+  }
+  const record = row as Record<string, unknown>;
+  if (typeof record.signal_id !== "string") return false;
+  if (typeof record.evidence_hash !== "string") return false;
+  if (typeof record.row_key !== "string") return false;
+  if (
+    typeof record.row !== "object" ||
+    record.row === null ||
+    Array.isArray(record.row)
+  ) {
+    return false;
+  }
+  if (!Array.isArray(record.files)) return false;
+  return record.files.every(
+    (file) =>
+      typeof file === "object" &&
+      file !== null &&
+      !Array.isArray(file) &&
+      typeof (file as Record<string, unknown>).path === "string" &&
+      ((file as Record<string, unknown>).content_hash === null ||
+        typeof (file as Record<string, unknown>).content_hash === "string"),
+  );
 }
 
 export type ResolvedSurfaceBinds =
@@ -398,21 +463,35 @@ export function resolveSurfaceBinds(
 /** A `--cite` value must be exactly one `signal_id` — no prose, no partial. */
 export const VERIFY_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
 
-/** The CLI / tool error when verify runs with nothing to check. */
+/** The CLI error when verify runs with nothing to check. */
 export const VERIFY_NO_INPUT_ERROR =
   "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.";
 
-/** The CLI / tool error when scanned text holds no citation token. */
+/** The CLI error when scanned text holds no citation token. */
 export const VERIFY_NO_TOKENS_ERROR =
   "codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.";
 
+/** The `verify` tool error when called with nothing to check. */
+export const VERIFY_TOOL_NO_INPUT_ERROR =
+  "codemap verify: nothing to check. Pass `cite` and/or `text` to check.";
+
+/** The `verify` tool error when scanned text holds no citation token. */
+export const VERIFY_TOOL_NO_TOKENS_ERROR =
+  "codemap verify: no citation tokens found. Pass `cite`, or cite findings in `text` with their `sig_` id.";
+
 /**
- * The error for one malformed `--cite` value, or `null` when it is a
- * `signal_id`. The message keeps the CLI's `--cite` spelling — the MCP
- * `verify` tool's `cite` field reports the same text (issue #339).
+ * The error for one malformed citation value, or `null` when it is a
+ * `signal_id`. The CLI keeps its `--cite` spelling; the `verify` tool
+ * names its `cite` input instead (issue #339).
  */
-export function signalIdError(cite: string): string | null {
+export function signalIdError(
+  cite: string,
+  opts?: { tool?: boolean },
+): string | null {
   if (VERIFY_SIGNAL_ID.test(cite)) return null;
+  if (opts?.tool === true) {
+    return `codemap verify: cite "${cite}" is not a signal_id. Cite the \`sig_\` id exactly as the surface records it.`;
+  }
   return `codemap verify: --cite "${cite}" is not a signal_id. Cite the \`sig_\` id exactly as the surface records it.`;
 }
 
@@ -423,9 +502,10 @@ export type CollectCitationsResult =
 /**
  * Collect cited ids from inline inputs: `cite` values verbatim (each
  * `signal_id`-validated) plus every `sig_` token scanned out of `text` the
- * way the CLI scans a `--doc` (source `text`). Shared by the MCP/HTTP
- * `verify` tool; the CLI's `--doc` file reading stays in `cmd-verify.ts`
- * and feeds {@link collectCitations} directly.
+ * way the CLI scans a `--doc` (source `text`). The MCP/HTTP `verify` tool
+ * only; the CLI's `--doc` file reading stays in `cmd-verify.ts` and feeds
+ * {@link collectCitations} directly. Errors name the tool's inputs (`cite` /
+ * `text`), never the CLI's flags (issue #339).
  */
 export function collectInlineCitations(opts: {
   cite?: readonly string[] | undefined;
@@ -434,11 +514,11 @@ export function collectInlineCitations(opts: {
   const cites = opts.cite ?? [];
   const text = opts.text;
   if (cites.length === 0 && text === undefined) {
-    return { ok: false, error: VERIFY_NO_INPUT_ERROR };
+    return { ok: false, error: VERIFY_TOOL_NO_INPUT_ERROR };
   }
   const entries: { signal_id: string; source: string }[] = [];
   for (const cite of cites) {
-    const problem = signalIdError(cite);
+    const problem = signalIdError(cite, { tool: true });
     if (problem !== null) return { ok: false, error: problem };
     entries.push({ signal_id: cite, source: "--cite" });
   }
@@ -449,7 +529,7 @@ export function collectInlineCitations(opts: {
   }
   const cited = collectCitations(entries);
   if (cited.length === 0) {
-    return { ok: false, error: VERIFY_NO_TOKENS_ERROR };
+    return { ok: false, error: VERIFY_TOOL_NO_TOKENS_ERROR };
   }
   return { ok: true, cited };
 }
