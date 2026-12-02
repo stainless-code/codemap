@@ -401,6 +401,71 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(env.applied).toBe(true);
       expect(readFile("src/helper.ts")).toContain("function worker(");
     });
+
+    it("refuses a surface-anchored row after the cited file changes (#341)", async () => {
+      // Write a surface, then apply its rows verbatim: columns under `row`, the
+      // anchor beside it. Surface rows need no reshaping to become apply rows.
+      const surfacePath = join(projectRoot, "surface.json");
+      const query = await runCli(
+        [
+          "query",
+          "--recipe",
+          "rename-preview",
+          "--params",
+          "old=helper,new=worker",
+          "--surface",
+          surfacePath,
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(query.exitCode).toBe(0);
+      const surface = JSON.parse(readFileSync(surfacePath, "utf8"));
+      const rows = surface.rows.filter(
+        (r: { row: Record<string, unknown> }) =>
+          r.row.before_pattern === "helper",
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows[0].signal_id).toMatch(/^sig_[0-9a-f]{32}$/);
+      const rowsPath = join(projectRoot, "anchored-rows.json");
+      writeFileSync(rowsPath, JSON.stringify(rows), "utf8");
+
+      const clean = await runCli(
+        ["apply", "--rows", rowsPath, "--dry-run", "--json"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(clean.exitCode).toBe(0);
+      expect(JSON.parse(clean.out).conflicts).toEqual([]);
+
+      // Edit the cited file and refresh the index: the line still matches, but
+      // the facts the rows were computed from are gone.
+      const edited = `${helperSource}// local edit\n`;
+      writeFileSync(join(projectRoot, "src", "helper.ts"), edited, "utf8");
+      const reindex = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reindex.exitCode).toBe(0);
+
+      const refused = await runCli(
+        ["apply", "--rows", rowsPath, "--yes", "--json"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(refused.exitCode).toBe(1);
+      const env = JSON.parse(refused.out);
+      expect(env.applied).toBe(false);
+      expect(env.files).toEqual([]);
+      expect(env.conflicts).toHaveLength(1);
+      expect(env.conflicts[0]).toMatchObject({
+        file_path: "src/helper.ts",
+        line_start: 1,
+        reason: "evidence stale",
+        signal_id: rows.find(
+          (r: { row: { file_path: string } }) =>
+            r.row.file_path === "src/helper.ts",
+        ).signal_id,
+      });
+      expect(env.hint).toContain("Re-run the recipe");
+      expect(readFile("src/helper.ts")).toBe(edited);
+      expect(readFile("src/entry.ts")).toBe(tinySource);
+    });
   });
 
   describe("replace-marker-kind", () => {

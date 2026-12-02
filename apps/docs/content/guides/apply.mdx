@@ -72,6 +72,41 @@ the file contents when you computed the row. That digest takes precedence
 over the index and still protects the row after a reindex. Unified diffs and
 rows without a digest use line validation for unindexed files.
 
+## Evidence-anchored rows
+
+Rows from [`query --surface`](/reference/cli#query) carry a `signal_id` and an
+`evidence_hash`. Pass them through and `apply` re-checks the evidence against
+the current index before it writes:
+
+```bash
+codemap query --recipe rename-preview \
+  --params old=helper,new=worker \
+  --surface surface.json
+
+# a diff-shape recipe's surface rows are already apply rows
+jq '.rows' surface.json > rows.json
+codemap apply --rows rows.json --yes
+```
+
+`--rows` takes a surface row verbatim. Over MCP, flatten it — the `row` fields
+at the top level, plus `signal_id` and `evidence_hash`.
+
+An anchored row whose evidence no longer matches is refused with reason
+`evidence stale`, and the run stops before any file is written — same
+all-or-nothing rule as every other conflict. The conflict names the row's
+`signal_id`, file and line, and the envelope's `hint` says what to do next:
+re-run the recipe against the current index and apply the fresh rows. A row
+that cannot be checked at all (`evidence unverifiable` — no index, or a cited
+path that is not an index key, such as a `./`-prefixed spelling) or carries a
+malformed hash (`invalid evidence_hash`) is refused the same way.
+
+Positions aren't evidence: line numbers are excluded from the hash. But
+editing a cited file changes its content hash after a reindex and invalidates
+saved evidence — moving code within a cited file is an edit to that file, so
+it stales the anchor too. Changing any column the row reports does as well.
+
+Rows without `evidence_hash` behave exactly as before.
+
 ## Fixpoint and commit
 
 ```bash

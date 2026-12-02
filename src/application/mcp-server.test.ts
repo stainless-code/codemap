@@ -30,6 +30,7 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { canCreateSymlinks } from "../test/symlink-capable";
 import { assembleMcpInstructions } from "./agent-content";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
+import { computeEvidenceHash } from "./decision-surface";
 import {
   createMcpServer,
   resolveMcpInitializeInstructions,
@@ -2616,6 +2617,47 @@ describe("MCP server — apply tools", () => {
       });
       const json = readJson(r);
       expect(json.mode).toBe("dry-run");
+      expect(json.applied).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("apply_rows keeps extra recipe columns — an anchored row applies", async () => {
+    const source = "export const A = 1;\n";
+    writeFileSync(join(benchDir, "src", "a.ts"), source);
+    const hash = hashContent(source);
+    const db = openDb();
+    try {
+      db.run("UPDATE files SET content_hash = ? WHERE path = 'src/a.ts'", [
+        hash,
+      ]);
+    } finally {
+      closeDb(db);
+    }
+    const row = {
+      file_path: "src/a.ts",
+      line_start: 1,
+      before_pattern: "A",
+      after_pattern: "B",
+      name: "A",
+    };
+    const anchored = {
+      ...row,
+      signal_id: "sig_0123456789abcdef0123456789abcdef",
+      evidence_hash: computeEvidenceHash({
+        row,
+        fileHashes: new Map([["src/a.ts", hash]]),
+      }),
+    };
+    const { client, server } = await makeClient();
+    try {
+      const r = await client.callTool({
+        name: "apply_rows",
+        arguments: { rows: [anchored], dry_run: true },
+      });
+      const json = readJson(r);
+      expect(json.conflicts).toEqual([]);
       expect(json.applied).toBe(false);
     } finally {
       await server.close();

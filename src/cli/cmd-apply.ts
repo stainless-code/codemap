@@ -52,7 +52,9 @@ Apply diff hunks ({file_path, line_start, before_pattern, after_pattern}) to dis
 
 Flags:
   --params k=v[,k=v]   Parametrised recipes (recipe mode only).
-  --rows -|<path>      JSON array of apply rows (stdin when -).
+  --rows -|<path>      JSON array of apply rows (stdin when -). Rows carrying an
+                       evidence_hash (from \`query --surface\`) are refused when
+                       their evidence no longer matches the index.
   --diff-input <file>  Unified diff → row contract.
   --dry-run            Phase-1 validate only.
   --yes                Skip TTY confirmation (required for non-TTY).
@@ -581,6 +583,21 @@ function renderTerminal(
     console.log(
       `apply ${recipeId}: aborted (${result.summary.conflicts} conflicts in ${result.summary.files_with_conflicts} files); see --json for details`,
     );
+    // An evidence refusal is per-row and per-signal: name each refused row so
+    // an agent can cite it without parsing --json.
+    for (const conflict of result.conflicts) {
+      if (
+        conflict.reason !== "evidence stale" &&
+        conflict.reason !== "evidence unverifiable"
+      ) {
+        continue;
+      }
+      const signal = conflict.signal_id ?? "(no signal_id)";
+      console.log(
+        `  - ${signal} ${conflict.file_path}:${conflict.line_start} (${conflict.reason})`,
+      );
+    }
+    if (result.hint !== undefined) console.log(result.hint);
     return;
   }
   if (result.terminated_by !== undefined) {

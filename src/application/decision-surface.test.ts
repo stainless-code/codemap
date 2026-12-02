@@ -82,6 +82,28 @@ describe("citedColumns", () => {
       }),
     ).toEqual(["external_id", "file_path", "kind", "name"]);
   });
+
+  it("drops the anchor columns — an anchor is never evidence", () => {
+    expect(
+      citedColumns({
+        file_path: "src/a.ts",
+        name: "alpha",
+        signal_id: "sig_0123456789abcdef0123456789abcdef",
+        evidence_hash: "f".repeat(64),
+        row_key: "{}",
+      }),
+    ).toEqual(["file_path", "name"]);
+  });
+
+  it("drops if_hash — an apply control, never recipe evidence", () => {
+    expect(
+      citedColumns({
+        file_path: "src/a.ts",
+        name: "alpha",
+        if_hash: "f".repeat(64),
+      }),
+    ).toEqual(["file_path", "name"]);
+  });
 });
 
 describe("referencedFiles", () => {
@@ -232,6 +254,34 @@ describe("computeEvidenceHash", () => {
   it("changes when a referenced file leaves the index", () => {
     expect(computeEvidenceHash({ row, fileHashes: new Map() })).not.toBe(
       computeEvidenceHash({ row, fileHashes: FILE_HASHES }),
+    );
+  });
+
+  it("ignores the anchor columns, so an anchored row hashes like its source row", () => {
+    expect(
+      computeEvidenceHash({
+        row: {
+          ...row,
+          signal_id: "sig_0123456789abcdef0123456789abcdef",
+          evidence_hash: "f".repeat(64),
+          row_key: JSON.stringify({ name: "alpha" }),
+        },
+        fileHashes: FILE_HASHES,
+      }),
+    ).toBe(computeEvidenceHash({ row, fileHashes: FILE_HASHES }));
+  });
+
+  it("keeps a recipe's own `files` column as evidence", () => {
+    expect(
+      computeEvidenceHash({
+        row: { ...row, files: 3 },
+        fileHashes: FILE_HASHES,
+      }),
+    ).not.toBe(
+      computeEvidenceHash({
+        row: { ...row, files: 4 },
+        fileHashes: FILE_HASHES,
+      }),
     );
   });
 });

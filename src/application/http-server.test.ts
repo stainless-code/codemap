@@ -27,6 +27,7 @@ import {
 } from "../test-helpers/outside-payload";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { canCreateSymlinks } from "../test/symlink-capable";
+import { computeEvidenceHash } from "./decision-surface";
 import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
@@ -1693,6 +1694,43 @@ describe("http-server — apply tools", () => {
     });
     expect(r.status).toBe(200);
     expect(r.json.mode).toBe("dry-run");
+  });
+
+  it("POST /tool/apply_rows keeps extra recipe columns — an anchored row applies", async () => {
+    const source = "export const A = 1;\n";
+    const path = join(benchDir, "src/a.ts");
+    writeFileSync(path, source);
+    const hash = hashContent(source);
+    const db = openDb();
+    try {
+      db.run("UPDATE files SET content_hash = ? WHERE path = 'src/a.ts'", [
+        hash,
+      ]);
+    } finally {
+      closeDb(db);
+    }
+    const row = {
+      file_path: "src/a.ts",
+      line_start: 1,
+      before_pattern: "A",
+      after_pattern: "B",
+      name: "A",
+    };
+    const anchored = {
+      ...row,
+      signal_id: "sig_0123456789abcdef0123456789abcdef",
+      evidence_hash: computeEvidenceHash({
+        row,
+        fileHashes: new Map([["src/a.ts", hash]]),
+      }),
+    };
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "apply_rows", {
+      rows: [anchored],
+      dry_run: true,
+    });
+    expect(r.status).toBe(200);
+    expect(r.json.conflicts).toEqual([]);
   });
 
   it("POST /tool/apply_diff_input dry_run parses diff text", async () => {
