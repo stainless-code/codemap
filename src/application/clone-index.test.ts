@@ -266,4 +266,58 @@ describe("clone detection is opt-in", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("recomputes clone groups after a minTokens change even when scoped/idle runs intervened (round 2 item 1)", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    try {
+      db = openCodemapDatabase(":memory:");
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        }),
+      );
+      configureResolver(root, null);
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(cloneRecipeRows(db)).toHaveLength(2);
+
+      // Raise the floor above every stored group. A scoped `files` run and
+      // an idle `files: []` run follow — neither recomputes clones over the
+      // whole tree, so neither may certify the new settings.
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true, minTokens: 100_000 },
+        }),
+      );
+      configureResolver(root, null);
+      const scoped = await runCodemapIndex(db, {
+        mode: "files",
+        files: ["a.ts"],
+        quiet: true,
+      });
+      expect(scoped.mode).toBe("files");
+      const idle = await runCodemapIndex(db, {
+        mode: "files",
+        files: [],
+        quiet: true,
+      });
+      expect(idle.mode).toBe("files");
+
+      // An incremental run on the unchanged tree must still see the
+      // settings change and recompute groups with the new floor, instead of
+      // keeping the stale groups the scoped/idle runs left behind.
+      const result = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect(result.mode).toBe("full");
+      expect(cloneRecipeRows(db)).toEqual([]);
+      expect(countRows(db, "clone_groups")).toBe(0);
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

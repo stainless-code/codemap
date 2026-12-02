@@ -27,6 +27,8 @@ grouped AS (
 top_groups AS (
   SELECT group_id, mode, token_length, instance_count
   FROM grouped
+  CROSS JOIN params p
+  WHERE instance_count >= p.min_count
   ORDER BY token_length DESC, instance_count DESC, group_id
   LIMIT 50
 )

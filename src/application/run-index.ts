@@ -823,8 +823,13 @@ async function runCodemapIndexBody(
     }
     // Record the settings this run's clone pass used, so the next run can
     // see a later settings edit (and a full rebuild's dropAll wipe is healed
-    // here, after indexFiles reseeded the other clone meta).
-    setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettingsValue(config));
+    // here, after indexFiles reseeded the other clone meta). Only a full
+    // rebuild recomputes clones over the whole tree: a scoped (`files`), idle
+    // or partial pass must never certify settings, or the next incremental
+    // run would see a matching value and keep stale/partial groups.
+    if (result.mode === "full") {
+      setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettingsValue(config));
+    }
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") markFullCoverage(db);
   })();

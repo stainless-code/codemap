@@ -173,4 +173,144 @@ describe("clones recipe SQL", () => {
       db.close();
     }
   });
+
+  it("honours min_count: groups below it are excluded (round 2 item 2)", () => {
+    const { db } = recipeDb();
+    try {
+      seedFiles(db, [
+        "src/pair-a.ts",
+        "src/pair-b.ts",
+        "src/trio1-a.ts",
+        "src/trio1-b.ts",
+        "src/trio2-a.ts",
+      ]);
+      insertCloneGroups(db, [
+        { id: 1, mode: "strict", token_length: 50, instance_count: 2 },
+        { id: 2, mode: "strict", token_length: 50, instance_count: 3 },
+      ]);
+      insertCloneInstances(db, [
+        {
+          group_id: 1,
+          file_path: "src/pair-a.ts",
+          line_start: 1,
+          line_end: 2,
+          token_start: 0,
+          token_length: 50,
+        },
+        {
+          group_id: 1,
+          file_path: "src/pair-b.ts",
+          line_start: 1,
+          line_end: 2,
+          token_start: 0,
+          token_length: 50,
+        },
+        {
+          group_id: 2,
+          file_path: "src/trio1-a.ts",
+          line_start: 1,
+          line_end: 2,
+          token_start: 0,
+          token_length: 50,
+        },
+        {
+          group_id: 2,
+          file_path: "src/trio1-b.ts",
+          line_start: 1,
+          line_end: 2,
+          token_start: 0,
+          token_length: 50,
+        },
+        {
+          group_id: 2,
+          file_path: "src/trio2-a.ts",
+          line_start: 1,
+          line_end: 2,
+          token_start: 0,
+          token_length: 50,
+        },
+      ]);
+
+      // The default (2) returns both groups; min_count=3 returns only the
+      // 3-instance group.
+      const both = runRecipe(db, 40, 2, "");
+      expect(both).toHaveLength(5);
+      expect(new Set(both.map((r) => r.group_id))).toEqual(new Set([1, 2]));
+
+      const trioOnly = runRecipe(db, 40, 3, "");
+      expect(trioOnly).toHaveLength(3);
+      expect(new Set(trioOnly.map((r) => r.group_id))).toEqual(new Set([2]));
+      for (const row of trioOnly) expect(row.instance_count).toBe(3);
+
+      // instance_count is the in-scope (path_prefix) count: scoping the trio
+      // down to 2 of its 3 instances puts it below min_count=3.
+      const scopedOut = runRecipe(db, 40, 3, "src/trio1-");
+      expect(scopedOut).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("applies min_count before the top-50 selection (round 2 item 2)", () => {
+    const { db } = recipeDb();
+    try {
+      const pairCount = 50;
+      seedFiles(
+        db,
+        Array.from({ length: pairCount }, (_, i) => [
+          `src/pair${i}-a.ts`,
+          `src/pair${i}-b.ts`,
+        ]).flat(),
+      );
+      seedFiles(db, ["src/trio-a.ts", "src/trio-b.ts", "src/trio-c.ts"]);
+      insertCloneGroups(db, [
+        ...Array.from({ length: pairCount }, (_, i) => ({
+          id: i + 1,
+          mode: "strict",
+          token_length: 100,
+          instance_count: 2,
+        })),
+        { id: 51, mode: "strict", token_length: 50, instance_count: 3 },
+      ]);
+      insertCloneInstances(db, [
+        ...Array.from({ length: pairCount }, (_, i) => i + 1).flatMap((id) => [
+          {
+            group_id: id,
+            file_path: `src/pair${id - 1}-a.ts`,
+            line_start: 1,
+            line_end: 2,
+            token_start: 0,
+            token_length: 100,
+          },
+          {
+            group_id: id,
+            file_path: `src/pair${id - 1}-b.ts`,
+            line_start: 1,
+            line_end: 2,
+            token_start: 0,
+            token_length: 100,
+          },
+        ]),
+        ...["src/trio-a.ts", "src/trio-b.ts", "src/trio-c.ts"].map(
+          (file_path) => ({
+            group_id: 51,
+            file_path,
+            line_start: 1,
+            line_end: 2,
+            token_start: 0,
+            token_length: 50,
+          }),
+        ),
+      ]);
+
+      // The 50 pair groups outrank the trio on token_length, so a filter
+      // applied after LIMIT 50 would return nothing. Filtered first,
+      // min_count=3 returns exactly the trio (3 rows, 1 group).
+      const rows = runRecipe(db, 40, 3, "");
+      expect(rows).toHaveLength(3);
+      expect(new Set(rows.map((r) => r.group_id))).toEqual(new Set([51]));
+    } finally {
+      db.close();
+    }
+  });
 });
