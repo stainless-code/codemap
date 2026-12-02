@@ -426,6 +426,36 @@ describe("clone token stream", () => {
     );
   });
 
+  it("distinguishes optional member and call access (#420 r3)", () => {
+    const pairs: [string, string][] = [
+      ["a?.b.c;", "a.b?.c;"],
+      ["a?.b[c];", "a.b?.[c];"],
+      ["a?.b();", "a.b?.();"],
+      ["a?.f?.();", "a?.f();"],
+    ];
+    for (const [a, b] of pairs) {
+      expect(streamOf(a).tokens).not.toEqual(streamOf(b).tokens);
+    }
+  });
+
+  it("distinguishes optional named tuple members (#420 r3)", () => {
+    expect(streamOf("type T = [a?: string];\n").tokens).not.toEqual(
+      streamOf("type T = [a: string];\n").tokens,
+    );
+  });
+
+  it("ignores comment-only JSX containers (#420 r3)", () => {
+    expect(streamOf("<div></div>", "a.tsx").tokens).toEqual(
+      streamOf("<div>{/* n */}</div>", "a.tsx").tokens,
+    );
+    expect(streamOf("<p>x{/* c */}</p>", "a.tsx").tokens).toEqual(
+      streamOf("<p>x</p>", "a.tsx").tokens,
+    );
+    expect(streamOf("<div>{value}</div>", "a.tsx").tokens).not.toEqual(
+      streamOf("<div></div>", "a.tsx").tokens,
+    );
+  });
+
   it("distinguishes the seven round-1 field gaps (#420 r1)", () => {
     const pairs: [string, string][] = [
       ["if(a){b();}else{c();}", "if(a){b();c();}"],
@@ -500,7 +530,7 @@ describe("clone token stream", () => {
       ["a,b;", "a;"],
       // ForIn/Of: left vs right/body
       ["for(const k in o){}", "for(const k in o);"],
-      ["for(const v of arr){}", "for(const v of arr,c){}"],
+      ["for(const v of arr){}", "for(const v of (arr,c)){}"],
       // SwitchCase: test optional + consequent list
       ["switch(a){default: b();}", "switch(a){case b(): }"],
       ["switch(a){case b: c(); break;}", "switch(a){case b: break;}"],
@@ -508,7 +538,7 @@ describe("clone token stream", () => {
       // Try / Catch: handler/finalizer optional
       ["try{a();}catch(e){b();}", "try{a();}finally{c();}"],
       ["try{a();}catch{b();}", "try{a();}catch(e){b();}"],
-      ["try{}finally{a();}", "try{}"],
+      ["try{}catch(e){}finally{a();}", "try{}catch(e){}"],
       // Class: superClass optional
       ["class A extends B {}", "class A {}"],
       ["class A extends B { m(){} }", "class A { m(){} }"],
@@ -583,8 +613,8 @@ describe("clone token stream", () => {
     expect(streamOf("if(a){b();}else{}\n").tokens).toEqual(
       streamOf("if(a){b();}\n").tokens,
     );
-    expect(streamOf("try{a();}finally{}\n").tokens).toEqual(
-      streamOf("try{a();}\n").tokens,
+    expect(streamOf("try{a();}catch(e){}finally{}\n").tokens).toEqual(
+      streamOf("try{a();}catch(e){}\n").tokens,
     );
   });
 
@@ -874,16 +904,26 @@ describe("clone token stream", () => {
       } catch {
         continue;
       }
-      let t: string;
+      let cloneTokens: { tokens: string[] } | undefined;
       try {
-        t = (
-          extractFileData("/p/a.tsx", src, "a.tsx", {
-            collectCloneTokens: true,
-          }).cloneTokens!.tokens as string[]
-        ).join("\u0001");
-      } catch {
-        continue;
+        cloneTokens = extractFileData("/p/a.tsx", src, "a.tsx", {
+          collectCloneTokens: true,
+        }).cloneTokens;
+      } catch (err) {
+        throw new Error(
+          `clone extraction failed for source: ${src} (${err instanceof Error ? err.message : String(err)})`,
+          { cause: err },
+        );
       }
+      if (
+        cloneTokens === undefined ||
+        (cloneTokens.tokens.length === 0 && src.trim() !== "")
+      ) {
+        throw new Error(
+          `clone extraction returned no tokens for source: ${src}`,
+        );
+      }
+      const t = cloneTokens.tokens.join("\u0001");
       let g = byStream.get(t);
       if (!g) {
         g = { asts: new Map(), allowed: new Map() };

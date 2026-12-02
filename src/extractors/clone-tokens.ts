@@ -23,7 +23,7 @@
  * holes) and neighbouring same-kind slots. The fix is one general rule
  * driven by `visitorKeys`: during a `visitorKeys`-ordered recursive walk,
  * every node with two or more visitor keys emits a separator `f:<field>`
- * immediately before each child subtree that fills that field. Array fields
+ * immediately before each field that contributes tokens. Array fields
  * also emit `hole` for each null element so sparse holes keep their
  * position. Nodes with zero or one visitor key have no competing slot to
  * confuse values with, so they need no separator; their array elements still
@@ -34,8 +34,8 @@
  * single key (e.g. `BlockStatement` with only `body`) emit no separator, so
  * `if (a) b();` and `if (a) { b(); }` produce the same stream — braces around
  * a single statement are treated as formatting, not structure. Cost is one
- * extra token per present child of multi-slot parents (one per slot
- * presence); the alternative "one marker per field including empty" doubles
+ * extra token per field of multi-slot parents that contributes tokens; the
+ * alternative "one marker per field including empty" doubles
  * the stream with no extra information, and "one token per node type"
  * would add wrapper tokens that never distinguish code.
  *
@@ -126,7 +126,6 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   // Expressions
   ConditionalExpression: "cond",
   SequenceExpression: "seq",
-  CallExpression: "call",
   NewExpression: "new",
   ChainExpression: "chain",
   SpreadElement: "spread",
@@ -167,7 +166,6 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   TSTypeParameterDeclaration: "ts:type-params",
   TSOptionalType: "ts:optional-type",
   TSRestType: "ts:rest-type",
-  TSNamedTupleMember: "ts:named-tuple-member",
   TSTypeLiteral: "ts:type-literal",
   TSCallSignatureDeclaration: "ts:call-sig",
   TSConstructSignatureDeclaration: "ts:ctor-sig",
@@ -206,8 +204,6 @@ const KEYWORD_TOKENS: Readonly<Record<string, string>> = {
   JSXClosingFragment: "jsx:fragment:close",
   JSXNamespacedName: "jsx:ns-name",
   JSXMemberExpression: "jsx:member",
-  JSXExpressionContainer: "jsx:expr",
-  JSXEmptyExpression: "jsx:empty",
   JSXSpreadChild: "jsx:spread-child",
   Decorator: "decorator",
 };
@@ -389,6 +385,7 @@ const SPECIALISED_TOKEN_TYPES = [
   "VariableDeclaration",
   "VariableDeclarator",
   "MemberExpression",
+  "CallExpression",
   "MethodDefinition",
   "TSAbstractMethodDefinition",
   "PropertyDefinition",
@@ -422,6 +419,9 @@ const SPECIALISED_TOKEN_TYPES = [
   "TSTypePredicate",
   "TSConstructorType",
   "TSTypeParameter",
+  "TSNamedTupleMember",
+  "JSXExpressionContainer",
+  "JSXEmptyExpression",
 ] as const;
 
 function tokenForNode(node: Node): string | null {
@@ -523,8 +523,16 @@ function tokenForNode(node: Node): string | null {
       return n.definite === true ? "var:decl:definite" : null;
     }
     case "MemberExpression": {
-      const n = node as unknown as { computed: boolean };
-      return n.computed ? "member[]" : "member";
+      const n = node as unknown as {
+        computed: boolean;
+        optional?: boolean | undefined;
+      };
+      const base = n.computed ? "member[]" : "member";
+      return n.optional === true ? `${base}:optional` : base;
+    }
+    case "CallExpression": {
+      const n = node as unknown as { optional?: boolean | undefined };
+      return n.optional === true ? "call:optional" : "call";
     }
     case "MethodDefinition": {
       const n = node as unknown as {
@@ -766,6 +774,22 @@ function tokenForNode(node: Node): string | null {
     case "TSConstructorType": {
       const n = node as unknown as { abstract: boolean };
       return `ts:ctor${n.abstract ? ":abstract" : ""}`;
+    }
+    case "TSNamedTupleMember": {
+      const n = node as unknown as { optional?: boolean | undefined };
+      return n.optional === true
+        ? "ts:named-tuple-member:optional"
+        : "ts:named-tuple-member";
+    }
+    // A comment-only container (`{/* … */}`) parses as a container whose
+    // expression is `JSXEmptyExpression` and carries no meaning, so it emits
+    // no token: `<div>{/* c */}</div>` and `<div></div>` share a stream.
+    case "JSXExpressionContainer": {
+      const n = node as unknown as { expression?: { type?: string } };
+      return n.expression?.type === "JSXEmptyExpression" ? null : "jsx:expr";
+    }
+    case "JSXEmptyExpression": {
+      return null;
     }
     case "TSTypeParameter": {
       const n = node as unknown as {
