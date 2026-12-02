@@ -10,10 +10,17 @@ import {
   runExclusive,
 } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
+import {
+  assertBaseSnapshotGateAllowed,
+  findScopedGate,
+  requireGateBase,
+} from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
+import { assertSingleQueryStatement } from "./application/query-errors";
 import { readPreparedQuery } from "./application/query-freshness";
+import { assertAdHocSqlAllowed } from "./application/recipes-loader";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
 import { gateArgsSchema, handleGate } from "./application/tool-handlers";
@@ -24,6 +31,7 @@ import type { CodemapUserConfig } from "./config";
 import { closeDb, EPHEMERAL_NO_AUTO_INDEX_MESSAGE, openDb } from "./db";
 import { configureResolver } from "./resolver";
 import {
+  getCodemapConfig,
   getDatabasePath,
   getProjectRoot,
   getTsconfigPath,
@@ -77,8 +85,8 @@ export interface CodemapInitOptions {
    *
    * Rows ingested out of band are the exception: an ephemeral run neither reads
    * nor writes the persistent index, so rows written by `codemap ingest-churn` /
-   * `codemap ingest-coverage` are absent and the recipes that read them come
-   * back empty.
+   * `codemap ingest-coverage` are absent, and coverage recipes report no
+   * measured coverage (for example, `worst-covered-exports` lists exports at 0%).
    *
    * Ephemeral is a process-wide mode chosen here: once enabled, every database
    * open in this process lands on the in-memory handle and the persistent index
@@ -122,11 +130,18 @@ export async function createCodemap(
   };
   // The mode guards (leave ephemeral, enter ephemeral, one root per process)
   // live in `initCodemap` so the CLI / MCP / HTTP boot path gets them too.
-  initCodemap(
-    resolveCodemapConfig(root, merged, {
-      ephemeral: options.ephemeral === true,
-    }),
-  );
+  const nextConfig = resolveCodemapConfig(root, merged, {
+    ephemeral: options.ephemeral === true,
+  });
+  // Ephemeral state is one in-memory handle keyed to the config, so installing
+  // a new config is what makes the next open replace that handle. A re-init is
+  // therefore an ephemeral operation like any other: queue it, or it could swap
+  // the handle out from under a build that is already running.
+  if (options.ephemeral === true || isEphemeralMode()) {
+    await runExclusive(() => initCodemap(nextConfig));
+  } else {
+    initCodemap(nextConfig);
+  }
   configureResolver(getProjectRoot(), getTsconfigPath());
   return new Codemap();
 }
@@ -201,6 +216,11 @@ export class Codemap {
       if (options?.noAutoIndex === true) {
         throw new Error(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
       }
+      // Both refusals follow from the text alone: check the SQL before the
+      // queue and the build, the order `codemap query --ephemeral` uses, so bad
+      // SQL costs one scan instead of a whole index.
+      assertAdHocSqlAllowed(sql);
+      assertSingleQueryStatement(sql);
       // Build (if needed) and read as one queued operation: a queue entry
       // cannot see a half-written index, and a build queued behind this one
       // cannot drop rows under the read.
@@ -226,7 +246,8 @@ export class Codemap {
    * A failed gate is part of the verdict. Invalid inputs or queries throw.
    *
    * In ephemeral mode this runs as one queued operation, so a gate never reads
-   * an index a run is rewriting.
+   * an index a run is rewriting — and, like {@link queryAsync}, it builds the
+   * in-memory index when the handle holds none.
    */
   gate(options?: GateArgs & { format?: "json" }): Promise<GateEnvelope>;
   gate(options: GateArgs & { format: GateFormat }): Promise<string>;
@@ -234,6 +255,19 @@ export class Codemap {
   async gate(options: GateArgs = {}): Promise<GateEnvelope | string> {
     const args = z.object(gateArgsSchema).parse(options);
     const run = async (): Promise<GateEnvelope | string> => {
+      // A queued operation can wait for a build, so a fresh ephemeral handle
+      // answers with a verdict instead of the not-built refusal a synchronous
+      // read gets. Every argument check runs first, before the build: a scoped
+      // gate set without `base`, and a set that would snapshot the base, are
+      // both refused from the config alone, and that refusal is final — the
+      // build it would otherwise pay for is a whole index.
+      if (isEphemeralMode()) {
+        const gates = getCodemapConfig().gates;
+        const scoped = findScopedGate(gates);
+        if (scoped !== undefined) requireGateBase(scoped, args.base);
+        assertBaseSnapshotGateAllowed(gates, args.base);
+        await ensureEphemeralIndexInOperation();
+      }
       const result = await handleGate(args);
       if (!result.ok) throw new Error(result.error);
       return result.payload;
@@ -268,10 +302,26 @@ export class Codemap {
    *
    * A close issued while an ephemeral operation is in flight lands after that
    * operation finishes, so an `index()` already running is not killed
-   * mid-flight.
+   * mid-flight. The method stays synchronous, so a queued close's failure is not
+   * thrown here: use {@link closeAsync} to observe it. It is never an unhandled
+   * rejection.
    */
   close(): void {
-    closeEphemeral();
+    // Fire-and-forget: the attached handler keeps a queued failure from
+    // becoming an unhandled rejection, and `closeAsync()` is where a caller
+    // reports it.
+    void this.closeAsync().catch(() => {});
+  }
+
+  /**
+   * Discard the ephemeral in-memory database and wait for the queued close.
+   *
+   * Same lifecycle as {@link close}, but the returned promise settles with the
+   * close, so a failure is reported instead of dropped. No-op outside ephemeral
+   * mode.
+   */
+  async closeAsync(): Promise<void> {
+    await closeEphemeral();
   }
 }
 

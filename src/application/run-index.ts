@@ -6,6 +6,7 @@ import {
   deleteMeta,
   openDb,
   closeDb,
+  EPHEMERAL_NOT_BUILT_MESSAGE,
   getMeta,
   META_FTS5_ENABLED_KEY,
   reconcileBoundaryRules,
@@ -452,14 +453,12 @@ export function runCodemapIndexIfNeeded<T>(
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
     if (context.config.ephemeral === true) {
-      // No lock file and no persistent index to inspect: read straight from
-      // the in-memory handle.
-      const db = openDb();
-      try {
-        return read(null);
-      } finally {
-        closeDb(db);
-      }
+      // No caller reaches this: `readPreparedQuery` returns before this seam for
+      // `:memory:` (there is no persistent index to inspect or refresh), and the
+      // in-memory build belongs to the ephemeral queue
+      // (`src/application/ephemeral.ts`), which owns the handle. Fail loudly
+      // instead of reading or indexing a database this seam does not own.
+      throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
     }
     const release = await waitForIndexLock(context.config.stateDir);
     try {

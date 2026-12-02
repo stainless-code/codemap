@@ -17,7 +17,7 @@ import type { IndexResult } from "./types";
  * in-memory database. Nothing under `<state-dir>` is opened, created, or written —
  * no `index.db`, no WAL/SHM sidecars, no `index.lock`, no `errors.log`, no
  * `.gitignore` / `config.json` reconciliation, no baselines, no recipe recency,
- * no audit cache (base-scoped gates and `audit --base` are refused).
+ * no audit cache (`introduced`-scoped gates and `audit --base` are refused).
  * See [`docs/architecture.md` § Ephemeral runs](../../docs/architecture.md#ephemeral-runs).
  *
  * There is one in-memory database per process, and **one operation at a time**
@@ -171,18 +171,26 @@ export async function runEphemeralIndex(
 }
 
 /**
+ * Close the handle once, turning a failed close into a rejection: the handle is
+ * forgotten either way, and this is where a caller that can report it does.
+ */
+function closeOnce(): Promise<void> {
+  const failure = closeEphemeralDatabase();
+  return failure === null ? Promise.resolve() : Promise.reject(failure);
+}
+
+/**
  * Discard the process in-memory database: the next operation rebuilds.
  *
  * Queued behind any operation in flight — a `close()` issued after `index()`
  * lands once that run has finished, instead of pulling the connection out from
  * under it — and immediate when nothing is running, so a synchronous query
  * after `close()` reports the missing build.
+ *
+ * @returns The queued close, so a caller can report its failure
+ * (`Codemap#closeAsync()`) instead of dropping it.
  */
-export function closeEphemeral(): void {
-  if (!isEphemeralMode()) return;
-  if (!isEphemeralOperationPending()) {
-    closeEphemeralDatabase();
-    return;
-  }
-  void runExclusive(closeEphemeralDatabase);
+export function closeEphemeral(): Promise<void> {
+  if (!isEphemeralMode()) return Promise.resolve();
+  return isEphemeralOperationPending() ? runExclusive(closeOnce) : closeOnce();
 }

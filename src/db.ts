@@ -137,15 +137,26 @@ export function clearEphemeralIndexBuilt(db: CodemapDatabase): void {
   ephemeralHandle.built = false;
 }
 
-/** Close and forget the ephemeral in-memory database (idempotent). */
-export function closeEphemeralDatabase(): void {
+/**
+ * Close and forget the ephemeral in-memory database (idempotent).
+ *
+ * Never throws: the handle is forgotten either way, because the run it served
+ * is over. A failed close is returned instead, so the one caller with someone
+ * to tell (`Codemap#closeAsync()`) can report it while the paths that only need
+ * the handle gone ignore it.
+ *
+ * @returns The error the close threw, or `null` when it closed or there was
+ * nothing to close.
+ */
+export function closeEphemeralDatabase(): Error | null {
   const held = ephemeralHandle;
   ephemeralHandle = null;
-  if (held === null) return;
+  if (held === null) return null;
   try {
     held.db.close();
-  } catch {
-    // Already closed — the run is over either way.
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
   }
 }
 
@@ -170,6 +181,11 @@ export function openReadonlyDb(): CodemapDatabase {
     // table". Serialized runs do the mutating, so no in-flight check is needed
     // beyond the marker a run clears before its first statement.
     if (!isEphemeralIndexBuilt()) throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
+    // There is no read-only connection to hand out for an anonymous in-memory
+    // database — it is the one writable handle. Enforce the seam here instead,
+    // so a reader that sets no pragma of its own (`readIndexFreshness`) still
+    // cannot write: `closeDb()` restores `query_only` for the next run.
+    db.run("PRAGMA query_only = 1");
     return db;
   }
   const path = getDatabasePath();
