@@ -49,6 +49,12 @@ Then open a PR on GitHub into **`main`**.
 
 **Git hooks:** [Husky](https://github.com/typicode/husky) + [lint-staged](https://github.com/lint-staged/lint-staged) — see [`.husky/pre-commit`](../.husky/pre-commit). Pre-commit runs **`lint-staged`** only when `CURSOR_AGENT`, `CLAUDECODE`, or `AI_AGENT` is set (AI/agent commits). Staged files get `oxfmt`, `oxlint`, staged-only **`tsgo`**, and **`bun test`** on `*.test.ts`. Git exports its index and `GIT_DIR` to hook processes, so [`bunfig.toml`](../bunfig.toml) preloads [`src/test-helpers/git-env.ts`](../src/test-helpers/git-env.ts), which strips repository-local `GIT_*` variables before any test runs. Tests that create fixture repos need no env handling of their own; use `fixtureGitEnv()` when passing an explicit `env` to a spawned Git.
 
+### Audit allowlist
+
+CI **`Audit`** blocks high/critical in what the published package installs (root `dependencies` closure). Docs/dev highs only pass if listed in [`.github/audit-allowlist.json`](audit-allowlist.json).
+
+To add an exception, edit the allowlist and add an entry with `id` (`GHSA-xxxx-xxxx-xxxx`), `reason` (why docs/dev only, no src/published tarball reach), `expires` (`YYYY-MM-DD`), and `package`. Run `bun scripts/check-audit.mjs` to see failures. Runtime advisories cannot be allowlisted. Expired or duplicate entries fail CI.
+
 ### QA against a real app (testing bench)
 
 Do **not** add Codemap as a dependency to the bench repo. In **this** repo, copy `.env.example` to `.env` and set **`CODEMAP_TEST_BENCH`** to an **absolute path** to the other clone, then run `bun src/index.ts` as usual. See [docs/benchmark.md § Indexing another project](../docs/benchmark.md#indexing-another-project).
