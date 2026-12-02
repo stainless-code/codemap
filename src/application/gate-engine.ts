@@ -14,9 +14,15 @@ import {
   resolveMergeBase,
   withWorktreeSnapshot,
 } from "./audit-worktree";
+import {
+  getFileHashesForRows,
+  normaliseRecipeParams,
+  withSignalIds,
+} from "./decision-surface";
+import { withQueryRows } from "./index-engine";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
-import { attachActions, executeQuery } from "./query-engine";
+import { attachActions } from "./query-engine";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
@@ -105,7 +111,6 @@ export function assertBaseSnapshotGateAllowed(
 
 function evaluateGate(
   gate: GateConfig,
-  root: string,
   baseDb: CodemapDatabase | undefined,
   changedFiles: Set<string> | undefined,
 ): GateEnvelope["gates"][number] {
@@ -117,6 +122,8 @@ function evaluateGate(
 
   const source = recipe === undefined ? "sql" : "recipe";
   let bindValues;
+  let signalParams: Record<string, string> = {};
+  let signalIdentity: readonly string[] | undefined;
   if (recipe === undefined) {
     try {
       validateRecipeSql(name, "gates config", sql);
@@ -126,22 +133,36 @@ function evaluateGate(
       );
     }
   } else {
+    const declared = getQueryRecipeParams(recipe);
     const resolved = resolveRecipeParams({
       recipeId: recipe,
-      declared: getQueryRecipeParams(recipe),
+      declared,
       provided: params,
     });
     if (!resolved.ok)
       throw new Error(`Gate "${name}" params: ${resolved.error}`);
     bindValues = resolved.values;
+    signalParams = normaliseRecipeParams(declared, resolved.values);
+    signalIdentity = getQueryRecipeIdentity(recipe);
   }
 
-  const result = executeQuery({ sql, root, bindValues });
-  if ("error" in result)
-    throw new Error(`Gate "${name}" ${source}: ${result.error}`);
-  if (!Array.isArray(result))
-    throw new Error(`Gate "${name}" ${source}: expected a row array.`);
-  let rows = result;
+  let rows: unknown[];
+  let fileHashes: ReadonlyMap<string, string>;
+  try {
+    // One snapshot: an index commit in between would pair rows with the wrong hashes.
+    [rows, fileHashes] = withQueryRows(
+      sql,
+      bindValues,
+      (found, db): [unknown[], ReadonlyMap<string, string>] => [
+        found,
+        getFileHashesForRows(db, found),
+      ],
+    );
+  } catch (error) {
+    throw new Error(
+      `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   if (gate.scope === "introduced" && baseDb !== undefined) {
     try {
       const identity =
@@ -169,17 +190,32 @@ function evaluateGate(
     );
     rows = filterRowsByChangedFiles(located, changedFiles);
   }
+  if (!rows.every(isGateRow))
+    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
+  rows = withSignalIds({
+    rows,
+    recipeId: recipe ?? null,
+    sql,
+    params: signalParams,
+    identity: signalIdentity,
+    fileHashes,
+  });
   if (recipe !== undefined) {
     const actions = getQueryRecipeActionsRendered(recipe, params);
     if (actions !== undefined && actions.length > 0) {
       rows = rows.map((row) => attachActions(row, actions));
     }
   }
-  if (!rows.every(isGateRow))
-    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
   const count = rows.length;
   const status = count > max ? "fail" : "pass";
-  return { name, level, status, count, max, rows };
+  return {
+    name,
+    level,
+    status,
+    count,
+    max,
+    rows: rows as Record<string, unknown>[],
+  };
 }
 
 export async function runGates(
@@ -193,7 +229,7 @@ export async function runGates(
   let changedFiles: Set<string> | undefined;
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const gates = config.map((gate) =>
-      evaluateGate(gate, root, baseDb, changedFiles),
+      evaluateGate(gate, baseDb, changedFiles),
     );
     const failed = gates.filter((gate) => gate.status === "fail");
     const status = failed.some((gate) => gate.level === "error")

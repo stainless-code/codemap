@@ -8,6 +8,7 @@
  */
 
 import type { GateEnvelope } from "./gate-engine";
+import { signalIdSuffix } from "./output-formatters";
 
 interface SarifResult {
   ruleId: string;
@@ -19,6 +20,8 @@ interface SarifResult {
       region?: { startLine?: number; endLine?: number };
     };
   }>;
+  partialFingerprints?: Record<string, unknown>;
+  properties?: Record<string, unknown>;
 }
 
 interface SarifRule {
@@ -209,7 +212,7 @@ function describeBase(base: AuditDelta["base"]): string {
   return `\`${base.source}\``;
 }
 
-function formatRowLine(row: Record<string, unknown>): string {
+function formatRowLine(row: Record<string, unknown>, isGate = false): string {
   const path =
     (row["file_path"] as string | undefined) ??
     (row["path"] as string | undefined) ??
@@ -218,8 +221,10 @@ function formatRowLine(row: Record<string, unknown>): string {
   const name = row["name"] as string | undefined;
   const kind = row["kind"] as string | undefined;
   const lineStart = row["line_start"];
+  // `verify --doc` finds the whole id in each listed gate finding.
+  const suffix = isGate ? signalIdSuffix(row) : "";
   if (fromPath !== undefined && path !== undefined) {
-    return `\`${fromPath}\` → \`${path}\``;
+    return `\`${fromPath}\` → \`${path}\`${suffix}`;
   }
   if (path !== undefined) {
     const loc =
@@ -229,11 +234,17 @@ function formatRowLine(row: Record<string, unknown>): string {
     if (name !== undefined) {
       const nameLabel =
         kind !== undefined ? `\`${name}\` (${kind})` : `\`${name}\``;
-      return `${nameLabel} — \`${loc}\``;
+      return `${nameLabel} — \`${loc}\`${suffix}`;
     }
-    return `\`${loc}\``;
+    return `\`${loc}\`${suffix}`;
   }
   return `\`${JSON.stringify(row)}\``;
+}
+
+function sarifSignalSuffix(r: SarifResult): string {
+  if (!r.ruleId?.startsWith("codemap.gate.")) return "";
+  const signal = r.partialFingerprints?.["signal_id"];
+  return typeof signal === "string" && signal.length > 0 ? ` ${signal}` : "";
 }
 
 function formatSarifLine(r: SarifResult): string {
@@ -246,7 +257,7 @@ function formatSarifLine(r: SarifResult): string {
       : startLine === undefined
         ? ` — \`${uri}\``
         : ` — \`${uri}:${startLine}\``;
-  return `${r.message.text}${where}`;
+  return `${r.message.text}${where}${sarifSignalSuffix(r)}`;
 }
 
 export function renderGateComment(
@@ -269,7 +280,7 @@ export function renderGateComment(
     if (gate.status === "pass") continue;
     lines.push("");
     for (const row of gate.rows.slice(0, 50))
-      lines.push(`- ${formatRowLine(row)}`);
+      lines.push(`- ${formatRowLine(row, true)}`);
     if (gate.rows.length > 50)
       lines.push(`- … and ${gate.rows.length - 50} more`);
   }

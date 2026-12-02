@@ -298,6 +298,88 @@ export function computeEvidenceHash(opts: {
   );
 }
 
+/** Chunk size for the `IN (...)` lookups below — under SQLite's variable limit. */
+const FILE_HASH_CHUNK = 500;
+
+/**
+ * Content hashes for only the given project-relative paths, in one query per
+ * chunk — never one query per row, never a full-table scan. Missing paths
+ * simply absent from the map, so {@link computeEvidenceHash} records `null`
+ * for them exactly like {@link buildDecisionSurface} does with
+ * {@link getAllFileHashes}.
+ */
+export function getFileHashesForPaths(
+  db: CodemapDatabase,
+  paths: Iterable<string>,
+): Map<string, string> {
+  const unique = [...new Set(paths)].filter((path) => path.length > 0);
+  const map = new Map<string, string>();
+  if (unique.length === 0) return map;
+  // Before the first index there is no `files` table, so no file has a hash.
+  const table = db
+    .query(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files'",
+    )
+    .get();
+  if (table == null) return map;
+  for (let i = 0; i < unique.length; i += FILE_HASH_CHUNK) {
+    const chunk = unique.slice(i, i + FILE_HASH_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = db
+      .query<{ path: string; content_hash: string }>(
+        `SELECT path, content_hash FROM files WHERE path IN (${placeholders})`,
+      )
+      .all(...chunk);
+    for (const row of rows) map.set(row.path, row.content_hash);
+  }
+  return map;
+}
+
+/** Hashes for every file the rows cite — the batched twin of `getAllFileHashes`. */
+export function getFileHashesForRows(
+  db: CodemapDatabase,
+  rows: readonly Record<string, unknown>[],
+): Map<string, string> {
+  const paths = new Set<string>();
+  for (const row of rows)
+    for (const path of referencedFiles(row)) paths.add(path);
+  return getFileHashesForPaths(db, paths);
+}
+
+/**
+ * Flat gate rows with `signal_id` and `evidence_hash` computed from
+ * the raw query row (before `actions` or any other attachment), using the
+ * surface builder's helpers so gate and `query --surface` agree. A recipe
+ * column named `signal_id` / `evidence_hash` is overwritten with the
+ * computed values — an anchor is never evidence, and the spoofed value must
+ * never win (a wrong fact is worse than a missing one).
+ */
+export function withSignalIds(opts: {
+  rows: readonly Record<string, unknown>[];
+  recipeId: string | null;
+  sql: string;
+  params: Record<string, string>;
+  identity?: readonly string[] | undefined;
+  fileHashes: ReadonlyMap<string, string>;
+}): Record<string, unknown>[] {
+  return opts.rows.map((row) => {
+    const rowKey = queryRowKey(row, opts.identity);
+    return {
+      ...row,
+      signal_id: computeSignalId({
+        recipeId: opts.recipeId,
+        sql: opts.sql,
+        params: opts.params,
+        rowKey,
+      }),
+      evidence_hash: computeEvidenceHash({
+        row,
+        fileHashes: opts.fileHashes,
+      }),
+    };
+  });
+}
+
 /** Build the document — pure, no I/O, no DB access. */
 export function buildDecisionSurface(opts: {
   recipeId: string | null;

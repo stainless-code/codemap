@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   detectCommentInputShape,
   renderAuditComment,
+  renderGateComment,
   renderSarifComment,
 } from "./pr-comment-engine";
 
@@ -245,5 +246,127 @@ describe("renderSarifComment", () => {
     expect(r.markdown).toContain("from run 0");
     expect(r.markdown).toContain("from run 1");
     expect(r.markdown).toContain("another from run 1");
+  });
+});
+
+describe("renderGateComment signal ids", () => {
+  const ID = "sig_0123456789abcdef0123456789abcdef";
+
+  function gateWith(rows: Record<string, unknown>[]) {
+    return {
+      status: "fail" as const,
+      gates: [
+        {
+          name: "block",
+          level: "error" as const,
+          status: "fail" as const,
+          count: rows.length,
+          max: 0,
+          rows,
+        },
+      ],
+    };
+  }
+
+  it("shows the whole id on every listed finding", () => {
+    const md = renderGateComment(
+      "fail",
+      gateWith([
+        {
+          file_path: "src/a.ts",
+          name: "foo",
+          kind: "function",
+          line_start: 1,
+          signal_id: ID,
+        },
+        { file_path: "src/b.ts", line_start: 2, signal_id: ID },
+        { from_path: "src/c.ts", to_path: "src/d.ts", signal_id: ID },
+      ]).gates,
+    );
+    expect(md).toContain(ID);
+    // Three listed lines, each with the whole id.
+    expect(md.split(ID)).toHaveLength(4);
+    expect(md).not.toMatch(/sig_[0-9a-f]{1,31}[^0-9a-f]/);
+  });
+
+  it("never shows a cut id when the comment slices past 50 rows", () => {
+    const rows = Array.from({ length: 75 }, (_, i) => ({
+      file_path: `src/f${i}.ts`,
+      name: `f${i}`,
+      line_start: 1,
+      signal_id: `sig_${i.toString(16).padStart(32, "0")}`,
+    }));
+    const md = renderGateComment("fail", gateWith(rows).gates);
+    expect(md).toContain("… and 25 more");
+    // Only the first 50 ids appear, each whole; the omitted 25 appear nowhere.
+    expect(md).toContain(rows[0]!.signal_id);
+    expect(md).toContain(rows[49]!.signal_id);
+    expect(md).not.toContain(rows[50]!.signal_id);
+    expect(md).not.toMatch(/sig_[0-9a-f]{1,31}(?![0-9a-f])/);
+  });
+
+  it("carries SARIF fingerprint ids into the PR comment", () => {
+    const r = renderSarifComment({
+      version: "2.1.0",
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: "codemap",
+              rules: [{ id: "codemap.gate.r", name: "r" }],
+            },
+          },
+          results: [
+            {
+              ruleId: "codemap.gate.r",
+              message: { text: "finding" },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: { uri: "src/a.ts" },
+                    region: { startLine: 1 },
+                  },
+                },
+              ],
+              partialFingerprints: { signal_id: ID },
+            },
+          ],
+        },
+      ],
+    });
+    expect(r.markdown).toContain(ID);
+  });
+
+  it("shows no id for a SARIF result that is not from a gate", () => {
+    const r = renderSarifComment({
+      version: "2.1.0",
+      runs: [
+        {
+          tool: { driver: { name: "other", rules: [{ id: "r", name: "r" }] } },
+          results: [
+            {
+              ruleId: "r",
+              message: { text: "finding" },
+              partialFingerprints: { signal_id: ID },
+            },
+          ],
+        },
+      ],
+    });
+    expect(r.markdown).not.toContain(ID);
+  });
+
+  it("shows no id for audit rows with a column of that name", () => {
+    const row = { file_path: "src/a.ts", name: "foo", signal_id: ID };
+    const r = renderAuditComment({
+      deltas: {
+        files: {
+          base: { source: "ref", ref: "main", sha: "abc" },
+          added: [row],
+          removed: [],
+        },
+      },
+    } as never);
+    expect(r.markdown).not.toContain(ID);
   });
 });

@@ -1398,6 +1398,67 @@ describe("decision_surface -> verify on a cold index", () => {
   });
 });
 
+describe("gate signal ids — MCP", () => {
+  it("verifies an id taken from the MCP gate tool against the MCP decision_surface", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    const indexed = cliRun(root, "--full");
+    expect(indexed.exitCode, indexed.stderr).toBe(0);
+
+    initCodemap(
+      resolveCodemapConfig(root, {
+        autoIndex: false,
+        gates: [
+          { name: "entry gate", recipe: "entry", level: "error", max: 0 },
+        ],
+      }),
+    );
+    _resetRecipesCacheForTests();
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+
+    const gate = await callMcp(client, "gate", {});
+    expect(gate.isError).toBe(false);
+    const envelope = gate.payload as unknown as {
+      gates: {
+        name: string;
+        rows: { signal_id: string; evidence_hash: string }[];
+      }[];
+    };
+    const gateId = envelope.gates[0]!.rows[0]!.signal_id;
+    const gateHash = envelope.gates[0]!.rows[0]!.evidence_hash;
+    expect(gateId).toMatch(/^sig_[0-9a-f]{32}$/);
+    expect(gateHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const surf = await callMcp(client, "decision_surface", { recipe: "entry" });
+    expect(surf.isError).toBe(false);
+    const surfDoc = stripFreshness(
+      surf.payload,
+    ) as unknown as DecisionSurfaceDocument;
+    expect(surfDoc.rows[0]!.signal_id).toBe(gateId);
+    expect(surfDoc.rows[0]!.evidence_hash).toBe(gateHash);
+
+    const checked = await callMcp(client, "verify", {
+      surface: surf.payload,
+      cite: [gateId],
+    });
+    expect(checked.isError).toBe(false);
+    expect(
+      (checked.payload["citations"] as Array<{ status: string }>)[0]!.status,
+    ).toBe("valid");
+
+    const invented = `sig_${"f".repeat(32)}`;
+    const unknown = await callMcp(client, "verify", {
+      surface: surf.payload,
+      cite: [invented],
+    });
+    expect(unknown.isError).toBe(false);
+    expect(
+      (unknown.payload["citations"] as Array<{ status: string }>)[0]!.status,
+    ).toBe("unknown");
+  });
+});
+
 describe("tool registration", () => {
   it("exposes decision_surface and verify as read-only tools", () => {
     expect(MCP_TOOL_ANNOTATIONS.decision_surface).toEqual({

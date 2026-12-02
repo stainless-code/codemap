@@ -38,6 +38,32 @@ import { CODEMAP_VERSION } from "../version";
 /** Priority-ordered column names that name a file path (D1). */
 const LOCATION_COLUMNS = ["file_path", "path", "to_path", "from_path"] as const;
 
+/**
+ * SARIF `partialFingerprints` for a row that carries a `signal_id` (and its
+ * `evidence_hash` when present) — so `verify` finds the whole id in the
+ * output without the row message growing.
+ */
+export function partialFingerprintsForRow(
+  row: Record<string, unknown>,
+): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  const signal = row["signal_id"];
+  const evidence = row["evidence_hash"];
+  if (typeof signal === "string" && signal.length > 0) {
+    out["signal_id"] = signal;
+  }
+  if (typeof evidence === "string" && evidence.length > 0) {
+    out["evidence_hash"] = evidence;
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** `" signal_id"` suffix for annotations and PR comments, or `""` without one. */
+export function signalIdSuffix(row: Record<string, unknown>): string {
+  const signal = row["signal_id"];
+  return typeof signal === "string" && signal.length > 0 ? ` ${signal}` : "";
+}
+
 export interface FormatOpts {
   rows: Record<string, unknown>[];
   /**
@@ -94,7 +120,10 @@ export function noLocatableFindingsWarning(
  * stringifies what's left; if `name` is present, leads with it (e.g.
  * `"foo (function): @deprecated since v2"`). Per plan § D4.
  */
-export function buildMessageText(row: Record<string, unknown>): string {
+export function buildMessageText(
+  row: Record<string, unknown>,
+  opts: { isGate?: boolean } = {},
+): string {
   const out: string[] = [];
   const name = row["name"];
   const kind = row["kind"];
@@ -108,12 +137,15 @@ export function buildMessageText(row: Record<string, unknown>): string {
   // Stringify remaining columns (skip location + already-included name/kind +
   // line_start/line_end since they're surfaced via SARIF region / annotation
   // line). Keep deterministic by iterating in insertion order of the row.
+  // Gates add the two anchor columns and show the id elsewhere. Any other row
+  // with a column of that name got it from its own query.
   const skip = new Set<string>([
     ...LOCATION_COLUMNS,
     "name",
     "kind",
     "line_start",
     "line_end",
+    ...(opts.isGate === true ? ["signal_id", "evidence_hash"] : []),
   ]);
   const extras: string[] = [];
   for (const [k, v] of Object.entries(row)) {
@@ -365,7 +397,8 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
         const locCol = detectLocationColumn(row);
         // Files-added rows have only `path` (in the skip-set), so
         // buildMessageText returns "(no message)". Fall back to "new <key>: <uri>".
-        const builtText = buildMessageText(row);
+        const isGate = messagePrefix !== undefined;
+        const builtText = buildMessageText(row, { isGate });
         const messageText =
           builtText === "(no message)" &&
           locCol !== null &&
@@ -382,6 +415,11 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
                 : `${messagePrefix}: ${messageText}`,
           },
         };
+        const fingerprints = isGate
+          ? partialFingerprintsForRow(row)
+          : undefined;
+        if (fingerprints !== undefined)
+          result["partialFingerprints"] = fingerprints;
         if (locCol !== null) {
           const uri = row[locCol] as string;
           const lineStartRaw = row["line_start"];
@@ -967,11 +1005,14 @@ export function formatAnnotations(opts: AnnotationsOpts): string {
     // Collapse internal whitespace runs into a single space so the message
     // is one logical line; THEN escape so the GH runner reads it back as
     // a single annotation (escaped %0A still terminates the command).
-    const rowMessage = buildMessageText(row);
-    const text =
+    const isGate = opts.messagePrefix !== undefined;
+    const rowMessage = buildMessageText(row, { isGate });
+    const base =
       opts.messagePrefix === undefined
         ? rowMessage
         : `${opts.messagePrefix}: ${rowMessage}`;
+    // `verify --doc` finds the whole id in the annotation text.
+    const text = isGate ? `${base}${signalIdSuffix(row)}` : base;
     const message = escapeAnnotationData(text.replace(/\s+/g, " ").trim());
     const properties = params.length === 0 ? "" : ` ${params.join(",")}`;
     lines.push(`::${level}${properties}::${message}`);

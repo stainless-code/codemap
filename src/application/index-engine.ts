@@ -68,6 +68,7 @@ import {
   getCodemapConfig,
   getHeuristicCallsEnabled,
   getProjectRoot,
+  isEphemeralMode,
   isPathExcluded,
 } from "../runtime";
 import { parseFilesParallel } from "../worker-pool";
@@ -1446,14 +1447,16 @@ export function withQueryRows<T>(
   bindValues: QueryBindValue[] | undefined,
   consume: (rows: Record<string, unknown>[], db: CodemapDatabase) => T,
 ): T {
-  return withReadonlyQuery(sql, (db) =>
-    db.transaction(() =>
+  return withReadonlyQuery(sql, (db) => {
+    const read = () =>
       consume(
         db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
         db,
-      ),
-    )(),
-  );
+      );
+    // The in-memory index is one handle used synchronously, so nothing can
+    // commit in between. Its transactions take a write lock, which a read can't.
+    return isEphemeralMode() ? read() : db.transaction(read)();
+  });
 }
 
 function withReadonlyQuery<T>(sql: string, run: (db: CodemapDatabase) => T): T {
