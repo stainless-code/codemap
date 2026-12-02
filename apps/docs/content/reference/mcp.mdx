@@ -64,7 +64,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 
 MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness`. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header).
 
-The `query`, `query_recipe`, and `query_batch` tools build a missing index or refresh a stale one before running. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. Set `autoIndex: false` in the project config to query the existing index over MCP or HTTP. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
+The `query`, `query_recipe`, `query_batch`, `decision_surface`, and `verify` tools build a missing index or refresh a stale one before running. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. Set `autoIndex: false` in the project config to query the existing index over MCP or HTTP. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
 
 When the query indexes files, `index_freshness.auto_indexed` includes the `mode`, number of files indexed (`files`), and `elapsed_ms`. For MCP, array and formatted responses carry this metadata in the `@codemap/index_freshness` content block. HTTP returns array results directly and includes `index_freshness` in object results such as query summaries. When indexing runs, HTTP sets `X-Codemap-Auto-Indexed` to the JSON-encoded indexing report on array, object, and formatted responses.
 
@@ -88,9 +88,9 @@ The programmatic API accepts the same arguments in `await codemap.gate({ base: "
 | --------- | ---------------------------------------------------------- | ------------------------------------------------ |
 | `valid`   | The row is there and its evidence is unchanged             | Post it                                          |
 | `stale`   | The cited code changed                                     | Make a new surface, read it, and verify that one |
-| `unknown` | The id isn't in the surface, or the row is no longer there | Cite an id from a new surface                    |
+| `unknown` | The id isn't in the surface, or the row is no longer there | Cite an id from a new surface, or drop the finding if it is gone |
 
-Copy ids whole: a shortened or misspelled id in `text` is skipped, while one in `cite` is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
+Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Any other form is skipped in `text` and is an error in `cite`. If there is no valid id to check, the call is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
 
 ## Resources
 

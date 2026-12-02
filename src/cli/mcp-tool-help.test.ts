@@ -17,7 +17,9 @@ function captureHelp(print: () => void): string {
 describe("help lists every tool", () => {
   it("codemap mcp --help names each tool once and the right total", () => {
     const help = captureHelp(printMcpCmdHelp);
-    const section = help.slice(0, help.indexOf("Resources:"));
+    const end = help.indexOf("Resources:");
+    expect(end).toBeGreaterThan(0);
+    const section = help.slice(0, end);
     const listed = [...section.matchAll(/^ {2}([a-z_]+) {2,}\S/gm)].map(
       (m) => m[1]!,
     );
@@ -27,7 +29,7 @@ describe("help lists every tool", () => {
 
   it("codemap serve --help names each tool route once", () => {
     const help = captureHelp(printServeCmdHelp);
-    const listed = [...help.matchAll(/^ {2}POST \/tool\/([a-z_]+)/gm)].map(
+    const listed = [...help.matchAll(/^ {2}POST \/tool\/(\S+)/gm)].map(
       (m) => m[1]!,
     );
     expect(listed.sort()).toEqual([...MCP_TOOL_NAMES].sort());
