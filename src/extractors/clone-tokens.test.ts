@@ -901,8 +901,10 @@ describe("clone token stream", () => {
         const normed = norm(body) as unknown;
         ast = JSON.stringify(normed);
         allowed = JSON.stringify(allowNorm(normed));
-      } catch {
-        continue;
+      } catch (err) {
+        throw new Error(`clone fuzz could not compare source: ${src}`, {
+          cause: err,
+        });
       }
       let cloneTokens: { tokens: string[] } | undefined;
       try {
@@ -939,6 +941,8 @@ describe("clone token stream", () => {
         bad.push(`${srcs[0]}   ===   ${srcs[1]}`);
       }
     }
+    // Guards against a vacuous pass: the loop must have compared many programs.
+    expect(byStream.size).toBeGreaterThan(500);
     expect(bad).toEqual([]);
   });
 });
