@@ -22,14 +22,18 @@ describe("clone token stream", () => {
     const stream = streamOf("const width = 0x10;\nconst label = 'hello';\n");
     expect(stream.tokens).toEqual([
       "var:const",
+      "f:id",
       "id:width",
       "/",
+      "f:init",
       "lit:n:0x10",
       "/",
       "/",
       "var:const",
+      "f:id",
       "id:label",
       "/",
+      "f:init",
       "lit:s:hello",
       "/",
       "/",
@@ -51,36 +55,54 @@ describe("clone token stream", () => {
     );
     expect(stream.tokens).toEqual([
       "export",
+      "f:declaration",
       "fn",
+      "f:id",
       "id:pick",
       "/",
+      "f:params",
       "id:rows",
       "/",
+      "f:body",
       "if",
+      "f:test",
       "bin:>",
+      "f:left",
       "member",
+      "f:object",
       "id:rows",
       "/",
+      "f:property",
       "id:length",
       "/",
       "/",
+      "f:right",
       "lit:n:0",
       "/",
       "/",
+      "f:consequent",
       "return",
       "call",
+      "f:callee",
       "member",
+      "f:object",
       "id:rows",
       "/",
+      "f:property",
       "id:filter",
       "/",
       "/",
+      "f:arguments",
       "fn:arrow",
+      "f:params",
       "id:row",
       "/",
+      "f:body",
       "member",
+      "f:object",
       "id:row",
       "/",
+      "f:property",
       "id:total",
       "/",
       "/",
@@ -102,7 +124,9 @@ describe("clone token stream", () => {
 
   it("records the 1-based line of every token", () => {
     const stream = streamOf("const a = 1;\n\nconst b = 2;\n");
-    expect(stream.lines).toEqual([1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3]);
+    expect(stream.lines).toEqual([
+      1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3,
+    ]);
   });
 
   it("normalises template literals and regex literals", () => {
@@ -111,21 +135,29 @@ describe("clone token stream", () => {
     );
     expect(stream.tokens).toEqual([
       "var:const",
+      "f:id",
       "id:re",
       "/",
+      "f:init",
       "lit:re:ab+c/gi",
       "/",
       "/",
       "var:const",
+      "f:id",
       "id:tpl",
       "/",
+      "f:init",
+      "f:quasis",
       "tpl:x ",
       "/",
       "tpl: y",
       "/",
+      "f:expressions",
       "member",
+      "f:object",
       "id:re",
       "/",
+      "f:property",
       "id:source",
       "/",
       "/",
@@ -173,9 +205,9 @@ describe("clone token stream", () => {
     expect(hello.tokens).not.toEqual(bye.tokens);
   });
 
-  it("emits JSX text as a lit: literal token (#420)", () => {
+  it("emits JSX text as a lit:jsx literal token (#420)", () => {
     const stream = streamOf("<p>Hello</p>", "a.tsx");
-    expect(stream.tokens).toContain("lit:Hello");
+    expect(stream.tokens).toContain("lit:jsx:Hello");
   });
 
   it("drops JSX whitespace that contains a line break (#420)", () => {
@@ -394,6 +426,127 @@ describe("clone token stream", () => {
     );
   });
 
+  it("distinguishes the seven round-1 field gaps (#420 r1)", () => {
+    const pairs: [string, string][] = [
+      ["if(a){b();}else{c();}", "if(a){b();c();}"],
+      ["let a, b;", "let a = b;"],
+      ["for(a();;){c();}", "for(;a();){c();}"],
+      ["for(;a();){c();}", "for(;;a()){c();}"],
+      ["const f=(a,b)=>c;", "const f=(a)=>{b;c;};"],
+      ["const x=[,a];", "const x=[a];"],
+      ["switch(a){default: b();}", "switch(a){case b(): }"],
+    ];
+    for (const [a, b] of pairs) {
+      expect(streamOf(a).tokens).not.toEqual(streamOf(b).tokens);
+    }
+  });
+
+  it("covers optional and list fields per node type (#420 r1)", () => {
+    // One general rule: `f:<field>` before each present child of a
+    // multi-slot parent (`visitorKeys.length >= 2`), plus `hole` for sparse
+    // array entries. A full generator that mutates the AST per type and
+    // reprints would need hand-built constructors for ~165 types (many need
+    // ambient context like JSX or decorators) and is out of proportion, so
+    // this table hand-covers every multi-slot node type whose fields can be
+    // optional or a list. Skipped: leaf types with no visitor keys
+    // (Literal, Identifier, ThisExpression, …) and single-slot silent
+    // wrappers (Program, BlockStatement, ExpressionStatement, ClassBody,
+    // TemplateLiteral, …) — with a single child there is no competing slot,
+    // so the child token stream already identifies the tree.
+    const pairs: [string, string][] = [
+      // IfStatement: alternate optional vs consequent list
+      ["if(a){b();}else{c();}", "if(a){b();c();}"],
+      ["if(a) b(); else c();", "if(a) b();"],
+      // ForStatement: init / test / update optional slots
+      ["for(a();;){c();}", "for(;a();){c();}"],
+      ["for(;a();){c();}", "for(;;a()){c();}"],
+      ["for(let i=0;i<3;i++){}", "for(let i=0;;i++){}"],
+      // VariableDeclaration + VariableDeclarator: init optional, declarations list
+      ["let a, b;", "let a = b;"],
+      ["let a = 1;", "let a;"],
+      ["let a, b = 2;", "let a, b;"],
+      // ArrowFunctionExpression + FunctionDeclaration: params list vs body
+      ["const f=(a,b)=>c;", "const f=(a)=>{b;c;};"],
+      ["function h(a,b){}", "function h(a){}"],
+      ["function h(a){return a;}", "function h(a){}"],
+      // ArrayExpression: elements list incl. hole
+      ["const x=[,a];", "const x=[a];"],
+      ["const x=[a,b];", "const x=[a];"],
+      // ArrayPattern: elements list
+      ["let [a,b]=c;", "let [a]=c;"],
+      // ObjectExpression: properties list
+      ["const o={a:1,b:2};", "const o={a:1};"],
+      // ObjectPattern: properties list
+      ["let {a,b}=c;", "let {a}=c;"],
+      // Call / New: callee vs arguments list
+      ["f(a,b);", "f(a);"],
+      ["new Foo(a,b);", "new Foo(a);"],
+      ["f(a,b);", "f(b,a);"],
+      // MemberExpression: object vs property neighbouring fields
+      ["a.b;", "b.a;"],
+      // Binary / Logical: left vs right neighbouring expressions
+      ["a+b;", "b+a;"],
+      ["a&&b;", "b&&a;"],
+      // ConditionalExpression: consequent vs alternate
+      ["a?b:c;", "a?c:b;"],
+      ["a?b:c;", "a?b:1;"],
+      // AssignmentExpression: left vs right
+      ["a=b;", "b=a;"],
+      // Update / Unary: argument field (single but operator prefix still matters)
+      ["++a;", "a++;"],
+      // SequenceExpression: expressions list
+      ["a,b;", "a;"],
+      // ForIn/Of: left vs right/body
+      ["for(const k in o){}", "for(const k in o);"],
+      ["for(const v of arr){}", "for(const v of arr,c){}"],
+      // SwitchCase: test optional + consequent list
+      ["switch(a){default: b();}", "switch(a){case b(): }"],
+      ["switch(a){case b: c(); break;}", "switch(a){case b: break;}"],
+      ["switch(a){case b: c();}", "switch(a){case b:;}"],
+      // Try / Catch: handler/finalizer optional
+      ["try{a();}catch(e){b();}", "try{a();}finally{c();}"],
+      ["try{a();}catch{b();}", "try{a();}catch(e){b();}"],
+      ["try{}finally{a();}", "try{}"],
+      // Class: superClass optional
+      ["class A extends B {}", "class A {}"],
+      ["class A extends B { m(){} }", "class A { m(){} }"],
+      // JSX: openingElement vs children vs closingElement
+      ["<p>{a}{b}</p>", "<p>{a}</p>"],
+      // Export/Import: specifiers list (notEqual via tokens)
+      ["export {a,b};", "export {a};"],
+      ["import {a,b} from 'm';", "import {a} from 'm';"],
+      // ReturnStatement: argument optional
+      ["function h(){return a;}", "function h(){return;}"],
+      // Yield / Await argument optional (Yield has optional argument)
+      ["function* g(){yield a;}", "function* g(){yield;}"],
+      // Class fields: PropertyDefinition value optional
+      ["class A{x=1;}", "class A{x;}"],
+      ["class A{x=1;y=2;}", "class A{x=1;}"],
+    ];
+    for (const [a, b] of pairs) {
+      const pathA = a.includes("<p>") ? "a.tsx" : "a.ts";
+      const pathB = b.includes("<p>") ? "a.tsx" : "a.ts";
+      const toksA = streamOf(a, pathA).tokens;
+      const toksB = streamOf(b, pathB).tokens;
+      expect(toksA).not.toEqual(toksB);
+    }
+  });
+
+  it("treats braces around a single statement as formatting (#420 r1)", () => {
+    // BlockStatement is a single-slot silent wrapper, so the field rule
+    // emits no separator for its lone `body` field. `if (a) b();` and
+    // `if (a) { b(); }` therefore produce the same stream — choosing the
+    // "braces are formatting" reading keeps clones that differ only by
+    // optional block braces as clones. The opposite choice (block token)
+    // would also be defensible but costs an extra token per block.
+    expect(streamOf("if (a) b();\n").tokens).toEqual(
+      streamOf("if (a) { b(); }\n").tokens,
+    );
+    expect(streamOf("for(;;) b();\n").tokens).toEqual(
+      streamOf("for(;;) { b(); }\n").tokens,
+    );
+  });
+
   it("ignores formatting, comments and parens in types and JSX (#420)", () => {
     expect(streamOf("type T = [\n  number,\n  string,\n];\n").tokens).toEqual(
       streamOf("type T = [number, string];\n").tokens,
@@ -409,6 +562,15 @@ describe("clone token stream", () => {
     );
     expect(streamOf("<p>\n  Hello World\n</p>", "a.tsx").tokens).toEqual(
       streamOf("<p>Hello World</p>", "a.tsx").tokens,
+    );
+    // Formatting, comments, optional semicolons and trailing commas do not
+    // change the stream (round 1).
+    expect(streamOf("const a=1").tokens).toEqual(streamOf("const a=1;").tokens);
+    expect(streamOf("const a=[1,2].map(x=>x)").tokens).toEqual(
+      streamOf("const a=[1,2,].map(x => x)").tokens,
+    );
+    expect(streamOf("const a=1; // comment\n").tokens).toEqual(
+      streamOf("const a=1;").tokens,
     );
   });
 

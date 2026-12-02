@@ -2,7 +2,7 @@
  * Normalised token stream for clone detection (opt-in, `clones.enabled`).
  *
  * Emitted from the **same** `parseSync` AST the tier extractors walk — a
- * second `Visitor` pass, never a second parse — so enabling clones adds a
+ * second traversal, never a second parse — so enabling clones adds a
  * traversal, not a lexer. Tokens are structural: identifiers keep their name,
  * literals keep their value, operators and statement kinds become keywords,
  * and punctuation/whitespace/comments are dropped (noise for duplication).
@@ -13,6 +13,31 @@
  * with different tree shapes (e.g. `f(g(x), y)` vs `f(g(x, y))`) differ, while
  * identical code still yields identical streams. A close token carries the
  * line where its node ends; an open token carries the line where it starts.
+ *
+ * Field identity (issue #420, round 1): the previous stream held a node and
+ * its children but not which field each child filled. Silent wrappers
+ * (e.g. `BlockStatement`) then hid the boundary between fields, so
+ * `if(a){b();}else{c();}` and `if(a){b();c();}` collided, and similarly for
+ * optional slots (`ForStatement` init/test/update, `VariableDeclarator` init),
+ * list slots (`ArrowFunctionExpression` params vs body, `ArrayExpression`
+ * holes) and neighbouring same-kind slots. The fix is one general rule
+ * driven by `visitorKeys`: during a `visitorKeys`-ordered recursive walk,
+ * every node with two or more visitor keys emits a separator `f:<field>`
+ * immediately before each child subtree that fills that field. Array fields
+ * also emit `hole` for each null element so sparse holes keep their
+ * position. Nodes with zero or one visitor key have no competing slot to
+ * confuse values with, so they need no separator; their array elements still
+ * emit `hole` when sparse (e.g. `ArrayExpression`). Silent wrappers with
+ * two or more keys (e.g. `VariableDeclarator` with `id`/`init`) emit
+ * separators for their slots even though they emit no node token, which is
+ * what separates `let a, b;` from `let a = b;`. Silent wrappers with a
+ * single key (e.g. `BlockStatement` with only `body`) emit no separator, so
+ * `if (a) b();` and `if (a) { b(); }` produce the same stream — braces around
+ * a single statement are treated as formatting, not structure. Cost is one
+ * extra token per present child of multi-slot parents (one per slot
+ * presence); the alternative "one marker per field including empty" doubles
+ * the stream with no extra information, and "one token per node type"
+ * would add wrapper tokens that never distinguish code.
  *
  * Node coverage is deny-listed, not allow-listed (issue #420): every node
  * type oxc can visit must either emit a token — directly, or via the children
@@ -31,6 +56,7 @@
  * (clones-off) run pays nothing.
  */
 
+import { visitorKeys } from "oxc-parser";
 import type { Node, VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
@@ -246,7 +272,7 @@ function jsxTextToken(value: string): string | null {
       str += trimmedLine;
     }
   }
-  return str === "" ? null : `lit:${str}`;
+  return str === "" ? null : `lit:jsx:${str}`;
 }
 
 /**
@@ -315,14 +341,449 @@ function classToken(
   return token;
 }
 
+/** Node types that emit no token; their children carry all meaning. */
+export const CLONE_SILENT_NODE_TYPES: ReadonlySet<string> = new Set([
+  "Program",
+  "BlockStatement",
+  "ExpressionStatement",
+  "ClassBody",
+  "TSInterfaceBody",
+  "TSEnumBody",
+  "TSModuleBlock",
+  "TSTypeAnnotation",
+  "ParenthesizedExpression",
+  "TSParenthesizedType",
+  "TemplateLiteral",
+  "TSJSDocNonNullableType",
+  "TSJSDocNullableType",
+  "TSJSDocUnknownType",
+]);
+
+/** Specialised (non-keyword) node types that emit a token. */
+const SPECIALISED_TOKEN_TYPES = [
+  "Identifier",
+  "PrivateIdentifier",
+  "Literal",
+  "TemplateElement",
+  "JSXIdentifier",
+  "JSXText",
+  "JSXOpeningElement",
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "TSDeclareFunction",
+  "TSEmptyBodyFunctionExpression",
+  "ClassDeclaration",
+  "ClassExpression",
+  "Property",
+  "VariableDeclaration",
+  "VariableDeclarator",
+  "MemberExpression",
+  "MethodDefinition",
+  "TSAbstractMethodDefinition",
+  "PropertyDefinition",
+  "TSAbstractPropertyDefinition",
+  "AccessorProperty",
+  "TSAbstractAccessorProperty",
+  "TSParameterProperty",
+  "BinaryExpression",
+  "LogicalExpression",
+  "UnaryExpression",
+  "UpdateExpression",
+  "AssignmentExpression",
+  "ForOfStatement",
+  "YieldExpression",
+  "ImportDeclaration",
+  "ImportSpecifier",
+  "ExportNamedDeclaration",
+  "ExportAllDeclaration",
+  "ExportSpecifier",
+  "TSInterfaceDeclaration",
+  "TSTypeAliasDeclaration",
+  "TSEnumDeclaration",
+  "TSEnumMember",
+  "TSModuleDeclaration",
+  "TSImportEqualsDeclaration",
+  "TSPropertySignature",
+  "TSMethodSignature",
+  "TSIndexSignature",
+  "TSMappedType",
+  "TSTypeOperator",
+  "TSTypePredicate",
+  "TSConstructorType",
+  "TSTypeParameter",
+] as const;
+
+function tokenForNode(node: Node): string | null {
+  const keyword = (KEYWORD_TOKENS as Record<string, string>)[node.type];
+  if (keyword !== undefined) return keyword;
+  switch (node.type) {
+    case "Identifier": {
+      const n = node as unknown as {
+        name: string;
+        optional?: boolean | undefined;
+      };
+      return `id:${n.name}${n.optional === true ? ":optional" : ""}`;
+    }
+    case "PrivateIdentifier": {
+      const n = node as unknown as { name: string };
+      return `id:#${n.name}`;
+    }
+    case "Literal": {
+      return literalToken(node as unknown as VisitorNode<"Literal">);
+    }
+    case "TemplateElement": {
+      const n = node as unknown as { value: { raw: string } };
+      return `tpl:${n.value.raw}`;
+    }
+    case "JSXIdentifier": {
+      const n = node as unknown as { name: string };
+      return `jsx:${n.name}`;
+    }
+    case "JSXText": {
+      const n = node as unknown as { value: string };
+      return jsxTextToken(n.value);
+    }
+    case "JSXOpeningElement": {
+      const n = node as unknown as { selfClosing: boolean };
+      return n.selfClosing ? "jsx:open:self" : "jsx:open";
+    }
+    case "FunctionDeclaration": {
+      const n = node as unknown as {
+        async: boolean;
+        generator: boolean;
+        declare?: boolean | undefined;
+      };
+      let t = fnToken("fn", n.async, n.generator);
+      if (n.declare === true) t += ":declare";
+      return t;
+    }
+    case "FunctionExpression": {
+      const n = node as unknown as { async: boolean; generator: boolean };
+      return fnToken("fn:expr", n.async, n.generator);
+    }
+    case "ArrowFunctionExpression": {
+      const n = node as unknown as { async: boolean; generator: boolean };
+      return fnToken("fn:arrow", n.async, n.generator);
+    }
+    case "TSDeclareFunction": {
+      const n = node as unknown as { async: boolean; generator: boolean };
+      return `${fnToken("fn", n.async, n.generator)}:declare`;
+    }
+    case "TSEmptyBodyFunctionExpression": {
+      const n = node as unknown as { async: boolean; generator: boolean };
+      return fnToken("fn:empty", n.async, n.generator);
+    }
+    case "ClassDeclaration": {
+      const n = node as unknown as {
+        abstract?: boolean | undefined;
+        declare?: boolean | undefined;
+      };
+      return classToken("class", n);
+    }
+    case "ClassExpression": {
+      const n = node as unknown as {
+        abstract?: boolean | undefined;
+        declare?: boolean | undefined;
+      };
+      return classToken("class:expr", n);
+    }
+    case "Property": {
+      const n = node as unknown as {
+        kind: string;
+        computed: boolean;
+        method: boolean;
+        shorthand: boolean;
+      };
+      let t = `prop:${n.kind}`;
+      if (n.computed) t += ":computed";
+      if (n.method) t += ":method";
+      if (n.shorthand) t += ":shorthand";
+      return t;
+    }
+    case "VariableDeclaration": {
+      const n = node as unknown as {
+        kind: string;
+        declare?: boolean | undefined;
+      };
+      return `var:${n.kind}${n.declare === true ? ":declare" : ""}`;
+    }
+    case "VariableDeclarator": {
+      const n = node as unknown as { definite?: boolean | undefined };
+      return n.definite === true ? "var:decl:definite" : null;
+    }
+    case "MemberExpression": {
+      const n = node as unknown as { computed: boolean };
+      return n.computed ? "member[]" : "member";
+    }
+    case "MethodDefinition": {
+      const n = node as unknown as {
+        kind: string;
+        computed: boolean;
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+      };
+      return methodToken(
+        n.kind as VisitorNode<"MethodDefinition">["kind"],
+        false,
+        n as VisitorNode<"MethodDefinition">,
+      );
+    }
+    case "TSAbstractMethodDefinition": {
+      const n = node as unknown as {
+        kind: string;
+        computed: boolean;
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+      };
+      return methodToken(
+        n.kind as VisitorNode<"MethodDefinition">["kind"],
+        true,
+        n as VisitorNode<"MethodDefinition">,
+      );
+    }
+    case "PropertyDefinition": {
+      const n = node as unknown as {
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+        definite?: boolean | undefined;
+        readonly?: boolean | undefined;
+        declare?: boolean | undefined;
+        computed?: boolean | undefined;
+      };
+      return fieldToken("field", false, n);
+    }
+    case "TSAbstractPropertyDefinition": {
+      const n = node as unknown as {
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+        definite?: boolean | undefined;
+        readonly?: boolean | undefined;
+        declare?: boolean | undefined;
+        computed?: boolean | undefined;
+      };
+      return fieldToken("field", true, n);
+    }
+    case "AccessorProperty": {
+      const n = node as unknown as {
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+        definite?: boolean | undefined;
+        readonly?: boolean | undefined;
+        declare?: boolean | undefined;
+        computed?: boolean | undefined;
+      };
+      return fieldToken("field:accessor", false, n);
+    }
+    case "TSAbstractAccessorProperty": {
+      const n = node as unknown as {
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+        definite?: boolean | undefined;
+        readonly?: boolean | undefined;
+        declare?: boolean | undefined;
+        computed?: boolean | undefined;
+      };
+      return fieldToken("field:accessor", true, n);
+    }
+    case "TSParameterProperty": {
+      const n = node as unknown as {
+        static?: boolean | undefined;
+        accessibility?: string | null | undefined;
+        override?: boolean | undefined;
+        optional?: boolean | undefined;
+        readonly?: boolean | undefined;
+      };
+      let t = "ts:param-prop";
+      t += classModifierSuffixes(n);
+      if (n.readonly) t += ":readonly";
+      return t;
+    }
+    case "BinaryExpression": {
+      const n = node as unknown as { operator: string };
+      return `bin:${n.operator}`;
+    }
+    case "LogicalExpression": {
+      const n = node as unknown as { operator: string };
+      return `logic:${n.operator}`;
+    }
+    case "UnaryExpression": {
+      const n = node as unknown as { operator: string };
+      return `un:${n.operator}`;
+    }
+    case "UpdateExpression": {
+      const n = node as unknown as { operator: string; prefix: boolean };
+      return `upd:${n.operator}:${n.prefix ? "pre" : "post"}`;
+    }
+    case "AssignmentExpression": {
+      const n = node as unknown as { operator: string };
+      return `assign:${n.operator}`;
+    }
+    case "ForOfStatement": {
+      const n = node as unknown as { await: boolean };
+      return n.await ? "for-of:await" : "for-of";
+    }
+    case "YieldExpression": {
+      const n = node as unknown as { delegate: boolean };
+      return n.delegate ? "yield:delegate" : "yield";
+    }
+    case "ImportDeclaration": {
+      const n = node as unknown as { importKind: string };
+      return n.importKind === "type" ? "import:type" : "import";
+    }
+    case "ImportSpecifier": {
+      const n = node as unknown as { importKind: string };
+      return n.importKind === "type" ? "import:spec:type" : "import:spec";
+    }
+    case "ExportNamedDeclaration": {
+      const n = node as unknown as { exportKind: string };
+      return n.exportKind === "type" ? "export:type" : "export";
+    }
+    case "ExportAllDeclaration": {
+      const n = node as unknown as { exportKind: string };
+      return n.exportKind === "type" ? "export:*:type" : "export:*";
+    }
+    case "ExportSpecifier": {
+      const n = node as unknown as { exportKind: string };
+      return n.exportKind === "type" ? "export:spec:type" : "export:spec";
+    }
+    case "TSInterfaceDeclaration": {
+      const n = node as unknown as { declare?: boolean | undefined };
+      return `ts:interface${n.declare === true ? ":declare" : ""}`;
+    }
+    case "TSTypeAliasDeclaration": {
+      const n = node as unknown as { declare?: boolean | undefined };
+      return `ts:type${n.declare === true ? ":declare" : ""}`;
+    }
+    case "TSEnumDeclaration": {
+      const n = node as unknown as {
+        const: boolean;
+        declare: boolean;
+      };
+      let t = "ts:enum";
+      if (n.const) t += ":const";
+      if (n.declare) t += ":declare";
+      return t;
+    }
+    case "TSEnumMember": {
+      const n = node as unknown as { computed: boolean };
+      return `ts:enum-member${n.computed ? ":computed" : ""}`;
+    }
+    case "TSModuleDeclaration": {
+      const n = node as unknown as {
+        kind: string;
+        declare?: boolean | undefined;
+      };
+      let t = "ts:module";
+      if (n.kind !== "module") t += `:${n.kind}`;
+      if (n.declare) t += ":declare";
+      return t;
+    }
+    case "TSImportEqualsDeclaration": {
+      const n = node as unknown as { importKind: string };
+      return n.importKind === "type"
+        ? "ts:import-equals:type"
+        : "ts:import-equals";
+    }
+    case "TSPropertySignature": {
+      const n = node as unknown as {
+        computed: boolean;
+        optional: boolean;
+        readonly: boolean;
+      };
+      let t = "ts:prop";
+      if (n.computed) t += ":computed";
+      if (n.optional) t += ":optional";
+      if (n.readonly) t += ":readonly";
+      return t;
+    }
+    case "TSMethodSignature": {
+      const n = node as unknown as {
+        kind: string;
+        computed: boolean;
+        optional: boolean;
+      };
+      let t = "ts:method-sig";
+      if (n.kind !== "method") t += `:${n.kind}`;
+      if (n.computed) t += ":computed";
+      if (n.optional) t += ":optional";
+      return t;
+    }
+    case "TSIndexSignature": {
+      const n = node as unknown as {
+        static: boolean;
+        readonly: boolean;
+      };
+      let t = "ts:index-sig";
+      if (n.static) t += ":static";
+      if (n.readonly) t += ":readonly";
+      return t;
+    }
+    case "TSMappedType": {
+      const n = node as unknown as {
+        optional: boolean | "=" | "-" | "+" | false;
+        readonly: boolean | "=" | "-" | "+" | null;
+      };
+      let t = "ts:mapped";
+      if (n.optional !== false) {
+        t += `:optional${n.optional === true ? "" : String(n.optional)}`;
+      }
+      if (n.readonly !== null) {
+        t += `:readonly${n.readonly === true ? "" : String(n.readonly)}`;
+      }
+      return t;
+    }
+    case "TSTypeOperator": {
+      const n = node as unknown as { operator: string };
+      return `ts:${n.operator}`;
+    }
+    case "TSTypePredicate": {
+      const n = node as unknown as { asserts: boolean };
+      return `ts:predicate${n.asserts ? ":asserts" : ""}`;
+    }
+    case "TSConstructorType": {
+      const n = node as unknown as { abstract: boolean };
+      return `ts:ctor${n.abstract ? ":abstract" : ""}`;
+    }
+    case "TSTypeParameter": {
+      const n = node as unknown as {
+        in: boolean;
+        out: boolean;
+        const: boolean;
+      };
+      let t = "ts:type-param";
+      if (n.in) t += ":in";
+      if (n.out) t += ":out";
+      if (n.const) t += ":const";
+      return t;
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
 /**
  * Build the clone-token visitor for one file. `lineMap` is the same
  * `buildLineMap(source)` the tier extractors use, so token lines match every
- * other row's line numbers. Every emitted token gets a matching `"/"` close
- * emitted on node exit (carrying the node's end line), so the stream encodes
- * tree shape per the module doc. Two nodes emit nothing at all — `JSXText`
- * with no kept text and a `VariableDeclarator` without `!` — which skips the
- * close as well via `noClose` (keyed by node start, unique per node).
+ * other row's line numbers. The walk is driven by `visitorKeys` rather than
+ * the generated `Visitor` child order: `cloneTokenVisitor` returns a visitor
+ * whose `Program` entry drives a recursive `visitorKeys` walk that interleaves
+ * `f:<field>` separators. Other entries are no-ops kept only so the coverage
+ * test can see that a node type is handled. Every emitted token gets a
+ * matching `"/"` close so the stream encodes tree shape.
  */
 export function cloneTokenVisitor(
   lineMap: number[],
@@ -336,306 +797,78 @@ export function cloneTokenVisitor(
     out.tokens.push("/");
     out.lines.push(offsetToLine(lineMap, node.end));
   };
-  const noClose = new Set<number>();
-  const closeUnlessSkipped = (node: Node) => {
-    if (noClose.delete(node.start)) return;
-    pushClose(node);
-  };
 
-  const visitor = Object.fromEntries(
-    Object.entries(KEYWORD_TOKENS).flatMap(([nodeType, token]) => [
-      [nodeType, (node: Node) => push(token, node.start)],
-      [`${nodeType}:exit`, pushClose],
-    ]),
-  ) as VisitorObject;
+  function walk(node: Node): void {
+    const token = tokenForNode(node);
+    if (token !== null) {
+      push(token, node.start);
+    }
+    const keys: readonly string[] =
+      (visitorKeys as Record<string, readonly string[]>)[node.type] ?? [];
+    const isMultiSlot = keys.length >= 2;
+    for (const key of keys) {
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (Array.isArray(value)) {
+        if (value.length === 0) continue;
+        const markerIndex = isMultiSlot ? out.tokens.length : -1;
+        if (isMultiSlot) push(`f:${key}`, node.start);
+        for (const el of value) {
+          if (el === null || el === undefined) {
+            push("hole", node.start);
+          } else if (
+            el !== null &&
+            typeof el === "object" &&
+            "type" in (el as Record<string, unknown>)
+          ) {
+            // Single-slot array parents (e.g. ArrayExpression.elements) still
+            // need hole positions; multi-slot parents already emitted f:<key>.
+            walk(el as Node);
+          }
+        }
+        // Suppress the separator when the whole array emitted nothing
+        // (e.g. a lone JSXText that trims to empty) so formatting-only
+        // children do not create a difference.
+        if (markerIndex !== -1 && out.tokens.length === markerIndex + 1) {
+          out.tokens.pop();
+          out.lines.pop();
+        }
+      } else if (
+        value !== null &&
+        value !== undefined &&
+        typeof value === "object" &&
+        "type" in (value as Record<string, unknown>)
+      ) {
+        const markerIndex = isMultiSlot ? out.tokens.length : -1;
+        if (isMultiSlot) push(`f:${key}`, node.start);
+        walk(value as Node);
+        if (markerIndex !== -1 && out.tokens.length === markerIndex + 1) {
+          out.tokens.pop();
+          out.lines.pop();
+        }
+      }
+    }
+    if (token !== null) {
+      pushClose(node);
+    }
+  }
 
-  Object.assign(visitor, {
-    Identifier(node: VisitorNode<"Identifier">) {
-      // A formal parameter `a?` and a plain `a` are different declarations.
-      const optional = (node as { optional?: boolean | undefined }).optional;
-      push(
-        `id:${(node as { name: string }).name}${optional === true ? ":optional" : ""}`,
-        node.start,
-      );
+  const noop = () => {};
+  const visitor: VisitorObject = {
+    Program(node: Node) {
+      walk(node);
     },
-    "Identifier:exit": pushClose,
-    PrivateIdentifier(node: VisitorNode<"PrivateIdentifier">) {
-      push(`id:#${node.name}`, node.start);
-    },
-    "PrivateIdentifier:exit": pushClose,
-    Literal(node: VisitorNode<"Literal">) {
-      push(literalToken(node), node.start);
-    },
-    "Literal:exit": pushClose,
-    TemplateElement(node: VisitorNode<"TemplateElement">) {
-      push(`tpl:${node.value.raw}`, node.start);
-    },
-    "TemplateElement:exit": pushClose,
-    JSXIdentifier(node: VisitorNode<"JSXIdentifier">) {
-      push(`jsx:${node.name}`, node.start);
-    },
-    "JSXIdentifier:exit": pushClose,
-    JSXText(node: VisitorNode<"JSXText">) {
-      const token = jsxTextToken(node.value);
-      if (token === null) {
-        noClose.add(node.start);
-        return;
-      }
-      push(token, node.start);
-    },
-    "JSXText:exit": closeUnlessSkipped,
-    JSXOpeningElement(node: VisitorNode<"JSXOpeningElement">) {
-      push(node.selfClosing ? "jsx:open:self" : "jsx:open", node.start);
-    },
-    "JSXOpeningElement:exit": pushClose,
-    FunctionDeclaration(node: VisitorNode<"FunctionDeclaration">) {
-      let token = fnToken("fn", node.async, node.generator);
-      if ((node as { declare?: boolean | undefined }).declare === true)
-        token += ":declare";
-      push(token, node.start);
-    },
-    "FunctionDeclaration:exit": pushClose,
-    FunctionExpression(node: VisitorNode<"FunctionExpression">) {
-      push(fnToken("fn:expr", node.async, node.generator), node.start);
-    },
-    "FunctionExpression:exit": pushClose,
-    ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
-      push(fnToken("fn:arrow", node.async, node.generator), node.start);
-    },
-    "ArrowFunctionExpression:exit": pushClose,
-    TSDeclareFunction(node: VisitorNode<"TSDeclareFunction">) {
-      push(`${fnToken("fn", node.async, node.generator)}:declare`, node.start);
-    },
-    "TSDeclareFunction:exit": pushClose,
-    TSEmptyBodyFunctionExpression(
-      node: VisitorNode<"TSEmptyBodyFunctionExpression">,
-    ) {
-      push(fnToken("fn:empty", node.async, node.generator), node.start);
-    },
-    "TSEmptyBodyFunctionExpression:exit": pushClose,
-    ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
-      push(classToken("class", node), node.start);
-    },
-    "ClassDeclaration:exit": pushClose,
-    ClassExpression(node: VisitorNode<"ClassExpression">) {
-      push(classToken("class:expr", node), node.start);
-    },
-    "ClassExpression:exit": pushClose,
-    Property(node: VisitorNode<"Property">) {
-      let token = `prop:${node.kind}`;
-      if (node.computed) token += ":computed";
-      if (node.method) token += ":method";
-      if (node.shorthand) token += ":shorthand";
-      push(token, node.start);
-    },
-    "Property:exit": pushClose,
-    VariableDeclaration(node: VisitorNode<"VariableDeclaration">) {
-      push(
-        `var:${node.kind}${node.declare === true ? ":declare" : ""}`,
-        node.start,
-      );
-    },
-    "VariableDeclaration:exit": pushClose,
-    VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
-      // Only `x!:` carries meaning on the wrapper; the plain declarator is a
-      // structural wrapper whose children already emit.
-      if (node.definite === true) push("var:decl:definite", node.start);
-      else noClose.add(node.start);
-    },
-    "VariableDeclarator:exit": closeUnlessSkipped,
-    MemberExpression(node: VisitorNode<"MemberExpression">) {
-      // Computed access (`a[b]`) is a different token from `a.b`.
-      push(node.computed ? "member[]" : "member", node.start);
-    },
-    "MemberExpression:exit": pushClose,
-    MethodDefinition(node: VisitorNode<"MethodDefinition">) {
-      push(methodToken(node.kind, false, node), node.start);
-    },
-    "MethodDefinition:exit": pushClose,
-    TSAbstractMethodDefinition(
-      node: VisitorNode<"TSAbstractMethodDefinition">,
-    ) {
-      push(methodToken(node.kind, true, node), node.start);
-    },
-    "TSAbstractMethodDefinition:exit": pushClose,
-    PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
-      push(fieldToken("field", false, node), node.start);
-    },
-    "PropertyDefinition:exit": pushClose,
-    TSAbstractPropertyDefinition(
-      node: VisitorNode<"TSAbstractPropertyDefinition">,
-    ) {
-      push(fieldToken("field", true, node), node.start);
-    },
-    "TSAbstractPropertyDefinition:exit": pushClose,
-    AccessorProperty(node: VisitorNode<"AccessorProperty">) {
-      push(fieldToken("field:accessor", false, node), node.start);
-    },
-    "AccessorProperty:exit": pushClose,
-    TSAbstractAccessorProperty(
-      node: VisitorNode<"TSAbstractAccessorProperty">,
-    ) {
-      push(fieldToken("field:accessor", true, node), node.start);
-    },
-    "TSAbstractAccessorProperty:exit": pushClose,
-    TSParameterProperty(node: VisitorNode<"TSParameterProperty">) {
-      let token = "ts:param-prop";
-      token += classModifierSuffixes(node);
-      if (node.readonly) token += ":readonly";
-      push(token, node.start);
-    },
-    "TSParameterProperty:exit": pushClose,
-    BinaryExpression(node: VisitorNode<"BinaryExpression">) {
-      push(`bin:${node.operator}`, node.start);
-    },
-    "BinaryExpression:exit": pushClose,
-    LogicalExpression(node: VisitorNode<"LogicalExpression">) {
-      push(`logic:${node.operator}`, node.start);
-    },
-    "LogicalExpression:exit": pushClose,
-    UnaryExpression(node: VisitorNode<"UnaryExpression">) {
-      push(`un:${node.operator}`, node.start);
-    },
-    "UnaryExpression:exit": pushClose,
-    UpdateExpression(node: VisitorNode<"UpdateExpression">) {
-      // `value++` and `++value` are different operations.
-      push(`upd:${node.operator}:${node.prefix ? "pre" : "post"}`, node.start);
-    },
-    "UpdateExpression:exit": pushClose,
-    AssignmentExpression(node: VisitorNode<"AssignmentExpression">) {
-      push(`assign:${node.operator}`, node.start);
-    },
-    "AssignmentExpression:exit": pushClose,
-    ForOfStatement(node: VisitorNode<"ForOfStatement">) {
-      push(node.await ? "for-of:await" : "for-of", node.start);
-    },
-    "ForOfStatement:exit": pushClose,
-    YieldExpression(node: VisitorNode<"YieldExpression">) {
-      push(node.delegate ? "yield:delegate" : "yield", node.start);
-    },
-    "YieldExpression:exit": pushClose,
-    ImportDeclaration(node: VisitorNode<"ImportDeclaration">) {
-      push(node.importKind === "type" ? "import:type" : "import", node.start);
-    },
-    "ImportDeclaration:exit": pushClose,
-    ImportSpecifier(node: VisitorNode<"ImportSpecifier">) {
-      push(
-        node.importKind === "type" ? "import:spec:type" : "import:spec",
-        node.start,
-      );
-    },
-    "ImportSpecifier:exit": pushClose,
-    ExportNamedDeclaration(node: VisitorNode<"ExportNamedDeclaration">) {
-      push(node.exportKind === "type" ? "export:type" : "export", node.start);
-    },
-    "ExportNamedDeclaration:exit": pushClose,
-    ExportAllDeclaration(node: VisitorNode<"ExportAllDeclaration">) {
-      push(
-        node.exportKind === "type" ? "export:*:type" : "export:*",
-        node.start,
-      );
-    },
-    "ExportAllDeclaration:exit": pushClose,
-    ExportSpecifier(node: VisitorNode<"ExportSpecifier">) {
-      push(
-        node.exportKind === "type" ? "export:spec:type" : "export:spec",
-        node.start,
-      );
-    },
-    "ExportSpecifier:exit": pushClose,
-    TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
-      push(
-        `ts:interface${node.declare === true ? ":declare" : ""}`,
-        node.start,
-      );
-    },
-    "TSInterfaceDeclaration:exit": pushClose,
-    TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
-      push(`ts:type${node.declare === true ? ":declare" : ""}`, node.start);
-    },
-    "TSTypeAliasDeclaration:exit": pushClose,
-    TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
-      let token = "ts:enum";
-      if (node.const) token += ":const";
-      if (node.declare) token += ":declare";
-      push(token, node.start);
-    },
-    "TSEnumDeclaration:exit": pushClose,
-    TSEnumMember(node: VisitorNode<"TSEnumMember">) {
-      push(`ts:enum-member${node.computed ? ":computed" : ""}`, node.start);
-    },
-    "TSEnumMember:exit": pushClose,
-    TSModuleDeclaration(node: VisitorNode<"TSModuleDeclaration">) {
-      let token = "ts:module";
-      if (node.kind !== "module") token += `:${node.kind}`;
-      if (node.declare) token += ":declare";
-      push(token, node.start);
-    },
-    "TSModuleDeclaration:exit": pushClose,
-    TSImportEqualsDeclaration(node: VisitorNode<"TSImportEqualsDeclaration">) {
-      push(
-        node.importKind === "type"
-          ? "ts:import-equals:type"
-          : "ts:import-equals",
-        node.start,
-      );
-    },
-    "TSImportEqualsDeclaration:exit": pushClose,
-    TSPropertySignature(node: VisitorNode<"TSPropertySignature">) {
-      let token = "ts:prop";
-      if (node.computed) token += ":computed";
-      if (node.optional) token += ":optional";
-      if (node.readonly) token += ":readonly";
-      push(token, node.start);
-    },
-    "TSPropertySignature:exit": pushClose,
-    TSMethodSignature(node: VisitorNode<"TSMethodSignature">) {
-      let token = "ts:method-sig";
-      if (node.kind !== "method") token += `:${node.kind}`;
-      if (node.computed) token += ":computed";
-      if (node.optional) token += ":optional";
-      push(token, node.start);
-    },
-    "TSMethodSignature:exit": pushClose,
-    TSIndexSignature(node: VisitorNode<"TSIndexSignature">) {
-      let token = "ts:index-sig";
-      if (node.static) token += ":static";
-      if (node.readonly) token += ":readonly";
-      push(token, node.start);
-    },
-    "TSIndexSignature:exit": pushClose,
-    TSMappedType(node: VisitorNode<"TSMappedType">) {
-      let token = "ts:mapped";
-      if (node.optional !== false) {
-        token += `:optional${node.optional === true ? "" : String(node.optional)}`;
-      }
-      if (node.readonly !== null) {
-        token += `:readonly${node.readonly === true ? "" : String(node.readonly)}`;
-      }
-      push(token, node.start);
-    },
-    "TSMappedType:exit": pushClose,
-    TSTypeOperator(node: VisitorNode<"TSTypeOperator">) {
-      push(`ts:${node.operator}`, node.start);
-    },
-    "TSTypeOperator:exit": pushClose,
-    TSTypePredicate(node: VisitorNode<"TSTypePredicate">) {
-      push(`ts:predicate${node.asserts ? ":asserts" : ""}`, node.start);
-    },
-    "TSTypePredicate:exit": pushClose,
-    TSConstructorType(node: VisitorNode<"TSConstructorType">) {
-      push(`ts:ctor${node.abstract ? ":abstract" : ""}`, node.start);
-    },
-    "TSConstructorType:exit": pushClose,
-    TSTypeParameter(node: VisitorNode<"TSTypeParameter">) {
-      let token = "ts:type-param";
-      if (node.in) token += ":in";
-      if (node.out) token += ":out";
-      if (node.const) token += ":const";
-      push(token, node.start);
-    },
-    "TSTypeParameter:exit": pushClose,
-  });
-
+  } as unknown as VisitorObject;
+  // No-op entries for every tokenised type so the coverage test can see them;
+  // they never emit (the Program walk does).
+  for (const t of Object.keys(KEYWORD_TOKENS)) {
+    (visitor as unknown as Record<string, unknown>)[t] = noop;
+    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] = noop;
+  }
+  for (const t of SPECIALISED_TOKEN_TYPES) {
+    (visitor as unknown as Record<string, unknown>)[t] = noop;
+    (visitor as unknown as Record<string, unknown>)[`${t}:exit`] = noop;
+  }
+  // Deterministic close for JSXText/VariableDeclarator null tokens is already
+  // handled (token null means no open/close); no extra bookkeeping.
   return visitor;
 }
