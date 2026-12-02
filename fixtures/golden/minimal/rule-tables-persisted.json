@@ -1,0 +1,30 @@
+[
+  {
+    "kind": "banned-call",
+    "name": "no-console-debug",
+    "from_glob": "src/**",
+    "pattern_glob": "console.debug",
+    "message": null
+  },
+  {
+    "kind": "banned-call",
+    "name": "no-legacy-bridge",
+    "from_glob": "*",
+    "pattern_glob": "legacyBridge",
+    "message": null
+  },
+  {
+    "kind": "banned-import",
+    "name": "components-no-date-util",
+    "from_glob": "src/components/**",
+    "pattern_glob": "*utils/date*",
+    "message": "Use the shared clock instead of the date util."
+  },
+  {
+    "kind": "banned-import",
+    "name": "no-legacy-sdk",
+    "from_glob": "*",
+    "pattern_glob": "*legacy-sdk*",
+    "message": null
+  }
+]

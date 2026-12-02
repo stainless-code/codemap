@@ -262,9 +262,13 @@ export function computeIndexFingerprint(
     ),
     boundaries: hashContent(JSON.stringify(config.boundaries)),
     // Rule packs are reconciled into `banned_import_rules` /
-    // `banned_call_rules` on every pass and `.codemap/` is gitignored, so a
-    // rules edit never shows up in the git diff: this hash is the only
-    // staleness signal there is.
+    // `banned_call_rules` on every pass. Only the generated artifacts under
+    // `.codemap/` are gitignored — the config declaring `rules` is tracked
+    // source, so a rules edit does reach the git diff. This hash is still the
+    // signal that covers the rest of the world: an untracked state dir, a
+    // config outside the work tree, an index written before rule packs
+    // existed. Keeping it is what makes an auto-indexing query reconcile the
+    // tables before it reads them.
     rules: hashContent(JSON.stringify(config.rules)),
     churn: hashContent(
       JSON.stringify([

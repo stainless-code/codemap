@@ -24,6 +24,12 @@
     "language": "ts"
   },
   {
+    "path": ".codemap/config.json",
+    "line_count": 36,
+    "size": 731,
+    "language": "json"
+  },
+  {
     "path": "file-churn-seed.json",
     "line_count": 33,
     "size": 819,
@@ -40,12 +46,6 @@
     "line_count": 27,
     "size": 733,
     "language": "ts"
-  },
-  {
-    "path": ".codemap/config.json",
-    "line_count": 26,
-    "size": 518,
-    "language": "json"
   },
   {
     "path": "src/__tests__/smoke.test.ts",

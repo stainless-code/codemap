@@ -1,0 +1,7 @@
+---
+"@stainless-code/codemap": minor
+---
+
+`rule-violations` report a wrapped `export { … } from "banned"` once, anchored on the `export` line, instead of once per exported name — and a `codemap-ignore-next-line` above `export {` now suppresses the whole statement. Re-export rows carry the new `exports.statement_line_start` column, so an index built before it is rebuilt with `codemap --full`. Migration: a `codemap-ignore-next-line rule-violations` that previously silenced one re-exported name now silences the whole `export { … } from` statement on the following lines — no rule or config change is needed.
+
+CSS `@import` rows record their real line instead of `0`, so SARIF and codeclimate can place a banned stylesheet import. The new public `CssImportRow` type (exported from the package entrypoint) and the `ParsedFile.cssImports` field carry those rows (source + 1-based line), while `cssImportSources` keeps its `string[]` shape; adapters returning only `cssImportSources` still create import rows, placed at the documented default line `1` until they supply `cssImports`. CSS class, keyframe and custom-property rows are 1-based too instead of one line early or `0`, and custom properties record their real declaration line instead of line `1`. Each `@import` is emitted exactly once at its real line, including when several imports share one line or one is nested in a `@layer` block. GLOB rules remain unoptimised.

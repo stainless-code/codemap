@@ -227,7 +227,7 @@ export function extractFileData(
         exportedNames.add(entry.localName.name ?? exportName.name);
       }
 
-      const row = exportEntryToRow(relPath, entry, lineMap);
+      const row = exportEntryToRow(relPath, entry, lineMap, exp.start);
       // Oxc points relayed default exports at the original import binding.
       if (
         row.is_re_export &&
@@ -510,6 +510,7 @@ function exportEntryToRow(
   filePath: string,
   entry: StaticExportEntry,
   lineMap: number[],
+  statementStart: number,
 ): ExportRow {
   const exportName = entry.exportName;
   const isDefault = exportName.kind === ("Default" as ExportExportNameKind);
@@ -558,6 +559,11 @@ function exportEntryToRow(
       localStart === null || localLine === null
         ? null
         : localStart - lineMap[localLine - 1]!,
+    // `export {\n a,\n b,\n} from "mod"` produces one row per name; the
+    // statement start is the shared anchor that recipes group and suppress on.
+    statement_line_start: entry.moduleRequest
+      ? offsetToLine(lineMap, statementStart)
+      : null,
     is_re_export: entry.moduleRequest ? 1 : 0,
   };
 }

@@ -816,6 +816,42 @@ describe("extractFileData", () => {
     });
   });
 
+  describe("re-export statement_line_start", () => {
+    it("records the statement line for every name in a wrapped re-export", () => {
+      const src = ["export {", "  a,", "  b,", '} from "banned";', ""].join(
+        "\n",
+      );
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      expect(
+        d.exports.map((e) => ({
+          name: e.name,
+          line_start: e.line_start,
+          statement_line_start: e.statement_line_start,
+        })),
+      ).toEqual([
+        { name: "a", line_start: 2, statement_line_start: 1 },
+        { name: "b", line_start: 3, statement_line_start: 1 },
+      ]);
+    });
+
+    it("keeps the statement line equal to the name line for a one-line re-export", () => {
+      const d = extractFileData(
+        "/proj/x.ts",
+        'export { default } from "banned";\n',
+        "x.ts",
+      );
+      expect(
+        d.exports.map((e) => [e.line_start, e.statement_line_start]),
+      ).toEqual([[1, 1]]);
+    });
+
+    it("leaves statement_line_start null for local exports", () => {
+      const d = extractFileData("/proj/x.ts", "export const a = 1;\n", "x.ts");
+      const row = d.exports.find((e) => e.name === "a");
+      expect(row?.statement_line_start).toBeNull();
+    });
+  });
+
   describe("function_params.owner_kind", () => {
     it("records distinct owner kinds for functions, methods, arrows, and constructors", () => {
       const src = [
