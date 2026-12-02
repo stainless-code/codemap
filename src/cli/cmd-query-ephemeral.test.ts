@@ -503,7 +503,9 @@ describe("--ephemeral argument validation order", () => {
       exitCode = process.exitCode;
     } finally {
       console.error = originalError;
-      process.exitCode = originalExitCode;
+      // Bun ignores `process.exitCode = undefined`, so restore an absent
+      // code as 0.
+      process.exitCode = originalExitCode ?? 0;
     }
     expect(exitCode).toBe(1);
     expect(stderr.join("\n")).toContain("not allowed in queries");
