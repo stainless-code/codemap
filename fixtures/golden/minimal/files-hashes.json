@@ -1,9 +1,9 @@
 [
   {
     "path": ".codemap/config.json",
-    "content_hash": "cd9bcfca60f115b7fc59599ddfe91c777305c6b729bff0ae59f244be7766dacd",
+    "content_hash": "e55ee9959209d27a2923b3385a18aba058fd49b7efff02448e4f2211448805e2",
     "language": "json",
-    "line_count": 36
+    "line_count": 39
   },
   {
     "path": ".codemap/recipes/shop-symbols.md",
@@ -13,9 +13,9 @@
   },
   {
     "path": "README.md",
-    "content_hash": "1db65162917b5e8a53019ee5eac4cf9b4fd221cc242ae91a03e898a413fbc265",
+    "content_hash": "e519503046706b5e1d9d9e1e56370f10d161ddbef70ae050046bbf773c081ecf",
     "language": "md",
-    "line_count": 61
+    "line_count": 62
   },
   {
     "path": "file-churn-seed.json",
@@ -58,6 +58,24 @@
     "content_hash": "a5a0ea8b63467e69c800d571e2bd73cfb3692917bb96cb0355c1872a98646f96",
     "language": "tsx",
     "line_count": 23
+  },
+  {
+    "path": "src/bench/clone-block-a.ts",
+    "content_hash": "4e7f23faace37a1c138069b6eea1ef431e327eb7e6489b9d513ac55a1b882791",
+    "language": "ts",
+    "line_count": 29
+  },
+  {
+    "path": "src/bench/clone-block-b.ts",
+    "content_hash": "2c1b700360f87032e19c2303fb898202373cea2425c22af04f1329109e92c685",
+    "language": "ts",
+    "line_count": 26
+  },
+  {
+    "path": "src/bench/clone-under-threshold.ts",
+    "content_hash": "7d65bf5286caee1315b5f008477fbaef7d622c612742e5b97aed68a14542967f",
+    "language": "ts",
+    "line_count": 14
   },
   {
     "path": "src/bench/duplicate-body-a.ts",

@@ -25,20 +25,14 @@
   },
   {
     "path": ".codemap/config.json",
-    "line_count": 36,
-    "size": 731,
+    "line_count": 39,
+    "size": 770,
     "language": "json"
   },
   {
     "path": "file-churn-seed.json",
     "line_count": 33,
     "size": 819,
-    "language": "json"
-  },
-  {
-    "path": ".codemap/config.json",
-    "line_count": 29,
-    "size": 557,
     "language": "json"
   },
   {
