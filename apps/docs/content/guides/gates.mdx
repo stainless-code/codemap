@@ -101,9 +101,9 @@ codemap verify --surface surface.json --cite <signal_id>
 
 - Run `codemap` first. `gate` reads the index as it is, so the evidence can be old if you edited files since the last run.
 - Use the gate's own recipe and `params`. For a gate with `sql`, use `codemap query --surface surface.json '<SQL>'`.
-- A surface covers one query. Make one surface for each gate, and check only that gate's ids against it. Ids from other gates are reported as `unknown`.
+- A surface covers one query with its `params`. Gates that use the same query and `params` share ids and can share a surface. Make another surface for any other gate, because its ids are `unknown` in this one.
 
-When only one gate failed, you can check a whole report at once:
+When all the failed gates share one query and `params`, you can check a whole report at once:
 
 ```bash
 codemap gate --format markdown > gate.md

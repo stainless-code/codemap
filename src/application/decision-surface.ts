@@ -315,6 +315,13 @@ export function getFileHashesForPaths(
   const unique = [...new Set(paths)].filter((path) => path.length > 0);
   const map = new Map<string, string>();
   if (unique.length === 0) return map;
+  // Before the first index there is no `files` table, so no file has a hash.
+  const table = db
+    .query(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files'",
+    )
+    .get();
+  if (table == null) return map;
   for (let i = 0; i < unique.length; i += FILE_HASH_CHUNK) {
     const chunk = unique.slice(i, i + FILE_HASH_CHUNK);
     const placeholders = chunk.map(() => "?").join(",");

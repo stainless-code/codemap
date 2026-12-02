@@ -58,3 +58,32 @@ it("reads gate rows and file hashes from one snapshot", async () => {
     open.mockRestore();
   }
 });
+
+it("still runs a query that needs no tables before the first index", () => {
+  root = mkdtempSync(join(tmpdir(), "codemap-gate-noindex-"));
+  mkdirSync(join(root, ".codemap"));
+  writeFileSync(join(root, "package.json"), '{"name":"x"}\n');
+  writeFileSync(
+    join(root, ".codemap", "config.json"),
+    JSON.stringify({
+      autoIndex: false,
+      gates: [
+        {
+          name: "g",
+          sql: "SELECT 'a.ts' AS file_path",
+          scope: "all",
+          level: "error",
+          max: 1,
+        },
+      ],
+    }),
+  );
+  const run = Bun.spawnSync(
+    [process.execPath, ENTRY, "--root", root, "gate", "--json"],
+    { env: { ...process.env } },
+  );
+  expect(run.exitCode, run.stderr.toString()).toBe(0);
+  const result = JSON.parse(run.stdout.toString());
+  expect(result.status).toBe("pass");
+  expect(result.gates[0].count).toBe(1);
+});
