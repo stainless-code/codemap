@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { visitorKeys } from "oxc-parser";
+import { parseSync, visitorKeys } from "oxc-parser";
 
 import { extractFileData } from "../parser";
 import { cloneTokenVisitor } from "./clone-tokens";
@@ -450,9 +450,11 @@ describe("clone token stream", () => {
     // this table hand-covers every multi-slot node type whose fields can be
     // optional or a list. Skipped: leaf types with no visitor keys
     // (Literal, Identifier, ThisExpression, …) and single-slot silent
-    // wrappers (Program, BlockStatement, ExpressionStatement, ClassBody,
+    // wrappers (Program, ExpressionStatement, ClassBody,
     // TemplateLiteral, …) — with a single child there is no competing slot,
-    // so the child token stream already identifies the tree.
+    // so the child token stream already identifies the tree. BlockStatement
+    // is covered separately (#420 r2): standalone and arrow block bodies
+    // emit `block`, single-statement bodies stay silent.
     const pairs: [string, string][] = [
       // IfStatement: alternate optional vs consequent list
       ["if(a){b();}else{c();}", "if(a){b();c();}"],
@@ -547,6 +549,45 @@ describe("clone token stream", () => {
     );
   });
 
+  it("distinguishes arrow expression body from block body (#420 r2)", () => {
+    const expr = streamOf("const f = a => a;\n").tokens;
+    const block = streamOf("const f = a => { a; };\n").tokens;
+    expect(block).not.toEqual(expr);
+    expect(streamOf("const f = a => { b; };\n").tokens).not.toEqual(
+      streamOf("const f = a => b;\n").tokens,
+    );
+  });
+
+  it("distinguishes standalone blocks from the same code without them (#420 r2)", () => {
+    const pairs: [string, string][] = [
+      ["let a;\n", "{ let a; }\n"],
+      ["b(); b();\n", "{ b(); } b();\n"],
+      ["switch(a){default: a;}\n", "switch(a){default: { a; }}\n"],
+      ["function f(){ { a; } }\n", "function f(){ a; }\n"],
+    ];
+    for (const [a, b] of pairs) {
+      expect(streamOf(a).tokens).not.toEqual(streamOf(b).tokens);
+    }
+  });
+
+  it("still treats braces around loop and branch bodies as formatting (#420 r2)", () => {
+    expect(streamOf("while(a) b();\n").tokens).toEqual(
+      streamOf("while(a) { b(); }\n").tokens,
+    );
+    expect(streamOf("if(a) b(); else c();\n").tokens).toEqual(
+      streamOf("if(a) { b(); } else { c(); }\n").tokens,
+    );
+  });
+
+  it("treats a missing empty else or finally as the same stream (#420 r2)", () => {
+    expect(streamOf("if(a){b();}else{}\n").tokens).toEqual(
+      streamOf("if(a){b();}\n").tokens,
+    );
+    expect(streamOf("try{a();}finally{}\n").tokens).toEqual(
+      streamOf("try{a();}\n").tokens,
+    );
+  });
+
   it("ignores formatting, comments and parens in types and JSX (#420)", () => {
     expect(streamOf("type T = [\n  number,\n  string,\n];\n").tokens).toEqual(
       streamOf("type T = [number, string];\n").tokens,
@@ -579,7 +620,6 @@ describe("clone token stream", () => {
     // else must be emitted by the clone visitor.
     const silent = new Set([
       "Program",
-      "BlockStatement",
       "ExpressionStatement",
       "ClassBody",
       "TSInterfaceBody",
@@ -601,5 +641,264 @@ describe("clone token stream", () => {
       (type) => !covered.has(type) && !silent.has(type),
     );
     expect(missing).toEqual([]);
+  });
+
+  it("seeded fuzz: different trees never share a stream except empty else/finally (#420 r2)", () => {
+    // Seeded generator (same shape as the orchestrator clone-fuzz: 60k
+    // programs, 23k trees). N is small here (2000, well under two seconds)
+    // so the suite stays fast; the seed makes it deterministic.
+    // Allowed to share a stream: braces around a single body statement of
+    // if / for / while / else (and other single-statement bodies), and an
+    // empty `else {}` or `finally {}` matching having none. Anything else
+    // must differ. Arrow block bodies and standalone blocks must now differ
+    // (covered above), so they are not allowed here.
+    let st = 12345;
+    const rf = () => {
+      st |= 0;
+      st = (st + 0x6d2b79f5) | 0;
+      let t = Math.imul(st ^ (st >>> 15), 1 | st);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const rnd = (n: number) => Math.floor(rf() * n);
+    const pick = <T>(a: T[]) => a[rnd(a.length)]!;
+    const V = ["a", "b"];
+    const D = "$";
+    const E = (d: number): string => {
+      if (d <= 0) return pick([...V, "1", "'s'", "null", "this"]);
+      const e = () => E(d - 1);
+      return pick<() => string>([
+        () => pick(V),
+        () => `${e()}+${e()}`,
+        () => `(${e()}?${e()}:${e()})`,
+        () => `f(${[...Array(rnd(3))].map(e).join(",")})`,
+        () => `[${[...Array(rnd(3))].map(() => pick([e(), ""])).join(",")}]`,
+        () =>
+          `({${pick(["a", "a:b", "[a]:b", "...a", "a(){}", "get a(){return b}", "async a(){}"])}${pick(["", ",b"])}})`,
+        () => `a.${pick(V)}`,
+        () => `a?.${pick(["b", "b.a", "[b]", "(b)"])}`,
+        () => `(a?.b).a`,
+        () => `a[${e()}]`,
+        () =>
+          `((${pick(["a", "a,b", "a=b", "...a", "{a}", "[a]", "{a:b}", "{a=b}"])})=>${pick([e(), `{${Q(d - 1)}}`, `({a})`])})`,
+        () =>
+          `(function ${pick(["", "a"])}(${pick(["", "a", "a,b"])}){${Q(d - 1)}})`,
+        () => `(${e()},${e()})`,
+        () => `(a=${e()})`,
+        () => `new a(${pick(["", e()])})`,
+        () => "`x" + D + "{" + pick(V) + "}" + pick(["", "y"]) + "`",
+        () => `(class ${pick(["", "a"])} ${pick(["", "extends b"])}{${C()}})`,
+        () => `-${pick(V)}`,
+        () => `typeof ${pick(V)}`,
+        () => `(a as ${T(d - 1)})`,
+        () =>
+          `<p ${pick(["", "a", "a={b}", "a='b'", "{...a}"])}>${pick(["", "x", "{a}", "<b/>", "x{a}", "{a}x"])}</p>`,
+      ])();
+    };
+    const C = () =>
+      pick([
+        "",
+        "a",
+        "a=b",
+        "static a",
+        "a(){}",
+        "static a(){}",
+        "get a(){return b}",
+        "#a=b",
+        "[a]=b",
+        "static{a}",
+        "a;b",
+        "a=b;b",
+        "declare a",
+        "readonly a",
+        "private a",
+        "a?:b",
+        "a!:b",
+        "constructor(private a){}",
+      ]);
+    const T = (d: number): string =>
+      d <= 0
+        ? pick(["a", "string", "number", "'x'", "1"])
+        : pick<() => string>([
+            () => pick(["a", "string"]),
+            () => `${T(d - 1)}[]`,
+            () => `(${T(d - 1)}|${T(d - 1)})`,
+            () => `(${T(d - 1)}&${T(d - 1)})`,
+            () => `a<${T(d - 1)}>`,
+            () => `[${T(d - 1)},${T(d - 1)}?]`,
+            () => `{a${pick(["", "?"])}:${T(d - 1)}}`,
+            () => `((a:${T(d - 1)})=>${T(d - 1)})`,
+            () => `keyof ${T(d - 1)}`,
+            () => `a[${T(d - 1)}]`,
+            () => `(a extends ${T(d - 1)}?${T(d - 1)}:b)`,
+            () => `{[k in a]${pick(["", "?"])}:${T(d - 1)}}`,
+            () => `typeof a`,
+          ])();
+    const Q = (d: number): string => {
+      if (d <= 0) return pick(["a;", "b();", ""]);
+      const s = () => Q(d - 1);
+      const e = () => E(d - 1);
+      return pick<() => string>([
+        () => `0,${e()};`,
+        () =>
+          `if(${e()}){${s()}}${pick(["", `else{${s()}}`, `else if(a){${s()}}`])}`,
+        () =>
+          `for(${pick(["", e(), "let a=b", "let a,b"])};${pick(["", e()])};${pick(["", e()])}){${s()}}`,
+        () => `for(const a of ${e()}){${s()}}`,
+        () => `for(const a in ${e()}){${s()}}`,
+        () => `while(${e()}){${s()}}`,
+        () => `do{${s()}}while(${e()});`,
+        () =>
+          `${pick(["let", "const", "var"])} ${pick(["a=b", "a=b,c=1", "{a}=b", "{a:c}=b", "[a]=b", "[,a]=b", "{a,...c}=b"])};`,
+        () => `let ${pick(["a", "a,c", "a:string", "a:string=b"])};`,
+        () => `${s()}${s()}`,
+        () =>
+          `try{${s()}}${pick([`catch{${s()}}`, `catch(a){${s()}}`, `finally{${s()}}`, `catch{${s()}}finally{${s()}}`])}`,
+        () =>
+          `switch(a){${pick([`case b:${s()}`, `default:${s()}`, `case a:case b:${s()}`, `case a:${s()}case b:${s()}`, `case a:${s()}default:`])}}`,
+        () =>
+          `${pick(["", "async "])}function ${pick(["", "*"])}f(${pick(["", "a", "a,b", "a=b", "a?:string", "this:a"])})${pick(["", ":string", ":a is b"])}{${s()}}`,
+        () => `throw ${pick(V)};`,
+        () => `x:{${s()}break x;}`,
+        () =>
+          `interface a ${pick(["", "extends b"])}{${pick(["a:b", "a?:b", "a():b", "[k:string]:b", "readonly a:b", "(a):b", "new():b"])}}`,
+        () => `type a=${T(d - 1)};`,
+        () => `enum a{${pick(["b", "b=1", "b,c", "b='x'"])}}`,
+        () =>
+          `class a ${pick(["", "extends b", "implements b", "extends b implements c"])}{${C()}}`,
+      ])();
+    };
+    const norm = (n: unknown): unknown => {
+      if (Array.isArray(n)) return n.map(norm);
+      if (n && typeof n === "object") {
+        if (n instanceof RegExp) return String(n);
+        const rec = n as Record<string, unknown>;
+        const type = rec.type;
+        if (
+          type === "ParenthesizedExpression" ||
+          type === "TSParenthesizedType"
+        ) {
+          return norm(rec.expression ?? rec.typeAnnotation);
+        }
+        const o: Record<string, unknown> = {};
+        for (const k of Object.keys(rec).sort()) {
+          if (
+            ["start", "end", "range", "loc", "raw", "parent", "span"].includes(
+              k,
+            )
+          )
+            continue;
+          const v = rec[k];
+          o[k] = typeof v === "bigint" ? String(v) : norm(v);
+        }
+        return o;
+      }
+      return n;
+    };
+    const unwrap = (node: unknown): unknown => {
+      if (node && typeof node === "object" && !Array.isArray(node)) {
+        const rec = node as Record<string, unknown>;
+        if (rec.type === "BlockStatement") {
+          const body = rec.body as unknown[];
+          if (Array.isArray(body) && body.length === 1) return body[0];
+        }
+      }
+      return node;
+    };
+    const allowNorm = (n: unknown): unknown => {
+      if (Array.isArray(n)) return n.map(allowNorm);
+      if (n && typeof n === "object") {
+        const rec = n as Record<string, unknown>;
+        const o: Record<string, unknown> = {};
+        for (const k of Object.keys(rec).sort()) o[k] = allowNorm(rec[k]);
+        if (o.type === "IfStatement") {
+          const alt = o.alternate as Record<string, unknown> | null | undefined;
+          if (
+            alt &&
+            alt.type === "BlockStatement" &&
+            Array.isArray(alt.body) &&
+            alt.body.length === 0
+          ) {
+            o.alternate = null;
+          } else {
+            o.alternate = unwrap(o.alternate);
+          }
+          o.consequent = unwrap(o.consequent);
+        } else if (
+          o.type === "ForStatement" ||
+          o.type === "ForInStatement" ||
+          o.type === "ForOfStatement" ||
+          o.type === "WhileStatement" ||
+          o.type === "DoWhileStatement" ||
+          o.type === "WithStatement" ||
+          o.type === "LabeledStatement"
+        ) {
+          o.body = unwrap(o.body);
+        } else if (o.type === "TryStatement") {
+          const fin = o.finalizer as Record<string, unknown> | null | undefined;
+          if (
+            fin &&
+            fin.type === "BlockStatement" &&
+            Array.isArray(fin.body) &&
+            fin.body.length === 0
+          ) {
+            o.finalizer = null;
+          }
+        }
+        return o;
+      }
+      return n;
+    };
+
+    const N = 2000;
+    const byStream = new Map<
+      string,
+      { asts: Map<string, string>; allowed: Map<string, string> }
+    >();
+    for (let i = 0; i < N; i++) {
+      const src = Q(1 + rnd(3));
+      let ast: string;
+      let allowed: string;
+      try {
+        const r = parseSync("a.tsx", src, {
+          lang: "tsx",
+        } as never) as unknown as {
+          errors?: unknown[];
+          program: unknown;
+        };
+        if (r.errors?.length) continue;
+        const body = (r.program as { body: unknown }).body;
+        const normed = norm(body) as unknown;
+        ast = JSON.stringify(normed);
+        allowed = JSON.stringify(allowNorm(normed));
+      } catch {
+        continue;
+      }
+      let t: string;
+      try {
+        t = (
+          extractFileData("/p/a.tsx", src, "a.tsx", {
+            collectCloneTokens: true,
+          }).cloneTokens!.tokens as string[]
+        ).join("\u0001");
+      } catch {
+        continue;
+      }
+      let g = byStream.get(t);
+      if (!g) {
+        g = { asts: new Map(), allowed: new Map() };
+        byStream.set(t, g);
+      }
+      if (!g.asts.has(ast)) g.asts.set(ast, src);
+      if (!g.allowed.has(allowed)) g.allowed.set(allowed, src);
+    }
+    const bad: string[] = [];
+    for (const g of byStream.values()) {
+      if (g.asts.size > 1 && g.allowed.size > 1) {
+        const srcs = [...g.allowed.values()];
+        bad.push(`${srcs[0]}   ===   ${srcs[1]}`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });

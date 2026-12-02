@@ -5,7 +5,10 @@
  * `clone_token_streams`, keyed by content hash) → one concatenated token
  * array with a unique separator per file → **suffix array** (prefix doubling)
  * + **LCP array** (Kasai) → maximal repeated runs of at least `minTokens`
- * tokens → `clone_groups` / `clone_instances`.
+ * code tokens → `clone_groups` / `clone_instances`. Detection compares the
+ * full stream (markers included, so runs must match markers too);
+ * `minTokens` and `token_length` count code tokens only, excluding `"/"`,
+ * `f:*` and `hole`.
  *
  * The pass is derived, not incremental: it recomputes from the cached streams
  * on every index run while enabled, so recipes can never read a half-updated
@@ -33,7 +36,7 @@ export type CloneMode = "strict" | "renamed" | "loose";
 
 export const CLONE_MODES = ["strict", "renamed", "loose"] as const;
 
-/** Default minimum repeated run, in normalised tokens (~10–20 source lines). */
+/** Default minimum repeated run, in code tokens (~10–20 source lines). */
 export { DEFAULT_MIN_CLONE_TOKENS };
 
 /** Hard ceiling on stored groups, applied after ordering — bounds DB growth. */
@@ -51,6 +54,11 @@ export interface CloneStream {
   filePath: string;
   tokens: readonly string[];
   lines: readonly number[];
+}
+
+/** Whether a stream token is a structure marker, not code. */
+export function isCloneMarkerToken(token: string): boolean {
+  return token === "/" || token === "hole" || token.startsWith("f:");
 }
 
 /** One occurrence of a repeated run. `tokenStart` is 0-based in the file. */
@@ -83,6 +91,8 @@ interface EncodedStreams {
   owner: Int32Array;
   /** Token index within the owning stream, or -1 for separators. */
   offset: Int32Array;
+  /** 1 when the token at this position is a marker (`/`, `f:*`, `hole`). */
+  isMarker: Uint8Array;
 }
 
 /**
@@ -99,6 +109,7 @@ function encodeStreams(streams: readonly CloneStream[]): EncodedStreams {
   const combined = new Int32Array(length);
   const owner = new Int32Array(length).fill(-1);
   const offset = new Int32Array(length).fill(-1);
+  const isMarker = new Uint8Array(length).fill(1);
 
   let position = 0;
   for (let s = 0; s < streams.length; s++) {
@@ -114,6 +125,7 @@ function encodeStreams(streams: readonly CloneStream[]): EncodedStreams {
       combined[position] = streams.length + id;
       owner[position] = s;
       offset[position] = t;
+      isMarker[position] = isCloneMarkerToken(token) ? 1 : 0;
       position++;
     }
     // Unique per file → cannot match any other position.
@@ -121,7 +133,7 @@ function encodeStreams(streams: readonly CloneStream[]): EncodedStreams {
     position++;
   }
   // `combined[position]` stays 0: the terminal sentinel.
-  return { combined, owner, offset };
+  return { combined, owner, offset, isMarker };
 }
 
 /**
@@ -262,9 +274,15 @@ function lcpIntervals(lcp: Int32Array): LcpInterval[] {
 }
 
 interface Candidate {
+  /** Code-token length (markers excluded). */
   tokenLength: number;
-  /** Positions in the combined array, sorted by `(owner, offset)`. */
+  /**
+   * Trimmed positions in the combined array (first code token of each run),
+   * sorted by `(owner, offset)`.
+   */
   positions: number[];
+  /** Offset from the trimmed start to the last code token (inclusive). */
+  lastCodeOffset: number;
 }
 
 function instanceKey(owner: number, offset: number): string {
@@ -284,7 +302,11 @@ function compareCandidates(a: Candidate, b: Candidate): number {
 }
 
 /**
- * Find repeated token runs of at least `minTokens` tokens across `streams`.
+ * Find repeated token runs of at least `minTokens` code tokens across
+ * `streams`. Detection compares the full stream (markers included);
+ * `minTokens` and `tokenLength` count code tokens only. A run that begins
+ * or ends on a marker is trimmed to its first and last code tokens, so
+ * markers add no length and move no line numbers.
  *
  * Returns groups ordered by `(token_length desc, instance_count desc, first
  * instance)`; instances ordered by `(file_path, token_start)`. A group is
@@ -313,9 +335,15 @@ export function detectClones(
   const ordered = [...streams].sort((a, b) =>
     a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0,
   );
-  const { combined, owner, offset } = encodeStreams(ordered);
+  const { combined, owner, offset, isMarker } = encodeStreams(ordered);
   const suffixArray = buildSuffixArray(combined);
   const lcp = buildLcpArray(combined, suffixArray);
+
+  // Prefix counts of code tokens so each interval's code length is O(1).
+  const codePrefix = new Int32Array(combined.length + 1);
+  for (let i = 0; i < combined.length; i++) {
+    codePrefix[i + 1] = codePrefix[i]! + (isMarker[i] === 1 ? 0 : 1);
+  }
 
   const candidates: Candidate[] = [];
   for (const interval of lcpIntervals(lcp)) {
@@ -323,13 +351,13 @@ export function detectClones(
     const leafCount = interval.to - interval.from + 1;
     if (leafCount < 2 || leafCount > maxInstances) continue;
 
-    const positions: number[] = [];
+    const rawPositions: number[] = [];
     let boundary = -2;
     let leftDiverse = false;
     for (let i = interval.from; i <= interval.to; i++) {
       const position = suffixArray[i]!;
       if (owner[position]! < 0) {
-        positions.length = 0;
+        rawPositions.length = 0;
         break;
       }
       // Left-maximality: a repeat whose every occurrence is preceded by the
@@ -337,12 +365,38 @@ export function detectClones(
       const previous = position === 0 ? -1 : combined[position - 1]!;
       if (boundary === -2) boundary = previous;
       else if (previous !== boundary) leftDiverse = true;
-      positions.push(position);
+      rawPositions.push(position);
     }
-    if (positions.length === 0 || !leftDiverse) continue;
+    if (rawPositions.length === 0 || !leftDiverse) continue;
 
+    // Code length of the full run; every leaf shares the same first
+    // `depth` tokens, so one representative position suffices.
+    const rep = rawPositions[0]!;
+    const codeLength = codePrefix[rep + interval.depth]! - codePrefix[rep]!;
+    if (codeLength < minTokens) continue;
+    let first = -1;
+    for (let k = 0; k < interval.depth; k++) {
+      if (isMarker[rep + k] === 0) {
+        first = k;
+        break;
+      }
+    }
+    if (first === -1) continue;
+    let last = -1;
+    for (let k = interval.depth - 1; k >= 0; k--) {
+      if (isMarker[rep + k] === 0) {
+        last = k;
+        break;
+      }
+    }
+    if (last === -1) continue;
+    const positions = rawPositions.map((position) => position + first);
     positions.sort((a, b) => owner[a]! - owner[b]! || offset[a]! - offset[b]!);
-    candidates.push({ tokenLength: interval.depth, positions });
+    candidates.push({
+      tokenLength: codeLength,
+      positions,
+      lastCodeOffset: last - first,
+    });
   }
 
   candidates.sort(compareCandidates);
@@ -381,7 +435,7 @@ export function detectClones(
       const stream = ordered[owner[position]!]!;
       const tokenStart = offset[position]!;
       const lastToken = Math.min(
-        tokenStart + candidate.tokenLength - 1,
+        tokenStart + candidate.lastCodeOffset,
         stream.lines.length - 1,
       );
       return {

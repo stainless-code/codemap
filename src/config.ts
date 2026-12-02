@@ -144,7 +144,7 @@ export const codemapUserConfigSchema = z
           .min(1)
           .optional()
           .describe(
-            "Minimum repeated run length in normalised tokens. Default " +
+            "Minimum repeated run length in code tokens (structure markers / , f:* and hole do not count). Default " +
               DEFAULT_MIN_CLONE_TOKENS +
               ". Spans shorter than this are never stored, so the `clones` recipe can only narrow it, not widen it.",
           ),

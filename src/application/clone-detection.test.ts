@@ -97,6 +97,45 @@ describe("buildSuffixArray", () => {
 describe("detectClones", () => {
   const block = Array.from({ length: 6 }, (_, index) => `t${index}`);
 
+  it("counts code tokens only for minTokens, tokenLength and line numbers (#420 r2)", () => {
+    // Shared full run is ["f:a","t0","t1","/"] (4 tokens); code run is
+    // ["t0","t1"] (2 tokens). Full-length counting would keep it at
+    // minTokens 3 and report length 4 starting at the f: marker.
+    const shared = ["f:a", "t0", "t1", "/"];
+    const a = stream("a.ts", ["prefix", ...shared, "suffix"]);
+    const b = stream("b.ts", ["other", ...shared, "end"]);
+    expect(detectClones([a, b], { minTokens: 3 })).toEqual([]);
+    const groups = detectClones([a, b], { minTokens: 2 });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.tokenLength).toBe(2);
+    expect(groups[0]!.instances).toEqual([
+      {
+        filePath: "a.ts",
+        lineStart: 3,
+        lineEnd: 4,
+        tokenStart: 2,
+        tokenLength: 2,
+      },
+      {
+        filePath: "b.ts",
+        lineStart: 3,
+        lineEnd: 4,
+        tokenStart: 2,
+        tokenLength: 2,
+      },
+    ]);
+  });
+
+  it("does not let hole markers count toward minTokens (#420 r2)", () => {
+    const shared = ["hole", "t0", "hole", "t1", "hole"];
+    const a = stream("a.ts", ["x", ...shared, "y"]);
+    const b = stream("b.ts", ["p", ...shared, "q"]);
+    expect(detectClones([a, b], { minTokens: 3 })).toEqual([]);
+    const groups = detectClones([a, b], { minTokens: 2 });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.tokenLength).toBe(2);
+  });
+
   it("groups a run repeated across files and inside larger functions", () => {
     const groups = detectClones(
       [

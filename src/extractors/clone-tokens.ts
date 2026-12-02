@@ -39,6 +39,16 @@
  * the stream with no extra information, and "one token per node type"
  * would add wrapper tokens that never distinguish code.
  *
+ * Block scope (issue #420, round 2): a standalone `BlockStatement` (an array
+ * element such as `Program.body`, `BlockStatement.body` or
+ * `SwitchCase.consequent`) emits a `block` token so `{ let a; }` differs
+ * from `let a;`, and an arrow body block emits `block` so `a => a` differs
+ * from `a => { a; }` (expression body returns a value, block body does
+ * not). Blocks that are the single body of `if` / `for` / `while` / `else`
+ * (and other single-statement bodies, function bodies, `try` / `catch` /
+ * `finally` blocks) stay silent, so braces there still count as formatting
+ * and an empty `else {}` or `finally {}` still matches having none.
+ *
  * Node coverage is deny-listed, not allow-listed (issue #420): every node
  * type oxc can visit must either emit a token — directly, or via the children
  * that carry all of its meaning — or appear in the test `silent` set in
@@ -75,9 +85,10 @@ export interface CloneTokenStream {
  * Stream-format version recorded in `clones_settings` next to the clone
  * settings. Bump when the token stream changes so an existing index rebuilds
  * instead of mixing old and new streams: 1 is the pre-#420 stream, 2 adds
- * JSX text and TypeScript type tokens.
+ * JSX text and TypeScript type tokens, 3 adds the `block` token for
+ * standalone blocks and arrow block bodies (#420 round 2).
  */
-export const CLONE_TOKEN_VERSION = 2;
+export const CLONE_TOKEN_VERSION = 3;
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
@@ -344,7 +355,6 @@ function classToken(
 /** Node types that emit no token; their children carry all meaning. */
 export const CLONE_SILENT_NODE_TYPES: ReadonlySet<string> = new Set([
   "Program",
-  "BlockStatement",
   "ExpressionStatement",
   "ClassBody",
   "TSInterfaceBody",
@@ -798,8 +808,21 @@ export function cloneTokenVisitor(
     out.lines.push(offsetToLine(lineMap, node.end));
   };
 
-  function walk(node: Node): void {
-    const token = tokenForNode(node);
+  function walk(
+    node: Node,
+    parentType = "",
+    field = "",
+    isArrayElement = false,
+  ): void {
+    let token: string | null;
+    if (node.type === "BlockStatement") {
+      const emitBlock =
+        isArrayElement ||
+        (parentType === "ArrowFunctionExpression" && field === "body");
+      token = emitBlock ? "block" : null;
+    } else {
+      token = tokenForNode(node);
+    }
     if (token !== null) {
       push(token, node.start);
     }
@@ -822,7 +845,7 @@ export function cloneTokenVisitor(
           ) {
             // Single-slot array parents (e.g. ArrayExpression.elements) still
             // need hole positions; multi-slot parents already emitted f:<key>.
-            walk(el as Node);
+            walk(el as Node, node.type, key, true);
           }
         }
         // Suppress the separator when the whole array emitted nothing
@@ -840,7 +863,7 @@ export function cloneTokenVisitor(
       ) {
         const markerIndex = isMultiSlot ? out.tokens.length : -1;
         if (isMultiSlot) push(`f:${key}`, node.start);
-        walk(value as Node);
+        walk(value as Node, node.type, key, false);
         if (markerIndex !== -1 && out.tokens.length === markerIndex + 1) {
           out.tokens.pop();
           out.lines.pop();
@@ -868,6 +891,10 @@ export function cloneTokenVisitor(
     (visitor as unknown as Record<string, unknown>)[t] = noop;
     (visitor as unknown as Record<string, unknown>)[`${t}:exit`] = noop;
   }
+  // BlockStatement emits conditionally (see walk), so it needs coverage
+  // entries even though most positions stay silent.
+  (visitor as unknown as Record<string, unknown>)["BlockStatement"] = noop;
+  (visitor as unknown as Record<string, unknown>)["BlockStatement:exit"] = noop;
   // Deterministic close for JSXText/VariableDeclarator null tokens is already
   // handled (token null means no open/close); no extra bookkeeping.
   return visitor;
