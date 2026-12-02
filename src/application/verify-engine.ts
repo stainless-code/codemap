@@ -252,6 +252,13 @@ export function loadSurfaceForVerify(path: string): DecisionSurfaceDocument {
   return surface;
 }
 
+/** Text for a version that came from JSON; `String()` can throw on objects. */
+export function describeVersion(version: unknown): string {
+  return typeof version === "object" && version !== null
+    ? "(not a number)"
+    : String(version);
+}
+
 /**
  * Shape + index-schema checks. A surface written by a build with a different
  * `SCHEMA_VERSION` cannot be re-run meaningfully: column sets and identity
@@ -262,7 +269,7 @@ export function validateSurfaceForVerify(
   surface: DecisionSurfaceDocument,
 ): string | null {
   if (surface.version !== DECISION_SURFACE_VERSION) {
-    return `codemap verify: decision surface version ${String(surface.version)} is not ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`;
+    return `codemap verify: decision surface version ${describeVersion(surface.version)} is not ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`;
   }
   if (
     typeof surface.recipe !== "object" ||
@@ -318,7 +325,7 @@ export function validateSurfaceForVerify(
   }
   const schemaVersion = surface.index?.schema_version;
   if (schemaVersion !== SCHEMA_VERSION) {
-    return `codemap verify: decision surface was written for index schema ${String(schemaVersion)}, this build uses ${SCHEMA_VERSION}. Regenerate it with \`codemap query --surface\`.`;
+    return `codemap verify: decision surface was written for index schema ${describeVersion(schemaVersion)}, this build uses ${SCHEMA_VERSION}. Regenerate it with \`codemap query --surface\`.`;
   }
   return null;
 }

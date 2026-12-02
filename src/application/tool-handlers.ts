@@ -113,6 +113,7 @@ import {
   collectInlineCitations,
   validateSurfaceForVerify,
   verifySurface,
+  describeVersion,
 } from "./verify-engine";
 import { isWatchActive } from "./watcher";
 
@@ -676,7 +677,7 @@ export function handleVerify(args: VerifyArgs): ToolResult {
     // path is interpolated; inline there is no path to name).
     if (surface.version !== DECISION_SURFACE_VERSION) {
       return err(
-        `codemap: decision surface has version ${String(surface.version)}; this build writes and reads version ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`,
+        `codemap: decision surface has version ${describeVersion(surface.version)}; this build writes and reads version ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`,
       );
     }
     const problem = validateSurfaceForVerify(surface);

@@ -58,13 +58,12 @@ function makeProject(): string {
 }
 
 function cliRun(root: string, ...args: string[]) {
-  const result = Bun.spawnSync([
-    process.execPath,
-    ENTRY,
-    "--root",
-    root,
-    ...args,
-  ]);
+  // Pass `process.env` explicitly: by default Bun hands the child the original
+  // environment, with the GIT_* variables the test preload removed.
+  const result = Bun.spawnSync(
+    [process.execPath, ENTRY, "--root", root, ...args],
+    { env: { ...process.env } },
+  );
   return {
     exitCode: result.exitCode,
     stdout: result.stdout.toString(),
@@ -734,6 +733,14 @@ describe("verify — handler", () => {
     const row = surface.rows[0]!;
     const cases: [string, Record<string, unknown>][] = [
       ["rows: [null]", { ...surface, rows: [null] }],
+      ["version object", { ...surface, version: { toString: null } }],
+      [
+        "schema_version object",
+        {
+          ...surface,
+          index: { ...surface.index, schema_version: { toString: null } },
+        },
+      ],
       ["rows: [1]", { ...surface, rows: [1] }],
       [
         "row without a string signal_id",
@@ -762,7 +769,7 @@ describe("verify — handler", () => {
       expect(result.ok, label).toBe(false);
       if (!result.ok) {
         expect(result.status, label).toBe(400);
-        expect(result.error, label).toContain("codemap verify:");
+        expect(result.error, label).toMatch(/^codemap( verify)?: /);
         expect(result.error, label).not.toContain("Cannot read");
       }
     }
@@ -999,6 +1006,14 @@ describe("verify — MCP + HTTP", () => {
     const row = surface.rows[0]!;
     const cases: [string, Record<string, unknown>][] = [
       ["rows: [null]", { ...surface, rows: [null] }],
+      ["version object", { ...surface, version: { toString: null } }],
+      [
+        "schema_version object",
+        {
+          ...surface,
+          index: { ...surface.index, schema_version: { toString: null } },
+        },
+      ],
       ["rows: [1]", { ...surface, rows: [1] }],
       [
         "row without a string signal_id",
@@ -1025,7 +1040,9 @@ describe("verify — MCP + HTTP", () => {
         cite: [signalId],
       });
       expect(mcp.isError, label).toBe(true);
-      expect(String(mcp.payload["error"]), label).toContain("codemap verify:");
+      expect(String(mcp.payload["error"]), label).toMatch(
+        /^codemap( verify)?: /,
+      );
       expect(String(mcp.payload["error"]), label).not.toContain("Cannot read");
 
       const http = await postHttpTool(httpHandle.port, "verify", {
@@ -1033,7 +1050,7 @@ describe("verify — MCP + HTTP", () => {
         cite: [signalId],
       });
       expect(http.status, label).toBe(400);
-      expect(String(http.json["error"]), label).toContain("codemap verify:");
+      expect(String(http.json["error"]), label).toMatch(/^codemap( verify)?: /);
     }
   });
 
