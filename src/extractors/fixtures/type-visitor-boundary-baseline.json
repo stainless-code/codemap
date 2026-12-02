@@ -4904,6 +4904,7 @@
         "column_end": 26,
         "local_line": 5,
         "local_column": 17,
+        "statement_line_start": null,
         "is_re_export": 0
       },
       {
@@ -4919,6 +4920,7 @@
         "column_end": 22,
         "local_line": 10,
         "local_column": 17,
+        "statement_line_start": null,
         "is_re_export": 0
       },
       {
@@ -4934,6 +4936,7 @@
         "column_end": 31,
         "local_line": 16,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       }
     ],
@@ -5638,6 +5641,7 @@
         "column_end": 40,
         "local_line": 7,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       }
     ],
@@ -6348,6 +6352,7 @@
         "column_end": 28,
         "local_line": 5,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       },
       {
@@ -6363,6 +6368,7 @@
         "column_end": 31,
         "local_line": 10,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       }
     ],
