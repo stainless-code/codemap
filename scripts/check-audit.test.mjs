@@ -535,7 +535,10 @@ describe("check-audit", () => {
     const run = (over) =>
       parseAuditRun({ status: 0, signal: null, stdout: "{}", ...over });
     expect(run({})).toEqual({});
-    expect(run({ status: 1, stdout: '{"b":[]}' })).toEqual({ b: [] });
+    expect(run({ status: 1, stdout: '{"b":[{}]}' })).toEqual({ b: [{}] });
+    expect(() => run({ status: 1, stdout: '{"b":[]}' })).toThrow(
+      "no advisories",
+    );
     expect(() => run({ status: 2 })).toThrow("bun audit failed");
     expect(() => run({ status: null, signal: "SIGTERM" })).toThrow(
       "bun audit failed",
@@ -547,5 +550,30 @@ describe("check-audit", () => {
     expect(() => run({ stdout: "" })).toThrow("no output");
     expect(() => run({ stdout: "[]" })).toThrow("failed to parse");
     expect(() => run({ stdout: "oops" })).toThrow("failed to parse");
+  });
+
+  it("a range that is not valid semver is vulnerable", () => {
+    for (const range of ["<1.0.0-.", "<1.0.0+.", "<1.0.0-", "<1.0.0-a..b"]) {
+      expect(satisfies("1.0.0", range)).toBe(true);
+    }
+    expect(satisfies("1.0.0", "<1.0.0-beta.1")).toBe(false);
+  });
+
+  it("a runtime package that is not a registry entry is rejected", () => {
+    for (const entry of [
+      ["a@1.0.0"],
+      ["a@1.0.0", ""],
+      ["a@1.0.0", "", null],
+      ["a@github:x/a#abc", { dependencies: { b: "1" } }, "x-a-abc"],
+      ["a@./local", { dependencies: { b: "1" } }],
+      ["a@workspace:packages/a"],
+    ]) {
+      expect(() =>
+        computeRuntime({
+          workspaces: { "": { dependencies: { a: "1" } } },
+          packages: { a: entry },
+        }),
+      ).toThrow("unexpected bun.lock shape");
+    }
   });
 });

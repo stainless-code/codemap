@@ -33,7 +33,7 @@ export function isValidDateString(s) {
 }
 
 const COMPARATOR_RE =
-  /^(>=|<=|>|<|==|=)?\d{1,9}(\.\d{1,9}){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+  /^(>=|<=|>|<|==|=)?\d{1,9}(\.\d{1,9}){0,2}(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 
 /**
  * @param {unknown} value
@@ -263,12 +263,14 @@ export function computeRuntime(lockObj) {
     if (!versions.has(name)) versions.set(name, new Set());
     /** @type {Set<string>} */ (versions.get(name)).add(version);
     const meta = entry[2];
-    if (meta != null && !isPlainObject(meta)) {
+    // Registry entries are [spec, registry, data, hash]. Others (git, folder,
+    // workspace) keep their dependencies elsewhere, so reading on would miss them.
+    if (typeof entry[1] !== "string" || !isPlainObject(meta)) {
       throw new Error(
-        `unexpected bun.lock shape: package "${key}" metadata must be object`,
+        `unexpected bun.lock shape: package "${key}" is not a registry entry with data`,
       );
     }
-    const optionalPeers = meta?.["optionalPeers"] ?? [];
+    const optionalPeers = meta["optionalPeers"] ?? [];
     if (!Array.isArray(optionalPeers)) {
       throw new Error(
         `unexpected bun.lock shape: optionalPeers of "${key}" must be an array`,
@@ -579,7 +581,10 @@ export function parseAuditRun(run) {
       `failed to parse bun audit --json output: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  if (run.status === 1 && Object.keys(report).length === 0) {
+  const listed = Object.values(report).some(
+    (list) => !Array.isArray(list) || list.length > 0,
+  );
+  if (run.status === 1 && !listed) {
     throw new Error("bun audit exited 1 but reported no advisories");
   }
   return report;
