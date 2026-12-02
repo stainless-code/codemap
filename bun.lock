@@ -1,5 +1,5 @@
 {
-  "lockfileVersion": 2,
+  "lockfileVersion": 3,
   "configVersion": 1,
   "workspaces": {
     "": {
@@ -46,6 +46,9 @@
   },
   "overrides": {
     "@hono/node-server": "1.19.17",
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.0.5",
+    },
     "body-parser": "2.4.0",
     "cross-spawn": "^7.1.2",
     "fast-uri": ">=3.1.8",
@@ -55,7 +58,6 @@
     "postcss": ">=8.5.23",
     "proxy-addr": ">=2.0.8",
     "qs": ">=6.15.2",
-    "tar": "8.0.5",
     "tinypool": ">=2.1.2",
   },
   "packages": {

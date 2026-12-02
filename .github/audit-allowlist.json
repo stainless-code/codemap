@@ -1,0 +1,74 @@
+[
+  {
+    "id": "GHSA-qhr7-859c-m2p7",
+    "reason": "Docs build-time only via typedoc minimatch and Blume epub-gen-memory ejs jake filelist minimatch. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "brace-expansion"
+  },
+  {
+    "id": "GHSA-6j4f-fj2g-mc7p",
+    "reason": "Docs build-time only via typedoc minimatch and Blume epub-gen-memory ejs jake filelist minimatch. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "brace-expansion"
+  },
+  {
+    "id": "GHSA-68fv-2mgg-jv7q",
+    "reason": "Docs build-time only via Blume astro unifont css-tree. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "source-map-js"
+  },
+  {
+    "id": "GHSA-587h-7wmj-h5pm",
+    "reason": "Local release tooling via @changesets/cli. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "launch-editor"
+  },
+  {
+    "id": "GHSA-pqg4-j6r4-53mv",
+    "reason": "Local release tooling via @changesets/cli launch-editor shell-quote. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "shell-quote"
+  },
+  {
+    "id": "GHSA-gfr2-rv44-r23c",
+    "reason": "Docs API reference generation via typedoc markdown-it. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "markdown-it"
+  },
+  {
+    "id": "GHSA-r7fv-28h4-cvq7",
+    "reason": "Docs API reference generation via typedoc markdown-it. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "markdown-it"
+  },
+  {
+    "id": "GHSA-xjj6-f33q-929c",
+    "reason": "Static docs build via Blume ai/@scalar subtrees (undici 7.29.x, published 2026-11). No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "undici"
+  },
+  {
+    "id": "GHSA-4w7w-5xrc-9h26",
+    "reason": "Static docs build via Blume ai/@scalar subtrees (undici 7.29.x, published 2026-11). No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "undici"
+  },
+  {
+    "id": "GHSA-2m5v-pch6-74hx",
+    "reason": "Static docs build via Blume ai/@scalar subtrees (undici 7.29.x, published 2026-11). No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "undici"
+  },
+  {
+    "id": "GHSA-qrxm-fqhp-jwvm",
+    "reason": "Static docs build via Blume ai/@scalar subtrees (undici 7.29.x, published 2026-11). No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "undici"
+  },
+  {
+    "id": "GHSA-mrhx-c7xc-m3w5",
+    "reason": "Static docs build via Blume astro. Runtime zod is patched to 4.6.7; docs copy at 4.1.11 is build-time only. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "zod"
+  }
+]
