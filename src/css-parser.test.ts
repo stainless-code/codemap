@@ -228,6 +228,126 @@ describe("extractCssData line numbers", () => {
   });
 });
 
+describe("extractCssData declaration-position lines", () => {
+  it("ignores `--primary:` inside a selector, claiming the rule's real declaration", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      ".btn--primary:hover\n{\n  --primary: red;\n}\n",
+      "styles.css",
+    );
+    expect(data.variables.map((v) => [v.name, v.line_number])).toEqual([
+      ["--primary", 3],
+    ]);
+  });
+
+  it("ignores `--x:` inside an @supports condition", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      "@supports (--x: 9) { :root {\n  --x: 1;\n}\n}\n",
+      "styles.css",
+    );
+    expect(data.variables.map((v) => [v.name, v.line_number])).toEqual([
+      ["--x", 2],
+    ]);
+  });
+
+  it("ignores `--x:` inside an @media condition", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      "@media (--x: 9) { :root {\n  --x: 1;\n}\n}\n",
+      "styles.css",
+    );
+    expect(data.variables.map((v) => [v.name, v.line_number])).toEqual([
+      ["--x", 2],
+    ]);
+  });
+
+  it("ignores `--x:` inside an @container style() condition", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      "@container style(--x: 9) { :root {\n  --x: 1;\n}\n}\n",
+      "styles.css",
+    );
+    expect(data.variables.map((v) => [v.name, v.line_number])).toEqual([
+      ["--x", 2],
+    ]);
+  });
+
+  it("keeps string mode across an escaped newline so fakes inside a string are ignored", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '.a {\n  content: "a\\\n--x: fake";\n  --x: 1;\n}\n',
+      "styles.css",
+    );
+    expect(
+      data.variables
+        .filter((v) => v.name === "--x")
+        .map((v) => [v.name, v.line_number]),
+    ).toEqual([["--x", 4]]);
+  });
+});
+
+describe("extractCssData raw import scan", () => {
+  it("ignores an @import written inside a comment", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '/* @import "./phantom.css"; */\n@import "./real.css";\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([
+      { source: "./real.css", line_number: 2 },
+    ]);
+  });
+
+  it("ignores an @import written inside a string", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      ".a { content: \"@import './phantom2.css'\"; }\n",
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([]);
+  });
+
+  it("records an import once even when its text repeats in a comment", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@import "./x.css";\n/* @import "./x.css"; */\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([{ source: "./x.css", line_number: 1 }]);
+  });
+
+  it("decodes a hex escape in a nested import's source", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@layer y {\n  @import "./\\61.css";\n}\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([{ source: "./a.css", line_number: 2 }]);
+  });
+
+  it("decodes an escape in a nested import's source", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@layer y {\n  @import "./a\\.css";\n}\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([{ source: "./a.css", line_number: 2 }]);
+  });
+
+  it("does not confuse a hex-escaped import with a plain one", () => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      '@import "./\\61.css";\n@import "./a.css";\n',
+      "styles.css",
+    );
+    expect(data.importSources).toEqual([
+      { source: "./a.css", line_number: 1 },
+      { source: "./a.css", line_number: 2 },
+    ]);
+  });
+});
+
 describe("theme declaration validation", () => {
   it("skips malformed custom declarations instead of recording them", () => {
     const malformed: unknown = {

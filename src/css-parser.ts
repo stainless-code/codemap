@@ -368,9 +368,31 @@ function importStatementLocation(
   return result;
 }
 
-/** Unescape a CSS URL the way Lightning CSS's AST does (`\.` becomes `.`). */
+/**
+ * Unescape a CSS URL the way Lightning CSS's AST does: `\.` becomes `.`, and
+ * a hex escape (`\61`, up to 6 hex digits plus an optional whitespace
+ * terminator) becomes its code point, so `@import "./\61.css"` and
+ * `@import "./a.css"` agree when the raw scan meets the AST.
+ */
 function unescapeCssUrl(value: string): string {
-  return value.replace(/\\([\s\S])/g, "$1");
+  return value.replace(
+    /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|([\s\S]))/g,
+    (
+      _matched,
+      hex: string | undefined,
+      continuation: string | undefined,
+      ch: string | undefined,
+    ) => {
+      if (hex !== undefined) {
+        const cp = parseInt(hex, 16);
+        return cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)
+          ? "\uFFFD"
+          : String.fromCodePoint(cp);
+      }
+      // `\<newline>` is a line continuation, not a literal newline.
+      return continuation !== undefined ? "" : (ch ?? "");
+    },
+  );
 }
 
 /**
@@ -397,7 +419,9 @@ function blankCssNoise(source: string): string {
       continue;
     }
     if (ch === "\r" || ch === "\n" || ch === "\f") {
-      if (mode === "string" && ch === "\n") mode = "code";
+      // An unescaped line break ends a string (CSS "bad string"); an
+      // escaped one never reaches here — it is consumed in string mode.
+      if (mode === "string") mode = "code";
       continue;
     }
     if (mode === "comment") {
@@ -414,10 +438,18 @@ function blankCssNoise(source: string): string {
     // string mode
     if (ch === "\\") {
       chars[i] = " ";
-      if (chars[i + 1] !== undefined && chars[i + 1] !== "\n") {
-        chars[i + 1] = " ";
+      const next = chars[i + 1];
+      if (next === undefined) continue;
+      if (next === "\r" || next === "\n" || next === "\f") {
+        // Escaped line break: the string continues on the next line, so
+        // stay in string mode and consume the break (and its CRLF pair)
+        // without blanking the break itself, keeping offsets aligned.
+        if (next === "\r" && chars[i + 2] === "\n") i++;
         i++;
+        continue;
       }
+      chars[i + 1] = " ";
+      i++;
       continue;
     }
     if (ch === quote) {
@@ -431,10 +463,46 @@ function blankCssNoise(source: string): string {
 
 const CUSTOM_PROPERTY_RE = /(--[\w-]+)\s*:/g;
 
+/** Identifier character that may not directly precede a `--name` occurrence. */
+const IDENT_CHAR_RE = /[A-Za-z0-9_-]/;
+
+/**
+ * Brace and parenthesis depth before every offset of the noise-blanked
+ * source. Braces and parens inside comments and strings are already blanked,
+ * so the counts describe real code structure only.
+ */
+function enclosureDepths(source: string): {
+  braces: number[];
+  parens: number[];
+} {
+  const braces = new Array<number>(source.length + 1).fill(0);
+  const parens = new Array<number>(source.length + 1).fill(0);
+  let brace = 0;
+  let paren = 0;
+  for (let i = 0; i < source.length; i++) {
+    braces[i] = brace;
+    parens[i] = paren;
+    const ch = source[i];
+    if (ch === "{") brace++;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "(") paren++;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+  }
+  braces[source.length] = brace;
+  parens[source.length] = paren;
+  return { braces, parens };
+}
+
 /**
  * 1-based declaration lines of every custom property in `source`, by name, in
  * source order. Comments and strings are blanked first so a `--name:` inside
- * either is not mistaken for a declaration.
+ * either is not mistaken for a declaration, and a match counts only at a
+ * declaration position: inside a rule block (`{` … `}`), outside parentheses
+ * (so an at-rule condition like `@media (--x: 1)` is not a declaration), and
+ * not directly after an identifier character (so the pseudo-class colon in
+ * `.btn--primary:hover` is not one either). There is no rule-span lookup to
+ * consult: Lightning's `loc` pairs every rule with `source_index: 0`, so the
+ * enclosing block's own braces are the proven window.
  */
 function customPropertyLines(
   source: string,
@@ -442,11 +510,16 @@ function customPropertyLines(
 ): Map<string, number[]> {
   const lines = new Map<string, number[]>();
   const clean = blankCssNoise(source);
+  const depths = enclosureDepths(clean);
   CUSTOM_PROPERTY_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CUSTOM_PROPERTY_RE.exec(clean)) !== null) {
+    const index = match.index;
+    if (depths.braces[index] < 1) continue;
+    if (depths.parens[index] > 0) continue;
+    if (index > 0 && IDENT_CHAR_RE.test(clean[index - 1])) continue;
     const occurrence = lines.get(match[1]);
-    const value = lineAtOffset(starts, match.index);
+    const value = lineAtOffset(starts, index);
     if (occurrence === undefined) lines.set(match[1], [value]);
     else occurrence.push(value);
     if (match[0] === "") CUSTOM_PROPERTY_RE.lastIndex++;
@@ -603,6 +676,11 @@ function extractImportSources(
   addImport: (source: string, lineNumber: number) => void,
   ast: AstImportIndex,
 ) {
+  // Noise-blanked twin of the source: a raw match whose `@import` no longer
+  // reads as text there sits inside a comment or a string, which declares
+  // nothing. String contents and comments are blanked, so a commented-out
+  // import can never surface as a phantom import row.
+  const clean = blankCssNoise(source);
   // One consumption per AST statement: matching a raw statement against an
   // already-reported one removes it from the set/count, so a second,
   // genuinely distinct import that happens to share a line or a source is
@@ -616,7 +694,8 @@ function extractImportSources(
   };
   const add = (rawSource: string, index: number) => {
     const line = lineAtOffset(starts, index);
-    const key = `${line}:${unescapeCssUrl(rawSource)}`;
+    const unescaped = unescapeCssUrl(rawSource);
+    const key = `${line}:${unescaped}`;
     if (ast.offsets.has(index)) {
       ast.offsets.delete(index);
       consumeLineSource(key);
@@ -625,36 +704,31 @@ function extractImportSources(
     if (consumeLineSource(key)) return;
     // A location-less AST statement the raw scan just found: emit it once at
     // its real line, in the AST's unescaped spelling.
-    const pendingIndex = ast.pending.indexOf(unescapeCssUrl(rawSource));
+    const pendingIndex = ast.pending.indexOf(unescaped);
     if (pendingIndex >= 0) {
       ast.pending.splice(pendingIndex, 1);
-      addImport(unescapeCssUrl(rawSource), line);
+      addImport(unescaped, line);
       return;
     }
     // Not reported by the AST at all (nested in an unknown rule, after
-    // another statement, or otherwise dropped): emit at its real line.
-    addImport(rawSource, line);
+    // another statement, or otherwise dropped): emit at its real line, in
+    // the same unescaped spelling the AST would have used.
+    addImport(unescaped, line);
   };
   let match: RegExpExecArray | null;
   IMPORT_QUOTED_RE.lastIndex = 0;
   while ((match = IMPORT_QUOTED_RE.exec(source)) !== null) {
+    if (!clean.startsWith("@import", match.index)) continue;
     add(match[1], match.index);
   }
   IMPORT_URL_UNQUOTED_RE.lastIndex = 0;
   while ((match = IMPORT_URL_UNQUOTED_RE.exec(source)) !== null) {
+    if (!clean.startsWith("@import", match.index)) continue;
     add(match[1].trim(), match.index);
   }
-  // Any deferred statement this scan did not find: recover its line from its
-  // own text when it is there, else drop it — a missing row is better than a
-  // fabricated line.
-  let cursor = 0;
-  for (const pendingSource of ast.pending.splice(0)) {
-    let index = source.indexOf(pendingSource, cursor);
-    if (index < 0) {
-      index = source.indexOf(pendingSource.replace(/\./g, "\\."), cursor);
-    }
-    if (index < 0) continue;
-    cursor = index + 1;
-    addImport(pendingSource, lineAtOffset(starts, index));
-  }
+  // Any deferred statement this scan did not find is dropped: searching the
+  // raw text for its URL could land on a comment, an unrelated declaration,
+  // or a statement already emitted — a wrong fact is worse than a missing
+  // one.
+  ast.pending.splice(0);
 }
