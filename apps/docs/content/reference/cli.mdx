@@ -85,7 +85,7 @@ codemap verify --surface <file> --cite <signal_id> --doc review.md --json
 codemap verify --surface <file> --doc review.md --no-auto-index
 ```
 
-A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. A broken id in the text — a truncated, lengthened, uppercased or mistyped `sig_` token — is reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are still ignored. `--cite` keeps its error for a malformed id. `--cite` and `--doc` compose, and an id cited twice is reported once.
+A citation token is the `signal_id` itself: `sig_` plus 32 lowercase hex characters. Anywhere in a document counts — `` `sig_…` ``, `[codemap:sig_…]` and a bare id all scan — so a Markdown review needs no special format. A broken id in the text — a truncated, lengthened, uppercased or mistyped `sig_` token — is reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are still ignored. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. `--cite` keeps its error for a malformed id. `--cite` and `--doc` compose, and an id cited twice is reported once.
 
 | Status    | Meaning                                                                                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |

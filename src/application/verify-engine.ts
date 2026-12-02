@@ -34,7 +34,7 @@ import { resolveRecipeParams } from "./recipe-params";
  *   it. {@link VerifiedCitation.reason} separates the three: `not-in-surface`
  *   catches invented ids, `missing` catches rows that disappeared, and
  *   `malformed` catches a broken `sig_` token in scanned text that looks
- *   like an id but is not one — a review never passes with one.
+ *   like an id but is not one.
  */
 
 /** Citation verdicts. Anything other than `valid` fails the run. */
@@ -91,14 +91,14 @@ export interface VerifyReport {
  *
  * A broken id in scanned text — a truncated, lengthened or uppercased id, or
  * one with a character changed — is reported `unknown` with reason
- * `malformed` instead of being skipped, so a review never passes with one.
+ * `malformed` instead of being skipped, as far as it can be told from a word.
  * "Looks like an id" is `sig_` (any case) at a word boundary, then 8
- * or more hex characters, or 24 or more characters that are mostly hex.
+ * or more hex characters, or 16 or more characters that are almost all hex.
  * Ordinary words (`sig_handler`, `sig_verify256`) are not reported. `--cite` /
  * `cite` keep their error for a malformed id instead — only scanned text
  * reports one as a verdict.
  */
-const CITATION_TOKEN = /\bsig_\w{8,}/gi;
+const CITATION_TOKEN = /(?<![0-9A-Za-z]|[0-9A-Za-z]_)sig_\w{8,}/gi;
 
 /** A valid `signal_id`: `sig_` plus exactly 32 lowercase hex. */
 const VALID_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
@@ -107,7 +107,7 @@ const VALID_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
 function isIdLikeFragment(fragment: string): boolean {
   const hex = fragment.replace(/[^0-9a-f]/gi, "").length;
   if (hex === fragment.length) return hex >= 8;
-  return fragment.length >= 24 && hex / fragment.length >= 0.85;
+  return fragment.length >= 16 && hex / fragment.length >= 0.9;
 }
 
 /** One `sig_` token scanned out of text, marked when it is not a valid id. */
@@ -125,9 +125,13 @@ export interface ScannedCitation {
 export function parseCitationTokens(text: string): ScannedCitation[] {
   const seen = new Set<string>();
   const tokens: ScannedCitation[] = [];
-  for (const match of text.match(CITATION_TOKEN) ?? []) {
-    // A trailing underscore closes Markdown italics; it is never part of an id.
-    const token = match.replace(/_+$/, "");
+  for (const match of text.matchAll(CITATION_TOKEN)) {
+    let end = match[0].length;
+    // Trailing underscores close Markdown emphasis, except in inline code.
+    if (text[match.index + end] !== "`") {
+      while (match[0][end - 1] === "_") end--;
+    }
+    const token = match[0].slice(0, end);
     if (seen.has(token)) continue;
     seen.add(token);
     const malformed = !VALID_SIGNAL_ID.test(token);
