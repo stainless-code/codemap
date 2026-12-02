@@ -5,13 +5,14 @@ import type { DecisionSurfaceDocument } from "../application/decision-surface";
 import { getCurrentCommit } from "../application/index-engine";
 import { readPreparedQuery } from "../application/query-freshness";
 import {
-  buildVerifyReport,
   citationExitCode,
-  classifyCitations,
   collectCitations,
   loadSurfaceForVerify,
+  VERIFY_NO_INPUT_ERROR,
+  VERIFY_NO_TOKENS_ERROR,
   parseCitationIds,
-  rerunSurfaceRows,
+  signalIdError,
+  verifySurface,
 } from "../application/verify-engine";
 import type {
   CitedSignal,
@@ -38,9 +39,6 @@ import { emitJsonPayload } from "./emit-tool-result";
  *   cannot be re-run. These are never reported as citation verdicts — a
  *   broken surface must not look like an unverified review.
  */
-
-/** One `--cite` / `--doc` value is validated before any index work. */
-const SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
 
 export interface VerifyRunOptions {
   /** `--surface <file>`: the artifact `codemap query --surface` wrote. */
@@ -107,11 +105,9 @@ export function parseVerifyRest(rest: string[]): ParsedVerifyRest {
     };
   }
   for (const cite of cites) {
-    if (!SIGNAL_ID.test(cite)) {
-      return {
-        kind: "error",
-        message: `codemap verify: --cite "${cite}" is not a signal_id. Cite the \`sig_\` id exactly as the surface records it.`,
-      };
+    const problem = signalIdError(cite);
+    if (problem !== null) {
+      return { kind: "error", message: problem };
     }
   }
   for (const doc of docs) {
@@ -123,11 +119,7 @@ export function parseVerifyRest(rest: string[]): ParsedVerifyRest {
     }
   }
   if (cites.length === 0 && docs.length === 0) {
-    return {
-      kind: "error",
-      message:
-        "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.",
-    };
+    return { kind: "error", message: VERIFY_NO_INPUT_ERROR };
   }
   return { kind: "run", surface, cites, docs, json, noAutoIndex };
 }
@@ -190,11 +182,7 @@ export function collectCitedSignals(opts: {
   }
   const cited = collectCitations(entries);
   if (cited.length === 0) {
-    return {
-      ok: false,
-      error:
-        "codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.",
-    };
+    return { ok: false, error: VERIFY_NO_TOKENS_ERROR };
   }
   return { ok: true, cited };
 }
@@ -300,20 +288,12 @@ function runVerification(
   cited: readonly CitedSignal[],
   surfacePath: string,
 ): VerifyRunOutcome {
-  const rerun = rerunSurfaceRows({ surface, commit: tryGetGitRef() ?? "" });
-  if (!rerun.ok) return { ok: false, error: rerun.error };
-  return {
-    ok: true,
-    report: buildVerifyReport({
-      surface: surfacePath,
-      surface_version: surface.version,
-      citations: classifyCitations({
-        surface,
-        current: rerun.evidence,
-        cited,
-      }),
-    }),
-  };
+  return verifySurface({
+    surface,
+    cited,
+    commit: tryGetGitRef() ?? "",
+    label: surfacePath,
+  });
 }
 
 function tryGetGitRef(): string | null {

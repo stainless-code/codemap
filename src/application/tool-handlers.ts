@@ -51,6 +51,11 @@ import {
   runAuditFromRef,
 } from "./audit-engine";
 import { buildContextEnvelope } from "./context-engine";
+import {
+  buildDecisionSurfaceForQuery,
+  DECISION_SURFACE_VERSION,
+} from "./decision-surface";
+import type { DecisionSurfaceDocument } from "./decision-surface";
 import { formatGateResult, GATE_FORMATS, runGates } from "./gate-engine";
 import type { GateEnvelope, GateFormat } from "./gate-engine";
 import { findImpact } from "./impact-engine";
@@ -81,6 +86,7 @@ import { executeQuery } from "./query-engine";
 import { readPreparedQuery } from "./query-freshness";
 import {
   getQueryRecipeActionsRendered,
+  getQueryRecipeIdentity,
   getQueryRecipeParams,
   getQueryRecipeCatalogEntry,
   getQueryRecipeSql,
@@ -103,6 +109,12 @@ import {
   executeCallPath,
 } from "./trace-engine";
 import { computeValidateRows, toProjectRelative } from "./validate-engine";
+import {
+  collectInlineCitations,
+  validateSurfaceForVerify,
+  verifySurface,
+  describeVersion,
+} from "./verify-engine";
 import { isWatchActive } from "./watcher";
 
 /**
@@ -515,6 +527,172 @@ function mergeBatchItem(
     changed_since: item.changed_since ?? defaults.changed_since,
     group_by: item.group_by ?? defaults.group_by,
   };
+}
+
+// === decision_surface =======================================================
+
+export const decisionSurfaceArgsSchema = {
+  recipe: z
+    .string()
+    .min(1, "recipe must be a non-empty string")
+    .optional()
+    .describe(
+      "Recipe id (bundled or project-local). Exactly one of `recipe` / `sql`.",
+    ),
+  sql: z
+    .string()
+    .min(1, "sql must be a non-empty string")
+    .optional()
+    .describe("Ad-hoc read-only SQL. Exactly one of `recipe` / `sql`."),
+  params: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+    .optional(),
+  changed_since: z.string().optional(),
+};
+
+export interface DecisionSurfaceArgs {
+  recipe?: string;
+  sql?: string;
+  params?: RecipeParamValues;
+  changed_since?: string;
+}
+
+/**
+ * Build the decision surface for a recipe + params, or ad-hoc SQL, and
+ * return it inline — deep-equal to what `codemap query --surface` writes for
+ * the same run (issue #339, parent spec #324). Writes no file: no `path`
+ * input exists, so a caller cannot read from or write to one. The statement
+ * the surface records replays under the same read-only guards the CLI uses
+ * (`withQueryRows` — an untrusted `sql` is rejected before any file opens).
+ */
+export function handleDecisionSurface(
+  args: DecisionSurfaceArgs,
+  root: string,
+): ToolResult {
+  try {
+    if ((args.recipe == null) === (args.sql == null)) {
+      return err("decision_surface: pass exactly one of `sql` or `recipe`.");
+    }
+    if (args.sql != null && args.params !== undefined) {
+      return err(
+        "decision_surface: `params` applies only with `recipe`; ad-hoc `sql` has no declared params.",
+      );
+    }
+    let sql: string;
+    let recipeId: string | null = null;
+    let declaredParams: ReturnType<typeof getQueryRecipeParams> | undefined;
+    let resolvedParams: ResolvedRecipeParamValue[] | undefined;
+    let identity: ReturnType<typeof getQueryRecipeIdentity>;
+    if (args.recipe != null) {
+      const recipeSql = getQueryRecipeSql(args.recipe);
+      if (recipeSql === undefined) {
+        return err(unknownQueryRecipeMessage(args.recipe), 404);
+      }
+      const resolved = resolveRecipeParams({
+        recipeId: args.recipe,
+        declared: getQueryRecipeParams(args.recipe),
+        provided: args.params,
+      });
+      if (!resolved.ok) return err(resolved.error);
+      sql = recipeSql;
+      recipeId = args.recipe;
+      declaredParams = getQueryRecipeParams(args.recipe);
+      resolvedParams = resolved.values;
+      identity = getQueryRecipeIdentity(args.recipe);
+    } else {
+      sql = args.sql!;
+    }
+    const resolveChanged = makeChangedFilesResolver(root);
+    const changed = resolveChanged(args.changed_since);
+    if (changed && typeof changed === "object" && "error" in changed) {
+      return err(changed.error);
+    }
+    const built = buildDecisionSurfaceForQuery({
+      sql,
+      bindValues: resolvedParams,
+      changedFiles: changed as Set<string> | undefined,
+      recipeId,
+      declaredParams,
+      resolvedParams,
+      identity,
+      commit: tryGetGitRefSafe() ?? "",
+    });
+    if (!built.ok) return err(built.error);
+    if (recipeId !== null) tryRecordRecipeRun(recipeId);
+    return ok(built.doc);
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e), 500);
+  }
+}
+
+// === verify =================================================================
+
+export const verifyArgsSchema = {
+  surface: z
+    .record(z.string(), z.unknown())
+    .describe(
+      "Decision surface document (as returned by the `decision_surface` tool). Inline — no path. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
+    ),
+  cite: z.array(z.string()).optional().describe("`signal_id` values to check."),
+  text: z
+    .string()
+    .optional()
+    .describe("Text scanned for `sig_` citation tokens (the `--doc` twin)."),
+};
+
+export interface VerifyArgs {
+  /** Inline surface document; validated via {@link validateSurfaceForVerify}. */
+  surface: Record<string, unknown> | DecisionSurfaceDocument;
+  cite?: string[];
+  text?: string;
+}
+
+/**
+ * Check citations against an inline decision surface and return the same
+ * report `codemap verify --json` prints (issue #339). `stale` / `unknown`
+ * citations are a normal result, not an error; only bad input (no
+ * citations, malformed id, invalid surface, params that no longer bind,
+ * a re-run failure) is a client error, with a message naming the tool's
+ * inputs (`cite` / `text`). Takes no path: the surface arrives inline
+ * and `text` is scanned, never read from disk. The recorded SQL replays
+ * under the same read-only guards the CLI uses (`rerunSurfaceRows` →
+ * `withQueryRows`), so hostile surfaces cannot write.
+ */
+export function handleVerify(args: VerifyArgs): ToolResult {
+  try {
+    const collected = collectInlineCitations({
+      cite: args.cite,
+      text: args.text,
+    });
+    if (!collected.ok) return err(collected.error);
+    if (
+      typeof args.surface !== "object" ||
+      args.surface === null ||
+      Array.isArray(args.surface)
+    ) {
+      return err("codemap verify: invalid decision surface.");
+    }
+    const surface = args.surface as unknown as DecisionSurfaceDocument;
+    // Same version gate `readDecisionSurface` applies on the CLI (there the
+    // path is interpolated; inline there is no path to name).
+    if (surface.version !== DECISION_SURFACE_VERSION) {
+      return err(
+        `codemap: decision surface has version ${describeVersion(surface.version)}; this build writes and reads version ${DECISION_SURFACE_VERSION}. Regenerate it with \`codemap query --surface\`.`,
+      );
+    }
+    const problem = validateSurfaceForVerify(surface);
+    if (problem !== null) return err(problem);
+    const verified = verifySurface({
+      surface,
+      cited: collected.cited,
+      commit: tryGetGitRefSafe() ?? "",
+      label: "",
+    });
+    if (!verified.ok) return err(verified.error);
+    return ok(verified.report);
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e), 500);
+  }
 }
 
 export const gateArgsSchema = {

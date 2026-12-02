@@ -45,6 +45,10 @@ import {
   auditArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
+  decisionSurfaceArgsSchema,
+  handleDecisionSurface,
+  verifyArgsSchema,
+  handleVerify,
   dropBaselineArgsSchema,
   handleApply,
   handleApplyDiffInput,
@@ -96,7 +100,7 @@ import {
  * MCP server engine — owns the tool / resource registry. CLI shell
  * (`src/cli/cmd-mcp.ts`) handles argv + lifecycle only; this module is
  * the thin wrapper around `@modelcontextprotocol/sdk` that registers
- * 22 JSON-RPC tools (CLI mirrors plus MCP/HTTP resource URIs) and MCP resources
+ * 24 JSON-RPC tools (CLI mirrors plus MCP/HTTP resource URIs) and MCP resources
  * (static + templates). Tool bodies are pure handlers in
  * `application/tool-handlers.ts` — same handlers `codemap serve` (HTTP)
  * dispatches. See [`docs/architecture.md` § MCP wiring].
@@ -238,6 +242,10 @@ export function createMcpServer(opts: ServerOpts): McpServer {
   maybeRegister("apply_diff_input", () =>
     registerApplyDiffInputTool(server, opts),
   );
+  maybeRegister("decision_surface", () =>
+    registerDecisionSurfaceTool(server, opts),
+  );
+  maybeRegister("verify", () => registerVerifyTool(server));
   registerResources(server);
   logMcpToolAllowlist(allowlistResolved, registered);
 
@@ -274,6 +282,42 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
           buildRecipeScope(args.recipe, args.params),
         ),
       ),
+  );
+}
+
+function registerDecisionSurfaceTool(
+  server: McpServer,
+  opts: ServerOpts,
+): void {
+  server.registerTool(
+    "decision_surface",
+    withToolAnnotations("decision_surface", {
+      description:
+        "Build a decision surface inline — the same document `codemap query --surface <file>` writes, returned as a response instead of a file. Pass exactly one of `recipe` (+ optional `params`) or `sql`, plus optional `changed_since`. Every row carries a stable `signal_id` and an `evidence_hash`: cite findings by `signal_id`, and check them with `verify` before posting.",
+      inputSchema: decisionSurfaceArgsSchema,
+    }),
+    async (args) =>
+      wrapToolResult(
+        await withPreparedQuery(
+          () => handleDecisionSurface(args, opts.root),
+          args.recipe === undefined
+            ? undefined
+            : buildRecipeScope(args.recipe, args.params),
+        ),
+      ),
+  );
+}
+
+function registerVerifyTool(server: McpServer): void {
+  server.registerTool(
+    "verify",
+    withToolAnnotations("verify", {
+      description:
+        "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, or row gone). Stale or unknown citations are a result, not an error; bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
+      inputSchema: verifyArgsSchema,
+    }),
+    async (args) =>
+      wrapToolResult(await withPreparedQuery(() => handleVerify(args))),
   );
 }
 
