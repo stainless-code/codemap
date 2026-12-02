@@ -100,6 +100,7 @@ codemap verify --surface surface.json --cite <signal_id>
 ```
 
 - Run `codemap` first. `gate` reads the index as it is, so the evidence can be old if you edited files since the last run.
+- Make the surface together with the gate run, before any file changes. An id stays the same when its code is edited, so a surface made later can report an old finding as `valid`. To be sure, check that the gate row's `evidence_hash` is also in the surface, on a row with the same id. If it isn't, the finding is out of date.
 - Use the gate's own recipe and `params`. For a gate with `sql`, use `codemap query --surface surface.json '<SQL>'`.
 - A surface covers one query with its `params`. Gates that use the same query and `params` share ids and can share a surface. Make another surface for any other gate, because its ids are `unknown` in this one.
 
@@ -112,4 +113,4 @@ codemap verify --surface surface.json --doc gate.md
 
 This also works with `--format annotations` and `--format sarif`.
 
-Over MCP, call `gate` for the rows, `decision_surface` with the same recipe or SQL to build the surface inline, and `verify` with that surface and the ids from `gate` in `cite` or `text`. A gate row whose recipe already emits `signal_id` or `evidence_hash` keeps the computed values: the recipe values are evidence inputs except for those anchor names, and the computed id wins so it never points at a different row.
+Over MCP, call `gate` for the rows, `decision_surface` with the same recipe or SQL to build the surface inline, and `verify` with that surface and the ids from `gate` in `cite` or `text`. The same rule about when to make the surface applies. A gate row whose recipe already emits `signal_id` or `evidence_hash` keeps the computed values: the recipe values are evidence inputs except for those anchor names, and the computed id wins so it never points at a different row.
