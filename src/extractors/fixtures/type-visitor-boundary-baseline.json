@@ -6575,6 +6575,7 @@
         "column_end": 1,
         "local_line": null,
         "local_column": null,
+        "statement_line_start": 3,
         "is_re_export": 1
       }
     ],
@@ -6958,6 +6959,7 @@
         "column_end": 24,
         "local_line": 3,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       }
     ],
@@ -7229,6 +7231,7 @@
         "column_end": 24,
         "local_line": 4,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       },
       {
@@ -7244,6 +7247,7 @@
         "column_end": 30,
         "local_line": 10,
         "local_column": 16,
+        "statement_line_start": null,
         "is_re_export": 0
       }
     ],
