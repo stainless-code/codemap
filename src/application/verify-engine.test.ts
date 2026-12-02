@@ -92,6 +92,10 @@ describe("parseCitationTokens", () => {
       "sig_0123456789abcdef0123456789abcdeg",
       "sig_deadbeef",
       `sig_${"0".repeat(80)}`,
+      `sig_${"a".repeat(31)}g`,
+      "sig_0123456789abcde_0123456789abcdef",
+      "SIG_0123456789ABCDEF0123456789ABCDEF",
+      "sig_0123456789abcdef0123456789abcdefreference",
     ];
     const text = `See ${valid} also ${broken.join(" and ")}.`;
     expect(parseCitationTokens(text)).toEqual([
@@ -113,9 +117,22 @@ describe("parseCitationTokens", () => {
       "sig_verify256",
       "sig_secp256k1",
       "sig_ed25519",
+      "sig_verifyCryptographicSignature256",
+      "sig_decode_base64_and_feed_cache_data",
+      "SIG_BLOCK",
     ].join("\n");
     expect(parseCitationTokens(text)).toEqual([]);
     expect(parseCitationIds(text)).toEqual([]);
+  });
+
+  it("reads an id in Markdown italics, where an underscore follows it", () => {
+    const valid = `sig_${"a".repeat(32)}`;
+    expect(parseCitationTokens(`_see ${valid}_`)).toEqual([
+      { signal_id: valid, malformed: false },
+    ]);
+    expect(parseCitationTokens(`_see sig_${"a".repeat(31)}_`)).toEqual([
+      { signal_id: `sig_${"a".repeat(31)}`, malformed: true },
+    ]);
   });
 
   it("dedupes a broken token cited twice", () => {

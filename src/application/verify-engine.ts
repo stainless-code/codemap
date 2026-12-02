@@ -92,21 +92,22 @@ export interface VerifyReport {
  * A broken id in scanned text — a truncated, lengthened or uppercased id, or
  * one with a character changed — is reported `unknown` with reason
  * `malformed` instead of being skipped, so a review never passes with one.
- * "Looks like an id" is `sig_` at a word boundary, then 8 or more
- * hex characters, or 24 to 40 letters and digits with at least one digit.
+ * "Looks like an id" is `sig_` (any case) at a word boundary, then 8
+ * or more hex characters, or 24 or more characters that are mostly hex.
  * Ordinary words (`sig_handler`, `sig_verify256`) are not reported. `--cite` /
  * `cite` keep their error for a malformed id instead — only scanned text
  * reports one as a verdict.
  */
-const CITATION_TOKEN = /\bsig_[0-9A-Za-z]{8,}\b/g;
+const CITATION_TOKEN = /\bsig_\w{8,}/gi;
 
 /** A valid `signal_id`: `sig_` plus exactly 32 lowercase hex. */
 const VALID_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
 
 /** `true` when `fragment` (after `sig_`) reads like a broken id, not a word. */
 function isIdLikeFragment(fragment: string): boolean {
-  if (/^[0-9a-fA-F]+$/.test(fragment)) return true;
-  return fragment.length >= 24 && fragment.length <= 40 && /\d/.test(fragment);
+  const hex = fragment.replace(/[^0-9a-f]/gi, "").length;
+  if (hex === fragment.length) return hex >= 8;
+  return fragment.length >= 24 && hex / fragment.length >= 0.85;
 }
 
 /** One `sig_` token scanned out of text, marked when it is not a valid id. */
@@ -124,7 +125,9 @@ export interface ScannedCitation {
 export function parseCitationTokens(text: string): ScannedCitation[] {
   const seen = new Set<string>();
   const tokens: ScannedCitation[] = [];
-  for (const token of text.match(CITATION_TOKEN) ?? []) {
+  for (const match of text.match(CITATION_TOKEN) ?? []) {
+    // A trailing underscore closes Markdown italics; it is never part of an id.
+    const token = match.replace(/_+$/, "");
     if (seen.has(token)) continue;
     seen.add(token);
     const malformed = !VALID_SIGNAL_ID.test(token);
