@@ -395,12 +395,11 @@ export function readIndexRevision(
   };
 }
 
-export type WriteDecisionSurfaceResult =
+export type BuildDecisionSurfaceResult =
   | {
       ok: true;
-      path: string;
-      version: DecisionSurfaceVersion;
-      row_count: number;
+      /** The document, identical to what the CLI writes for the same run. */
+      doc: DecisionSurfaceDocument;
       /**
        * The rows the surface was built from, `--changed-since` filtering
        * applied. Callers render stdout from these instead of re-running the
@@ -411,7 +410,7 @@ export type WriteDecisionSurfaceResult =
   | { ok: false; error: string };
 
 /**
- * Run one statement on the current index and write the decision surface.
+ * Run one statement on the current index and build the decision surface.
  *
  * Reads rows, file hashes and index revision from a single transaction, so the
  * hashes anchor exactly the rows they describe. The caller owns argument
@@ -419,10 +418,11 @@ export type WriteDecisionSurfaceResult =
  *
  * The rows come back on the success branch: one execution serves both the
  * artifact and stdout (a second run could see a refreshed index, or return
- * different rows for a non-deterministic statement).
+ * different rows for a non-deterministic statement). Writes no file — the MCP
+ * `decision_surface` tool returns {@link BuildDecisionSurfaceResult.doc}
+ * inline (issue #339, parent spec #324).
  */
-export function writeDecisionSurfaceForQuery(opts: {
-  path: string;
+export function buildDecisionSurfaceForQuery(opts: {
   sql: string;
   bindValues?: QueryBindValue[] | undefined;
   changedFiles?: Set<string> | undefined;
@@ -432,7 +432,7 @@ export function writeDecisionSurfaceForQuery(opts: {
   identity?: readonly string[] | undefined;
   /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
-}): WriteDecisionSurfaceResult {
+}): BuildDecisionSurfaceResult {
   const params = normaliseRecipeParams(
     opts.declaredParams,
     opts.resolvedParams,
@@ -469,9 +469,47 @@ export function writeDecisionSurfaceForQuery(opts: {
       error: err instanceof Error ? err.message : String(err),
     };
   }
+  return { ok: true, doc, rows: surfaceRows };
+}
+
+export type WriteDecisionSurfaceResult =
+  | {
+      ok: true;
+      path: string;
+      version: DecisionSurfaceVersion;
+      row_count: number;
+      /**
+       * The rows the surface was built from, `--changed-since` filtering
+       * applied. Callers render stdout from these instead of re-running the
+       * statement, so the artifact and the printed rows cannot disagree.
+       */
+      rows: Record<string, unknown>[];
+    }
+  | { ok: false; error: string };
+
+/**
+ * Run one statement on the current index and write the decision surface.
+ * Thin file-writing wrapper over {@link buildDecisionSurfaceForQuery} — the
+ * CLI and the MCP `decision_surface` tool share the one build, so the
+ * document returned inline is deep-equal to what this writes.
+ */
+export function writeDecisionSurfaceForQuery(opts: {
+  path: string;
+  sql: string;
+  bindValues?: QueryBindValue[] | undefined;
+  changedFiles?: Set<string> | undefined;
+  recipeId: string | null;
+  declaredParams?: RecipeParam[] | undefined;
+  resolvedParams?: ResolvedRecipeParamValue[] | undefined;
+  identity?: readonly string[] | undefined;
+  /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
+  commit: string;
+}): WriteDecisionSurfaceResult {
+  const built = buildDecisionSurfaceForQuery(opts);
+  if (!built.ok) return built;
 
   try {
-    writeDecisionSurfaceFile(opts.path, doc);
+    writeDecisionSurfaceFile(opts.path, built.doc);
   } catch (err) {
     return {
       ok: false,
@@ -481,9 +519,9 @@ export function writeDecisionSurfaceForQuery(opts: {
   return {
     ok: true,
     path: opts.path,
-    version: doc.version,
-    row_count: doc.row_count,
-    rows: surfaceRows,
+    version: built.doc.version,
+    row_count: built.doc.row_count,
+    rows: built.rows,
   };
 }
 

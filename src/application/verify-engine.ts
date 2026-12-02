@@ -395,6 +395,104 @@ export function resolveSurfaceBinds(
   return { ok: true, values: resolved.values };
 }
 
+/** A `--cite` value must be exactly one `signal_id` — no prose, no partial. */
+export const VERIFY_SIGNAL_ID = /^sig_[0-9a-f]{32}$/;
+
+/** The CLI / tool error when verify runs with nothing to check. */
+export const VERIFY_NO_INPUT_ERROR =
+  "codemap verify: nothing to check. Pass --cite <signal_id> and/or --doc <path>.";
+
+/** The CLI / tool error when scanned text holds no citation token. */
+export const VERIFY_NO_TOKENS_ERROR =
+  "codemap verify: no citation tokens found. Pass --cite <signal_id>, or cite findings in the --doc with their `sig_` id.";
+
+/**
+ * The error for one malformed `--cite` value, or `null` when it is a
+ * `signal_id`. The message keeps the CLI's `--cite` spelling — the MCP
+ * `verify` tool's `cite` field reports the same text (issue #339).
+ */
+export function signalIdError(cite: string): string | null {
+  if (VERIFY_SIGNAL_ID.test(cite)) return null;
+  return `codemap verify: --cite "${cite}" is not a signal_id. Cite the \`sig_\` id exactly as the surface records it.`;
+}
+
+export type CollectCitationsResult =
+  | { ok: true; cited: CitedSignal[] }
+  | { ok: false; error: string };
+
+/**
+ * Collect cited ids from inline inputs: `cite` values verbatim (each
+ * `signal_id`-validated) plus every `sig_` token scanned out of `text` the
+ * way the CLI scans a `--doc` (source `text`). Shared by the MCP/HTTP
+ * `verify` tool; the CLI's `--doc` file reading stays in `cmd-verify.ts`
+ * and feeds {@link collectCitations} directly.
+ */
+export function collectInlineCitations(opts: {
+  cite?: readonly string[] | undefined;
+  text?: string | undefined;
+}): CollectCitationsResult {
+  const cites = opts.cite ?? [];
+  const text = opts.text;
+  if (cites.length === 0 && text === undefined) {
+    return { ok: false, error: VERIFY_NO_INPUT_ERROR };
+  }
+  const entries: { signal_id: string; source: string }[] = [];
+  for (const cite of cites) {
+    const problem = signalIdError(cite);
+    if (problem !== null) return { ok: false, error: problem };
+    entries.push({ signal_id: cite, source: "--cite" });
+  }
+  if (text !== undefined) {
+    for (const signalId of parseCitationIds(text)) {
+      entries.push({ signal_id: signalId, source: "text" });
+    }
+  }
+  const cited = collectCitations(entries);
+  if (cited.length === 0) {
+    return { ok: false, error: VERIFY_NO_TOKENS_ERROR };
+  }
+  return { ok: true, cited };
+}
+
+export type VerifySurfaceResult =
+  | { ok: true; report: VerifyReport }
+  | { ok: false; error: string };
+
+/**
+ * Verify citations against a surface: re-run the surface's statement on the
+ * current index, classify each citation, and build the report. One
+ * implementation for `codemap verify` and the MCP/HTTP `verify` tool
+ * (issue #339) — `label` becomes the report's `surface` field (the CLI
+ * passes the artifact path; the tools leave it `""` — no file exists over
+ * MCP/HTTP, parent spec #324).
+ */
+export function verifySurface(opts: {
+  surface: DecisionSurfaceDocument;
+  cited: readonly CitedSignal[];
+  /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
+  commit: string;
+  /** What the report records in `surface`. */
+  label: string;
+}): VerifySurfaceResult {
+  const rerun = rerunSurfaceRows({
+    surface: opts.surface,
+    commit: opts.commit,
+  });
+  if (!rerun.ok) return { ok: false, error: rerun.error };
+  return {
+    ok: true,
+    report: buildVerifyReport({
+      surface: opts.label,
+      surface_version: opts.surface.version,
+      citations: classifyCitations({
+        surface: opts.surface,
+        current: rerun.evidence,
+        cited: opts.cited,
+      }),
+    }),
+  };
+}
+
 export type RerunSurfaceRowsResult =
   | {
       ok: true;

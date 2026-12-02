@@ -43,6 +43,10 @@ import {
   auditArgsSchema,
   gateArgsSchema,
   contextArgsSchema,
+  decisionSurfaceArgsSchema,
+  handleDecisionSurface,
+  verifyArgsSchema,
+  handleVerify,
   dropBaselineArgsSchema,
   exploreArgsSchema,
   handleApply,
@@ -546,6 +550,23 @@ async function dispatchTool(
       result = await withPreparedQuery(() =>
         handleQueryBatch(r.value, opts.root),
       );
+      break;
+    }
+    case "decision_surface": {
+      const r = validate(decisionSurfaceArgsSchema, args, "decision_surface");
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      result = await withPreparedQuery(
+        () => handleDecisionSurface(r.value, opts.root),
+        r.value.recipe === undefined
+          ? undefined
+          : buildRecipeScope(r.value.recipe, r.value.params),
+      );
+      break;
+    }
+    case "verify": {
+      const r = validate(verifyArgsSchema, args, "verify");
+      if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
+      result = await withPreparedQuery(() => handleVerify(r.value));
       break;
     }
     case "gate": {

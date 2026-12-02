@@ -103,6 +103,12 @@ export const MCP_TOOL_ANNOTATIONS = {
     destructiveHint: true,
     idempotentHint: false,
   },
+  decision_surface: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+  },
+  verify: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
 } satisfies Record<McpToolName, ToolAnnotations>;
 
 export function getMcpToolAnnotations(
