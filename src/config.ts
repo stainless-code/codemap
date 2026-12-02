@@ -149,10 +149,10 @@ export const codemapUserConfigSchema = z
               ". Spans shorter than this are never stored, so the `clones` recipe can only narrow it, not widen it.",
           ),
         mode: z
-          .literal("strict")
+          .enum(["strict", "renamed", "loose"])
           .optional()
           .describe(
-            "Matching mode recorded on every clone group. `strict` (default) matches exact normalised tokens; `renamed` and `loose` are not implemented yet (#333).",
+            "Matching mode recorded on every clone group. `strict` (default) matches exact normalised tokens; `renamed` ignores identifier differences with a one-to-one mapping; `loose` also ignores literal values (keeping their kind).",
           ),
       })
       .optional()
@@ -452,13 +452,14 @@ export interface ResolvedCodemapConfig {
    * when `false` (default) no file is tokenised and `clone_groups` /
    * `clone_instances` / `clone_token_streams` stay empty. `minTokens` is the
    * shortest repeated run the detector stores; `mode` is recorded on every
-   * group (`strict` is the only implemented mode today). Resolved from
+   * group (`strict` default, `renamed` ignores identifier differences,
+   * `loose` also ignores literal values). Resolved from
    * `.codemap/config.ts` `clones` plus the `--with-clones` CLI flag; CLI wins.
    */
   readonly clones: {
     readonly enabled: boolean;
     readonly minTokens: number;
-    readonly mode: "strict";
+    readonly mode: "strict" | "renamed" | "loose";
   };
   readonly autoIndex: boolean;
   readonly watchSyncTimeoutMs: number;

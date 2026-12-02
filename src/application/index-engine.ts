@@ -682,11 +682,13 @@ function insertParsedResults(
 
       // Opt-in clone detection: the worker only emits a stream when
       // `clones.enabled`, so this write is unreachable on a default run.
+      // Only the strict stream is cached; renamed/loose project it at
+      // detection time, so a mode switch never re-tokenises.
       if (clones.enabled && parsed.cloneTokens !== undefined) {
         cacheCloneTokenStream(
           db,
           parsed.fileRow.content_hash,
-          clones.mode,
+          "strict",
           parsed.cloneTokens,
         );
       }

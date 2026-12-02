@@ -31,7 +31,10 @@ import {
 } from "../db";
 import type { CodemapDatabase, CloneGroupRow, CloneInstanceRow } from "../db";
 
-/** Matching mode. Only `strict` is implemented today (#333 adds the rest). */
+/**
+ * Matching mode, recorded on every group. Streams are always cached
+ * strict-normalised; `renamed` / `loose` are projected from them in memory.
+ */
 export type CloneMode = "strict" | "renamed" | "loose";
 
 export const CLONE_MODES = ["strict", "renamed", "loose"] as const;
@@ -48,6 +51,74 @@ export const MAX_CLONE_GROUPS = 500;
  * a single candidate can hold.
  */
 export const MAX_CLONE_INSTANCES_PER_GROUP = 100;
+
+/**
+ * Bare name of a name token, or `null` when `token` holds no name. Every
+ * identifier (`id:<name>`, private `id:#<name>`, optional `id:<name>:optional`)
+ * and every component JSX tag (`jsx:Foo`) names a binding; built-in JSX tags
+ * (`jsx:div`, `jsx:my-el`) and every `jsx:` structure token are fixed — only
+ * upper-case-first `jsx:` names can be components, mirroring React's own
+ * host-vs-component split.
+ */
+function cloneNameKey(token: string): string | null {
+  if (token.startsWith("id:")) return token.slice(3);
+  if (token.startsWith("jsx:")) {
+    const name = token.slice(4);
+    if (/^[A-Z]/.test(name)) return name;
+  }
+  return null;
+}
+
+/**
+ * Project one strict token to the shape `mode` compares on. `renamed`
+ * drops every name to a single token — keeping the `:optional` suffix and
+ * the `#` private family, so `a?` only renames with another optional name
+ * and `#a` only with another private name; `loose` additionally drops every
+ * literal to its kind (`lit:s:…` → `lit:s:*`, template parts and JSX text
+ * included). Markers, keywords, operators, `ts:*` types and `:optional`
+ * suffixes are never changed, so different operators, tree shapes or literal
+ * kinds can never share a projected run. The projection is one-to-one per
+ * token, so projected positions are original positions.
+ */
+export function projectCloneToken(token: string, mode: CloneMode): string {
+  if (mode === "strict") return token;
+  if (cloneNameKey(token) !== null) {
+    if (token.startsWith("id:")) {
+      const name = token.slice(3);
+      const optional = name.endsWith(":optional") ? ":optional" : "";
+      const privateFamily = name.startsWith("#") ? "#" : "";
+      return `id:${privateFamily}*${optional}`;
+    }
+    return "jsx:*";
+  }
+  if (mode === "loose") {
+    if (token.startsWith("lit:")) {
+      const colon = token.indexOf(":", 4);
+      return colon === -1 ? token : `${token.slice(0, colon + 1)}*`;
+    }
+    if (token.startsWith("tpl:")) return "tpl:*";
+  }
+  return token;
+}
+
+/** Field marker carrying a module path, whose literal must stay exact. */
+const IMPORT_SOURCE_MARKER = "f:source";
+
+/**
+ * Project a whole stream for `mode`. A module path — the literal right after
+ * an `f:source` marker — is never projected: two imports of different
+ * modules must not match in any mode, even though the path is a string
+ * literal by shape.
+ */
+function projectCloneStream(stream: CloneStream, mode: CloneMode): CloneStream {
+  if (mode === "strict") return stream;
+  const tokens = stream.tokens.map((token, index) =>
+    index > 0 && stream.tokens[index - 1] === IMPORT_SOURCE_MARKER
+      ? token
+      : projectCloneToken(token, mode),
+  );
+  return { ...stream, tokens };
+}
 
 /** One file's token stream, as read back from the cache. */
 export interface CloneStream {
@@ -285,6 +356,73 @@ interface Candidate {
   lastCodeOffset: number;
 }
 
+/**
+ * Equality pattern of the names inside one instance's span: each name token
+ * becomes the index of its bare name's first occurrence in the span
+ * (`a + b` → `0,1`, `x + x` → `0,0`). Two instances can only be renames of
+ * each other when their patterns match — the mapping from first occurrence
+ * order to first occurrence order is then a bijection, while a collapsed
+ * name (`a + b` vs `x + x`) has a different pattern and never groups. The
+ * bare name keys a variable and a component of the same name as one name
+ * (`id:Foo` and `jsx:Foo` are the same binding).
+ */
+function renamePattern(
+  stream: CloneStream,
+  tokenStart: number,
+  spanEnd: number,
+): string {
+  const firstSeen = new Map<string, number>();
+  const key: number[] = [];
+  const end = Math.min(spanEnd, stream.tokens.length);
+  for (let i = tokenStart; i < end; i++) {
+    const name = cloneNameKey(stream.tokens[i]!);
+    if (name === null) continue;
+    let index = firstSeen.get(name);
+    if (index === undefined) {
+      index = firstSeen.size;
+      firstSeen.set(name, index);
+    }
+    key.push(index);
+  }
+  return key.join(",");
+}
+
+/**
+ * Split a projected run into one candidate per rename pattern, so instances
+ * that disagree on the one-to-one name mapping never share a group. A
+ * pattern left with a single instance cannot form a group and drops.
+ */
+function partitionByRenamePattern(
+  candidate: Candidate,
+  ordered: readonly CloneStream[],
+  owner: Int32Array,
+  offset: Int32Array,
+): Candidate[] {
+  const byPattern = new Map<string, number[]>();
+  for (const position of candidate.positions) {
+    const key = renamePattern(
+      ordered[owner[position]!]!,
+      offset[position]!,
+      // The span's stream end: the trimmed start plus the offset of its last
+      // code token, so every name in the span is scanned — markers included.
+      offset[position]! + candidate.lastCodeOffset + 1,
+    );
+    const bucket = byPattern.get(key);
+    if (bucket === undefined) byPattern.set(key, [position]);
+    else bucket.push(position);
+  }
+  const parts: Candidate[] = [];
+  for (const positions of byPattern.values()) {
+    if (positions.length < 2) continue;
+    parts.push({
+      tokenLength: candidate.tokenLength,
+      positions,
+      lastCodeOffset: candidate.lastCodeOffset,
+    });
+  }
+  return parts;
+}
+
 function instanceKey(owner: number, offset: number): string {
   return `${owner}:${offset}`;
 }
@@ -308,6 +446,11 @@ function compareCandidates(a: Candidate, b: Candidate): number {
  * or ends on a marker is trimmed to its first and last code tokens, so
  * markers add no length and move no line numbers.
  *
+ * `streams` are always the cached strict-normalised streams; `renamed` and
+ * `loose` project them in memory (never mutating the input) and additionally
+ * split each projected run by rename pattern, so a group only holds
+ * instances whose names map one-to-one in first-occurrence order.
+ *
  * Returns groups ordered by `(token_length desc, instance_count desc, first
  * instance)`; instances ordered by `(file_path, token_start)`. A group is
  * dropped when a longer-or-equal group already covers every one of its
@@ -320,11 +463,9 @@ export function detectClones(
 ): CloneGroup[] {
   const minTokens = options.minTokens ?? DEFAULT_MIN_CLONE_TOKENS;
   const mode = options.mode ?? "strict";
-  // Streams are always strict-normalised. Refuse to label strict results as
-  // another mode; `renamed` / `loose` arrive with #333.
-  if (mode !== "strict") {
+  if (!(CLONE_MODES as readonly string[]).includes(mode)) {
     throw new TypeError(
-      `[clones] mode ${JSON.stringify(mode)} is not implemented (only "strict" exists today; renamed/loose arrive in #333)`,
+      `[clones] unknown mode ${JSON.stringify(mode)} (expected "strict", "renamed" or "loose")`,
     );
   }
   const maxGroups = options.maxGroups ?? MAX_CLONE_GROUPS;
@@ -335,7 +476,11 @@ export function detectClones(
   const ordered = [...streams].sort((a, b) =>
     a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0,
   );
-  const { combined, owner, offset, isMarker } = encodeStreams(ordered);
+  const projected =
+    mode === "strict"
+      ? ordered
+      : ordered.map((stream) => projectCloneStream(stream, mode));
+  const { combined, owner, offset, isMarker } = encodeStreams(projected);
   const suffixArray = buildSuffixArray(combined);
   const lcp = buildLcpArray(combined, suffixArray);
 
@@ -401,10 +546,20 @@ export function detectClones(
 
   candidates.sort(compareCandidates);
 
+  // Non-strict modes split each projected run by rename pattern before
+  // pruning, so containment only ever compares final groups. `strict` is
+  // the identity: names already match exactly, so patterns always agree.
+  const expanded =
+    mode === "strict"
+      ? candidates
+      : candidates.flatMap((candidate) =>
+          partitionByRenamePattern(candidate, ordered, owner, offset),
+        );
+
   const kept: Candidate[] = [];
   const keptKeys: Set<string>[] = [];
   const groupsByKey = new Map<string, number[]>();
-  for (const candidate of candidates) {
+  for (const candidate of expanded) {
     const keys = candidate.positions.map((position) =>
       instanceKey(owner[position]!, offset[position]!),
     );
@@ -478,11 +633,16 @@ export function persistCloneDetection(
 ): CloneDetectionStats {
   const mode = options.mode ?? "strict";
   pruneCloneTokenStreams(db);
-  const streams: CloneStream[] = readCloneTokenStreams(db, mode).map((row) => ({
-    filePath: row.file_path,
-    tokens: row.tokens,
-    lines: row.lines,
-  }));
+  // The cache holds strict streams only (`index-engine` always writes
+  // `strict`); `renamed` / `loose` project them at detection time, so a
+  // mode switch re-detects over the same rows instead of re-tokenising.
+  const streams: CloneStream[] = readCloneTokenStreams(db, "strict").map(
+    (row) => ({
+      filePath: row.file_path,
+      tokens: row.tokens,
+      lines: row.lines,
+    }),
+  );
   const groups = detectClones(streams, { ...options, mode });
 
   const groupRows: CloneGroupRow[] = [];

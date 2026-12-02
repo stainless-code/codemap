@@ -85,8 +85,34 @@ function cloneRecipeRows(db: CodemapDatabase) {
     .all(40, 2, "");
 }
 
+/** Same block as {@link SHARED_BLOCK} with every identifier renamed. */
+const RENAMED_BLOCK = `  const result = entries
+    .filter((entry) => entry.state !== "cancelled")
+    .map((entry) => ({
+      key: entry.key,
+      amount: entry.pieces.reduce((acc, piece) => acc + piece.count * piece.unitCost, 0),
+    }))
+    .filter((record) => record.amount > 0);`;
+
+/** Same block as {@link SHARED_BLOCK} with changed literal values. */
+const LOOSE_BLOCK = `  const rows = orders
+    .filter((order) => order.status !== "voided")
+    .map((order) => ({
+      id: order.id,
+      total: order.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0),
+    }))
+    .filter((row) => row.total > 1);`;
+
 function countRows(db: CodemapDatabase, table: string): number {
   return db.query<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table}`).get()!.c;
+}
+
+function streamModes(db: CodemapDatabase): { mode: string; c: number }[] {
+  return db
+    .query<{ mode: string; c: number }>(
+      "SELECT mode, COUNT(*) AS c FROM clone_token_streams GROUP BY mode ORDER BY mode",
+    )
+    .all();
 }
 
 describe("clone detection is opt-in", () => {
@@ -388,6 +414,115 @@ describe("clone detection is opt-in", () => {
         quiet: true,
       });
       expect(result.mode).toBe("full");
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("clone detection modes", () => {
+  it("groups renamed copies with the renamed mode recorded", async () => {
+    const root = makeRoot({
+      "a.ts": FILE_A,
+      "c.ts": `export function summariseC(entries) {\n${RENAMED_BLOCK}\n  return result.length;\n}\n`,
+    });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true, mode: "renamed" },
+      });
+      const rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.file_path)).toEqual(["a.ts", "c.ts"]);
+      expect(rows[0]!.mode).toBe("renamed");
+      expect(rows[0]!.token_length).toBeGreaterThanOrEqual(40);
+
+      const { db: strictDb } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      expect(cloneRecipeRows(strictDb)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("groups literal-changed copies in loose mode but not in renamed", async () => {
+    const root = makeRoot({
+      "a.ts": FILE_A,
+      "d.ts": `export function summariseD(orders) {\n${LOOSE_BLOCK}\n  return rows.length;\n}\n`,
+    });
+    try {
+      // The floor sits above the renamed split segments (the two changed
+      // literals break the match into shorter runs) but below the loose
+      // whole-span match, so the modes decide the outcome.
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true, mode: "loose", minTokens: 30 },
+      });
+      const rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.file_path)).toEqual(["a.ts", "d.ts"]);
+      expect(rows[0]!.mode).toBe("loose");
+      expect(rows[0]!.token_length).toBeGreaterThanOrEqual(30);
+
+      const { db: renamedDb } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true, mode: "renamed", minTokens: 30 },
+      });
+      expect(cloneRecipeRows(renamedDb)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("caches only strict streams and stores only the configured mode rows", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    const configure = (mode: "strict" | "renamed") => {
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true, mode },
+        }),
+      );
+      configureResolver(root, null);
+    };
+    try {
+      db = openCodemapDatabase(":memory:");
+      configure("strict");
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(cloneRecipeRows(db).map((row) => row.mode)).toEqual([
+        "strict",
+        "strict",
+      ]);
+      expect(streamModes(db)).toEqual([{ mode: "strict", c: 2 }]);
+
+      // A scoped run under another mode rewrites the derived rows: nothing
+      // from the previous mode remains.
+      configure("renamed");
+      await runCodemapIndex(db, {
+        mode: "files",
+        files: ["a.ts"],
+        quiet: true,
+      });
+      expect(cloneRecipeRows(db).map((row) => row.mode)).toEqual([
+        "renamed",
+        "renamed",
+      ]);
+      expect(streamModes(db)).toEqual([{ mode: "strict", c: 2 }]);
+
+      // Switching back forces a rebuild and restores the strict groups.
+      configure("strict");
+      const result = await runCodemapIndex(db, {
+        mode: "incremental",
+        quiet: true,
+      });
+      expect(result.mode).toBe("full");
+      expect(cloneRecipeRows(db).map((row) => row.mode)).toEqual([
+        "strict",
+        "strict",
+      ]);
+      expect(streamModes(db)).toEqual([{ mode: "strict", c: 2 }]);
     } finally {
       if (db) closeQuietly(db);
       rmSync(root, { recursive: true, force: true });

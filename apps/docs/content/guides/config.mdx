@@ -60,7 +60,7 @@ Import resolution depends on the configured `tsconfigPath`, every file it inheri
 | `excludeDirNames`  | Directory name segments to skip (replaces defaults when set)         |
 | `tsconfigPath`     | Alias resolution; `null` disables                                    |
 | `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins               |
-| `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins |
+| `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); `clones.mode`: `strict` (default), `renamed`, `loose`; CLI `--with-clones` wins |
 | `boundaries`       | Architecture rules → `boundary_rules` / `boundary-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |
@@ -68,6 +68,21 @@ Import resolution depends on the configured `tsconfigPath`, every file it inheri
 | `apply`            | `autoApplyRecipes` allowlist for `codemap apply`                     |
 
 Types and helpers: [API reference](/reference/api). Library entry: [Programmatic](/guides/programmatic).
+
+## Clones
+
+Copy-paste detection matches repeated token runs across files. The default `strict` mode compares tokens exactly; `renamed` also matches copies whose identifiers were renamed (one-to-one), and `loose` also matches copies with changed literal values (kinds kept). Switching modes re-detects over the same cached streams, so only the configured mode's groups are stored.
+
+```ts
+import { defineConfig } from "@stainless-code/codemap";
+
+export default defineConfig({
+  clones: {
+    enabled: true,
+    mode: "renamed", // "strict" (default) | "renamed" | "loose"
+  },
+});
+```
 
 ## State directory
 
