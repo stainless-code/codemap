@@ -527,6 +527,92 @@ describe("verify — handler", () => {
     expect(report.citations[0]!.signal_id).toBe(signalId);
   });
 
+  it("reports a broken id in text as unknown (malformed)", () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const signalId = surface.rows[0]!.signal_id;
+    const broken = "sig_0000000000000000";
+
+    bootInProcess(root);
+    const result = handleVerify({
+      surface,
+      text: `Good: ${signalId}. Broken: ${broken}.`,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const report = stripFreshness(result.payload) as {
+      ok: boolean;
+      counts: Record<string, number>;
+      citations: Array<Record<string, unknown>>;
+    };
+    expect(report.ok).toBe(false);
+    expect(report.counts).toEqual({
+      total: 2,
+      valid: 1,
+      stale: 0,
+      unknown: 1,
+    });
+    expect(report.citations[1]).toEqual({
+      signal_id: broken,
+      status: "unknown",
+      reason: "malformed",
+      sources: ["text"],
+    });
+  });
+
+  it("reports text with only a broken id as a result, not an error", () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+
+    bootInProcess(root);
+    const result = handleVerify({
+      surface,
+      text: "Broken: sig_0000000000000000.",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const report = stripFreshness(result.payload) as {
+      ok: boolean;
+      counts: Record<string, number>;
+      citations: Array<Record<string, unknown>>;
+    };
+    expect(report.ok).toBe(false);
+    expect(report.counts).toEqual({
+      total: 1,
+      valid: 0,
+      stale: 0,
+      unknown: 1,
+    });
+    expect(report.citations[0]).toMatchObject({
+      signal_id: "sig_0000000000000000",
+      status: "unknown",
+      reason: "malformed",
+    });
+  });
+
+  it("ignores ordinary words dressed as ids in text", () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+
+    bootInProcess(root);
+    const result = handleVerify({
+      surface,
+      text: "sig_made_up sig_handler sig_ign my_sig_00000000 sig_",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toBe(
+        "codemap verify: no citation tokens found. Pass `cite`, or cite findings in `text` with their `sig_` id.",
+      );
+    }
+  });
+
   it("reports stale after an edit, matching the CLI", () => {
     const root = makeProject();
     projectRoot = root;
@@ -989,6 +1075,44 @@ describe("verify — MCP + HTTP", () => {
     expect(
       (mcp.payload["citations"] as Array<{ status: string }>)[0]!.status,
     ).toBe("valid");
+  });
+
+  it("reports a broken id in text as unknown (malformed) over MCP and HTTP", async () => {
+    const root = makeProject();
+    projectRoot = root;
+    const surfacePath = join(root, "surface.json");
+    const surface = cliSurface(root, surfacePath);
+    const broken = "sig_0000000000000000";
+
+    bootInProcess(root);
+    const { client, server } = await makeMcpClient(root);
+    mcpServer = server;
+    const mcp = await callMcp(client, "verify", {
+      surface,
+      text: `Broken: ${broken}.`,
+    });
+    expect(mcp.isError).toBe(false);
+    expect(
+      (mcp.payload["citations"] as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({
+      signal_id: broken,
+      status: "unknown",
+      reason: "malformed",
+    });
+
+    httpHandle = await startHttpServer(root);
+    const http = await postHttpTool(httpHandle.port, "verify", {
+      surface,
+      text: `Broken: ${broken}.`,
+    });
+    expect(http.status).toBe(200);
+    expect(
+      (http.json["citations"] as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({
+      signal_id: broken,
+      status: "unknown",
+      reason: "malformed",
+    });
   });
 
   it("rejects malformed inline surfaces over MCP and HTTP as client errors", async () => {

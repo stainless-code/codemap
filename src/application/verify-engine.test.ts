@@ -8,7 +8,9 @@ import {
   citationExitCode,
   classifyCitations,
   collectCitations,
+  collectInlineCitations,
   parseCitationIds,
+  parseCitationTokens,
   resolveSurfaceBinds,
   validateSurfaceForVerify,
 } from "./verify-engine";
@@ -79,6 +81,70 @@ describe("parseCitationIds", () => {
   });
 });
 
+describe("parseCitationTokens", () => {
+  it("finds valid ids and reports broken id-like tokens as malformed", () => {
+    const valid = `sig_${"a".repeat(32)}`;
+    const broken = [
+      `sig_${"0".repeat(16)}`,
+      `sig_${"a".repeat(31)}`,
+      `sig_${"a".repeat(33)}`,
+      `sig_${"A".repeat(32)}`,
+      "sig_0123456789abcdef0123456789abcdeg",
+      "sig_deadbeef",
+      `sig_${"0".repeat(80)}`,
+    ];
+    const text = `See ${valid} also ${broken.join(" and ")}.`;
+    expect(parseCitationTokens(text)).toEqual([
+      { signal_id: valid, malformed: false },
+      ...broken.map((signal_id) => ({ signal_id, malformed: true })),
+    ]);
+  });
+
+  it("ignores ordinary words that only look a little like ids", () => {
+    const text = [
+      "sig_made_up",
+      "sig_handler",
+      "sig_ign",
+      "my_sig_00000000",
+      "sig_",
+      "sig_value",
+      "sig_algorithm",
+      "sig_verification",
+      "sig_verify256",
+      "sig_secp256k1",
+      "sig_ed25519",
+    ].join("\n");
+    expect(parseCitationTokens(text)).toEqual([]);
+    expect(parseCitationIds(text)).toEqual([]);
+  });
+
+  it("dedupes a broken token cited twice", () => {
+    const broken = `sig_${"0".repeat(16)}`;
+    expect(parseCitationTokens(`${broken} and ${broken}.`)).toEqual([
+      { signal_id: broken, malformed: true },
+    ]);
+  });
+});
+
+describe("collectInlineCitations", () => {
+  it("returns a broken id in text as a citation, not the no-tokens error", () => {
+    const broken = `sig_${"0".repeat(16)}`;
+    expect(collectInlineCitations({ text: `Broken: ${broken}.` })).toEqual({
+      ok: true,
+      cited: [{ signal_id: broken, malformed: true, sources: ["text"] }],
+    });
+  });
+
+  it("keeps the no-tokens error for text with no id-like token", () => {
+    const collected = collectInlineCitations({
+      text: "sig_made_up and sig_handler",
+    });
+    expect(collected.ok).toBe(false);
+    if (!collected.ok)
+      expect(collected.error).toContain("no citation tokens found");
+  });
+});
+
 describe("collectCitations", () => {
   it("keeps first-cited order and merges sources per id", () => {
     const cited = collectCitations([
@@ -137,6 +203,27 @@ describe("classifyCitations", () => {
       status: "unknown",
       reason: "not-in-surface",
       sources: ["review.md"],
+    });
+  });
+
+  it("marks a malformed citation unknown (malformed)", () => {
+    const surface = makeSurface();
+    const [citation] = classifyCitations({
+      surface,
+      current: evidenceOf(surface),
+      cited: [
+        {
+          signal_id: `sig_${"0".repeat(16)}`,
+          malformed: true,
+          sources: ["text"],
+        },
+      ],
+    });
+    expect(citation).toEqual({
+      signal_id: `sig_${"0".repeat(16)}`,
+      status: "unknown",
+      reason: "malformed",
+      sources: ["text"],
     });
   });
 
@@ -212,6 +299,24 @@ describe("classifyCitations", () => {
 });
 
 describe("buildVerifyReport", () => {
+  it("counts a malformed citation as unknown and fails the run", () => {
+    const report = buildVerifyReport({
+      surface: "s.json",
+      surface_version: 1,
+      citations: [
+        {
+          signal_id: `sig_${"0".repeat(16)}`,
+          status: "unknown",
+          reason: "malformed",
+          sources: ["text"],
+        },
+      ],
+    });
+    expect(report.ok).toBe(false);
+    expect(report.counts).toEqual({ total: 1, valid: 0, stale: 0, unknown: 1 });
+    expect(citationExitCode(report)).toBe(1);
+  });
+
   it("counts statuses and fails the run on stale or unknown", () => {
     const valid = {
       signal_id: "sig_a",

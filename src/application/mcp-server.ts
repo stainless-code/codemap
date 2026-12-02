@@ -313,7 +313,7 @@ function registerVerifyTool(server: McpServer): void {
     "verify",
     withToolAnnotations("verify", {
       description:
-        "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, or row gone). Stale or unknown citations are a result, not an error; bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
+        "Check citations against a decision surface from `decision_surface`. Pass the surface inline (`surface`), plus `cite` (`signal_id` values) and/or `text` (scanned for `sig_` tokens, the `--doc` twin). Returns the same report `codemap verify --json` prints: each citation `valid` (row present, evidence unchanged), `stale` (row present, evidence changed) or `unknown` (id not in the surface, row gone, or a broken id in `text`). Stale or unknown citations are a result, not an error; bad input returns a clear error naming `cite`/`text`. Over HTTP, `verify` requests allow up to 16 MiB; every other tool caps at 1 MiB.",
       inputSchema: verifyArgsSchema,
     }),
     async (args) =>

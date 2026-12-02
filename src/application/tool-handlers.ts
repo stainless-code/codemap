@@ -650,11 +650,12 @@ export interface VerifyArgs {
 /**
  * Check citations against an inline decision surface and return the same
  * report `codemap verify --json` prints (issue #339). `stale` / `unknown`
- * citations are a normal result, not an error; only bad input (no
- * citations, malformed id, invalid surface, params that no longer bind,
- * a re-run failure) is a client error, with a message naming the tool's
- * inputs (`cite` / `text`). Takes no path: the surface arrives inline
- * and `text` is scanned, never read from disk. The recorded SQL replays
+ * citations are a normal result, not an error — including a broken `sig_`
+ * token in `text`, reported `unknown` with reason `malformed`; only bad
+ * input (no citations, malformed `cite`, invalid surface, params that no
+ * longer bind, a re-run failure) is a client error, with a message naming
+ * the tool's inputs (`cite` / `text`). Takes no path: the surface arrives
+ * inline and `text` is scanned, never read from disk. The recorded SQL replays
  * under the same read-only guards the CLI uses (`rerunSurfaceRows` →
  * `withQueryRows`), so hostile surfaces cannot write.
  */
