@@ -1,5 +1,4 @@
 import type { GateConfig } from "../config";
-import { closeDb, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import {
   filterRowsByChangedFiles,
@@ -20,9 +19,10 @@ import {
   normaliseRecipeParams,
   withSignalIds,
 } from "./decision-surface";
+import { withQueryRows } from "./index-engine";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
-import { attachActions, executeQuery } from "./query-engine";
+import { attachActions } from "./query-engine";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
@@ -47,39 +47,6 @@ export interface GateEnvelope {
 
 function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
-}
-
-/** Attach surface-equal `signal_id` / `evidence_hash` from the raw query rows. */
-function withGateSignalIds(opts: {
-  name: string;
-  source: string;
-  rows: Record<string, unknown>[];
-  recipeId: string | null;
-  sql: string;
-  signalParams: Record<string, string>;
-  signalIdentity: readonly string[] | undefined;
-}): Record<string, unknown>[] {
-  const db = openReadonlyDb();
-  try {
-    db.run("PRAGMA query_only = 1");
-    const fileHashes = getFileHashesForRows(db, opts.rows);
-    try {
-      return withSignalIds({
-        rows: opts.rows,
-        recipeId: opts.recipeId,
-        sql: opts.sql,
-        params: opts.signalParams,
-        identity: opts.signalIdentity,
-        fileHashes,
-      });
-    } catch (error) {
-      throw new Error(
-        `Gate "${opts.name}" ${opts.source}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  } finally {
-    closeDb(db, { readonly: true });
-  }
 }
 
 /**
@@ -144,7 +111,6 @@ export function assertBaseSnapshotGateAllowed(
 
 function evaluateGate(
   gate: GateConfig,
-  root: string,
   baseDb: CodemapDatabase | undefined,
   changedFiles: Set<string> | undefined,
 ): GateEnvelope["gates"][number] {
@@ -180,12 +146,23 @@ function evaluateGate(
     signalIdentity = getQueryRecipeIdentity(recipe);
   }
 
-  const result = executeQuery({ sql, root, bindValues });
-  if ("error" in result)
-    throw new Error(`Gate "${name}" ${source}: ${result.error}`);
-  if (!Array.isArray(result))
-    throw new Error(`Gate "${name}" ${source}: expected a row array.`);
-  let rows = result;
+  let rows: unknown[];
+  let fileHashes: ReadonlyMap<string, string>;
+  try {
+    // One snapshot: an index commit in between would pair rows with the wrong hashes.
+    [rows, fileHashes] = withQueryRows(
+      sql,
+      bindValues,
+      (found, db): [unknown[], ReadonlyMap<string, string>] => [
+        found,
+        getFileHashesForRows(db, found),
+      ],
+    );
+  } catch (error) {
+    throw new Error(
+      `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   if (gate.scope === "introduced" && baseDb !== undefined) {
     try {
       const identity =
@@ -215,17 +192,14 @@ function evaluateGate(
   }
   if (!rows.every(isGateRow))
     throw new Error(`Gate "${name}" ${source}: expected row objects.`);
-  if (rows.length > 0) {
-    rows = withGateSignalIds({
-      name,
-      source,
-      rows: rows as Record<string, unknown>[],
-      recipeId: recipe ?? null,
-      sql,
-      signalParams,
-      signalIdentity,
-    });
-  }
+  rows = withSignalIds({
+    rows,
+    recipeId: recipe ?? null,
+    sql,
+    params: signalParams,
+    identity: signalIdentity,
+    fileHashes,
+  });
   if (recipe !== undefined) {
     const actions = getQueryRecipeActionsRendered(recipe, params);
     if (actions !== undefined && actions.length > 0) {
@@ -255,7 +229,7 @@ export async function runGates(
   let changedFiles: Set<string> | undefined;
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const gates = config.map((gate) =>
-      evaluateGate(gate, root, baseDb, changedFiles),
+      evaluateGate(gate, baseDb, changedFiles),
     );
     const failed = gates.filter((gate) => gate.status === "fail");
     const status = failed.some((gate) => gate.level === "error")
