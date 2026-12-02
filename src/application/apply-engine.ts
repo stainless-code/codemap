@@ -151,7 +151,7 @@ function evidenceHint(conflicts: readonly ConflictRow[]): string | undefined {
   const refused = conflicts.filter((c) => EVIDENCE_REASONS.has(c.reason));
   if (refused.length === 0) return undefined;
   if (refused.some((c) => c.reason === "evidence unverifiable")) {
-    return `codemap apply: ${refused.length} row(s) carry an evidence_hash this run cannot check — no index is available, or a cited file is not in it. Build or refresh the index with \`codemap\`, re-run the recipe, and apply the fresh rows.`;
+    return `codemap apply: ${refused.length} row(s) carry an evidence_hash this run cannot check — no index is available, or a cited path is not an indexed file. Build or refresh the index with \`codemap\`; if a cited path is spelled differently from the index (e.g. \`./src/a.ts\` for \`src/a.ts\`), fix the recipe to emit indexed project-relative paths. Then re-run the recipe and apply the fresh rows.`;
   }
   return `codemap apply: ${refused.length} row(s) are anchored to evidence that changed. Re-run the recipe (or \`codemap query --surface\`) against the current index and apply the fresh rows.`;
 }
