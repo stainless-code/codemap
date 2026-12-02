@@ -1,8 +1,8 @@
 [
   {
-    "total_calls": 75,
-    "resolved_calls": 49,
-    "method_calls_deferred": 24,
+    "total_calls": 89,
+    "resolved_calls": 51,
+    "method_calls_deferred": 36,
     "unresolved_queue": 2,
     "residual_meta": "2"
   }

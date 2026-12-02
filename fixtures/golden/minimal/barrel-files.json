@@ -24,6 +24,14 @@
     "exports": 4
   },
   {
+    "file_path": "src/bench/clone-block-a.ts",
+    "exports": 3
+  },
+  {
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "exports": 2
+  },
+  {
     "file_path": "src/bench/rename-complete/lib.ts",
     "exports": 2
   },
@@ -69,14 +77,6 @@
   },
   {
     "file_path": "src/api/decorated.ts",
-    "exports": 1
-  },
-  {
-    "file_path": "src/bench/duplicate-body-a.ts",
-    "exports": 1
-  },
-  {
-    "file_path": "src/bench/duplicate-body-b.ts",
     "exports": 1
   }
 ]

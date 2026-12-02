@@ -7,8 +7,8 @@
   },
   {
     "path": "README.md",
-    "line_count": 61,
-    "size": 10239,
+    "line_count": 62,
+    "size": 10537,
     "language": "md"
   },
   {
@@ -36,6 +36,18 @@
     "language": "json"
   },
   {
+    "path": ".codemap/config.json",
+    "line_count": 29,
+    "size": 557,
+    "language": "json"
+  },
+  {
+    "path": "src/bench/clone-block-a.ts",
+    "line_count": 29,
+    "size": 671,
+    "language": "ts"
+  },
+  {
     "path": "src/utils/date.ts",
     "line_count": 29,
     "size": 684,
@@ -51,6 +63,12 @@
     "path": "src/__tests__/smoke.test.ts",
     "line_count": 26,
     "size": 489,
+    "language": "ts"
+  },
+  {
+    "path": "src/bench/clone-block-b.ts",
+    "line_count": 26,
+    "size": 688,
     "language": "ts"
   },
   {
@@ -102,21 +120,9 @@
     "language": "ts"
   },
   {
-    "path": "src/types/heritage-qualified.ts",
+    "path": "src/bench/clone-under-threshold.ts",
     "line_count": 14,
-    "size": 249,
-    "language": "ts"
-  },
-  {
-    "path": "src/bench/rename-complete/lib.ts",
-    "line_count": 13,
-    "size": 405,
-    "language": "ts"
-  },
-  {
-    "path": "src/orphan.ts",
-    "line_count": 13,
-    "size": 347,
+    "size": 498,
     "language": "ts"
   }
 ]

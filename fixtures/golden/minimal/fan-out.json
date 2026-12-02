@@ -38,9 +38,5 @@
   {
     "from_path": "src/bench/homonym-consumer-b.ts",
     "deps": 1
-  },
-  {
-    "from_path": "src/bench/jsx-member-gap.tsx",
-    "deps": 1
   }
 ]

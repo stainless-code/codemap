@@ -1,9 +1,9 @@
 [
   {
-    "files": 56,
-    "symbols": 135,
-    "imports": 32,
+    "files": 59,
+    "symbols": 160,
+    "imports": 33,
     "components": 6,
-    "dependencies": 34
+    "dependencies": 35
   }
 ]
