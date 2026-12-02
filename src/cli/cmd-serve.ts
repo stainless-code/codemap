@@ -212,9 +212,14 @@ wrapper):
   POST /tool/query_batch
   POST /tool/query_recipe
   POST /tool/audit
+  POST /tool/gate
+  POST /tool/decision_surface
+  POST /tool/verify                   Body limit 16 MiB (other tools 1 MiB).
   POST /tool/save_baseline
   POST /tool/list_baselines
   POST /tool/drop_baseline
+  POST /tool/ingest_coverage
+  POST /tool/ingest_churn
   POST /tool/context
   POST /tool/validate
   POST /tool/show
@@ -225,6 +230,8 @@ wrapper):
   POST /tool/explore
   POST /tool/node
   POST /tool/apply
+  POST /tool/apply_rows
+  POST /tool/apply_diff_input
   GET  /health                        Liveness probe (auth-exempt).
   GET  /tools                         Tool catalog.
   GET  /resources                     Resource catalog.

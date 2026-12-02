@@ -33,6 +33,8 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | `affected`          | Changed sources → tests                                              |
 | `audit`             | Drift vs git `base` and/or baseline prefix / per-delta baselines     |
 | `gate`              | Evaluate gates defined in project config                            |
+| `decision_surface`  | Result rows with a stable `signal_id` for citing findings            |
+| `verify`            | Check cited `signal_id`s against a decision surface                  |
 | `save_baseline`     | Snapshot rows (`{name, sql? \| recipe?}`)                            |
 | `list_baselines`    | Saved baselines                                                      |
 | `drop_baseline`     | Delete a baseline by name                                            |
@@ -54,6 +56,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Neighborhood                 | `explore` / `node`           | `symbol-neighborhood`                |
 | Tests to run                 | `affected`                   | `affected-tests`                     |
 | Drift vs baseline / base     | `audit`                      | —                                    |
+| Cite and check findings      | `decision_surface` / `verify` | —                                   |
 | Save / list / drop baseline  | `save_baseline` / `list_baselines` / `drop_baseline` | —              |
 | Freshness / bootstrap        | `context` / `validate`       | —                                    |
 | Coverage / churn ingest      | `ingest_coverage` / `ingest_churn` | —                              |
@@ -74,6 +77,20 @@ Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).
 Call `gate` over MCP or send the same arguments as JSON to `POST /tool/gate`. Both accept an optional `base` git ref for introduced or changed scopes and an optional `format` of `json`, `sarif`, `annotations`, or `markdown`. The default JSON payload matches `codemap gate --json`. A failed threshold appears in the verdict. HTTP returns status 200 for a completed evaluation, with `application/sarif+json` for SARIF and `text/plain` for annotations and markdown.
 
 The programmatic API accepts the same arguments in `await codemap.gate({ base: "origin/main" })` after `createCodemap()`. It returns the JSON envelope by default or a string for formatted output.
+
+## Citing findings
+
+1. Call `decision_surface` with `recipe` (and optional `params`) or with `sql`. Add `changed_since` to keep only rows in files changed since a git ref. The tool returns the decision surface, and every row has a `signal_id`.
+2. Cite findings by `signal_id`.
+3. Before posting, call `verify` with that `surface` and the ids in `cite`, or the review text in `text` (it is scanned for `sig_` ids).
+
+| Result    | Meaning                                                    | What to do                                       |
+| --------- | ---------------------------------------------------------- | ------------------------------------------------ |
+| `valid`   | The row is there and its evidence is unchanged             | Post it                                          |
+| `stale`   | The cited code changed                                     | Make a new surface, read it, and verify that one |
+| `unknown` | The id isn't in the surface, or the row is no longer there | Cite an id from a new surface                    |
+
+Copy ids whole: a shortened or misspelled id in `text` is skipped, while one in `cite` is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
 
 ## Resources
 

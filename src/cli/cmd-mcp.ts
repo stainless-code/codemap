@@ -85,7 +85,7 @@ Spawns an MCP (Model Context Protocol) server on stdio. Designed to be
 launched by an agent host (Claude Code, Cursor, Codex, generic MCP
 clients) — JSON-RPC on stdin/stdout, logs on stderr.
 
-Tools (21; snake_case — mirrors CLI verbs where a shell twin exists):
+Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
   query                One read-only SQL statement (optional \`baseline\` for row diff;
                        incompatible with non-json \`format\` / \`group_by\`).
   query_batch          N statements in one round-trip (CLI: codemap query batch).
@@ -93,6 +93,9 @@ Tools (21; snake_case — mirrors CLI verbs where a shell twin exists):
                        optional \`baseline\` for row diff (\`actions\` on \`added\` only;
                        incompatible with non-json \`format\` / \`group_by\`).
   audit                Structural-drift audit ({head, deltas} envelope).
+  gate                 Evaluate the gates defined in project config.
+  decision_surface     Result rows with a stable signal_id for citing (no file).
+  verify               Check cited signal_ids against a decision surface.
   save_baseline        Snapshot rows under a name (sql or recipe).
   list_baselines       Catalog of saved baselines.
   drop_baseline        Delete a baseline.
