@@ -4,18 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { hashContent } from "../hash";
+import { openCodemapDatabase } from "../sqlite-db";
 import {
   buildDecisionSurface,
   citedColumns,
   computeEvidenceHash,
   computeSignalId,
   DECISION_SURFACE_VERSION,
+  getFileHashesForPaths,
   normaliseRecipeParams,
   readDecisionSurface,
   referencedFiles,
   serialiseDecisionSurface,
   signalRecipeKey,
   stableStringify,
+  withSignalIds,
   writeDecisionSurfaceFile,
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
@@ -364,6 +367,105 @@ describe("surface file", () => {
       expect(() => readDecisionSurface(path)).toThrow(/version 999/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("withSignalIds (gate rows)", () => {
+  const HASHES = new Map([["src/a.ts", "hash-a"]]);
+
+  it("shares one id for rows with the same key but keeps each row's own evidence", () => {
+    const out = withSignalIds({
+      rows: [
+        { file_path: "src/a.ts", name: "entry", kind: "function" },
+        { file_path: "src/a.ts", name: "entry", kind: "class" },
+      ],
+      recipeId: "r",
+      sql: "SELECT file_path, name, kind FROM symbols",
+      params: {},
+      identity: ["name"],
+      fileHashes: HASHES,
+    });
+    expect(out[0]!.signal_id).toBe(out[1]!.signal_id);
+    expect(out[0]!.evidence_hash).not.toBe(out[1]!.evidence_hash);
+    // Both equal the surface builder's ids for the same rows.
+    const doc = buildDecisionSurface({
+      recipeId: "r",
+      sql: "SELECT file_path, name, kind FROM symbols",
+      identity: ["name"],
+      params: {},
+      param_order: [],
+      rows: [
+        { file_path: "src/a.ts", name: "entry", kind: "function" },
+        { file_path: "src/a.ts", name: "entry", kind: "class" },
+      ],
+      fileHashes: HASHES,
+      index: INDEX,
+    });
+    expect(out[0]!.signal_id).toBe(doc.rows[0]!.signal_id);
+    expect(out[0]!.evidence_hash).toBe(doc.rows[0]!.evidence_hash);
+    expect(out[1]!.signal_id).toBe(doc.rows[1]!.signal_id);
+    expect(out[1]!.evidence_hash).toBe(doc.rows[1]!.evidence_hash);
+  });
+
+  it("overwrites a clashing recipe signal_id instead of keeping it", () => {
+    const out = withSignalIds({
+      rows: [{ name: "entry", signal_id: "spoofed", evidence_hash: "spoofed" }],
+      recipeId: "clash",
+      sql: "SELECT name FROM symbols",
+      params: {},
+      identity: ["name"],
+      fileHashes: new Map(),
+    });
+    expect(out[0]!.signal_id).toBe(
+      computeSignalId({
+        recipeId: "clash",
+        sql: "SELECT name FROM symbols",
+        params: {},
+        rowKey: '{"name":"entry"}',
+      }),
+    );
+    expect(out[0]!.signal_id).not.toBe("spoofed");
+    expect(out[0]!.evidence_hash).not.toBe("spoofed");
+  });
+});
+
+describe("getFileHashesForPaths", () => {
+  it("returns hashes only for the requested paths and `null` behaviour for missing", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      db.run(
+        "CREATE TABLE files (path TEXT PRIMARY KEY, content_hash TEXT NOT NULL)",
+      );
+      db.run(
+        "INSERT INTO files VALUES ('src/a.ts', 'hash-a'), ('src/b.ts', 'hash-b')",
+      );
+      expect(
+        [...getFileHashesForPaths(db, ["src/a.ts", "src/missing.ts"])].sort(),
+      ).toEqual([["src/a.ts", "hash-a"]]);
+      expect([...getFileHashesForPaths(db, [])]).toEqual([]);
+      expect([...getFileHashesForPaths(db, ["src/a.ts", "src/a.ts"])]).toEqual([
+        ["src/a.ts", "hash-a"],
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("chunks past the variable limit without one query per row", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      db.run(
+        "CREATE TABLE files (path TEXT PRIMARY KEY, content_hash TEXT NOT NULL)",
+      );
+      const params = Array.from({ length: 1200 }, (_, i) => `src/f${i}.ts`);
+      for (const p of params)
+        db.run("INSERT INTO files VALUES (?, ?)", [p, `hash-${p}`]);
+      const got = getFileHashesForPaths(db, params);
+      expect(got.size).toBe(1200);
+      expect(got.get("src/f1199.ts")).toBe("hash-src/f1199.ts");
+    } finally {
+      db.close();
     }
   });
 });

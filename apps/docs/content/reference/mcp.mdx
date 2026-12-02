@@ -74,9 +74,9 @@ Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).
 
 ## Gate evaluation
 
-Call `gate` over MCP or send the same arguments as JSON to `POST /tool/gate`. Both accept an optional `base` git ref for introduced or changed scopes and an optional `format` of `json`, `sarif`, `annotations`, or `markdown`. The default JSON payload matches `codemap gate --json`. A failed threshold appears in the verdict. HTTP returns status 200 for a completed evaluation, with `application/sarif+json` for SARIF and `text/plain` for annotations and markdown.
+Call `gate` over MCP or send the same arguments as JSON to `POST /tool/gate`. Both accept an optional `base` git ref for introduced or changed scopes and an optional `format` of `json`, `sarif`, `annotations`, or `markdown`. The default JSON payload matches `codemap gate --json`. Every row carries `signal_id` and `evidence_hash`, equal to what `decision_surface` gives for the same recipe or SQL, the same params (defaults included), and the same row. With `format: "sarif"`, each result carries both values in `partialFingerprints` — rule ids, levels, locations, and messages stay as they were. With `format: "annotations"` and `"markdown"`, each listed finding shows its `signal_id` so `verify` finds it in that text. A failed threshold appears in the verdict. HTTP returns status 200 for a completed evaluation, with `application/sarif+json` for SARIF and `text/plain` for annotations and markdown.
 
-The programmatic API accepts the same arguments in `await codemap.gate({ base: "origin/main" })` after `createCodemap()`. It returns the JSON envelope by default or a string for formatted output.
+The programmatic API accepts the same arguments in `await codemap.gate({ base: "origin/main" })` after `createCodemap()`. It returns the JSON envelope by default or a string for formatted output. Cite gate findings the same way as surface findings: build the surface with `decision_surface` for the gate's recipe or SQL and params, then `verify` with the ids from `gate`.
 
 ## Citing findings
 
@@ -90,7 +90,7 @@ The programmatic API accepts the same arguments in `await codemap.gate({ base: "
 | `stale`   | The cited code changed                                     | Make a new surface, read it, and verify that one |
 | `unknown` | The id is malformed, not in the surface, or the row is no longer there | Cite an id from a new surface, or drop the finding if it is gone |
 
-Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). A broken id in `text` — a truncated, lengthened, uppercased or mistyped `sig_` token — is reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are ignored, and a malformed `cite` is an error. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. If there is no valid or broken id to check, the call is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
+Copy ids whole. An id has `sig_` and 32 characters (`0-9`, `a-f`). Most broken ids in `text` — a truncated, lengthened, uppercased or mistyped `sig_` token — are reported `unknown` with `reason: "malformed"` instead of being skipped; ordinary words like `sig_made_up` are ignored, and a malformed `cite` is an error. Some broken ids can't be told from ordinary words, such as one cut to fewer than 8 characters after `sig_` or split by other punctuation, so always copy the whole id. If there is no valid or broken id to check, the call is an error. `stale` and `unknown` are results, not errors. Neither tool takes a file path. Over HTTP, `verify` accepts a body of up to 16 MiB, and the other tools accept 1 MiB. CLI twins: `codemap query --surface` and `codemap verify` — see [CLI](/reference/cli).
 
 ## Resources
 

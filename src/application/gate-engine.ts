@@ -1,4 +1,5 @@
 import type { GateConfig } from "../config";
+import { closeDb, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import {
   filterRowsByChangedFiles,
@@ -14,6 +15,11 @@ import {
   resolveMergeBase,
   withWorktreeSnapshot,
 } from "./audit-worktree";
+import {
+  getFileHashesForRows,
+  normaliseRecipeParams,
+  withSignalIds,
+} from "./decision-surface";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import { attachActions, executeQuery } from "./query-engine";
@@ -41,6 +47,39 @@ export interface GateEnvelope {
 
 function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
+}
+
+/** Attach surface-equal `signal_id` / `evidence_hash` from the raw query rows. */
+function withGateSignalIds(opts: {
+  name: string;
+  source: string;
+  rows: Record<string, unknown>[];
+  recipeId: string | null;
+  sql: string;
+  signalParams: Record<string, string>;
+  signalIdentity: readonly string[] | undefined;
+}): Record<string, unknown>[] {
+  const db = openReadonlyDb();
+  try {
+    db.run("PRAGMA query_only = 1");
+    const fileHashes = getFileHashesForRows(db, opts.rows);
+    try {
+      return withSignalIds({
+        rows: opts.rows,
+        recipeId: opts.recipeId,
+        sql: opts.sql,
+        params: opts.signalParams,
+        identity: opts.signalIdentity,
+        fileHashes,
+      });
+    } catch (error) {
+      throw new Error(
+        `Gate "${opts.name}" ${opts.source}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } finally {
+    closeDb(db, { readonly: true });
+  }
 }
 
 /**
@@ -117,6 +156,8 @@ function evaluateGate(
 
   const source = recipe === undefined ? "sql" : "recipe";
   let bindValues;
+  let signalParams: Record<string, string> = {};
+  let signalIdentity: readonly string[] | undefined;
   if (recipe === undefined) {
     try {
       validateRecipeSql(name, "gates config", sql);
@@ -126,14 +167,17 @@ function evaluateGate(
       );
     }
   } else {
+    const declared = getQueryRecipeParams(recipe);
     const resolved = resolveRecipeParams({
       recipeId: recipe,
-      declared: getQueryRecipeParams(recipe),
+      declared,
       provided: params,
     });
     if (!resolved.ok)
       throw new Error(`Gate "${name}" params: ${resolved.error}`);
     bindValues = resolved.values;
+    signalParams = normaliseRecipeParams(declared, resolved.values);
+    signalIdentity = getQueryRecipeIdentity(recipe);
   }
 
   const result = executeQuery({ sql, root, bindValues });
@@ -169,17 +213,35 @@ function evaluateGate(
     );
     rows = filterRowsByChangedFiles(located, changedFiles);
   }
+  if (!rows.every(isGateRow))
+    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
+  if (rows.length > 0) {
+    rows = withGateSignalIds({
+      name,
+      source,
+      rows: rows as Record<string, unknown>[],
+      recipeId: recipe ?? null,
+      sql,
+      signalParams,
+      signalIdentity,
+    });
+  }
   if (recipe !== undefined) {
     const actions = getQueryRecipeActionsRendered(recipe, params);
     if (actions !== undefined && actions.length > 0) {
       rows = rows.map((row) => attachActions(row, actions));
     }
   }
-  if (!rows.every(isGateRow))
-    throw new Error(`Gate "${name}" ${source}: expected row objects.`);
   const count = rows.length;
   const status = count > max ? "fail" : "pass";
-  return { name, level, status, count, max, rows };
+  return {
+    name,
+    level,
+    status,
+    count,
+    max,
+    rows: rows as Record<string, unknown>[],
+  };
 }
 
 export async function runGates(

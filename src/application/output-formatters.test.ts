@@ -25,6 +25,7 @@ import {
   formatDiff,
   formatDiffJson,
   formatAnnotations,
+  formatGateSarif,
   formatMermaid,
   formatSarif,
   hasLocatableRows,
@@ -1232,5 +1233,96 @@ describe("escapeAnnotationData / escapeAnnotationProperty", () => {
   it("both: empty string round-trips", () => {
     expect(escapeAnnotationData("")).toBe("");
     expect(escapeAnnotationProperty("")).toBe("");
+  });
+});
+
+describe("gate signal ids in output formatters", () => {
+  const ID = "sig_0123456789abcdef0123456789abcdef";
+  const HASH = "a".repeat(64);
+
+  it("leaves ordinary query output alone when a query has its own id columns", () => {
+    const row = {
+      file_path: "a.ts",
+      line_start: 5,
+      name: "foo",
+      signal_id: "mine",
+      evidence_hash: "h",
+    };
+    const message = "foo: signal_id=mine, evidence_hash=h";
+    expect(buildMessageText(row)).toBe(message);
+    const result = JSON.parse(formatSarif({ rows: [row], recipeId: "x" }))
+      .runs[0].results[0];
+    expect(result.message.text).toBe(message);
+    expect(result.partialFingerprints).toBeUndefined();
+    expect(formatAnnotations({ rows: [row], recipeId: "x" })).toBe(
+      `::notice file=a.ts,line=5::${message}`,
+    );
+    const audit = JSON.parse(formatAuditSarif([{ key: "files", added: [row] }]))
+      .runs[0].results[0];
+    expect(audit.message.text).toBe(message);
+    expect(audit.partialFingerprints).toBeUndefined();
+  });
+
+  it("puts both ids in partialFingerprints for formatGateSarif only when present", () => {
+    const gateDoc = JSON.parse(
+      formatGateSarif([
+        {
+          name: "block",
+          level: "error",
+          rows: [
+            {
+              file_path: "a.ts",
+              name: "foo",
+              signal_id: ID,
+              evidence_hash: HASH,
+            },
+          ],
+        },
+      ]),
+    );
+    const gateResult = gateDoc.runs[0].results[0];
+    expect(gateResult.ruleId).toBe("codemap.gate.block");
+    expect(gateResult.level).toBe("error");
+    expect(gateResult.message.text).toBe("block: foo");
+    expect(gateResult.partialFingerprints).toEqual({
+      signal_id: ID,
+      evidence_hash: HASH,
+    });
+
+    const plainDoc = JSON.parse(
+      formatGateSarif([
+        {
+          name: "plain",
+          level: "warning",
+          rows: [{ file_path: "a.ts", name: "foo" }],
+        },
+      ]),
+    );
+    expect(plainDoc.runs[0].results[0].partialFingerprints).toBeUndefined();
+  });
+
+  it("appends the whole id in annotations and keeps percent escaping", () => {
+    expect(
+      formatAnnotations({
+        rows: [{ file_path: "a.ts", line_start: 1, name: "x", signal_id: ID }],
+        recipeId: "x",
+        messagePrefix: "gate",
+      }),
+    ).toBe(`::notice file=a.ts,line=1::gate: x ${ID}`);
+    expect(
+      formatAnnotations({
+        rows: [
+          { file_path: "a.ts", line_start: 1, name: "50%", signal_id: ID },
+        ],
+        recipeId: "x",
+        messagePrefix: "gate",
+      }),
+    ).toBe(`::notice file=a.ts,line=1::gate: 50%25 ${ID}`);
+    expect(
+      formatAnnotations({
+        rows: [{ file_path: "a.ts", name: "x" }],
+        recipeId: "x",
+      }),
+    ).toBe("::notice file=a.ts::x");
   });
 });

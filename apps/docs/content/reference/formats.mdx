@@ -27,4 +27,4 @@ codemap query --recipe boundary-violations --format badge --badge-style json
 codemap audit --base origin/main --format sarif
 ```
 
-`rule.id` is `codemap.<recipe-id>` (or `codemap.adhoc`). SARIF / annotations / codeclimate / badge auto-detect path columns (`file_path` / `path` / `to_path` / `from_path`). CI wiring: [GitHub Action](/guides/github-action).
+`rule.id` is `codemap.<recipe-id>` (or `codemap.adhoc`). SARIF / annotations / codeclimate / badge auto-detect path columns (`file_path` / `path` / `to_path` / `from_path`). Gate SARIF results also carry the gate row's `signal_id` and `evidence_hash` in `partialFingerprints`; gate annotations and gate markdown list each finding's `signal_id` in the text, so [verify](/reference/cli#verify) finds it. Gate messages, rule ids, levels, and locations are unchanged. CI wiring: [GitHub Action](/guides/github-action).

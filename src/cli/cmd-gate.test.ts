@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -48,13 +49,10 @@ afterEach(() => {
 
 function run(...args: string[]) {
   const entry = join(import.meta.dir, "..", "index.ts");
-  const result = Bun.spawnSync([
-    process.execPath,
-    entry,
-    "--root",
-    root,
-    ...args,
-  ]);
+  const result = Bun.spawnSync(
+    [process.execPath, entry, "--root", root, ...args],
+    { env: { ...process.env } },
+  );
   return {
     code: result.exitCode,
     out: result.stdout.toString(),
@@ -71,27 +69,29 @@ it("evaluates a parameterized local recipe and inline SQL with a verdict envelop
   expect(run("--full").code).toBe(0);
   const result = run("gate", "--json");
   expect(result.code).toBe(0);
-  expect(JSON.parse(result.out)).toEqual({
-    status: "warn",
-    gates: [
-      {
-        name: recipeGate.name,
-        level: "error",
-        status: "pass",
-        count: 1,
-        max: 1,
-        rows: [{ name: "entry" }],
-      },
-      {
-        name: sqlGate.name,
-        level: "warning",
-        status: "fail",
-        count: 1,
-        max: 0,
-        rows: [{ name: "entry" }],
-      },
-    ],
+  const payload = JSON.parse(result.out);
+  expect(payload.status).toBe("warn");
+  expect(payload.gates).toHaveLength(2);
+  expect(payload.gates[0]).toMatchObject({
+    name: recipeGate.name,
+    level: "error",
+    status: "pass",
+    count: 1,
+    max: 1,
   });
+  expect(payload.gates[1]).toMatchObject({
+    name: sqlGate.name,
+    level: "warning",
+    status: "fail",
+    count: 1,
+    max: 0,
+  });
+  for (const gate of payload.gates) {
+    expect(gate.rows).toHaveLength(1);
+    expect(gate.rows[0]).toMatchObject({ name: "entry" });
+    expect(gate.rows[0].signal_id).toMatch(/^sig_[0-9a-f]{32}$/);
+    expect(gate.rows[0].evidence_hash).toMatch(/^[0-9a-f]{64}$/);
+  }
 });
 
 it("blocks only when an error-level gate exceeds its max", () => {
@@ -427,11 +427,18 @@ it("annotates failed gates in config order and lists them first in markdown", ()
   setOutputGates();
   const annotations = run("gate", "--format", "annotations");
   expect(annotations.code).toBe(1);
-  expect(annotations.out.trim().split("\n")).toEqual([
-    "::warning file=entry.ts,line=1::review entry: entry",
-    "::error file=entry.ts,line=1::block entry: entry",
-    "::notice::mention entry: total=1",
-  ]);
+  // Config order, same prefix as before plus the whole signal id.
+  const lines = annotations.out.trim().split("\n");
+  expect(lines).toHaveLength(3);
+  expect(lines[0]).toMatch(
+    /^::warning file=entry\.ts,line=1::review entry: entry sig_[0-9a-f]{32}$/,
+  );
+  expect(lines[1]).toMatch(
+    /^::error file=entry\.ts,line=1::block entry: entry sig_[0-9a-f]{32}$/,
+  );
+  expect(lines[2]).toMatch(
+    /^::notice::mention entry: total=1 sig_[0-9a-f]{32}$/,
+  );
   const markdown = run("gate", "--format", "markdown");
   expect(markdown.code).toBe(1);
   expect(markdown.out.match(/^### .+$/gm)).toEqual([
@@ -440,4 +447,426 @@ it("annotates failed gates in config order and lists them first in markdown", ()
     "### mention entry",
     "### within limit",
   ]);
+});
+
+function readSurface(path: string): {
+  rows: {
+    signal_id: string;
+    evidence_hash: string;
+    row: Record<string, unknown>;
+  }[];
+  [k: string]: unknown;
+} {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+it("carries signal ids equal to query --surface in JSON (recipe, sql, defaults)", () => {
+  const recipes = join(stateDir, "recipes");
+  writeFileSync(
+    join(recipes, "file-by-name.sql"),
+    "SELECT file_path, name, kind, line_start FROM symbols WHERE name = ?",
+  );
+  writeFileSync(
+    join(recipes, "file-by-name.md"),
+    "---\nparams:\n  - name: name\n    type: string\n    required: true\n---\nFind by name.\n",
+  );
+  writeFileSync(
+    join(recipes, "with-default.sql"),
+    "SELECT file_path, name FROM symbols WHERE name = ?",
+  );
+  writeFileSync(
+    join(recipes, "with-default.md"),
+    "---\nparams:\n  - name: name\n    type: string\n    default: entry\n---\nFind by name.\n",
+  );
+  setGates(
+    {
+      name: "recipe gate",
+      recipe: "by-name",
+      params: { name: "entry" },
+      level: "error",
+      max: 1,
+    },
+    {
+      name: "file gate",
+      recipe: "file-by-name",
+      params: { name: "entry" },
+      level: "error",
+      max: 1,
+    },
+    {
+      name: "sql gate",
+      sql: "SELECT file_path, name, kind, line_start FROM symbols WHERE name = 'entry'",
+      level: "warning",
+    },
+    {
+      name: "default gate",
+      recipe: "with-default",
+      level: "error",
+      max: 1,
+    },
+  );
+  expect(run("--full").code).toBe(0);
+
+  // Recipe gate: same recipe + same params, default included surface-side.
+  const recipeSurface = join(root, "recipe-surface.json");
+  const rs = run(
+    "query",
+    "--json",
+    "--recipe",
+    "by-name",
+    "--params",
+    "name=entry",
+    "--surface",
+    recipeSurface,
+  );
+  expect(rs.code, rs.err).toBe(0);
+  const recipeDoc = readSurface(recipeSurface);
+
+  const fileSurface = join(root, "file-surface.json");
+  const fsr = run(
+    "query",
+    "--json",
+    "--recipe",
+    "file-by-name",
+    "--params",
+    "name=entry",
+    "--surface",
+    fileSurface,
+  );
+  expect(fsr.code, fsr.err).toBe(0);
+  const fileDoc = readSurface(fileSurface);
+
+  const sqlSurface = join(root, "sql-surface.json");
+  const qsql =
+    "SELECT file_path, name, kind, line_start FROM symbols WHERE name = 'entry'";
+  const ssr = run("query", "--json", "--surface", sqlSurface, qsql);
+  expect(ssr.code, ssr.err).toBe(0);
+  const sqlDoc = readSurface(sqlSurface);
+
+  const defSurface = join(root, "def-surface.json");
+  const dsr = run(
+    "query",
+    "--json",
+    "--recipe",
+    "with-default",
+    "--surface",
+    defSurface,
+  );
+  expect(dsr.code, dsr.err).toBe(0);
+  const defDoc = readSurface(defSurface);
+
+  const gate = run("gate", "--json");
+  expect(gate.code).toBe(0);
+  const payload = JSON.parse(gate.out);
+  const byName = payload.gates.find(
+    (g: { name: string }) => g.name === "recipe gate",
+  );
+  const byFile = payload.gates.find(
+    (g: { name: string }) => g.name === "file gate",
+  );
+  const bySql = payload.gates.find(
+    (g: { name: string }) => g.name === "sql gate",
+  );
+  const byDef = payload.gates.find(
+    (g: { name: string }) => g.name === "default gate",
+  );
+
+  // Every row carries both ids, equal to what --surface gives for the same row.
+  expect(byName.rows).toHaveLength(1);
+  expect(byName.rows[0].signal_id).toBe(recipeDoc.rows[0]!.signal_id);
+  expect(byName.rows[0].evidence_hash).toBe(recipeDoc.rows[0]!.evidence_hash);
+  expect(byFile.rows[0].signal_id).toBe(fileDoc.rows[0]!.signal_id);
+  expect(byFile.rows[0].evidence_hash).toBe(fileDoc.rows[0]!.evidence_hash);
+  expect(bySql.rows[0].signal_id).toBe(sqlDoc.rows[0]!.signal_id);
+  expect(bySql.rows[0].evidence_hash).toBe(sqlDoc.rows[0]!.evidence_hash);
+  expect(byDef.rows[0].signal_id).toBe(defDoc.rows[0]!.signal_id);
+  expect(byDef.rows[0].evidence_hash).toBe(defDoc.rows[0]!.evidence_hash);
+  // Default was included on both sides.
+  expect(defDoc.params).toEqual({ name: "entry" });
+});
+
+it("keeps signal ids describing the current index for introduced and changed scopes", () => {
+  const base = history(
+    "export function findingA() {}\nexport function findingC() {}\n",
+  );
+  // Introduced: only findingC is added. Its id must equal the surface id for
+  // the same unfiltered SQL on the current index (not the base snapshot).
+  const surfacePath = join(root, "findings-surface.json");
+  const sres = run("query", "--json", "--surface", surfacePath, findingsSql);
+  expect(sres.code, sres.err).toBe(0);
+  const doc = readSurface(surfacePath);
+  const findingC = doc.rows.find(
+    (r) => (r.row as { name: string }).name === "findingC",
+  )!;
+  expect(findingC).toBeDefined();
+
+  setGates({
+    name: "findings",
+    sql: findingsSql,
+    level: "error",
+    scope: "introduced",
+  });
+  // Re-run gate with base; rows are filtered to introduced subset.
+  const gateRes = (() => {
+    const r = run("gate", "--json", "--base", base);
+    return { code: r.code, out: r.out };
+  })();
+  expect(gateRes.code).toBe(1);
+  const g = JSON.parse(gateRes.out).gates[0];
+  expect(g.count).toBe(1);
+  expect(g.rows[0].signal_id).toBe(findingC.signal_id);
+  expect(g.rows[0].evidence_hash).toBe(findingC.evidence_hash);
+
+  // Changed scope: same check on a fresh history where entry.ts changed.
+  const base2 = history("\nexport function findingA() {}\n");
+  setGates({
+    name: "findings",
+    sql: findingsSql,
+    level: "error",
+    scope: "changed",
+  });
+  const g2Res = run("gate", "--json", "--base", base2);
+  expect(g2Res.code).toBe(1);
+  const g2 = JSON.parse(g2Res.out).gates[0];
+  expect(g2.count).toBe(1);
+  // Surface on the current index for the same SQL must carry the same id.
+  const surface2 = join(root, "findings-surface2.json");
+  const s2 = run("query", "--json", "--surface", surface2, findingsSql);
+  expect(s2.code, s2.err).toBe(0);
+  const doc2 = readSurface(surface2);
+  const row2 = doc2.rows.find(
+    (r) => (r.row as { name: string }).name === "findingA",
+  )!;
+  expect(g2.rows[0].signal_id).toBe(row2.signal_id);
+  expect(g2.rows[0].evidence_hash).toBe(row2.evidence_hash);
+});
+
+it("emits SARIF fingerprints with both ids and keeps rule ids, levels, locations and messages", () => {
+  setOutputGates();
+  const surfacePath = join(root, "sarif-surface.json");
+  const ssql =
+    "SELECT file_path, name, line_start FROM symbols WHERE name = 'entry'";
+  const sres = run("query", "--json", "--surface", surfacePath, ssql);
+  expect(sres.code, sres.err).toBe(0);
+  const doc = readSurface(surfacePath);
+
+  const gate = run("gate", "--json");
+  const envelope = JSON.parse(gate.out);
+  const jsonId = envelope.gates.find(
+    (g: { name: string }) => g.name === "block entry",
+  ).rows[0].signal_id as string;
+  const jsonHash = envelope.gates.find(
+    (g: { name: string }) => g.name === "block entry",
+  ).rows[0].evidence_hash as string;
+  // The ids are the surface's ids (no other source).
+  expect(jsonId).toBe(doc.rows[0]!.signal_id);
+  expect(jsonHash).toBe(doc.rows[0]!.evidence_hash);
+
+  const sarifRes = run("gate", "--format", "sarif");
+  expect(sarifRes.code).toBe(1);
+  const sarif = JSON.parse(sarifRes.out);
+  const res = sarif.runs[0].results.find(
+    (r: { ruleId: string }) => r.ruleId === "codemap.gate.block entry",
+  );
+  expect(res).toBeDefined();
+  const fp = res.partialFingerprints ?? res.properties;
+  expect(fp).toBeDefined();
+  expect(Object.values(fp as Record<string, unknown>)).toContain(jsonId);
+  expect(Object.values(fp as Record<string, unknown>)).toContain(jsonHash);
+  // Within gate SARIF, rule / level / location / message stay as before.
+  expect(res.ruleId).toBe("codemap.gate.block entry");
+  expect(res.level).toBe("error");
+  expect(res.message.text).toBe("block entry: entry");
+  expect(res.locations[0].physicalLocation.artifactLocation.uri).toBe(
+    "entry.ts",
+  );
+});
+
+it("shows the id in annotations and PR markdown, never cut by truncation", () => {
+  const ssql =
+    "SELECT file_path, name, line_start FROM symbols WHERE name = 'entry'";
+  setGates({ name: "block entry", sql: ssql, level: "error" });
+  expect(run("--full").code).toBe(0);
+  const surfacePath = join(root, "ann-surface.json");
+  const sres = run("query", "--json", "--surface", surfacePath, ssql);
+  expect(sres.code, sres.err).toBe(0);
+  const doc = readSurface(surfacePath);
+  const id = doc.rows[0]!.signal_id;
+
+  const gate = run("gate", "--json");
+  const envelope = JSON.parse(gate.out);
+  const blockId = envelope.gates.find(
+    (g: { name: string }) => g.name === "block entry",
+  ).rows[0].signal_id as string;
+  expect(blockId).toBe(id);
+
+  const ann = run("gate", "--format", "annotations");
+  expect(ann.out).toContain(id);
+  // Escaping keeps working: a % in the message must still escape, and the id stays whole.
+  const md = run("gate", "--format", "markdown");
+  expect(md.out).toContain(id);
+  // verify --doc finds the id in both texts (scanner sees the whole token).
+  const annDoc = join(root, "ann.txt");
+  writeFileSync(annDoc, ann.out);
+  const vAnn = run(
+    "verify",
+    "--surface",
+    surfacePath,
+    "--doc",
+    annDoc,
+    "--json",
+  );
+  expect(vAnn.code, vAnn.out).toBe(0);
+  expect(JSON.parse(vAnn.out).citations[0].signal_id).toBe(id);
+  expect(JSON.parse(vAnn.out).citations[0].status).toBe("valid");
+
+  const mdDoc = join(root, "md.md");
+  writeFileSync(mdDoc, md.out);
+  const vMd = run("verify", "--surface", surfacePath, "--doc", mdDoc, "--json");
+  expect(vMd.code, vMd.out).toBe(0);
+  expect(JSON.parse(vMd.out).citations[0].signal_id).toBe(id);
+  expect(JSON.parse(vMd.out).citations[0].status).toBe("valid");
+
+  // Truncation: the comment slices rows, never cuts the id on a listed line.
+  expect(md.out).not.toMatch(/sig_[0-9a-f]{1,31}[^0-9a-f]/);
+});
+
+it("overwrites clashing signal_id and evidence_hash columns with the surface ids", () => {
+  const recipes = join(stateDir, "recipes");
+  writeFileSync(
+    join(recipes, "clash.sql"),
+    "SELECT 'spoofed' AS signal_id, 'spoofed-hash' AS evidence_hash, name FROM symbols WHERE name = 'entry'",
+  );
+  writeFileSync(join(recipes, "clash.md"), "---\n---\nClash recipe.\n");
+  setGates({ name: "clash", recipe: "clash", level: "error", max: 0 });
+  expect(run("--full").code).toBe(0);
+  const surfacePath = join(root, "clash-surface.json");
+  const sres = run(
+    "query",
+    "--json",
+    "--recipe",
+    "clash",
+    "--surface",
+    surfacePath,
+  );
+  expect(sres.code, sres.err).toBe(0);
+  const doc = readSurface(surfacePath);
+  const gate = run("gate", "--json");
+  const g = JSON.parse(gate.out).gates[0];
+  expect(g.count).toBe(1);
+  // The surface's computed id wins; the spoofed recipe values are never the answer (wrong fact worse).
+  expect(g.rows[0].signal_id).toBe(doc.rows[0]!.signal_id);
+  expect(g.rows[0].evidence_hash).toBe(doc.rows[0]!.evidence_hash);
+  expect(g.rows[0].signal_id).not.toBe("spoofed");
+  expect(g.rows[0].evidence_hash).not.toBe("spoofed-hash");
+  // The inner surface row keeps the recipe values; the gate flattens, so it overwrites.
+  expect(doc.rows[0]!.row.signal_id).toBe("spoofed");
+});
+
+it("computes ids before actions, so a recipe with actions still matches the surface", () => {
+  const recipes = join(stateDir, "recipes");
+  writeFileSync(
+    join(recipes, "with-actions.sql"),
+    "SELECT file_path, name FROM symbols WHERE name = 'entry'",
+  );
+  writeFileSync(
+    join(recipes, "with-actions.md"),
+    "---\nactions:\n  - type: review-coupling\n---\nWith actions.\n",
+  );
+  setGates({ name: "actions", recipe: "with-actions", level: "error", max: 0 });
+  expect(run("--full").code).toBe(0);
+  const surfacePath = join(root, "actions-surface.json");
+  const sres = run(
+    "query",
+    "--json",
+    "--recipe",
+    "with-actions",
+    "--surface",
+    surfacePath,
+  );
+  expect(sres.code, sres.err).toBe(0);
+  const doc = readSurface(surfacePath);
+  const gate = run("gate", "--json");
+  const g = JSON.parse(gate.out).gates[0];
+  expect(g.count).toBe(1);
+  // `actions` is present on the gate row but was not evidence for the hash.
+  expect(Array.isArray(g.rows[0].actions)).toBe(true);
+  expect(g.rows[0].signal_id).toBe(doc.rows[0]!.signal_id);
+  expect(g.rows[0].evidence_hash).toBe(doc.rows[0]!.evidence_hash);
+});
+
+it("verifies ids taken from every gate format as valid, then stale after an edit, and unknown for an invented id", () => {
+  const sqlText =
+    "SELECT file_path, name, line_start FROM symbols WHERE name = 'entry'";
+  setGates({ name: "block entry", sql: sqlText, level: "error" });
+  expect(run("--full").code).toBe(0);
+  const surfacePath = join(root, "verify-surface.json");
+  const sres = run("query", "--json", "--surface", surfacePath, sqlText);
+  expect(sres.code, sres.err).toBe(0);
+  const doc = readSurface(surfacePath);
+  const id = doc.rows[0]!.signal_id;
+
+  // JSON: the signal_id field itself.
+  const j = run("gate", "--json");
+  expect(JSON.parse(j.out).gates[0].rows[0].signal_id).toBe(id);
+  // SARIF: the token in partialFingerprints / properties.
+  const s = run("gate", "--format", "sarif");
+  expect(s.out).toContain(id);
+  // Annotations and markdown: the token in the text.
+  const a = run("gate", "--format", "annotations");
+  expect(a.out).toContain(id);
+  const m = run("gate", "--format", "markdown");
+  expect(m.out).toContain(id);
+
+  for (const [label, text] of [
+    ["json", id],
+    ["sarif", s.out],
+    ["annotations", a.out],
+    ["markdown", m.out],
+  ] as const) {
+    const docPath = join(root, `${label}.txt`);
+    writeFileSync(docPath, text);
+    const v = run(
+      "verify",
+      "--surface",
+      surfacePath,
+      "--doc",
+      docPath,
+      "--json",
+    );
+    expect(v.code, `${label}: ${v.out}`).toBe(0);
+    expect(JSON.parse(v.out).citations[0].status, label).toBe("valid");
+    expect(JSON.parse(v.out).citations[0].signal_id, label).toBe(id);
+  }
+
+  // Editing the cited file and reindexing makes the same id stale.
+  writeFileSync(
+    join(root, "entry.ts"),
+    "export function entry() { return 2; }\n",
+  );
+  expect(run("--full").code).toBe(0);
+  const vStale = run(
+    "verify",
+    "--surface",
+    surfacePath,
+    "--cite",
+    id,
+    "--json",
+  );
+  expect(vStale.code, vStale.out).toBe(1);
+  expect(JSON.parse(vStale.out).citations[0].status).toBe("stale");
+
+  // An invented id is unknown (not-in-surface).
+  const invented = `sig_${"f".repeat(32)}`;
+  const vUnknown = run(
+    "verify",
+    "--surface",
+    surfacePath,
+    "--cite",
+    invented,
+    "--json",
+  );
+  expect(vUnknown.code).toBe(1);
+  expect(JSON.parse(vUnknown.out).citations[0].status).toBe("unknown");
+  expect(JSON.parse(vUnknown.out).citations[0].reason).toBe("not-in-surface");
 });

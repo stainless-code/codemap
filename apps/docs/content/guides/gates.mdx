@@ -87,3 +87,22 @@ For a project-specific predicate, run `codemap query '<SQL>' --json` first, then
 Choose `all` for a repository budget, `introduced` for rows absent at the merge base, or `changed` for findings in touched files. Set `max` to the largest acceptable row count. An exceeded `error` gate makes the completed run exit `1`; exceeded `warning` and `note` gates report `warn` and exit `0`. Invalid config and query errors also exit `1`.
 
 Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary. These are output modes over your queries. See the [gate CLI reference](/reference/cli#gate) for the result envelope and scope details.
+
+## Cite gate findings
+
+Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included), and the same row. Copy the id from gate output and check it with a surface for that query.
+
+```bash
+codemap query --recipe <id> --surface surface.json
+codemap gate --json
+codemap verify --surface surface.json --cite <signal_id from gate JSON>
+codemap gate --format sarif > findings.sarif
+codemap gate --format annotations > annotations.txt
+codemap gate --format markdown > gate.md
+codemap verify --surface surface.json --doc annotations.txt
+codemap verify --surface surface.json --doc gate.md
+```
+
+For ad-hoc gates, write the surface from the same SQL instead of `--recipe` (`codemap query --surface surface.json '<SQL>'`). To make the surface, you need the gate's recipe or SQL and the same params the gate uses.
+
+Over MCP, call `gate` for the rows, `decision_surface` with the same recipe or SQL to build the surface inline, and `verify` with that surface and the ids from `gate` in `cite` or `text`. A gate row whose recipe already emits `signal_id` or `evidence_hash` keeps the computed values: the recipe values are evidence inputs except for those anchor names, and the computed id wins so it never points at a different row.
