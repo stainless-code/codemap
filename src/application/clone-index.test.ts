@@ -320,4 +320,41 @@ describe("clone detection is opt-in", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("restores clone groups after a setting is changed for a scoped run and changed back", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    let db: CodemapDatabase | undefined;
+    const configure = (minTokens?: number) => {
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: {
+            enabled: true,
+            ...(minTokens === undefined ? {} : { minTokens }),
+          },
+        }),
+      );
+      configureResolver(root, null);
+    };
+    try {
+      db = openCodemapDatabase(":memory:");
+      configure();
+      await runCodemapIndex(db, { mode: "full", quiet: true });
+      expect(cloneRecipeRows(db)).toHaveLength(2);
+
+      configure(100_000);
+      await runCodemapIndex(db, {
+        mode: "files",
+        files: ["a.ts"],
+        quiet: true,
+      });
+
+      configure();
+      await runCodemapIndex(db, { mode: "incremental", quiet: true });
+      expect(cloneRecipeRows(db)).toHaveLength(2);
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

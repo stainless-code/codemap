@@ -827,8 +827,13 @@ async function runCodemapIndexBody(
     // rebuild recomputes clones over the whole tree: a scoped (`files`), idle
     // or partial pass must never certify settings, or the next incremental
     // run would see a matching value and keep stale/partial groups.
+    // A partial pass under different settings does rewrite the derived groups,
+    // so it drops the record: reverting the edit must still force a rebuild.
+    const clonesSettings = clonesSettingsValue(config);
     if (result.mode === "full") {
-      setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettingsValue(config));
+      setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettings);
+    } else if (getMeta(db, META_CLONES_SETTINGS_KEY) !== clonesSettings) {
+      deleteMeta(db, META_CLONES_SETTINGS_KEY);
     }
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") markFullCoverage(db);
