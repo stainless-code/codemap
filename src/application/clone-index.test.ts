@@ -11,13 +11,14 @@ import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
-import { getMeta, setMeta } from "../db";
+import { getMeta, readCloneTokenStreams, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
 import { parseWorkerInput } from "../parse-worker-core";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { persistCloneDetection } from "./clone-detection";
 import { runCodemapIndex } from "./run-index";
 
 installCodemapTestTeardown();
@@ -523,6 +524,111 @@ describe("clone detection modes", () => {
         "strict",
       ]);
       expect(streamModes(db)).toEqual([{ mode: "strict", c: 2 }]);
+    } finally {
+      if (db) closeQuietly(db);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("caches the same strict streams under every mode (#333 r2 item 6)", async () => {
+    const root = makeRoot({ "a.ts": FILE_A, "b.ts": FILE_B });
+    try {
+      const strict = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      const strictTokens = readCloneTokenStreams(strict.db, "strict");
+      expect(strictTokens).toHaveLength(2);
+      for (const mode of ["renamed", "loose"] as const) {
+        const { db } = await indexRoot(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true, mode },
+        });
+        expect(readCloneTokenStreams(db, "strict")).toEqual(strictTokens);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("clone cut reporting", () => {
+  it("reports groups cut by the group cap in the persist stats", async () => {
+    const secondBlock = `  const rows = items
+    .filter((item) => item.kind !== "void")
+    .map((item) => ({
+      pid: item.pid,
+      line: item.parts.reduce((sum, part) => sum + part.qty * part.rate, 0),
+    }))
+    .filter((row) => row.line > 0);`;
+    const root = makeRoot({
+      "a.ts": FILE_A,
+      "b.ts": FILE_B,
+      "c.ts": `export function pickC(items) {\n${secondBlock}\n  return rows.length;\n}\n`,
+      "d.ts": `export function pickD(items) {\n${secondBlock}\n  return rows.length;\n}\n`,
+    });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      expect(countRows(db, "clone_groups")).toBe(2);
+      const stats = persistCloneDetection(db, { maxGroups: 1 });
+      expect(stats.groups).toBe(1);
+      expect(stats.cappedGroupsDropped).toBe(1);
+      expect(stats.oversizeGroupsDropped).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("prints one stderr line when the instance cap drops groups, respecting quiet", async () => {
+    const copies = Array.from(
+      { length: 101 },
+      (_, i) =>
+        `export function s${i}(orders) {\n${SHARED_BLOCK}\n  return 1;\n}\n`,
+    ).join("\n");
+    const root = makeRoot({ "many.ts": copies });
+    let db: CodemapDatabase | undefined;
+    const capture = async (quiet: boolean): Promise<string> => {
+      const lines: string[] = [];
+      const original = console.error;
+      console.error = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      try {
+        await runCodemapIndex(db!, { mode: "full", quiet });
+      } finally {
+        console.error = original;
+      }
+      return lines.join("\n");
+    };
+    try {
+      db = openCodemapDatabase(":memory:");
+      initCodemap(
+        resolveCodemapConfig(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        }),
+      );
+      configureResolver(root, null);
+      const noisy = await capture(false);
+      const cutLine = noisy
+        .split("\n")
+        .find((line) => line.includes("more than 100 instances"));
+      expect(cutLine).toMatch(/^\[clones\]/);
+      // A higher minTokens does not help the instance cap: no such hint.
+      expect(cutLine).not.toMatch(/minTokens/);
+      const quiet = await capture(true);
+      expect(quiet).not.toMatch(/\[clones\]/);
+
+      const stats = persistCloneDetection(db, {});
+      // The 101-run ends at the stream end: all 101 suffixes share it
+      // (101 > 100, dropped; counted), while the other 100 suffixes share a
+      // slightly shorter-or-equal run that fits the limit and is kept.
+      expect(stats.groups).toBe(1);
+      expect(stats.oversizeGroupsDropped).toBe(1);
+      expect(stats.cappedGroupsDropped).toBe(0);
     } finally {
       if (db) closeQuietly(db);
       rmSync(root, { recursive: true, force: true });

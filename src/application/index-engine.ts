@@ -83,6 +83,8 @@ import { synthesizeCallbackCalls } from "./callback-synthesis";
 import { previewDerivedFileChurn } from "./churn-ingest";
 import {
   cacheCloneTokenStream,
+  MAX_CLONE_GROUPS,
+  MAX_CLONE_INSTANCES_PER_GROUP,
   persistCloneDetection,
 } from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
@@ -683,7 +685,9 @@ function insertParsedResults(
       // Opt-in clone detection: the worker only emits a stream when
       // `clones.enabled`, so this write is unreachable on a default run.
       // Only the strict stream is cached; renamed/loose project it at
-      // detection time, so a mode switch never re-tokenises.
+      // detection time. A mode switch is a clones-settings change and
+      // upgrades the run to a full rebuild, so every file is re-tokenised
+      // then — the only rows ever written stay `strict`.
       if (clones.enabled && parsed.cloneTokens !== undefined) {
         cacheCloneTokenStream(
           db,
@@ -1147,6 +1151,18 @@ export async function indexFiles(
       console.error(
         `[clones] ${cloneStats.groups} groups / ${cloneStats.instances} instances (mode=${config.clones.mode}, min_tokens=${config.clones.minTokens})`,
       );
+      const cutParts: string[] = [];
+      if (cloneStats.cappedGroupsDropped > 0) {
+        cutParts.push(
+          `clone groups capped at ${MAX_CLONE_GROUPS} (${cloneStats.cappedGroupsDropped} dropped; a higher \`clones.minTokens\` drops fewer)`,
+        );
+      }
+      if (cloneStats.oversizeGroupsDropped > 0) {
+        cutParts.push(
+          `dropped ${cloneStats.oversizeGroupsDropped} group(s) with more than ${MAX_CLONE_INSTANCES_PER_GROUP} instances (boilerplate)`,
+        );
+      }
+      if (cutParts.length > 0) console.error(`[clones] ${cutParts.join("; ")}`);
     }
   }
 

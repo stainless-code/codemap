@@ -576,6 +576,129 @@ describe("detectClones with renamed/loose modes", () => {
       expect(groups[0]!.mode).toBe(mode);
     }
   });
+
+  it("applies the instance limit to groups after splitting (101 → 50 + 51)", () => {
+    // One projected run of 101 occurrences, two rename patterns: 50 of
+    // `a + b`, 51 of `p + p`. Limiting before the split drops everything;
+    // after it both groups fit under the default 100.
+    const blocks = [
+      ...Array.from({ length: 50 }, () => ({ a: "a", b: "b" })),
+      ...Array.from({ length: 51 }, () => ({ a: "p", b: "p" })),
+    ];
+    const tokens: string[] = [];
+    blocks.forEach(({ a, b }, index) => {
+      tokens.push(
+        `f:sep${index}`,
+        "bin:+",
+        `id:${a}`,
+        "/",
+        `id:${b}`,
+        "/",
+        "/",
+      );
+    });
+    tokens.push("f:sepend");
+    const groups = detectClones([stream("a.ts", tokens)], {
+      minTokens: 3,
+      mode: "renamed",
+    });
+    expect(groups.map((g) => g.instances.length)).toEqual([51, 50]);
+  });
+
+  it("sorts groups after splitting, before the group cap", () => {
+    // The 4-instance run (split 2 + 2) would win on pre-split count; the
+    // 3-instance run must come first once the split groups are ordered.
+    const separated = (
+      tag: string,
+      blocks: { op: string; a: string; b: string }[],
+    ): string[] => {
+      const tokens: string[] = [];
+      blocks.forEach(({ op, a, b }, index) => {
+        tokens.push(
+          `f:${tag}${index}`,
+          op,
+          `id:${a}`,
+          "/",
+          `id:${b}`,
+          "/",
+          "/",
+        );
+      });
+      tokens.push(`f:${tag}end`);
+      return tokens;
+    };
+    const groups = detectClones(
+      [
+        stream(
+          "a.ts",
+          separated("a", [
+            { op: "bin:+", a: "a", b: "b" },
+            { op: "bin:+", a: "a", b: "b" },
+            { op: "bin:+", a: "p", b: "p" },
+            { op: "bin:+", a: "p", b: "p" },
+          ]),
+        ),
+        stream(
+          "b.ts",
+          separated("b", [
+            { op: "bin:-", a: "x", b: "y" },
+            { op: "bin:-", a: "x", b: "y" },
+            { op: "bin:-", a: "x", b: "y" },
+          ]),
+        ),
+      ],
+      { minTokens: 3, mode: "renamed" },
+    );
+    expect(groups.map((g) => g.instances.length)).toEqual([3, 2, 2]);
+  });
+
+  it("keeps every strict match in renamed and loose (item 5)", () => {
+    // Strict finds the 4-code-token prefix; the longer projected run fails
+    // the one-to-one check, so non-strict modes must still recover it.
+    const streams = [
+      stream("a.ts", [
+        "bin:+",
+        "bin:+",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/",
+        "id:a",
+        "/",
+        "/",
+      ]),
+      stream("b.ts", [
+        "bin:+",
+        "bin:+",
+        "id:a",
+        "/",
+        "id:b",
+        "/",
+        "/",
+        "id:b",
+        "/",
+        "/",
+      ]),
+    ];
+    const strict = detectClones(streams, { minTokens: 4, mode: "strict" });
+    expect(strict).toHaveLength(1);
+    expect(strict[0]!.tokenLength).toBe(4);
+    for (const mode of ["renamed", "loose"] as const) {
+      const groups = detectClones(streams, { minTokens: 4, mode });
+      expect(
+        groups.some(
+          (g) =>
+            g.instances.some(
+              (i) => i.filePath === "a.ts" && i.tokenStart === 0,
+            ) &&
+            g.instances.some(
+              (i) => i.filePath === "b.ts" && i.tokenStart === 0,
+            ),
+        ),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("projectCloneToken", () => {
@@ -839,6 +962,60 @@ describe("detectClones with modes over extractor streams", () => {
     }
   });
 
+  it("never groups code naming different modules, in any mode (#333 r2)", () => {
+    // Each floor sits above every shared sub-run that excludes the
+    // differing module literal, so only a run covering it could qualify.
+    const render = (statement: string, op: string) =>
+      `const q = 1 ${op} 1;\n${statement}\n`;
+    const cases: [string, string, number][] = [
+      ["import a = require('m');", "import a = require('n');", 6],
+      ["declare module 'm' {}", "declare module 'n' {}", 4],
+      [
+        "import a from 'm' with {type:'json'};",
+        "import a from 'm' with {type:'css'};",
+        9,
+      ],
+      ["const a = require('m');", "const a = require('n');", 7],
+    ];
+    for (const [left, right, minTokens] of cases) {
+      const streams = [
+        streamFrom(render(left, "+"), "a.ts"),
+        streamFrom(render(right, "-"), "b.ts"),
+      ];
+      for (const mode of ["strict", "renamed", "loose"] as const) {
+        expect(detectClones(streams, { minTokens, mode })).toEqual([]);
+      }
+      // Control: the same statement in both files still groups everywhere.
+      const control = [
+        streamFrom(render(left, "+"), "a.ts"),
+        streamFrom(render(left, "-"), "b.ts"),
+      ];
+      expect(detectClones(control, { minTokens, mode: "loose" })).toHaveLength(
+        1,
+      );
+    }
+  });
+
+  it("keeps the bare name `require` exact in renamed mode", () => {
+    // `require('m')` must not rename-match a differently-named call.
+    const render = (statement: string, op: string) =>
+      `const q = 1 ${op} 1;\n${statement}\n`;
+    const streams = [
+      streamFrom(render("const a = require('m');", "+"), "a.ts"),
+      streamFrom(render("const b = foo('m');", "-"), "b.ts"),
+    ];
+    expect(detectClones(streams, { minTokens: 7, mode: "renamed" })).toEqual(
+      [],
+    );
+    const control = [
+      streamFrom(render("const a = require('m');", "+"), "a.ts"),
+      streamFrom(render("const b = require('m');", "-"), "b.ts"),
+    ];
+    expect(
+      detectClones(control, { minTokens: 7, mode: "renamed" }),
+    ).toHaveLength(1);
+  });
+
   it("renames member tags one-to-one (Foo.Bar matches X.Y)", () => {
     const a = streamFrom(
       "const q = 1 + 1;\nexport const el = <Foo.Bar>x</Foo.Bar>;\n",
@@ -984,6 +1161,48 @@ describe("detectClones one-to-one names with suffixes, privates and types", () =
     expect(detectClones(same, { minTokens: 3, mode: "renamed" })).toHaveLength(
       1,
     );
+  });
+
+  it("counts the optional spelling of a name as the same name (#333 r2)", () => {
+    // The floor covers every sub-run shorter than the full function, so
+    // only the whole span can qualify in either of these pairs.
+    const renamed = (
+      leftBody: string,
+      leftParam: string,
+      rightBody: string,
+      rightParam: string,
+    ) => [
+      streamFrom(
+        `function f(${leftParam}){g(${leftBody});h(${leftBody});}\n`,
+        "a.ts",
+      ),
+      streamFrom(
+        `function f(${rightParam}){g(${rightBody});h(${rightBody});}\n`,
+        "b.ts",
+      ),
+    ];
+    for (const mode of ["renamed", "loose"] as const) {
+      // Param `x?` re-used as `x` vs param `y?` with body on another name.
+      expect(
+        detectClones(renamed("x", "x?:string", "z", "y?:string"), {
+          minTokens: 7,
+          mode,
+        }),
+      ).toEqual([]);
+      expect(
+        detectClones(renamed("z", "x?:string", "y", "y?:string"), {
+          minTokens: 7,
+          mode,
+        }),
+      ).toEqual([]);
+      // Same shape with the body on the parameter name still matches.
+      expect(
+        detectClones(renamed("x", "x?:string", "y", "y?:string"), {
+          minTokens: 7,
+          mode,
+        }),
+      ).toHaveLength(1);
+    }
   });
 });
 
