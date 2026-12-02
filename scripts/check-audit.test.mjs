@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   checkAudit,
   computeRuntime,
+  parseAuditRun,
   parseBunLock,
   satisfies,
   validateAllowlist,
@@ -488,5 +489,63 @@ describe("check-audit", () => {
       '{"workspaces": {"": {"dependencies": {"a": "1"}}}, "packages": {"a": ["a@1.0.0", "", {"description": "x,}"}]}}',
     );
     expect(obj.packages.a[2].description).toBe("x,}");
+  });
+
+  it("a version number too large to compare is vulnerable", () => {
+    expect(satisfies("1.0.0", "<999999999999999999999.0.0")).toBe(true);
+    expect(satisfies("999999999999999999999.0.0", "<2.0.0")).toBe(true);
+  });
+
+  it("a malformed dependency map is rejected", () => {
+    for (const bad of [null, "bad", 0, []]) {
+      for (const field of [
+        "dependencies",
+        "optionalDependencies",
+        "peerDependencies",
+      ]) {
+        expect(() =>
+          computeRuntime({
+            workspaces: { "": { dependencies: {}, [field]: bad } },
+            packages: {},
+          }),
+        ).toThrow("unexpected bun.lock shape");
+        expect(() =>
+          computeRuntime({
+            workspaces: { "": { dependencies: { a: "1" } } },
+            packages: { a: ["a@1.0.0", "", { [field]: bad }] },
+          }),
+        ).toThrow("unexpected bun.lock shape");
+      }
+    }
+    expect(() =>
+      computeRuntime({
+        workspaces: { "": { dependencies: { a: "1" } } },
+        packages: { a: ["a@1.0.0", "", []] },
+      }),
+    ).toThrow("unexpected bun.lock shape");
+    expect(() =>
+      computeRuntime({
+        workspaces: { "": { dependencies: { a: "1" } } },
+        packages: { a: ["a@1.0.0", "", { optionalPeers: "b" }] },
+      }),
+    ).toThrow("unexpected bun.lock shape");
+  });
+
+  it("only a normal audit exit counts as a result", () => {
+    const run = (over) =>
+      parseAuditRun({ status: 0, signal: null, stdout: "{}", ...over });
+    expect(run({})).toEqual({});
+    expect(run({ status: 1, stdout: '{"b":[]}' })).toEqual({ b: [] });
+    expect(() => run({ status: 2 })).toThrow("bun audit failed");
+    expect(() => run({ status: null, signal: "SIGTERM" })).toThrow(
+      "bun audit failed",
+    );
+    expect(() => run({ status: null, error: new Error("ENOENT") })).toThrow(
+      "bun audit failed",
+    );
+    expect(() => run({ status: 1, stdout: "{}" })).toThrow("no advisories");
+    expect(() => run({ stdout: "" })).toThrow("no output");
+    expect(() => run({ stdout: "[]" })).toThrow("failed to parse");
+    expect(() => run({ stdout: "oops" })).toThrow("failed to parse");
   });
 });

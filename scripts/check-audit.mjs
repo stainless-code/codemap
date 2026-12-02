@@ -10,7 +10,7 @@
  * Run as: `bun scripts/check-audit.mjs` (CLI) or import helpers in tests.
  */
 
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -33,7 +33,15 @@ export function isValidDateString(s) {
 }
 
 const COMPARATOR_RE =
-  /^(>=|<=|>|<|==|=)?\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+  /^(>=|<=|>|<|==|=)?\d{1,9}(\.\d{1,9}){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /**
  * Fail-closed semver check: true means "treat as vulnerable".
@@ -50,7 +58,7 @@ export function satisfies(version, range) {
   const r = range.trim();
   if (v === "" || r === "") return true;
   if (v.includes("-") || v.includes("+")) return true;
-  if (!/^\d+\.\d+\.\d+$/.test(v)) return true;
+  if (!/^\d{1,9}(\.\d{1,9}){2}$/.test(v)) return true;
   if (r.includes("||")) {
     return r.split("||").some((branch) => satisfies(v, branch));
   }
@@ -215,7 +223,12 @@ export function computeRuntime(lockObj) {
    * @param {string[]} optionalPeers
    */
   const follow = (parentKey, deps, field, optionalPeers) => {
-    if (!deps || typeof deps !== "object") return;
+    if (deps === undefined) return;
+    if (!isPlainObject(deps)) {
+      throw new Error(
+        `unexpected bun.lock shape: ${field} of "${parentKey || "<root>"}" must be an object`,
+      );
+    }
     for (const dep of Object.keys(deps)) {
       const childKey = resolveDep(parentKey, dep, pkgMap);
       if (childKey) {
@@ -250,16 +263,18 @@ export function computeRuntime(lockObj) {
     if (!versions.has(name)) versions.set(name, new Set());
     /** @type {Set<string>} */ (versions.get(name)).add(version);
     const meta = entry[2];
-    if (meta != null && typeof meta !== "object") {
+    if (meta != null && !isPlainObject(meta)) {
       throw new Error(
         `unexpected bun.lock shape: package "${key}" metadata must be object`,
       );
     }
-    const optionalPeers =
-      meta && typeof meta === "object" && Array.isArray(meta["optionalPeers"])
-        ? /** @type {string[]} */ (meta["optionalPeers"])
-        : [];
-    if (meta && typeof meta === "object") {
+    const optionalPeers = meta?.["optionalPeers"] ?? [];
+    if (!Array.isArray(optionalPeers)) {
+      throw new Error(
+        `unexpected bun.lock shape: optionalPeers of "${key}" must be an array`,
+      );
+    }
+    if (meta) {
       follow(key, meta["dependencies"], "dependencies", optionalPeers);
       follow(
         key,
@@ -540,49 +555,48 @@ function readJsonFile(path) {
 }
 
 /**
+ * The report from a finished `bun audit --json`. Only exit 0 (clean) and exit 1
+ * (advisories found) are results; anything else is a tool failure.
+ * @param {{ status: number | null; signal: string | null; stdout: string; stderr?: string; error?: Error }} run
  * @returns {Record<string, unknown>}
  */
-function runBunAudit() {
-  /** @type {Record<string, unknown>} */
-  let out;
-  try {
-    out = /** @type {any} */ (
-      execSync("NO_COLOR=1 bun audit --json", {
-        cwd: ROOT,
-        encoding: "utf8",
-        maxBuffer: 10 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      })
-    );
-  } catch (err) {
-    const e = /** @type {any} */ (err);
-    // bun audit exits 1 when advisories exist but still prints JSON
-    if (e?.stdout) {
-      out = e.stdout;
-    } else {
-      throw new Error(
-        `bun audit failed to run: ${e?.stderr ?? e?.message ?? String(err)}`,
-      );
-    }
-  }
-  const txt = typeof out === "string" ? out : String(out);
-  const trimmed = txt.trim();
-  if (trimmed === "") {
+export function parseAuditRun(run) {
+  if (run.error || run.signal || (run.status !== 0 && run.status !== 1)) {
     throw new Error(
-      "bun audit produced no output (tool failure, not zero advisories)",
+      `bun audit failed (exit ${run.status}, signal ${run.signal}): ${run.error?.message ?? run.stderr ?? ""}`,
     );
   }
+  const text = (run.stdout ?? "").trim();
+  if (text === "") {
+    throw new Error(`bun audit produced no output: ${run.stderr ?? ""}`);
+  }
+  let report;
   try {
-    const parsed = JSON.parse(trimmed);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("unexpected shape");
-    }
-    return parsed;
+    report = JSON.parse(text);
+    if (!isPlainObject(report)) throw new Error("expected an object");
   } catch (err) {
     throw new Error(
       `failed to parse bun audit --json output: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+  if (run.status === 1 && Object.keys(report).length === 0) {
+    throw new Error("bun audit exited 1 but reported no advisories");
+  }
+  return report;
+}
+
+/**
+ * @returns {Record<string, unknown>}
+ */
+function runBunAudit() {
+  return parseAuditRun(
+    spawnSync("bun", ["audit", "--json"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, NO_COLOR: "1" },
+      maxBuffer: 10 * 1024 * 1024,
+    }),
+  );
 }
 
 /**
