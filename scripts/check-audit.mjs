@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * CI audit gate — blocks high/critical advisories in what users install.
  *
@@ -10,14 +10,13 @@
  * Run as: `bun scripts/check-audit.mjs` (CLI) or import helpers in tests.
  */
 
-import { execSync, spawnSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 const ALLOWLIST_PATH = join(ROOT, ".github", "audit-allowlist.json");
 const LOCK_PATH = join(ROOT, "bun.lock");
-const PACKAGE_JSON_PATH = join(ROOT, "package.json");
 
 const GHSA_RE = /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -33,49 +32,38 @@ export function isValidDateString(s) {
   return d.toISOString().slice(0, 10) === s;
 }
 
-/**
- * @param {string} version
- * @param {string} other
- * @returns {number}
- */
-export function compareVersions(version, other) {
-  const a = version.split(".").map((p) => Number(p) || 0);
-  const b = other.split(".").map((p) => Number(p) || 0);
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i++) {
-    const da = a[i] ?? 0;
-    const db = b[i] ?? 0;
-    if (da < db) return -1;
-    if (da > db) return 1;
-  }
-  return 0;
-}
+const COMPARATOR_RE =
+  /^(>=|<=|>|<|==|=)?\d+(\.\d+){0,2}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 /**
- * Totally minimal semver range check — only the forms bun audit emits
- * (`<x.y.z`, `>=x.y.z <w.x.y`, `<=x.y.z`, `>=a <b`). Other forms fail closed.
- * @param {string} version
- * @param {string} range
+ * Fail-closed semver check: true means "treat as vulnerable".
+ * Only a clean version proven outside a readable comparator range is safe.
+ * Every `||` branch must be proven safe. Missing or unreadable ranges and
+ * prerelease versions are never safe.
+ * @param {unknown} version
+ * @param {unknown} range
  * @returns {boolean}
  */
 export function satisfies(version, range) {
-  if (typeof version !== "string" || typeof range !== "string") return false;
-  const tokens = range.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return false;
-  for (const tok of tokens) {
-    const m = /^(>=|<=|>|<|==|=)?(.+)$/.exec(tok);
-    if (!m) return false;
-    const op = m[1] ?? "=";
-    const ver = m[2];
-    if (!/^\d+(\.\d+)*/.test(ver)) return false;
-    const cmp = compareVersions(version, ver);
-    if (op === ">=" && cmp < 0) return false;
-    if (op === "<=" && cmp > 0) return false;
-    if (op === ">" && cmp <= 0) return false;
-    if (op === "<" && cmp >= 0) return false;
-    if ((op === "==" || op === "=") && cmp !== 0) return false;
+  if (typeof version !== "string" || typeof range !== "string") return true;
+  const v = version.trim();
+  const r = range.trim();
+  if (v === "" || r === "") return true;
+  if (v.includes("-") || v.includes("+")) return true;
+  if (!/^\d+\.\d+\.\d+$/.test(v)) return true;
+  if (r.includes("||")) {
+    return r.split("||").some((branch) => satisfies(v, branch));
   }
-  return true;
+  const tokens = r.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  for (const tok of tokens) {
+    if (!COMPARATOR_RE.test(tok)) return true;
+  }
+  try {
+    return Bun.semver.satisfies(v, r);
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -95,9 +83,8 @@ export function extractGhsa(url) {
  */
 export function parseBunLock(text) {
   if (typeof text !== "string") throw new Error("bun.lock must be a string");
-  const cleaned = text.replace(/,\s*([}\]])/g, "$1");
   try {
-    return JSON.parse(cleaned);
+    return Bun.JSONC.parse(text);
   } catch (err) {
     throw new Error(
       `failed to parse bun.lock: ${err instanceof Error ? err.message : String(err)}`,
@@ -106,8 +93,72 @@ export function parseBunLock(text) {
 }
 
 /**
+ * Split a lock key into logical segments ("@scope/name" is one segment).
+ * @param {string} key
+ * @returns {string[]}
+ */
+function logicalSegments(key) {
+  const parts = key.split("/");
+  const segments = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].startsWith("@") && i + 1 < parts.length) {
+      segments.push(`${parts[i]}/${parts[i + 1]}`);
+      i++;
+    } else {
+      segments.push(parts[i]);
+    }
+  }
+  return segments;
+}
+
+/**
+ * Parent chain from longest to shortest: "a/b/c" -> ["a/b/c", "a/b", "a"].
+ * @param {string} key
+ * @returns {string[]}
+ */
+function parentChain(key) {
+  const segments = logicalSegments(key);
+  const chain = [];
+  for (let n = segments.length; n >= 1; n--) {
+    chain.push(segments.slice(0, n).join("/"));
+  }
+  return chain;
+}
+
+/**
+ * @param {string} parentKey
+ * @param {string} dep
+ * @param {Record<string, unknown>} packages
+ * @returns {string | null}
+ */
+function resolveDep(parentKey, dep, packages) {
+  if (parentKey === "") {
+    return dep in packages ? dep : null;
+  }
+  for (const parent of parentChain(parentKey)) {
+    const nested = `${parent}/${dep}`;
+    if (nested in packages) return nested;
+  }
+  return dep in packages ? dep : null;
+}
+
+/**
+ * @param {string} spec
+ * @returns {{ name: string; version: string }}
+ */
+function parseSpec(spec) {
+  const at = spec.lastIndexOf("@");
+  if (at <= 0) throw new Error(`unexpected bun.lock package spec "${spec}"`);
+  const name = spec.slice(0, at);
+  const version = spec.slice(at + 1);
+  if (!name || !version)
+    throw new Error(`unexpected bun.lock package spec "${spec}"`);
+  return { name, version };
+}
+
+/**
  * @param {any} lockObj
- * @returns {{ packages: Set<string>; versions: Map<string, string> }}
+ * @returns {{ packages: Set<string>; versions: Map<string, Set<string>> }}
  */
 export function computeRuntime(lockObj) {
   if (!lockObj || typeof lockObj !== "object")
@@ -125,41 +176,107 @@ export function computeRuntime(lockObj) {
       "unexpected bun.lock shape: missing workspaces or packages",
     );
   }
-  const rootDeps = workspaces[""]?.dependencies;
-  if (!rootDeps || typeof rootDeps !== "object")
+  const rootWs = /** @type {Record<string, any>} */ (workspaces[""]);
+  if (
+    typeof rootWs !== "object" ||
+    rootWs === null ||
+    !("dependencies" in rootWs)
+  ) {
     throw new Error("unexpected bun.lock shape: root dependencies missing");
+  }
 
+  /** @type {Record<string, unknown>} */
+  const pkgMap = packages;
   /** @type {Set<string>} */
-  const seen = new Set();
+  const visitedKeys = new Set();
   /** @type {string[]} */
-  const queue = Object.keys(rootDeps);
-  while (queue.length > 0) {
-    const name = queue.shift();
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
-    const entry = packages[name];
-    if (!entry || !Array.isArray(entry)) continue;
-    const meta = entry[2] ?? {};
-    const deps = meta?.dependencies ?? {};
+  const queue = [];
+  /** @type {Set<string>} */
+  const realPackages = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const versions = new Map();
+  /** @type {string[]} */
+  const missing = [];
+
+  /**
+   * @param {string} key
+   */
+  const enqueue = (key) => {
+    if (!visitedKeys.has(key)) {
+      visitedKeys.add(key);
+      queue.push(key);
+    }
+  };
+
+  /**
+   * @param {string} parentKey
+   * @param {Record<string, unknown> | undefined} deps
+   * @param {string} field
+   * @param {string[]} optionalPeers
+   */
+  const follow = (parentKey, deps, field, optionalPeers) => {
+    if (!deps || typeof deps !== "object") return;
     for (const dep of Object.keys(deps)) {
-      if (!seen.has(dep)) queue.push(dep);
+      const childKey = resolveDep(parentKey, dep, pkgMap);
+      if (childKey) {
+        enqueue(childKey);
+      } else {
+        const optional =
+          field === "optionalDependencies" ||
+          (field === "peerDependencies" && optionalPeers.includes(dep));
+        if (!optional) {
+          missing.push(`${parentKey || "<root>"} -> ${dep} (${field})`);
+        }
+      }
+    }
+  };
+
+  // Root edges: dependencies, peerDependencies, optionalDependencies.
+  // Root has no optionalPeers list, so a missing root peer fails closed.
+  follow("", rootWs["dependencies"], "dependencies", []);
+  follow("", rootWs["peerDependencies"], "peerDependencies", []);
+  follow("", rootWs["optionalDependencies"], "optionalDependencies", []);
+
+  while (queue.length > 0) {
+    const key = /** @type {string} */ (queue.shift());
+    const entry = pkgMap[key];
+    if (!Array.isArray(entry) || typeof entry[0] !== "string") {
+      throw new Error(
+        `unexpected bun.lock shape: package "${key}" entry must be [spec, ...]`,
+      );
+    }
+    const { name, version } = parseSpec(entry[0]);
+    realPackages.add(name);
+    if (!versions.has(name)) versions.set(name, new Set());
+    /** @type {Set<string>} */ (versions.get(name)).add(version);
+    const meta = entry[2];
+    if (meta != null && typeof meta !== "object") {
+      throw new Error(
+        `unexpected bun.lock shape: package "${key}" metadata must be object`,
+      );
+    }
+    const optionalPeers =
+      meta && typeof meta === "object" && Array.isArray(meta["optionalPeers"])
+        ? /** @type {string[]} */ (meta["optionalPeers"])
+        : [];
+    if (meta && typeof meta === "object") {
+      follow(key, meta["dependencies"], "dependencies", optionalPeers);
+      follow(
+        key,
+        meta["optionalDependencies"],
+        "optionalDependencies",
+        optionalPeers,
+      );
+      follow(key, meta["peerDependencies"], "peerDependencies", optionalPeers);
     }
   }
 
-  /** @type {Map<string, string>} */
-  const versions = new Map();
-  for (const name of seen) {
-    const entry = packages[name];
-    if (!entry || !Array.isArray(entry) || typeof entry[0] !== "string")
-      continue;
-    const spec = entry[0];
-    const at = spec.lastIndexOf("@");
-    if (at <= 0) continue;
-    const ver = spec.slice(at + 1);
-    if (ver) versions.set(name, ver);
+  if (missing.length > 0) {
+    throw new Error(
+      `runtime dependencies missing from bun.lock: ${missing.join("; ")}`,
+    );
   }
-
-  return { packages: seen, versions };
+  return { packages: realPackages, versions };
 }
 
 /**
@@ -226,7 +343,7 @@ export function validateAllowlist(entries, today) {
 /**
  * @param {unknown} auditObj
  * @param {unknown} allowlist
- * @param {{ packages: Set<string>; versions: Map<string, string> } | Set<string> | undefined} runtime
+ * @param {{ packages: Set<string>; versions: Map<string, Set<string>> } | Set<string> | undefined} runtime
  * @param {string} today
  * @returns {{ failures: string[]; warnings: string[] }}
  */
@@ -261,14 +378,14 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
   // Normalize runtime input
   /** @type {Set<string>} */
   let runtimePackages;
-  /** @type {Map<string, string> | undefined} */
+  /** @type {Map<string, unknown> | undefined} */
   let runtimeVersions;
   if (runtime instanceof Set) {
     runtimePackages = runtime;
     runtimeVersions = undefined;
   } else if (runtime && typeof runtime === "object" && "packages" in runtime) {
     const r =
-      /** @type {{ packages: Set<string>; versions: Map<string,string> }} */ (
+      /** @type {{ packages: Set<string>; versions: Map<string, unknown> }} */ (
         runtime
       );
     runtimePackages = r.packages;
@@ -306,11 +423,21 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
         return { failures, warnings };
       }
       const a = /** @type {Record<string, unknown>} */ (adv);
-      const sev =
-        typeof a["severity"] === "string"
-          ? String(a["severity"]).toLowerCase()
-          : "";
-      if (sev !== "high" && sev !== "critical") continue;
+      const sevRaw = a["severity"];
+      if (typeof sevRaw !== "string" || sevRaw.trim() === "") {
+        failures.push(
+          `bun audit advisory for "${pkg}" missing severity (tool shape unexpected)`,
+        );
+        return { failures, warnings };
+      }
+      const sev = String(sevRaw).toLowerCase();
+      if (sev === "info" || sev === "low" || sev === "moderate") continue;
+      if (sev !== "high" && sev !== "critical") {
+        failures.push(
+          `bun audit advisory for "${pkg}" has unknown severity "${String(sevRaw)}" (expected low/moderate/high/critical)`,
+        );
+        return { failures, warnings };
+      }
       const url = typeof a["url"] === "string" ? String(a["url"]) : "";
       const ghsa = extractGhsa(url);
       if (!ghsa) {
@@ -323,14 +450,26 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
         typeof a["vulnerable_versions"] === "string"
           ? String(a["vulnerable_versions"])
           : "";
-      // Determine if runtime
+      // Determine if runtime: any reachable version that cannot be proven
+      // outside the vulnerable range counts as runtime.
       let isRuntime = false;
       if (runtimeVersions) {
         const ver = runtimeVersions.get(pkg);
-        if (ver) {
-          if (vuln && satisfies(ver, vuln)) isRuntime = true;
-          // Without version info, fall back to package presence
-          // But version check already decides: if ver not satisfies, not runtime
+        if (ver != null) {
+          /** @type {string[]} */
+          const vs =
+            ver instanceof Set
+              ? [...ver].filter((v) => typeof v === "string")
+              : Array.isArray(ver)
+                ? ver.filter((v) => typeof v === "string")
+                : typeof ver === "string"
+                  ? [ver]
+                  : [];
+          if (vs.length === 0) {
+            isRuntime = runtimePackages.has(pkg);
+          } else {
+            isRuntime = vs.some((v) => satisfies(v, vuln));
+          }
         } else {
           // Package name in set but version unknown: treat as runtime
           isRuntime = runtimePackages.has(pkg);
@@ -348,10 +487,7 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
         continue;
       }
       if (allowEntry) {
-        // Check package matches if present in allow entry
         if (allowEntry.package !== pkg) {
-          // Still counts as not matched for this package, but we record as matched if same GHSA id appears elsewhere?
-          // For now, treat as not allowlisted for this package
           failures.push(
             `high/critical ${sev} ${ghsa} for ${pkg} not allowlisted for this package (allowlist covers ${allowEntry.package})`,
           );
@@ -555,7 +691,6 @@ function main() {
   if (failures.length > 0) {
     for (const f of failures) {
       console.error(`::error::${f}`);
-      console.log(`::error::${f}`);
     }
     console.log(
       `audit check failed: ${failures.length} failure(s), ${warnings.length} warning(s)`,

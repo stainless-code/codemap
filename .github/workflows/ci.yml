@@ -279,8 +279,8 @@ jobs:
       - name: bun audit (block on high/critical)
         # Runtime = root dependencies closure (bun.lock walk). Docs/dev via allowlist; runtime has no allowlist.
         # bun audit --production still reports the docs workspace (blume) and --json ignores --ignore, so closure is authoritative.
-        # tar override covers the whole workspace; tar 8 breaks code that pipes into tar.extract.
-        # node-pre-gyp asks for tar ^7.4.0 and only its find function is safe; limited to @mapbox/node-pre-gyp.
+        # tar 8 breaks code that pipes into tar.extract. The override is limited to @mapbox/node-pre-gyp
+        # only, which asks for tar ^7.4.0. Only tar's find function is safe to use there.
         run: bun scripts/check-audit.mjs
 
   action-smoke:

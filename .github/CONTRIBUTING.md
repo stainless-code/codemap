@@ -51,9 +51,9 @@ Then open a PR on GitHub into **`main`**.
 
 ### Audit allowlist
 
-CI **`Audit`** blocks high/critical in what the published package installs (root `dependencies` closure). Docs/dev highs only pass if listed in [`.github/audit-allowlist.json`](audit-allowlist.json).
+CI **`Audit`** fails when a high/critical advisory affects what users install (the root `dependencies` closure in `bun.lock`). Docs and dev highs only pass if listed in [`.github/audit-allowlist.json`](audit-allowlist.json).
 
-To add an exception, edit the allowlist and add an entry with `id` (`GHSA-xxxx-xxxx-xxxx`), `reason` (why docs/dev only, no src/published tarball reach), `expires` (`YYYY-MM-DD`), and `package`. Run `bun scripts/check-audit.mjs` to see failures. Runtime advisories cannot be allowlisted. Expired or duplicate entries fail CI.
+To add an exception, edit the allowlist and add an entry with `id` (`GHSA-xxxx-xxxx-xxxx`), `reason` (why it can't reach users — docs/dev only, not in what users install), `expires` (`YYYY-MM-DD`), and `package`. Run `bun scripts/check-audit.mjs` to see failures. Anything users install cannot be allowlisted. Expired or duplicate entries fail CI.
 
 ### QA against a real app (testing bench)
 

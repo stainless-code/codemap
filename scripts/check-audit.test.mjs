@@ -197,4 +197,296 @@ describe("check-audit", () => {
     expect(satisfies("4.2.1", ">=4.0.0 <4.2.3")).toBe(true);
     expect(satisfies("4.2.3", ">=4.0.0 <4.2.3")).toBe(false);
   });
+
+  // Round-1 fail-closed tests (issue #290): each fails on the old script.
+  const GHSA = "GHSA-aaaa-bbbb-cccc";
+  const allowFor = (pkg) => [
+    { id: GHSA, reason: "docs only", expires: "2027-03-02", package: pkg },
+  ];
+  const adv = (range, extra = {}) => ({
+    id: 1,
+    url: `https://github.com/advisories/${GHSA}`,
+    title: "t",
+    severity: "high",
+    vulnerable_versions: range,
+    ...extra,
+  });
+  const lockOf = (root, pkgs) => ({
+    workspaces: { "": { dependencies: root } },
+    packages: pkgs,
+  });
+  const r1 = computeRuntime(
+    lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "^1" } }],
+        b: ["b@1.0.0", "", {}],
+      },
+    ),
+  );
+
+  it("nested copy under runtime parent is checked", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "^1" } }],
+        b: ["b@2.5.0", "", {}],
+        "a/b": ["b@1.0.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { b: [adv("<2.0.0")] },
+      allowFor("b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+    expect(failures.join(" ")).toContain("runtime");
+    const r = computeRuntime(lock);
+    expect(r.packages.has("b")).toBe(true);
+  });
+
+  it("optional dependency is followed", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { optionalDependencies: { b: "^1" } }],
+        b: ["b@1.0.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { b: [adv("<2.0.0")] },
+      allowFor("b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+  });
+
+  it("installed peer dependency is followed", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { peerDependencies: { b: "^1" } }],
+        b: ["b@1.0.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { b: [adv("<2.0.0")] },
+      allowFor("b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+  });
+
+  it("root peer and optional dependencies count", () => {
+    const lock = {
+      workspaces: {
+        "": {
+          dependencies: { a: "^1" },
+          peerDependencies: { p: "^1" },
+          optionalDependencies: { o: "^1" },
+        },
+      },
+      packages: {
+        a: ["a@1.0.0", "", {}],
+        p: ["p@1.0.0", "", {}],
+        o: ["o@1.0.0", "", {}],
+      },
+    };
+    const r = computeRuntime(lock);
+    expect(r.packages.has("p")).toBe(true);
+    expect(r.packages.has("o")).toBe(true);
+    const { failures: f1 } = checkAudit(
+      { p: [adv("<2.0.0")] },
+      allowFor("p"),
+      r,
+      TODAY,
+    );
+    expect(f1.length).toBeGreaterThan(0);
+    const { failures: f2 } = checkAudit(
+      { o: [adv("<2.0.0")] },
+      allowFor("o"),
+      r,
+      TODAY,
+    );
+    expect(f2.length).toBeGreaterThan(0);
+  });
+
+  it("aliased dependency uses the real package name", () => {
+    const lock = lockOf({ ali: "npm:real@1" }, { ali: ["real@1.0.0", "", {}] });
+    const r = computeRuntime(lock);
+    expect(r.packages.has("real")).toBe(true);
+    const { failures } = checkAudit(
+      { real: [adv("<2.0.0")] },
+      allowFor("real"),
+      r,
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+  });
+
+  it("scoped nested copy is checked", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { "@s/b": "^1" } }],
+        "@s/b": ["@s/b@2.5.0", "", {}],
+        "a/@s/b": ["@s/b@1.0.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { "@s/b": [adv("<2.0.0")] },
+      allowFor("@s/b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+  });
+
+  it("missing required lock entry fails, optional missing does not", () => {
+    expect(() => computeRuntime(lockOf({ a: "^1" }, {}))).toThrow();
+    // optional dependency not in lockfile is allowed
+    const lock = lockOf(
+      { a: "^1" },
+      { a: ["a@1.0.0", "", { optionalDependencies: { b: "^1" } }] },
+    );
+    expect(() => computeRuntime(lock)).not.toThrow();
+    expect(computeRuntime(lock).packages.has("b")).toBe(false);
+    // optional peer not installed is allowed
+    const lock2 = lockOf(
+      { a: "^1" },
+      {
+        a: [
+          "a@1.0.0",
+          "",
+          {
+            peerDependencies: { b: "^1" },
+            optionalPeers: ["b"],
+          },
+        ],
+      },
+    );
+    expect(() => computeRuntime(lock2)).not.toThrow();
+    // non-optional peer not installed fails
+    const lock3 = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { peerDependencies: { b: "^1" } }],
+      },
+    );
+    expect(() => computeRuntime(lock3)).toThrow();
+  });
+
+  it("range with || is safe only when every branch is proven safe", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "^1" } }],
+        b: ["b@1.0.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { b: [adv("<0.5.0 || >=1.0.0 <1.2.0")] },
+      allowFor("b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+    expect(satisfies("1.0.0", "<0.5.0 || >=1.0.0 <1.2.0")).toBe(true);
+    expect(satisfies("0.4.0", "<0.5.0 || >=1.0.0 <1.2.0")).toBe(true);
+    expect(satisfies("0.7.0", "<0.5.0 || >=1.0.0 <1.2.0")).toBe(false);
+    expect(satisfies("0.7.0", "<0.5.0 || nonsense")).toBe(true);
+    expect(satisfies("0.7.0", "<0.5.0 ||")).toBe(true);
+  });
+
+  it("missing vulnerable range never reads as safe", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "^1" } }],
+        b: ["b@1.0.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { b: [{ ...adv("<2"), vulnerable_versions: undefined }] },
+      allowFor("b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+    expect(satisfies("1.0.0", undefined)).toBe(true);
+    expect(satisfies("1.0.0", "")).toBe(true);
+    expect(satisfies("1.0.0", "garbage")).toBe(true);
+  });
+
+  it("prerelease version never reads as safe", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "^1" } }],
+        b: ["b@1.0.0-beta.1", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { b: [adv("<1.0.0")] },
+      allowFor("b"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBeGreaterThan(0);
+    expect(satisfies("1.0.0-beta.1", "<1.0.0")).toBe(true);
+  });
+
+  it("unknown or missing severity fails", () => {
+    const { failures: f1 } = checkAudit(
+      { b: [adv("<2.0.0", { severity: "severe" })] },
+      [],
+      r1,
+      TODAY,
+    );
+    expect(f1.length).toBeGreaterThan(0);
+    const { failures: f2 } = checkAudit(
+      { b: [adv("<2.0.0", { severity: undefined })] },
+      [],
+      r1,
+      TODAY,
+    );
+    expect(f2.length).toBeGreaterThan(0);
+  });
+
+  it("safe runtime copy plus vulnerable docs copy may be allowlisted", () => {
+    const lock = lockOf(
+      { a: "^1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "^1" } }],
+        b: ["b@2.5.0", "", {}],
+      },
+    );
+    const { failures } = checkAudit(
+      { d: [adv("<2.0.0")] },
+      allowFor("d"),
+      computeRuntime(lock),
+      TODAY,
+    );
+    expect(failures.length).toBe(0);
+    // safe runtime b does not cover vulnerable docs d; but b safe with its own allowlist passes
+    const r = computeRuntime(lock);
+    const { failures: f2 } = checkAudit(
+      { b: [adv("<2.0.0")] },
+      allowFor("b"),
+      r,
+      TODAY,
+    );
+    // b@2.5.0 is outside <2.0.0, so no runtime failure; allowlisted advisory passes
+    expect(f2.length).toBe(0);
+  });
+
+  it("lock parser keeps trailing-comma text inside strings", () => {
+    const obj = parseBunLock(
+      '{"workspaces": {"": {"dependencies": {"a": "1"}}}, "packages": {"a": ["a@1.0.0", "", {"description": "x,}"}]}}',
+    );
+    expect(obj.packages.a[2].description).toBe("x,}");
+  });
 });
