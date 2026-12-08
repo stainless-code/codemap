@@ -39,7 +39,7 @@ jobs:
       # → prepublishOnly fails → publish fails. Putting Node 24 in PATH first
       # makes node-gyp compile against ABI 137 so the test passes.
       - name: Setup Node + npm for trusted publishing
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
