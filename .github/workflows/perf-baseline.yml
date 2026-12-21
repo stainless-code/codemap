@@ -1,6 +1,6 @@
 # Self-index perf regression signal — scheduled / manual only.
-# Not on the PR path: 3× full index ≈6 min and GHA runner tiers are bimodal
-# (see docs/benchmark.md § CI runner variance). Use `bun run check:perf-baseline`
+# Not on the PR path: it runs ten full indexes and runners are noisy
+# (see docs/benchmark.md § Why one machine). Use `bun run check:perf-baseline`
 # locally before perf-sensitive merges; this workflow is visibility + drift alarm.
 name: Perf baseline (scheduled)
 
@@ -9,6 +9,9 @@ on:
     - cron: "0 9 * * 1"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   perf-baseline:
     name: 📈 Perf baseline (self-index)
@@ -16,9 +19,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup
         uses: ./.github/actions/setup
 
-      - name: Compare per-phase wall vs baseline
+      - name: Compare per-phase wall vs the base commit
         run: bun run check:perf-baseline

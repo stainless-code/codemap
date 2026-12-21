@@ -9,7 +9,7 @@
 | **Point Codemap at another directory** (large app clone, QA target) while hacking in **this** repo — `CODEMAP_*`, `.env`, where `.codemap/index.db` goes | [§ Indexing another project](#indexing-another-project)                          |
 | **Measure SQL vs glob+read+regex** after an index exists — `src/benchmark.ts`, scenarios, fixtures                                                       | [§ The benchmark script](#the-benchmark-script)                                  |
 | **Compare `codemap query` table vs `--json` stdout** (lines/bytes) on an existing index                                                                  | [§ Query stdout (`benchmark:query`)](#query-stdout-table-vs-json-benchmarkquery) |
-| **Guardrail full-rebuild per-phase walls against a committed baseline** (local + weekly scheduled)                                                       | [§ Perf baseline (regression guardrail)](#perf-baseline-regression-guardrail)    |
+| **Guardrail full-rebuild per-phase walls against a base commit** (local + weekly scheduled)                                                              | [§ Perf baseline (regression guardrail)](#perf-baseline-regression-guardrail)    |
 | **A/B agent eval** — probe, live MCP, and log comparison on fixed probes                                                                                 | [§ Agent eval harness](#agent-eval-harness)                                      |
 
 ---
@@ -225,14 +225,16 @@ The bindings phase fell by 3 ms and the index run total fell by 5 ms. The bindin
 
 ## Perf baseline (regression guardrail)
 
-Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail** for the full-rebuild path. Wired during the [perf-triangulation rollout](./plans/perf-triangulation-rollout.md#what-shipped).
+Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail**. It times the current code against a base commit on the same machine. Wired during the [perf-triangulation rollout](./plans/perf-triangulation-rollout.md#what-shipped).
 
 ### Mechanism
 
 1. `bun src/index.ts --full --performance` populates [`IndexPerformanceReport`](../src/application/types.ts) with `collect_ms` / `parse_ms` / `insert_ms` / `index_create_ms` / `bindings_ms` / `module_cycles_ms` / `re_export_chains_ms` / `heritage_ms` / `total_ms`, plus post-index **`churn_ms`** (git churn ingest; patched after `indexFiles` completes).
-2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only).
-3. [`scripts/check-perf-baseline.ts`](../scripts/check-perf-baseline.ts) (alias `bun run check:perf-baseline`) runs the indexer `CODEMAP_PERF_RUNS`× on this repo (`--full --performance`), then the same count idle incremental (`codemap --performance`, no `--full`), takes per-phase **medians**, and compares **`collect_ms`**, **`parse_ms`**, **`insert_ms`**, **`index_create_ms`**, **`bindings_ms`**, **`churn_ms`**, **`churn_idle_ms`** (idle incremental `churn_ms` when HEAD unchanged), and **`total_ms`** to `fixtures/benchmark/perf-baseline.json`. Phases under their noise floor skip gating (`noise_floor_ms` default 10ms; `churn_idle_ms` uses a 5ms floor in the checker). Idle runs also fail when `churn_ms` exceeds `CODEMAP_PERF_IDLE_CHURN_MAX_MS` (default 50ms) — catches accidental full git churn on the idle path. Other `IndexPerformanceReport` fields (`module_cycles_ms`, `re_export_chains_ms`, `heritage_ms`, …) appear in `--performance` JSON only — not baseline-gated.
-4. **Local / scheduled only** — run before perf-sensitive PRs; [`.github/workflows/perf-baseline.yml`](../.github/workflows/perf-baseline.yml) fires weekly + `workflow_dispatch` for drift visibility. **Not** on the PR CI path (6 min × 3 runs + bimodal GHA runners → flaky merge gate).
+2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` as well dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only). A run with nothing to index writes zeros for every phase except `churn_ms`.
+3. [`scripts/check-perf-baseline.ts`](../scripts/check-perf-baseline.ts) (alias `bun run check:perf-baseline`) checks out the commit named in `fixtures/benchmark/perf-baseline.json` into a temporary git worktree and installs its dependencies (through `sfw` when it is on `PATH`). It then indexes that one tree with the base code and with your working copy, `CODEMAP_PERF_RUNS`× each, alternating which goes first. Last, it runs the current code the same number of times with nothing changed. Your own `.codemap/` index is not touched.
+4. It takes the **fastest** run of each side for `collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `churn_ms` and `total_ms`. A phase fails when it is more than 25% **and** more than 10ms slower than the base. `total_ms` also covers work that has no row of its own, such as call resolution.
+5. The idle runs (`churn_idle_ms`) have a fixed limit instead: they fail when the fastest one spends more than 50ms in `churn_ms`, which means the idle path reads the git log again.
+6. **Local / scheduled only.** Run it before perf-sensitive PRs; [`.github/workflows/perf-baseline.yml`](../.github/workflows/perf-baseline.yml) runs weekly and on `workflow_dispatch`. It needs the full git history. **Not** on the PR CI path.
 
 ### Why this is separate from `src/benchmark.ts`
 
@@ -245,41 +247,29 @@ The perf-baseline targets _this_ repo because (a) the bindings/cycles tail is on
 
 ### Tuning knobs
 
-| Env var                       | Default | Effect                                                             |
-| ----------------------------- | ------- | ------------------------------------------------------------------ |
-| `CODEMAP_PERF_RUNS`           | 3       | How many `--full --performance` runs to take median over           |
-| `CODEMAP_PERF_REGRESSION_PCT` | 25      | Percent over baseline median that fails the check                  |
-| `CODEMAP_PERF_NOISE_FLOOR_MS` | 10      | Baseline phases under this median are not gated (jitter dominates) |
+| Env var                          | Default            | Effect                                       |
+| -------------------------------- | ------------------ | -------------------------------------------- |
+| `CODEMAP_PERF_BASE`              | the committed base | Any commit, tag or branch to compare against |
+| `CODEMAP_PERF_RUNS`              | 5                  | Runs per side, and idle runs                 |
+| `CODEMAP_PERF_REGRESSION_PCT`    | 25                 | Percent over the base that fails the check   |
+| `CODEMAP_PERF_NOISE_FLOOR_MS`    | 10                 | Slowdowns no larger than this are ignored    |
+| `CODEMAP_PERF_IDLE_CHURN_MAX_MS` | 50                 | Most `churn_ms` an idle run may spend        |
 
-### Updating the baseline
+### Moving the base
 
-After an intentional perf change (e.g. Tier 2-5 of the triangulation, schema bump, dep upgrade), capture a new baseline:
+The base stays put, so small slowdowns add up until one crosses the limit. After an intentional slowdown (schema bump, dependency upgrade, new indexing pass), merge it, then run this on an up-to-date `main` and commit the changed file:
 
 ```bash
 bun run check:perf-baseline:update
 ```
 
-This rewrites `fixtures/benchmark/perf-baseline.json` with current medians + the HEAD commit. **Commit the baseline change in the same PR** as the intentional perf shift so reviewers see the delta in the diff.
+It records `HEAD` as the new base and refuses a commit that is not on `origin/main`, because a squash merge would drop it. The base must be able to index itself with `--full --performance`.
 
-### Baseline provenance: CI runner, not local
+### Why one machine
 
-The committed baseline is **captured from a GitHub Actions Ubuntu runner**, not from local dev hardware. GitHub runners are systematically 2-4× slower than typical dev machines on the parse + insert phases (fewer vCPUs, slower disk). Setting the baseline from local would cause every CI run to spuriously fail.
+GitHub's `ubuntu-latest` runners differ too much for a stored timing. On one commit (`dc9f845b`), `total_ms` ran from 3,136 ([run 47935813870](https://github.com/stainless-code/codemap/actions/runs/47935813870)) to 5,876 ([run 50872149943](https://github.com/stainless-code/codemap/actions/runs/50872149943)). Inside one job, three runs can differ by 60% ([run 46523764709](https://github.com/stainless-code/codemap/actions/runs/46523764709): 3,451 to 5,513).
 
-Implication for local devs:
-
-- Local `bun run check:perf-baseline` should show **wide negative deltas** (you're faster than CI). That's expected — passes the check.
-- Local `bun run check:perf-baseline:update` will write **dev-machine** numbers. **Do not commit those.** If you need to refresh the baseline because of an intentional perf change, let CI capture the numbers and copy them in, OR open a PR with the baseline update and trust CI to validate it.
-- Future improvement: a `workflow_dispatch` job that re-captures + commits the baseline from CI itself, removing the manual copy step.
-
-#### CI runner variance (bimodal)
-
-GitHub Actions `ubuntu-latest` runners are **not homogeneous**. On the same commit, perf-baseline can land on a fast tier (~630 ms `total_ms`) or a slow tier (~1117 ms) — a ~75% spread with no code change. Within a single job, 3–5 consecutive runs on one runner stay tight; cross-job variance dominates.
-
-**Symptom:** `index_create_ms` or `parse_ms` fails at +25–35% while `total_ms` is only +15% (under gate). Recent example: [CI run 26409304578](https://github.com/stainless-code/codemap/actions/runs/26409304578) — `index_create_ms` 104→137 (+31.7%) on a slow runner; an earlier run the same day passed at 633 ms total on a fast runner.
-
-**Baseline strategy:** capture medians from the **slow tier** (copy from a failing or borderline scheduled CI log, not from local dev). Fast-tier runs then show negative deltas (pass). The +25% gate still catches real regressions on the slow tier when you run the check locally or on the weekly workflow.
-
-**When refreshing:** aggregate medians from 2–3 slow-tier CI logs on `main`, not a single lucky fast run.
+Load only adds time, so the check compares the fastest runs. Resampling the `total_ms` of 13 past jobs, the fastest of five runs crossed the 25% limit by chance about 0.04% of the time, and the median of five about 0.4%. A busy laptop is noisier: close other work or raise `CODEMAP_PERF_RUNS` before trusting a failure.
 
 #### Where the index doesn't help
 

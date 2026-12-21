@@ -258,11 +258,27 @@ function printTopSpecifiers(
   }
 }
 
-function patchPerformanceJsonWithChurn(churnMs: number): void {
+const NOTHING_INDEXED: Omit<IndexPerformanceReport, "churn_ms"> = {
+  collect_ms: 0,
+  parse_ms: 0,
+  insert_ms: 0,
+  index_create_ms: 0,
+  bindings_ms: 0,
+  module_cycles_ms: 0,
+  re_export_chains_ms: 0,
+  heritage_ms: 0,
+  total_ms: 0,
+  slowest_files: [],
+};
+
+function patchPerformanceJsonWithChurn(
+  churnMs: number,
+  replaceWith?: Omit<IndexPerformanceReport, "churn_ms">,
+): void {
   const perfJsonPath = process.env.CODEMAP_PERFORMANCE_JSON;
   if (perfJsonPath === undefined || perfJsonPath === "") return;
   try {
-    if (!existsSync(perfJsonPath)) {
+    if (replaceWith === undefined && !existsSync(perfJsonPath)) {
       writeFileSync(
         perfJsonPath,
         JSON.stringify({ churn_ms: churnMs } satisfies Pick<
@@ -272,9 +288,11 @@ function patchPerformanceJsonWithChurn(churnMs: number): void {
       );
       return;
     }
-    const perf = JSON.parse(
-      readFileSync(perfJsonPath, "utf-8"),
-    ) as IndexPerformanceReport;
+    const perf =
+      replaceWith ??
+      (JSON.parse(
+        readFileSync(perfJsonPath, "utf-8"),
+      ) as IndexPerformanceReport);
     writeFileSync(
       perfJsonPath,
       JSON.stringify({ ...perf, churn_ms: churnMs }, null, 2),
@@ -612,6 +630,7 @@ async function runCodemapIndexBody(
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
+  let skippedIndexing = false;
   let runFailed = false;
   try {
     if (mode === "full") {
@@ -662,6 +681,7 @@ async function runCodemapIndexBody(
       const targetFiles = options.files ?? [];
       if (targetFiles.length === 0) {
         churnMode = "idle";
+        skippedIndexing = true;
         result = {
           mode: "files",
           indexed: 0,
@@ -728,6 +748,7 @@ async function runCodemapIndexBody(
           };
         } else {
           churnMode = "idle";
+          skippedIndexing = true;
           if (!quiet) console.log("  Index is up to date");
           result = {
             mode: "incremental",
@@ -789,6 +810,7 @@ async function runCodemapIndexBody(
 
   const churnChanged = previous?.churn !== fingerprint.churn;
   let churnCurrent = true;
+  let churnMs: number | undefined;
   if (churnMode !== "idle" || churnChanged || previous === undefined) {
     const churn = refreshFileChurn(db, {
       quiet,
@@ -800,10 +822,15 @@ async function runCodemapIndexBody(
       churnFile: config.churn.file,
     });
     churnCurrent = churn.ok || (head === "" && config.churn.file === null);
-    patchPerformanceJsonWithChurn(churn.elapsedMs);
+    churnMs = churn.elapsedMs;
     if (wantPerformance && !quiet && churn.elapsedMs > 0) {
       console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
     }
+  }
+  if (skippedIndexing && wantPerformance) {
+    patchPerformanceJsonWithChurn(churnMs ?? 0, NOTHING_INDEXED);
+  } else if (churnMs !== undefined) {
+    patchPerformanceJsonWithChurn(churnMs);
   }
   const resolutionCoverage = computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
