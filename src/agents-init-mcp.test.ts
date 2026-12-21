@@ -33,6 +33,16 @@ const NPM_LOCAL_INVOCATION: ResolvedCodemapInvocation = {
   agent: "npm",
 };
 
+function seedInstalledCodemapPackage(dir: string): void {
+  mkdirSync(join(dir, "node_modules", "@stainless-code", "codemap"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(dir, "node_modules", "@stainless-code", "codemap", "package.json"),
+    "{}",
+  );
+}
+
 function seedInstalledCodemapProject(dir: string): void {
   writeFileSync(
     join(dir, "package.json"),
@@ -41,6 +51,7 @@ function seedInstalledCodemapProject(dir: string): void {
     }),
   );
   writeFileSync(join(dir, "package-lock.json"), "{}");
+  seedInstalledCodemapPackage(dir);
 }
 
 function seedPnpmInstalledCodemapProject(dir: string): void {
@@ -51,6 +62,7 @@ function seedPnpmInstalledCodemapProject(dir: string): void {
     }),
   );
   writeFileSync(join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
+  seedInstalledCodemapPackage(dir);
 }
 
 function seedBunInstalledCodemapProject(dir: string): void {
@@ -61,6 +73,7 @@ function seedBunInstalledCodemapProject(dir: string): void {
     }),
   );
   writeFileSync(join(dir, "bun.lock"), "");
+  seedInstalledCodemapPackage(dir);
 }
 
 describe("buildCodemapMcpSpawn", () => {

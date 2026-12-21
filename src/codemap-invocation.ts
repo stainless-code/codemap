@@ -61,10 +61,39 @@ function manifestHasCodemap(manifestPath: string): boolean {
   }
 }
 
-export function codemapInProjectDependencies(workingDir: string): boolean {
+function findCodemapManifestDir(workingDir: string): string | null {
   let dir = workingDir;
   for (;;) {
-    if (manifestHasCodemap(join(dir, "package.json"))) return true;
+    if (manifestHasCodemap(join(dir, "package.json"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export function codemapInProjectDependencies(workingDir: string): boolean {
+  return findCodemapManifestDir(workingDir) !== null;
+}
+
+export function codemapActuallyInstalled(workingDir: string): boolean {
+  const manifestDir = findCodemapManifestDir(workingDir);
+  if (manifestDir === null) return false;
+  let dir = manifestDir;
+  for (;;) {
+    if (
+      existsSync(
+        join(
+          dir,
+          "node_modules",
+          ...CODEMAP_PUBLISHED_NAME.split("/"),
+          "package.json",
+        ),
+      ) ||
+      existsSync(join(dir, "node_modules", "codemap", "package.json")) ||
+      existsSync(join(dir, "node_modules", ".bin", "codemap"))
+    ) {
+      return true;
+    }
     const parent = dirname(dir);
     if (parent === dir) return false;
     dir = parent;
@@ -120,7 +149,7 @@ export async function resolveCodemapCliInvocation(opts: {
     intent = "execute";
     commandArgs = [`${CODEMAP_PUBLISHED_NAME}@${versionInput}`];
     installMethod = "dlx-pinned";
-  } else if (codemapInProjectDependencies(opts.projectRoot)) {
+  } else if (codemapActuallyInstalled(opts.projectRoot)) {
     intent = "execute-local";
     commandArgs = ["codemap"];
     installMethod = "project-installed";

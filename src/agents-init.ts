@@ -6,19 +6,47 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  rmdirSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { applyAgentsInitMcp } from "./agents-init-mcp";
-import { resolveAgentsInitMcpTargets } from "./agents-init-mcp-registry";
+import {
+  CODEMAP_MCP_PERMISSION_ALLOW,
+  applyAgentsInitMcp,
+  buildMcpServerEntryForDef,
+  detectMcpTarget,
+  directoryHasEntries,
+  readCodemapMcpEntry,
+  removeCodemapMcpEntry,
+} from "./agents-init-mcp";
+import {
+  ALL_AGENTS_INIT_MCP_TARGETS,
+  DEFAULT_AGENTS_INIT_MCP_TARGETS,
+  getAgentsInitMcpTargetDef,
+  resolveAgentsInitMcpTargets,
+  resolveMcpConfigPath,
+} from "./agents-init-mcp-registry";
+import type { AgentsInitMcpTarget } from "./agents-init-mcp-registry";
+import {
+  AGENTS_INIT_TARGET_IDS,
+  targetsNeedLinkMode,
+} from "./agents-init-targets";
 import type { AgentsInitTarget } from "./agents-init-targets";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
-import { installGitHooks, uninstallGitHooks } from "./application/git-hooks";
+import {
+  DEFAULT_GIT_HOOKS,
+  installGitHooks,
+  stripHookBlock,
+  uninstallGitHooks,
+} from "./application/git-hooks";
 import { ensureStateGitignore, resolveStateDir } from "./application/state-dir";
+import { resolveCodemapCliInvocation } from "./codemap-invocation";
+import type { ResolvedCodemapInvocation } from "./codemap-invocation";
 
 export { resolveAgentsTemplateDir } from "./agents-template-path";
 
@@ -359,6 +387,931 @@ export function upsertCodemapPointerFile(
   console.log(`  Appended Codemap section to ${label}`);
 }
 
+export const AGENTS_INIT_STATE_NAME = "agents-init-state.json";
+
+export interface AgentsInitState {
+  version: 1;
+  installed: {
+    shared: boolean;
+    integrations: string[];
+    mcpTargets: string[];
+  };
+  removed: {
+    shared: boolean;
+    integrations: string[];
+    mcpTargets: string[];
+  };
+}
+
+function emptyAgentsInitState(): AgentsInitState {
+  return {
+    version: 1,
+    installed: { shared: false, integrations: [], mcpTargets: [] },
+    removed: { shared: false, integrations: [], mcpTargets: [] },
+  };
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((x): x is string => typeof x === "string")
+    : [];
+}
+
+export function loadAgentsInitState(root: string): AgentsInitState {
+  const path = join(resolveStateDir({ root }), AGENTS_INIT_STATE_NAME);
+  try {
+    if (!existsSync(path)) return emptyAgentsInitState();
+    const parsed = JSON.parse(
+      readFileSync(path, "utf-8"),
+    ) as Partial<AgentsInitState>;
+    return {
+      version: 1,
+      installed: {
+        shared: parsed.installed?.shared === true,
+        integrations: stringList(parsed.installed?.integrations),
+        mcpTargets: stringList(parsed.installed?.mcpTargets),
+      },
+      removed: {
+        shared: parsed.removed?.shared === true,
+        integrations: stringList(parsed.removed?.integrations),
+        mcpTargets: stringList(parsed.removed?.mcpTargets),
+      },
+    };
+  } catch {
+    return emptyAgentsInitState();
+  }
+}
+
+function saveAgentsInitState(root: string, state: AgentsInitState): void {
+  const dir = resolveStateDir({ root });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, AGENTS_INIT_STATE_NAME),
+    `${JSON.stringify(state, null, 2)}\n`,
+    "utf-8",
+  );
+}
+
+function unionIds(a: string[], b: readonly string[]): string[] {
+  const out = [...a];
+  for (const id of b) if (!out.includes(id)) out.push(id);
+  return out;
+}
+
+function explicitTargetsOf(options: AgentsInitOptions): AgentsInitTarget[] {
+  const out: AgentsInitTarget[] = [];
+  for (const t of [...(options.targets ?? []), ...(options.agents ?? [])]) {
+    if (!out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+export type AgentsInitScopeMode = "bare" | "explicit" | "detect" | "all";
+
+export interface AgentsInitScope {
+  mode: AgentsInitScopeMode;
+  integrations: AgentsInitTarget[];
+  mcpTargets: AgentsInitMcpTarget[];
+  explicit: boolean;
+}
+
+export function detectIntegration(
+  root: string,
+  home: string,
+  target: AgentsInitTarget,
+): boolean {
+  switch (target) {
+    case "cursor": {
+      return directoryHasEntries(join(root, ".cursor"));
+    }
+    case "claude-md": {
+      return (
+        existsSync(join(root, "CLAUDE.md")) ||
+        existsSync(join(root, ".mcp.json")) ||
+        directoryHasEntries(join(root, ".claude"))
+      );
+    }
+    case "copilot": {
+      return (
+        existsSync(join(root, ".github", "copilot-instructions.md")) ||
+        directoryHasEntries(join(root, ".vscode"))
+      );
+    }
+    case "windsurf": {
+      return (
+        directoryHasEntries(join(root, ".windsurf")) ||
+        directoryHasEntries(join(home, ".codeium", "windsurf"))
+      );
+    }
+    case "continue": {
+      return directoryHasEntries(join(root, ".continue"));
+    }
+    case "cline": {
+      return (
+        existsSync(join(root, ".clinerules")) ||
+        directoryHasEntries(join(root, ".cline"))
+      );
+    }
+    case "amazon-q": {
+      return directoryHasEntries(join(root, ".amazonq"));
+    }
+    case "agents-md": {
+      return existsSync(join(root, "AGENTS.md"));
+    }
+    case "gemini-md": {
+      return (
+        existsSync(join(root, "GEMINI.md")) ||
+        directoryHasEntries(join(root, ".gemini"))
+      );
+    }
+  }
+}
+
+function resolveInitScope(
+  options: AgentsInitOptions,
+  root: string,
+  home: string,
+  state: AgentsInitState,
+): AgentsInitScope {
+  const explicit = explicitTargetsOf(options);
+  const hasExplicit =
+    options.targets !== undefined || options.agents !== undefined;
+  if (options.all === true) {
+    return {
+      mode: "all",
+      integrations: [...AGENTS_INIT_TARGET_IDS],
+      mcpTargets: [...ALL_AGENTS_INIT_MCP_TARGETS],
+      explicit: true,
+    };
+  }
+  if (hasExplicit) {
+    return {
+      mode: "explicit",
+      integrations: explicit,
+      mcpTargets: resolveAgentsInitMcpTargets(explicit),
+      explicit: true,
+    };
+  }
+  if (options.detect === true) {
+    const removedI = new Set(state.removed.integrations);
+    const removedM = new Set(state.removed.mcpTargets);
+    return {
+      mode: "detect",
+      integrations: AGENTS_INIT_TARGET_IDS.filter(
+        (t) => !removedI.has(t) && detectIntegration(root, home, t),
+      ),
+      mcpTargets: ALL_AGENTS_INIT_MCP_TARGETS.filter(
+        (id) =>
+          !removedM.has(id) &&
+          detectMcpTarget(getAgentsInitMcpTargetDef(id), {
+            projectRoot: root,
+            homeDir: home,
+          }).detected,
+      ),
+      explicit: false,
+    };
+  }
+  const removedM = new Set(state.removed.mcpTargets);
+  return {
+    mode: "bare",
+    integrations: [],
+    mcpTargets: DEFAULT_AGENTS_INIT_MCP_TARGETS.filter(
+      (id) => !removedM.has(id),
+    ),
+    explicit: false,
+  };
+}
+
+function applyExplicitTombstoneClears(
+  state: AgentsInitState,
+  options: AgentsInitOptions,
+  scope: AgentsInitScope,
+): void {
+  if (options.all === true) {
+    state.removed.shared = false;
+    state.removed.integrations = [];
+    state.removed.mcpTargets = [];
+    return;
+  }
+  if (scope.mode === "explicit") {
+    state.removed.shared = false;
+    const clearI = new Set<string>(scope.integrations);
+    state.removed.integrations = state.removed.integrations.filter(
+      (id) => !clearI.has(id),
+    );
+    const clearM = new Set<string>(scope.mcpTargets);
+    state.removed.mcpTargets = state.removed.mcpTargets.filter(
+      (id) => !clearM.has(id),
+    );
+  }
+  if (options.force === true) {
+    state.removed.shared = false;
+  }
+}
+
+function effectiveRootOf(options: AgentsInitOptions): string {
+  if (options.dir !== undefined && options.dir !== "") {
+    return isAbsolute(options.dir)
+      ? options.dir
+      : resolve(process.cwd(), options.dir);
+  }
+  return options.projectRoot;
+}
+
+function mirrorDest(
+  root: string,
+  target: AgentsInitTarget,
+  rel: string,
+): { destAbs: string; srcRel: string } | null {
+  const srcRel = rel;
+  switch (target) {
+    case "cursor": {
+      return {
+        destAbs: join(
+          root,
+          ".cursor",
+          "rules",
+          ...relPathToAbsSegments(mdToMdc(rel)),
+        ),
+        srcRel,
+      };
+    }
+    case "windsurf": {
+      return {
+        destAbs: join(root, ".windsurf", "rules", ...relPathToAbsSegments(rel)),
+        srcRel,
+      };
+    }
+    case "continue": {
+      return {
+        destAbs: join(root, ".continue", "rules", ...relPathToAbsSegments(rel)),
+        srcRel,
+      };
+    }
+    case "cline": {
+      return {
+        destAbs: join(root, ".clinerules", ...relPathToAbsSegments(rel)),
+        srcRel,
+      };
+    }
+    case "amazon-q": {
+      return {
+        destAbs: join(root, ".amazonq", "rules", ...relPathToAbsSegments(rel)),
+        srcRel,
+      };
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
+function pointerInfoFor(
+  root: string,
+  target: AgentsInitTarget,
+): { path: string; template: string; label: string } | null {
+  switch (target) {
+    case "claude-md": {
+      return {
+        path: join(root, "CLAUDE.md"),
+        template: CLAUDE_MD_TEMPLATE,
+        label: "CLAUDE.md",
+      };
+    }
+    case "copilot": {
+      return {
+        path: join(root, ".github", "copilot-instructions.md"),
+        template: COPILOT_TEMPLATE,
+        label: ".github/copilot-instructions.md",
+      };
+    }
+    case "agents-md": {
+      return {
+        path: join(root, "AGENTS.md"),
+        template: AGENTS_MD_TEMPLATE,
+        label: "AGENTS.md",
+      };
+    }
+    case "gemini-md": {
+      return {
+        path: join(root, "GEMINI.md"),
+        template: GEMINI_MD_TEMPLATE,
+        label: "GEMINI.md",
+      };
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
+export function stripCodemapPointerBlock(content: string): string | null {
+  const m = codemapPointerBlockRegex("m").exec(content);
+  if (m === null) return null;
+  const joined =
+    content.slice(0, m.index) + content.slice(m.index + m[0].length);
+  return joined.replace(/\n{3,}/g, "\n\n");
+}
+
+function removeEmptyDirsUpTo(rootAbs: string, startDir: string): void {
+  let cur = startDir;
+  while (cur !== rootAbs && cur.startsWith(`${rootAbs}/`)) {
+    try {
+      if (!existsSync(cur) || readdirSync(cur).length > 0) return;
+    } catch {
+      return;
+    }
+    try {
+      rmdirSync(cur);
+    } catch {
+      return;
+    }
+    cur = dirname(cur);
+  }
+}
+
+function integrationPresentOnDisk(
+  root: string,
+  target: AgentsInitTarget,
+): boolean {
+  const { ruleFiles } = resolveBundledAgentMirrorPaths();
+  if (targetsNeedLinkMode([target])) {
+    return ruleFiles.some((rel) => {
+      const d = mirrorDest(root, target, rel);
+      return d !== null && existsSync(d.destAbs);
+    });
+  }
+  const p = pointerInfoFor(root, target);
+  if (p === null || !existsSync(p.path)) return false;
+  try {
+    return codemapPointerBlockRegex().test(readFileSync(p.path, "utf-8"));
+  } catch {
+    return false;
+  }
+}
+
+export type AgentsInitReportStatus =
+  | "ok"
+  | "missing"
+  | "drift"
+  | "skipped"
+  | "absent";
+
+export interface AgentsInitReportItem {
+  kind: "shared" | "integration" | "mcp";
+  id: string;
+  label: string;
+  path: string;
+  status: AgentsInitReportStatus;
+  detail: string;
+  detected?: boolean;
+}
+
+export interface AgentsInitReport {
+  projectRoot: string;
+  mode: AgentsInitScopeMode;
+  ok: boolean;
+  invocation: ResolvedCodemapInvocation | null;
+  items: AgentsInitReportItem[];
+}
+
+function pointerBlockInner(content: string): string | null {
+  const re = new RegExp(
+    `${escapeRegexChars(CODMAP_POINTER_BEGIN)}\\s*([\\s\\S]*?)\\s*${escapeRegexChars(CODMAP_POINTER_END)}`,
+  );
+  const m = re.exec(content);
+  return m === null ? null : (m[1] ?? "").trim();
+}
+
+function evaluateMirror(
+  root: string,
+  target: AgentsInitTarget,
+  ruleFiles: string[],
+): { status: AgentsInitReportStatus; detail: string } {
+  const templateRoot = resolveAgentsTemplateDir();
+  let okCount = 0;
+  let missing = 0;
+  let drift = 0;
+  for (const rel of ruleFiles) {
+    const d = mirrorDest(root, target, rel);
+    if (d === null) continue;
+    if (!existsSync(d.destAbs)) {
+      missing++;
+      continue;
+    }
+    let good = false;
+    try {
+      if (lstatSync(d.destAbs).isSymbolicLink()) {
+        const resolved = resolve(dirname(d.destAbs), readlinkSync(d.destAbs));
+        good =
+          resolved ===
+          join(root, ".agents", "rules", ...relPathToAbsSegments(rel));
+      } else {
+        const srcInstalled = join(
+          root,
+          ".agents",
+          "rules",
+          ...relPathToAbsSegments(rel),
+        );
+        const src = existsSync(srcInstalled)
+          ? srcInstalled
+          : join(templateRoot, "rules", ...relPathToAbsSegments(rel));
+        good = readFileSync(d.destAbs).equals(readFileSync(src));
+      }
+    } catch {
+      good = false;
+    }
+    if (good) okCount++;
+    else drift++;
+  }
+  if (drift > 0)
+    return {
+      status: "drift",
+      detail: `${drift} file(s) differ from .agents/rules`,
+    };
+  if (missing > 0 && okCount === 0)
+    return { status: "missing", detail: "no bundled rule mirrors present" };
+  if (missing > 0)
+    return {
+      status: "drift",
+      detail: `${missing} bundled rule mirror(s) missing`,
+    };
+  return { status: "ok", detail: `${okCount} bundled rule file(s) in sync` };
+}
+
+function evaluatePointer(info: {
+  path: string;
+  template: string;
+  label: string;
+}): { status: AgentsInitReportStatus; detail: string } {
+  if (!existsSync(info.path))
+    return { status: "missing", detail: "file missing" };
+  let content: string;
+  try {
+    content = readFileSync(info.path, "utf-8");
+  } catch {
+    return { status: "drift", detail: "unreadable" };
+  }
+  const inner = pointerBlockInner(content);
+  if (inner === null) {
+    return { status: "missing", detail: "no codemap pointer section" };
+  }
+  if (inner === info.template.trim()) {
+    return { status: "ok", detail: "codemap section up to date" };
+  }
+  return { status: "drift", detail: "codemap section is out of date" };
+}
+
+function mcpEntryMatches(
+  actual:
+    | {
+        command?: string;
+        args?: string[];
+        env?: Record<string, string>;
+        type?: string;
+        transportType?: string;
+        disabled?: boolean;
+        timeout?: number;
+      }
+    | undefined,
+  expected: {
+    command: string;
+    args: string[];
+    env?: Record<string, string>;
+    transportType?: string;
+    disabled?: boolean;
+    timeout?: number;
+  },
+  format: string,
+): boolean {
+  if (actual === undefined) return false;
+  if (actual.command !== expected.command) return false;
+  if (JSON.stringify(actual.args ?? []) !== JSON.stringify(expected.args))
+    return false;
+  if (
+    JSON.stringify(actual.env ?? undefined) !==
+    JSON.stringify(expected.env ?? undefined)
+  )
+    return false;
+  if (format === "vscode-servers" && actual.type !== "stdio") return false;
+  if (
+    expected.transportType !== undefined &&
+    actual.transportType !== expected.transportType
+  )
+    return false;
+  if (expected.disabled !== undefined && actual.disabled !== expected.disabled)
+    return false;
+  if (expected.timeout !== undefined && actual.timeout !== expected.timeout)
+    return false;
+  return true;
+}
+
+async function buildAgentsInitReport(
+  options: AgentsInitOptions,
+  root: string,
+  home: string,
+  state: AgentsInitState,
+): Promise<AgentsInitReport> {
+  const scope = resolveInitScope(options, root, home, state);
+  const templateRoot = resolveAgentsTemplateDir();
+  const { ruleFiles, skillFiles } =
+    resolveBundledAgentMirrorPaths(templateRoot);
+  let invocation: ResolvedCodemapInvocation | null = null;
+  try {
+    invocation = await resolveCodemapCliInvocation({ projectRoot: root });
+  } catch {
+    invocation = null;
+  }
+  const items: AgentsInitReportItem[] = [];
+  const sharedSkipped =
+    state.removed.shared &&
+    scope.mode !== "all" &&
+    !(options.force === true) &&
+    scope.mode !== "explicit";
+  if (sharedSkipped) {
+    items.push({
+      kind: "shared",
+      id: "shared",
+      label: ".agents/",
+      path: join(root, ".agents"),
+      status: "skipped",
+      detail: "removed by an earlier --uninstall",
+    });
+  } else {
+    let missing = 0;
+    let drift = 0;
+    let total = 0;
+    for (const [sub, files] of [
+      ["rules", ruleFiles],
+      ["skills", skillFiles],
+    ] as const) {
+      for (const rel of files) {
+        total++;
+        const dest = join(root, ".agents", sub, ...relPathToAbsSegments(rel));
+        const src = join(templateRoot, sub, ...relPathToAbsSegments(rel));
+        if (!existsSync(dest)) missing++;
+        else {
+          try {
+            if (!readFileSync(dest).equals(readFileSync(src))) drift++;
+          } catch {
+            drift++;
+          }
+        }
+      }
+    }
+    items.push({
+      kind: "shared",
+      id: "shared",
+      label: ".agents/",
+      path: join(root, ".agents"),
+      status: missing > 0 ? "missing" : drift > 0 ? "drift" : "ok",
+      detail:
+        missing > 0
+          ? `${missing}/${total} bundled file(s) missing`
+          : drift > 0
+            ? `${drift}/${total} bundled file(s) differ from templates`
+            : `${total} bundled file(s) up to date`,
+    });
+  }
+  const bareCheck = scope.mode === "bare" && options.check === true;
+  const integrationIds: AgentsInitTarget[] = bareCheck
+    ? AGENTS_INIT_TARGET_IDS.filter((t) => integrationPresentOnDisk(root, t))
+    : scope.mode === "bare"
+      ? [...AGENTS_INIT_TARGET_IDS]
+      : scope.integrations;
+  for (const t of integrationIds) {
+    const detected = detectIntegration(root, home, t);
+    if (targetsNeedLinkMode([t])) {
+      const first = ruleFiles[0] ?? "";
+      const sample = mirrorDest(root, t, first);
+      const ev = evaluateMirror(root, t, ruleFiles);
+      items.push({
+        kind: "integration",
+        id: t,
+        label: t,
+        path: sample?.destAbs ?? join(root, ".agents", "rules"),
+        status: ev.status,
+        detail: ev.detail,
+        detected,
+      });
+    } else {
+      const info = pointerInfoFor(root, t);
+      if (info === null) continue;
+      const ev = evaluatePointer(info);
+      items.push({
+        kind: "integration",
+        id: t,
+        label: info.label,
+        path: info.path,
+        status: ev.status,
+        detail: ev.detail,
+        detected,
+      });
+    }
+  }
+  const mcpIds: AgentsInitMcpTarget[] = bareCheck
+    ? ALL_AGENTS_INIT_MCP_TARGETS.filter((id) => {
+        const def = getAgentsInitMcpTargetDef(id);
+        const p = resolveMcpConfigPath(def, {
+          projectRoot: root,
+          homeDir: home,
+        });
+        return existsSync(p);
+      })
+    : scope.mode === "bare"
+      ? [...ALL_AGENTS_INIT_MCP_TARGETS]
+      : scope.mcpTargets;
+  for (const id of mcpIds) {
+    const def = getAgentsInitMcpTargetDef(id);
+    const path = resolveMcpConfigPath(def, {
+      projectRoot: root,
+      homeDir: home,
+    });
+    const det = detectMcpTarget(def, { projectRoot: root, homeDir: home });
+    const read = readCodemapMcpEntry(path, def.format);
+    let status: AgentsInitReportStatus;
+    let detail: string;
+    if (read.state === "absent") {
+      status = "missing";
+      detail = "MCP config missing";
+    } else if (read.state === "unparseable") {
+      status = "drift";
+      detail = `unparseable MCP config (${read.detail})`;
+    } else if (read.entry === undefined) {
+      status = "missing";
+      detail = "no codemap MCP entry";
+    } else if (
+      invocation !== null &&
+      mcpEntryMatches(
+        read.entry,
+        buildMcpServerEntryForDef(def, invocation),
+        def.format,
+      )
+    ) {
+      status = "ok";
+      detail = "codemap MCP entry up to date";
+    } else {
+      status = "drift";
+      detail = "codemap MCP entry differs from the resolved spawn";
+    }
+    items.push({
+      kind: "mcp",
+      id,
+      label: def.label,
+      path,
+      status,
+      detail,
+      detected: det.detected,
+    });
+    if (id === "claude-code") {
+      const settingsPath = join(root, ".claude", "settings.json");
+      let pStatus: AgentsInitReportStatus = "missing";
+      let pDetail = "codemap MCP permission missing";
+      try {
+        const parsed = JSON.parse(readFileSync(settingsPath, "utf-8")) as {
+          permissions?: { allow?: string[] };
+        };
+        if (parsed.permissions?.allow?.includes(CODEMAP_MCP_PERMISSION_ALLOW)) {
+          pStatus = "ok";
+          pDetail = "codemap MCP permission present";
+        }
+      } catch {
+        if (existsSync(settingsPath)) {
+          pStatus = "drift";
+          pDetail = "Claude settings unparseable";
+        }
+      }
+      items.push({
+        kind: "mcp",
+        id: "claude-code-permissions",
+        label: ".claude/settings.json (Codemap MCP permissions)",
+        path: settingsPath,
+        status: pStatus,
+        detail: pDetail,
+        detected: det.detected,
+      });
+    }
+  }
+  const ok = items.every((i) => i.status === "ok" || i.status === "skipped");
+  return { projectRoot: root, mode: scope.mode, ok, invocation, items };
+}
+
+function runAgentsUninstall(
+  options: AgentsInitOptions,
+  root: string,
+  home: string,
+  state: AgentsInitState,
+): boolean {
+  const scope = resolveInitScope(options, root, home, state);
+  const templateRoot = resolveAgentsTemplateDir();
+  const { ruleFiles, skillFiles } =
+    resolveBundledAgentMirrorPaths(templateRoot);
+  let integrations: AgentsInitTarget[];
+  let mcpTargets: AgentsInitMcpTarget[];
+  let includeShared: boolean;
+  let includeHooks: boolean;
+  if (scope.mode === "bare") {
+    integrations = AGENTS_INIT_TARGET_IDS.filter((t) =>
+      integrationPresentOnDisk(root, t),
+    );
+    mcpTargets = ALL_AGENTS_INIT_MCP_TARGETS.filter((id) => {
+      const def = getAgentsInitMcpTargetDef(id);
+      if (def.scope !== "project") return false;
+      const p = resolveMcpConfigPath(def, { projectRoot: root, homeDir: home });
+      return (
+        existsSync(p) ||
+        (id === "claude-code" &&
+          existsSync(join(root, ".claude", "settings.json")))
+      );
+    });
+    includeShared = true;
+    includeHooks = true;
+  } else if (scope.mode === "explicit") {
+    integrations = scope.integrations;
+    mcpTargets = scope.mcpTargets;
+    includeShared = false;
+    includeHooks = false;
+  } else {
+    integrations = scope.integrations;
+    mcpTargets = scope.mcpTargets;
+    includeShared = true;
+    includeHooks = true;
+  }
+
+  for (const t of integrations) {
+    if (targetsNeedLinkMode([t])) {
+      for (const rel of ruleFiles) {
+        const d = mirrorDest(root, t, rel);
+        if (d === null || !existsSync(d.destAbs)) continue;
+        try {
+          if (lstatSync(d.destAbs).isSymbolicLink()) {
+            const resolved = resolve(
+              dirname(d.destAbs),
+              readlinkSync(d.destAbs),
+            );
+            const expected = join(
+              root,
+              ".agents",
+              "rules",
+              ...relPathToAbsSegments(rel),
+            );
+            if (resolved === expected) {
+              rmSync(d.destAbs, { force: true });
+              console.log(`  Removed ${d.destAbs} (codemap symlink)`);
+            } else {
+              console.log(`  Kept ${d.destAbs} — symlink points elsewhere`);
+            }
+          } else {
+            const srcInstalled = join(
+              root,
+              ".agents",
+              "rules",
+              ...relPathToAbsSegments(rel),
+            );
+            const src = existsSync(srcInstalled)
+              ? srcInstalled
+              : join(templateRoot, "rules", ...relPathToAbsSegments(rel));
+            if (readFileSync(d.destAbs).equals(readFileSync(src))) {
+              rmSync(d.destAbs, { force: true });
+              console.log(`  Removed ${d.destAbs} (codemap copy)`);
+            } else {
+              console.log(
+                `  Kept ${d.destAbs} — file differs from codemap content (edited?)`,
+              );
+            }
+          }
+        } catch {
+          console.log(
+            `  Kept ${d.destAbs} — could not verify it is codemap-managed`,
+          );
+        }
+      }
+      const sample = mirrorDest(root, t, ruleFiles[0] ?? "");
+      if (sample !== null) removeEmptyDirsUpTo(root, dirname(sample.destAbs));
+    } else {
+      const info = pointerInfoFor(root, t);
+      if (info === null || !existsSync(info.path)) continue;
+      let content: string;
+      try {
+        content = readFileSync(info.path, "utf-8");
+      } catch {
+        console.log(`  Kept ${info.path} — unreadable`);
+        continue;
+      }
+      const stripped = stripCodemapPointerBlock(content);
+      if (stripped === null) {
+        if (looksLikeLegacyCodemapPointer(content)) {
+          console.log(
+            `  Kept ${info.label} — legacy codemap pointer without markers; remove manually if unwanted`,
+          );
+        }
+        continue;
+      }
+      if (stripped.trim().length === 0) {
+        rmSync(info.path, { force: true });
+        console.log(`  Removed ${info.label} (codemap-only file)`);
+      } else {
+        writeFileSync(info.path, stripped, "utf-8");
+        console.log(`  Removed codemap section from ${info.label}`);
+      }
+    }
+  }
+
+  for (const id of mcpTargets) {
+    for (const res of removeCodemapMcpEntry({
+      projectRoot: root,
+      homeDir: home,
+      target: id,
+    })) {
+      if (res.status === "removed" || res.status === "deleted") {
+        console.log(`  ${res.detail}`);
+      } else if (res.status === "kept") {
+        console.log(`  Kept ${res.detail}`);
+      }
+    }
+  }
+
+  if (includeShared) {
+    for (const [sub, files] of [
+      ["rules", ruleFiles],
+      ["skills", skillFiles],
+    ] as const) {
+      for (const rel of files) {
+        const dest = join(root, ".agents", sub, ...relPathToAbsSegments(rel));
+        if (!existsSync(dest)) continue;
+        try {
+          if (lstatSync(dest).isSymbolicLink()) {
+            console.log(
+              `  Kept ${dest} — symlink in .agents/; remove manually if unwanted`,
+            );
+            continue;
+          }
+          const src = join(templateRoot, sub, ...relPathToAbsSegments(rel));
+          if (readFileSync(dest).equals(readFileSync(src))) {
+            rmSync(dest, { force: true });
+            console.log(`  Removed ${dest}`);
+          } else {
+            console.log(
+              `  Kept ${dest} — edited since init; remove manually if unwanted`,
+            );
+          }
+        } catch {
+          console.log(
+            `  Kept ${dest} — could not verify it matches the bundled template`,
+          );
+        }
+      }
+    }
+    removeEmptyDirsUpTo(root, join(root, ".agents", "skills", "codemap"));
+    removeEmptyDirsUpTo(root, join(root, ".agents", "skills"));
+    removeEmptyDirsUpTo(root, join(root, ".agents", "rules"));
+    removeEmptyDirsUpTo(root, join(root, ".agents"));
+  }
+
+  if (includeHooks) {
+    const hooksDir = join(root, ".git", "hooks");
+    for (const name of DEFAULT_GIT_HOOKS) {
+      const hookPath = join(hooksDir, name);
+      if (!existsSync(hookPath)) continue;
+      try {
+        const prev = readFileSync(hookPath, "utf-8");
+        const next = stripHookBlock(prev);
+        if (next === prev) continue;
+        if (next.trim().length === 0) {
+          rmSync(hookPath, { force: true });
+          console.log(`  Removed ${hookPath} (codemap-only hook)`);
+        } else {
+          writeFileSync(hookPath, next, "utf-8");
+          console.log(`  Removed codemap block from ${hookPath}`);
+        }
+      } catch {
+        console.log(`  Kept ${hookPath} — could not verify hook content`);
+      }
+    }
+  }
+
+  state.removed.integrations = unionIds(
+    state.removed.integrations,
+    integrations,
+  );
+  state.removed.mcpTargets = unionIds(state.removed.mcpTargets, mcpTargets);
+  if (includeShared) state.removed.shared = true;
+  const removedI = new Set<string>(integrations);
+  const removedM = new Set<string>(mcpTargets);
+  state.installed.integrations = state.installed.integrations.filter(
+    (x) => !removedI.has(x),
+  );
+  state.installed.mcpTargets = state.installed.mcpTargets.filter(
+    (x) => !removedM.has(x),
+  );
+  if (includeShared) state.installed.shared = false;
+  saveAgentsInitState(root, state);
+  console.log(
+    "  Uninstall complete. Removed targets stay removed on later runs unless named explicitly (or --all / --force for .agents/).",
+  );
+  return true;
+}
+
 export interface AgentsInitOptions {
   /** Project root (`.agents/` is created here). */
   projectRoot: string;
@@ -375,6 +1328,26 @@ export interface AgentsInitOptions {
   gitHooks?: "install" | "uninstall";
   /** Write MCP config for supported integrations (see `docs/agents.md`). */
   mcp?: boolean;
+  /** Alias for `targets` from `--agent` (merged with `targets`). */
+  agents?: AgentsInitTarget[];
+  /** Directory that receives `.agents/` and wiring instead of `projectRoot`. */
+  dir?: string;
+  /** Select every integration and every MCP target (including user-global). */
+  all?: boolean;
+  /** Select only integrations and MCP hosts with an existing setup. */
+  detect?: boolean;
+  /** Write MCP config. When false, print it instead. Library default is true; the CLI passes false unless `--write` is given. */
+  mcpWrite?: boolean;
+  /** Report the resolved scope without changing anything. */
+  list?: boolean;
+  /** Report drift without changing anything; fails when out of date. */
+  check?: boolean;
+  /** Remove only codemap-managed entries in scope. */
+  uninstall?: boolean;
+  /** Emit the list/check report as JSON. */
+  json?: boolean;
+  /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
+  homeDir?: string;
 }
 
 /**
@@ -564,31 +1537,60 @@ function applyCursorIntegration(
 
 async function maybeApplyAgentsInitMcp(
   options: AgentsInitOptions,
+  root: string,
+  home: string,
+  scope: AgentsInitScope,
+  state: AgentsInitState,
 ): Promise<void> {
-  if (options.mcp === true) {
-    await applyAgentsInitMcp({
-      projectRoot: options.projectRoot,
-      force: !!options.force,
-      targets: resolveAgentsInitMcpTargets(options.targets),
-    });
+  if (options.mcp !== true && options.mcpWrite !== true) {
+    return;
+  }
+  const write = options.mcpWrite ?? true;
+  await applyAgentsInitMcp({
+    projectRoot: root,
+    force: !!options.force,
+    targets: scope.mcpTargets,
+    homeDir: home,
+    write,
+  });
+  if (write) {
+    state.installed.mcpTargets = unionIds(
+      state.installed.mcpTargets,
+      scope.mcpTargets,
+    );
+    const written = new Set<string>(scope.mcpTargets);
+    state.removed.mcpTargets = state.removed.mcpTargets.filter(
+      (id) => !written.has(id),
+    );
   }
 }
 
 /** Side-effect-only path when `.agents/` exists and `--force` is off. */
 function applyMaybeAgentsInitTargetsOnExisting(
   options: AgentsInitOptions,
+  root: string,
+  scope: AgentsInitScope,
+  state: AgentsInitState,
 ): void {
-  const targets = options.targets ?? [];
+  const targets = scope.integrations;
   if (targets.length === 0) {
     return;
   }
-  applyAgentsInitTargets(
-    options.projectRoot,
+  if (
+    !existsSync(join(root, ".agents", "rules")) ||
+    !existsSync(join(root, ".agents", "skills"))
+  ) {
+    console.log(
+      "  Skipped integrations — .agents/rules and .agents/skills do not exist yet; run without --force on a fresh tree or with --force to create them.",
+    );
+    return;
+  }
+  applyAgentsInitTargets(root, targets, options.linkMode ?? "symlink", false);
+  state.installed.integrations = unionIds(
+    state.installed.integrations,
     targets,
-    options.linkMode ?? "symlink",
-    false,
   );
-  ensureGitignoreCodemapPattern(options.projectRoot);
+  ensureGitignoreCodemapPattern(root);
 }
 
 /**
@@ -599,11 +1601,44 @@ function applyMaybeAgentsInitTargetsOnExisting(
 export async function runAgentsInit(
   options: AgentsInitOptions,
 ): Promise<boolean> {
+  const root = effectiveRootOf(options);
+  const home = options.homeDir ?? homedir();
+  const state = loadAgentsInitState(root);
+  const scope = resolveInitScope(options, root, home, state);
+  applyExplicitTombstoneClears(state, options, scope);
+
+  if (options.list === true || options.check === true) {
+    const report = await buildAgentsInitReport(options, root, home, state);
+    if (options.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(`Agents init report for ${root} (${report.mode})`);
+      for (const item of report.items) {
+        const detected =
+          item.detected === undefined ? "" : ` [detected=${item.detected}]`;
+        console.log(
+          `  ${item.status.padEnd(8)} ${item.label} — ${item.detail}${detected}`,
+        );
+      }
+      if (options.check === true) {
+        console.log(
+          report.ok ? "  Check: pass" : "  Check: fail (out of date)",
+        );
+      }
+    }
+    return options.check === true ? report.ok : true;
+  }
+
+  if (options.uninstall === true) {
+    return runAgentsUninstall(options, root, home, state);
+  }
+
   if (options.gitHooks === "uninstall") {
-    uninstallGitHooks(options.projectRoot);
+    uninstallGitHooks(root);
     console.log("  Removed codemap blocks from git hooks");
-    applyMaybeAgentsInitTargetsOnExisting(options);
-    await maybeApplyAgentsInitMcp(options);
+    applyMaybeAgentsInitTargetsOnExisting(options, root, scope, state);
+    await maybeApplyAgentsInitMcp(options, root, home, scope, state);
+    saveAgentsInitState(root, state);
     return true;
   }
 
@@ -619,9 +1654,14 @@ export async function runAgentsInit(
   const bundledRuleFiles = listRegularFilesRecursive(templateRules);
   const bundledSkillFiles = listRegularFilesRecursive(templateSkills);
 
-  const destRoot = join(options.projectRoot, ".agents");
+  const destRoot = join(root, ".agents");
   const destRules = join(destRoot, "rules");
   const destSkills = join(destRoot, "skills");
+
+  const sharedSkipped =
+    !existsSync(destRoot) &&
+    state.removed.shared &&
+    (scope.mode === "bare" || scope.mode === "detect");
 
   if (existsSync(destRoot)) {
     if (!statSync(destRoot).isDirectory()) {
@@ -630,77 +1670,94 @@ export async function runAgentsInit(
       );
     }
     if (!options.force) {
+      const sideEffect =
+        options.gitHooks === "install" ||
+        options.mcp === true ||
+        options.mcpWrite === true ||
+        scope.integrations.length > 0;
+      if (!sideEffect) {
+        console.error(
+          `  .agents/ already exists at ${destRoot}. Re-run with --force to refresh bundled template files under rules/ and skills/, or remove the directory.`,
+        );
+        return false;
+      }
       if (options.gitHooks === "install") {
-        installGitHooks(options.projectRoot);
+        installGitHooks(root);
         console.log(
           "  Installed git hooks (post-commit, post-merge, post-checkout) for background codemap sync",
         );
-        applyMaybeAgentsInitTargetsOnExisting(options);
-        await maybeApplyAgentsInitMcp(options);
-        return true;
       }
-      if (options.mcp === true) {
-        applyMaybeAgentsInitTargetsOnExisting(options);
-        await maybeApplyAgentsInitMcp(options);
-        return true;
-      }
-      const targets = options.targets ?? [];
-      if (targets.length > 0) {
-        applyMaybeAgentsInitTargetsOnExisting(options);
-        await maybeApplyAgentsInitMcp(options);
-        return true;
-      }
-      console.error(
-        `  .agents/ already exists at ${destRoot}. Re-run with --force to refresh bundled template files under rules/ and skills/, or remove the directory.`,
-      );
-      return false;
+      applyMaybeAgentsInitTargetsOnExisting(options, root, scope, state);
+      await maybeApplyAgentsInitMcp(options, root, home, scope, state);
+      saveAgentsInitState(root, state);
+      return true;
     }
     removeBundledPathsIfExist(destRules, bundledRuleFiles);
     removeBundledPathsIfExist(destSkills, bundledSkillFiles);
+  } else if (
+    state.removed.shared &&
+    (scope.mode === "bare" || scope.mode === "detect")
+  ) {
+    console.log(
+      "  Skipped .agents/ — removed by an earlier --uninstall; re-run with --force to reinstall",
+    );
   } else {
     mkdirSync(destRoot, { recursive: true });
   }
 
-  copyFilesGranular(
-    templateRules,
-    destRules,
-    bundledRuleFiles,
-    !!options.force,
-  );
-  copyFilesGranular(
-    templateSkills,
-    destSkills,
-    bundledSkillFiles,
-    !!options.force,
-  );
-
-  console.log(`  Wrote agent templates to ${destRoot}`);
-
-  const targets = options.targets ?? [];
-  const linkMode = options.linkMode ?? "symlink";
-  if (targets.length > 0) {
-    applyAgentsInitTargets(
-      options.projectRoot,
-      targets,
-      linkMode,
+  if (!sharedSkipped) {
+    copyFilesGranular(
+      templateRules,
+      destRules,
+      bundledRuleFiles,
       !!options.force,
     );
-  } else {
+    copyFilesGranular(
+      templateSkills,
+      destSkills,
+      bundledSkillFiles,
+      !!options.force,
+    );
+
+    console.log(`  Wrote agent templates to ${destRoot}`);
+    state.installed.shared = true;
+
+    const linkMode = options.linkMode ?? "symlink";
+    if (scope.integrations.length > 0) {
+      applyAgentsInitTargets(
+        root,
+        scope.integrations,
+        linkMode,
+        !!options.force,
+      );
+      state.installed.integrations = unionIds(
+        state.installed.integrations,
+        scope.integrations,
+      );
+    } else if (scope.mode === "bare") {
+      console.log(
+        "  Tip: run `codemap agents init --interactive` to wire editors (Cursor, Copilot, …) or add CLAUDE.md / AGENTS.md",
+      );
+    } else if (scope.mode === "detect") {
+      console.log("  No existing agent setups detected.");
+    }
+  } else if (scope.integrations.length > 0) {
     console.log(
-      "  Tip: run `codemap agents init --interactive` to wire editors (Cursor, Copilot, …) or add CLAUDE.md / AGENTS.md",
+      "  Skipped integrations — .agents/ was removed by an earlier --uninstall (re-run with --force to reinstall)",
     );
   }
 
-  ensureGitignoreCodemapPattern(options.projectRoot);
+  ensureGitignoreCodemapPattern(root);
 
   if (options.gitHooks === "install") {
-    installGitHooks(options.projectRoot);
+    installGitHooks(root);
     console.log(
       "  Installed git hooks (post-commit, post-merge, post-checkout) for background codemap sync",
     );
   }
 
-  await maybeApplyAgentsInitMcp(options);
+  await maybeApplyAgentsInitMcp(options, root, home, scope, state);
+  saveAgentsInitState(root, state);
 
   return true;
 }

@@ -85,16 +85,24 @@ export async function main(): Promise<void> {
 
   if (rest[0] === "agents" && rest[1] === "init") {
     if (rest.includes("--help") || rest.includes("-h")) {
-      console.log(`Usage: codemap agents init [--force] [--interactive|-i] [--mcp] [--targets <ids>] [--link-mode symlink|copy] [--git-hooks] [--no-git-hooks]
+      console.log(`Usage: codemap agents init [options]
 
-Copies bundled agent templates into .agents/ under the project root.
-  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/)
+Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
+  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/); reinstalls .agents/ after --uninstall
   --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
-  --mcp          Write PM-aware MCP config (all defaults, or subset when --targets is set)
-  --targets      Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
-  --link-mode    symlink | copy — when --targets includes rule mirrors (default: symlink)
+  --agent <ids>  Exact scope: comma-separated or repeated agent ids (cursor, copilot, vscode, …)
+  --targets <ids> Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
+  --dir <path>   Initialize exactly this directory instead of the project root
+  --all          Every integration and MCP target (including user-global Windsurf)
+  --detect       Only hosts that already have a non-empty setup
+  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets is set); writes nothing
+  --write        With --mcp, write the MCP config (alone it implies --mcp --write)
+  --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
   --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
   --no-git-hooks Remove codemap blocks from git hooks
+  --list [--json]  Report the scope without changing anything
+  --check [--json] Report drift without changing anything; exits non-zero when out of date
+  --uninstall    Remove only codemap-managed entries in scope (see --agent/--all/--detect/--dir); removals stay removed on later default runs
 `);
       return;
     }
@@ -113,7 +121,16 @@ Copies bundled agent templates into .agents/ under the project root.
       interactive: parsed.interactive,
       gitHooks: parsed.gitHooks,
       mcp: parsed.mcp,
+      write: parsed.write,
       targets: parsed.targets,
+      agents: parsed.agents,
+      dir: parsed.dir,
+      all: parsed.all,
+      detect: parsed.detect,
+      list: parsed.list,
+      check: parsed.check,
+      uninstall: parsed.uninstall,
+      json: parsed.json,
       linkMode: parsed.linkMode,
     });
     if (!ok) process.exit(1);

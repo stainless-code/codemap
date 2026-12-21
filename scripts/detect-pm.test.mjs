@@ -109,6 +109,7 @@ describe("scripts/detect-pm.mjs", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "package-lock.json": "{}",
+      "node_modules/.bin/codemap": "",
     });
     const out = runDetect({ WORKING_DIRECTORY: dir });
     expect(out.agent).toBe("npm");
@@ -124,6 +125,7 @@ describe("scripts/detect-pm.mjs", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "bun.lock": "",
+      "node_modules/.bin/codemap": "",
     });
     const out = runDetect({
       WORKING_DIRECTORY: dir,
@@ -139,6 +141,7 @@ describe("scripts/detect-pm.mjs", () => {
         devDependencies: { codemap: "workspace:*" },
       }),
       "package-lock.json": "{}",
+      "node_modules/.bin/codemap": "",
     });
     const out = runDetect({ WORKING_DIRECTORY: dir });
     expect(out.install_method).toBe("project-installed");
@@ -269,6 +272,7 @@ describe("scripts/detect-pm.mjs", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "package-lock.json": "{}",
+      "node_modules/.bin/codemap": "",
     });
     const result = spawnSync("node", ["detect-pm.mjs"], {
       cwd: stage,
@@ -294,6 +298,7 @@ describe("scripts/detect-pm.mjs", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "package-lock.json": "{}",
+      "node_modules/.bin/codemap": "",
       "apps/web/package.json": JSON.stringify({ name: "web" }),
     });
     const out = runDetect({

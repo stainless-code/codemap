@@ -223,6 +223,17 @@ export function resolveAgentsInitMcpTargets(
   return out;
 }
 
+export const ALL_AGENTS_INIT_MCP_TARGETS: readonly AgentsInitMcpTarget[] =
+  Object.freeze(AGENTS_INIT_MCP_REGISTRY.map((def) => def.id));
+
+export function mcpHostDirSegments(
+  def: AgentsInitMcpTargetDef,
+): readonly string[] {
+  if (def.id === "claude-code") return [".claude"];
+  if (def.id === "continue") return [".continue"];
+  return def.pathSegments.slice(0, -1);
+}
+
 /** Count of registry entries with `defaultOnMcp` — useful for docs/tests drift checks. */
 export function countDefaultMcpTargets(): number {
   return AGENTS_INIT_MCP_REGISTRY.filter((def) => def.defaultOnMcp).length;

@@ -434,6 +434,10 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
       expect(readFileSync(join(dir, ".agents", "KEEP.md"), "utf-8")).toBe(
         "fixture note",
       );
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(false);
+      expect(mcpOnly.out).toContain(".cursor/mcp.json");
+      const mcpWrite = runCli(dir, ["agents", "init", "--mcp", "--write"]);
+      expect(mcpWrite.exitCode).toBe(0);
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
 
       const hooksOnly = runCli(dir, ["agents", "init", "--git-hooks"]);

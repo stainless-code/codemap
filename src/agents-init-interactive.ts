@@ -196,6 +196,7 @@ export async function runAgentsInitInteractive(
     linkMode,
     gitHooks,
     mcp,
+    mcpWrite: mcp === true,
   });
 
   if (success) {

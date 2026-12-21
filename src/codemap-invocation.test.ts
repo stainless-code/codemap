@@ -85,6 +85,7 @@ describe("resolveCodemapCliInvocation", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "pnpm-lock.yaml": "lockfileVersion: 9\n",
+      "node_modules/.bin/codemap": "",
     });
     const resolved = await resolveCodemapCliInvocation({
       projectRoot: dir,
@@ -101,6 +102,7 @@ describe("resolveCodemapCliInvocation", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "bun.lock": "",
+      "node_modules/.bin/codemap": "",
     });
     const resolved = await resolveCodemapCliInvocation({
       projectRoot: dir,
@@ -117,6 +119,7 @@ describe("resolveCodemapCliInvocation", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "yarn.lock": "",
+      "node_modules/.bin/codemap": "",
     });
     const resolved = await resolveCodemapCliInvocation({
       projectRoot: dir,
@@ -148,6 +151,7 @@ describe("resolveCodemapCliInvocation", () => {
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
       "yarn.lock": "",
+      "node_modules/.bin/codemap": "",
     });
     const resolved = await resolveCodemapCliInvocation({
       projectRoot: dir,

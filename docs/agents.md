@@ -24,21 +24,34 @@ This repo also has [`.agents/`](../.agents/) for Codemap development (CLI from s
 **Query examples** in the bundled **codemap** rule and skill lead with **`codemap query --json`** (agents and automation). Omit **`--json`** when you want **`console.table`** in a terminal — see [README.md § CLI](../README.md#cli).
 
 ```bash
-codemap agents init
+codemap agents init                              # bare run: .agents/ only (plus codemap state)
 codemap agents init --force
-codemap agents init --interactive   # or -i; requires a TTY
-codemap agents init --mcp             # project MCP config (default project-local targets; Windsurf opt-in via -i)
-codemap agents init --targets cursor,copilot --mcp   # non-interactive: subset of integrations + MCP
-codemap agents init --targets copilot                    # Copilot instructions only (no MCP)
-codemap agents init --targets windsurf --link-mode copy  # rule mirrors as copies (sandboxes / Windows)
-codemap agents init --git-hooks       # opt-in background index on git events
-codemap agents init --no-git-hooks    # remove codemap hook blocks
+codemap agents init --interactive                # or -i; requires a TTY
+codemap agents init --mcp                        # print MCP config (writes nothing)
+codemap agents init --mcp --write                # write MCP config (default project-local targets)
+codemap agents init --agent cursor --mcp --write # exact scope: one agent
+codemap agents init --targets cursor,copilot --mcp --write
+codemap agents init --detect --mcp --write       # only hosts that already have a setup
+codemap agents init --all --mcp --write          # everything, incl. user-global Windsurf MCP
+codemap agents init --dir sub                    # initialize exactly ./sub
+codemap agents init --list                       # report scope, change nothing (--json optional)
+codemap agents init --check                      # drift report; exits non-zero when out of date
+codemap agents init --uninstall                  # remove codemap-managed entries only
+codemap agents init --targets windsurf --link-mode copy
+codemap agents init --git-hooks
+codemap agents init --no-git-hooks
 ```
 
 - **`--force`** — if **`.agents/`** already exists, delete only the **same file paths** that ship in **`templates/agents`** (under **`rules/`** and **`skills/`**), then copy those files from the template. Any **other** files next to them (your custom rules, extra skill dirs, notes at **`.agents/`** root, etc.) are **not** removed. IDE mirrors (`.cursor/rules`, `.windsurf/rules`, …) sync **only bundled rule paths** (today `rules/codemap.md`) — not your whole **`.agents/`** tree and not skills. Cursor loads skills from **`.agents/skills/`** natively. **`--force`** overwrites an existing IDE mirror **only** when it has **`<!-- codemap-init:managed -->`** or matches the **legacy mirror heuristic** (see [§ IDE mirror provenance](#ide-mirror-provenance-codemap-initmanaged)). Pointer files (`CLAUDE.md`, …): **`--force`** refreshes the `codemap-pointer` section only; your prose outside the markers is kept. Use **`--interactive`**, not a bare **`interactive`** argument (unknown tokens are rejected).
 - **`--interactive`** — multiselect which tools to wire (see below); choose **symlink** vs **copy** for integrations that mirror **bundled** **`.agents/rules`** paths. Uses [**@clack/prompts**](https://github.com/bombshell-dev/clack); **non-TTY** runs exit with an error. Mutually exclusive with **`--targets`**.
-- **`--targets`** — comma-separated integration ids (`cursor`, `copilot`, `claude-md`, `windsurf`, `continue`, `cline`, `amazon-q`, `agents-md`, `gemini-md`) or repeated `--targets` flags. Wires IDE mirrors without a TTY. With **`--mcp`**, only MCP configs for the selected integrations are written (e.g. `cursor` alone → `.cursor/mcp.json` only, not root `.mcp.json`). Default **`--link-mode`** is **symlink** when omitted. Unknown ids exit 1 with the valid list.
-- **`--link-mode`** — `symlink` or `copy`; only valid when **`--targets`** includes a rule-mirror integration (`cursor`, `windsurf`, `continue`, `cline`, `amazon-q`).
+- **`--targets`** — comma-separated integration ids (`cursor`, `copilot`, `claude-md`, `windsurf`, `continue`, `cline`, `amazon-q`, `agents-md`, `gemini-md`) or repeated `--targets` flags. Wires IDE mirrors without a TTY. With **`--mcp`**, only MCP configs for the selected integrations are printed (or written with **`--write`**; e.g. `cursor` alone → `.cursor/mcp.json` only, not root `.mcp.json`). Default **`--link-mode`** is **symlink** when omitted. Unknown ids exit 1 with the valid list.
+- **`--link-mode`** — `symlink` or `copy`; only valid when a rule-mirror integration is selected (`cursor`, `windsurf`, `continue`, `cline`, `amazon-q` via **`--targets`**/**`--agent`**, or **`--all`**/**`--detect`**).
+- **Bare run** — writes only the shared **`.agents/`** templates (plus codemap state under **`.codemap/`**). No IDE mirrors, no MCP config, and no user-global (`~`) paths. Non-interactive runs never touch a user-global path unless it is explicitly selected (**`--agent windsurf`**, **`--targets windsurf`**, **`--all`**, or a detected Windsurf setup with **`--detect`**).
+- **`--detect`** — selects only integrations and MCP hosts that already have a non-empty setup (host directory or config present). Hosts without one are skipped and reported; unparseable MCP config is skipped, never created or overwritten.
+- **`--agent`** — exact scope by agent id, comma-separated or repeated. Accepts integration ids plus the host aliases **`vscode`** (= Copilot), **`claude-code`** (= Claude Code), and **`gemini`** (= Gemini). **`--dir <path>`** initializes exactly that directory instead of the project root. **`--all`** selects every integration and MCP target, including user-global Windsurf. Selector conflicts (e.g. **`--all`** with **`--agent`**, **`--detect`** with **`--targets`**, anything with **`--interactive`**) exit 1.
+- **`--mcp` / `--write`** — **behavior change:** plain **`--mcp`** now **prints** the MCP config and writes nothing. Add **`--write`** to write it (`--write` alone implies **`--mcp --write`**). With **`--agent`**/**`--targets`**, only the selected subset is printed or written. Interactive runs still ask and write on confirmation.
+- **`--list` / `--check`** — read-only reports; neither changes any file. **`--json`** emits the machine form. **`--check`** exits non-zero when anything in scope is missing or out of date. A bare **`--check`** covers **`.agents/`** plus whatever integrations and MCP entries are already present.
+- **`--uninstall`** — removes only codemap-managed entries: unedited bundled files (byte-identical to the templates), mirror symlinks/copy files that still match codemap content, `codemap-pointer` sections (your other prose stays), the `codemap` MCP entry / Claude permission (foreign entries and host keys stay), and codemap git-hook blocks. Anything it cannot verify as its own — edited files, foreign JSON entries, symlinks pointing elsewhere, JSONC comments, legacy pointer files without markers — is **kept unchanged** and reported. Bare **`--uninstall`** covers **`.agents/`**, present project integrations/MCP, and hooks; scope it with **`--agent`**/**`--targets`**/**`--all`**/**`--detect`**/**`--dir`**. Explicit removals are recorded and stay removed on later default and **`--detect`** runs; name a target explicitly (or **`--all`**, or **`--force`** for **`.agents/`**) to reinstall it.
 
 ## Git and `.gitignore`
 
@@ -147,7 +160,7 @@ Example: `CODEMAP_MCP_TOOLS=query,context,show codemap mcp --no-watch`
 
 ## MCP wiring via `agents init`
 
-**`codemap agents init --mcp`** (or the interactive prompt) writes project MCP config without duplicating skill/rule markdown. Registry source of truth: **`src/agents-init-mcp-registry.ts`** (`AGENTS_INIT_MCP_REGISTRY`).
+**`codemap agents init --mcp`** prints project MCP config; **`--mcp --write`** (or the interactive prompt, on confirmation) writes it, without duplicating skill/rule markdown. Registry source of truth: **`src/agents-init-mcp-registry.ts`** (`AGENTS_INIT_MCP_REGISTRY`).
 
 | Target             | Files written                                                                                                                                                                                                                                        |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -160,11 +173,11 @@ Example: `CODEMAP_MCP_TOOLS=query,context,show codemap mcp --no-watch`
 | Cline              | `.cline/mcp.json` ([Cline CLI reference](https://docs.cline.bot/cli/cli-reference); global IDE settings may also use `~/.cline/data/settings/cline_mcp_settings.json`)                                                                               |
 | Windsurf (Cascade) | `~/.codeium/windsurf/mcp_config.json` ([Windsurf docs](https://docs.windsurf.com/windsurf/cascade/mcp) — user-global only; written when Windsurf integration is selected)                                                                            |
 
-With **`--mcp`** and no **`--targets`** filter, all **project-local** rows above are written except **Windsurf**, which has no documented workspace MCP path.
+With **`--mcp`** and no **`--agent`**/**`--targets`** filter, all **project-local** rows above are printed (or written with **`--write`**) except **Windsurf**, which has no documented workspace MCP path and is only included when explicitly selected or detected.
 
-Merge is idempotent: foreign MCP servers and existing settings keys are preserved; only the `codemap` server entry and permission pattern are upserted. **`command` / spawn args are resolved from the project** (when `@stainless-code/codemap` is listed in `package.json`, the local PM runner is used — e.g. `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`; otherwise PM dlx of `@stainless-code/codemap@latest` — e.g. `npx @stainless-code/codemap@latest`, `pnpm dlx @stainless-code/codemap@latest`, `yarn dlx @stainless-code/codemap@latest`; yarn classic may fall back to `npx` per `package-manager-detector`; Bun uses **`bunx`**, not `bun x`). Init logs the chosen invocation (`MCP CLI: …`).
+Merge is idempotent: foreign MCP servers and existing settings keys are preserved; only the `codemap` server entry and permission pattern are upserted. **`command` / spawn args are resolved from the project** (when `@stainless-code/codemap` is listed in `package.json` **and actually installed** under `node_modules/`, the local PM runner is used — e.g. `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`; otherwise PM dlx of `@stainless-code/codemap@latest` — e.g. `npx @stainless-code/codemap@latest`, `pnpm dlx @stainless-code/codemap@latest`, `yarn dlx @stainless-code/codemap@latest`; yarn classic may fall back to `npx` per `package-manager-detector`; Bun uses **`bunx`**, not `bun x`). Init logs the chosen invocation (`MCP CLI: …`).
 
-**Side-effect-only re-runs:** When `.agents/` already exists, `codemap agents init --mcp`, **`--interactive`** target wiring (or any explicit integration targets), or `--git-hooks` still apply without `--force`. `codemap agents init --no-git-hooks --mcp` uninstalls hook blocks and writes MCP even when `.agents/` is absent. Template refresh still requires `--force`. Unparseable MCP JSON and invalid `mcpServers` / `servers` **shape** are **rejected** (fix the file manually — init never wipes or resets those maps, even with `--force`). Foreign MCP servers in a valid map are always preserved on merge. Re-runs upsert the codemap server entry in place (e.g. add `--root ${workspaceFolder}` on VS Code when an older `.vscode/mcp.json` omitted it). Cursor and VS Code get explicit `--root` because host docs do not guarantee stdio spawn `cwd` equals the workspace folder.
+**Side-effect-only re-runs:** When `.agents/` already exists, `codemap agents init --mcp --write`, **`--interactive`** target wiring (or any explicit integration targets), or `--git-hooks` still apply without `--force`. `codemap agents init --no-git-hooks --mcp --write` uninstalls hook blocks and writes MCP even when `.agents/` is absent. Plain `--mcp` on an existing tree prints the config and writes no MCP files. Template refresh still requires `--force`. Unparseable MCP JSON and invalid `mcpServers` / `servers` **shape** are **rejected** (fix the file manually — init never wipes or resets those maps, even with `--force`). Foreign MCP servers in a valid map are always preserved on merge. Re-runs upsert the codemap server entry in place (e.g. add `--root ${workspaceFolder}` on VS Code when an older `.vscode/mcp.json` omitted it). Cursor and VS Code get explicit `--root` because host docs do not guarantee stdio spawn `cwd` equals the workspace folder.
 
 ## Section assembler and `*.gen.md`
 

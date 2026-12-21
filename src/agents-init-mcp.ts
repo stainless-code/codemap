@@ -1,15 +1,24 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
   DEFAULT_AGENTS_INIT_MCP_TARGETS,
   getAgentsInitMcpTargetDef,
+  mcpHostDirSegments,
   resolveMcpConfigPath,
 } from "./agents-init-mcp-registry";
 import type {
   AgentsInitMcpTarget,
   AgentsInitMcpTargetDef,
+  McpConfigFormat,
 } from "./agents-init-mcp-registry";
 import {
   buildCodemapMcpSpawn,
@@ -425,12 +434,270 @@ export function upsertClaudeSettingsPermissions(opts: {
   verifyClaudeCodemapPermissions({ path, label });
 }
 
+export function directoryHasEntries(path: string): boolean {
+  try {
+    return existsSync(path) && readdirSync(path).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export interface McpDetectResult {
+  detected: boolean;
+  reason: string;
+}
+
+export function detectMcpTarget(
+  def: AgentsInitMcpTargetDef,
+  roots: { projectRoot: string; homeDir: string },
+): McpDetectResult {
+  const path = resolveMcpConfigPath(def, roots);
+  const base = def.scope === "user-global" ? roots.homeDir : roots.projectRoot;
+  const hostDir = join(base, ...mcpHostDirSegments(def));
+  if (existsSync(path)) {
+    let parsed: unknown;
+    try {
+      parsed = readJsonFile(path);
+    } catch {
+      return { detected: false, reason: "config exists but is unparseable" };
+    }
+    if (isPlainObject(parsed)) {
+      const map =
+        def.format === "vscode-servers"
+          ? (parsed as VsCodeMcpFile).servers
+          : (parsed as McpServersFile).mcpServers;
+      if (isPlainObject(map) && Object.keys(map).length > 0) {
+        return { detected: true, reason: "existing MCP config" };
+      }
+    }
+    return directoryHasEntries(hostDir)
+      ? { detected: true, reason: "host directory is non-empty" }
+      : {
+          detected: false,
+          reason: "config has no MCP servers and host directory is empty",
+        };
+  }
+  return directoryHasEntries(hostDir)
+    ? { detected: true, reason: "host directory is non-empty" }
+    : { detected: false, reason: "no existing setup" };
+}
+
+export type CodemapMcpEntryState =
+  | { state: "absent" }
+  | { state: "unparseable"; detail: string }
+  | {
+      state: "present";
+      entry: (McpServerEntry & { type?: string }) | undefined;
+    };
+
+export function readCodemapMcpEntry(
+  path: string,
+  format: McpConfigFormat,
+): CodemapMcpEntryState {
+  if (!existsSync(path)) return { state: "absent" };
+  let parsed: unknown;
+  try {
+    parsed = readJsonFile(path);
+  } catch (err) {
+    return { state: "unparseable", detail: String(err) };
+  }
+  if (!isPlainObject(parsed)) {
+    return { state: "unparseable", detail: "top level is not a JSON object" };
+  }
+  const key = format === "vscode-servers" ? "servers" : "mcpServers";
+  const map = parsed[key];
+  if (!isPlainObject(map)) return { state: "present", entry: undefined };
+  return {
+    state: "present",
+    entry: map[CODEMAP_MCP_SERVER_KEY] as
+      | (McpServerEntry & { type?: string })
+      | undefined,
+  };
+}
+
+export type RemoveCodemapMcpResult =
+  | { status: "removed" | "deleted" | "absent"; detail: string }
+  | { status: "kept"; detail: string };
+
+function removeKeyFromMcpFile(opts: {
+  path: string;
+  label: string;
+  format: McpConfigFormat;
+}): RemoveCodemapMcpResult {
+  if (!existsSync(opts.path)) {
+    return { status: "absent", detail: "no MCP config file" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = readJsonFile(opts.path);
+  } catch {
+    return {
+      status: "kept",
+      detail: `${opts.label} is not plain JSON (comments or syntax) — kept unchanged`,
+    };
+  }
+  if (!isPlainObject(parsed)) {
+    return {
+      status: "kept",
+      detail: `${opts.label} is not a JSON object — kept unchanged`,
+    };
+  }
+  const mapKey = opts.format === "vscode-servers" ? "servers" : "mcpServers";
+  const map = parsed[mapKey];
+  if (
+    map === undefined ||
+    (isPlainObject(map) && !(CODEMAP_MCP_SERVER_KEY in map))
+  ) {
+    return { status: "absent", detail: "no codemap entry" };
+  }
+  if (!isPlainObject(map)) {
+    return {
+      status: "kept",
+      detail: `${opts.label} ${mapKey} is not a JSON object — kept unchanged`,
+    };
+  }
+  const nextMap = { ...map };
+  delete nextMap[CODEMAP_MCP_SERVER_KEY];
+  const next: Record<string, unknown> = { ...parsed };
+  if (Object.keys(nextMap).length === 0) {
+    delete next[mapKey];
+  } else {
+    next[mapKey] = nextMap;
+  }
+  if (Object.keys(next).length === 0) {
+    rmSync(opts.path, { force: true });
+    return {
+      status: "deleted",
+      detail: `${opts.label} removed (codemap was its only entry)`,
+    };
+  }
+  writeFileSync(opts.path, stableJson(next), "utf-8");
+  return { status: "removed", detail: `${opts.label}: codemap entry removed` };
+}
+
+export function removeCodemapMcpEntry(opts: {
+  projectRoot: string;
+  homeDir?: string | undefined;
+  target: AgentsInitMcpTarget;
+}): RemoveCodemapMcpResult[] {
+  const def = getAgentsInitMcpTargetDef(opts.target);
+  const roots = {
+    projectRoot: opts.projectRoot,
+    homeDir: opts.homeDir ?? homedir(),
+  };
+  const results = [
+    removeKeyFromMcpFile({
+      path: resolveMcpConfigPath(def, roots),
+      label: def.label,
+      format: def.format,
+    }),
+  ];
+  if (opts.target === "claude-code") {
+    results.push(removeClaudeCodemapPermission(opts.projectRoot));
+  }
+  return results;
+}
+
+export function removeClaudeCodemapPermission(
+  projectRoot: string,
+): RemoveCodemapMcpResult {
+  const path = join(projectRoot, ".claude", "settings.json");
+  const label = ".claude/settings.json (Codemap MCP permissions)";
+  if (!existsSync(path)) {
+    return { status: "absent", detail: "no Claude settings file" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = readJsonFile(path);
+  } catch {
+    return {
+      status: "kept",
+      detail: `${label} is not plain JSON — kept unchanged`,
+    };
+  }
+  if (!isPlainObject(parsed)) {
+    return {
+      status: "kept",
+      detail: `${label} is not a JSON object — kept unchanged`,
+    };
+  }
+  const file = parsed as ClaudeSettingsFile & Record<string, unknown>;
+  const allow = file.permissions?.allow;
+  if (!Array.isArray(allow) || !allow.includes(CODEMAP_MCP_PERMISSION_ALLOW)) {
+    return { status: "absent", detail: "no codemap permission" };
+  }
+  const nextAllow = allow.filter((x) => x !== CODEMAP_MCP_PERMISSION_ALLOW);
+  const nextPerms: Record<string, unknown> = { ...file.permissions };
+  if (nextAllow.length === 0) {
+    delete nextPerms.allow;
+  } else {
+    nextPerms.allow = nextAllow;
+  }
+  const next: Record<string, unknown> = { ...file };
+  if (Object.keys(nextPerms).length === 0) {
+    delete next.permissions;
+  } else {
+    next.permissions = nextPerms;
+  }
+  if (Object.keys(next).length === 0) {
+    rmSync(path, { force: true });
+    return { status: "deleted", detail: `${label} removed` };
+  }
+  writeFileSync(path, stableJson(next), "utf-8");
+  return { status: "removed", detail: `${label}: codemap permission removed` };
+}
+
+export async function printAgentsInitMcp(opts: {
+  projectRoot: string;
+  targets?: AgentsInitMcpTarget[] | undefined;
+  homeDir?: string | undefined;
+}): Promise<void> {
+  const targets = opts.targets ?? [...DEFAULT_AGENTS_INIT_MCP_TARGETS];
+  if (targets.length === 0) {
+    console.log(
+      "  Skipped MCP config — no MCP-capable integrations in selection.",
+    );
+    return;
+  }
+  const invocation = await resolveCodemapCliInvocation({
+    projectRoot: opts.projectRoot,
+  });
+  console.log(
+    `  MCP CLI: ${formatCodemapExec(invocation)} (${invocation.installMethod})`,
+  );
+  console.log(
+    "  MCP config (not written — re-run with --mcp --write to write):",
+  );
+  for (const id of targets) {
+    const def = getAgentsInitMcpTargetDef(id);
+    const entry = buildMcpServerEntryForDef(def, invocation);
+    const preview =
+      def.format === "vscode-servers"
+        ? { servers: { [CODEMAP_MCP_SERVER_KEY]: { type: "stdio", ...entry } } }
+        : { mcpServers: { [CODEMAP_MCP_SERVER_KEY]: entry } };
+    console.log(`  ${def.label}:`);
+    for (const line of JSON.stringify(preview, null, 2).split("\n")) {
+      console.log(`    ${line}`);
+    }
+    if (id === "claude-code") {
+      console.log(
+        `    plus .claude/settings.json permissions.allow += ${CODEMAP_MCP_PERMISSION_ALLOW}`,
+      );
+    }
+    if (def.postWriteNote !== undefined) {
+      console.log(`  Note: ${def.postWriteNote}`);
+    }
+  }
+}
+
 export interface ApplyAgentsInitMcpOptions {
   projectRoot: string;
   force?: boolean | undefined;
   targets?: AgentsInitMcpTarget[] | undefined;
-  /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
+  /** Defaults to `os.homedir()` for user-global MCP configs. */
   homeDir?: string | undefined;
+  /** When false, print the config instead of writing it. Defaults to true. */
+  write?: boolean | undefined;
 }
 
 /**
@@ -440,6 +707,14 @@ export interface ApplyAgentsInitMcpOptions {
 export async function applyAgentsInitMcp(
   opts: ApplyAgentsInitMcpOptions,
 ): Promise<void> {
+  if (opts.write === false) {
+    await printAgentsInitMcp({
+      projectRoot: opts.projectRoot,
+      targets: opts.targets,
+      homeDir: opts.homeDir,
+    });
+    return;
+  }
   const targets = opts.targets ?? [...DEFAULT_AGENTS_INIT_MCP_TARGETS];
   if (targets.length === 0) {
     console.log(
