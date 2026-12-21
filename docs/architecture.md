@@ -973,7 +973,7 @@ Group ids and instance order are assigned deterministically — groups by `(toke
 | token_start                | INTEGER    | 0-based index of the first token in that file's stream.                          |
 | token_length               | INTEGER    | Token count of this instance (equals the group's `token_length`).                |
 
-Both tables are additive and derived, so a v41 index that predates them is **not** a rebuild trigger. The toggle itself is: `meta.clones_enabled` records the state at the last reindex and a mismatch upgrades the next incremental run to a full rebuild, because only a full pass tokenises every file. Bundled recipe `clones` (groups with instances) is documented in [`templates/recipes/clones.md`](../templates/recipes/clones.md); `duplicates` stays the whole-function structural matcher.
+Both tables are additive and derived, so a v41 index that predates them is **not** a rebuild trigger. The toggle itself is: `meta.clones_enabled` records the state at the last reindex and a mismatch upgrades the next incremental run to a full rebuild, because only a full pass tokenises every file. Bundled recipe `clones` (groups with instances) is documented in [`templates/recipes/clones.md`](../templates/recipes/clones.md); ranking files by duplicated code is `clone-hotspots` ([`templates/recipes/clone-hotspots.md`](../templates/recipes/clone-hotspots.md)); `duplicates` stays the whole-function structural matcher.
 
 ### Indexes
 
