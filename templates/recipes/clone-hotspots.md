@@ -13,7 +13,7 @@ params:
     type: string
     required: false
     default: ""
-    description: Optional file_path prefix filter (default ""; a literal prefix, not a LIKE pattern; every column is counted within it)
+    description: Optional file_path prefix filter (default ""; a literal prefix, not a LIKE pattern; every column except total_tokens is counted within it)
   - name: row_limit
     type: number
     required: false
