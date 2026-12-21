@@ -127,17 +127,7 @@ export function runAgentContentCmd(
     return;
   }
   if (options.topic !== undefined) {
-    const text = assembleSkillTopic(options.topic);
-    if (text !== undefined) {
-      process.stdout.write(text);
-      return;
-    }
-    console.error(
-      `codemap skill: unknown topic "${options.topic}". Valid topics: ${listSkillTopics()
-        .map((topic) => topic.id)
-        .join(", ")}. Run \`codemap skill\` for the topic index.`,
-    );
-    process.exitCode = 1;
+    process.stdout.write(assembleSkillTopic(options.topic)!);
     return;
   }
   process.stdout.write(assembleSkillIndex());
