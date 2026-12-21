@@ -22,7 +22,7 @@ Ranks symbols by **CRAP score** — `CC² × (1 - effective_coverage/100)³ + CC
 | Tier    | When                                                                                          |
 | ------- | --------------------------------------------------------------------------------------------- |
 | **85%** | Symbol directly referenced from a test file (`bindings`-resolved `references` or AST `calls`) |
-| **40%** | Symbol's `file_path` is dependency-reachable from any test file                               |
+| **40%** | Symbol's `file_path` is dependency-reachable from any test file, within 50 imports            |
 | **0%**  | Otherwise                                                                                     |
 
 Estimates are **heuristics**, not execution coverage — prefer `codemap ingest-coverage` before CI gates. Composes with `high-complexity-untested` (cyclomatic + measured-only today).

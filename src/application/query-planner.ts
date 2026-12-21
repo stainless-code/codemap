@@ -1068,8 +1068,9 @@ function addIndexNeighbours(
 /**
  * Reverse `dependencies` closure: every file that transitively imports one of
  * `seeds`, within `depth` hops — the walk `affected-tests` performs. Breadth
- * first in JS (one `IN` query per level) rather than a recursive CTE, so the
- * depth cap and the visited set are the same ones the recipe's SQL uses.
+ * first in JS (one `IN` query per level) rather than a recursive CTE. It keeps
+ * each file once; the recipe's SQL keeps one row per file and depth. Both reach
+ * the same files within the depth cap.
  */
 function reverseDependencyClosure(
   db: CodemapDatabase,
