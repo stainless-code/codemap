@@ -1,0 +1,391 @@
+/**
+ * `affected --with-summary` says whether the answer is complete (#440). The CLI
+ * runs as a child process. MCP and HTTP run in-process, on the same repos.
+ */
+
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { createCodemap } from "../api";
+import { handleRequest } from "../application/http-server";
+import { createMcpServer } from "../application/mcp-server";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
+
+const INDEX_TS = join(import.meta.dir, "..", "index.ts");
+const TEST_LIMIT_MS = 60_000;
+const roots: string[] = [];
+
+interface Summary {
+  tests: number;
+  max_depth_reached: number;
+  terminated_by: string;
+  coverage: {
+    coverage: string;
+    indexed_files: number;
+    include_set_files: number;
+    anchors: string[];
+  };
+}
+
+function codemap(root: string, ...args: string[]) {
+  const r = Bun.spawnSync([
+    process.execPath,
+    INDEX_TS,
+    "--root",
+    root,
+    ...args,
+  ]);
+  return {
+    exitCode: r.exitCode,
+    out: r.stdout.toString(),
+    err: r.stderr.toString(),
+  };
+}
+
+/** Run `affected --json --with-summary` and return the parsed envelope. */
+function withSummary(root: string, ...args: string[]) {
+  const r = codemap(root, "affected", ...args, "--json", "--with-summary");
+  if (r.exitCode !== 0) throw new Error(r.out + r.err);
+  return JSON.parse(r.out) as {
+    matches: Array<{ test_path: string; impact_depth: number }>;
+    summary: Summary;
+  };
+}
+
+function repo(files: Record<string, string>): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "affected-summary-")));
+  roots.push(root);
+  for (const [path, content] of Object.entries({
+    "package.json": "{}\n",
+    ...files,
+  })) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+function indexed(files: Record<string, string>): string {
+  const root = repo(files);
+  const r = codemap(root, "--full");
+  if (r.exitCode !== 0) throw new Error(r.err);
+  return root;
+}
+
+function importing(...specifiers: string[]): string {
+  const imports = specifiers.map(
+    (s, i) => `import { v as v${i} } from "${s}";`,
+  );
+  const uses = specifiers.map((_, i) => `v${i}`);
+  return `${imports.join("\n")}\nexport const v = [${uses.join(", ")}];\n`;
+}
+
+/** a <- b <- c <- the test, 3 hops from `a`. */
+const CHAIN = {
+  "src/a.ts": importing(),
+  "src/b.ts": importing("./a"),
+  "src/c.ts": importing("./b"),
+  "src/unrelated.ts": importing(),
+  "test/c.test.ts": importing("../src/c"),
+};
+
+/** a and b import each other, and the test imports b: 2 hops from `a`. */
+const CYCLE = {
+  "src/a.ts": importing("./b"),
+  "src/b.ts": importing("./a"),
+  "test/b.test.ts": importing("../src/b"),
+};
+
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+describe("affected --with-summary on 10 layers of 6 files", () => {
+  let root: string;
+
+  beforeAll(() => {
+    const files: Record<string, string> = {
+      "test/top.test.ts": importing("../src/l9_0"),
+    };
+    for (let layer = 0; layer < 10; layer++) {
+      const below = Array.from({ length: 6 }, (_, i) => `./l${layer - 1}_${i}`);
+      for (let i = 0; i < 6; i++) {
+        files[`src/l${layer}_${i}.ts`] = importing(
+          ...(layer === 0 ? [] : below),
+        );
+      }
+    }
+    root = indexed(files);
+  }, TEST_LIMIT_MS);
+
+  it("reports the walk that max_depth cut short", () => {
+    const r = withSummary(root, "src/l0_0.ts", "--params", "max_depth=4");
+    expect(r.matches).toEqual([]);
+    expect(r.summary).toMatchObject({
+      tests: 0,
+      max_depth_reached: 4,
+      terminated_by: "depth",
+    });
+  });
+
+  it("reports a finished walk, and the coverage of a full index", () => {
+    const r = withSummary(root, "src/l0_0.ts");
+    expect(r.matches).toMatchObject([
+      { test_path: "test/top.test.ts", impact_depth: 10 },
+    ]);
+    expect(r.summary).toEqual({
+      tests: 1,
+      max_depth_reached: 10,
+      terminated_by: "exhausted",
+      coverage: {
+        coverage: "full",
+        indexed_files: 62,
+        include_set_files: 62,
+        anchors: [],
+      },
+    });
+  });
+});
+
+describe("affected --with-summary at the edge of the cap", () => {
+  let chain: string;
+  let cycle: string;
+
+  beforeAll(() => {
+    chain = indexed(CHAIN);
+    cycle = indexed(CYCLE);
+  }, TEST_LIMIT_MS);
+
+  it("is exhausted when the walk ends exactly at the cap", () => {
+    expect(
+      withSummary(chain, "src/a.ts", "--params", "max_depth=3").summary,
+    ).toMatchObject({
+      tests: 1,
+      max_depth_reached: 3,
+      terminated_by: "exhausted",
+    });
+  });
+
+  it("is depth when one more hop was left", () => {
+    expect(
+      withSummary(chain, "src/a.ts", "--params", "max_depth=2").summary,
+    ).toMatchObject({ tests: 0, max_depth_reached: 2, terminated_by: "depth" });
+  });
+
+  it("max_depth=0 depends on whether anything imports the change", () => {
+    const at = (path: string) =>
+      withSummary(chain, path, "--params", "max_depth=0").summary;
+    expect(at("src/a.ts").terminated_by).toBe("depth");
+    expect(at("test/c.test.ts")).toMatchObject({
+      tests: 1,
+      max_depth_reached: 0,
+      terminated_by: "exhausted",
+    });
+  });
+
+  it("a file already visited doesn't count as left unvisited", () => {
+    // At the cap, b's importers are the test and a, and a was the start.
+    expect(
+      withSummary(cycle, "src/a.ts", "--params", "max_depth=2").summary,
+    ).toMatchObject({
+      tests: 1,
+      max_depth_reached: 2,
+      terminated_by: "exhausted",
+    });
+  });
+
+  it("a max_depth above the file count is exhausted", () => {
+    for (const root of [chain, cycle]) {
+      expect(
+        withSummary(root, "src/a.ts", "--params", "max_depth=1000000000")
+          .summary.terminated_by,
+      ).toBe("exhausted");
+    }
+  });
+});
+
+describe("affected --with-summary on a scoped index", () => {
+  it(
+    "reports how much of the repo it covers",
+    () => {
+      const { matches, summary } = withSummary(repo(CHAIN), "src/a.ts");
+      expect(matches).toMatchObject([
+        { test_path: "test/c.test.ts", impact_depth: 3 },
+      ]);
+      expect(summary).toMatchObject({
+        terminated_by: "exhausted",
+        coverage: { coverage: "partial", anchors: ["src/a.ts"] },
+      });
+      expect(summary.coverage.indexed_files).toBeLessThan(
+        summary.coverage.include_set_files,
+      );
+    },
+    TEST_LIMIT_MS,
+  );
+
+  it(
+    "still sees the file past the cap",
+    () => {
+      const at = (depth: number) =>
+        withSummary(repo(CHAIN), "src/a.ts", "--params", `max_depth=${depth}`)
+          .summary.terminated_by;
+      expect(at(2)).toBe("depth");
+      expect(at(3)).toBe("exhausted");
+    },
+    TEST_LIMIT_MS,
+  );
+
+  it(
+    "doesn't trust a frozen index that stops at the cap",
+    () => {
+      const root = repo(CHAIN);
+      const params = ["src/a.ts", "--params", "max_depth=2"];
+      expect(codemap(root, "affected", ...params, "--json").out).toBe("[]\n");
+      const r = codemap(
+        root,
+        "affected",
+        ...params,
+        "--no-auto-index",
+        "--json",
+        "--with-summary",
+      );
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("codemap --full");
+    },
+    TEST_LIMIT_MS,
+  );
+});
+
+describe("affected --with-summary usage", () => {
+  it("an empty change set is complete and creates no index", () => {
+    const root = repo(CHAIN);
+    const r = Bun.spawnSync(
+      [
+        process.execPath,
+        INDEX_TS,
+        "--root",
+        root,
+        "affected",
+        "--stdin",
+        "--no-auto-index",
+        "--json",
+        "--with-summary",
+      ],
+      { stdin: Buffer.from("") },
+    );
+    expect(JSON.parse(r.stdout.toString())).toEqual({
+      matches: [],
+      summary: {
+        tests: 0,
+        max_depth_reached: 0,
+        terminated_by: "exhausted",
+        coverage: {
+          coverage: "full",
+          indexed_files: 0,
+          include_set_files: 0,
+          anchors: [],
+        },
+      },
+    });
+    expect(existsSync(join(root, ".codemap", "index.db"))).toBe(false);
+  });
+
+  it("needs --json", () => {
+    const r = codemap(repo(CHAIN), "affected", "src/a.ts", "--with-summary");
+    expect(r.exitCode).toBe(1);
+    expect(r.err).toContain("--with-summary requires --json");
+  });
+});
+
+describe("affected summary over MCP and HTTP", () => {
+  let root: string;
+
+  beforeAll(() => {
+    root = indexed(CHAIN);
+  }, TEST_LIMIT_MS);
+
+  async function mcpBlocks(args: Record<string, unknown>): Promise<string[]> {
+    await createCodemap({ root });
+    const server = createMcpServer({ version: "0.0.0-test", root });
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    try {
+      const r = (await client.callTool({
+        name: "affected",
+        arguments: args,
+      })) as { content: Array<{ text: string }> };
+      return r.content.map((block) => block.text);
+    } finally {
+      await server.close();
+    }
+  }
+
+  async function httpAffected(args: Record<string, unknown>) {
+    await createCodemap({ root });
+    const server = createServer((req, res) => {
+      void handleRequest(req, res, {
+        version: "0.0.0-test",
+        root,
+        host: "127.0.0.1",
+        port: 0,
+        token: undefined,
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const { port } = server.address() as { port: number };
+      const r = await fetch(`http://127.0.0.1:${port}/tool/affected`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(args),
+      });
+      return {
+        body: await r.text(),
+        summary: r.headers.get("x-codemap-affected-summary"),
+      };
+    } finally {
+      server.close();
+    }
+  }
+
+  it("all three report the same values and the default rows", async () => {
+    for (const [depth, terminatedBy] of [
+      [2, "depth"],
+      [3, "exhausted"],
+    ] as const) {
+      const params = ["src/a.ts", "--params", `max_depth=${depth}`];
+      const cli = withSummary(root, ...params);
+      const rows = codemap(root, "affected", ...params, "--json").out.trim();
+      const args = { paths: ["src/a.ts"], max_depth: depth };
+      const mcp = await mcpBlocks(args);
+      const http = await httpAffected(args);
+
+      expect(cli.summary.terminated_by).toBe(terminatedBy);
+      expect(rows).toBe(JSON.stringify(cli.matches));
+      expect(mcp[0]).toBe(rows);
+      expect(http.body.trim()).toBe(rows);
+
+      expect(mcp[1]).toStartWith("@codemap/index_freshness\n");
+      const [prefix, summary] = mcp.at(-1)!.split("\n");
+      expect(prefix).toBe("@codemap/affected_summary");
+      expect(JSON.parse(summary!)).toEqual(cli.summary);
+      expect(JSON.parse(http.summary!)).toEqual(cli.summary);
+    }
+  }, 60_000);
+});
