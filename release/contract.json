@@ -1,0 +1,27 @@
+{
+  "contract": 1,
+  "project": "codemap",
+  "repo": "stainless-code/codemap",
+  "tagPrefix": "@stainless-code/codemap@",
+  "binary": "codemap",
+  "archives": [
+    {
+      "goos": "darwin",
+      "goarch": "arm64",
+      "file": "codemap_{version}_darwin_arm64.tar.gz",
+      "members": ["codemap", "LICENSE", "README.md", "lib"]
+    },
+    {
+      "goos": "linux",
+      "goarch": "amd64",
+      "file": "codemap_{version}_linux_amd64.tar.gz",
+      "members": ["codemap", "LICENSE", "README.md", "lib"]
+    }
+  ],
+  "checksums": "checksums.txt",
+  "urls": {
+    "releaseBase": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}",
+    "archive": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/codemap_{version}_{goos}_{goarch}.tar.gz",
+    "checksums": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/checksums.txt"
+  }
+}
