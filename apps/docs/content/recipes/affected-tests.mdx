@@ -21,18 +21,21 @@ codemap affected --changed-since origin/main --json
 An empty list can mean two things: nothing is affected, or `max_depth` stopped the walk before it reached a test. `--with-summary` tells them apart. Run every test unless `terminated_by` is `"exhausted"`:
 
 ```bash
-result=$(git diff --name-only origin/main | codemap affected --stdin --json --with-summary)
-
-if [ "$(jq -r '.summary.terminated_by' <<<"$result")" = "exhausted" ]; then
+if result=$(codemap affected --changed-since origin/main --json --with-summary) &&
+  [ "$(jq -r '.summary.terminated_by' <<<"$result")" = "exhausted" ]; then
   jq -r '.matches[].test_path' <<<"$result" | xargs -r bun test
 else
   bun test
 fi
 ```
 
-If codemap fails, `terminated_by` is missing and the script runs every test. Replace `bun test` with your runner.
+If codemap fails, for example because a shallow checkout has no `origin/main`, the script runs every test. Don't pipe `git diff` into `--stdin` here: when `git diff` fails, codemap reads an empty list and reports `"exhausted"`. Replace `bun test` with your runner.
 
-`"exhausted"` covers imports only. A test that reads a file instead of importing it is not in the list, so also run everything when a config, SQL or fixture file changes.
+What `"exhausted"` doesn't cover:
+
+- It covers imports only. A test that reads a file instead of importing it is not in the list, so also run everything when a config, SQL or fixture file changes.
+- It describes the index that was read. With `--no-auto-index`, or a server started with `--no-watch`, that index can be behind the files on disk. Run `codemap` first to refresh it.
+- Files that still import a deleted file aren't found. Also run everything when a changed file was deleted and something may still import it.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
 
