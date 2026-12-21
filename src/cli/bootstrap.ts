@@ -43,7 +43,8 @@ Gates (evaluate configured SQL and recipe thresholds):
 
 Agents:
   codemap agents init [--force] [--interactive|-i] [--mcp] [--targets <ids>] [--link-mode symlink|copy] [--git-hooks] [--no-git-hooks]
-  codemap skill · codemap rule              # live full markdown (pointer protocol)
+  codemap skill [<topic>|--full]             # topic index (default), one topic, or full markdown
+  codemap rule                               # live full rule markdown (pointer protocol)
 
 PR comment renderer (audit/SARIF → markdown summary):
   codemap pr-comment <file> [--shape audit|sarif] [--json]   # - for stdin

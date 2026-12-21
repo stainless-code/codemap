@@ -1,3 +1,8 @@
+---
+topic: maintenance
+when: Use when re-indexing, checking freshness, or enabling full-text search.
+---
+
 ## Maintenance
 
 From the **[@stainless-code/codemap](https://www.npmjs.com/package/@stainless-code/codemap)** CLI (see the **codemap** rule for **`npx` / `pnpm dlx` / `yarn dlx` / `bunx`** invocations):

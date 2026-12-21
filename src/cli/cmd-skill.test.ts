@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,6 +74,143 @@ describe("agent content fetch surfaces", () => {
     expect(text).toContain("### `exports`");
     // Schema renderer fallback prose should not leak through.
     expect(text).not.toContain("See the live DDL:");
+  });
+});
+
+const cliEntry = join(import.meta.dir, "../index.ts");
+const repoRoot = join(import.meta.dir, "../..");
+
+function runCli(...args: string[]): {
+  exitCode: number;
+  out: string;
+  err: string;
+} {
+  const { stdout, stderr, exitCode } = Bun.spawnSync(
+    [process.execPath, cliEntry, ...args],
+    { cwd: repoRoot },
+  );
+  return { exitCode, out: stdout.toString(), err: stderr.toString() };
+}
+
+describe("codemap skill CLI", () => {
+  it("prints an index well under 2,000 tokens", () => {
+    const { exitCode, out } = runCli("skill");
+    expect(exitCode).toBe(0);
+    expect(Math.ceil(out.length / 4)).toBeLessThan(1000);
+    const firstLines = out.split("\n").slice(0, 8).join("\n");
+    expect(firstLines).toContain("codemap skill <topic>");
+    expect(firstLines).toContain("codemap skill --full");
+    expect(out).toContain("`overview`");
+    expect(out).toContain("`query-patterns`");
+    expect(out).toContain("`troubleshooting`");
+    const topicLines = out
+      .split("\n")
+      .filter((line) => line.startsWith("- **`"));
+    expect(topicLines.length).toBeGreaterThanOrEqual(7);
+    for (const line of topicLines) {
+      expect(line).toContain("codemap skill ");
+      expect(line).toContain("codemap://skill/");
+    }
+  });
+
+  it("prints one topic only", () => {
+    const { exitCode, out } = runCli("skill", "query-patterns");
+    expect(exitCode).toBe(0);
+    expect(out).toContain("## Query patterns");
+    expect(out).toContain("### Basic lookups");
+    expect(out).not.toContain("## Troubleshooting");
+    expect(out).not.toContain("## Agent-friendly SQL recipes");
+    expect(out).not.toContain("## Running queries");
+  });
+
+  it("rejects an unknown topic with the valid names", () => {
+    const { exitCode, err } = runCli("skill", "not-a-topic");
+    expect(exitCode).not.toBe(0);
+    expect(err).toContain("unknown topic");
+    for (const name of ["overview", "recipes", "query-patterns", "schema"]) {
+      expect(err).toContain(name);
+    }
+  });
+
+  it("--full prints every section of the complete document", () => {
+    const { exitCode, out } = runCli("skill", "--full");
+    expect(exitCode).toBe(0);
+    expect(out.startsWith("---\nname: codemap")).toBe(true);
+    for (const marker of [
+      "## Running queries",
+      "## Query output contract",
+      "## Agent-friendly SQL recipes",
+      "**Outcome aliases:**",
+      "**Suppressions (opt-in):**",
+      "**CLI shortcuts:**",
+      "**Output flags**",
+      "**Audit (`codemap audit`)**",
+      "**MCP server (`codemap mcp",
+      "**HTTP server (`codemap serve",
+      "**Watch mode (`codemap watch",
+      "**Tools** — snake_case",
+      "**Apply workflow (discover → preview → apply):**",
+      "**Homonym renames:**",
+      "**Affected tests:**",
+      "**Resources** — same URI set",
+      "**Launching:**",
+      "**Determinism:**",
+      "**Example: top files by dependency fan-out**",
+      "**JSON array samples (JSON1):**",
+      "## Recipe catalog (auto-generated)",
+      "## Schema reference (auto-generated)",
+      "### `symbols`",
+      "## Query patterns",
+      "### Basic lookups",
+      "### Dependency analysis",
+      "### Component analysis",
+      "### CSS analysis",
+      "### Substrate tables",
+      "### Efficient pagination",
+      "### Conditional aggregation",
+      "### Codebase statistics",
+      "## Maintenance",
+      "## Troubleshooting",
+    ]) {
+      expect(out).toContain(marker);
+    }
+  });
+
+  it("codemap rule still prints the full rule", () => {
+    const { exitCode, out } = runCli("rule");
+    expect(exitCode).toBe(0);
+    expect(out.startsWith("---\nalwaysApply: true")).toBe(true);
+    expect(out).toContain("## How to query");
+    expect(out.length).toBeGreaterThan(5000);
+  });
+
+  it("--help and skill --help describe topics and --full", () => {
+    const rootHelp = runCli("--help");
+    expect(rootHelp.exitCode).toBe(0);
+    expect(rootHelp.out).toContain("codemap skill");
+    expect(rootHelp.out).toContain("--full");
+    expect(rootHelp.out).toContain("<topic>");
+    const skillHelp = runCli("skill", "--help");
+    expect(skillHelp.exitCode).toBe(0);
+    expect(skillHelp.out).toContain("codemap skill <topic>");
+    expect(skillHelp.out).toContain("codemap skill --full");
+    expect(skillHelp.out).toContain("topic index");
+  });
+
+  it("the on-disk pointer and MCP instructions point at the topic index", () => {
+    const pointer = readFileSync(
+      join(repoRoot, "templates/agents/skills/codemap/SKILL.md"),
+      "utf8",
+    );
+    expect(pointer).toContain("topic index");
+    expect(pointer).toContain("codemap skill <topic>");
+    expect(pointer).toContain("codemap skill --full");
+    const mcpInstructions = readFileSync(
+      join(repoRoot, "templates/agent-content/mcp-instructions.md"),
+      "utf8",
+    );
+    expect(mcpInstructions).toContain("topic index");
+    expect(mcpInstructions).toContain("codemap://skill/full");
   });
 });
 

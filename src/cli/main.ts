@@ -135,7 +135,10 @@ Copies bundled agent templates into .agents/ under the project root.
       console.error(parsed.message);
       process.exit(1);
     }
-    runAgentContentCmd(parsed.verb);
+    runAgentContentCmd(parsed.verb, {
+      topic: parsed.topic,
+      full: parsed.full,
+    });
     return;
   }
 

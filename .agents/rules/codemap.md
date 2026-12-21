@@ -22,4 +22,4 @@ Full rule (today's version, served by the installed binary):
 
 If `codemap` prints a pointer-protocol warning on startup, re-run `codemap agents init --force` to refresh this template.
 
-<!-- codemap-pointer-version: 1 -->
+<!-- codemap-pointer-version: 2 -->

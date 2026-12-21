@@ -1,3 +1,8 @@
+---
+topic: troubleshooting
+when: Use when results look stale or a file or symbol is missing.
+---
+
 ## Troubleshooting
 
 | Problem                    | Solution                                                                                                                              |
