@@ -7,7 +7,7 @@ when: Use when listing MCP/HTTP resources, wiring `agents init`, or copying SQL 
 
 - **`codemap://recipes`** — full catalog (same as `--recipes-json`). Each row carries `source: "bundled" | "project"`, optional `shadows: true`, plus `last_run_at` / `run_count` recency fields.
 - **`codemap://recipes/{id}`** — one recipe `{id, description, body?, sql, actions?, source, shadows?, last_run_at, run_count}` (replaces `--print-sql <id>`).
-- **`codemap://schema`** — DDL of every table in `<state-dir>/index.db` (default `.codemap/index.db`; cached after first read per server process; also embedded inline below). CLI twin: `codemap schema`.
+- **`codemap://schema`** — DDL of every table in `<state-dir>/index.db` (default `.codemap/index.db`; cached after first read per server process; also in `codemap skill schema`). CLI twin: `codemap schema`.
 - **`codemap://skill`** / **`codemap://skill/{topic}`** / **`codemap://skill/full`** / **`codemap://rule`** — this skill's topic index (`codemap skill`), one topic (`codemap skill <topic>`), the full skill (`codemap skill --full`), and the codemap rule (`codemap rule`).
 - **`codemap://mcp-instructions`** — MCP initialize tool-selection playbook (also injected as `instructions` on handshake).
 - **`codemap://files/{path}`** — per-file roll-up `{path, language, line_count, symbols, imports, exports, coverage}`; URI-encode path segments (MCP template uses `{+path}`). CLI twin: `codemap file <path>`. Live.

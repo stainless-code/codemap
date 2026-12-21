@@ -60,7 +60,11 @@ export function parseAgentContentRest(rest: string[]): AgentContentRest {
       };
     }
   }
-  const bad = args.find(
+  const extra =
+    verb === "skill" && listSkillTopics().some((topic) => topic.id === args[0])
+      ? args.slice(1)
+      : args;
+  const bad = extra.find(
     (a) =>
       a !== "--help" && a !== "-h" && !(verb === "skill" && a === "--full"),
   );

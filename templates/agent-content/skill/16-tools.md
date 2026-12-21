@@ -3,6 +3,8 @@ topic: tools
 when: Use when you need the arguments and result shape of an MCP/HTTP tool.
 ---
 
+**Tools** — snake_case keys (Codemap convention; CLI stays kebab — translation at the MCP arg layer). Each tool returns the same JSON payload its CLI twin would print. Run `codemap <verb> --help` (or `codemap query --recipes-json` / the CLI verb's docs) for the authoritative parameter list and result shape; the entries below are existence + transport notes only.
+
 - **`query`** — `{sql, summary?, changed_since?, group_by?, format?, badge_style?, baseline?}`. One read-only SQL. `format` accepts `sarif | annotations | mermaid | diff | diff-json | codeclimate | badge` (incompatible with `summary` / `group_by` / `baseline`). With `format: "badge"`, `badge_style` is `markdown` (default) or `json` (`codemap-badge/v1`) — presentation only; triage via JSON rows.
 - **`query_batch`** — `{statements: (string | {sql, summary?, changed_since?, group_by?})[]}`. CLI: `codemap query batch [--stdin | --file <path>]`. N statements / one round-trip; per-statement errors isolated.
 - **`query_recipe`** — `{recipe, params?, summary?, changed_since?, group_by?, format?, badge_style?, baseline?}`. Resolves a recipe id to SQL + params + per-row actions, then executes. Same `format` / `badge_style` set as `query`. Unknown id → structured `{error}` pointing at `codemap://recipes`.

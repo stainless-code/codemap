@@ -38,6 +38,11 @@ describe("parseAgentContentRest", () => {
     if (ruleExtra.kind === "error") {
       expect(ruleExtra.message).toContain("unexpected argument");
     }
+    const secondTopic = parseAgentContentRest(["skill", "overview", "recipes"]);
+    expect(secondTopic.kind).toBe("error");
+    if (secondTopic.kind === "error") {
+      expect(secondTopic.message).toContain('unexpected argument "recipes"');
+    }
   });
 });
 

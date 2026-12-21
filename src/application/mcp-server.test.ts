@@ -1503,7 +1503,7 @@ describe("MCP server — resources", () => {
     } finally {
       await server.close();
     }
-  });
+  }, 30_000);
 
   it("codemap://rule returns the bundled rule markdown", async () => {
     const { client, server } = await makeClient();

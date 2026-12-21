@@ -623,7 +623,7 @@ JSON schema for structured badge output (`badge_style: "json"`). Fields: `schema
 
 ### skill
 
-A `.agents/skills/<name>/SKILL.md` file with YAML frontmatter. Longer than a rule; describes a complete agent workflow. Distinct from a **rule** (shorter, normative). The bundled codemap skill is served in layers: `codemap skill` / `codemap://skill` print a **topic index** (one line per topic saying when to reach for it and how to fetch it), `codemap skill <topic>` / `codemap://skill/<topic>` print one topic, and `codemap skill --full` / `codemap://skill/full` print the complete document. Each section file under `templates/agent-content/skill/` is one topic and declares `topic` + `when` frontmatter; adding a section file adds its topic and MCP resource.
+A `.agents/skills/<name>/SKILL.md` file with YAML frontmatter. Longer than a rule; describes a complete agent workflow. Distinct from a **rule** (shorter, normative). The bundled codemap skill is served in layers: `codemap skill` / `codemap://skill` print a **topic index** (one line per topic saying when to reach for it and how to fetch it), `codemap skill <topic>` / `codemap://skill/<topic>` print one topic, and `codemap skill --full` / `codemap://skill/full` print the complete document. How topics are assembled: [`agents.md` § Section assembler](./agents.md#section-assembler-and-genmd).
 
 ### `STRICT`
 
