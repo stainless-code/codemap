@@ -102,12 +102,12 @@ export interface FindImpactOpts {
 
 const DEFAULT_DEPTH = 3;
 const DEFAULT_LIMIT = 500;
-// Sentinel for "unbounded" walks — well past any real-world fan-out and
-// keeps the SQL `WHERE depth < ?` clause shape uniform.
+// Sentinel for "unbounded" walks — well past any real-world graph depth and
+// keeps the depth check uniform.
 const UNBOUNDED_DEPTH_SENTINEL = 1_000_000;
 
 /**
- * One `WITH RECURSIVE` per (direction, backend); JS-side dedup + summary.
+ * One breadth-first walk per (direction, backend); JS-side dedup + summary.
  * Backends per target kind: file → `dependencies` + `imports`;
  * symbol → `calls`. Incompatible explicit `--via` lands in `skipped_backends`.
  */
@@ -346,14 +346,42 @@ interface WalkOpts {
 }
 
 /**
- * Run one `WITH RECURSIVE` per backend × direction. Cycle detection via
- * a comma-bounded path string + `instr` check (per plan §D6) — SQLite
- * doesn't expose a native cycle predicate, so we materialize the visited
- * set per row. Bounded depth + `LIMIT` keep cyclic graphs cheap.
+ * One breadth-first walk per backend × direction, in depth then name order.
  */
 function walk(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
   if (opts.backend === "calls") return walkCalls(db, opts);
   return walkFileGraph(db, opts);
+}
+
+/**
+ * Visit each node once, at its shortest depth, so the work grows with nodes
+ * and edges and a cycle ends by itself. `neighbours` returns every node one
+ * hop from the frontier (a JSON array of names), ordered by name. The walk
+ * stops after the level that reaches `rowCap`, because deeper rows sort last.
+ */
+function breadthFirst<T extends { node: string }>(
+  seed: string,
+  opts: Pick<WalkOpts, "depthLimit" | "rowCap">,
+  neighbours: (frontier: string, depth: number) => T[],
+): Array<T & { depth: number }> {
+  const visited = new Set([seed]);
+  const rows: Array<T & { depth: number }> = [];
+  let frontier = [seed];
+  for (
+    let depth = 0;
+    depth < opts.depthLimit && frontier.length > 0 && rows.length < opts.rowCap;
+    depth++
+  ) {
+    const next: string[] = [];
+    for (const row of neighbours(JSON.stringify(frontier), depth)) {
+      if (visited.has(row.node)) continue;
+      visited.add(row.node);
+      next.push(row.node);
+      rows.push({ ...row, depth: depth + 1 });
+    }
+    frontier = next;
+  }
+  return rows.slice(0, opts.rowCap);
 }
 
 function walkCalls(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
@@ -365,54 +393,26 @@ function walkCalls(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
   const edge: ImpactNode["edge"] =
     opts.direction === "up" ? "called_by" : "calls";
 
-  const scopeFiles = opts.scopeFiles;
-  const scopeClause =
-    scopeFiles !== undefined && scopeFiles.length > 0
-      ? `AND (walk.depth > 0 OR c.file_path IN (${scopeFiles.map(() => "?").join(", ")}))`
-      : "";
-  const scopeParams =
-    scopeFiles !== undefined && scopeFiles.length > 0 ? scopeFiles : [];
-
-  // Seed depth = 0; `WHERE depth > 0` filters seed; `< depthLimit` is the cap.
-  const sql = `
-    WITH RECURSIVE walk(node, depth, path, file_path) AS (
-      SELECT ?, 0, char(30) || ? || char(30), NULL
-      UNION ALL
-      SELECT c.${joinToCol}, walk.depth + 1,
-             walk.path || c.${joinToCol} || char(30), c.file_path
-      FROM calls c
-      JOIN walk ON c.${joinFromCol} = walk.node
-      WHERE (c.provenance IS NULL OR c.provenance = 'ast')
-        AND walk.depth < ?
-        AND instr(walk.path, char(30) || c.${joinToCol} || char(30)) = 0
-        ${scopeClause}
-    )
-    SELECT node, depth, file_path
-    FROM (
-      SELECT node, depth, file_path,
-        ROW_NUMBER() OVER (
-          PARTITION BY node ORDER BY depth ASC, file_path ASC
-        ) AS rn
-      FROM walk
-      WHERE depth > 0
-    )
-    WHERE rn = 1
-    ORDER BY depth ASC, node ASC
-    LIMIT ?
+  // CROSS JOIN keeps the frontier outermost, so each node is an index lookup.
+  const hopSql = (scopeClause: string) => `
+    SELECT c.${joinToCol} AS node, MIN(c.file_path) AS file_path
+    FROM json_each(?) frontier
+    CROSS JOIN calls c ON c.${joinFromCol} = frontier.value
+    WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+      ${scopeClause}
+    GROUP BY c.${joinToCol}
+    ORDER BY c.${joinToCol}
   `;
-  const rows = db
-    .query(sql)
-    .all(
-      seedName,
-      seedName,
-      opts.depthLimit,
-      ...scopeParams,
-      opts.rowCap,
-    ) as Array<{
-    node: string;
-    depth: number;
-    file_path: string | null;
-  }>;
+  const rows = breadthFirst(seedName, opts, (frontier, depth) => {
+    const scopeFiles = depth === 0 ? (opts.scopeFiles ?? []) : [];
+    const scopeClause =
+      scopeFiles.length > 0
+        ? `AND c.file_path IN (${scopeFiles.map(() => "?").join(", ")})`
+        : "";
+    return db
+      .query<{ node: string; file_path: string | null }>(hopSql(scopeClause))
+      .all(frontier, ...scopeFiles);
+  });
   return rows.map((r) => {
     // Fall back to a symbol-table lookup so callers without a recorded
     // call-site file (cross-module callees that never appear as `caller`)
@@ -449,33 +449,17 @@ function walkFileGraph(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
         : "depends_on";
 
   const filterNonNull =
-    opts.backend === "imports" ? `AND c.${joinToCol} IS NOT NULL` : "";
+    opts.backend === "imports" ? `WHERE c.${joinToCol} IS NOT NULL` : "";
 
-  const sql = `
-    WITH RECURSIVE walk(node, depth, path) AS (
-      SELECT ?, 0, char(30) || ? || char(30)
-      UNION ALL
-      SELECT c.${joinToCol}, walk.depth + 1,
-             walk.path || c.${joinToCol} || char(30)
-      FROM ${table} c
-      JOIN walk ON c.${joinFromCol} = walk.node
-      WHERE walk.depth < ?
-        AND instr(walk.path, char(30) || c.${joinToCol} || char(30)) = 0
-        ${filterNonNull}
-    )
-    SELECT node, MIN(depth) AS depth
-    FROM walk
-    WHERE depth > 0
-    GROUP BY node
-    ORDER BY depth ASC, node ASC
-    LIMIT ?
-  `;
-  const rows = db
-    .query(sql)
-    .all(seedFile, seedFile, opts.depthLimit, opts.rowCap) as Array<{
-    node: string;
-    depth: number;
-  }>;
+  // CROSS JOIN keeps the frontier outermost, so each node is an index lookup.
+  const hop = db.query<{ node: string }>(`
+    SELECT DISTINCT c.${joinToCol} AS node
+    FROM json_each(?) frontier
+    CROSS JOIN ${table} c ON c.${joinFromCol} = frontier.value
+    ${filterNonNull}
+    ORDER BY c.${joinToCol}
+  `);
+  const rows = breadthFirst(seedFile, opts, (frontier) => hop.all(frontier));
   return rows.map((r) => ({
     depth: r.depth,
     direction: opts.direction,

@@ -204,6 +204,52 @@ describe("findImpact — cycle detection", () => {
   });
 });
 
+describe("findImpact — unbounded walk on a cyclic graph", () => {
+  beforeEach(() => {
+    for (const f of ["src/a.ts", "src/b.ts", "src/m.ts", "src/z.ts"]) {
+      seedFile(f);
+    }
+    seedSymbol("dup", "src/m.ts");
+    seedSymbol("dup", "src/z.ts");
+    // From src/m.ts: dup → near → far, dup → side → far, and back to dup.
+    seedCall("src/m.ts", "dup", "near");
+    seedCall("src/m.ts", "dup", "side");
+    seedCall("src/z.ts", "near", "far");
+    seedCall("src/b.ts", "side", "far");
+    seedCall("src/a.ts", "far", "near");
+    seedCall("src/a.ts", "far", "dup");
+    seedCall("src/a.ts", "far", "last");
+    // Only the src/z.ts definition calls this one.
+    seedCall("src/z.ts", "dup", "other");
+  });
+
+  const walk = (depth: number, inPath?: string) =>
+    findImpact(db, { target: "dup", direction: "down", depth, inPath });
+
+  it("keeps each node at its shortest depth with the first call-site file there", () => {
+    const { matches, summary } = walk(0, "src/m.ts");
+    expect(matches.map((m) => [m.depth, m.name, m.file_path])).toEqual([
+      [1, "near", "src/m.ts"], // not src/a.ts, which calls it at depth 3
+      [1, "side", "src/m.ts"],
+      [2, "far", "src/b.ts"], // src/z.ts calls it at the same depth
+      [3, "last", "src/a.ts"],
+    ]);
+    expect(summary.max_depth_reached).toBe(3);
+    expect(summary.terminated_by).toBe("exhausted");
+  });
+
+  it("does not follow the other definition when the walk returns to the target", () => {
+    expect(walk(0, "src/m.ts").matches.map((m) => m.name)).not.toContain(
+      "other",
+    );
+    expect(walk(0).matches.map((m) => m.name)).toContain("other");
+  });
+
+  it("matches a finite walk that is deep enough to reach everything", () => {
+    expect(walk(0).matches).toEqual(walk(50).matches);
+  });
+});
+
 describe("findImpact — limit termination", () => {
   it("truncates at limit and reports terminated_by: limit", () => {
     seedFile("src/root.ts");
