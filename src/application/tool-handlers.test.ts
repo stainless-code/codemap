@@ -822,6 +822,65 @@ describe("handleApply", () => {
 });
 
 describe("handleApplyRows", () => {
+  it("refuses commit_message over a dirty ./-spelled row file", async () => {
+    const realRoot = realpathSync(projectRoot);
+    const source = "export function runQuery() {}\n";
+    const changed = `${source}// user edit\n`;
+    const path = join(realRoot, "src/query.ts");
+    writeFileSync(path, source, "utf8");
+    execSync("git init -q", {
+      cwd: realRoot,
+      env: gitSpawnEnv(),
+      stdio: "ignore",
+    });
+    execSync("git config user.email test@codemap.test", {
+      cwd: realRoot,
+      env: gitSpawnEnv(),
+      stdio: "ignore",
+    });
+    execSync("git config user.name Codemap Test", {
+      cwd: realRoot,
+      env: gitSpawnEnv(),
+      stdio: "ignore",
+    });
+    execSync("git add -- src/query.ts", {
+      cwd: realRoot,
+      env: gitSpawnEnv(),
+      stdio: "ignore",
+    });
+    execSync("git commit -qm initial", {
+      cwd: realRoot,
+      env: gitSpawnEnv(),
+      stdio: "ignore",
+    });
+    writeFileSync(path, changed, "utf8");
+    const db = openDb();
+    try {
+      db.run("UPDATE files SET content_hash = ? WHERE path = 'src/query.ts'", [
+        hashContent(changed),
+      ]);
+    } finally {
+      closeDb(db);
+    }
+
+    const result = await handleApply(
+      {
+        recipe: "rename-preview",
+        params: { old: "runQuery", new: "runQry", kind: "function" },
+        yes: true,
+        commit_message: "rename runQuery",
+      },
+      realRoot,
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain("src/query.ts");
+      expect(result.error).toContain("commit_message");
+    }
+    expect(readFileSync(path, "utf8")).toBe(changed);
+  });
+
   it("refuses a stale explicit row even when the target line still matches", async () => {
     const source = "export function runQuery() {}\n";
     const changed = source + "// local edit\n";

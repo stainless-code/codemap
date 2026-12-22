@@ -1522,12 +1522,9 @@ describe("ingested churn preservation", () => {
   });
 });
 
-// #398 item 1: the legacy gate previews the derived paths *before* `dropAll()`,
-// but the refresh that follows can disagree with the preview — include rules can
-// exclude a previewed path, `churn.file` can become unreadable in between, and
-// `git log` can fail. Adoption copies the legacy rows aside first, and the
+// #398 item 1: adoption copies the legacy rows aside before `dropAll()`, and the
 // refresh promotes every row it did not replace into the preserved (manual)
-// set, so a preview mismatch cannot lose data.
+// set, so an unreadable `churn.file` or a failed `git log` cannot lose data.
 describe("legacy churn staged across a rebuild (#398)", () => {
   afterEach(() => {
     rmSync(projectRoot, { recursive: true, force: true });
@@ -1597,7 +1594,7 @@ describe("legacy churn staged across a rebuild (#398)", () => {
     insertFiles(db, files);
   };
 
-  it("promotes a legacy row when churn.file becomes unreadable after the preview", () => {
+  it("promotes a legacy row when churn.file becomes unreadable after the drop", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stage-config-"));
     initCodemap(resolveCodemapConfig(projectRoot, undefined));
     const configPath = join(projectRoot, "config-churn.json");
@@ -1606,15 +1603,9 @@ describe("legacy churn staged across a rebuild (#398)", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       legacyIndex(db, ["src/a.ts", "src/manual.ts"], [["src/manual.ts", 42]]);
-      // The preview loaded the config file and promised a derived row for the
-      // legacy path, so the gate lets the rebuild proceed.
-      expect(
-        adoptLegacyIngestedChurn(db, {
-          derivedPaths: new Set(["src/manual.ts"]),
-        }),
-      ).toEqual({ ok: true });
+      adoptLegacyIngestedChurn(db);
 
-      // ...and between the gate and the refresh the file became unreadable.
+      // Between adoption and the refresh the file became unreadable.
       rmSync(configPath);
       dropForRebuild(db, ["src/a.ts", "src/manual.ts"]);
 
@@ -1671,12 +1662,7 @@ describe("legacy churn staged across a rebuild (#398)", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       legacyIndex(db, ["a.ts"], [["a.ts", 42]]);
-      // The preview ran `git log` and promised a derived row for `a.ts`.
-      expect(
-        adoptLegacyIngestedChurn(db, {
-          derivedPaths: new Set(["a.ts"]),
-        }),
-      ).toEqual({ ok: true });
+      adoptLegacyIngestedChurn(db);
 
       dropForRebuild(db, ["a.ts"]);
 

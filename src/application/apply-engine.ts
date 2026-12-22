@@ -52,6 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { TextDecoder } from "node:util";
 
 import { hashContent } from "../hash";
 import { applyLineClaims, claimLineEdit, orderForClaim } from "../line-edits";
@@ -96,6 +97,12 @@ export interface ApplyDiffPayloadOpts {
   /** `true` previews; `false` writes (gated on a clean phase 1). */
   dryRun: boolean;
   indexedContentHash?: (filePath: string) => string | undefined;
+  /**
+   * Called with the canonical files this run would write, after planning
+   * and before any write (also on dry runs). Throwing aborts the run with
+   * nothing written. Used by the `--commit` clean-tree guard.
+   */
+  beforeWrite?: (files: string[]) => void;
 }
 
 /**
@@ -130,6 +137,7 @@ export type ConflictReason =
   | "path is a symlink"
   | "path targets Git metadata"
   | "file content changed since rows were computed"
+  | "file is not valid UTF-8"
   | "invalid if_hash"
   | "invalid column_start"
   | "duplicate edit on same line"
@@ -294,13 +302,24 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 
     let cached = sourceCache.get(canonicalPath);
     if (cached === undefined) {
+      let bytes: Buffer;
       try {
-        const source = readFileSync(resolve(realRoot, canonicalPath), "utf8");
-        cached = { source, hash: hashContent(source) };
+        bytes = readFileSync(resolve(realRoot, canonicalPath));
       } catch {
         conflict("file missing");
         continue;
       }
+      let source: string;
+      try {
+        source = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(bytes);
+      } catch {
+        conflict("file is not valid UTF-8");
+        continue;
+      }
+      cached = { source, hash: hashContent(source) };
       sourceCache.set(canonicalPath, cached);
     }
 
@@ -460,6 +479,10 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 
   const filesWithConflicts = new Set(conflicts.map((c) => c.file_path)).size;
   const hint = evidenceHint(conflicts);
+
+  if (conflicts.length === 0 && opts.beforeWrite !== undefined) {
+    opts.beforeWrite([...pending.keys()].sort());
+  }
 
   // Q2 (c) — any conflict aborts the run; dry-run never writes. Same Q5 envelope.
   if (dryRun || conflicts.length > 0) {
@@ -666,6 +689,9 @@ function resolveApplyTarget(
 ): ApplyTarget {
   if (isAbsolute(filePath) || !isWithinProjectRoot(root, filePath)) {
     return { ok: false, path: filePath, reason: "path escapes project root" };
+  }
+  if (isGitMetadata(filePath)) {
+    return { ok: false, path: filePath, reason: "path targets Git metadata" };
   }
   const inputPath = canonicalizeProjectFilePath(root, filePath);
   if (isGitMetadata(inputPath)) {

@@ -34,7 +34,7 @@ If codemap fails, for example because a shallow checkout has no `origin/main`, t
 What `"exhausted"` doesn't cover:
 
 - It covers imports only. A test that reads a file instead of importing it is not in the list, so also run everything when a config, SQL or fixture file changes.
-- It describes the index that was read. With `--no-auto-index`, or a server started with `--no-watch`, that index can be behind the files on disk. Run `codemap` first to refresh it.
+- It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
 - Files that still import a deleted file aren't found. Also run everything when a changed file was deleted and something may still import it.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
@@ -46,7 +46,7 @@ What `"exhausted"` doesn't cover:
     "tests": 0,
     "max_depth_reached": 4,
     "terminated_by": "depth",
-    "coverage": { "coverage": "full", "indexed_files": 62, "include_set_files": 62, "anchors": [] }
+    "coverage": { "coverage": "full", "indexed_files": 62, "include_set_files": 62, "anchor_count": 0 }
   }
 }
 ```
@@ -56,9 +56,9 @@ What `"exhausted"` doesn't cover:
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
-| `coverage`          | How much of the repo is indexed: files indexed, files in total and the paths a scoped index was built for. The CLI answers from a scoped index and reports `"partial"`. MCP and HTTP build the full index first, so they report `"full"` |
+| `coverage`          | How much of the repo is indexed: files indexed, files in total, and `anchor_count`, the number of files a scoped index was built for. Without a usable index, only the changed files and what imports them are indexed, and it reports `"partial"`. An old full index is refreshed first. Both need automatic indexing (`autoIndex`, on by default) |
 
-Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it, and the row array stays the same.
+Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
 
 ## Recipe form
 

@@ -113,8 +113,7 @@ export const callsExtractor: TierExtractor = {
         if (!seenCalls.has(key)) {
           seenCalls.add(key);
           const caller = scopes.currentCallerName();
-          const callerScope =
-            caller === "<module>" ? caller : scopes.currentScope();
+          const callerScope = scopes.currentScope() || "<module>";
           const lineStart = offsetToLine(lineMap, tokenStart);
           const lineStartOffset = lineMap[lineStart - 1]!;
           calls.push({

@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
@@ -14,6 +13,7 @@ import type {
   SkippedUseRow,
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
+import { applyRowsError } from "./apply-row-schema";
 import { gitSpawnEnv } from "./audit-worktree";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
@@ -46,6 +46,10 @@ export interface ApplyFromRecipeOpts {
   ttyConfirmed?: boolean;
   /** When set, refuse before writing if a file to be edited has uncommitted changes. */
   commitMessage?: string;
+  /** Files this run already wrote (until-empty passes); excluded from the clean-tree check. */
+  commitExcludeFiles?: ReadonlySet<string>;
+  /** Wording mode for the clean-tree refusal; defaults to `dryRun`. */
+  commitDryRun?: boolean;
 }
 
 export async function runApplyFromRecipe(
@@ -90,17 +94,23 @@ export async function runApplyFromRecipe(
   return readPreparedQuery(
     () =>
       withQueryRows(sql, resolved.values, (rows, db) => {
-        if (opts.commitMessage !== undefined && !opts.dryRun) {
-          assertCommittableClean(
-            opts.projectRoot,
-            rows.map((row) => row.file_path),
-          );
-        }
         const skippedUses = isBundledRename
           ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
           : [];
         const result = applyWithIndex(
-          { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
+          {
+            rows,
+            projectRoot: opts.projectRoot,
+            dryRun: opts.dryRun,
+            beforeWrite:
+              opts.commitMessage === undefined
+                ? undefined
+                : commitBeforeWrite(
+                    opts.projectRoot,
+                    opts.commitDryRun ?? opts.dryRun,
+                    opts.commitExcludeFiles,
+                  ),
+          },
           db,
         );
         if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
@@ -116,26 +126,36 @@ export interface ApplyFromRowsOpts {
   dryRun: boolean;
   /** When set, refuse before writing if a file to be edited has uncommitted changes. */
   commitMessage?: string;
+  commitExcludeFiles?: ReadonlySet<string>;
+  commitDryRun?: boolean;
 }
 
 export async function runApplyFromRows(
   opts: ApplyFromRowsOpts,
 ): Promise<ApplyRunResult> {
-  if (opts.commitMessage !== undefined && !opts.dryRun) {
-    assertCommittableClean(
-      opts.projectRoot,
-      opts.rows.map((row) => row.file_path),
-    );
+  const rowsError = applyRowsError(opts.rows);
+  if (rowsError !== undefined) {
+    throw new ApplyRunError(`codemap apply: invalid apply rows — ${rowsError}`);
   }
+  const beforeWrite =
+    opts.commitMessage === undefined
+      ? undefined
+      : commitBeforeWrite(
+          opts.projectRoot,
+          opts.commitDryRun ?? opts.dryRun,
+          opts.commitExcludeFiles,
+        );
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
-    return { payload: applyDiffPayload(opts) };
+    return { payload: applyDiffPayload({ ...opts, beforeWrite }) };
   }
   return readPreparedQuery(
     () => {
       const db = openReadonlyDb();
       try {
-        return db.transaction(() => applyWithIndex(opts, db))();
+        return db.transaction(() =>
+          applyWithIndex({ ...opts, beforeWrite }, db),
+        )();
       } finally {
         closeDb(db, { readonly: true });
       }
@@ -171,13 +191,24 @@ export async function runApplyFromDiffText(opts: {
   diffText: string;
   dryRun: boolean;
   commitMessage?: string;
+  commitExcludeFiles?: ReadonlySet<string>;
+  commitDryRun?: boolean;
 }): Promise<ApplyRunResult> {
-  const rows = parseUnifiedDiffToRows(opts.diffText);
+  let rows: ReturnType<typeof parseUnifiedDiffToRows>;
+  try {
+    rows = parseUnifiedDiffToRows(opts.diffText, opts.projectRoot);
+  } catch (error) {
+    throw new ApplyRunError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
   return runApplyFromRows({
     projectRoot: opts.projectRoot,
     rows,
     dryRun: opts.dryRun,
     commitMessage: opts.commitMessage,
+    commitExcludeFiles: opts.commitExcludeFiles,
+    commitDryRun: opts.commitDryRun,
   });
 }
 
@@ -295,17 +326,41 @@ export async function runApplyUntilEmpty(opts: {
     };
   };
 
+  const guardedRecipe = async (
+    passDryRun: boolean,
+  ): Promise<ApplyRunResult> => {
+    try {
+      return await runApplyFromRecipe({
+        projectRoot: opts.projectRoot,
+        recipeId: opts.recipeId,
+        params: opts.params,
+        dryRun: passDryRun,
+        force: opts.force,
+        yes: opts.yes,
+        ttyConfirmed: opts.ttyConfirmed,
+        commitMessage: opts.commitMessage,
+        commitExcludeFiles: new Set(touchedAcrossPasses.keys()),
+        commitDryRun: opts.dryRun,
+      });
+    } catch (error) {
+      // The guard's ApplyRunError may arrive re-wrapped (class lost) after
+      // crossing the guarded reader path; match on the message.
+      if (
+        error instanceof Error &&
+        touchedAcrossPasses.size > 0 &&
+        error.message.includes("uncommitted changes")
+      ) {
+        const written = [...touchedAcrossPasses.keys()].join(", ");
+        throw new ApplyRunError(
+          `${error.message} Earlier passes of this run already wrote ${written} and are not committed.`,
+        );
+      }
+      throw error;
+    }
+  };
+
   for (let pass = 1; pass <= opts.maxPasses; pass++) {
-    last = await runApplyFromRecipe({
-      projectRoot: opts.projectRoot,
-      recipeId: opts.recipeId,
-      params: opts.params,
-      dryRun: true,
-      force: opts.force,
-      yes: opts.yes,
-      ttyConfirmed: opts.ttyConfirmed,
-      commitMessage: opts.commitMessage,
-    });
+    last = await guardedRecipe(true);
     collectSkippedUses(last.payload);
     if (last.payload.conflicts.length > 0) {
       return {
@@ -347,16 +402,7 @@ export async function runApplyUntilEmpty(opts: {
       };
     }
 
-    last = await runApplyFromRecipe({
-      projectRoot: opts.projectRoot,
-      recipeId: opts.recipeId,
-      params: opts.params,
-      dryRun: false,
-      force: opts.force,
-      yes: opts.yes,
-      ttyConfirmed: opts.ttyConfirmed,
-      commitMessage: opts.commitMessage,
-    });
+    last = await guardedRecipe(false);
     collectSkippedUses(last.payload);
     if (last.payload.conflicts.length > 0) {
       return {
@@ -402,32 +448,65 @@ export async function runApplyUntilEmpty(opts: {
   };
 }
 
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+type GitResult = {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+};
+
+function runGit(cwd: string, args: string[], input?: string): GitResult {
+  const out = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: gitSpawnEnv(),
+    maxBuffer: GIT_MAX_BUFFER,
+    input,
+  });
+  return {
+    status: out.status,
+    stdout: out.stdout ?? "",
+    stderr: out.stderr ?? "",
+    error: out.error,
+  };
+}
+
+function gitDetail(out: GitResult): string {
+  return (
+    out.stderr.trim() ||
+    out.stdout.trim() ||
+    out.error?.message ||
+    `git exited with code ${out.status}`
+  );
+}
+
 function gitFailure(
   projectRoot: string,
   args: string[],
   what: string,
-): { stdout: string } | undefined {
-  const out = spawnSync("git", args, {
-    cwd: projectRoot,
-    encoding: "utf8",
-    env: gitSpawnEnv(),
-  });
-  if (out.status === 0) return { stdout: out.stdout };
-  const detail = (out.stderr || "").trim();
-  if (detail.includes("not a git repository")) return undefined;
+  input?: string,
+): string | undefined {
+  const out = runGit(projectRoot, args, input);
+  if (out.status === 0) return out.stdout;
+  if (out.stderr.includes("not a git repository")) return undefined;
   throw new ApplyRunError(
-    `codemap apply: --commit needs ${what}, but git failed: ${detail || `git exited with code ${out.status}`}`,
+    `codemap apply: --commit needs ${what}, but git failed: ${gitDetail(out)}`,
   );
 }
 
+function pathspecInput(paths: readonly string[]): string {
+  return paths.map((p) => `${p}\0`).join("");
+}
+
 /**
- * Tracked paths among `filePaths` (project-relative, as payloads carry them)
- * with uncommitted changes (staged or unstaged). Porcelain output is
- * repository-root-relative, so paths are mapped through the repository top
- * first — a project in a monorepo subfolder must not miss its dirty files.
- * Untracked files do not count: committing a touched new file is the
- * requested operation, and `git add` stages it whole anyway. Empty outside a
- * git repo: the commit step reports that itself.
+ * Tracked paths among `filePaths` (canonical, project-relative, as the
+ * engine resolved them) with uncommitted changes (staged or unstaged).
+ * Porcelain output is repository-root-relative, so paths map through
+ * `git rev-parse --show-prefix`. Untracked files do not count: committing a
+ * touched new file is the requested operation, and `git add` stages it whole
+ * anyway. Empty outside a git repo: the commit step reports that itself.
  */
 export function uncommittedFiles(
   projectRoot: string,
@@ -435,33 +514,31 @@ export function uncommittedFiles(
 ): string[] {
   const wanted = [...new Set(filePaths.filter((f) => f.length > 0))];
   if (wanted.length === 0) return [];
-  const top = gitFailure(
+  const prefixOut = gitFailure(
+    projectRoot,
+    ["rev-parse", "--show-prefix"],
+    "a clean-tree check via `git rev-parse`",
+  );
+  if (prefixOut === undefined) return [];
+  const topOut = gitFailure(
     projectRoot,
     ["rev-parse", "--show-toplevel"],
     "a clean-tree check via `git rev-parse`",
   );
-  if (top === undefined) return [];
-  const topLevel = top.stdout.trim();
-  const prefixRel = relative(topLevel, resolve(projectRoot))
-    .split(sep)
-    .join("/");
-  const prefix = prefixRel === "" || prefixRel === "." ? "" : `${prefixRel}/`;
+  if (topOut === undefined) return [];
+  const prefix = prefixOut.trim();
+  const topLevel = topOut.trim();
   const rootPaths = wanted.map((f) => `${prefix}${f}`);
-  const out = gitFailure(
+  // `git status` has no --pathspec-from-file: read the whole tree and
+  // intersect with the wanted paths in memory.
+  const stdout = gitFailure(
     topLevel,
-    [
-      "--literal-pathspecs",
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--",
-      ...rootPaths,
-    ],
+    ["status", "--porcelain=v1", "-z"],
     "a clean-tree check via `git status`",
   );
-  if (out === undefined) return [];
+  if (stdout === undefined) return [];
   const dirty = new Set<string>();
-  const records = out.stdout.split("\0");
+  const records = stdout.split("\0");
   for (let i = 0; i < records.length; i++) {
     const record = records[i]!;
     if (record.length < 4) continue;
@@ -473,24 +550,27 @@ export function uncommittedFiles(
   return wanted.filter((_f, i) => dirty.has(rootPaths[i]!));
 }
 
-function shellQuote(path: string): string {
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(path)
-    ? path
-    : `'${path.replaceAll("'", "'\\''")}'`;
-}
-
-function assertCommittableClean(
+function commitBeforeWrite(
   projectRoot: string,
-  filePaths: readonly unknown[],
-): void {
-  const dirty = uncommittedFiles(
-    projectRoot,
-    filePaths.filter((f): f is string => typeof f === "string"),
-  );
-  if (dirty.length === 0) return;
-  throw new ApplyRunError(
-    `codemap apply: --commit stages whole files, so it cannot run while a file it edits has uncommitted changes. Commit or stash your changes in ${dirty.join(", ")} first, or omit --commit.`,
-  );
+  dryRun: boolean,
+  exclude?: ReadonlySet<string>,
+): (files: string[]) => void {
+  return (files) => {
+    const dirty = uncommittedFiles(
+      projectRoot,
+      files.filter((f) => exclude?.has(f) !== true),
+    );
+    if (dirty.length === 0) return;
+    const names = dirty.join(", ");
+    if (dryRun) {
+      throw new ApplyRunError(
+        `codemap apply: --dry-run with --commit: nothing was written, and a real run would be refused because a file it would edit has uncommitted changes: ${names}. Commit or stash your changes in those files first, or omit --commit (leave out commit_message).`,
+      );
+    }
+    throw new ApplyRunError(
+      `codemap apply: --commit stages whole files, so it cannot run while a file it edits has uncommitted changes. Commit or stash your changes in ${names} first, or omit --commit (leave out commit_message).`,
+    );
+  };
 }
 
 /** Git commit after apply when payload is commit-safe (no partial fixpoint). */
@@ -515,44 +595,52 @@ export function gitCommitAfterApplyIfEligible(opts: {
   });
 }
 
+function failedCommitText(
+  verb: "add" | "commit",
+  out: GitResult,
+  filePaths: readonly string[],
+): string {
+  const shown = filePaths.slice(0, 5).join(", ");
+  const files =
+    filePaths.length > 5 ? `${shown}, and ${filePaths.length - 5} more` : shown;
+  return `git ${verb} failed: ${gitDetail(out)} The edits are on disk. Files: ${files}. Fix the cause and commit them, or undo them with Git.`;
+}
+
 export function gitCommitAppliedFiles(opts: {
   projectRoot: string;
   message: string;
   filePaths: string[];
 }): string | undefined {
   if (opts.filePaths.length === 0) return undefined;
-  const add = spawnSync(
-    "git",
-    ["--literal-pathspecs", "add", "--", ...opts.filePaths],
-    {
-      cwd: opts.projectRoot,
-      encoding: "utf8",
-    },
+  const input = pathspecInput(opts.filePaths);
+  const add = runGit(
+    opts.projectRoot,
+    [
+      "--literal-pathspecs",
+      "add",
+      "--pathspec-from-file=-",
+      "--pathspec-file-nul",
+    ],
+    input,
   );
   if (add.status !== 0) {
-    return `git add failed: ${add.stderr || add.stdout || "unknown error"}`;
+    return failedCommitText("add", add, opts.filePaths);
   }
-  const commit = spawnSync(
-    "git",
+  const commit = runGit(
+    opts.projectRoot,
     [
       "--literal-pathspecs",
       "commit",
       "--only",
       "-m",
       opts.message,
-      "--",
-      ...opts.filePaths,
+      "--pathspec-from-file=-",
+      "--pathspec-file-nul",
     ],
-    { cwd: opts.projectRoot, encoding: "utf8" },
+    input,
   );
   if (commit.status !== 0) {
-    const detail =
-      commit.stderr || commit.stdout || `git exited with code ${commit.status}`;
-    if (opts.filePaths.length > 5) {
-      return `git commit failed: ${detail} The applied edits are still in the working tree and staged (${opts.filePaths.length} files). Run \`git status\` to list them; keep them with a commit after fixing the cause, or undo with \`git restore --staged\` and \`git checkout --\` on them.`;
-    }
-    const files = opts.filePaths.map(shellQuote).join(" ");
-    return `git commit failed: ${detail} The applied edits are still in the working tree and staged. Keep them with \`git commit -m "${opts.message}" -- ${files}\` after fixing the cause, or undo with \`git restore --staged -- ${files}\` and \`git checkout -- ${files}\`.`;
+    return failedCommitText("commit", commit, opts.filePaths);
   }
   return undefined;
 }

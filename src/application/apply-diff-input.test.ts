@@ -26,7 +26,7 @@ describe("parseUnifiedDiffToRows", () => {
     const diff = `diff --git a/src/foo.ts b/src/foo.ts
 --- a/src/foo.ts
 +++ b/src/foo.ts
-@@ -1,3 +1,3 @@
+@@ -1,2 +1,2 @@
 -line1
 -line2
 +newline1

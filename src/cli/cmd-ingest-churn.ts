@@ -23,9 +23,9 @@ shadowed that way. Re-ingesting updates the values immediately and a
 smaller set removes only manual rows. Rows for paths the current index
 does not list are still preserved and apply once the path is indexed
 again. Enables \`churn-complexity-hotspots\`.
-An index too old to record churn provenance is never classified: its
-rebuild stops and tells you to run \`codemap --full --discard-legacy-churn\`
-first, then this command to restore the values you ingested by hand.
+Values ingested with codemap 0.11 or older are kept on the first rebuild,
+unless codemap computes a value for the same file itself: from
+\`churn.file\` if that is configured, otherwise from Git history.
 \`file_path\` values are normalized to project-relative POSIX keys (an
 absolute path under the root, a \`./\` prefix, or Windows separators all
 work); paths resolving outside the root are dropped. A payload whose rows

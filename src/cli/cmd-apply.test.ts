@@ -27,6 +27,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -1710,9 +1711,11 @@ export function staleOne(): number { return 2; }
       const diff = `diff --git a/src/helper.ts b/src/helper.ts
 --- a/src/helper.ts
 +++ b/src/helper.ts
-@@ -1,1 +1,1 @@
+@@ -1,3 +1,3 @@
 -export function helper(): number {
 +export function worker(): number {
+   return 42;
+ }
 `;
       const diffPath = join(projectRoot, "rename.patch");
       writeFileSync(diffPath, diff, "utf8");
@@ -1725,6 +1728,796 @@ export function staleOne(): number { return 2; }
       expect(env.applied).toBe(true);
       expect(readFile("src/helper.ts")).toContain("function worker()");
       expect(readFile("src/helper.ts")).not.toContain("function helper()");
+    });
+
+    async function runDiff(
+      name: string,
+      diff: string,
+      args: string[] = ["--yes", "--json"],
+    ) {
+      const diffPath = join(projectRoot, name);
+      writeFileSync(diffPath, diff, "utf8");
+      return runCli(["apply", "--diff-input", diffPath, ...args], {
+        CODEMAP_ROOT: projectRoot,
+      });
+    }
+
+    it("refuses a hunk that removes and adds different line counts, leaving the file unchanged", async () => {
+      const path = "src/counts.ts";
+      writeFileSync(join(projectRoot, path), "a\nb\nc\nold1\nd\n", "utf8");
+      const r = await runDiff(
+        "counts.patch",
+        `diff --git a/${path} b/${path}
+--- a/${path}
++++ b/${path}
+@@ -1,5 +1,4 @@
+ a
+ b
+-c
+-old1
++new1
+ d
+`,
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain(path);
+      expect(r.err + r.out).toContain("hunk");
+      expect(r.err + r.out).toContain("git apply");
+      expect(readFile(path)).toBe("a\nb\nc\nold1\nd\n");
+    });
+
+    it("refuses only-added and only-removed hunks", async () => {
+      const path = "src/only.ts";
+      writeFileSync(join(projectRoot, path), "one\ntwo\n", "utf8");
+      for (const [name, patch] of [
+        [
+          "add-only.patch",
+          `--- a/${path}
++++ b/${path}
+@@ -1,0 +2,1 @@
++inserted
+`,
+        ],
+        [
+          "remove-only.patch",
+          `--- a/${path}
++++ b/${path}
+@@ -1,1 +1,0 @@
+-one
+`,
+        ],
+      ] as const) {
+        const r = await runDiff(name, patch);
+        expect(r.exitCode).toBe(1);
+        expect(r.err + r.out).toContain("git apply");
+        expect(readFile(path)).toBe("one\ntwo\n");
+      }
+    });
+
+    it("applies several equal-sized hunks in one file", async () => {
+      const path = "src/multi.ts";
+      writeFileSync(
+        join(projectRoot, path),
+        "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\n",
+        "utf8",
+      );
+      const r = await runDiff(
+        "multi.patch",
+        `diff --git a/${path} b/${path}
+--- a/${path}
++++ b/${path}
+@@ -1,3 +1,3 @@
+-l1
++L1
+ l2
+ l3
+@@ -7,3 +7,3 @@
+ l7
+ l8
+-l9
++L9
+`,
+      );
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.out).applied).toBe(true);
+      expect(readFile(path)).toBe("L1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nL9\n");
+    });
+
+    it("refuses context lines that do not match before writing", async () => {
+      const path = "src/context.ts";
+      writeFileSync(join(projectRoot, path), "alpha\nbeta\ngamma\n", "utf8");
+      const r = await runDiff(
+        "context.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,3 +1,3 @@
+ WRONG
+-beta
++BETA
+ gamma
+`,
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain(path);
+      expect(r.err + r.out).toContain("hunk");
+      expect(r.err + r.out).toContain("git apply");
+      expect(readFile(path)).toBe("alpha\nbeta\ngamma\n");
+    });
+
+    it("preserves CRLF line endings when applying a CRLF hunk", async () => {
+      const path = "src/crlf.ts";
+      writeFileSync(join(projectRoot, path), "a\r\nb\r\nc\r\n", "utf8");
+      const r = await runDiff(
+        "crlf.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,3 +1,3 @@
+ a\r
+-b\r
++B\r
+ c\r
+`,
+      );
+      expect(r.exitCode).toBe(0);
+      expect(readFileSync(join(projectRoot, path), "utf8")).toBe(
+        "a\r\nB\r\nc\r\n",
+      );
+    });
+
+    it("keeps a missing final newline and refuses a hunk that changes it", async () => {
+      const path = "src/no-newline.ts";
+      writeFileSync(join(projectRoot, path), "a\nb\nc", "utf8");
+      const keeping = await runDiff(
+        "keep-no-newline.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,3 +1,3 @@
+ a
+-b
++B
+ c
+\\ No newline at end of file
+`,
+      );
+      expect(keeping.exitCode).toBe(0);
+      expect(readFileSync(join(projectRoot, path), "utf8")).toBe("a\nB\nc");
+
+      writeFileSync(join(projectRoot, path), "a\nb\n", "utf8");
+      const changing = await runDiff(
+        "add-no-newline.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,2 +1,2 @@
+ a
+-b
++B
+\\ No newline at end of file
+`,
+      );
+      expect(changing.exitCode).toBe(1);
+      expect(changing.err + changing.out).toContain("git apply");
+      expect(readFileSync(join(projectRoot, path), "utf8")).toBe("a\nb\n");
+    });
+
+    it("applies quoted paths with spaces and non-ASCII files", async () => {
+      const path = "f é.ts";
+      writeFileSync(join(projectRoot, path), "old\n", "utf8");
+      const r = await runDiff(
+        "quoted.patch",
+        `diff --git "a/f \\303\\251.ts" "b/f \\303\\251.ts"
+--- "a/f \\303\\251.ts"\t
++++ "b/f \\303\\251.ts"\t
+@@ -1 +1 @@
+-old
++new
+`,
+      );
+      expect(r.exitCode).toBe(0);
+      expect(readFile(path)).toBe("new\n");
+    });
+
+    it("refuses new, deleted, renamed, mode-changed and binary diffs", async () => {
+      const existing = "src/existing.ts";
+      writeFileSync(join(projectRoot, existing), "old\n", "utf8");
+      const gone = "src/gone.ts";
+      writeFileSync(join(projectRoot, gone), "gone\n", "utf8");
+      const binary = "src/bin.dat";
+      const binaryBytes = Buffer.from([0, 1, 2, 3]);
+      writeFileSync(join(projectRoot, binary), binaryBytes);
+      const cases: { name: string; patch: string; file: string }[] = [
+        {
+          name: "new.patch",
+          file: "src/new.ts",
+          patch: `diff --git a/src/new.ts b/src/new.ts
+new file mode 100644
+--- /dev/null
++++ b/src/new.ts
+@@ -0,0 +1 @@
++new
+`,
+        },
+        {
+          name: "deleted.patch",
+          file: gone,
+          patch: `diff --git a/${gone} b/${gone}
+deleted file mode 100644
+--- a/${gone}
++++ /dev/null
+@@ -1 +0,0 @@
+-gone
+`,
+        },
+        {
+          name: "renamed.patch",
+          file: existing,
+          patch: `diff --git a/${existing} b/src/renamed.ts
+similarity index 100%
+rename from ${existing}
+rename to src/renamed.ts
+`,
+        },
+        {
+          name: "mode.patch",
+          file: existing,
+          patch: `diff --git a/${existing} b/${existing}
+old mode 100644
+new mode 100755
+`,
+        },
+        {
+          name: "binary.patch",
+          file: binary,
+          patch: `diff --git a/${binary} b/${binary}
+index 1111111..2222222 100644
+Binary files a/${binary} and b/${binary} differ
+`,
+        },
+      ];
+      const modeBefore = statSync(join(projectRoot, existing)).mode & 0o777;
+      for (const entry of cases) {
+        const r = await runDiff(entry.name, entry.patch);
+        expect(r.exitCode).toBe(1);
+        expect(r.err + r.out).toContain(entry.file);
+        expect(r.err + r.out).toContain("git apply");
+      }
+      expect(existsSync(join(projectRoot, "src", "new.ts"))).toBe(false);
+      expect(readFile(gone)).toBe("gone\n");
+      expect(existsSync(join(projectRoot, "src", "renamed.ts"))).toBe(false);
+      expect(readFile(existing)).toBe("old\n");
+      expect(statSync(join(projectRoot, existing)).mode & 0o777).toBe(
+        modeBefore,
+      );
+      expect(readFileSync(join(projectRoot, binary)).equals(binaryBytes)).toBe(
+        true,
+      );
+    });
+
+    it("validates without writing under --dry-run and refuses unsupported hunks there too", async () => {
+      const path = "src/dry.ts";
+      writeFileSync(join(projectRoot, path), "old\n", "utf8");
+      const valid = await runDiff(
+        "valid-dry.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1 +1 @@
+-old
++new
+`,
+        ["--dry-run", "--json"],
+      );
+      expect(valid.exitCode).toBe(0);
+      expect(JSON.parse(valid.out)).toMatchObject({
+        mode: "dry-run",
+        applied: false,
+      });
+      expect(readFile(path)).toBe("old\n");
+
+      const invalid = await runDiff(
+        "invalid-dry.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,0 +2,1 @@
++inserted
+`,
+        ["--dry-run", "--json"],
+      );
+      expect(invalid.exitCode).toBe(1);
+      expect(invalid.err + invalid.out).toContain("git apply");
+      expect(readFile(path)).toBe("old\n");
+    });
+
+    it("refuses text that is not a unified diff", async () => {
+      const r = await runDiff("not-diff.patch", "this is not a diff\n");
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain("unified diff");
+    });
+
+    it("refuses extra hunk-body lines after the header counts are met", async () => {
+      const path = "src/overflow.ts";
+      writeFileSync(join(projectRoot, path), "a\n", "utf8");
+      for (const [name, tail] of [
+        ["extra-delete.patch", "-c\n"],
+        ["extra-add.patch", "+d\n"],
+        ["extra-context.patch", " c\n"],
+      ] as const) {
+        const r = await runDiff(
+          name,
+          `--- a/${path}
++++ b/${path}
+@@ -1 +1 @@
+-a
++b
+${tail}`,
+        );
+        expect(r.exitCode).toBe(1);
+        expect(r.err + r.out).toContain(path);
+        expect(r.err + r.out).toContain("hunk");
+        expect(r.err + r.out).toContain("git apply");
+        expect(readFile(path)).toBe("a\n");
+      }
+    });
+
+    it("refuses malformed hunk headers", async () => {
+      const path = "src/bad-header.ts";
+      writeFileSync(join(projectRoot, path), "a\n", "utf8");
+      const r = await runDiff(
+        "bad-header.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,1 +1,1
+-a
++b
+`,
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain(path);
+      expect(r.err + r.out).toContain("hunk");
+      expect(r.err + r.out).toContain("git apply");
+      expect(readFile(path)).toBe("a\n");
+    });
+
+    it("ignores preamble text and the format-patch signature", async () => {
+      const path = "src/pre.ts";
+      writeFileSync(join(projectRoot, path), "old\n", "utf8");
+      const r = await runDiff(
+        "preamble.patch",
+        `From 1234567890 Mon Sep 17 00:00:00 2001
+From: Someone <someone@example.com>
+Subject: [PATCH] change old
+
+---
+ ${path} | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/${path} b/${path}
+--- a/${path}
++++ b/${path}
+@@ -1 +1 @@
+-old
++new
+${"-- "}
+2.43.0
+`,
+      );
+      expect(r.exitCode, r.err + r.out).toBe(0);
+      expect(readFile(path)).toBe("new\n");
+    });
+
+    it("does not strip content carriage returns from a CRLF-converted diff", async () => {
+      const path = "src/crlf-patch.ts";
+      writeFileSync(join(projectRoot, path), "a\n", "utf8");
+      const patch =
+        `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+b\n`.replace(
+          /\n/g,
+          "\r\n",
+        );
+      const r = await runDiff("crlf-converted.patch", patch);
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain(path);
+      expect(readFile(path)).toBe("a\n");
+    });
+
+    it("treats a blank line inside a hunk as an empty context line", async () => {
+      const path = "src/blank-context.ts";
+      writeFileSync(join(projectRoot, path), "a\n\nb\n", "utf8");
+      const r = await runDiff(
+        "blank-context.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,3 +1,3 @@
+-a
++A
+
+ b
+`,
+      );
+      expect(r.exitCode, r.err + r.out).toBe(0);
+      expect(readFile(path)).toBe("A\n\nb\n");
+    });
+
+    it("refuses replacing a blank line, naming the file and hunk", async () => {
+      const path = "src/blank-replace.ts";
+      writeFileSync(join(projectRoot, path), "a\n\nb\n", "utf8");
+      const r = await runDiff(
+        "blank-replace.patch",
+        `--- a/${path}
++++ b/${path}
+@@ -1,3 +1,3 @@
+ a
+-
++filled
+ b
+`,
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain(path);
+      expect(r.err + r.out).toContain("hunk");
+      expect(r.err + r.out).toContain("git apply");
+      expect(readFile(path)).toBe("a\n\nb\n");
+    });
+
+    it("refuses overlapping hunks and context-less hunks git apply would refuse", async () => {
+      const overlap = "src/overlap.ts";
+      writeFileSync(join(projectRoot, overlap), "a\nb\nc\n", "utf8");
+      const overlapRun = await runDiff(
+        "overlap.patch",
+        `--- a/${overlap}
++++ b/${overlap}
+@@ -1,3 +1,3 @@
+ a
+-b
++B
+ c
+@@ -1,3 +1,3 @@
+ a
+-b
++B2
+ c
+`,
+      );
+      expect(overlapRun.exitCode).toBe(1);
+      expect(overlapRun.err + overlapRun.out).toContain(overlap);
+      expect(overlapRun.err + overlapRun.out).toContain("hunk");
+      expect(overlapRun.err + overlapRun.out).toContain("git apply");
+      expect(readFile(overlap)).toBe("a\nb\nc\n");
+
+      const noContext = "src/no-context.ts";
+      writeFileSync(join(projectRoot, noContext), "a\nb\nc\n", "utf8");
+      const noContextRun = await runDiff(
+        "no-context.patch",
+        `--- a/${noContext}
++++ b/${noContext}
+@@ -2 +2 @@
+-b
++B
+`,
+      );
+      expect(noContextRun.exitCode).toBe(1);
+      expect(noContextRun.err + noContextRun.out).toContain(noContext);
+      expect(noContextRun.err + noContextRun.out).toContain("hunk");
+      expect(noContextRun.err + noContextRun.out).toContain("git apply");
+      expect(readFile(noContext)).toBe("a\nb\nc\n");
+    });
+
+    it("refuses a rows path with a .git segment before normalising it", async () => {
+      const rowsPath = join(projectRoot, "git-segment-rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: ".git/../src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+        ]),
+        "utf8",
+      );
+      const r = await runCli(["apply", "--rows", rowsPath, "--yes", "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(r.exitCode).toBe(1);
+      expect(r.out + r.err).toContain("path targets Git metadata");
+      expect(readFile("src/helper.ts")).toBe(helperSource);
+    });
+
+    it("refuses a diff path with a .git segment instead of skipping validation", async () => {
+      const path = "src/git-segment.ts";
+      writeFileSync(join(projectRoot, path), "old\n", "utf8");
+      const r = await runDiff(
+        "git-segment.patch",
+        `--- a/.git/../${path}
++++ b/.git/../${path}
+@@ -1 +1 @@
+-old
++new
+`,
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.err + r.out).toContain(".git/../");
+      expect(r.err + r.out).toContain("git apply");
+      expect(readFile(path)).toBe("old\n");
+    });
+
+    it("decodes quoted paths containing characters outside the BMP", async () => {
+      const path = "f 😀.ts";
+      writeFileSync(join(projectRoot, path), "old\n", "utf8");
+      const r = await runDiff(
+        "emoji.patch",
+        `--- "a/f 😀.ts"
++++ "b/f 😀.ts"
+@@ -1 +1 @@
+-old
++new
+`,
+      );
+      expect(r.exitCode, r.err + r.out).toBe(0);
+      expect(readFile(path)).toBe("new\n");
+    });
+  });
+
+  describe("fix round — input decoding and row shape", () => {
+    it("refuses non-UTF-8 --diff-input and --rows files", async () => {
+      const path = "src/utf8-input.ts";
+      writeFileSync(join(projectRoot, path), "old\n", "utf8");
+      const diffPath = join(projectRoot, "latin.patch");
+      writeFileSync(
+        diffPath,
+        Buffer.concat([
+          Buffer.from(`--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+caf`),
+          Buffer.from([0xe9]),
+          Buffer.from("\n"),
+        ]),
+      );
+      const diffRun = await runCli(
+        ["apply", "--diff-input", diffPath, "--yes", "--json"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(diffRun.exitCode).toBe(1);
+      expect(diffRun.out + diffRun.err).toContain("UTF-8");
+      expect(diffRun.out + diffRun.err).toContain("latin.patch");
+      expect(readFile(path)).toBe("old\n");
+
+      const rowsPath = join(projectRoot, "latin-rows.json");
+      writeFileSync(
+        rowsPath,
+        Buffer.concat([
+          Buffer.from(
+            `[{"file_path":"${path}","line_start":1,"before_pattern":"old","after_pattern":"caf`,
+          ),
+          Buffer.from([0xe9]),
+          Buffer.from('"}]\n'),
+        ]),
+      );
+      const rowsRun = await runCli(
+        ["apply", "--rows", rowsPath, "--yes", "--json"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(rowsRun.exitCode).toBe(1);
+      expect(rowsRun.out + rowsRun.err).toContain("UTF-8");
+      expect(rowsRun.out + rowsRun.err).toContain("latin-rows.json");
+      expect(readFile(path)).toBe("old\n");
+    });
+
+    it("refuses wrapped rows without evidence_hash and mixed batches write nothing", async () => {
+      const rowsPath = join(projectRoot, "wrapped-rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+          {
+            row: {
+              file_path: "src/helper.ts",
+              line_start: 1,
+              before_pattern: "helper",
+              after_pattern: "worker",
+            },
+          },
+        ]),
+        "utf8",
+      );
+      const r = await runCli(["apply", "--rows", rowsPath, "--yes", "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(r.exitCode).toBe(1);
+      expect(r.out + r.err).toContain("evidence_hash");
+      expect(readFile("src/helper.ts")).toBe(helperSource);
+    });
+  });
+
+  describe("S6 — non-UTF-8 files", () => {
+    const latinBytes = Buffer.concat([
+      Buffer.from("// caf"),
+      Buffer.from([0xe9]),
+      Buffer.from("\nexport const old = 1;\n"),
+    ]);
+
+    it("refuses non-UTF-8 rows and leaves the whole batch untouched", async () => {
+      const bad = join(projectRoot, "src", "latin.ts");
+      writeFileSync(bad, latinBytes);
+      const goodBefore = readFile("src/helper.ts");
+      const rowsPath = join(projectRoot, "latin-rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+          {
+            file_path: "src/latin.ts",
+            line_start: 2,
+            before_pattern: "old",
+            after_pattern: "neu",
+          },
+        ]),
+        "utf8",
+      );
+      const r = await runCli(["apply", "--rows", rowsPath, "--yes", "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(false);
+      expect(env.files).toEqual([]);
+      expect(env.conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            file_path: "src/latin.ts",
+            reason: expect.stringContaining("UTF-8"),
+          }),
+        ]),
+      );
+      expect(readFileSync(bad).equals(latinBytes)).toBe(true);
+      expect(readFile("src/helper.ts")).toBe(goodBefore);
+    });
+
+    it("refuses rename and diff-input on non-UTF-8 files", async () => {
+      const bad = join(projectRoot, "src", "latin.ts");
+      writeFileSync(bad, latinBytes);
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+
+      const renamed = await runCli(
+        [
+          "rename",
+          "old",
+          "neu",
+          "--define-in",
+          "src/latin.ts",
+          "--yes",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(renamed.exitCode).toBe(1);
+      expect(JSON.parse(renamed.out).conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            file_path: "src/latin.ts",
+            reason: expect.stringContaining("UTF-8"),
+          }),
+        ]),
+      );
+      expect(readFileSync(bad).equals(latinBytes)).toBe(true);
+
+      const diffPath = join(projectRoot, "latin.patch");
+      writeFileSync(
+        diffPath,
+        `--- a/src/latin.ts
++++ b/src/latin.ts
+@@ -2 +2 @@
+-export const old = 1;
++export const neu = 1;
+`,
+        "utf8",
+      );
+      const diff = await runCli(
+        ["apply", "--diff-input", diffPath, "--yes", "--json"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(diff.exitCode).toBe(1);
+      expect(JSON.parse(diff.out).conflicts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            file_path: "src/latin.ts",
+            reason: expect.stringContaining("UTF-8"),
+          }),
+        ]),
+      );
+      expect(readFileSync(bad).equals(latinBytes)).toBe(true);
+    });
+
+    it("keeps a UTF-8 byte order mark", async () => {
+      const path = join(projectRoot, "src", "bom.ts");
+      const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+      writeFileSync(
+        path,
+        Buffer.concat([bom, Buffer.from("export const old = 1;\n")]),
+      );
+      const rowsPath = join(projectRoot, "bom-rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "src/bom.ts",
+            line_start: 1,
+            before_pattern: "old",
+            after_pattern: "neu",
+          },
+        ]),
+        "utf8",
+      );
+      const r = await runCli(["apply", "--rows", rowsPath, "--yes", "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(r.exitCode).toBe(0);
+      const expected = Buffer.concat([
+        bom,
+        Buffer.from("export const neu = 1;\n"),
+      ]);
+      expect(readFileSync(path).equals(expected)).toBe(true);
+    });
+  });
+
+  describe("M1 — malformed rows and non-diff input", () => {
+    it("refuses malformed --rows instead of dropping them", async () => {
+      const before = readFile("src/helper.ts");
+      const invalidRows: [unknown[], string | undefined][] = [
+        [
+          [
+            {
+              file_path: "src/helper.ts",
+              line_start: 1,
+              before_pattern: "helper",
+            },
+          ],
+          "after_pattern",
+        ],
+        [
+          [
+            {
+              file_path: "src/helper.ts",
+              line_start: 0,
+              before_pattern: "helper",
+              after_pattern: "worker",
+            },
+          ],
+          "line_start",
+        ],
+        [
+          [
+            {
+              file_path: "src/helper.ts",
+              line_start: 1,
+              before_pattern: "",
+              after_pattern: "worker",
+            },
+          ],
+          "before_pattern",
+        ],
+        [[], "rows"],
+      ];
+      for (const [index, [rows, field]] of invalidRows.entries()) {
+        const rowsPath = join(projectRoot, `bad-rows-${index}.json`);
+        writeFileSync(rowsPath, JSON.stringify(rows), "utf8");
+        const r = await runCli(
+          ["apply", "--rows", rowsPath, "--yes", "--json"],
+          { CODEMAP_ROOT: projectRoot },
+        );
+        expect(r.exitCode).toBe(1);
+        const error = JSON.parse(r.out).error as string;
+        expect(error).toContain("invalid");
+        if (field !== undefined) expect(error).toContain(field);
+        expect(readFile("src/helper.ts")).toBe(before);
+      }
     });
   });
 
@@ -2002,8 +2795,10 @@ export function staleOne(): number { return 2; }
       const env = JSON.parse(r.out);
       expect(env.error).toContain("code 1");
       expect(env.error).not.toContain("unknown error");
-      expect(env.error).toContain("staged");
-      expect(env.error).toContain("git restore --staged");
+      expect(env.error).toContain("The edits are on disk. Files:");
+      expect(env.error).toContain("src/helper.ts");
+      expect(env.error).not.toContain("git restore");
+      expect(env.error).not.toContain("git checkout");
       expect(readFile("src/helper.ts")).toContain("function worker()");
       const staged = execSync("git diff --cached --name-only", {
         cwd: projectRoot,
@@ -2011,6 +2806,334 @@ export function staleOne(): number { return 2; }
         encoding: "utf8",
       });
       expect(staged).toContain("src/helper.ts");
+    });
+
+    it("refuses --commit for a ./-spelled --rows path over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      const rowsPath = join(projectRoot, "rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "./src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+        ]),
+        "utf8",
+      );
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [
+          "apply",
+          "--rows",
+          rowsPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("refuses --commit for a --diff-input over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      const patchPath = join(projectRoot, "edit.patch");
+      writeFileSync(
+        patchPath,
+        [
+          "diff --git a/src/helper.ts b/src/helper.ts",
+          "--- a/src/helper.ts",
+          "+++ b/src/helper.ts",
+          "@@ -1 +1 @@",
+          "-export function helper(): number {",
+          "+export function worker(): number {",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [
+          "apply",
+          "--diff-input",
+          patchPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("commits a multi-pass --until-empty over a tracked file", async () => {
+      writeFileSync(
+        join(projectRoot, "src", "marked.ts"),
+        "// FIXME one\n// FIXME two\n",
+        "utf8",
+      );
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      execSync("git add -- src/marked.ts", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+
+      const r = await runCli(
+        [
+          "apply",
+          "replace-marker-kind",
+          "--params",
+          "from_kind=FIXME,to_kind=XXX",
+          "--until-empty",
+          "--yes",
+          "--commit",
+          "codemap: replace markers",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(0);
+      expect(readFile("src/marked.ts")).not.toContain("FIXME");
+      const log = execSync("git log -1 --format=%s", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(log.trim()).toBe("codemap: replace markers");
+    });
+
+    it("reports on-disk edits with file names when git add fails on index.lock", async () => {
+      writeFileSync(join(projectRoot, ".git", "index.lock"), "", "utf8");
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", 'codemap: rename "helper" `x`'],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.error).toContain("The edits are on disk. Files:");
+      expect(env.error).toContain("src/helper.ts");
+      expect(env.error).not.toContain("git checkout");
+      expect(env.error).not.toContain("git restore");
+      expect(readFile("src/helper.ts")).toContain("function worker()");
+    });
+
+    it("refuses --commit for a bracketed path without matching its sibling", async () => {
+      const bracketed = "src/app/[id]/page.tsx";
+      const sibling = "src/app/i/page.tsx";
+      mkdirSync(join(projectRoot, "src", "app", "[id]"), { recursive: true });
+      mkdirSync(join(projectRoot, "src", "app", "i"), { recursive: true });
+      writeFileSync(
+        join(projectRoot, bracketed),
+        "export const helper = 1;\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, sibling),
+        "export const helper = 2;\n",
+        "utf8",
+      );
+      execSync("git add -- src/app", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "app fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      const bracketedPath = join(projectRoot, bracketed);
+      writeFileSync(
+        bracketedPath,
+        `${readFileSync(bracketedPath, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      const reidx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reidx.exitCode).toBe(0);
+      const rowsPath = join(projectRoot, "rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: bracketed,
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+          {
+            file_path: sibling,
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+        ]),
+        "utf8",
+      );
+      const siblingBefore = readFile(sibling);
+
+      const r = await runCli(
+        [
+          "apply",
+          "--rows",
+          rowsPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain(bracketed);
+      expect(readFile(sibling)).toBe(siblingBefore);
+    });
+
+    it("refuses --commit for surface-envelope rows over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      const surfacePath = join(projectRoot, "surface.json");
+      const query = await runCli(
+        [
+          "query",
+          "--recipe",
+          "rename-preview",
+          "--params",
+          "old=helper,new=worker",
+          "--surface",
+          surfacePath,
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(query.exitCode).toBe(0);
+      const surface = JSON.parse(readFileSync(surfacePath, "utf8"));
+      const rowsPath = join(projectRoot, "anchored-rows.json");
+      writeFileSync(rowsPath, JSON.stringify(surface.rows), "utf8");
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [
+          "apply",
+          "--rows",
+          rowsPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("stops --until-empty --commit when a later pass reaches a dirty file", async () => {
+      mkdirSync(join(projectRoot, ".codemap", "recipes"), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(projectRoot, ".codemap", "recipes", "two-step.sql"),
+        [
+          "SELECT 'src/a.ts' AS file_path, 1 AS line_start, 'alpha' AS before_pattern, 'marker2' AS after_pattern WHERE EXISTS (SELECT 1 FROM symbols WHERE name = 'alpha' AND file_path = 'src/a.ts')",
+          "UNION ALL",
+          "SELECT 'src/b.ts', 1, 'beta', 'gamma' WHERE EXISTS (SELECT 1 FROM symbols WHERE name = 'marker2' AND file_path = 'src/a.ts')",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, ".codemap", "recipes", "two-step.md"),
+        "---\nanchor: global\ncategory: Apply / migrate\nactions:\n  - type: two-step\n    auto_fixable: true\n    description: Two-step fixture.\n---\n\nTwo-step fixture.\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "a.ts"),
+        "export function alpha() { return 1; }\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "b.ts"),
+        "export function beta() { return 2; }\n",
+        "utf8",
+      );
+      execSync("git add -- src/a.ts src/b.ts", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "two-step fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      const bPath = join(projectRoot, "src", "b.ts");
+      writeFileSync(
+        bPath,
+        `${readFileSync(bPath, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      const reidx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reidx.exitCode).toBe(0);
+      const commitsBefore = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+
+      const r = await runCli(
+        [
+          "apply",
+          "two-step",
+          "--until-empty",
+          "--yes",
+          "--commit",
+          "codemap: two-step",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const error = JSON.parse(r.out).error as string;
+      expect(error).toContain("src/b.ts");
+      expect(error).toContain("already wrote");
+      expect(error).toContain("src/a.ts");
+      expect(readFile("src/a.ts")).toContain("marker2");
+      const commitsAfter = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+      expect(commitsAfter).toBe(commitsBefore);
     });
 
     it("refuses --commit in a monorepo subfolder when a touched file is dirty", async () => {

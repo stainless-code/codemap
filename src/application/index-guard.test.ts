@@ -8,6 +8,7 @@ import {
   it,
   spyOn,
 } from "bun:test";
+import { execSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -50,7 +51,7 @@ import { createMcpServer } from "./mcp-server";
 import { readPreparedQuery } from "./query-freshness";
 import { buildRecipeScope } from "./query-recipes";
 import * as resolutionCoverage from "./resolution-coverage";
-import { runScopedIndexFiles } from "./run-index";
+import { runCodemapIndex, runScopedIndexFiles } from "./run-index";
 import {
   handleAffected,
   handleAudit,
@@ -497,11 +498,20 @@ describe("stale importer edges", () => {
   }, 180_000);
 });
 
+async function fullIndexSync(): Promise<void> {
+  const db = openDb();
+  try {
+    await runCodemapIndex(db, { mode: "full", quiet: true });
+  } finally {
+    closeDb(db);
+  }
+}
+
 describe("MCP transports", () => {
   async function callTool(
     name: string,
     args: Record<string, unknown>,
-  ): Promise<{ isError: boolean; payload: any }> {
+  ): Promise<{ isError: boolean; payload: any; blocks: string[] }> {
     const server = createMcpServer({ version: "0.0.0-test", root });
     const client = new Client({ name: "index-guard-test", version: "0.0.0" });
     const [clientTransport, serverTransport] =
@@ -519,6 +529,9 @@ describe("MCP transports", () => {
       return {
         isError: result.isError === true,
         payload: first?.text === undefined ? undefined : JSON.parse(first.text),
+        blocks: (result.content ?? []).flatMap((block) =>
+          block.text === undefined ? [] : [block.text],
+        ),
       };
     } finally {
       await server.close();
@@ -532,15 +545,148 @@ describe("MCP transports", () => {
     expect(result.isError).toBe(true);
     expect(String(result.payload.error)).toMatch(/partial/i);
     expect(String(result.payload.error)).toContain("codemap --full");
+    expect(String(result.payload.error)).toContain("autoIndex");
+    expect(String(result.payload.error)).not.toContain("--no-auto-index");
   });
 
-  it("runs a full index for MCP affected when automatic indexing is on", async () => {
+  it("extends the partial index for MCP affected when automatic indexing is on", async () => {
     init({ autoIndex: true });
     await writeScopedIndex();
     const result = await callTool("affected", { paths: [ANCHOR] });
     expect(result.isError).toBe(false);
     expect(Array.isArray(result.payload)).toBe(true);
-    expect(coverageState()).toBe("full");
+    expect(result.payload.length).toBeGreaterThan(0);
+    expect(coverageState()).toBe("partial");
+  }, 120_000);
+
+  function affectedSummary(blocks: string[]): any {
+    const block = blocks.find((text) =>
+      text.startsWith("@codemap/affected_summary\n"),
+    );
+    return block === undefined
+      ? undefined
+      : JSON.parse(block.slice("@codemap/affected_summary\n".length));
+  }
+
+  it("answers MCP affected from a scoped index on an unindexed repo", async () => {
+    init({ autoIndex: true });
+    expect(existsSync(join(root, ".codemap", "index.db"))).toBe(false);
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(false);
+    expect(result.payload.length).toBeGreaterThan(0);
+    expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
+    expect(coverageState()).toBe("partial");
+
+    await fullIndexSync();
+    const full = executeAffectedTests({ root, changedPaths: [ANCHOR] });
+    expect(full.ok).toBe(true);
+    if (!full.ok) return;
+    expect(result.payload).toEqual(full.rows);
+  }, 120_000);
+
+  it("answers two concurrent MCP affected calls with the same rows and partial coverage", async () => {
+    init({ autoIndex: true });
+    const [first, second] = await Promise.all([
+      callTool("affected", { paths: [ANCHOR] }),
+      callTool("affected", { paths: [ANCHOR] }),
+    ]);
+    expect(first.isError).toBe(false);
+    expect(second.isError).toBe(false);
+    expect(first.payload.length).toBeGreaterThan(0);
+    expect(second.payload).toEqual(first.payload);
+    expect(coverageState()).toBe("partial");
+  }, 120_000);
+
+  it("answers MCP affected from a covering partial index when automatic indexing is off", async () => {
+    init({ autoIndex: true });
+    const scoped = await callTool("affected", { paths: [ANCHOR] });
+    expect(scoped.isError).toBe(false);
+
+    init({ autoIndex: false });
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual(scoped.payload);
+    expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
+  }, 120_000);
+
+  it("refreshes a stale full index for MCP affected", async () => {
+    init({ autoIndex: true });
+    await fullIndexSync();
+    write(
+      "src/__tests__/fresh-anchor.test.ts",
+      'import { deeplyNested } from "../lib/complexity-fixture";\nexpect(deeplyNested(0)).toBe(0);\n',
+    );
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(false);
+    expect(
+      (result.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toContain("src/__tests__/fresh-anchor.test.ts");
+    expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("full");
+  }, 120_000);
+
+  it("answers MCP affected for a path that does not exist", async () => {
+    init({ autoIndex: true });
+    const result = await callTool("affected", {
+      paths: ["src/lib/nope.ts"],
+    });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual([]);
+  }, 120_000);
+
+  it("answers MCP affected from changed_since on an unindexed repo", async () => {
+    init({ autoIndex: true });
+    execSync("git init", { cwd: root, stdio: "ignore" });
+    execSync("git config user.email test@codemap.test", {
+      cwd: root,
+      stdio: "ignore",
+    });
+    execSync('git config user.name "Codemap Test"', {
+      cwd: root,
+      stdio: "ignore",
+    });
+    execSync("git config commit.gpgsign false", {
+      cwd: root,
+      stdio: "ignore",
+    });
+    execSync("git add -A", { cwd: root, stdio: "ignore" });
+    execSync('git commit -m "initial"', { cwd: root, stdio: "ignore" });
+    rmSync(join(root, ".codemap", "index.db"), { force: true });
+    writeFileSync(join(root, ANCHOR), "// touched\n", { flag: "a" });
+
+    const result = await callTool("affected", { changed_since: "HEAD" });
+    expect(result.isError).toBe(false);
+    expect(result.payload.length).toBeGreaterThan(0);
+    expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
+  }, 120_000);
+
+  it("refuses MCP affected on a damaged index, also with an empty path list", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    writeFileSync(getCodemapConfig().databasePath, "not a sqlite database");
+
+    const empty = await callTool("affected", { paths: [] });
+    expect(empty.isError).toBe(true);
+    expect(String(empty.payload.error)).toMatch(/could not read the index/i);
+    expect(String(empty.payload.error)).toContain("codemap --full");
+
+    const nonempty = await callTool("affected", { paths: [ANCHOR] });
+    expect(nonempty.isError).toBe(true);
+    expect(String(nonempty.payload.error)).toMatch(/could not read the index/i);
+    expect(String(nonempty.payload.error)).toContain("codemap --full");
+  }, 120_000);
+
+  it("refuses MCP affected with no index and automatic indexing off", async () => {
+    init({ autoIndex: false });
+    const databasePath = getCodemapConfig().databasePath;
+    rmSync(databasePath, { force: true });
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(true);
+    expect(String(result.payload.error)).toMatch(/no index/i);
+    expect(String(result.payload.error)).toContain("autoIndex");
+    expect(String(result.payload.error)).toContain("codemap --full");
+    expect(existsSync(databasePath)).toBe(false);
   }, 120_000);
 
   it("refuses MCP show on a partial index with automatic indexing off", async () => {

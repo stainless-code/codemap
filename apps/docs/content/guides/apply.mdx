@@ -58,11 +58,21 @@ codemap apply --diff-input edits.patch --dry-run
 codemap apply --diff-input edits.patch --yes --commit "chore: drop stale imports"
 ```
 
+`--rows` requires a non-empty JSON array of valid rows; missing fields, `line_start: 0`, or an empty `before_pattern` are refused instead of skipped, and CLI errors name the field. An evidence-anchored `{row, evidence_hash}` wrapper must include `evidence_hash`; without it the row is refused rather than dropped. Both `--rows` and `--diff-input` input files must be valid UTF-8 and are decoded fatally.
+
+`--diff-input` applies only existing-line replacements where every changed block has the same number of removed and added lines, matching context, unchanged line endings, and the same final-newline state. Context and overlap checks run in hunk order against the evolving file; hunks without the context `git apply` requires are refused. Text before the first file is ignored (so `git show` and `git format-patch` output works), a blank line inside a hunk is an empty context line, and the `-- ` format-patch signature is allowed. A line starting with `+`, `-` or space after a complete hunk, or a malformed `@@` header, is refused instead of dropped. Replacing a blank line is refused because `before_pattern` cannot be empty. Several hunks and files work, including CRLF files and quoted paths with spaces or non-ASCII characters. Insertions, deletions, newline changes, new or deleted or renamed files, mode changes, binary diffs, and text that is not a unified diff are refused before any file is written. Hunk refusals name the file, hunk and a `git apply` hint; file-level refusals name the file, and non-diff input is refused without a file.
+
 ## Path and content checks
 
 Apply reports a conflict for each row that targets Git metadata or resolves
 outside the project, including through a symlinked directory. Any conflict
 stops the batch before it writes files.
+
+Files that are not valid UTF-8 are refused for every apply mode, including
+`rename` and `--diff-input`, with a `file is not valid UTF-8` conflict naming the
+path; the whole batch stays untouched. A UTF-8 file with a byte order mark keeps
+it. `--rows` and `--diff-input` input files must themselves be valid UTF-8; a
+non-UTF-8 input is refused before parsing, naming the path.
 
 Apply compares the current file with its indexed SHA-256 hash when available.
 A change anywhere in the file can trigger a conflict, even if the line being
@@ -126,7 +136,7 @@ codemap apply rename-preview \
   --yes --commit "refactor: rename foo → bar"
 ```
 
-`--until-empty` loops apply → reindex → repeat until no rows (or `--max-passes`). `--commit` runs `git add` on touched files + commit after a clean apply. It refuses before writing anything when a file it would edit already has uncommitted (staged or unstaged) changes, so your own lines in those files are never swept into the commit; commit or stash them first, or omit `--commit`. If the commit itself fails (for example a hook), the edits stay in the working tree staged, and the error says how to keep or undo them.
+`--until-empty` loops apply → reindex → repeat until no rows (or `--max-passes`). `--commit` runs `git add` on touched files + commit after a clean apply. Before writing, it checks the exact files the engine resolved to write: if one has uncommitted (staged or unstaged) changes, the run is refused with the file names, so your own lines are never swept into the commit — commit or stash them first, or omit `--commit` (MCP/HTTP: leave out `commit_message`). With `--until-empty`, files this run already wrote do not count as yours; if a later pass reaches a dirty file, the run stops without committing and the error names the files earlier passes already wrote. If `git add` or the commit fails (for example a hook), the edits stay on disk and the error lists the files, with git's own message or exit code when git printed nothing.
 
 ## MCP twins
 
