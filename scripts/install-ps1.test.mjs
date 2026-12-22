@@ -289,8 +289,7 @@ describePwsh("install.ps1", () => {
         join(ctx.install, "codemap.cmd"),
         "%auth%",
         "src/%",
-        "^foo$",
-        "a b",
+        "^foo$ bar",
         "plain",
       ],
       {
@@ -301,7 +300,7 @@ describePwsh("install.ps1", () => {
     );
     expect(run.status, `${run.stdout ?? ""}${run.stderr ?? ""}`).toBe(7);
     const seen = readAt(argsFile);
-    for (const token of ["%auth%", "src/%", "^foo$", "a b", "plain"]) {
+    for (const token of ["%auth%", "src/%", "^foo$ bar", "plain"]) {
       expect(seen).toContain(token);
     }
   });

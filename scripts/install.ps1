@@ -188,7 +188,7 @@ function Invoke-CodemapInstaller {
     if ($Switched) { return }
     if ($TrashDir -and (Test-Path -LiteralPath $TrashDir)) {
       if ($StageMoved -and $TargetDir -and (Test-Path -LiteralPath $TargetDir)) { Remove-Item -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue }
-      Move-Item -LiteralPath $TrashDir -Destination $TargetDir -ErrorAction SilentlyContinue
+      try { [System.IO.Directory]::Move($TrashDir, $TargetDir) } catch { }
     } elseif (-not $TrashDir) {
       $current = $null
       if ($ShimPath -and (Test-Path -LiteralPath $ShimPath)) { try { $current = Get-ShimVersion $ShimPath } catch { $current = $null } }
@@ -216,6 +216,7 @@ function Invoke-CodemapInstaller {
       Show-Usage
       return
     }
+    if ($env:OS -ne 'Windows_NT') { throw "no standalone archive for this system; install with $NpmHint" }
     if (-not $DownloadUrl) { $DownloadUrl = $RepoBase }
     $DownloadUrl = $DownloadUrl.TrimEnd('/')
     if (-not $Install) {
@@ -235,7 +236,6 @@ function Invoke-CodemapInstaller {
     $ReceiptPath = Join-Path $Install '.codemap-installer'
     $ShimPath = Join-Path $Install $Binary
     $VersionsDir = Join-Path $Install 'versions'
-    if ($env:OS -ne 'Windows_NT') { throw "no standalone archive for this system; install with $NpmHint" }
     $archRaw = [string]$env:PROCESSOR_ARCHITEW6432
     if (-not $archRaw) { $archRaw = [string]$env:PROCESSOR_ARCHITECTURE }
     switch ($archRaw.ToUpperInvariant()) {
@@ -273,14 +273,14 @@ function Invoke-CodemapInstaller {
             $isOurs = ($dir.Name -like '.stage.*' -or $dir.Name -like '.old.*' -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf))
             if (-not $isOurs) { continue }
             $dest = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
-            Move-Item -LiteralPath $dir.FullName -Destination $dest -ErrorAction Stop
+            [System.IO.Directory]::Move($dir.FullName, $dest)
             $movedFrom += $dir.FullName
             $movedTo += $dest
           }
         }
         if (Test-Path -LiteralPath $ShimPath) {
           $shimMovedTo = Join-Path $Install ('.codemap-shim.' + [guid]::NewGuid().ToString('N'))
-          Move-Item -LiteralPath $ShimPath -Destination $shimMovedTo -ErrorAction Stop
+          [System.IO.File]::Move($ShimPath, $shimMovedTo)
         }
         for ($pass = 0; $pass -lt 2; $pass++) {
           for ($i = 0; $i -lt $movedFrom.Count; $i++) {
@@ -293,11 +293,11 @@ function Invoke-CodemapInstaller {
       } catch {
         for ($i = 0; $i -lt $movedFrom.Count; $i++) {
           if ((Test-Path -LiteralPath $movedTo[$i]) -and -not (Test-Path -LiteralPath $movedFrom[$i])) {
-            try { Move-Item -LiteralPath $movedTo[$i] -Destination $movedFrom[$i] -ErrorAction Stop } catch { }
+            try { [System.IO.Directory]::Move($movedTo[$i], $movedFrom[$i]) } catch { }
           }
         }
         if ($shimMovedTo -and (Test-Path -LiteralPath $shimMovedTo) -and -not (Test-Path -LiteralPath $ShimPath)) {
-          try { Move-Item -LiteralPath $shimMovedTo -Destination $ShimPath -ErrorAction Stop } catch { }
+          try { [System.IO.File]::Move($shimMovedTo, $ShimPath) } catch { }
         }
         throw 'codemap is still running; close it and try again'
       }
@@ -434,9 +434,9 @@ function Invoke-CodemapInstaller {
         throw ($TargetDir + ' exists and was not installed by this script; remove it or set CODEMAP_INSTALL to another folder')
       }
       $TrashDir = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
-      try { Move-Item -LiteralPath $TargetDir -Destination $TrashDir -ErrorAction Stop } catch { throw "could not set aside the existing $Version folder; the old version is untouched" }
+      try { [System.IO.Directory]::Move($TargetDir, $TrashDir) } catch { throw "could not set aside the existing $Version folder; the old version is untouched" }
     }
-    try { Move-Item -LiteralPath $Stage -Destination $TargetDir -ErrorAction Stop } catch { throw 'could not move the staged folder into place; the old version is kept' }
+    try { [System.IO.Directory]::Move($Stage, $TargetDir) } catch { throw 'could not move the staged folder into place; the old version is kept' }
     $StageMoved = $true
     $Stage = ''
     try {
@@ -488,11 +488,11 @@ function Invoke-CodemapInstaller {
         if (-not (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf)) { continue }
         $oldTrash = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
         try {
-          Move-Item -LiteralPath $dir.FullName -Destination $oldTrash -ErrorAction Stop
+          [System.IO.Directory]::Move($dir.FullName, $oldTrash)
           try {
             Remove-Item -LiteralPath $oldTrash -Recurse -Force -ErrorAction Stop
           } catch {
-            try { Move-Item -LiteralPath $oldTrash -Destination $dir.FullName -ErrorAction Stop } catch { }
+            try { [System.IO.Directory]::Move($oldTrash, $dir.FullName) } catch { }
           }
         } catch { }
       }
