@@ -1,11 +1,17 @@
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import { gitSpawnEnv } from "./audit-worktree";
 
 /** Shell-comment markers — hook files are executable scripts, not Markdown. */
 export const CODEMAP_HOOK_BEGIN = "# CODEMAP_HOOK_BEGIN";
@@ -54,54 +60,237 @@ export function stripHookBlock(content: string): string {
   return `${before}\n${after}`;
 }
 
-export function isCodemapHookInstalled(hookPath: string): boolean {
-  if (!existsSync(hookPath)) return false;
-  return readFileSync(hookPath, "utf8").includes(CODEMAP_HOOK_BEGIN);
+function gitOutput(
+  projectRoot: string,
+  args: readonly string[],
+): string | null {
+  const result = spawnSync("git", [...args], {
+    cwd: projectRoot,
+    env: gitSpawnEnv(),
+    encoding: "utf8",
+  });
+  return result.status === 0 ? (result.stdout ?? "").trim() : null;
 }
 
-function resolveGitHooksDir(projectRoot: string): string {
-  const gitDir = join(projectRoot, ".git");
-  if (!existsSync(gitDir)) {
+export function hooksDirPath(projectRoot: string): string {
+  const raw = gitOutput(projectRoot, ["rev-parse", "--git-path", "hooks"]);
+  if (raw === null || raw.length === 0) {
     throw new Error(
       `codemap: ${projectRoot} is not a git repository — git hooks require .git/`,
     );
   }
-  const hooksDir = join(gitDir, "hooks");
-  mkdirSync(hooksDir, { recursive: true });
-  return hooksDir;
+  return resolve(projectRoot, raw);
 }
+
+function gitConfigValue(projectRoot: string, key: string): string | null {
+  return gitOutput(projectRoot, ["config", "--get", key]);
+}
+
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+function isLinkedWorktree(projectRoot: string): boolean {
+  const gitDir = gitOutput(projectRoot, ["rev-parse", "--git-dir"]);
+  const commonDir = gitOutput(projectRoot, ["rev-parse", "--git-common-dir"]);
+  if (
+    gitDir === null ||
+    commonDir === null ||
+    gitDir.length === 0 ||
+    commonDir.length === 0
+  ) {
+    return false;
+  }
+  return (
+    canonicalPath(resolve(projectRoot, gitDir)) !==
+    canonicalPath(resolve(projectRoot, commonDir))
+  );
+}
+
+export interface GitHooksInstallPlan {
+  hooksDir: string;
+  coreHooksPath: string | null;
+  linkedWorktree: boolean;
+}
+
+export function planGitHooksInstall(projectRoot: string): GitHooksInstallPlan {
+  const hooksDir = hooksDirPath(projectRoot);
+  const coreHooksPath = gitConfigValue(projectRoot, "core.hooksPath");
+  return {
+    hooksDir,
+    coreHooksPath,
+    linkedWorktree: coreHooksPath === null && isLinkedWorktree(projectRoot),
+  };
+}
+
+function isHuskyHooksDir(hooksDir: string): boolean {
+  const normalized = hooksDir.replace(/\\/g, "/").replace(/\/+$/, "");
+  return normalized.endsWith("/.husky/_");
+}
+
+function huskyHookFiles(
+  projectRoot: string,
+  hooksDir: string,
+  hooks: readonly GitHookName[],
+): string[] {
+  const parent = dirname(hooksDir);
+  const rel = relative(projectRoot, parent).split(sep).join("/");
+  const prefix =
+    rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel)
+      ? rel
+      : parent.replace(/\\/g, "/");
+  return hooks.map((hook) => `${prefix}/${hook}`);
+}
+
+export function hooksPathGuidance(
+  projectRoot: string,
+  hooksDir: string,
+  hooks: readonly GitHookName[] = DEFAULT_GIT_HOOKS,
+): string {
+  const lines = [
+    `Codemap: Git uses another hooks folder (${hooksDir}) because core.hooksPath is set, so codemap did not install its git hooks.`,
+  ];
+  if (isHuskyHooksDir(hooksDir)) {
+    lines.push("Add this block to each of these files:");
+    for (const file of huskyHookFiles(projectRoot, hooksDir, hooks)) {
+      lines.push(`  ${file}`);
+    }
+  } else {
+    lines.push(`Add this block to ${hooks.join(", ")} in ${hooksDir}:`);
+  }
+  lines.push(buildHookBlock().trimEnd());
+  return lines.join("\n");
+}
+
+export function isCodemapHookInstalled(
+  projectRoot: string,
+  hook: GitHookName = "post-commit",
+): boolean {
+  const hookPath = join(hooksDirPath(projectRoot), hook);
+  if (!existsSync(hookPath)) return false;
+  return readFileSync(hookPath, "utf8").includes(CODEMAP_HOOK_BEGIN);
+}
+
+export type GitHookInstallResult =
+  | { installed: true; hooksDir: string; linkedWorktree: boolean }
+  | { installed: false; hooksDir: string; guidance: string };
 
 export function installGitHooks(
   projectRoot: string,
   hooks: readonly GitHookName[] = DEFAULT_GIT_HOOKS,
-): void {
-  const hooksDir = resolveGitHooksDir(projectRoot);
+  plan?: GitHooksInstallPlan,
+): GitHookInstallResult {
+  const resolved = plan ?? planGitHooksInstall(projectRoot);
+  if (resolved.coreHooksPath !== null) {
+    return {
+      installed: false,
+      hooksDir: resolved.hooksDir,
+      guidance: hooksPathGuidance(projectRoot, resolved.hooksDir, hooks),
+    };
+  }
+  const hooksDir = resolved.hooksDir;
+  mkdirSync(hooksDir, { recursive: true });
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
-    const prev = existsSync(hookPath) ? readFileSync(hookPath, "utf8") : "";
+    const existed = existsSync(hookPath);
+    const prev = existed ? readFileSync(hookPath, "utf8") : "";
+    const mode = existed ? statSync(hookPath).mode & 0o777 : 0o755;
     const next = upsertHookBlock(prev);
     writeFileSync(hookPath, next, "utf8");
     try {
-      chmodSync(hookPath, 0o755);
+      chmodSync(hookPath, mode);
+    } catch {
+      // Windows / sandbox may reject chmod; hook content still written.
+    }
+  }
+  return {
+    installed: true,
+    hooksDir,
+    linkedWorktree: resolved.linkedWorktree,
+  };
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isPathInside(parent: string, child: string): boolean {
+  const rel = relative(canonicalPath(parent), canonicalPath(child));
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  );
+}
+
+function removeCodemapBlocks(
+  hooksDir: string,
+  hooks: readonly GitHookName[],
+): void {
+  for (const name of hooks) {
+    const hookPath = join(hooksDir, name);
+    if (!existsSync(hookPath)) continue;
+    const prev = readFileSync(hookPath, "utf8");
+    if (!prev.includes(CODEMAP_HOOK_BEGIN)) continue;
+    let next = prev;
+    for (let i = 0; i < 16; i++) {
+      const stripped = stripHookBlock(next);
+      if (stripped === next) break;
+      next = stripped;
+      if (!next.includes(CODEMAP_HOOK_BEGIN)) break;
+    }
+    if (next.trim().length === 0) {
+      rmSync(hookPath, { force: true });
+      continue;
+    }
+    const mode = statSync(hookPath).mode & 0o777;
+    writeFileSync(hookPath, next, "utf8");
+    try {
+      chmodSync(hookPath, mode);
     } catch {
       // Windows / sandbox may reject chmod; hook content still written.
     }
   }
 }
 
+export interface GitHooksUninstallResult {
+  hooksDirs: string[];
+  skippedOutside: string[];
+}
+
 export function uninstallGitHooks(
   projectRoot: string,
   hooks: readonly GitHookName[] = DEFAULT_GIT_HOOKS,
-): void {
-  const hooksDir = resolveGitHooksDir(projectRoot);
-  for (const name of hooks) {
-    const hookPath = join(hooksDir, name);
-    if (!existsSync(hookPath)) continue;
-    const prev = readFileSync(hookPath, "utf8");
-    const next = stripHookBlock(prev);
-    if (next.trim().length === 0) {
-      continue;
+): GitHooksUninstallResult {
+  const coreHooksPath = gitConfigValue(projectRoot, "core.hooksPath");
+  const gitHooksDir = hooksDirPath(projectRoot);
+  const legacyHooksDir = resolve(projectRoot, ".git", "hooks");
+  const dirs: string[] = [];
+  const skippedOutside: string[] = [];
+  const addDir = (dir: string): void => {
+    const key = resolve(dir);
+    if (!dirs.some((existing) => resolve(existing) === key)) dirs.push(dir);
+  };
+  if (coreHooksPath === null) {
+    addDir(gitHooksDir);
+    if (isDirectory(legacyHooksDir)) addDir(legacyHooksDir);
+  } else {
+    if (isDirectory(legacyHooksDir)) addDir(legacyHooksDir);
+    if (isPathInside(projectRoot, gitHooksDir)) {
+      if (isDirectory(gitHooksDir)) addDir(gitHooksDir);
+    } else {
+      skippedOutside.push(gitHooksDir);
     }
-    writeFileSync(hookPath, next, "utf8");
   }
+  for (const dir of dirs) {
+    removeCodemapBlocks(dir, hooks);
+  }
+  return { hooksDirs: dirs, skippedOutside };
 }

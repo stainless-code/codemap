@@ -48,6 +48,11 @@ function copyDummyCorpus() {
   return dir;
 }
 
+function initGitRepo(dir) {
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(init.stderr);
+}
+
 function runCli(root, args) {
   const result = spawnSync("bun", [CLI, "--root", root, ...args], {
     encoding: "utf8",
@@ -92,7 +97,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
   it("fresh init wires bundled templates, pointers, MCP, and git hooks (copy mode)", async () => {
     const dir = copyDummyCorpus();
     try {
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       expect(
         await runAgentsInit({
           projectRoot: dir,
@@ -130,9 +135,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         CODMAP_POINTER_BEGIN,
       );
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
 
       const mcp = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
@@ -426,7 +429,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
     const dir = copyDummyCorpus();
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(join(dir, ".agents", "KEEP.md"), "fixture note", "utf-8");
 
       const mcpOnly = runCli(dir, ["agents", "init", "--mcp", "--write"]);
@@ -438,9 +441,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
 
       const hooksOnly = runCli(dir, ["agents", "init", "--git-hooks"]);
       expect(hooksOnly.exitCode).toBe(0);
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -22,10 +23,11 @@ import {
 } from "./git-hooks";
 
 function makeGitRepo(): string {
-  const scratch = join(process.cwd(), "fixtures", "tmp");
-  mkdirSync(scratch, { recursive: true });
-  const dir = mkdtempSync(join(scratch, "git-hooks-"));
-  mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), "codemap-git-hooks-"));
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  if (init.status !== 0) {
+    throw new Error(init.stderr);
+  }
   return dir;
 }
 
@@ -50,7 +52,7 @@ describe("git-hooks", () => {
     try {
       installGitHooks(dir, ["post-commit"]);
       const hookPath = join(dir, ".git", "hooks", "post-commit");
-      expect(isCodemapHookInstalled(hookPath)).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       const body = readFileSync(hookPath, "utf8");
       expect(body).toContain("( codemap >/dev/null 2>&1 & )");
       try {
@@ -80,9 +82,7 @@ describe("git-hooks", () => {
   });
 
   it("installGitHooks throws when .git is missing", () => {
-    const scratch = join(process.cwd(), "fixtures", "tmp");
-    mkdirSync(scratch, { recursive: true });
-    const dir = mkdtempSync(join(scratch, "no-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "codemap-no-git-"));
     try {
       expect(() => installGitHooks(dir)).toThrow(/not a git repository/);
     } finally {

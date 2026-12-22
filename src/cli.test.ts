@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -22,6 +23,11 @@ describe("parseBootstrapArgs", () => {
     expect(rest).toEqual(["--help"]);
   });
 });
+
+function initGitRepo(dir: string): void {
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(init.stderr);
+}
 
 async function runCli(
   args: string[],
@@ -353,7 +359,7 @@ describe("CLI unknown / invalid args", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-hooks-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(join(dir, ".agents", "USER.md"), "keep", "utf-8");
       const { exitCode, err } = await runCli([
         "--root",
@@ -367,9 +373,7 @@ describe("CLI unknown / invalid args", () => {
       expect(readFileSync(join(dir, ".agents", "USER.md"), "utf-8")).toBe(
         "keep",
       );
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -675,7 +679,7 @@ describe("CLI unknown / invalid args", () => {
       mkdirSync(join(dir, ".agents", "skills", "codemap"), {
         recursive: true,
       });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(
         join(dir, ".agents", "rules", "codemap.md"),
         "<!-- codemap-init:managed -->\n",
@@ -697,9 +701,7 @@ describe("CLI unknown / invalid args", () => {
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       expect(existsSync(join(dir, ".cursor", "rules", "codemap.mdc"))).toBe(
         true,
       );
@@ -712,7 +714,7 @@ describe("CLI unknown / invalid args", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-combo-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(join(dir, ".agents", "USER.md"), "keep", "utf-8");
       const { exitCode, err } = await runCli([
         "--root",
@@ -725,9 +727,7 @@ describe("CLI unknown / invalid args", () => {
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
