@@ -73,7 +73,7 @@ import {
   isEphemeralMode,
   isPathExcluded,
 } from "../runtime";
-import { parseFilesParallel } from "../worker-pool";
+import { ParseWorkers, parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
   createBindingResolveScope,
@@ -745,18 +745,38 @@ function resolveIndexedReExport(
 
 const PROGRESS_EVERY_FILES = 250;
 
+/** Files a full rebuild parses and inserts before it frees them. */
+const REBUILD_BATCH_FILES = 1000;
+
+/**
+ * Edges are written before every file has been read, so an importer can point at
+ * a file that turns out to be unreadable and has no row.
+ */
+function dropEdgesToMissingFiles(db: CodemapDatabase): void {
+  db.run(
+    "DELETE FROM dependencies WHERE to_path NOT IN (SELECT path FROM files)",
+  );
+  db.run(
+    "UPDATE exports SET re_export_resolved_path = NULL WHERE re_export_resolved_path NOT IN (SELECT path FROM files)",
+  );
+}
+
 function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
+  progress = { done: 0, total: results.length },
 ) {
   let indexed = 0;
 
   const transaction = db.transaction(() => {
-    for (const [done, parsed] of results.entries()) {
-      if (done % PROGRESS_EVERY_FILES === 0) {
-        reportIndexProgress(stateDir, { done, total: results.length });
+    for (const [index, parsed] of results.entries()) {
+      if (index % PROGRESS_EVERY_FILES === 0) {
+        reportIndexProgress(stateDir, {
+          done: progress.done + index,
+          total: progress.total,
+        });
       }
       if (parsed.error) {
         reportParseError(stateDir, parsed.relPath, "file read failed");
@@ -1000,6 +1020,8 @@ export async function indexFiles(
     deletedPaths?: string[];
     /** `--discard-legacy-churn`: drop pre-#380 churn rows the refresh cannot rewrite. */
     discardLegacyChurn?: boolean;
+    /** Test hook for the batch size of a full rebuild. */
+    batchFiles?: number;
   },
   context = runtimeIndexContext(),
 ): Promise<IndexRunStats> {
@@ -1059,26 +1081,62 @@ export async function indexFiles(
   let bindingScopePaths: string[] | undefined;
 
   if (fullRebuild) {
-    reportIndexProgress(config.stateDir, { done: 0, total: filePaths.length });
-    const parseStart = performance.now();
-    const results = await parseFilesParallel(safeFilePaths, config);
-    parseMs = performance.now() - parseStart;
-    parseFailures = countParseFailures(results);
-    // relPath is always POSIX-normalized ASCII (toRelativePosix upstream); byte order suffices
-    // for architecture.md § Sorted inserts' B-tree locality and skips the Intl-collator tax.
-    results.sort((a, b) =>
-      a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
-    );
-    if (wantPerformance) {
-      slowest = results
-        .filter((r) => typeof r.parseMs === "number")
-        .map((r) => ({ path: r.relPath, parse_ms: Math.round(r.parseMs!) }))
-        .sort((a, b) => b.parse_ms - a.parse_ms)
-        .slice(0, 10);
+    // Inserting in path order keeps B-tree pages local (architecture.md §
+    // Sorted inserts). Paths are POSIX-normalized, so byte order suffices.
+    const paths = [...safeFilePaths].sort();
+    const total = paths.length;
+    const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
+    const workers = new ParseWorkers();
+    const parseBatch = (start: number) => {
+      const batch = parseFilesParallel(
+        paths.slice(start, start + batchFiles),
+        config,
+        workers,
+      );
+      // An insert that throws leaves this promise without a reader.
+      batch.catch(() => {});
+      return batch;
+    };
+    let unreadable = 0;
+    reportIndexProgress(config.stateDir, { done: 0, total });
+    try {
+      // The workers parse the next batch while this one is inserted, so at most
+      // two batches are in memory.
+      let parsing = parseBatch(0);
+      for (let start = 0; start < total; start += batchFiles) {
+        const parseStart = performance.now();
+        const results = await parsing;
+        parseMs += performance.now() - parseStart;
+        if (start + batchFiles < total) {
+          parsing = parseBatch(start + batchFiles);
+        }
+        results.sort((a, b) =>
+          a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
+        );
+        parseFailures += countParseFailures(results);
+        if (wantPerformance) {
+          for (const { relPath, parseMs } of results) {
+            if (parseMs === undefined) continue;
+            slowest.push({ path: relPath, parse_ms: Math.round(parseMs) });
+          }
+        }
+        const insertStart = performance.now();
+        const inserted = insertParsedResults(
+          db,
+          results,
+          indexedPaths,
+          context,
+          { done: start, total },
+        );
+        indexed += inserted;
+        unreadable += results.length - inserted;
+        insertMs += performance.now() - insertStart;
+      }
+    } finally {
+      workers.dispose();
     }
-    const insertStart = performance.now();
-    indexed = insertParsedResults(db, results, indexedPaths, context);
-    insertMs = performance.now() - insertStart;
+    if (unreadable > 0) dropEdgesToMissingFiles(db);
+    slowest = slowest.sort((a, b) => b.parse_ms - a.parse_ms).slice(0, 10);
     heritageScopePaths = undefined;
   } else {
     const existingHashes = options?.existingHashes ?? getAllFileHashes(db);

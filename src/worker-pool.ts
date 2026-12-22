@@ -382,9 +382,30 @@ function splitWorkerChunks(filePaths: readonly string[]): string[][] {
   return chunks;
 }
 
+interface ParseLane {
+  session?: ParseWorkerSession;
+  processed: number;
+}
+
+/** Workers that consecutive {@link parseFilesParallel} calls share. */
+export class ParseWorkers {
+  readonly #lanes: ParseLane[] = [];
+
+  lane(index: number): ParseLane {
+    return (this.#lanes[index] ??= { processed: 0 });
+  }
+
+  dispose(): void {
+    for (const lane of this.#lanes) lane.session?.dispose();
+    this.#lanes.length = 0;
+  }
+}
+
+/** Calls that share `workers` must not overlap; the caller disposes them. */
 export function parseFilesParallel(
   filePaths: string[],
   config?: Pick<ResolvedCodemapConfig, "root" | "fts5" | "clones">,
+  workers?: ParseWorkers,
 ): Promise<ParsedFile[]> {
   if (filePaths.length === 0) return Promise.resolve([]);
 
@@ -416,7 +437,7 @@ export function parseFilesParallel(
           batchSize: parseWorkerRecycleEvery(),
         },
       ),
-      parseFilesParallel(others, config),
+      parseFilesParallel(others, config, workers),
     ]).then((parts) => parts.flat());
   }
 
@@ -434,37 +455,37 @@ export function parseFilesParallel(
   const recycleEvery = parseWorkerRecycleEvery();
   const chunks = splitWorkerChunks(filePaths);
 
+  const pool = workers ?? new ParseWorkers();
+
   return Promise.all(
-    chunks.map(async (chunk) => {
-      let session = createParseWorkerSession();
-      let processed = 0;
-      try {
-        const results: ParsedFile[] = [];
-        for (let i = 0; i < chunk.length;) {
-          const sliceEnd = Math.min(i + recycleEvery, chunk.length);
-          const slice = chunk.slice(i, sliceEnd);
-          results.push(
-            ...(await parseChunkFiles(
-              session,
-              slice,
-              projectRoot,
-              fts5Enabled,
-              clonesEnabled,
-              timeoutEnv,
-            )),
-          );
-          processed += slice.length;
-          i = sliceEnd;
-          if (processed >= recycleEvery && i < chunk.length) {
-            session.dispose();
-            session = createParseWorkerSession();
-            processed = 0;
-          }
+    chunks.map(async (chunk, index) => {
+      const lane = pool.lane(index);
+      const results: ParsedFile[] = [];
+      for (let i = 0; i < chunk.length; i += recycleEvery) {
+        if (lane.processed >= recycleEvery) {
+          lane.session?.dispose();
+          lane.session = undefined;
+          lane.processed = 0;
         }
-        return results;
-      } finally {
-        session.dispose();
+        lane.session ??= createParseWorkerSession();
+        const slice = chunk.slice(i, i + recycleEvery);
+        results.push(
+          ...(await parseChunkFiles(
+            lane.session,
+            slice,
+            projectRoot,
+            fts5Enabled,
+            clonesEnabled,
+            timeoutEnv,
+          )),
+        );
+        lane.processed += slice.length;
       }
+      return results;
     }),
-  ).then((parts) => parts.flat());
+  )
+    .then((parts) => parts.flat())
+    .finally(() => {
+      if (workers === undefined) pool.dispose();
+    });
 }

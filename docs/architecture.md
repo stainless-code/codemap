@@ -1246,6 +1246,14 @@ The full rebuild (`--full`) applies several optimizations that are not safe for 
 
 File I/O and parsing dominate full rebuild time. The indexer spawns N worker threads (capped at CPU count, min 2, max 6; override **`CODEMAP_PARSE_WORKERS`**, max 32) via `parse-worker.ts`. Each worker receives a chunk of file paths, reads files from disk, and runs the appropriate parser (oxc-parser, lightningcss, or regex). Per-file parse budget: **`CODEMAP_PARSE_TIMEOUT_MS`** when set, else 10s + ~1ms per 50KB file size capped at 30s (`parse-timeout.ts`); multi-file worker messages cap the sum at 120s. `worker-pool.ts` clears the parse timeout when the worker responds (or on `dispose`) so the process does not wait on orphaned timers after indexing finishes. Workers recycle after **`CODEMAP_WORKER_RECYCLE_EVERY`** files (default 250) to limit memory growth. Timeouts and other per-file failures append to `<state-dir>/errors.log` without aborting the run. Stylesheets are parsed in child processes instead (`css-process.ts`, one per recycle batch, up to the worker count at a time), because a panic or native stack overflow in `lightningcss` aborts its whole process and cannot be caught. A child sends each result before it starts the next file, so the file that crashed it, or ran past its own time limit, is known at once: it gets a `parse_errors` row, only its markers are read, and a new child goes on with the rest. Children end with codemap. If a child can't start at all, its stylesheets are parsed in the main process, where a crash still ends the run. A run without changed stylesheets starts no child process. Workers return structured `ParsedFile` results to the main thread, which handles import resolution and database inserts serially.
 
+### Batches
+
+A full rebuild parses and inserts 1,000 files at a time (`REBUILD_BATCH_FILES` in `index-engine.ts`), in path order, so that a very large repository fits into Node's default heap. The workers parse the next batch while the main thread inserts the current one, so at most two batches are in memory; the workers stay alive between batches. The later phases (index creation, bindings, churn, …) run once, after the last batch.
+
+Edges are written before all files have been read. If a file can't be read, `dropEdgesToMissingFiles` removes the dependency rows and re-export targets that point at it after the last batch.
+
+With `--performance`, `parse_ms` is the time the main thread waited for parsed files. Parsing that runs during an insert is part of `insert_ms`.
+
 ### Deferred index creation
 
 During full rebuild, `createTables(db)` runs DDL without indexes. All data is inserted into unindexed tables, then `createIndexes(db)` builds all B-trees in a single sorted pass. This avoids the overhead of updating indexes on every INSERT — bulk index creation is O(N log N) once vs O(N × log N) incrementally.
@@ -1271,7 +1279,7 @@ Inner `db.transaction()` calls join this transaction instead of opening savepoin
 
 All bulk insert functions use a shared `batchInsert<T>()` helper that:
 
-- **Pre-computes placeholder strings** — `batchSizeForTuple()` picks row count per tuple width (cap **`MAX_ROWS_PER_BATCH = 5000`**); full-batch placeholders are reused, tail batches get dynamic placeholders
+- **Pre-computes placeholder strings** — `batchSizeForTuple()` picks row count per tuple width (cap **`MAX_ROWS_PER_BATCH = 5000`**); the rest of a table goes in statements of at most 64 rows or a power of two (`statementRows`), because every prepared statement stays cached until the run ends
 - **Eliminates `.slice()` allocations** — iterates with index bounds (`i` to `end`) instead of copying array segments per batch
 - **Uses indexed `for (let j)` loops** — avoids per-batch iterator protocol overhead
 
@@ -1279,7 +1287,7 @@ Multi-row `INSERT ... VALUES (...),(...),(...)` batches reduce per-statement ove
 
 ### Sorted inserts
 
-Parsed results are sorted by file path before insertion. This improves B-tree page locality — sequential keys land on the same pages, reducing page splits and improving cache hit rates during the subsequent index creation pass.
+Files are inserted in path order, within a batch and from one batch to the next. This improves B-tree page locality — sequential keys land on the same pages, reducing page splits and improving cache hit rates during the subsequent index creation pass.
 
 ### Skip per-file deletes
 
