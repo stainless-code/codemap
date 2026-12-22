@@ -17,7 +17,7 @@ Structural questions in **one SQL round-trip** instead of 3–5 file reads — s
 
 ## Install
 
-With npm or Bun — the installed `codemap` command runs on Node **`>=22.12.0`**. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
+With npm or Bun — the installed `codemap` command runs on Node **`>=22.14.0`**. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
 
 ```bash
 npm install -g @stainless-code/codemap

@@ -38,6 +38,7 @@ import {
   normalizeProjectPath,
   runtimeIndexContext,
   targetedReindex,
+  warnUnreadableFiles,
 } from "./index-engine";
 import type { IndexContext } from "./index-engine";
 import {
@@ -782,6 +783,7 @@ async function runCodemapIndexBody(
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
       const diff = getChangedFiles(db, config);
       if (diff) {
+        warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {
           console.log(
             `  Incremental: ${diff.changed.length} changed, ${diff.deleted.length} deleted`,

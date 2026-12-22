@@ -48,6 +48,24 @@ describe("extractFileData", () => {
       }
     });
 
+    it("JSX in .js with a later syntax error reports the real error, like .jsx", () => {
+      const src = `export function A() { return <div/>; }\nexport const broken = ;\n`;
+      const asJs = extractFileData("/proj/x.js", src, "x.js");
+      const asJsx = extractFileData("/proj/x.jsx", src, "x.jsx");
+      expect(asJs.parseErrors.length).toBeGreaterThan(0);
+      expect(asJs.parseErrors.map((e) => e.message)).toEqual(
+        asJsx.parseErrors.map((e) => e.message),
+      );
+      expect(asJs.parseErrors[0]?.message).not.toContain("JSX");
+      expect(asJs.symbols.map((s) => s.name)).toEqual(
+        asJsx.symbols.map((s) => s.name),
+      );
+      expect(asJs.components.map((c) => c.name)).toEqual(
+        asJsx.components.map((c) => c.name),
+      );
+      expect(asJs.jsxElements.length).toBe(asJsx.jsxElements.length);
+    });
+
     it("still parses plain .js comparisons as JavaScript", () => {
       const src = `export const ok = (a, b) => a < b && a > -1;\nexport const label = ok(1, 2) ? "y" : "n";\n`;
       const d = extractFileData("/proj/plain.js", src, "plain.js");

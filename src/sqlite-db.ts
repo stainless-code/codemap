@@ -9,6 +9,34 @@ import { hasMultipleStatements } from "./sqlite-statements";
 
 const require = createRequire(import.meta.url);
 
+/**
+ * Node 22.12 and 22.13 segfault when better-sqlite3's native module loads
+ * (verified through the latest 13.2.0), so the package needs Node >=22.14.0.
+ * Bun loads `bun:sqlite` instead and is unaffected.
+ */
+export function unsupportedNodeMessage(
+  version: string,
+  isBun: boolean,
+): string | null {
+  if (isBun) return null;
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (m === null) return null;
+  const [major, minor] = [m[1], m[2]].map(Number);
+  const tooOld = major < 22 || (major === 22 && minor < 14);
+  if (!tooOld) return null;
+  return `codemap needs Node >=22.14.0 (found ${version}) — Node 22.12 and 22.13 crash its SQLite module; upgrade Node or run with Bun.`;
+}
+
+/** Throw the one-line version error instead of segfaulting in the loader. */
+export function assertSupportedNode(
+  version: string = process.versions.node ?? "",
+  isBun: boolean = process.versions.bun !== undefined ||
+    typeof Bun !== "undefined",
+): void {
+  const problem = unsupportedNodeMessage(version, isBun);
+  if (problem !== null) throw new Error(problem);
+}
+
 /** Values accepted by SQLite bindings for bound parameters. */
 export type BindValues = (string | number | null)[];
 
@@ -109,6 +137,7 @@ function openRaw(path: string, readonly: boolean): SqliteInner {
     ) as SqliteInner;
   }
 
+  assertSupportedNode();
   type BetterSqlite = typeof import("better-sqlite3");
   const BetterSqlite = require("better-sqlite3") as BetterSqlite;
   const rawDb = new BetterSqlite(path, { readonly });

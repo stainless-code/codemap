@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 
 import { isCodemapHookInstalled } from "./application/git-hooks";
 import { parseBootstrapArgs, validateIndexModeArgs } from "./cli";
-import { unsupportedNodeMessage } from "./cli/main";
+import { assertSupportedNode, unsupportedNodeMessage } from "./sqlite-db";
 import { installCleanGitEnv } from "./test/clean-git-env";
 import { CODEMAP_VERSION } from "./version";
 
@@ -773,6 +773,11 @@ describe("unsupported Node versions (better-sqlite3 segfaults on 22.12/22.13)", 
     expect(unsupportedNodeMessage("22.24.0", false)).toBeNull();
     expect(unsupportedNodeMessage("24.22.3", false)).toBeNull();
     expect(unsupportedNodeMessage("22.12.0", true)).toBeNull();
+    expect(() => assertSupportedNode("22.13.0", false)).toThrow(
+      "codemap needs Node >=22.14.0 (found 22.13.0)",
+    );
+    expect(() => assertSupportedNode("22.14.0", false)).not.toThrow();
+    expect(() => assertSupportedNode("22.12.0", true)).not.toThrow();
   });
 });
 
@@ -815,19 +820,25 @@ describe("JSX in .js files and unreadable files (real CLI)", () => {
       expect(full.status, full.stderr).toBe(0);
       const syms = runCliInProject(dir, home, [
         "query",
-        "SELECT name FROM symbols WHERE file_path = 'app.js'",
+        "--json",
+        "SELECT name FROM symbols WHERE file_path = 'app.js' ORDER BY name",
       ]);
-      expect(syms.stdout).toContain("Button");
+      expect(JSON.parse(syms.stdout)).toEqual([
+        { name: "Button" },
+        { name: "label" },
+      ]);
       const jsx = runCliInProject(dir, home, [
         "query",
+        "--json",
         "SELECT COUNT(*) AS n FROM jsx_elements WHERE file_path = 'app.js'",
       ]);
-      expect(jsx.stdout).toContain("1");
+      expect(JSON.parse(jsx.stdout)).toEqual([{ n: 1 }]);
       const errs = runCliInProject(dir, home, [
         "query",
+        "--json",
         "SELECT COUNT(*) AS n FROM parse_errors WHERE file_path = 'app.js'",
       ]);
-      expect(errs.stdout).toContain("0");
+      expect(JSON.parse(errs.stdout)).toEqual([{ n: 0 }]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
@@ -835,37 +846,96 @@ describe("JSX in .js files and unreadable files (real CLI)", () => {
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-    "an unreadable file is reported with its reason, then heals",
+    "an unreadable file warns once per run, drops its edges, and heals fully",
     () => {
       const dir = mkdtempSync(join(tmpdir(), "codemap-unreadable-"));
       const home = mkdtempSync(join(tmpdir(), "codemap-unreadable-home-"));
-      const locked = join(dir, "locked.js");
+      const locked = join(dir, "locked.ts");
+      const deps = () =>
+        JSON.parse(
+          runCliInProject(dir, home, [
+            "query",
+            "--json",
+            "SELECT from_path, to_path, kind FROM dependencies ORDER BY from_path, to_path, kind",
+          ]).stdout,
+        ) as unknown;
+      const count = (sql: string) =>
+        (
+          JSON.parse(
+            runCliInProject(dir, home, ["query", "--json", sql]).stdout,
+          ) as { n: number }[]
+        )[0]?.n;
       try {
         initGitRepo(dir);
-        writeFileSync(join(dir, "good.js"), "export const good = 1;\n");
-        writeFileSync(locked, "export const secret = 1;\n");
-        chmodSync(locked, 0o000);
+        writeFileSync(
+          locked,
+          "export function secret(): number {\n  return 1;\n}\n",
+        );
+        writeFileSync(
+          join(dir, "importer.ts"),
+          'import { secret } from "./locked";\nexport function use(): number {\n  return secret();\n}\n',
+        );
         const full = runCliInProject(dir, home, ["--full"]);
         expect(full.status, full.stderr).toBe(0);
-        expect(full.stderr).toContain("locked.js");
-        const errs = runCliInProject(dir, home, [
-          "query",
-          "SELECT message FROM parse_errors WHERE file_path = 'locked.js'",
-        ]);
-        expect(errs.stdout.toLowerCase()).toContain("permission denied");
+        const baselineDeps = deps();
+        expect(
+          count(
+            "SELECT COUNT(*) AS n FROM dependencies WHERE to_path = 'locked.ts'",
+          ),
+        ).toBeGreaterThan(0);
+
+        // Locked: one warning line (relative path, short reason), no rows,
+        // importer's edge to it gone.
+        chmodSync(locked, 0o000);
+        const incr = runCliInProject(dir, home, []);
+        expect(incr.status, incr.stderr).toBe(0);
+        const warnLine = incr.stderr
+          .split("\n")
+          .find((l) => l.includes("could not be read"));
+        expect(warnLine).toContain(
+          "Warning: 1 file(s) could not be read (permission denied): locked.ts",
+        );
+        expect(warnLine).not.toContain(dir);
+        expect(count("SELECT COUNT(*) AS n FROM parse_errors")).toBe(0);
+        expect(
+          count(
+            "SELECT COUNT(*) AS n FROM dependencies WHERE to_path = 'locked.ts'",
+          ),
+        ).toBe(0);
+
+        // Second run while still locked: nothing to do.
+        const again = runCliInProject(dir, home, []);
+        expect(again.status, again.stderr).toBe(0);
+        expect(again.stdout + again.stderr).toContain("Index is up to date");
+
+        // Heal on an incremental run: edges exactly as the fresh full index.
         chmodSync(locked, 0o644);
-        const heal = runCliInProject(dir, home, ["--full"]);
+        const heal = runCliInProject(dir, home, []);
         expect(heal.status, heal.stderr).toBe(0);
-        const after = runCliInProject(dir, home, [
-          "query",
-          "SELECT COUNT(*) AS n FROM parse_errors WHERE file_path = 'locked.js'",
-        ]);
-        expect(after.stdout).toContain("0");
-        const syms = runCliInProject(dir, home, [
-          "query",
-          "SELECT name FROM symbols WHERE file_path = 'locked.js'",
-        ]);
-        expect(syms.stdout).toContain("secret");
+        expect(deps()).toEqual(baselineDeps);
+
+        // Heal via --files after locking again.
+        chmodSync(locked, 0o000);
+        runCliInProject(dir, home, []);
+        chmodSync(locked, 0o644);
+        const filesHeal = runCliInProject(dir, home, ["--files", "locked.ts"]);
+        expect(filesHeal.status, filesHeal.stderr).toBe(0);
+        expect(deps()).toEqual(baselineDeps);
+
+        // And a full run under lock keeps it out with the same warning.
+        chmodSync(locked, 0o000);
+        const fullLocked = runCliInProject(dir, home, ["--full"]);
+        expect(fullLocked.status, fullLocked.stderr).toBe(0);
+        expect(fullLocked.stderr).toContain(
+          "Warning: 1 file(s) could not be read (permission denied): locked.ts",
+        );
+        expect(
+          count("SELECT COUNT(*) AS n FROM files WHERE path = 'locked.ts'"),
+        ).toBe(0);
+        chmodSync(locked, 0o644);
+        const fullHeal = runCliInProject(dir, home, ["--full"]);
+        expect(fullHeal.status, fullHeal.stderr).toBe(0);
+        expect(deps()).toEqual(baselineDeps);
       } finally {
         chmodSync(locked, 0o644);
         rmSync(dir, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { unsupportedNodeMessage } from "../sqlite-db.js";
 import {
   isOutcomeAlias,
   printOutcomeAliasHelp,
@@ -16,20 +17,6 @@ import { emitJsonError } from "./emit-tool-result.js";
  * dynamically imported so `codemap --help` / `version` / `agents init` avoid
  * pulling in the indexer, parser, and workers.
  */
-/** Node 22.12/22.13 segfault loading better-sqlite3; Bun is unaffected. */
-export function unsupportedNodeMessage(
-  version: string,
-  isBun: boolean,
-): string | null {
-  if (isBun) return null;
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
-  if (m === null) return null;
-  const [major, minor] = [m[1], m[2]].map(Number);
-  const tooOld = major < 22 || (major === 22 && minor < 14);
-  if (!tooOld) return null;
-  return `codemap needs Node >=22.14.0 (found ${version}) — Node 22.12 and 22.13 crash its SQLite module; upgrade Node or run with Bun.`;
-}
-
 export async function main(): Promise<void> {
   const nodeProblem = unsupportedNodeMessage(
     process.versions.node ?? "",

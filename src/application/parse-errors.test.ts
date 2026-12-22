@@ -1,10 +1,17 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import { closeDb, openDb } from "../db";
+import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { buildContextEnvelope } from "./context-engine";
@@ -90,13 +97,16 @@ it("a file that vanished before reading is not a parse error", async () => {
     expect(stderr.mock.calls.flat().join("\n")).not.toContain(
       "Parse error in gone.js",
     );
+    expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+      "could not be read",
+    );
   } finally {
     stderr.mockRestore();
   }
 });
 
 it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-  "an unreadable file lands in parse_errors with the reason and heals",
+  "an unreadable file stays out of the index with one warning, then heals",
   async () => {
     root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
     initCodemap(resolveCodemapConfig(root, undefined));
@@ -110,21 +120,25 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
         quiet: true,
         commit: "test",
       });
-      const rows = db
-        .query("SELECT file_path, message FROM parse_errors")
-        .all() as { file_path: string; message: string }[];
-      expect(rows).toHaveLength(1);
-      expect(rows[0]?.file_path).toBe("locked.js");
-      expect(rows[0]?.message.toLowerCase()).toContain("permission denied");
-      expect(stderr.mock.calls.flat().join("\n")).toContain(
-        "1 file(s) with parse errors: locked.js",
+      expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+      expect(
+        db.query("SELECT path FROM files WHERE path = 'locked.js'").all(),
+      ).toEqual([]);
+      const errText = stderr.mock.calls.flat().join("\n");
+      expect(errText).toContain(
+        "Warning: 1 file(s) could not be read (permission denied): locked.js",
       );
+      expect(errText).not.toContain(root);
+      stderr.mockClear();
       chmodSync(locked, 0o644);
-      await indexFiles(db, ["locked.js"], true, undefined, {
+      configureResolver(root, null);
+      await indexFiles(db, ["locked.js"], false, undefined, {
         quiet: true,
         commit: "test",
       });
-      expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+      expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+        "could not be read",
+      );
       const syms = db
         .query("SELECT name FROM symbols WHERE file_path = 'locked.js'")
         .all() as { name: string }[];
@@ -135,3 +149,24 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     }
   },
 );
+
+it("a directory given for indexing is not reported as unreadable", async () => {
+  root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
+  initCodemap(resolveCodemapConfig(root, undefined));
+  mkdirSync(join(root, "somedir"));
+  const db = openDb();
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await indexFiles(db, ["somedir"], true, undefined, {
+      quiet: true,
+      commit: "test",
+    });
+    expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+    expect(db.query("SELECT path FROM files").all()).toEqual([]);
+    expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+      "could not be read",
+    );
+  } finally {
+    stderr.mockRestore();
+  }
+});
