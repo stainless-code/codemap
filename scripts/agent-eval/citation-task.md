@@ -1,0 +1,1 @@
+Use codemap to find unused exports in this project. Write a short report (under 200 words) listing the main findings with their file paths, and save it as REPORT.md in the project root. Save the codemap result you relied on as surface.json in the project root.

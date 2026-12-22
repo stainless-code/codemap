@@ -1634,16 +1634,23 @@ export function resolveExportedSymbol(
   return { symbol, reExported: resolved !== null };
 }
 
-function loadExportGraph(
+export function loadExportGraph(
   db: CodemapDatabase,
   scoped = false,
   onWalk?: (queuedSteps: number) => void,
   limits: StarRouteCacheLimits = STAR_ROUTE_CACHE_LIMITS,
+  {
+    paths: preloadPaths,
+    resolveModuleNamespaces = false,
+  }: { paths?: readonly string[]; resolveModuleNamespaces?: boolean } = {},
 ) {
   const localNames = new Map<string, Map<string, string>>();
   const named = new Map<
     string,
-    Map<string, { file: string | null; name: string }>
+    Map<
+      string,
+      { file: string | null; name: string; isModuleNamespace: boolean }
+    >
   >();
   const starTargets = new Map<string, Set<string>>();
 
@@ -1710,13 +1717,14 @@ function loadExportGraph(
         names.set(row.name, {
           file: target,
           name: row.re_export_imported_name ?? row.name,
+          isModuleNamespace: row.re_export_imported_name === null,
         });
         named.set(file, names);
         indexExport(file, row.name);
       }
     }
   };
-  if (!scoped) load();
+  if (!scoped) load(preloadPaths);
   const loadedFiles = new Set<string>();
   const loadFile = (file: string) => {
     if (!scoped || loadedFiles.has(file)) return;
@@ -1944,19 +1952,25 @@ function loadExportGraph(
 
       loadFile(file);
       const localName = localNames.get(file)?.get(name);
-      if (localName !== undefined) {
+      const entry = named.get(file)?.get(name);
+      const reached =
+        localName !== undefined
+          ? { file, name: localName, hops }
+          : resolveModuleNamespaces && entry?.isModuleNamespace && entry.file
+            ? { file: entry.file, name: "*", hops: hops + 1 }
+            : undefined;
+      if (reached) {
         if (
           terminal &&
-          (terminal.file !== file || terminal.name !== localName)
+          (terminal.file !== reached.file || terminal.name !== reached.name)
         ) {
           onWalk?.(queue.length);
           return null;
         }
-        terminal ??= { file, name: localName, hops };
+        terminal ??= reached;
         continue;
       }
 
-      const entry = named.get(file)?.get(name);
       const targets = name === "default" ? undefined : starTargets.get(file);
       if (entry) {
         if (entry.file && hops < MAX_REEXPORT_DEPTH) {
