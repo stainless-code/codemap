@@ -20,6 +20,8 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     environment: release
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -65,3 +67,61 @@ jobs:
           create-github-releases: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The build runs third-party code, so it gets no write access. Only the upload job may change the release.
+  standalone-build:
+    name: Build the standalone archive (linux-x64)
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun and install
+        uses: ./.github/actions/setup
+
+      - name: Build the archive
+        run: bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
+
+      - name: Smoke test the archive
+        run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
+
+      - name: Hand over the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone
+          path: ${{ runner.temp }}/standalone
+          if-no-files-found: error
+          overwrite: true
+
+  standalone-upload:
+    name: Attach the standalone archive to the release
+    needs: standalone-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone
+          path: ${{ runner.temp }}/standalone
+
+      - name: Upload to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(jq -r .tagPrefix release/contract.json)$(jq -r .version package.json)"
+          gh release upload "$tag" "$RUNNER_TEMP"/standalone/* --repo "$GITHUB_REPOSITORY" --clobber
