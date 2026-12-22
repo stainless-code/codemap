@@ -1,5 +1,6 @@
 # Self-index perf regression signal — scheduled / manual only.
-# Not on the PR path: it runs ten full indexes and runners are noisy
+# Not on the PR path: by default it runs 20 full indexes (plus 5 idle runs)
+# and runners are noisy
 # (see docs/benchmark.md § Why one machine). Use `bun run check:perf-baseline`
 # locally before perf-sensitive merges; this workflow is visibility + drift alarm.
 name: Perf baseline (scheduled)

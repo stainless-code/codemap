@@ -10,5 +10,6 @@ LEFT JOIN coverage c
   AND c.line_start = s.line_start
 WHERE s.is_exported = 1
   AND s.kind = 'function'
+  AND s.body_line_count IS NOT NULL
 ORDER BY coverage_pct ASC, s.file_path ASC, s.line_start ASC
 LIMIT 20

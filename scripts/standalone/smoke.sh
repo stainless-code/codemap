@@ -30,6 +30,9 @@ tar -tzf "$archive_dir/$archive" >"$work/members"
 actual_members=$(sed 's|/.*||' "$work/members" | sort -u)
 [ "$actual_members" = "$members" ] || fail "unexpected top-level members: $actual_members"
 
+native_modules=$(grep -c '\.node$' "$work/members")
+[ "$native_modules" -eq 4 ] || fail "expected 4 native modules, got $native_modules"
+
 mkdir "$work/unpacked dir" "$work/home" "$work/bin" "$work/project" "$work/project/src"
 tar -xzf "$archive_dir/$archive" -C "$work/unpacked dir"
 symlinks=$(find "$work/unpacked dir" -type l)

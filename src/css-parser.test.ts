@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { extractCssData, isThemeDeclaration } from "./css-parser";
 
@@ -345,6 +348,165 @@ describe("extractCssData raw import scan", () => {
       { source: "./a.css", line_number: 1 },
       { source: "./a.css", line_number: 2 },
     ]);
+  });
+});
+
+describe("extractCssData escapes and parentheses outside strings", () => {
+  const parse = (source: string) =>
+    extractCssData("/proj/styles.css", source, "styles.css");
+  const variableLines = (source: string) =>
+    parse(source).variables.map((v) => [v.name, v.line_number]);
+
+  it.each([
+    ["a quote in url()", ".a { background: url(foo\\'bar.svg); }"],
+    ["a double quote in url()", '.a { background: url(foo\\"bar.svg); }'],
+    ["a quote in a selector", ".a\\'b { color: red; }"],
+    ["a slash before a star", ".a\\/* { color: red; }"],
+    ["a quote inside an unquoted url()", ".a { background: url(a'b.svg); }"],
+    ["a comment opener inside url()", ".a { background: url(//x/*); }"],
+  ])("finds a later @import after %s", (_name, rule) => {
+    expect(parse(`${rule} @import "./real.css";\n`).importSources).toEqual([
+      { source: "./real.css", line_number: 1 },
+    ]);
+  });
+
+  it("reads an escaped paren in the url() of a late @import", () => {
+    expect(parse(".a {}\n@import url(./a\\).css);\n").importSources).toEqual([
+      { source: "./a).css", line_number: 2 },
+    ]);
+  });
+
+  it("reads a very long url() in a late @import", () => {
+    const url = `data:text/css,${"a".repeat(10_000_000)}`;
+    expect(
+      parse(`.a {}\n@import url(${url});\n`).importSources.map(
+        (row) => row.source.length,
+      ),
+    ).toEqual([url.length]);
+  });
+
+  it.each([
+    ["an escaped paren in a selector", ".icon\\(small {\n  --x: 1;\n}\n", 2],
+    [
+      "an escaped paren in url()",
+      ".a {\n  background: url(a\\(b);\n  --x: 1;\n}\n",
+      3,
+    ],
+    [
+      "an unbalanced paren in url()",
+      ".a {\n  background: URL( a(b );\n  --x: 1;\n}\n",
+      3,
+    ],
+  ])("keeps a variable on its own line after %s", (_name, source, line) => {
+    expect(variableLines(source)).toEqual([["--x", line]]);
+  });
+
+  it("still reads a paren inside a quoted url() as text", () => {
+    expect(
+      variableLines('.a {\n  background: url("a)b(");\n  --x: 1;\n}\n'),
+    ).toEqual([["--x", 3]]);
+  });
+
+  it("does not treat a function whose name ends in url as url()", () => {
+    expect(
+      variableLines("@supports myurl( (--x: 9) ) { .a {\n  --x: 1;\n} }\n"),
+    ).toEqual([["--x", 2]]);
+  });
+});
+
+describe("extractCssData escaped line breaks in strings", () => {
+  it.each([
+    ["CRLF", "\r\n"],
+    ["form feed", "\f"],
+  ])("keeps the string open across an escaped %s", (_name, br) => {
+    const data = extractCssData(
+      "/proj/styles.css",
+      [
+        ".a {",
+        '  content: "a\\',
+        "--x: fake; @import './phantom.css';\";",
+        "  --x: 1;",
+        "}",
+      ].join(br),
+      "styles.css",
+    );
+    expect(
+      data.variables.filter((v) => v.name === "--x").map((v) => v.line_number),
+    ).toEqual([4]);
+    expect(data.importSources).toEqual([]);
+  });
+});
+
+describe("unquoted @import url()", () => {
+  const sources = (css: string) =>
+    extractCssData("/proj/styles.css", css, "styles.css").importSources.map(
+      ({ source }) => source,
+    );
+
+  it("reads a long run of unclosed url( in linear time", () => {
+    const start = performance.now();
+    expect(sources("@import url(".repeat(80_000))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("finds each closed one", () => {
+    expect(
+      sources(
+        ".a { color: red; }\n@import url(./a.css);\n@import url( ./b\\).css );\n@import url(./open.css",
+      ),
+    ).toEqual(["./a.css", "./b).css"]);
+  });
+});
+
+describe("codemap --full on a stylesheet with escapes", () => {
+  it("indexes the later @import and the variable on its own line", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-css-escapes-"));
+    try {
+      writeFileSync(
+        join(root, "styles.css"),
+        [
+          '.a { background: url(foo\\\'bar.svg); } @import "./real.css";',
+          ".icon\\(small {",
+          "  --x: 1;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(join(root, "real.css"), ".b { color: red; }\n");
+      const codemap = (...args: string[]) => {
+        const result = Bun.spawnSync([
+          process.execPath,
+          join(import.meta.dir, "index.ts"),
+          "--root",
+          root,
+          ...args,
+        ]);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        return result.stdout.toString();
+      };
+      codemap("--full");
+
+      expect(
+        JSON.parse(
+          codemap(
+            "query",
+            "--json",
+            "SELECT source, line_number FROM imports WHERE file_path = 'styles.css'",
+          ),
+        ),
+      ).toEqual([{ source: "./real.css", line_number: 1 }]);
+      expect(
+        JSON.parse(
+          codemap(
+            "query",
+            "--json",
+            "SELECT name, line_number FROM css_variables",
+          ),
+        ),
+      ).toEqual([{ name: "--x", line_number: 3 }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { join } from "node:path";
 
 import { countDefaultMcpTargets } from "./agents-init-mcp-registry";
 import {
@@ -53,13 +54,13 @@ describe("AGENTS_INIT_MCP_REGISTRY", () => {
         projectRoot: "/proj",
         homeDir: "/home/u",
       }),
-    ).toBe("/proj/.cursor/mcp.json");
+    ).toBe(join("/proj", ".cursor/mcp.json"));
     expect(
       resolveMcpConfigPath(windsurf, {
         projectRoot: "/proj",
         homeDir: "/home/u",
       }),
-    ).toBe("/home/u/.codeium/windsurf/mcp_config.json");
+    ).toBe(join("/home/u", ".codeium/windsurf/mcp_config.json"));
   });
 
   it("resolveAgentsInitMcpTargets maps integration picks", () => {

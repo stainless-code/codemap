@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { isCodemapHookInstalled } from "./application/git-hooks";
 import { parseBootstrapArgs, validateIndexModeArgs } from "./cli";
@@ -18,7 +18,7 @@ import { CODEMAP_VERSION } from "./version";
 describe("parseBootstrapArgs", () => {
   test("passes --help through in rest after --root", () => {
     const { root, rest } = parseBootstrapArgs(["--root", "/tmp/foo", "--help"]);
-    expect(root).toBe("/tmp/foo");
+    expect(root).toBe(resolve("/tmp/foo"));
     expect(rest).toEqual(["--help"]);
   });
 });
