@@ -23,10 +23,7 @@ import {
 } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { gitSpawnEnv } from "./audit-worktree";
-import {
-  ingestChurnFromConfigPath,
-  previewConfigChurnPaths,
-} from "./ingest-churn-run";
+import { ingestChurnFromConfigPath } from "./ingest-churn-run";
 
 export const DEFAULT_CHURN_HALF_LIFE_DAYS = 90;
 const MIN_COMMITS_FOR_TREND = 4;
@@ -325,9 +322,7 @@ function optionalRuntimeChurnFile(): string | null {
 
 /**
  * `git log --numstat` over the project pathspec (or `scopePaths`), limited to
- * `<since>..HEAD` when `since` is set. Shared by the refresh and by
- * {@link previewDerivedFileChurn}, so the legacy gate judges exactly the rows
- * the refresh would write.
+ * `<since>..HEAD` when `since` is set.
  */
 function runGitNumstatLog(
   gitRootRaw: string,
@@ -502,67 +497,6 @@ export function ingestFileChurnFromGit(
 }
 
 /**
- * Paths the derived churn refresh of a full rebuild would write, computed
- * without writing anything.
- *
- * A rebuild drops `file_churn`, so a legacy row without provenance is only safe
- * to drop when the refresh that follows the rebuild rewrites a row for its path.
- * "Git could list the path" is not that: a file only staged in Git's index, or a
- * tracked path whose commits all predate `churn.since`, yields no `git log` row
- * at all. This walks the same decision tree as `refreshFileChurn` (config
- * `churn.file` first, then Git) through the same `runGitNumstatLog` /
- * `parseGitNumstatLog` / `previewConfigChurnPaths` code, so the gate and the
- * write cannot disagree.
- *
- * An empty set means no pass can replace anything: a config file that does not
- * load or matches no indexed path, a Git that cannot answer, a failed `git log`,
- * or an empty index. Every path is then unrecomputable, so a legacy row stops
- * the rebuild rather than being guessed at.
- */
-export function previewDerivedFileChurn(
-  db: CodemapDatabase,
-  options: {
-    projectRoot: string;
-    churnFile?: string | null;
-    halfLifeDays?: number;
-    since?: string | null;
-  },
-): Set<string> {
-  const projectRoot = resolveRealPath(resolve(options.projectRoot));
-  const halfLife = options.halfLifeDays ?? DEFAULT_CHURN_HALF_LIFE_DAYS;
-  const since = options.since?.trim() || null;
-  const churnFile =
-    options.churnFile === undefined
-      ? optionalRuntimeChurnFile()
-      : options.churnFile;
-  const indexedPaths = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map((r) => r.path),
-  );
-  if (churnFile) {
-    return previewConfigChurnPaths({ projectRoot, churnFile, indexedPaths });
-  }
-  if (indexedPaths.size === 0) return new Set();
-  const probe = probeGitWorkTree(projectRoot);
-  if (probe.kind !== "worktree") return new Set();
-  const projectPrefix = toPosix(
-    relative(resolveRealPath(probe.root), projectRoot),
-  );
-  const log = runGitNumstatLog(probe.root, projectPrefix, since);
-  if (!log.ok) return new Set();
-  const byFile = parseGitNumstatLog(log.stdout, {
-    indexedPaths,
-    projectPrefix,
-    halfLife,
-  });
-  return new Set(
-    accsToRows(byFile, new Date().toISOString()).map((r) => r.file_path),
-  );
-}
-
-/**
  * Index-time churn refresh — git-native with config JSON fallback.
  *
  * Also the point a legacy rebuild's staged churn rejoins the index: if
@@ -593,7 +527,12 @@ function refreshThenRestore(
     // keep the refreshed value, and a path it could not cover (an include rule
     // that dropped it, an unreadable `churn.file`, a failed `git log`) keeps its
     // legacy value as preserved manual churn instead of losing it.
-    restoreLegacyFileChurn(db);
+    const kept = restoreLegacyFileChurn(db);
+    if (kept > 0) {
+      console.error(
+        `[churn] Kept ${kept} churn ${kept === 1 ? "row" : "rows"} from the older index that could not be recalculated. You don't have to do anything.`,
+      );
+    }
   }
 }
 
