@@ -31,7 +31,11 @@ import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
-import { readResource, readResourceGuarded } from "./resource-handlers";
+import {
+  decodeEscapes,
+  readResource,
+  readResourceGuarded,
+} from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import {
   createManagedWatchSession,
@@ -676,36 +680,50 @@ function registerResources(server: McpServer): void {
     },
   );
 
+  const readSymbol = async (
+    uri: URL,
+    variables: { [key: string]: string | string[] },
+  ) => {
+    // The plain template also matches a query it can't split, such as `?in=`.
+    if (String(variables.name).includes("?")) {
+      return readTemplateResource(
+        uri.toString(),
+        await readResourceGuarded(uri.toString()),
+        "symbol",
+      );
+    }
+    // The SDK passes captures undecoded, and a client may send either form.
+    const name = decodeEscapes(String(variables.name));
+    const inPath =
+      variables.in === undefined
+        ? undefined
+        : decodeEscapes(String(variables.in));
+    const resourceUri =
+      inPath !== undefined && inPath.length > 0
+        ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
+        : `codemap://symbols/${encodeURIComponent(name)}`;
+    return readTemplateResource(
+      uri.toString(),
+      await readResourceGuarded(resourceUri),
+      "symbol",
+    );
+  };
+  const symbolConfig = {
+    description:
+      "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
+    mimeType: "application/json",
+  };
   server.registerResource(
     "symbol",
     new ResourceTemplate("codemap://symbols/{name}{?in}", { list: undefined }),
-    {
-      description:
-        "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
-      mimeType: "application/json",
-    },
-    async (uri, variables) => {
-      const name =
-        typeof variables.name === "string"
-          ? variables.name
-          : String(variables.name);
-      const inRaw = variables.in;
-      const inPath =
-        inRaw === undefined
-          ? undefined
-          : typeof inRaw === "string"
-            ? inRaw
-            : String(inRaw);
-      const resourceUri =
-        inPath !== undefined && inPath.length > 0
-          ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
-          : `codemap://symbols/${encodeURIComponent(name)}`;
-      return readTemplateResource(
-        uri.toString(),
-        await readResourceGuarded(resourceUri),
-        "symbol",
-      );
-    },
+    symbolConfig,
+    readSymbol,
+  );
+  server.registerResource(
+    "symbol-plain",
+    new ResourceTemplate("codemap://symbols/{name}", { list: undefined }),
+    symbolConfig,
+    readSymbol,
   );
 }
 
