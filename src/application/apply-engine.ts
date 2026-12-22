@@ -157,6 +157,12 @@ function evidenceHint(conflicts: readonly ConflictRow[]): string | undefined {
   return `codemap apply: ${refused.length} row(s) are anchored to evidence that changed. Re-run the recipe (or \`codemap query --surface\`) against the current index and apply the fresh rows.`;
 }
 
+/** A use the index knows but the recipe did not rename — reported, never edited. */
+export interface SkippedUseRow {
+  file_path: string;
+  line_start: number;
+}
+
 /** Q5 envelope shape — single shape across `dry-run` and `apply` modes. */
 export interface ApplyJsonPayload {
   mode: "dry-run" | "apply";
@@ -164,6 +170,13 @@ export interface ApplyJsonPayload {
   applied: boolean;
   files: ApplyFile[];
   conflicts: ConflictRow[];
+  /**
+   * Known uses of the renamed symbol that got no edit row (namespace-member
+   * spellings `rename-preview` deliberately skips). Set only by
+   * `rename-preview` recipe runs, and only when non-empty. Reporting only —
+   * a skipped use never fails the run.
+   */
+  skipped_uses?: SkippedUseRow[];
   /** Set only when a row was refused over stale evidence: how to refresh the rows. */
   hint?: string;
   /** Set when `--until-empty` runs the fixpoint loop. */

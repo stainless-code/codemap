@@ -1259,6 +1259,161 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
+    it("renames every L?.fn() in the issue example and reports nothing skipped", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export function f() {",
+          "  L.fn?.();",
+          "  L?.fn();",
+          "  return L?.fn();",
+          "}",
+          "",
+        ].join("\n"),
+      });
+      const r = await applyRename();
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.conflicts).toEqual([]);
+      expect(env.skipped_uses).toBeUndefined();
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export function f() {",
+        "  L.renamed?.();",
+        "  L?.renamed();",
+        "  return L?.renamed();",
+        "}",
+      ]);
+    });
+
+    it("names skipped namespace-member spellings by file and line", async () => {
+      const use = [
+        'import * as L from "./lib";',
+        "declare const wrap: any, a: any;",
+        "export const a1 = L .fn();",
+        "export const a2 = L. fn();",
+        "export const a3 = L!.fn();",
+        "export const a4 = wrap(a, L).fn;",
+        "export const a5 = [L].fn;",
+        "export const a6 = L ?.fn();",
+        "export const a7 = L",
+        "  .fn();",
+        "export const kept = L.fn();",
+        "",
+      ].join("\n");
+      await indexFiles({ "lib.ts": lib, "use.ts": use });
+      const r = await applyRename();
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.conflicts).toEqual([]);
+      expect(env.skipped_uses).toEqual([
+        { file_path: "src/occ/use.ts", line_start: 3 },
+        { file_path: "src/occ/use.ts", line_start: 4 },
+        { file_path: "src/occ/use.ts", line_start: 5 },
+        { file_path: "src/occ/use.ts", line_start: 6 },
+        { file_path: "src/occ/use.ts", line_start: 7 },
+        { file_path: "src/occ/use.ts", line_start: 8 },
+        { file_path: "src/occ/use.ts", line_start: 10 },
+      ]);
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "declare const wrap: any, a: any;",
+        "export const a1 = L .fn();",
+        "export const a2 = L. fn();",
+        "export const a3 = L!.fn();",
+        "export const a4 = wrap(a, L).fn;",
+        "export const a5 = [L].fn;",
+        "export const a6 = L ?.fn();",
+        "export const a7 = L",
+        "  .fn();",
+        "export const kept = L.renamed();",
+      ]);
+      expect(readFile("src/occ/lib.ts")).toContain("renamed");
+    });
+
+    it("prints skipped uses in text output and still exits 0", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L!.fn();",
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      const r = await runCli(
+        ["rename", "fn", "renamed", "--define-in", "src/occ/lib.ts", "--yes"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(r.out).toContain("src/occ/use.ts:2");
+      expect(r.out).toContain("1 use");
+      expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
+    });
+
+    it("keeps skipped uses on the until-empty payload after reindexing", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L!.fn();",
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      const r = await runCli(
+        [
+          "rename",
+          "fn",
+          "renamed",
+          "--define-in",
+          "src/occ/lib.ts",
+          "--yes",
+          "--until-empty",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.terminated_by).toBe("empty");
+      expect(env.skipped_uses).toEqual([
+        { file_path: "src/occ/use.ts", line_start: 2 },
+      ]);
+      expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
+    });
+
+    it("does not report homonyms, literals, comments or shadowed receivers as skipped", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "other.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          'import * as H from "./other";',
+          "// L!.fn inside a comment",
+          'export const label = "L!.fn";',
+          "export const homonym = H!.fn();",
+          "export function shadowed(L: { fn: () => number }) { return L!.fn(); }",
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      const r = await applyRename();
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.skipped_uses).toBeUndefined();
+      expect(readFile("src/occ/use.ts")).toContain("H!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
+    });
+
     it("qualifies namespace rows with the receiver, at the receiver's column", async () => {
       // Each row is addressed at its receiver token; the `?.` row comes from
       // that member reference's own optional fact, whatever `calls` recorded.

@@ -612,20 +612,40 @@ function renderTerminal(
   if (dryRun) {
     if (result.files.length === 0) {
       console.log(`apply ${recipeId} --dry-run: no rows applicable.`);
+      printSkippedUses(result);
       return;
     }
     console.log(
       `apply ${recipeId} --dry-run: would modify ${result.summary.files} files (${result.summary.rows} rows).`,
     );
+    printSkippedUses(result);
     return;
   }
   if (!result.applied) {
     console.log(`apply ${recipeId}: no rows applicable.`);
+    printSkippedUses(result);
     return;
   }
   console.log(
     `apply ${recipeId}: modified ${result.summary.files_modified} files, applied ${result.summary.rows_applied} rows.`,
   );
+  printSkippedUses(result);
+}
+
+function skippedUseLines(result: ApplyJsonPayload): string[] {
+  const skipped = result.skipped_uses ?? [];
+  if (skipped.length === 0) return [];
+  const noun = skipped.length === 1 ? "use" : "uses";
+  return [
+    `apply: ${skipped.length} ${noun} of the renamed symbol not renamed — update by hand:`,
+    ...skipped.map((use) => `  - ${use.file_path}:${use.line_start}`),
+  ];
+}
+
+function printSkippedUses(result: ApplyJsonPayload): void {
+  for (const line of skippedUseLines(result)) {
+    console.log(line);
+  }
 }
 
 function printPromptSummary(preview: ApplyJsonPayload, recipeId: string): void {
@@ -634,6 +654,9 @@ function printPromptSummary(preview: ApplyJsonPayload, recipeId: string): void {
   );
   for (const file of preview.files) {
     console.error(`  - ${file.file_path} (${file.rows_applied} rows)`);
+  }
+  for (const line of skippedUseLines(preview)) {
+    console.error(line);
   }
   console.error("");
 }
