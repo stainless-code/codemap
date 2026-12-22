@@ -266,10 +266,86 @@ describe("agents init git hooks where Git looks", () => {
     writeFileSync(join(hooksDir, "post-checkout"), "", "utf8");
 
     expect(runInit(f.env, repo, "--git-hooks").exitCode).toBe(0);
+    expect(
+      text(join(hooksDir, "post-commit")).startsWith(
+        `\n${CODEMAP_HOOK_BEGIN}\n`,
+      ),
+    ).toBe(true);
+    expect(
+      text(join(hooksDir, "post-merge")).startsWith(
+        `#!/bin/sh\n${CODEMAP_HOOK_BEGIN}\n`,
+      ),
+    ).toBe(true);
+    expect(text(join(hooksDir, "post-merge"))).not.toContain(
+      "codemap created this file",
+    );
+    expect(
+      text(join(hooksDir, "post-checkout")).startsWith(
+        `#!/bin/sh\n${CODEMAP_HOOK_BEGIN}\n# codemap created this file\n`,
+      ),
+    ).toBe(true);
     expect(runInit(f.env, repo, "--no-git-hooks").exitCode).toBe(0);
     expect(text(join(hooksDir, "post-commit"))).toBe("\n");
     expect(text(join(hooksDir, "post-merge"))).toBe("#!/bin/sh\n");
     expect(existsSync(join(hooksDir, "post-checkout"))).toBe(false);
+  });
+
+  it("creates hook files with shebang and creation marker, keeps it on reinstall, and removes them", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const hooksDir = join(repo, ".git", "hooks");
+
+    const created = runInit(f.env, repo, "--git-hooks");
+    expect(created.exitCode).toBe(0);
+    for (const name of HOOKS) {
+      expect(
+        text(join(hooksDir, name)).startsWith(
+          `#!/bin/sh\n${CODEMAP_HOOK_BEGIN}\n# codemap created this file\n`,
+        ),
+      ).toBe(true);
+    }
+    expect(isCodemapHookInstalled(repo, "post-commit")).toBe(true);
+    const before = text(join(hooksDir, "post-commit"));
+    expect(runInit(f.env, repo, "--git-hooks").exitCode).toBe(0);
+    expect(text(join(hooksDir, "post-commit"))).toBe(before);
+    expect(
+      text(join(hooksDir, "post-commit")).match(
+        /^# codemap created this file$/gm,
+      )?.length,
+    ).toBe(1);
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    for (const name of HOOKS) {
+      expect(existsSync(join(hooksDir, name))).toBe(false);
+    }
+  });
+
+  it("upgrades old codemap-only hooks and leaves user lines added to them alone", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const hooksDir = join(repo, ".git", "hooks");
+    const oldBlock = buildHookBlock();
+    const oldOnly = join(hooksDir, "post-commit");
+    const withUserLines = join(hooksDir, "post-merge");
+    writeFileSync(oldOnly, oldBlock, "utf8");
+    writeFileSync(withUserLines, `${oldBlock}echo keep\n`, "utf8");
+
+    const installed = runInit(f.env, repo, "--git-hooks");
+    expect(installed.exitCode).toBe(0);
+    expect(
+      text(oldOnly).startsWith(
+        `#!/bin/sh\n${CODEMAP_HOOK_BEGIN}\n# codemap created this file\n`,
+      ),
+    ).toBe(true);
+    expect(text(withUserLines)).toBe(`${oldBlock}echo keep\n`);
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    expect(existsSync(oldOnly)).toBe(false);
+    expect(text(withUserLines)).toBe("echo keep\n");
   });
 
   it("writes no hook with core.hooksPath=.husky/_ and prints the files to edit", () => {
@@ -283,6 +359,7 @@ describe("agents init git hooks where Git looks", () => {
     expect(installed.exitCode).toBe(1);
     expect(installed.err).toContain("another hooks folder");
     expect(installed.err).toContain(join(repo, ".husky", "_"));
+    expect(installed.err).toContain("#!/bin/sh");
     for (const name of HOOKS) {
       expect(installed.err).toContain(`.husky/${name}`);
     }
@@ -389,6 +466,7 @@ describe("agents init git hooks where Git looks", () => {
     expect(installed.exitCode).toBe(1);
     expect(installed.err).toContain(outside);
     expect(installed.err).toContain("another hooks folder");
+    expect(installed.err).toContain("#!/bin/sh");
     expect(installed.err).toContain("make each file executable");
     expect(existsSync(join(repo, ".agents", "rules", "codemap.md"))).toBe(true);
     expect(existsSync(join(repo, ".git", "hooks", "post-commit"))).toBe(false);

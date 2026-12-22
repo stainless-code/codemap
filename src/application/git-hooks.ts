@@ -34,6 +34,7 @@ export const DEFAULT_GIT_HOOKS: readonly GitHookName[] = [
 ] as const;
 
 const HOOK_BODY = "( codemap >/dev/null 2>&1 & )\n";
+const CREATED_COMMENT = "# codemap created this file";
 
 const REPO_GIT_ENV_VARS = new Set([
   "GIT_DIR",
@@ -54,13 +55,19 @@ const REPO_GIT_ENV_VARS = new Set([
   "GIT_ATTR_SOURCE",
 ]);
 
+function hookBlock(created: boolean): string {
+  const createdLine = created ? `${CREATED_COMMENT}\n` : "";
+  return `${CODEMAP_HOOK_BEGIN}\n${createdLine}${HOOK_BODY}${CODEMAP_HOOK_END}\n`;
+}
+
 export function buildHookBlock(): string {
-  return `${CODEMAP_HOOK_BEGIN}\n${HOOK_BODY}${CODEMAP_HOOK_END}\n`;
+  return hookBlock(false);
 }
 
 interface HookBlockSpan {
   start: number;
   end: number;
+  created: boolean;
 }
 
 type HookBlockInspection =
@@ -71,6 +78,7 @@ type HookBlockInspection =
 function inspectHookBlock(content: string): HookBlockInspection {
   const spans: HookBlockSpan[] = [];
   let openStart: number | undefined;
+  let openCreated = false;
   let lineStart = 0;
   for (;;) {
     const newline = content.indexOf("\n", lineStart);
@@ -83,6 +91,7 @@ function inspectHookBlock(content: string): HookBlockInspection {
         return { kind: "broken", reason: "second begin marker before end" };
       }
       openStart = lineStart;
+      openCreated = false;
     } else if (trimmed === CODEMAP_HOOK_END) {
       if (openStart === undefined) {
         return { kind: "broken", reason: "end marker before begin" };
@@ -90,8 +99,12 @@ function inspectHookBlock(content: string): HookBlockInspection {
       spans.push({
         start: openStart,
         end: newline === -1 ? content.length : newline + 1,
+        created: openCreated,
       });
       openStart = undefined;
+      openCreated = false;
+    } else if (openStart !== undefined && trimmed === CREATED_COMMENT) {
+      openCreated = true;
     }
     if (newline === -1) break;
     lineStart = newline + 1;
@@ -107,12 +120,18 @@ export function upsertHookBlock(existing: string): string {
   if (inspection.kind === "broken") return existing;
   if (inspection.kind === "blocks") {
     const span = inspection.spans[0];
-    return `${existing.slice(0, span.start)}${buildHookBlock()}${existing.slice(span.end)}`;
+    if (
+      inspection.spans.length === 1 &&
+      span.start === 0 &&
+      existing.slice(span.end).trim().length === 0
+    ) {
+      return `#!/bin/sh\n${hookBlock(true)}`;
+    }
+    return `${existing.slice(0, span.start)}${hookBlock(span.created)}${existing.slice(span.end)}`;
   }
-  const block = buildHookBlock();
-  if (existing.length === 0) return block;
+  if (existing.length === 0) return `#!/bin/sh\n${hookBlock(true)}`;
   const sep = existing.endsWith("\n") ? "" : "\n";
-  return `${existing}${sep}${block}`;
+  return `${existing}${sep}${hookBlock(false)}`;
 }
 
 export function stripHookBlock(content: string): string {
@@ -323,13 +342,15 @@ export function hooksPathGuidance(
     `Codemap: Git uses another hooks folder (${hooksDir}) because core.hooksPath is set, so codemap did not install its git hooks.`,
   ];
   if (isHuskyHooksDir(hooksDir)) {
-    lines.push("Add this block to each of these files:");
+    lines.push(
+      "Add this block to each of these files (start a new file with #!/bin/sh):",
+    );
     for (const file of huskyHookFiles(projectRoot, hooksDir, hooks)) {
       lines.push(`  ${file}`);
     }
   } else {
     lines.push(
-      `Add this block to ${hooks.join(", ")} in ${hooksDir} and make each file executable:`,
+      `Start a new hook file with #!/bin/sh, add this block to ${hooks.join(", ")} in ${hooksDir}, and make each file executable:`,
     );
   }
   lines.push(buildHookBlock().trimEnd());
@@ -462,6 +483,13 @@ function isPathInside(parent: string, child: string): boolean {
   );
 }
 
+function isOnlyShebangOrWhitespace(content: string): boolean {
+  return content.split(/\r?\n/).every((line) => {
+    const trimmed = line.trim();
+    return trimmed.length === 0 || trimmed === "#!/bin/sh";
+  });
+}
+
 function removeCodemapBlocks(
   hooksDir: string,
   hooks: readonly GitHookName[],
@@ -488,7 +516,11 @@ function removeCodemapBlocks(
       if (inspectHookBlock(next).kind !== "blocks") break;
     }
     if (next === prev) continue;
-    if (inspection.spans[0].start === 0 && next.trim().length === 0) {
+    const first = inspection.spans[0];
+    if (
+      (first.created && isOnlyShebangOrWhitespace(next)) ||
+      (!first.created && first.start === 0 && next.trim().length === 0)
+    ) {
       rmSync(hookPath, { force: true });
       cleaned.push(hookPath);
       continue;
