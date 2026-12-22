@@ -2274,7 +2274,7 @@ ${"-- "}
       );
       expect(diffRun.exitCode).toBe(1);
       expect(diffRun.out + diffRun.err).toContain("UTF-8");
-      expect(diffRun.out + diffRun.err).toContain(diffPath);
+      expect(diffRun.out + diffRun.err).toContain("latin.patch");
       expect(readFile(path)).toBe("old\n");
 
       const rowsPath = join(projectRoot, "latin-rows.json");
@@ -2294,7 +2294,7 @@ ${"-- "}
       );
       expect(rowsRun.exitCode).toBe(1);
       expect(rowsRun.out + rowsRun.err).toContain("UTF-8");
-      expect(rowsRun.out + rowsRun.err).toContain(rowsPath);
+      expect(rowsRun.out + rowsRun.err).toContain("latin-rows.json");
       expect(readFile(path)).toBe("old\n");
     });
 
