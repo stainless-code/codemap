@@ -206,7 +206,12 @@ describe("agents init --mcp-invocation (real CLI)", () => {
       expect(`${r.stdout}${r.stderr}`).toContain(
         "no codemap on PATH — these configs need one",
       );
-      expect(`${r.stdout}${r.stderr}`).toContain("Homebrew");
+      expect(`${r.stdout}${r.stderr}`).toContain(
+        "npm install -g @stainless-code/codemap",
+      );
+      expect(`${r.stdout}${r.stderr}`).toContain(
+        "brew install stainless-code/tap/codemap",
+      );
     } finally {
       await removeTree(dir);
       await removeTree(home);
@@ -239,7 +244,8 @@ describe("agents init --mcp-invocation (real CLI)", () => {
       },
       {
         name: "non-executable codemap file",
-        pathOf: (dir, empty) => `${join(dir, "bin")}${delimiter}${empty}`,
+        pathOf: (_dir, empty) =>
+          `${join(empty, "nonexecbin")}${delimiter}${empty}`,
       },
     ];
     for (const c of cases) {
@@ -250,10 +256,26 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         const localBin = join(dir, "node_modules", ".bin");
         mkdirSync(localBin, { recursive: true });
         writeFileSync(join(localBin, "codemap"), "#!/bin/sh\nexit 0\n");
-        // Bare `codemap` file, not executable: counts neither on POSIX
-        // (no X_OK) nor on Windows (only .exe/.cmd/.bat count).
+        // Runnable fixtures: mode 0755 off Windows, plus a .cmd shim on
+        // Windows — otherwise the cases below would pass for the wrong
+        // reason (skipped as not runnable, not excluded by path).
+        if (!isWindows) chmodSync(join(localBin, "codemap"), 0o755);
+        if (isWindows) {
+          writeFileSync(join(localBin, "codemap.cmd"), "@echo off\r\n");
+        }
         mkdirSync(join(dir, "bin"), { recursive: true });
         writeFileSync(join(dir, "bin", "codemap"), "#!/bin/sh\nexit 0\n");
+        if (!isWindows) chmodSync(join(dir, "bin", "codemap"), 0o755);
+        if (isWindows) {
+          writeFileSync(join(dir, "bin", "codemap.cmd"), "@echo off\r\n");
+        }
+        // The non-executable case's own fixture: stays 0644, so off Windows
+        // it fails X_OK and on Windows the bare name never counts.
+        mkdirSync(join(empty, "nonexecbin"), { recursive: true });
+        writeFileSync(
+          join(empty, "nonexecbin", "codemap"),
+          "#!/bin/sh\nexit 0\n",
+        );
         mkdirSync(join(empty, "folderbin", "codemap"), { recursive: true });
         const r = runCli(dir, home, c.pathOf(dir, empty), [
           "--agent",
@@ -319,7 +341,14 @@ describe("agents init --mcp-invocation (real CLI)", () => {
       ]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("no codemap on PATH");
-      expect(r.stdout).not.toContain("writing the global");
+      const wroteMcpLines = r.stdout
+        .split("\n")
+        .filter(
+          (line) =>
+            /^\s*Wrote\s/.test(line) &&
+            /mcp\.json|settings\.json|mcp_config\.json/.test(line),
+        );
+      expect(wroteMcpLines).toEqual([]);
       expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
     } finally {
       await removeTree(dir);
