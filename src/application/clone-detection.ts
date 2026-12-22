@@ -61,14 +61,6 @@ export function isCloneMarkerToken(token: string): boolean {
   return token === "/" || token === "hole" || token.startsWith("f:");
 }
 
-/**
- * Last line of the token at `index`. A close directly after it means that the
- * token has no children, and the close carries the line where its node ends.
- */
-function tokenEndLine(stream: CloneStream, index: number): number {
-  return stream.lines[stream.tokens[index + 1] === "/" ? index + 1 : index]!;
-}
-
 /** One occurrence of a repeated run. `tokenStart` is 0-based in the file. */
 export interface CloneInstance {
   filePath: string;
@@ -291,6 +283,8 @@ interface Candidate {
   positions: number[];
   /** Offset from the trimmed start to the last code token (inclusive). */
   lastCodeOffset: number;
+  /** Whether every occurrence shares the token after the last code token. */
+  sharesNextToken: boolean;
 }
 
 function instanceKey(owner: number, offset: number): string {
@@ -404,6 +398,7 @@ export function detectClones(
       tokenLength: codeLength,
       positions,
       lastCodeOffset: last - first,
+      sharesNextToken: last + 1 < interval.depth,
     });
   }
 
@@ -446,10 +441,13 @@ export function detectClones(
         tokenStart + candidate.lastCodeOffset,
         stream.lines.length - 1,
       );
+      // A close directly after a token carries the line where that token ends.
+      const endsWithClose =
+        candidate.sharesNextToken && stream.tokens[lastToken + 1] === "/";
       return {
         filePath: stream.filePath,
         lineStart: stream.lines[tokenStart]!,
-        lineEnd: tokenEndLine(stream, lastToken),
+        lineEnd: stream.lines[endsWithClose ? lastToken + 1 : lastToken]!,
         tokenStart,
         tokenLength: candidate.tokenLength,
       };

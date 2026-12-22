@@ -180,26 +180,35 @@ describe("clone detection is opt-in", () => {
     }
   });
 
-  it("ends a span at the last shared line when it stops at the start of a function (#413)", async () => {
-    const withTail = (name: string, tail: string) =>
-      `${FILE_A.replace("summariseA", name)}export function ${name}Tail() {\n${tail}}\n`;
-    const root = makeRoot({
-      "a.ts": withTail("one", "  first();\n  second();\n  third();\n"),
-      "b.ts": withTail("two", "  while (true) break;\n"),
-    });
-    try {
-      const { db } = await indexRoot(root, {
-        include: ["**/*.ts"],
-        clones: { enabled: true },
+  it.each([
+    [
+      "a function",
+      "function first() {\n  a();\n  b();\n}",
+      "function second() {\n  c();\n}",
+    ],
+    ["an empty object", "register({\n\n\n});", "register({ name: 1 });"],
+  ])(
+    "ends a span on the line where %s starts, if the copies differ after that (#413)",
+    async (_kind, tailA, tailB) => {
+      const root = makeRoot({
+        "a.ts": `${FILE_A}${tailA}\n`,
+        "b.ts": `${FILE_A.replace("summariseA", "other")}${tailB}\n`,
       });
-      const last = withTail("one", "").trimEnd().split("\n").length - 1;
-      for (const row of cloneRecipeRows(db)) {
-        expect(row.line_end).toBeLessThanOrEqual(last);
+      try {
+        const { db } = await indexRoot(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        });
+        const tailLine = FILE_A.split("\n").length;
+        expect(cloneRecipeRows(db).map((row) => row.line_end)).toEqual([
+          tailLine,
+          tailLine,
+        ]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it("never reports spans under the configured token floor", async () => {
     const root = makeRoot({ "short.ts": SHORT_CLONES });
