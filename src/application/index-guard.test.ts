@@ -626,6 +626,232 @@ describe("MCP transports", () => {
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("full");
   }, 120_000);
 
+  it("answers MCP affected for a deleted file that is still imported", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("src/a.ts", "export const a = 1;\n");
+    write("src/b.ts", 'import { a } from "./a";\nexport const b = a;\n');
+    write(
+      "test/b.test.ts",
+      'import { b } from "../src/b";\nimport { test } from "bun:test";\ntest("b", () => { b; });\n',
+    );
+    rmSync(join(root, "src", "a.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", { paths: ["src/a.ts"] });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual([
+      {
+        test_path: "test/b.test.ts",
+        impact_depth: 2,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
+  }, 120_000);
+
+  it("honours test_glob_only over MCP affected", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("src/price.ts", "export const price = 1;\n");
+    write(
+      "test/price-contract.ts",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\nexport function contract() { test("c", () => { price; }); }\n',
+    );
+    write(
+      "test/price.test.ts",
+      'import { contract } from "./price-contract";\ncontract();\n',
+    );
+    write(
+      "test/price.test.mjs",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\ntest("p", () => { price; });\n',
+    );
+    init({ autoIndex: true });
+
+    const defaultsOnly = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob_only: true,
+    });
+    expect(defaultsOnly.isError).toBe(false);
+    expect(
+      (defaultsOnly.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/price.test.mjs", "test/price.test.ts"]);
+
+    const globOnly = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob: "*.test.ts",
+      test_glob_only: true,
+    });
+    expect(globOnly.isError).toBe(false);
+    expect(
+      (globOnly.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/price.test.ts"]);
+
+    const byDefault = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob: "*.test.ts",
+    });
+    expect(byDefault.isError).toBe(false);
+    expect(
+      (byDefault.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual([
+      "test/price-contract.ts",
+      "test/price.test.mjs",
+      "test/price.test.ts",
+    ]);
+  }, 120_000);
+
+  it("answers MCP affected for a deleted file reached through a tsconfig alias", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    rmSync(join(root, "test"), { recursive: true, force: true });
+    rmSync(join(root, "tsconfig.json"), { force: true });
+    write("package.json", "{}\n");
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: { "@db": ["src/store/client.ts"] },
+        },
+      }),
+    );
+    write("src/store/client.ts", "export const client = 1;\n");
+    write(
+      "src/use-db.ts",
+      'import { client } from "@db";\nexport const useDb = client;\n',
+    );
+    write(
+      "test/use-db.test.ts",
+      'import { useDb } from "../src/use-db";\nimport { test } from "bun:test";\ntest("u", () => { useDb; });\n',
+    );
+    rmSync(join(root, "src", "store", "client.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", {
+      paths: ["src/store/client.ts"],
+    });
+    expect(result.isError).toBe(false);
+    expect(
+      (result.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/use-db.test.ts"]);
+  }, 120_000);
+
+  it("selects a declared testReads test over MCP affected", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("src/price.ts", "export const price = 1;\n");
+    write(
+      "test/source-scan.test.ts",
+      'import { test, expect } from "bun:test";\nimport { readFileSync } from "node:fs";\ntest("no TODO", () => { expect(readFileSync("src/price.ts", "utf8")).not.toContain("TODO"); });\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(root, {
+        autoIndex: true,
+        testReads: [
+          { test: "test/source-scan.test.ts", globs: ["src/**"] },
+          { test: "test/missing.test.ts", globs: ["nope/**"] },
+        ],
+      }),
+    );
+    configureResolver(getProjectRoot(), getTsconfigPath());
+
+    const result = await callTool("affected", { paths: ["src/price.ts"] });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual([
+      {
+        test_path: "test/source-scan.test.ts",
+        impact_depth: 1,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    const summary = affectedSummary(result.blocks);
+    expect(summary?.coverage?.coverage).toBe("partial");
+    expect(summary?.warnings).toHaveLength(2);
+    expect(summary?.warnings?.[0]).toContain("test/missing.test.ts");
+    // testReads warnings ride the general warning block, not graph_warning.
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.startsWith("@codemap/warning\n") &&
+          text.includes("testReads") &&
+          text.includes("test/missing.test.ts"),
+      ),
+    ).toBe(true);
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.startsWith("@codemap/graph_warning\n") &&
+          text.includes("testReads"),
+      ),
+    ).toBe(false);
+
+    // The same warnings arrive with an empty change set.
+    const empty = await callTool("affected", { paths: [] });
+    expect(empty.isError).toBe(false);
+    expect(empty.payload).toEqual([]);
+    expect(
+      empty.blocks.some(
+        (text) =>
+          text.startsWith("@codemap/warning\n") &&
+          text.includes("test/missing.test.ts"),
+      ),
+    ).toBe(true);
+    expect(affectedSummary(empty.blocks)?.warnings?.length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("reports unresolved in the MCP summary for an unmappable bare specifier", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    rmSync(join(root, "test"), { recursive: true, force: true });
+    write("src/gone.ts", "export const gone = 1;\n");
+    write(
+      "src/uses-gone.ts",
+      'import { gone } from "./gone";\nexport const usesGone = gone;\n',
+    );
+    write(
+      "test/uses-gone.test.ts",
+      'import { usesGone } from "../src/uses-gone";\nimport { test } from "bun:test";\ntest("u", () => { usesGone; });\n',
+    );
+    write(
+      "src/uses-missing.ts",
+      'import { x } from "@missing/pkg";\nexport const usesMissing = x;\n',
+    );
+    rmSync(join(root, "src", "gone.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", { paths: ["src/gone.ts"] });
+    expect(result.isError).toBe(false);
+    expect(
+      (result.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/uses-gone.test.ts"]);
+    const summary = affectedSummary(result.blocks);
+    expect(summary?.terminated_by).toBe("unresolved");
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.includes("may be incomplete") && text.includes("@missing/pkg"),
+      ),
+    ).toBe(true);
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {

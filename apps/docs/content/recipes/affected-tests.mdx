@@ -33,9 +33,9 @@ If codemap fails, for example because a shallow checkout has no `origin/main`, t
 
 What `"exhausted"` doesn't cover:
 
-- It covers imports only. A test that reads a file instead of importing it is not in the list, so also run everything when a config, SQL or fixture file changes.
+- It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
 - It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
-- Files that still import a deleted file aren't found. Also run everything when a changed file was deleted and something may still import it.
+- After a deletion, an importer whose bare specifier no project mapping expands (an alias from a tsconfig this matcher does not read, a package `extends`, a nested package.json `main`) can be missed. Those runs report `terminated_by: "unresolved"` instead of `"exhausted"` and warn that the result may be incomplete.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
 
@@ -55,10 +55,21 @@ What `"exhausted"` doesn't cover:
 | ------------------- | ----------------------------------------------------------------------------------------- |
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
-| `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
+| `terminated_by`     | `"depth"` when `max_depth` left files unvisited, `"unresolved"` when a deleted file's importer could not be mapped, else `"exhausted"` |
 | `coverage`          | How much of the repo is indexed: files indexed, files in total, and `anchor_count`, the number of files a scoped index was built for. Without a usable index, only the changed files and what imports them are indexed, and it reports `"partial"`. An old full index is refreshed first. Both need automatic indexing (`autoIndex`, on by default) |
+| `warnings`          | Present when part of the answer could not be mapped, or a `testReads` entry is broken; names each broken entry |
 
 Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
+
+## Declare tests that read files
+
+The import walk can't see a test that reads a file instead of importing it — source scans, snapshot comparisons, SQL or JSON fixtures. Declare the link in `.codemap/config.json`:
+
+```json
+{ "testReads": [{ "test": "test/source-scan.test.ts", "globs": ["src/**"] }] }
+```
+
+When a changed file matches a glob, the test is selected at depth 1 — also when the changed file is deleted or was never indexed. Globs use SQLite `GLOB` syntax (`*` matches `/` too). The links are used by `affected` only; no dependency edges are written, so cycles, boundary rules and fan-in stay the same. An entry whose test file or glob matches nothing warns — on stderr, in the MCP/HTTP warning and in the summary `warnings` — but never fails the run.
 
 ## Recipe form
 
@@ -75,7 +86,8 @@ Multiple paths for `query_recipe` / recipe params are joined with ASCII RS (char
 | Param           | Required | Default | Notes                                                                 |
 | --------------- | -------- | ------- | --------------------------------------------------------------------- |
 | `changed_files` | yes      | —       | Project-relative paths (RS-delimited when multiple)                   |
-| `test_glob`     | no       | —       | SQLite `GLOB` on `files.path`; **replaces** default `*.test.*` / `*.spec.*` suffix globs when set. Empty string keeps `test_suites` only. |
+| `test_glob`     | no       | —       | SQLite `GLOB` on `files.path`; **replaces** default `*.test.*` / `*.spec.*` suffix globs when set. Empty string keeps `test_suites` only (nothing when `test_glob_only` is true). |
+| `test_glob_only` | no      | `false` | Return only files matching `test_glob` (or the default suffixes when omitted), excluding files the index knows only as test suites. CLI: `--test-glob-only` or `--params test_glob_only=true` |
 | `max_depth`     | no       | `50`    | Max reverse-dependency hops (`0` = only directly-changed test files)  |
 
 ## Rows

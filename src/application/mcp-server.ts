@@ -30,7 +30,10 @@ import {
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
-import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
+import {
+  GRAPH_WARNING_MCP_PREFIX,
+  WARNING_MCP_PREFIX,
+} from "./resolution-coverage";
 import {
   decodeEscapes,
   readResource,
@@ -174,6 +177,12 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       content.push({
         type: "text",
         text: `${GRAPH_WARNING_MCP_PREFIX}${r.warning}`,
+      });
+    }
+    if (r.generalWarning !== undefined) {
+      content.push({
+        type: "text",
+        text: `${WARNING_MCP_PREFIX}${r.generalWarning}`,
       });
     }
     if (r.affectedSummary !== undefined) {
@@ -473,7 +482,7 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
     "affected",
     withToolAnnotations("affected", {
       description:
-        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, else `exhausted`.",
+        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, else `exhausted`.",
       inputSchema: affectedArgsSchema,
     }),
     async (args) => wrapToolResult(await handleAffected(args, opts.root)),

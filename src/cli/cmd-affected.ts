@@ -30,6 +30,7 @@ export interface AffectedOpts {
   changedPaths: string[];
   testGlob: string | undefined;
   maxDepth: number | undefined;
+  testGlobOnly?: boolean | undefined;
   json: boolean;
   /** Print `{matches, summary}` instead of the row array. Needs `json`. */
   withSummary?: boolean | undefined;
@@ -55,7 +56,7 @@ export async function readChangedPathsFromStdin(): Promise<string[]> {
 }
 
 export function printAffectedCmdHelp(): void {
-  console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--no-auto-index] [--json [--with-summary]] [<path>...]
+  console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
 List test files transitively impacted by changed source files (reverse BFS on
 \`dependencies\`). Output is file paths only — CI composes the runner command.
@@ -71,7 +72,12 @@ Path sources (first match wins):
 
 Flags:
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
-                        max_depth. changed_files is built automatically.
+                        max_depth, test_glob_only. changed_files is built
+                        automatically.
+  --test-glob-only      Return only files matching test_glob (or the default
+                        *.test.* / *.spec.* suffixes), excluding files the
+                        index knows only as test suites. Same as
+                        --params test_glob_only=true.
   --no-auto-index       Read the existing index without building or refreshing it.
                         A partial index answers only a plan it already covers;
                         anything else refuses with the \`codemap --full\` hint, and
@@ -103,6 +109,7 @@ export function parseAffectedRest(rest: string[]):
       positionalPaths: string[];
       testGlob: string | undefined;
       maxDepth: number | undefined;
+      testGlobOnly?: boolean | undefined;
       json: boolean;
       withSummary?: true | undefined;
       noAutoIndex: true | undefined;
@@ -119,6 +126,7 @@ export function parseAffectedRest(rest: string[]):
   let changedSince: string | undefined;
   let testGlob: string | undefined;
   let maxDepth: number | undefined;
+  let testGlobOnly: boolean | undefined;
   let json = false;
   let withSummary: true | undefined;
   let noAutoIndex: true | undefined;
@@ -140,6 +148,10 @@ export function parseAffectedRest(rest: string[]):
     }
     if (a === "--no-auto-index") {
       noAutoIndex = true;
+      continue;
+    }
+    if (a === "--test-glob-only") {
+      testGlobOnly = true;
       continue;
     }
     if (a === "--changed-since") {
@@ -177,6 +189,15 @@ export function parseAffectedRest(rest: string[]):
             };
           }
           maxDepth = n;
+        } else if (key === "test_glob_only") {
+          if (value === "true" || value === "1") testGlobOnly = true;
+          else if (value === "false" || value === "0") testGlobOnly = false;
+          else {
+            return {
+              kind: "error",
+              message: `codemap affected: --params test_glob_only="${value}" must be true or false.`,
+            };
+          }
         } else if (key === "changed_files") {
           return {
             kind: "error",
@@ -186,7 +207,7 @@ export function parseAffectedRest(rest: string[]):
         } else if (key.length > 0) {
           return {
             kind: "error",
-            message: `codemap affected: unknown --params key "${key}" (supported: test_glob, max_depth).`,
+            message: `codemap affected: unknown --params key "${key}" (supported: test_glob, max_depth, test_glob_only).`,
           };
         }
       }
@@ -223,6 +244,7 @@ export function parseAffectedRest(rest: string[]):
     positionalPaths,
     testGlob,
     maxDepth,
+    testGlobOnly,
     json,
     withSummary,
     noAutoIndex,
@@ -277,6 +299,9 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
         scope: buildRecipeScope("affected-tests", {
           changed_files: joinChangedPaths(opts.changedPaths),
           ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
+          ...(opts.testGlobOnly !== undefined
+            ? { test_glob_only: opts.testGlobOnly }
+            : {}),
           ...(planDepth !== undefined ? { max_depth: planDepth } : {}),
         }),
         ...(opts.noAutoIndex === true ? { noAutoIndex: true } : {}),
@@ -313,6 +338,7 @@ function runRecipeAndPrintRows(opts: AffectedOpts): void {
     changedPaths: opts.changedPaths,
     testGlob: opts.testGlob,
     maxDepth: opts.maxDepth,
+    testGlobOnly: opts.testGlobOnly,
   });
   if (!result.ok) {
     throw new Error(result.error);
@@ -326,6 +352,9 @@ function runRecipeAndPrintRows(opts: AffectedOpts): void {
   const rows = result.rows;
   if (result.warning !== undefined) {
     console.error(result.warning);
+  }
+  if (result.generalWarning !== undefined) {
+    console.error(result.generalWarning);
   }
 
   if (opts.json) {
@@ -392,6 +421,7 @@ export async function runAffectedFromParsed(opts: {
     changedPaths: pathsResult.paths,
     testGlob: opts.parsed.testGlob,
     maxDepth: opts.parsed.maxDepth,
+    testGlobOnly: opts.parsed.testGlobOnly,
     json: opts.parsed.json,
     withSummary: opts.parsed.withSummary,
     noAutoIndex: opts.parsed.noAutoIndex,

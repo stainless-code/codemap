@@ -161,7 +161,10 @@ export type ToolResult =
       ok: true;
       format: "json";
       payload: unknown;
+      /** Graph-channel warning (imports mostly unresolved). */
       warning?: string;
+      /** General warning that is not about the import graph. */
+      generalWarning?: string;
       affectedSummary?: AffectedSummary;
     }
   | { ok: true; format: "sarif"; payload: string }
@@ -230,12 +233,14 @@ const ok = (
   payload: unknown,
   warning?: string,
   affectedSummary?: AffectedSummary,
+  generalWarning?: string,
 ): ToolResult => ({
   ok: true,
   format: "json",
   payload,
   ...(warning !== undefined ? { warning } : {}),
   ...(affectedSummary !== undefined ? { affectedSummary } : {}),
+  ...(generalWarning !== undefined ? { generalWarning } : {}),
 });
 const err = (error: string, status: 400 | 404 | 500 = 400): ToolResult => ({
   ok: false,
@@ -1429,6 +1434,7 @@ export const affectedArgsSchema = {
   changed_since: z.string().optional(),
   test_glob: z.string().optional(),
   max_depth: z.number().int().nonnegative().optional(),
+  test_glob_only: z.boolean().optional(),
 };
 
 export interface AffectedArgs {
@@ -1436,6 +1442,7 @@ export interface AffectedArgs {
   changed_since?: string;
   test_glob?: string;
   max_depth?: number;
+  test_glob_only?: boolean;
 }
 
 export async function handleAffected(
@@ -1459,6 +1466,7 @@ export async function handleAffected(
         changedPaths,
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
+        testGlobOnly: args.test_glob_only,
       });
       if (!result.ok) {
         return err(result.error, result.kind === "internal" ? 500 : undefined);
@@ -1471,7 +1479,7 @@ export async function handleAffected(
         maxDepth: args.max_depth,
         tests: result.rows.length,
       });
-      return ok(result.rows, result.warning, summary);
+      return ok(result.rows, result.warning, summary, result.generalWarning);
     };
 
     if (changedPaths.length === 0) return run();
@@ -1491,6 +1499,9 @@ export async function handleAffected(
     const scope = buildRecipeScope("affected-tests", {
       changed_files: joinChangedPaths(changedPaths),
       ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
+      ...(args.test_glob_only !== undefined
+        ? { test_glob_only: args.test_glob_only }
+        : {}),
       max_depth: affectedMaxDepth(args.max_depth) + 1,
     });
     return await withPreparedQuery(run, scope);
