@@ -19,9 +19,7 @@ function fail(message: string): never {
 }
 
 function usage(): never {
-  console.error(
-    "usage: bun scripts/agent-eval/check-citations.ts <project-dir>",
-  );
+  console.error("usage: check-citations.ts <project-dir>");
   process.exit(2);
 }
 
@@ -32,12 +30,10 @@ if (!existsSync(projectDir) || !statSync(projectDir).isDirectory()) usage();
 
 const reportPath = join(projectDir, REPORT);
 const surfacePath = join(projectDir, SURFACE);
-if (!existsSync(reportPath)) {
+if (!existsSync(reportPath))
   fail(`no report: ${REPORT} was not found in ${projectDir}.`);
-}
-if (!existsSync(surfacePath)) {
+if (!existsSync(surfacePath))
   fail(`no surface: ${SURFACE} was not found in ${projectDir}.`);
-}
 
 const result = spawnSync(
   process.execPath,
@@ -54,9 +50,8 @@ const result = spawnSync(
   ],
   { encoding: "utf8" },
 );
-if (result.error !== undefined) {
+if (result.error !== undefined)
   fail(`verify could not run: ${result.error.message}.`);
-}
 
 const stdout = result.stdout.trim();
 let output: VerifyOutput | undefined;
@@ -76,7 +71,7 @@ if (
   console.log(`ok: ${counts.total} citation(s) valid.`);
 } else if (result.status === 1 && counts !== undefined) {
   fail(
-    `${counts.total} citation(s) failed: ${counts.stale} stale, ${counts.unknown} unknown.`,
+    `${counts.stale + counts.unknown} of ${counts.total} citation(s) failed: ${counts.stale} stale, ${counts.unknown} unknown.`,
   );
 } else if (
   result.status === 2 &&
