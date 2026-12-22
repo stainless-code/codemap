@@ -59,7 +59,7 @@ it("reads gate rows and file hashes from one snapshot", async () => {
   }
 });
 
-it("still runs a query that needs no tables before the first index", () => {
+it("refuses a missing index by name even for a query that needs no tables", () => {
   root = mkdtempSync(join(tmpdir(), "codemap-gate-noindex-"));
   mkdirSync(join(root, ".codemap"));
   writeFileSync(join(root, "package.json"), '{"name":"x"}\n');
@@ -82,8 +82,10 @@ it("still runs a query that needs no tables before the first index", () => {
     [process.execPath, ENTRY, "--root", root, "gate", "--json"],
     { env: { ...process.env } },
   );
-  expect(run.exitCode, run.stderr.toString()).toBe(0);
+  expect(run.exitCode, run.stderr.toString()).toBe(1);
   const result = JSON.parse(run.stdout.toString());
-  expect(result.status).toBe("pass");
-  expect(result.gates[0].count).toBe(1);
+  expect(result.error).toContain("codemap gate: no index");
+  expect(result.error).toContain("codemap --full");
+  expect(result.error).toContain("autoIndex");
+  expect(result.status).toBeUndefined();
 });

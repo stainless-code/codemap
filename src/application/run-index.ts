@@ -610,7 +610,7 @@ export function runCodemapIndexIfNeeded<T>(
     db: CodemapDatabase,
     context: IndexContext,
   ) => "full" | "incremental" | undefined,
-  read: (result: IndexResult | null) => T,
+  read: (result: IndexResult | null) => T | Promise<T>,
 ): Promise<T> {
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
@@ -638,7 +638,8 @@ export function runCodemapIndexIfNeeded<T>(
       } finally {
         closeDb(db);
       }
-      return read(result);
+      // Awaited so an async reader keeps the queue slot and lock until it finishes.
+      return await read(result);
     } finally {
       release();
     }
