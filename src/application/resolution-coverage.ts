@@ -1,11 +1,12 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 import { z } from "zod";
 
-import type { CodemapDatabase } from "../db";
+import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
+import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 
 /**
@@ -24,6 +25,9 @@ import { getProjectRoot, getTsconfigPath } from "../runtime";
  * aliases, and package self-references count as unresolved. Other bare
  * specifiers count as external. Aliases include those inherited through
  * the configured tsconfig's `extends` chain.
+ *
+ * In a stylesheet, a missing `a.css` counts as unresolved too, unless a package
+ * with that name is installed.
  */
 
 export interface UnresolvedSpecifier {
@@ -103,8 +107,12 @@ export function computeResolutionCoverage(
   };
 
   const rows = db
-    .query<{ source: string; resolved_path: string | null; indexed: number }>(
-      `SELECT i.source AS source,
+    .query<
+      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & {
+        indexed: number;
+      }
+    >(
+      `SELECT i.file_path AS file_path, i.source AS source,
               i.resolved_path AS resolved_path,
               CASE WHEN f.path IS NULL THEN 0 ELSE 1 END AS indexed
          FROM imports i
@@ -131,7 +139,11 @@ export function computeResolutionCoverage(
       }
       continue;
     }
-    if (isExternalImportSpecifier(row.source, classifier)) {
+    const isExternal =
+      root !== null && isStylesheet(row.file_path)
+        ? isExternalCssImport(row.source, join(root, row.file_path), classifier)
+        : isExternalImportSpecifier(row.source, classifier);
+    if (isExternal) {
       external++;
       continue;
     }
@@ -445,6 +457,24 @@ export function isExternalImportSpecifier(
     return false;
   }
   return true;
+}
+
+function isExternalCssImport(
+  source: string,
+  importerPath: string,
+  context: SpecifierClassifierContext,
+): boolean {
+  if (source.startsWith("//")) return true;
+  const bareFile = /^([^@/#~:?]+\.css)(?:[?#]|$)/i.exec(source)?.[1];
+  return bareFile === undefined
+    ? isExternalImportSpecifier(source, context)
+    : isInstalledPackage(bareFile, dirname(importerPath));
+}
+
+function isInstalledPackage(name: string, directory: string): boolean {
+  if (existsSync(join(directory, "node_modules", name))) return true;
+  const parent = dirname(directory);
+  return parent !== directory && isInstalledPackage(name, parent);
 }
 
 function matchesPathAlias(

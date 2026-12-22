@@ -62,7 +62,7 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
-import { getRuntimeModuleResolver } from "../resolver";
+import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
   getCodemapConfig,
@@ -530,9 +530,8 @@ function refreshUnchangedModuleEdges(
   const resolveLocal = resolver.createLocalModuleResolver();
   for (const { candidates, update, resolve } of [
     {
-      // CSS @imports use line zero and are always stored unresolved.
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
-                   WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
+                   WHERE resolved_path IS NULL OR ? OR file_path LIKE '%.css'`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
@@ -555,8 +554,10 @@ function refreshUnchangedModuleEdges(
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
-      if (!target) continue;
-      if (
+      if (isStylesheet(row.file_path)) {
+        if (target === row.resolved_path) continue;
+      } else if (
+        !target ||
         !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
       ) {
         continue;
@@ -709,7 +710,13 @@ function insertParsedResults(
 
           {
             const cssImportRows = cssImportRowsFor(parsed.relPath, parsed);
+            const deps = resolver.resolveImports(
+              join(root, parsed.relPath),
+              cssImportRows,
+              indexedPaths,
+            );
             if (cssImportRows.length) insertImports(db, cssImportRows);
+            if (deps.length) insertDependencies(db, deps);
           }
         } else {
           const absPath = join(root, parsed.relPath);
