@@ -205,8 +205,7 @@ function proxyEnvName(): string | undefined {
 }
 
 function nodeUseEnvProxySet(): boolean {
-  const value = process.env.NODE_USE_ENV_PROXY;
-  return value !== undefined && value.trim() !== "";
+  return process.env.NODE_USE_ENV_PROXY === "1";
 }
 
 function splitNoProxyEntry(entry: string): {

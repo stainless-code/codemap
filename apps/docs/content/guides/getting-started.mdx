@@ -17,6 +17,8 @@ Experimental — the API may change between minor releases. Pin your version.
 
 ## Install
 
+With npm or Bun — the `codemap` command runs on Node `>=22.12.0`. With only Bun (`>=1.0.31`), use the `bunx` form below:
+
 ```package-install
 npm i -D @stainless-code/codemap
 ```
@@ -27,13 +29,29 @@ Or run the published binary without adding a dependency — same CLI either way:
 npx @stainless-code/codemap
 ```
 
-Or with Homebrew on macOS or Linux — Node comes with the formula as a dependency:
+With Homebrew on macOS or Linux — Node comes with the formula as a dependency:
 
 ```bash
 brew install stainless-code/tap/codemap
 ```
 
-**Engines:** Node `^20.19.0 || >=22.12.0` and/or Bun `>=1.0.31`.
+Or with the standalone installer — no Node or Bun needed. On macOS (Apple silicon and Intel) and Linux (x64 and arm64, glibc):
+
+```bash
+curl -fsSL https://stainless-code.com/codemap/install.sh | sh
+```
+
+On Windows x64 (ARM64 runs the x64 build through emulation):
+
+```powershell
+irm https://stainless-code.com/codemap/install.ps1 | iex
+```
+
+`install.sh` needs curl, tar, find, cmp, and `sha256sum` or `shasum`; `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7.
+
+The installer puts `codemap` in `~/.codemap-cli` (`%LOCALAPPDATA%\codemap-cli` on Windows) and adds that folder to your PATH if it is missing — fish users get a printed `fish_add_path` command instead of a PATH edit. Pin a version with `CODEMAP_VERSION` (for example `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.12.0 sh`, or `$env:CODEMAP_VERSION = '0.12.0'` before the PowerShell one-liner). Choose another folder with `CODEMAP_INSTALL`. Uninstall with `curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall`; for a custom folder, name it again: `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall`. In PowerShell, uninstall with the script's `-Uninstall` switch, which leaves nothing set in your session: `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall`. If this site is down, both installers are also release assets under `releases/latest/download/`.
+
+The npm package `codemap` and the Homebrew formula `codemap` without the `stainless-code` prefix are other projects.
 
 ## Pin a version for the project
 

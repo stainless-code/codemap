@@ -176,7 +176,7 @@ Three **mutually exclusive** CLI entry shapes; all converge on `applyDiffPayload
 
 **Fixpoint (recipe transport only):** `--until-empty` / MCP `until_empty` on `apply` + `--max-passes` / `max_passes` (default 10) run `runApplyUntilEmpty` — dry-run probe → apply → targeted reindex of touched files → repeat until zero rows, conflicts, or cap; envelope adds `passes` and `terminated_by` ∈ `{empty, cap, conflicts, complete}`. Requires a recipe id (CLI) or `recipe` (MCP) — not on `apply_rows` / `apply_diff_input`.
 
-**Git commit after apply:** `--commit "<msg>"` / `commit_message` on recipe `apply` and `apply_diff_input` runs `git add -- <touched>` + `git commit` after a clean apply (stderr / tool `{error}` on git failure; apply still succeeded). With `--until-empty` / `until_empty`, commit runs only when `terminated_by === "empty"` (not on `cap` / `conflicts`); fixpoint passes merge all touched paths into `files` before staging.
+**Git commit after apply:** `--commit "<msg>"` / `commit_message` on recipe `apply` and `apply_diff_input` runs `git add -- <touched>` + `git commit` after a clean apply (stderr / tool `{error}` on git failure; apply still succeeded). Before writing, the engine hands the canonical files it resolved to write to a `beforeWrite` guard that refuses the run (naming the files) when any has uncommitted staged or unstaged changes, so user lines are never swept in; paths are mapped through `git rev-parse --show-prefix` and fed to git via `--pathspec-from-file=- --pathspec-file-nul` under the scrubbed git environment. With `--until-empty` / `until_empty`, files earlier passes of the same run wrote are excluded from that check; a later pass reaching a dirty file stops without committing and names the already-written files. Commit runs only when `terminated_by === "empty"` (not on `cap` / `conflicts`); fixpoint passes merge all touched paths into `files` before staging. A `git add` / commit failure reports the edits on disk and lists the files with git's message, exit code, or spawn error.
 
 **diff-json preview:** each emitted hunk includes `ambiguity_count` (occurrences of `before_pattern` on the line that no row claimed); warnings when `> 0` — mirrors the apply engine's column-addressed behaviour. Rows sharing a line collapse into one hunk showing every edit.
 
@@ -1076,6 +1076,31 @@ set's import specifiers once, then repeats the importer prefilter
 recipe's depth param. Repeating is what follows barrel files: a barrel imports
 the anchor, and the next hop resolves the barrel's own specifiers. `--print-plan`
 shows the same closure without writing anything.
+
+Symbol-anchored plans are scoped for the bundled recipes whose rows each come
+from parsing one file, matched by `<name column> = ?`: `find-symbol-definitions`,
+`find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`,
+`find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and
+`deprecated-usages` (`MENTIONS_ONLY_RECIPES` in
+`src/application/query-recipes.ts`). Nothing in another file can change such a
+row, so the files that contain the name as a whole word are the complete plan,
+with no import hop. Character escapes (`t\u0061rget`) are read as the character
+they stand for. Everything else indexes fully:
+
+- `find-symbol-references` and `migrate-deprecated` read bindings, which follow
+  imports. A file that imports an aliased re-export, or an `export *` barrel on
+  the way, never contains the name.
+- `symbol-neighborhood`, `type-ancestors`, and `type-descendants` walk a graph.
+- A project recipe has its own SQL, also when it reuses a bundled id.
+- `default` (`import x from "…"` is stored under that name without spelling it)
+  and names that are not plain identifiers.
+- A name that more than 200 files and more than a quarter of the repo mention:
+  a full index takes about as long and answers later runs too.
+
+A later symbol run on the partial index also checks every other file the index
+holds, so a file that dropped the name, or is gone, loses its old rows. When the
+index holds a file that still exists but is no longer included, the run indexes
+fully.
 
 An anchor deleted from disk before the first index has no `dependencies` edge to
 walk, and the resolver, which reads the filesystem, cannot confirm its importers.

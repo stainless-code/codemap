@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { enrichQueryError } from "./query-errors";
 import { handleQuery, handleQueryRecipe } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -58,6 +59,18 @@ const cases = [
     name: "multiple statements",
     sql: "SELECT 1; SELECT 2",
     hint: "query_batch",
+    built: true,
+  },
+  {
+    name: "CTE that writes",
+    sql: "WITH x AS (SELECT 1) INSERT INTO files(path) SELECT * FROM x",
+    hint: "read-only",
+    built: true,
+  },
+  {
+    name: "dash banner over unknown column",
+    sql: `--${"-".repeat(5000)}\nSELECT nosuchcolumn FROM files`,
+    hint: "no such column",
     built: true,
   },
   {
@@ -213,3 +226,67 @@ for (const [args, json] of [
     }
   });
 }
+
+describe("read-only driver-error translation", () => {
+  const WITH_WRITE = "WITH x AS (SELECT 1) DELETE FROM t";
+
+  it("translates both drivers' write refusals for ad-hoc WITH writes", () => {
+    for (const message of [
+      "This statement does not return data. Use run() instead",
+      "attempt to write a readonly database",
+    ]) {
+      expect(
+        enrichQueryError(message, undefined, WITH_WRITE, { adHoc: true }),
+      ).toContain("read-only");
+    }
+  });
+
+  it("keeps the driver words for non-ad-hoc and non-WITH statements", () => {
+    const msg = "attempt to write a readonly database";
+    expect(enrichQueryError(msg, undefined, WITH_WRITE)).toBe(msg);
+    expect(
+      enrichQueryError(msg, undefined, "SELECT * FROM files", { adHoc: true }),
+    ).toBe(msg);
+  });
+
+  it("keeps a real disk I/O error unchanged, including for PRAGMA reads", () => {
+    expect(
+      enrichQueryError("disk I/O error", undefined, "SELECT * FROM files", {
+        adHoc: true,
+      }),
+    ).toBe("disk I/O error");
+    expect(
+      enrichQueryError(
+        "disk I/O error",
+        undefined,
+        "PRAGMA table_info(files)",
+        {
+          adHoc: true,
+        },
+      ),
+    ).toBe("disk I/O error");
+    expect(
+      enrichQueryError(
+        "unable to open database file",
+        undefined,
+        "PRAGMA journal_mode = DELETE",
+        { adHoc: true },
+      ),
+    ).toBe("unable to open database file");
+  });
+
+  it("answers at once under a long dash-banner comment", () => {
+    const sql = `--${"-".repeat(5000)}\nSELECT nosuchcolumn FROM files`;
+    const start = Date.now();
+    const out = enrichQueryError(
+      "no such column: nosuchcolumn",
+      undefined,
+      sql,
+      {
+        adHoc: true,
+      },
+    );
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(out).toContain("no such column");
+  });
+});

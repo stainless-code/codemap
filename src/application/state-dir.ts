@@ -35,16 +35,16 @@ export interface ResolveStateDirOpts {
   env?: string | undefined;
 }
 
-/**
- * Resolve the absolute `<state-dir>` per plan §D7. Precedence:
- * (1) `--state-dir <path>`, (2) `CODEMAP_STATE_DIR`, (3) `<root>/.codemap`.
- * Relative paths resolve against `root`. Returns absolute.
- */
 function cleanStateDirValue(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
+/**
+ * Resolve the absolute `<state-dir>` per plan §D7. Precedence:
+ * (1) `--state-dir <path>`, (2) `CODEMAP_STATE_DIR`, (3) `<root>/.codemap`.
+ * Relative paths resolve against `root`. Returns absolute.
+ */
 export function resolveStateDir(opts: ResolveStateDirOpts): string {
   const raw =
     cleanStateDirValue(opts.cliFlag) ??
