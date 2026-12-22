@@ -21,8 +21,8 @@ actions:
     command: codemap apply add-jsdoc-deprecated --params name={{name}},replacement={{replacement}},in_file={{in_file}} --dry-run --force
 ---
 
-Deprecation comment edit rows when marking an exported function as deprecated.
+Deprecation comment edit rows when marking a function declaration as deprecated.
 
-Prepends a one-line `@deprecated` JSDoc comment above `export function <name>` definitions.
+Prepends a one-line `@deprecated` JSDoc comment above the declaration line for top-level `function`, `async function`, `export function`, `export default function`, `declare function`, and generator declarations, using the exact source line so `apply` accepts the row. Arrow functions, `const`/`let` function expressions, and lines it cannot identify as a function declaration are left out (no row).
 
 Pair with `rename-preview` when renaming the symbol body.

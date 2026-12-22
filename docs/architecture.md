@@ -178,7 +178,7 @@ Three **mutually exclusive** CLI entry shapes; all converge on `applyDiffPayload
 
 **diff-json preview:** each emitted hunk includes `ambiguity_count` (occurrences of `before_pattern` on the line that no row claimed); warnings when `> 0` — mirrors the apply engine's column-addressed behaviour. Rows sharing a line collapse into one hunk showing every edit.
 
-**Bundled diff-shape recipes** (emit the row contract; inspect with `codemap query --recipe <id> --format diff-json`): `rename-preview` (includes member/namespaced JSX via `jsx_elements`), `migrate-import-source`, `replace-marker-kind` (`auto_fixable: true`); `stale-imports`, `migrate-deprecated`, `deprecated-usages`, `add-jsdoc-deprecated`, `migrate-jsx-prop` (`auto_fixable: false` — writes need `--force` unless allowlisted). Pair read `deprecated-symbols` with `migrate-deprecated` + `deprecated-usages`; `find-jsx-usages` with `migrate-jsx-prop`. Golden map: [`testing-coverage.md`](./testing-coverage.md).
+**Bundled diff-shape recipes** (emit the row contract; inspect with `codemap query --recipe <id> --format diff-json`): `rename-preview` (includes member/namespaced JSX via `jsx_elements`), `migrate-import-source`, `replace-marker-kind` (`auto_fixable: true`); `stale-imports`, `migrate-deprecated`, `deprecated-usages`, `add-jsdoc-deprecated`, `migrate-jsx-prop` (`auto_fixable: false` — writes need `--force` unless allowlisted). `add-jsdoc-deprecated` and `stale-imports` build whole-line replacements from the indexed `line_text` and specifier columns, so their `before_pattern` is the real source line; forms they cannot edit safely (arrow/const functions, multi-line imports, multiple unused names mixed with kept names, namespace/side-effect companions) get no row. Pair read `deprecated-symbols` with `migrate-deprecated` + `deprecated-usages`; `find-jsx-usages` with `migrate-jsx-prop`. Golden map: [`testing-coverage.md`](./testing-coverage.md).
 
 **Homonym-safe rename:** optional `define_in=<definition file_path>` on `rename-preview` anchors `target_symbols` and binding-resolved call/JSX sites (distinct from `in_file`, which only filters output row paths). Bare `old`/`new` still unions every same-named symbol. CLI shorthand: `codemap rename <old> <new> [--define-in <file_path>] [--in-file <prefix>] [--kind <k>]` → `apply rename-preview` (thin alias — same recipe + policy gates; see `codemap rename --help`).
 
@@ -368,6 +368,7 @@ All base tables use `STRICT` mode; **`source_fts`** is an FTS5 virtual table (no
 | is_async             | INTEGER    | 1 for async function-shaped symbols (`function`, `method`, arrow-assigned `function` kind)                                                                                                                                                                                                                                                                                                                                      |
 | is_generator         | INTEGER    | 1 for generator function-shaped symbols                                                                                                                                                                                                                                                                                                                                                                                         |
 | body_hash            | TEXT       | SHA-256 hex of canonicalized function **body** AST (identifiers → `$id`, literals → kind only, absent returns → `Literal:nullish`). Populated for function-shaped symbols when `body_line_count >= 2`; NULL otherwise. Powers `duplicates` recipe. Partial index `idx_symbols_body_hash`                                                                                                                                        |
+| line_text            | TEXT       | Exact source line at `line_start` (no line terminator), captured by the parser when the worker asks for edit-row source lines. Used by `add-jsdoc-deprecated` to emit a matching line replacement. NULL on older rows until the schema rebuild check runs once.                                                                                                                                                                 |
 
 ### `calls` — Function-scoped call edges, deduped per file (`STRICT`)
 
@@ -453,16 +454,18 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser.
 
-| Column        | Type       | Description                                                  |
-| ------------- | ---------- | ------------------------------------------------------------ |
-| id            | INTEGER PK | Auto-increment row id                                        |
-| file_path     | TEXT FK    | File containing the import                                   |
-| source        | TEXT       | Import specifier (e.g. `~/utils/date`, `react`)              |
-| kind          | TEXT       | `import` or `require`, selects package resolution            |
-| resolved_path | TEXT       | Resolved absolute → relative path (via `oxc-resolver`)       |
-| specifiers    | TEXT       | JSON array of imported names                                 |
-| is_type_only  | INTEGER    | 1 if `import type`                                           |
-| line_number   | INTEGER    | 1-based line of the statement (CSS `@import`: the rule line) |
+| Column        | Type       | Description                                                                       |
+| ------------- | ---------- | --------------------------------------------------------------------------------- |
+| id            | INTEGER PK | Auto-increment row id                                                             |
+| file_path     | TEXT FK    | File containing the import                                                        |
+| source        | TEXT       | Import specifier (e.g. `~/utils/date`, `react`)                                   |
+| kind          | TEXT       | `import` or `require`, selects package resolution                                 |
+| resolved_path | TEXT       | Resolved absolute → relative path (via `oxc-resolver`)                            |
+| specifiers    | TEXT       | JSON array of imported names                                                      |
+| is_type_only  | INTEGER    | 1 if `import type`                                                                |
+| line_number   | INTEGER    | 1-based line of the statement (CSS `@import`: the rule line)                      |
+| line_text     | TEXT       | Exact source line at `line_number` (edit-row source; NULL on CSS/older rows)      |
+| line_end      | INTEGER    | 1-based line where the statement ends (single-line edits; NULL on CSS/older rows) |
 
 ### `exports` — Export declarations (`STRICT`)
 
@@ -508,21 +511,23 @@ Static edges are inserted before dynamic ones, so a pair that is both statically
 
 ### `import_specifiers` — Per-specifier breakdown of `imports.specifiers` (`STRICT`)
 
-| Column          | Type       | Description                                                                     |
-| --------------- | ---------- | ------------------------------------------------------------------------------- |
-| id              | INTEGER PK | Auto-increment row id                                                           |
-| file_path       | TEXT FK    | File containing the import                                                      |
-| source          | TEXT       | Module specifier                                                                |
-| line            | INTEGER    | Line number                                                                     |
-| column_start    | INTEGER    | 0-based column of the local binding token (module string for a bare import)     |
-| column_end      | INTEGER    | One-past-last column                                                            |
-| imported_name   | TEXT       | Original exported name (or `default` / `*`)                                     |
-| imported_line   | INTEGER    | 1-based line of the original named import token, NULL for other kinds           |
-| imported_column | INTEGER    | 0-based column of the original named import token, NULL for other kinds         |
-| local_name      | TEXT       | Local binding name (different from `imported_name` for `import { foo as bar }`) |
-| kind            | TEXT       | `named` / `default` / `namespace` / `side-effect`                               |
-| is_type_only    | INTEGER    | 1 if this specifier is `type`-only                                              |
-| import_id       | INTEGER FK | Parent `imports.id`; populated for all specifier rows including side-effect     |
+| Column                 | Type       | Description                                                                     |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------- |
+| id                     | INTEGER PK | Auto-increment row id                                                           |
+| file_path              | TEXT FK    | File containing the import                                                      |
+| source                 | TEXT       | Module specifier                                                                |
+| line                   | INTEGER    | Line number                                                                     |
+| column_start           | INTEGER    | 0-based column of the local binding token (module string for a bare import)     |
+| column_end             | INTEGER    | One-past-last column                                                            |
+| imported_name          | TEXT       | Original exported name (or `default` / `*`)                                     |
+| imported_line          | INTEGER    | 1-based line of the original named import token, NULL for other kinds           |
+| imported_column        | INTEGER    | 0-based column of the original named import token, NULL for other kinds         |
+| local_name             | TEXT       | Local binding name (different from `imported_name` for `import { foo as bar }`) |
+| kind                   | TEXT       | `named` / `default` / `namespace` / `side-effect`                               |
+| is_type_only           | INTEGER    | 1 if this specifier is `type`-only                                              |
+| specifier_column_start | INTEGER    | 0-based byte column where the specifier starts (including a `type` modifier)    |
+| specifier_column_end   | INTEGER    | 0-based byte column one past the specifier's local token                        |
+| import_id              | INTEGER FK | Parent `imports.id`; populated for all specifier rows including side-effect     |
 
 ### `scopes` — Lexical scope graph (`STRICT, WITHOUT ROWID`)
 

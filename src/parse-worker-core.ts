@@ -93,6 +93,7 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
       absPath,
       relPath,
       source,
+      captureLineText: true,
       ...(clonesEnabled === true ? { collectCloneTokens: true } : {}),
     };
 

@@ -268,7 +268,8 @@ export function createTables(db: CodemapDatabase) {
       return_type TEXT,
       is_async INTEGER NOT NULL DEFAULT 0,
       is_generator INTEGER NOT NULL DEFAULT 0,
-      body_hash TEXT
+      body_hash TEXT,
+      line_text TEXT
     ) STRICT;
 
     -- One row per indexed file. Pure counters from the AST walk.
@@ -310,7 +311,9 @@ export function createTables(db: CodemapDatabase) {
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
-      line_number INTEGER NOT NULL
+      line_number INTEGER NOT NULL,
+      line_text TEXT,
+      line_end INTEGER
     ) STRICT;
 
     -- exports.statement_line_start: statement-start line of a re-export
@@ -699,7 +702,9 @@ export function createTables(db: CodemapDatabase) {
       imported_column INTEGER,
       local_name TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('named','default','namespace','side-effect')),
-      is_type_only INTEGER NOT NULL DEFAULT 0
+      is_type_only INTEGER NOT NULL DEFAULT 0,
+      specifier_column_start INTEGER,
+      specifier_column_end INTEGER
     ) STRICT;
 
     -- Opt-in suppressions — recipes LEFT JOIN to honor, ad-hoc SQL unaffected.
@@ -1184,6 +1189,25 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
+  // Earlier v41 builds lack the exact source-line columns edit recipes read.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('symbols') WHERE name = 'line_text'",
+      )
+      .all().length !== 1,
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('imports') WHERE name IN ('line_text', 'line_end')",
+      )
+      .all().length !== 2,
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('specifier_column_start', 'specifier_column_end')",
+      )
+      .all().length !== 2,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -1492,6 +1516,8 @@ export interface SymbolRow {
    * trivial bodies (`body_line_count < 2`).
    */
   body_hash?: string | null;
+  /** Exact source line at `line_start` (edit recipes; captured during parse). */
+  line_text?: string | null;
 }
 
 // SQLite 3.32+ (2020+) default; bun:sqlite + better-sqlite3 13.x both ship
@@ -1566,8 +1592,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, line_text)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1595,6 +1621,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.is_async ?? 0,
         s.is_generator ?? 0,
         s.body_hash ?? null,
+        s.line_text ?? null,
       ),
   );
 }
@@ -1615,14 +1642,18 @@ export interface ImportRow {
   specifiers: string;
   is_type_only: number;
   line_number: number;
+  /** Exact source line at `line_number` (edit recipes; captured during parse). */
+  line_text?: string | null;
+  /** 1-based line where the import statement ends (edit recipes). */
+  line_end?: number | null;
 }
 
 export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
   batchInsert(
     db,
     imports,
-    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind)",
-    "(?,?,?,?,?,?,?)",
+    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind, line_text, line_end)",
+    "(?,?,?,?,?,?,?,?,?)",
     (imp, v) =>
       v.push(
         imp.file_path,
@@ -1632,6 +1663,8 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
         imp.is_type_only,
         imp.line_number,
         imp.kind ?? "import",
+        imp.line_text ?? null,
+        imp.line_end ?? null,
       ),
   );
 }
@@ -3100,6 +3133,10 @@ export interface ImportSpecifierRow {
   is_type_only: number;
   /** Index into the parallel `imports[]` array for this file; resolved to `import_id` at insert. */
   import_index: number;
+  /** 0-based byte column where this specifier starts (including `type`). */
+  specifier_column_start?: number | null;
+  /** 0-based byte column one past this specifier's local token. */
+  specifier_column_end?: number | null;
 }
 
 export function insertImportsWithSpecifiers(
@@ -3145,8 +3182,8 @@ export function insertImportSpecifiers(
   batchInsert(
     db,
     rows,
-    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, imported_line, imported_column, local_name, kind, is_type_only)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, imported_line, imported_column, local_name, kind, is_type_only, specifier_column_start, specifier_column_end)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -3161,6 +3198,8 @@ export function insertImportSpecifiers(
         r.local_name,
         r.kind,
         r.is_type_only,
+        r.specifier_column_start ?? null,
+        r.specifier_column_end ?? null,
       ),
   );
 }

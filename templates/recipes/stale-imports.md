@@ -33,10 +33,12 @@ codemap apply stale-imports --params in_file=src/bench,include_type_only=true --
 
 ## Apply scope
 
-- **Sole specifier per `import_id`** — deletes the whole import line via constructed `import { … } from "…"` pattern + empty `after_pattern`.
-- **Multi-specifier lines** — one row per unused name: first specifier `name, `; later specifiers `, name` (includes `type Name` when `include_type_only=true`).
-- **Aliases** — patterns use `imported as local` when they differ.
-- **Quote style:** whole-line delete assumes double-quoted module specifiers (`from "…"`). Comma-strip rows match indexed source text only.
+- **Exact line edits** — each row carries the real source line as `before_pattern` and the line with the unused name removed (or `""` when the whole import line is unused) as `after_pattern`, quoted from the indexed line. Quotes, spacing, `import type`, aliases (`foo as bar`, `type Foo`), and `default, { named }` imports match the source as written.
+- **Sole unused name / all names unused** — a line with one unused specifier and one line whose specifiers are all unused delete the whole import line (one row per import).
+- **Mixed default + named** — an unused default beside kept named bindings removes the default and its comma; an unused named binding beside a kept default removes the named binding (and its braces when it is the only named binding).
+- **Left out (no row):** multi-line import statements, imports with more than one unused name mixed with kept names, and imports that also have a namespace or side-effect specifier. Apply those by hand.
+
+`include_type_only=true` adds `import type` statements and `type` specifiers; default is off.
 
 ## Detection (conservative)
 
