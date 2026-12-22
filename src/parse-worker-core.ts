@@ -19,7 +19,7 @@ export interface WorkerInput {
   fts5Enabled?: boolean;
   /** Emits the normalised token stream for `clones.enabled` (default off). */
   clonesEnabled?: boolean;
-  /** Reads markers only, for a file whose own parser crashed. */
+  /** Reads markers only, for a file whose own parser failed. */
   textOnly?: boolean;
 }
 

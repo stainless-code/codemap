@@ -35,9 +35,6 @@ export function computeParseTimeoutMs(
   return Math.min(MAX_PARSE_TIMEOUT_MS, scaled);
 }
 
-/** The process that parsed a batch died, so its results are lost. */
-export class ParseCrashError extends Error {}
-
 export class ParseTimeoutError extends Error {
   readonly timeoutMs: number;
 
