@@ -94,12 +94,12 @@ export interface ApplyFromRowsOpts {
 export async function runApplyFromRows(
   opts: ApplyFromRowsOpts,
 ): Promise<ApplyRunResult> {
+  const databasePath = getDatabasePath();
+  if (databasePath !== ":memory:" && !existsSync(databasePath)) {
+    return { payload: applyDiffPayload(opts) };
+  }
   return readPreparedQuery(
     () => {
-      const databasePath = getDatabasePath();
-      if (databasePath !== ":memory:" && !existsSync(databasePath)) {
-        return { payload: applyDiffPayload(opts) };
-      }
       const db = openReadonlyDb();
       try {
         return db.transaction(() => applyWithIndex(opts, db))();

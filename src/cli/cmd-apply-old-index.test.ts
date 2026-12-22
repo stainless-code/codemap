@@ -88,6 +88,9 @@ function makeOldVersion(root: string): void {
   withDb(root, (db) =>
     db.run("UPDATE meta SET value = '40' WHERE key = 'schema_version'"),
   );
+}
+
+function removeWalFiles(root: string): void {
   for (const suffix of ["-wal", "-shm"]) {
     rmSync(`${dbPath(root)}${suffix}`, { force: true });
   }
@@ -152,6 +155,7 @@ describe("apply and rename on an older index", () => {
   it("apply refreshes an older schema version and stays a dry run", async () => {
     const root = await indexedProject("apply-old-version");
     makeOldVersion(root);
+    removeWalFiles(root);
     const result = await runCli(root, applyDryRun);
     expect(result.exitCode, result.err).toBe(0);
     expectDryRunPayload(result.out);
@@ -187,9 +191,32 @@ describe("apply and rename on an older index", () => {
     expectSourcesUnchanged(root);
   });
 
+  it("applies a plain diff without building an index", async () => {
+    const root = await indexedProject("diff-no-index");
+    rmSync(join(root, ".codemap"), { recursive: true, force: true });
+    const diff = join(root, "change.diff");
+    writeFileSync(
+      diff,
+      "--- a/src/helper.ts\n+++ b/src/helper.ts\n@@ -2 +2 @@\n-  return 1;\n+  return 2;\n",
+    );
+    const result = await runCli(root, [
+      "apply",
+      "--diff-input",
+      diff,
+      "--yes",
+      "--json",
+    ]);
+    expect(result.exitCode, result.err).toBe(0);
+    expect(readFileSync(join(root, "src", "helper.ts"), "utf8")).toContain(
+      "return 2;",
+    );
+    expect(existsSync(dbPath(root))).toBe(false);
+  });
+
   it("refreshes an older index through the MCP apply tool", async () => {
     const root = await indexedProject("mcp-old-version");
     makeOldVersion(root);
+    removeWalFiles(root);
     initCodemap(resolveCodemapConfig(root, undefined));
     configureResolver(root, null);
     const server = createMcpServer({ version: "0.0.0-test", root });

@@ -2,4 +2,4 @@
 "@stainless-code/codemap": patch
 ---
 
-`codemap apply` and `codemap rename` now refresh an index from an older version before running, the same way `codemap query` does. With automatic indexing off, they stop and ask you to run `codemap --full` instead of reporting a raw database or SQL error. The same applies over MCP and HTTP.
+`codemap apply` and `codemap rename` now refresh the index before they read it, as `codemap query` does. An index from an older version no longer stops them with a database or SQL error. With automatic indexing off, they ask you to run `codemap --full`. The same holds over MCP and HTTP.
