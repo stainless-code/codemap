@@ -431,6 +431,8 @@ async function runRecipeApply(opts: {
       dryRun: true,
       force: opts.force,
       yes: false,
+      commitMessage: opts.commitMessage,
+      commitDryRun: false,
     })
   ).payload;
 

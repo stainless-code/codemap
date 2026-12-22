@@ -877,6 +877,7 @@ describe("handleApplyRows", () => {
     if (!result.ok) {
       expect(result.error).toContain("src/query.ts");
       expect(result.error).toContain("commit_message");
+      expect(result.status).toBe(400);
     }
     expect(readFileSync(path, "utf8")).toBe(changed);
   });

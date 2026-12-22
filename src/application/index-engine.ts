@@ -1618,13 +1618,11 @@ function withReadonlyQuery<T>(sql: string, run: (db: CodemapDatabase) => T): T {
     assertSingleQueryStatement(sql);
     return run(db);
   } catch (err) {
-    throw new Error(
-      enrichQueryError(
-        err instanceof Error ? err.message : String(err),
-        db,
-        sql,
-      ),
-    );
+    const message = err instanceof Error ? err.message : String(err);
+    const enriched = enrichQueryError(message, db, sql);
+    // `run` also throws errors of its own, whose class the callers check.
+    if (err instanceof Error && enriched === message) throw err;
+    throw new Error(enriched);
   } finally {
     closeDb(db, { readonly: true });
   }

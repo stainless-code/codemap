@@ -2781,6 +2781,22 @@ ${"-- "}
       expect(edited).toContain("// user edit");
     });
 
+    it("keeps the author that the caller sets in the environment", async () => {
+      const r = await runCli([...renameCommitArgs, "--commit", "rename"], {
+        CODEMAP_ROOT: projectRoot,
+        GIT_AUTHOR_NAME: "CI Author",
+        GIT_AUTHOR_EMAIL: "ci@example.com",
+      });
+
+      expect(r.exitCode).toBe(0);
+      const author = execSync("git log -1 --format=%an", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(author.trim()).toBe("CI Author");
+    });
+
     it("reports state and exit code when the commit hook fails silently", async () => {
       const hookPath = join(projectRoot, ".git", "hooks", "pre-commit");
       writeFileSync(hookPath, "#!/bin/sh\nexit 3\n", "utf8");
@@ -2795,7 +2811,7 @@ ${"-- "}
       const env = JSON.parse(r.out);
       expect(env.error).toContain("code 1");
       expect(env.error).not.toContain("unknown error");
-      expect(env.error).toContain("The edits are on disk. Files:");
+      expect(env.error).toContain("The edits are on disk and staged. Files:");
       expect(env.error).toContain("src/helper.ts");
       expect(env.error).not.toContain("git restore");
       expect(env.error).not.toContain("git checkout");

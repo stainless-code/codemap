@@ -457,11 +457,25 @@ interface GitResult {
   error?: Error;
 }
 
-function runGit(cwd: string, args: string[], input?: string): GitResult {
+/** A commit keeps the author, config and language of the caller, and only looks up the repository anew. */
+function gitCommitEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
+    delete env[name];
+  }
+  return env;
+}
+
+function runGit(
+  cwd: string,
+  args: string[],
+  input?: string,
+  env = gitSpawnEnv(),
+): GitResult {
   const out = spawnSync("git", args, {
     cwd,
     encoding: "utf8",
-    env: gitSpawnEnv(),
+    env,
     maxBuffer: GIT_MAX_BUFFER,
     input,
   });
@@ -478,7 +492,7 @@ function gitDetail(out: GitResult): string {
     out.stderr.trim() ||
     out.stdout.trim() ||
     out.error?.message ||
-    `git exited with code ${out.status}`
+    `git exited with code ${out.status}.`
   );
 }
 
@@ -533,7 +547,7 @@ export function uncommittedFiles(
   // intersect with the wanted paths in memory.
   const stdout = gitFailure(
     topLevel,
-    ["status", "--porcelain=v1", "-z"],
+    ["status", "--porcelain=v1", "-z", "--untracked-files=no"],
     "a clean-tree check via `git status`",
   );
   if (stdout === undefined) return [];
@@ -543,7 +557,7 @@ export function uncommittedFiles(
     const record = records[i]!;
     if (record.length < 4) continue;
     const xy = record.slice(0, 2);
-    if (xy === "  " || xy === "??") continue;
+    if (xy === "  ") continue;
     dirty.add(record.slice(3));
     if (xy.includes("R") || xy.includes("C")) i++;
   }
@@ -600,10 +614,11 @@ function failedCommitText(
   out: GitResult,
   filePaths: readonly string[],
 ): string {
-  const shown = filePaths.slice(0, 5).join(", ");
-  const files =
-    filePaths.length > 5 ? `${shown}, and ${filePaths.length - 5} more` : shown;
-  return `git ${verb} failed: ${gitDetail(out)} The edits are on disk. Files: ${files}. Fix the cause and commit them, or undo them with Git.`;
+  const state =
+    verb === "add"
+      ? "The edits are on disk."
+      : "The edits are on disk and staged.";
+  return `git ${verb} failed: ${gitDetail(out)} ${state} Files: ${filePaths.join(", ")}. Fix the cause and commit them, or undo them with Git.`;
 }
 
 export function gitCommitAppliedFiles(opts: {
@@ -622,6 +637,7 @@ export function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
+    gitCommitEnv(),
   );
   if (add.status !== 0) {
     return failedCommitText("add", add, opts.filePaths);
@@ -638,6 +654,7 @@ export function gitCommitAppliedFiles(opts: {
       "--pathspec-file-nul",
     ],
     input,
+    gitCommitEnv(),
   );
   if (commit.status !== 0) {
     return failedCommitText("commit", commit, opts.filePaths);
