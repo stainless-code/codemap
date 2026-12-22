@@ -36,6 +36,25 @@ const FILE_A = `export function summariseA(orders) {\n${SHARED_BLOCK}\n  return 
 // Same block, wrapped in a larger function so the clone sits inside a longer span.
 const FILE_B = `export function summariseB(orders, audit) {\n  audit.push({ step: "start" });\n  if (audit.length > 10) audit.shift();\n${SHARED_BLOCK}\n  audit.push({ step: "done" });\n  return rows.length;\n}\n`;
 
+function templateFile(name: string): string {
+  return [
+    `export function ${name}(rows) {`,
+    "  const names = rows",
+    "    .filter((row) => row.total > 0)",
+    "    .map((row) => row.name)",
+    '    .join(", ");',
+    "  const summary = rows",
+    "    .filter((row) => row.active)",
+    "    .map((row) => row.label)",
+    '    .join(" | ");',
+    "  return `alpha",
+    "beta",
+    "gamma-end`;",
+    "}",
+    "",
+  ].join("\n");
+}
+
 /** Two short identical snippets — each well under the token floor. */
 const SHORT_CLONES = `export function shortA(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n\nexport function shortB(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n`;
 
@@ -131,6 +150,52 @@ describe("clone detection is opt-in", () => {
       // larger function, which whole-function hashing would miss.
       expect(rows[1]!.line_start).toBeGreaterThan(2);
       expect(countRows(db, "clone_token_streams")).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("ends a span at the last line of a multi-line template token (#413)", async () => {
+    const root = makeRoot({
+      "a.ts": templateFile("renderA"),
+      "b.ts": templateFile("renderB"),
+    });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      let rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.line_end)).toEqual([12, 12]);
+
+      writeFileSync(
+        join(root, "b.ts"),
+        `// header\n${templateFile("renderB")}`,
+      );
+      await runCodemapIndex(db, { mode: "incremental", quiet: true });
+      rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.line_end)).toEqual([12, 13]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("ends a span at the last shared line when it stops at the start of a function (#413)", async () => {
+    const withTail = (name: string, tail: string) =>
+      `${FILE_A.replace("summariseA", name)}export function ${name}Tail() {\n${tail}}\n`;
+    const root = makeRoot({
+      "a.ts": withTail("one", "  first();\n  second();\n  third();\n"),
+      "b.ts": withTail("two", "  while (true) break;\n"),
+    });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      const last = withTail("one", "").trimEnd().split("\n").length - 1;
+      for (const row of cloneRecipeRows(db)) {
+        expect(row.line_end).toBeLessThanOrEqual(last);
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

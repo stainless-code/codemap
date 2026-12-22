@@ -61,6 +61,14 @@ export function isCloneMarkerToken(token: string): boolean {
   return token === "/" || token === "hole" || token.startsWith("f:");
 }
 
+/**
+ * Last line of the token at `index`. A close directly after it means that the
+ * token has no children, and the close carries the line where its node ends.
+ */
+function tokenEndLine(stream: CloneStream, index: number): number {
+  return stream.lines[stream.tokens[index + 1] === "/" ? index + 1 : index]!;
+}
+
 /** One occurrence of a repeated run. `tokenStart` is 0-based in the file. */
 export interface CloneInstance {
   filePath: string;
@@ -441,7 +449,7 @@ export function detectClones(
       return {
         filePath: stream.filePath,
         lineStart: stream.lines[tokenStart]!,
-        lineEnd: stream.lines[lastToken]!,
+        lineEnd: tokenEndLine(stream, lastToken),
         tokenStart,
         tokenLength: candidate.tokenLength,
       };
