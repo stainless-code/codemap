@@ -75,6 +75,9 @@ interface ScopeSpanRow {
   line_end: number;
 }
 
+export const FILE_REFERENCES_SQL = `SELECT line_start, column_start, kind, scope_local_id FROM "references"
+         WHERE file_path = ? AND is_write = 0 ORDER BY rowid`;
+
 /**
  * Scope lookup with a single-entry cache: calls arrive grouped by file
  * (insertion order), so one file's references and scopes serve every
@@ -133,10 +136,7 @@ class CallScopeLookup {
         column_start: number;
         kind: string;
         scope_local_id: number;
-      }>(
-        `SELECT line_start, column_start, kind, scope_local_id FROM "references"
-         WHERE file_path = ? AND is_write = 0 ORDER BY rowid`,
-      )
+      }>(FILE_REFERENCES_SQL)
       .all(filePath)) {
       const key = `${ref.line_start}:${ref.column_start}:${ref.kind}`;
       // First row wins, as the old per-call `.get()` returned the scan's first.
