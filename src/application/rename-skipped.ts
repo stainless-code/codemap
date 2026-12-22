@@ -30,7 +30,7 @@ const RECEIVER_PARENTS = new Set([
   "TSTypeQuery",
   "VariableDeclarator",
 ]);
-const LOADS_MODULE = /\bimport\b|\brequire|mock|\bmodule\b/i;
+const LOADS_MODULE = /\bimport\b|\bfrom\b|\brequire|mock|\bmodule\b/i;
 const MODULE_LOADERS =
   /^(require|requireActual|importActual|requireMock|importMock)$/;
 
@@ -83,8 +83,15 @@ function loadBoundNames(db: CodemapDatabase, file: string, oldName: string) {
   }
   return {
     at: (line: number, column: number) => byPlace.get(`${line}:${column}`),
-    usesOfOldName: (scope: number) =>
-      rows.filter((row) => row.name === oldName && row.scope === scope),
+    /** Uses of a local declared in `scope`, or of an import with `null`. */
+    usesOfOldName: (scope: number | null) =>
+      rows.filter(
+        (row) =>
+          row.name === oldName &&
+          row.scope === scope &&
+          (scope !== null ||
+            /^(imported|re-exported)$/.test(row.resolution_kind ?? "")),
+      ),
   };
 }
 
@@ -108,6 +115,7 @@ function moduleUses(
   const local = new Map<string, ModuleValue>();
   const loaders = new Map<string, ModuleValue>();
   const takenOut = new Set<number>();
+  let usesImport = false;
   const names = loadBoundNames(db, file, oldName);
   const boundName = (at: AstNode) => {
     const line = source.lineOf(at.start);
@@ -123,13 +131,13 @@ function moduleUses(
 
   const member = (of: ModuleValue, name: string): ModuleValue | undefined => {
     if (of.file === null) {
-      return namespaceNames.has(name) ? { file: null } : undefined;
+      return namespaceNames.has(name) ? of : undefined;
     }
     const target = exports.namespaceTarget(of.file, name);
     return target === null ? undefined : { file: target };
   };
   const report = (of: ModuleValue | undefined, at: AstNode | undefined) => {
-    if (of && at && (of.file === null || exports.publishes(of.file))) {
+    if (of && at && exports.offers(of)) {
       const isKey = found.get(at.start)?.isKey ?? false;
       found.set(at.start, { start: at.start, isKey });
     }
@@ -275,8 +283,9 @@ function moduleUses(
         if (target && specifier.type !== "ExportSpecifier") {
           imported.set(name, target);
         }
-        if (importedName === oldName && of.file === null) {
+        if (importedName === oldName && exports.offers(of)) {
           report(of, node(specifier.imported ?? specifier.local));
+          if (name === oldName) usesImport = true;
         }
       }
     }
@@ -333,6 +342,13 @@ function moduleUses(
         const name = textOf(callee?.property ?? callee) ?? "";
         if (name === "then") {
           bind(nodes(args[0]?.params)[0], evaluate(callee?.object));
+        }
+        // `vi.spyOn(L, "fn")`: the string names a member of the module object.
+        const named = args.find(
+          (arg) => arg.type === "Literal" && arg.value === oldName,
+        );
+        if (named && args[0]?.type === "Identifier") {
+          report(evaluate(args[0]), named);
         }
         if (/mock/i.test(name)) {
           const of =
@@ -423,7 +439,7 @@ function moduleUses(
       if (!found.has(start)) found.set(start, { start, isKey: false });
     }
   }
-  for (const scope of takenOut) {
+  for (const scope of usesImport ? [...takenOut, null] : takenOut) {
     for (const { line_start, column_start } of names.usesOfOldName(scope)) {
       const start = source.offsetOf(line_start, column_start);
       if (!found.has(start)) found.set(start, { start, isKey: false });

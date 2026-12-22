@@ -505,7 +505,12 @@ export function checkRename(
       .filter((target) => target.scope_local_id === 0)
       .map((target) => target.file_path),
   );
-  const exports = loadRenameExports(db, request.oldName, definitionFiles);
+  const exports = loadRenameExports(
+    db,
+    request.oldName,
+    definitionFiles,
+    context.lookup,
+  );
   const foreign = foreignModuleProblem(renamed, exports, context.lookup);
   if (foreign) return refuse(foreign);
 
