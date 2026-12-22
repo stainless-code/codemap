@@ -65,14 +65,16 @@ describe("standalone archive build", () => {
       platform: process.platform,
       arch: process.arch,
     });
-    expect(requestedTarget("darwin_arm64")).toEqual({
-      platform: "darwin",
-      arch: "arm64",
-    });
-    expect(requestedTarget("windows_amd64")).toEqual({
-      platform: "win32",
-      arch: "x64",
-    });
+    const windows = process.platform === "win32";
+    const [own, ownTarget, other] = windows
+      ? ["windows_amd64", { platform: "win32", arch: "x64" }, "darwin_arm64"]
+      : [
+          "darwin_arm64",
+          { platform: "darwin", arch: "arm64" },
+          "windows_amd64",
+        ];
+    expect(requestedTarget(own)).toEqual(ownTarget);
+    expect(() => requestedTarget(other)).toThrow("can't be built on");
     for (const name of ["darwin", "darwin_arm64_x", "sunos_amd64", ""]) {
       expect(() => requestedTarget(name)).toThrow("Unknown target");
     }

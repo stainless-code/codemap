@@ -63,6 +63,10 @@ export function requestedTarget(name?: string): HostTarget {
   if (platform === undefined || arch === undefined || rest.length > 0) {
     throw new Error(`Unknown target ${name}; expected e.g. darwin_arm64.`);
   }
+  // Windows needs its own tar for zip files, and can't store executable bits for the others.
+  if ((platform === "win32") !== (process.platform === "win32")) {
+    throw new Error(`${name} can't be built on ${process.platform}.`);
+  }
   return { platform, arch };
 }
 
