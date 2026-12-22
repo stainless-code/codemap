@@ -63,6 +63,7 @@ Flags:
   --until-empty        Fixpoint loop (recipe mode): apply → reindex → repeat.
   --max-passes N       Cap for --until-empty (default 10).
   --commit "<msg>"     git add touched files + commit after clean apply.
+                       Refuses when a touched file has uncommitted changes.
   --json               Structured envelope on stdout.
   --help, -h           This help.
 
@@ -396,6 +397,7 @@ async function runRecipeApply(opts: {
       yes: loopYes,
       maxPasses: opts.maxPasses,
       ttyConfirmed: loopYes && !opts.yes && canPrompt,
+      commitMessage: opts.commitMessage,
     });
     await finishApply(loopResult.payload, {
       recipeId: opts.recipeId,
@@ -415,6 +417,7 @@ async function runRecipeApply(opts: {
       dryRun: opts.dryRun,
       force: opts.force,
       yes: opts.yes,
+      commitMessage: opts.commitMessage,
     });
     await finishApply(payload, opts);
     return;
@@ -428,6 +431,8 @@ async function runRecipeApply(opts: {
       dryRun: true,
       force: opts.force,
       yes: false,
+      commitMessage: opts.commitMessage,
+      commitDryRun: false,
     })
   ).payload;
 
@@ -455,6 +460,7 @@ async function runRecipeApply(opts: {
     force: opts.force,
     yes: true,
     ttyConfirmed: true,
+    commitMessage: opts.commitMessage,
   });
   await finishApply(payload, opts);
 }
@@ -509,6 +515,7 @@ async function runRowsApply(opts: {
     projectRoot: opts.projectRoot,
     rows: rows as Record<string, unknown>[],
     dryRun: opts.dryRun,
+    commitMessage: opts.commitMessage,
   });
   await finishApply(payload, {
     recipeId: "--rows",
@@ -541,6 +548,7 @@ async function runDiffApply(opts: {
     projectRoot: opts.projectRoot,
     diffText,
     dryRun: opts.dryRun,
+    commitMessage: opts.commitMessage,
   });
   await finishApply(payload, {
     recipeId: "--diff-input",

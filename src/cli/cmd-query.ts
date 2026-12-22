@@ -1237,6 +1237,7 @@ export async function runQueryCmd(opts: {
         changedFiles,
         recipeActions,
         bindValues: bindValues.values,
+        adHoc: opts.recipeId === undefined,
         rows,
       });
       if (code === 0) recipeQuerySucceeded = true;
@@ -1317,6 +1318,7 @@ export async function runQueryCmd(opts: {
           changedFiles,
           recipeActions,
           bindValues: bindValues.values,
+          adHoc: opts.recipeId === undefined,
         });
         if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
         return;
@@ -1756,6 +1758,7 @@ function runBaselineDiff(opts: {
   changedFiles: Set<string> | undefined;
   recipeActions: ReadonlyArray<unknown> | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
+  adHoc?: boolean;
 }) {
   const result = compareQueryBaseline({
     baselineName: opts.baselineName,
@@ -1764,6 +1767,7 @@ function runBaselineDiff(opts: {
     changedFiles: opts.changedFiles,
     summary: opts.summary,
     recipeActions: opts.recipeActions,
+    adHoc: opts.adHoc === true,
   });
 
   if ("error" in result) {

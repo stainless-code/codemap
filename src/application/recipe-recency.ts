@@ -1,9 +1,9 @@
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getRecipeRecencyEnabled, isEphemeralMode } from "../runtime";
-import { STATE_DIR_DEFAULT } from "./state-dir";
+import { resolveStateDir } from "./state-dir";
 
 /**
  * Write-path imports (`tryRecordRecipeRun` / `recordRecipeRun`) are restricted
@@ -162,16 +162,17 @@ export interface RecipeRecencyFields {
 /**
  * Resolve `<state-dir>/index.db` from CLI inputs without mutating the
  * runtime singleton — `--recipes-json` runs before `initCodemap()` and
- * must stay zero-side-effect. Mirrors `resolveStateDir` precedence
- * (`cliFlag > env > default`).
+ * must stay zero-side-effect.
  */
 export function resolveRecencyDbPath(opts: {
   root: string;
   stateDir: string | undefined;
 }): string {
-  const raw =
-    opts.stateDir ?? process.env.CODEMAP_STATE_DIR ?? STATE_DIR_DEFAULT;
-  const dir = isAbsolute(raw) ? raw : resolve(opts.root, raw);
+  const dir = resolveStateDir({
+    root: opts.root,
+    cliFlag: opts.stateDir,
+    env: process.env.CODEMAP_STATE_DIR,
+  });
   return resolve(dir, "index.db");
 }
 

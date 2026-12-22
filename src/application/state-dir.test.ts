@@ -52,6 +52,24 @@ describe("resolveStateDir — precedence", () => {
       join(ROOT, "build/codemap"),
     );
   });
+
+  it("trims values and treats empty/whitespace as unset", () => {
+    expect(resolveStateDir({ root: ROOT, env: "" })).toBe(
+      join(ROOT, ".codemap"),
+    );
+    expect(resolveStateDir({ root: ROOT, env: "   " })).toBe(
+      join(ROOT, ".codemap"),
+    );
+    expect(resolveStateDir({ root: ROOT, cliFlag: "", env: ".cm" })).toBe(
+      join(ROOT, ".cm"),
+    );
+    expect(
+      resolveStateDir({ root: ROOT, cliFlag: "  ", env: " .env-dir " }),
+    ).toBe(join(ROOT, ".env-dir"));
+    expect(
+      resolveStateDir({ root: ROOT, cliFlag: "  flag-dir  ", env: ".cm" }),
+    ).toBe(join(ROOT, "flag-dir"));
+  });
 });
 
 describe("constants", () => {

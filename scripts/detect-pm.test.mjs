@@ -26,15 +26,19 @@ const REPO_NODE_MODULES = join(import.meta.dirname, "..", "node_modules");
 const INSTALLED = {
   "node_modules/@stainless-code/codemap/package.json": "{}",
 };
+const originalStateDirEnv = process.env.CODEMAP_STATE_DIR;
 let workRoot;
 
 beforeAll(() => {
+  delete process.env.CODEMAP_STATE_DIR;
   workRoot = join(tmpdir(), `detect-pm-test-${process.pid}`);
   rmSync(workRoot, { recursive: true, force: true });
   mkdirSync(workRoot, { recursive: true });
 });
 
 afterAll(() => {
+  if (originalStateDirEnv === undefined) delete process.env.CODEMAP_STATE_DIR;
+  else process.env.CODEMAP_STATE_DIR = originalStateDirEnv;
   rmSync(workRoot, { recursive: true, force: true });
 });
 
@@ -51,7 +55,12 @@ function makeFixture(name, files) {
 
 function runDetect(env) {
   const result = spawnSync("node", [SCRIPT], {
-    env: { ...process.env, GITHUB_OUTPUT: "", ...env },
+    env: {
+      ...process.env,
+      CODEMAP_STATE_DIR: "",
+      GITHUB_OUTPUT: "",
+      ...env,
+    },
     encoding: "utf8",
   });
   if (result.status !== 0) {
@@ -70,7 +79,12 @@ function runDetect(env) {
 
 function runDetectFail(env) {
   return spawnSync("node", [SCRIPT], {
-    env: { ...process.env, GITHUB_OUTPUT: "", ...env },
+    env: {
+      ...process.env,
+      CODEMAP_STATE_DIR: "",
+      GITHUB_OUTPUT: "",
+      ...env,
+    },
     encoding: "utf8",
   });
 }
@@ -161,6 +175,105 @@ describe("scripts/detect-pm.mjs", () => {
     expect(out.install_method).toBe("dlx-pinned");
     // dlx must use the scoped name so the right registry entry resolves
     expect(out.exec).toContain("@stainless-code/codemap@1.2.3");
+  });
+
+  it("logs Yarn PnP as declared (Yarn PnP), not installed in node_modules", () => {
+    const dir = makeFixture("pnp-pin-fixture", {
+      "package.json": JSON.stringify({
+        packageManager: "yarn@berry@4.0.0",
+        devDependencies: { "@stainless-code/codemap": "^0.11.5" },
+      }),
+      ".pnp.cjs": "",
+      "yarn.lock": "",
+    });
+    const result = spawnSync("node", [SCRIPT], {
+      env: {
+        ...process.env,
+        CODEMAP_STATE_DIR: "",
+        GITHUB_OUTPUT: "",
+        WORKING_DIRECTORY: dir,
+        PACKAGE_MANAGER: "yarn@berry",
+      },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("install_method=project-installed");
+    expect(result.stdout).toContain("yarn exec codemap");
+    expect(result.stdout).toContain("declared (Yarn PnP)");
+    expect(result.stdout).not.toContain("installed in node_modules");
+  });
+
+  it("uses the project pin before an installed copy and logs why", () => {
+    const dir = makeFixture("project-pin-fixture", {
+      "package.json": JSON.stringify({
+        devDependencies: { "@stainless-code/codemap": "^1.0.0" },
+      }),
+      ...INSTALLED,
+      "package-lock.json": "{}",
+      ".codemap/version": "  v1.2.3\n",
+    });
+    const result = spawnSync("node", [SCRIPT], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: "",
+        WORKING_DIRECTORY: dir,
+      },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("@stainless-code/codemap@1.2.3");
+    expect(result.stdout).toContain("install_method=dlx-pinned");
+    expect(result.stdout).toContain("codemap action: using");
+    expect(result.stdout).toContain("project pin");
+    expect(result.stdout).toContain(join(dir, ".codemap", "version"));
+  });
+
+  it("lets the version input win over the project pin", () => {
+    const dir = makeFixture("version-input-pin-fixture", {
+      "package.json": "{}",
+      "package-lock.json": "{}",
+      ".codemap/version": "1.2.3\n",
+    });
+    const result = spawnSync("node", [SCRIPT], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: "",
+        WORKING_DIRECTORY: dir,
+        VERSION: "2.0.0",
+      },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("@stainless-code/codemap@2.0.0");
+    expect(result.stdout).toContain("install_method=dlx-pinned");
+    expect(result.stdout).toContain("(version input)");
+  });
+
+  it("fails on an invalid project pin with the file name and value", () => {
+    const dir = makeFixture("invalid-pin-fixture", {
+      "package.json": "{}",
+      "package-lock.json": "{}",
+      ".codemap/version": "^1.2.3\n",
+    });
+    const result = runDetectFail({ WORKING_DIRECTORY: dir });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(join(dir, ".codemap", "version"));
+    expect(result.stderr).toContain("^1.2.3");
+    expect(result.stdout).not.toContain("install_method=");
+  });
+
+  it("finds the project pin through the state-dir input", () => {
+    const dir = makeFixture("state-dir-pin-fixture", {
+      "package.json": "{}",
+      "package-lock.json": "{}",
+      "custom-state/version": "3.4.5\n",
+    });
+    const out = runDetect({
+      WORKING_DIRECTORY: dir,
+      STATE_DIR: "custom-state",
+    });
+    expect(out.install_method).toBe("dlx-pinned");
+    expect(out.exec).toContain("@stainless-code/codemap@3.4.5");
   });
 
   it("respects PACKAGE_MANAGER override", () => {

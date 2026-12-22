@@ -2148,6 +2148,48 @@ it("keeps query arrays stable across HTTP refreshes, opt-outs, and MCP refreshes
   }
 });
 
+it("reports partial coverage for a symbol recipe over HTTP and MCP", async () => {
+  rmSync(getDatabasePath());
+  writeFileSync(join(benchDir, "src", "b.ts"), "export const B = 1;\n");
+  await createCodemap({ root: benchDir });
+  serverHandle = await startServer();
+  const http = await postTool(serverHandle.port, "query_recipe", {
+    recipe: "find-symbol-definitions",
+    params: { name: "A" },
+  });
+  expect(http.json).toMatchObject([{ file_path: "src/a.ts", name: "A" }]);
+  expect(http.headers.get("X-Codemap-Warning")).toContain(
+    "1 of 2 files indexed; scoped to A;",
+  );
+
+  const server = createMcpServer({ root: benchDir, version: "0.0.0-test" });
+  const client = new Client({ name: "coverage-test", version: "0.0.0" });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const mcp = await client.callTool({
+      name: "query_recipe",
+      arguments: { recipe: "find-symbol-definitions", params: { name: "B" } },
+    });
+    expect(mcp.content).toMatchObject([
+      { type: "text", text: expect.stringContaining('"src/b.ts"') },
+      {
+        type: "text",
+        text: expect.stringContaining(
+          '"coverage":{"coverage":"partial","indexed_files":2,"include_set_files":2',
+        ),
+      },
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 describe("http-server — ingest payload confinement (#397)", () => {
   it.skipIf(!canCreateSymlinks())(
     "ingest_churn refuses payload paths that escape the project root",

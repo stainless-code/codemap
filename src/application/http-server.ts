@@ -53,7 +53,6 @@ import {
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
-  handleGate,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -65,6 +64,7 @@ import {
   handleTrace,
   handleListBaselines,
   handleQuery,
+  withPreparedGate,
   withPreparedQuery,
   handleQueryBatch,
   handleQueryRecipe,
@@ -466,13 +466,14 @@ function writeToolResult(
   result: PreparedToolResult,
   version: string,
 ): void {
-  const freshness =
-    result.queryFreshness ??
-    (result.ok
-      ? result.format === "json"
-        ? resolveTransportIndexFreshness(result.payload)
-        : readCheapIndexFreshness()
-      : null);
+  const freshness = result.freshnessSettled
+    ? (result.queryFreshness ?? null)
+    : (result.queryFreshness ??
+      (result.ok
+        ? result.format === "json"
+          ? resolveTransportIndexFreshness(result.payload)
+          : readCheapIndexFreshness()
+        : null));
   applyIndexFreshnessHeaders(res, freshness);
   if (result.queryFreshness?.auto_indexed) {
     res.setHeader(
@@ -608,7 +609,7 @@ async function dispatchTool(
     case "gate": {
       const r = validate(gateArgsSchema, args, "gate");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleGate(r.value);
+      result = await withPreparedGate(r.value);
       break;
     }
     case "audit": {

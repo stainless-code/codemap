@@ -1,4 +1,4 @@
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, posix, relative, sep } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
@@ -89,5 +89,6 @@ export function computeValidateRows(
  */
 export function toProjectRelative(projectRoot: string, p: string): string {
   const rel = isAbsolute(p) ? relative(projectRoot, p) : p;
-  return sep === "/" ? rel : rel.split(sep).join("/");
+  const slashed = sep === "/" ? rel : rel.split(sep).join("/");
+  return slashed === "" ? slashed : posix.normalize(slashed);
 }

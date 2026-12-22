@@ -9,7 +9,7 @@ import {
 } from "./path-containment";
 
 let _projectRoot: string | null = null;
-type ImporterKind = "typescript" | "javascript";
+type ImporterKind = "typescript" | "javascript" | "css";
 type ResolverCache = Partial<
   Record<`${ImporterKind}:${ImportKind}`, ResolverFactory>
 >;
@@ -32,14 +32,27 @@ const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
     ".mjs": [".mjs", ".mts"],
     ".cjs": [".cjs", ".cts"],
   },
+  css: {},
 };
 
 const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
 
-/** Which extension map a file's own imports are resolved against. */
-export function importerKind(
-  absoluteFilePath: string,
-): "typescript" | "javascript" {
+/** `true` when CSS rules, not module rules, apply to the file's imports. */
+export function isStylesheet(filePath: string): boolean {
+  return extname(filePath).toLowerCase() === ".css";
+}
+
+/**
+ * CSS reads `a.css` as `./a.css`. A name without a `.css` file, or with a
+ * scope, belongs to a package, and a colon before the file name to a URL.
+ */
+function isCssFileSpecifier(source: string): boolean {
+  return /^(?:\.\.?\/|[^@/#~:][^:]*\.css(?:[?#]|$))/i.test(source);
+}
+
+/** Which rules a file's own imports are resolved with. */
+export function importerKind(absoluteFilePath: string): ImporterKind {
+  if (isStylesheet(absoluteFilePath)) return "css";
   return JS_IMPORTER_EXTENSIONS.has(extname(absoluteFilePath).toLowerCase())
     ? "javascript"
     : "typescript";
@@ -105,6 +118,17 @@ function resolverOptions(
   importKind: ImportKind,
   tsconfigPath: string | null,
 ): NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> {
+  if (kind === "css") {
+    return {
+      extensions: [],
+      mainFiles: [],
+      mainFields: [],
+      exportsFields: [],
+      importsFields: [],
+      modules: [],
+      preferRelative: true,
+    };
+  }
   const options: NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> =
     {
       conditionNames: ["node", importKind],
@@ -135,6 +159,9 @@ function resolveSpecifier(
   absoluteFilePath: string,
   source: string,
 ): string | null {
+  if (isStylesheet(absoluteFilePath) && !isCssFileSpecifier(source)) {
+    return null;
+  }
   try {
     const result = resolver.resolveFileSync(absoluteFilePath, source);
     if (!result.path) return null;
@@ -178,6 +205,7 @@ export function createModuleResolver(
     const deps: DependencyRow[] = [];
 
     for (const imp of imports) {
+      if (kind === "css" && !isCssFileSpecifier(imp.source)) continue;
       const resolver = getResolver(kind, imp.kind ?? "import");
       try {
         const result = resolver.resolveFileSync(absoluteFilePath, imp.source);

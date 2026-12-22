@@ -20,6 +20,7 @@ import {
 } from "bun:test";
 import { execSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -2705,6 +2706,512 @@ ${"-- "}
       });
       expect(log.trim()).toBe("codemap: rename helper to worker");
       expect(readFile("src/helper.ts")).toContain("function worker()");
+    });
+
+    async function dirtyHelperAndReindex(stage: boolean): Promise<void> {
+      const path = join(projectRoot, "src", "helper.ts");
+      writeFileSync(
+        path,
+        `${readFileSync(path, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      if (stage) {
+        execSync("git add -- src/helper.ts", {
+          cwd: projectRoot,
+          env: gitSpawnEnv(),
+          stdio: "ignore",
+        });
+      }
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+    }
+
+    const renameCommitArgs = [
+      "apply",
+      "rename-preview",
+      "--params",
+      "old=helper,new=worker",
+      "--yes",
+      "--json",
+    ];
+
+    it("refuses --commit when a touched file has unstaged user changes", async () => {
+      await dirtyHelperAndReindex(false);
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+      const log = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(log.trim().split("\n").length).toBe(1);
+    });
+
+    it("refuses --commit when a touched file has staged user changes", async () => {
+      await dirtyHelperAndReindex(true);
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("applies to a dirty touched file when --commit is not passed", async () => {
+      await dirtyHelperAndReindex(false);
+
+      const r = await runCli(renameCommitArgs, { CODEMAP_ROOT: projectRoot });
+
+      expect(r.exitCode).toBe(0);
+      const edited = readFile("src/helper.ts");
+      expect(edited).toContain("function worker()");
+      expect(edited).toContain("// user edit");
+    });
+
+    it("keeps the author that the caller sets in the environment", async () => {
+      const r = await runCli([...renameCommitArgs, "--commit", "rename"], {
+        CODEMAP_ROOT: projectRoot,
+        GIT_AUTHOR_NAME: "CI Author",
+        GIT_AUTHOR_EMAIL: "ci@example.com",
+      });
+
+      expect(r.exitCode).toBe(0);
+      const author = execSync("git log -1 --format=%an", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(author.trim()).toBe("CI Author");
+    });
+
+    it("reports state and exit code when the commit hook fails silently", async () => {
+      const hookPath = join(projectRoot, ".git", "hooks", "pre-commit");
+      writeFileSync(hookPath, "#!/bin/sh\nexit 3\n", "utf8");
+      chmodSync(hookPath, 0o755);
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.error).toContain("code 1");
+      expect(env.error).not.toContain("unknown error");
+      expect(env.error).toContain("The edits are on disk and staged. Files:");
+      expect(env.error).toContain("src/helper.ts");
+      expect(env.error).not.toContain("git restore");
+      expect(env.error).not.toContain("git checkout");
+      expect(readFile("src/helper.ts")).toContain("function worker()");
+      const staged = execSync("git diff --cached --name-only", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(staged).toContain("src/helper.ts");
+    });
+
+    it("refuses --commit for a ./-spelled --rows path over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      const rowsPath = join(projectRoot, "rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "./src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+        ]),
+        "utf8",
+      );
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [
+          "apply",
+          "--rows",
+          rowsPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("refuses --commit for a --diff-input over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      const patchPath = join(projectRoot, "edit.patch");
+      writeFileSync(
+        patchPath,
+        [
+          "diff --git a/src/helper.ts b/src/helper.ts",
+          "--- a/src/helper.ts",
+          "+++ b/src/helper.ts",
+          "@@ -1 +1 @@",
+          "-export function helper(): number {",
+          "+export function worker(): number {",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [
+          "apply",
+          "--diff-input",
+          patchPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("commits a multi-pass --until-empty over a tracked file", async () => {
+      writeFileSync(
+        join(projectRoot, "src", "marked.ts"),
+        "// FIXME one\n// FIXME two\n",
+        "utf8",
+      );
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      execSync("git add -- src/marked.ts", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+
+      const r = await runCli(
+        [
+          "apply",
+          "replace-marker-kind",
+          "--params",
+          "from_kind=FIXME,to_kind=XXX",
+          "--until-empty",
+          "--yes",
+          "--commit",
+          "codemap: replace markers",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(0);
+      expect(readFile("src/marked.ts")).not.toContain("FIXME");
+      const log = execSync("git log -1 --format=%s", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(log.trim()).toBe("codemap: replace markers");
+    });
+
+    it("reports on-disk edits with file names when git add fails on index.lock", async () => {
+      writeFileSync(join(projectRoot, ".git", "index.lock"), "", "utf8");
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", 'codemap: rename "helper" `x`'],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.error).toContain("The edits are on disk. Files:");
+      expect(env.error).toContain("src/helper.ts");
+      expect(env.error).not.toContain("git checkout");
+      expect(env.error).not.toContain("git restore");
+      expect(readFile("src/helper.ts")).toContain("function worker()");
+    });
+
+    it("refuses --commit for a bracketed path without matching its sibling", async () => {
+      const bracketed = "src/app/[id]/page.tsx";
+      const sibling = "src/app/i/page.tsx";
+      mkdirSync(join(projectRoot, "src", "app", "[id]"), { recursive: true });
+      mkdirSync(join(projectRoot, "src", "app", "i"), { recursive: true });
+      writeFileSync(
+        join(projectRoot, bracketed),
+        "export const helper = 1;\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, sibling),
+        "export const helper = 2;\n",
+        "utf8",
+      );
+      execSync("git add -- src/app", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "app fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      const bracketedPath = join(projectRoot, bracketed);
+      writeFileSync(
+        bracketedPath,
+        `${readFileSync(bracketedPath, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      const reidx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reidx.exitCode).toBe(0);
+      const rowsPath = join(projectRoot, "rows.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: bracketed,
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+          {
+            file_path: sibling,
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+          },
+        ]),
+        "utf8",
+      );
+      const siblingBefore = readFile(sibling);
+
+      const r = await runCli(
+        [
+          "apply",
+          "--rows",
+          rowsPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain(bracketed);
+      expect(readFile(sibling)).toBe(siblingBefore);
+    });
+
+    it("refuses --commit for surface-envelope rows over a dirty file", async () => {
+      await dirtyHelperAndReindex(false);
+      const surfacePath = join(projectRoot, "surface.json");
+      const query = await runCli(
+        [
+          "query",
+          "--recipe",
+          "rename-preview",
+          "--params",
+          "old=helper,new=worker",
+          "--surface",
+          surfacePath,
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(query.exitCode).toBe(0);
+      const surface = JSON.parse(readFileSync(surfacePath, "utf8"));
+      const rowsPath = join(projectRoot, "anchored-rows.json");
+      writeFileSync(rowsPath, JSON.stringify(surface.rows), "utf8");
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [
+          "apply",
+          "--rows",
+          rowsPath,
+          "--yes",
+          "--commit",
+          "codemap: rename helper to worker",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("stops --until-empty --commit when a later pass reaches a dirty file", async () => {
+      mkdirSync(join(projectRoot, ".codemap", "recipes"), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(projectRoot, ".codemap", "recipes", "two-step.sql"),
+        [
+          "SELECT 'src/a.ts' AS file_path, 1 AS line_start, 'alpha' AS before_pattern, 'marker2' AS after_pattern WHERE EXISTS (SELECT 1 FROM symbols WHERE name = 'alpha' AND file_path = 'src/a.ts')",
+          "UNION ALL",
+          "SELECT 'src/b.ts', 1, 'beta', 'gamma' WHERE EXISTS (SELECT 1 FROM symbols WHERE name = 'marker2' AND file_path = 'src/a.ts')",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, ".codemap", "recipes", "two-step.md"),
+        "---\nanchor: global\ncategory: Apply / migrate\nactions:\n  - type: two-step\n    auto_fixable: true\n    description: Two-step fixture.\n---\n\nTwo-step fixture.\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "a.ts"),
+        "export function alpha() { return 1; }\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(projectRoot, "src", "b.ts"),
+        "export function beta() { return 2; }\n",
+        "utf8",
+      );
+      execSync("git add -- src/a.ts src/b.ts", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "two-step fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      const bPath = join(projectRoot, "src", "b.ts");
+      writeFileSync(
+        bPath,
+        `${readFileSync(bPath, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      const reidx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reidx.exitCode).toBe(0);
+      const commitsBefore = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+
+      const r = await runCli(
+        [
+          "apply",
+          "two-step",
+          "--until-empty",
+          "--yes",
+          "--commit",
+          "codemap: two-step",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const error = JSON.parse(r.out).error as string;
+      expect(error).toContain("src/b.ts");
+      expect(error).toContain("already wrote");
+      expect(error).toContain("src/a.ts");
+      expect(readFile("src/a.ts")).toContain("marker2");
+      const commitsAfter = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+      expect(commitsAfter).toBe(commitsBefore);
+    });
+
+    it("refuses --commit in a monorepo subfolder when a touched file is dirty", async () => {
+      const appRoot = join(projectRoot, "packages", "app");
+      mkdirSync(join(appRoot, "src"), { recursive: true });
+      writeFileSync(
+        join(appRoot, "package.json"),
+        JSON.stringify({ name: "app" }),
+        "utf8",
+      );
+      writeFileSync(
+        join(appRoot, "src", "helper.ts"),
+        "export function helper() { return 1; }\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(appRoot, "src", "entry.ts"),
+        'import { helper } from "./helper";\nexport const x = helper();\n',
+        "utf8",
+      );
+      execSync("git add -A", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "app fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: appRoot });
+      expect(idx.exitCode).toBe(0);
+      const helperPath = join(appRoot, "src", "helper.ts");
+      writeFileSync(
+        helperPath,
+        `${readFileSync(helperPath, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      const reidx = await runCli(["--full"], { CODEMAP_ROOT: appRoot });
+      expect(reidx.exitCode).toBe(0);
+      const before = readFileSync(helperPath, "utf8");
+      const commitsBefore = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: appRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFileSync(helperPath, "utf8")).toBe(before);
+      const commitsAfter = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+      expect(commitsAfter).toBe(commitsBefore);
     });
   });
 });

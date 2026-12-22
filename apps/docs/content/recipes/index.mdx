@@ -74,7 +74,7 @@ codemap query --recipe stale-imports --params in_file=src/lib/permissions.ts --p
 
 | Anchor   | Files in the plan                                                                                                            |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `symbol` | Files declaring the symbol, every file the recipe's name-keyed tables hold for it, plus the recipe's walk (one import hop)     |
+| `symbol` | Files declaring the symbol, every file the recipe's name-keyed tables hold for it, plus the recipe's walk (one import hop). Without an index, the by-name recipes [below](#answers-without-a-full-index) plan only the files that contain the name |
 | `file`   | The paths (exact, or every file under a `plan_prefix` value) plus their imports and importers — or the reverse closure         |
 | `global` | `full` — whole-repo recipes always need a complete index                                                                     |
 
@@ -82,7 +82,19 @@ When an index exists, the plan reads the tables the recipe's own SQL answers fro
 
 Without a usable index the text says which state it found and whole-word text-scans the configured include set, resolving imports on disk for the one-hop neighbours including `tsconfig` `paths` aliases. Three states read differently: no index at the configured path, an index that predates the planner tables (`symbols`, `dependencies`) — run a full index to plan from it — and a read-only open failure, which needs the database file looked at. That fallback has no declaration table to read, so its import hop starts from every file that *mentions* the name; that is a superset of the declarations the indexed path hops from, never a narrower one. It also resolves every bare specifier of every include file (a bare specifier may be a `tsconfig` alias), so on a large repository a plan costs more than the scoped index it previews — build the index first if that matters.
 
-A recipe whose `plan_scope` walks a graph needs the persisted edges: without a usable index the plan is `full`, with a note saying to index the repo first. A run that supplies no anchor value at all (an omitted optional `in_file`, say) also reports `full` instead of an empty scoped set. Anchor values that cannot be planned are reported one per reason — outside the project root, a symlink to a target outside it, not a file in the project, a directory where an exact path is required, a prefix matching no included file — and left out rather than read; when every supplied value was dropped, the `full` note says that instead of claiming no value was supplied. `in_file=.` is inside the root: it is a prefix that matches no project path (`LIKE '.' || '%'`), so the plan is empty, not rejected. `--json` emits exactly `{anchor, mode: "scoped" | "full", files: [...]}`. The catalog (`codemap recipes`, `--recipes-json`, `codemap://recipes`) carries the same `anchor` on every entry, plus any declared planner hints.
+A recipe whose `plan_scope` walks a graph needs the persisted edges: without a usable index the plan is `full`, with a note saying to index the repo first. A run that supplies no anchor value at all (an omitted optional `in_file`, say) also reports `full` instead of an empty scoped set. Anchor values that cannot be planned are reported one per reason — outside the project root, a symlink (inside or out; links are skipped) or path through one, not a file in the project, a directory where an exact path is required, a prefix matching no included file — and left out rather than read; when every supplied value was dropped, the `full` note says that instead of claiming no value was supplied. `in_file=.` is inside the root: it is a prefix that matches no project path (`LIKE '.' || '%'`), so the plan is empty, not rejected. `--json` emits exactly `{anchor, mode: "scoped" | "full", files: [...]}`. The catalog (`codemap recipes`, `--recipes-json`, `codemap://recipes`) carries the same `anchor` on every entry, plus any declared planner hints.
+
+### Answers without a full index
+
+On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-symbol-definitions`, `find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`, `find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and `deprecated-usages`.
+
+```bash
+codemap query --json --recipe find-symbol-definitions --params name=usePermissions
+# stderr: Auto-indexed (scoped) 3 file(s) in 41ms.
+# stderr: Index coverage: partial — 3 of 5210 files indexed (scoped to usePermissions).
+```
+
+The next name adds its files to the same index. The first recipe that needs the whole repo builds the full index. The other symbol recipes always do, because they follow imports or walk a graph, and so do your project recipes. Codemap also builds the full index for the name `default`, for names that are not plain identifiers, and in larger repos for a name that more than a quarter of the files mention.
 
 ## Symbol & reference lookup
 
