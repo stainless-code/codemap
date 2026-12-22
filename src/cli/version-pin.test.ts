@@ -8,7 +8,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,23 +73,43 @@ function platformFile(version: string) {
 }
 
 const fakeEntry = `
+import { spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const guarded = process.env.CODEMAP_PIN_DEPTH !== undefined;
+if (guarded) delete process.env.CODEMAP_PIN_DEPTH;
 const v = "${pinVersion}";
 const a = process.argv.slice(2);
-if (a[0] === "--version" || a[0] === "-V" || a[0] === "version") { console.log(v); process.exit(0); }
+if (a[0] === "--version" || a[0] === "-V" || a[0] === "version") {
+  if (process.env.FAKE_READ_PIN === "1" && !guarded) {
+    try { console.log(readFileSync(".codemap/version", "utf8").trim().replace(/^v/, "")); process.exit(0); } catch {}
+  }
+  console.log(v); process.exit(0);
+}
+if (a[0] === "__grandchild") {
+  const r = spawnSync(process.env.FAKE_GRANDCHILD_BUN, [process.env.FAKE_GRANDCHILD_ENTRY, "--version"], { encoding: "utf8", env: process.env });
+  console.log("grandchild:" + (r.stdout ?? "").trim());
+  process.exit(r.status ?? 1);
+}
 if (a[0] === "__exit") { console.log("fake-" + v + " exit:" + a[1] + " env:" + process.env.MARKER + " args:" + a.join(" ")); process.exit(Number(a[1] ?? 7)); }
 if (a[0] === "__cat") { console.log("fake-" + v + " env:" + process.env.MARKER); process.stdin.pipe(process.stdout); }
 else if (a[0] === "mcp") {
   console.log("fake-" + v + " mcp-ready");
   let ints = 0;
-  process.on("SIGINT", () => { ints++; setTimeout(() => { console.log("ints:" + ints); process.exit(42); }, 150); });
-  process.on("SIGTERM", () => process.exit(42));
+  process.on("SIGINT", () => { ints++; if (process.env.FAKE_INT_FILE) { try { appendFileSync(process.env.FAKE_INT_FILE, String(ints) + "\\n"); } catch {} } console.log("ints:" + ints); setTimeout(() => process.exit(42), 100); });
+  process.on("SIGTERM", () => { if (process.env.FAKE_MARKER_FILE) { try { writeFileSync(process.env.FAKE_MARKER_FILE, "term\\n"); } catch {} } process.exit(42); });
   setInterval(() => {}, 1000);
 } else console.log("fake-" + v + " " + a.join(" "));
 `;
 
+const fakeEntryNoisy = `
+console.error("line one");
+console.error("line two");
+console.error("line three");
+process.exit(3);
+`;
 function writeFakeInstall(
   dir: string,
-  opts: { bogusInterpreter?: boolean } = {},
+  opts: { bogusInterpreter?: boolean; noisyVersionFail?: boolean } = {},
 ): void {
   mkdirSync(join(dir, "lib", "runtime"), { recursive: true });
   mkdirSync(join(dir, "lib", "dist"), { recursive: true });
@@ -108,12 +130,18 @@ function writeFakeInstall(
     );
     chmodSync(nodePath, 0o755);
   }
-  writeFileSync(join(dir, "lib", "dist", "index.mjs"), fakeEntry);
   writeFileSync(
-    join(dir, "codemap"),
-    '#!/bin/sh\nexec "$(dirname "$0")/lib/runtime/node" "$(dirname "$0")/lib/dist/index.mjs" "$@"\n',
+    join(dir, "lib", "dist", "index.mjs"),
+    opts.noisyVersionFail ? fakeEntryNoisy : fakeEntry,
   );
-  if (process.platform !== "win32") chmodSync(join(dir, "codemap"), 0o755);
+  const launcher = process.platform === "win32" ? "codemap.cmd" : "codemap";
+  writeFileSync(
+    join(dir, launcher),
+    process.platform === "win32"
+      ? '@"%~dp0lib\\runtime\\node.exe" "%~dp0lib\\dist\\index.mjs" %*\r\n'
+      : '#!/bin/sh\nexec "$(dirname "$0")/lib/runtime/node" "$(dirname "$0")/lib/dist/index.mjs" "$@"\n',
+  );
+  if (process.platform !== "win32") chmodSync(join(dir, launcher), 0o755);
 }
 
 function makeReleaseDir(
@@ -121,6 +149,9 @@ function makeReleaseDir(
     badChecksum?: boolean;
     extraMember?: boolean;
     bogusInterpreter?: boolean;
+    noisyVersionFail?: boolean;
+    corruptArchive?: boolean;
+    backslashMember?: boolean;
   } = {},
 ): string {
   const release = tmp("codemap-pin-release-");
@@ -128,14 +159,36 @@ function makeReleaseDir(
   writeFakeInstall(stage, opts);
   writeFileSync(join(stage, "LICENSE"), "MIT\n");
   writeFileSync(join(stage, "README.md"), "codemap\n");
-  const { file } = platformFile(pinVersion);
-  const members = ["codemap", "LICENSE", "README.md", "lib"];
+  const { file, binary } = platformFile(pinVersion);
+  const members = [binary, "LICENSE", "README.md", "lib"];
   if (opts.extraMember) {
     writeFileSync(join(stage, "evil.txt"), "evil\n");
     members.push("evil.txt");
   }
+  if (opts.backslashMember) {
+    writeFileSync(join(stage, "lib", "back\\slash.txt"), "evil\n");
+  }
   const archivePath = join(release, file);
-  execFileSync("tar", ["-czf", archivePath, "-C", stage, ...members]);
+  if (process.platform === "win32") {
+    const tarExe = join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32",
+      "tar.exe",
+    );
+    execFileSync(tarExe, [
+      "-a",
+      "-c",
+      "-f",
+      archivePath,
+      "-C",
+      stage,
+      ...members,
+    ]);
+  } else {
+    execFileSync("tar", ["-czf", archivePath, "-C", stage, ...members]);
+  }
+  if (opts.corruptArchive)
+    writeFileSync(archivePath, "not a tar archive at all");
   const hash = createHash("sha256")
     .update(readFileSync(archivePath))
     .digest("hex");
@@ -236,6 +289,19 @@ function seedCache(cacheHome: string, version: string): void {
   writeFakeInstall(join(cacheHome, "codemap", "versions", version));
 }
 
+function cacheLeftovers(cacheHome: string): string[] {
+  const dir = join(cacheHome, "codemap", "versions");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter(
+    (n) => n.startsWith(".stage-") || n.startsWith(".download-"),
+  );
+}
+function failureLines(err: string): string[] {
+  return err
+    .trim()
+    .split("\n")
+    .filter((l) => !l.includes("downloading it once"));
+}
 function cacheEntryPath(cacheHome: string, version: string): string {
   return join(
     cacheHome,
@@ -298,9 +364,9 @@ function writeShim(entryDir: string): string {
   return entry;
 }
 
-const posixDescribe = process.platform === "win32" ? describe.skip : describe;
+const posixIt = process.platform === "win32" ? it.skip : it;
 
-posixDescribe("codemap version pin", () => {
+describe("codemap version pin", () => {
   it("no pin and same-version pin run this version", async () => {
     const cache = tmp("codemap-pin-cache-");
     const env = cliEnv({ XDG_CACHE_HOME: cache });
@@ -321,6 +387,7 @@ posixDescribe("codemap version pin", () => {
       "latest",
       "9.9.9\n8.8.8",
       "../9.9.9",
+      "V9.9.9",
       "",
     ]) {
       const project = makeProject(content);
@@ -444,6 +511,11 @@ posixDescribe("codemap version pin", () => {
   it("fetches a missing pinned version once, then needs no network", async () => {
     const project = makeProject(pinVersion);
     const cache = tmp("codemap-pin-cache-");
+    const seededVersions = join(cache, "codemap", "versions");
+    mkdirSync(join(seededVersions, ".stage-old"), { recursive: true });
+    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
+    utimesSync(join(seededVersions, ".stage-old"), twoDaysAgo, twoDaysAgo);
+    mkdirSync(join(seededVersions, ".stage-fresh"), { recursive: true });
     const server = await startServer(makeReleaseDir());
     const env = cliEnv({
       XDG_CACHE_HOME: cache,
@@ -456,6 +528,9 @@ posixDescribe("codemap version pin", () => {
       `codemap: this project pins ${pinVersion}; downloading it once…`,
     );
     expect(server.requests()).toContain(platformFile(pinVersion).file);
+    expect(existsSync(join(seededVersions, ".stage-old"))).toBe(false);
+    expect(existsSync(join(seededVersions, ".stage-fresh"))).toBe(true);
+    expect(cacheLeftovers(cache)).toEqual([".stage-fresh"]);
     server.stop();
     const second = await runCli(["--version"], { cwd: project, env });
     expect(second.exitCode).toBe(0);
@@ -498,6 +573,7 @@ posixDescribe("codemap version pin", () => {
     expect(bad.err).toContain("checksum");
     expect(bad.out).toBe("");
     expect(existsSync(cacheEntryPath(badCache, pinVersion))).toBe(false);
+    expect(cacheLeftovers(badCache)).toEqual([]);
 
     const emptyCache = tmp("codemap-pin-cache-");
     const emptyServer = await startServer(tmp("codemap-pin-release-"));
@@ -515,6 +591,7 @@ posixDescribe("codemap version pin", () => {
       `npm i -D @stainless-code/codemap@${pinVersion}`,
     );
     expect(missing.out).toBe("");
+    expect(cacheLeftovers(emptyCache)).toEqual([]);
 
     const memberCache = tmp("codemap-pin-cache-");
     const memberServer = await startServer(
@@ -531,6 +608,7 @@ posixDescribe("codemap version pin", () => {
     expect(member.exitCode).toBe(1);
     expect(member.err).toContain("unexpected");
     expect(existsSync(cacheEntryPath(memberCache, pinVersion))).toBe(false);
+    expect(cacheLeftovers(memberCache)).toEqual([]);
 
     const slowCache = tmp("codemap-pin-cache-");
     const slowServer = await startServer(makeReleaseDir(), 2000);
@@ -545,96 +623,336 @@ posixDescribe("codemap version pin", () => {
     slowServer.stop();
     expect(slow.exitCode).toBe(1);
     expect(slow.err).toContain("timed out");
+    expect(slow.err).toContain("CODEMAP_DOWNLOAD_TIMEOUT_MS");
     expect(slow.out).toBe("");
+    expect(cacheLeftovers(slowCache)).toEqual([]);
 
-    const muslCache = tmp("codemap-pin-cache-");
-    const muslServer = await startServer(
-      makeReleaseDir({ bogusInterpreter: true }),
+    if (process.platform !== "win32") {
+      const muslCache = tmp("codemap-pin-cache-");
+      const muslServer = await startServer(
+        makeReleaseDir({ bogusInterpreter: true }),
+      );
+      const musl = await runCli(["--version"], {
+        cwd: makeProject(pinVersion),
+        env: cliEnv({
+          XDG_CACHE_HOME: muslCache,
+          CODEMAP_DOWNLOAD_URL: muslServer.url,
+        }),
+      });
+      muslServer.stop();
+      expect(musl.exitCode).toBe(1);
+      if (process.platform === "linux") {
+        expect(musl.err).toContain("glibc");
+      }
+      expect(musl.out).toBe("");
+      expect(existsSync(cacheEntryPath(muslCache, pinVersion))).toBe(false);
+      expect(cacheLeftovers(muslCache)).toEqual([]);
+    }
+
+    const corruptCache = tmp("codemap-pin-cache-");
+    const corruptServer = await startServer(
+      makeReleaseDir({ corruptArchive: true }),
     );
-    const musl = await runCli(["--version"], {
+    const corrupt = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: muslCache,
-        CODEMAP_DOWNLOAD_URL: muslServer.url,
+        XDG_CACHE_HOME: corruptCache,
+        CODEMAP_DOWNLOAD_URL: corruptServer.url,
       }),
     });
-    muslServer.stop();
-    expect(musl.exitCode).toBe(1);
-    if (process.platform === "linux") {
-      expect(musl.err).toContain("glibc");
+    corruptServer.stop();
+    expect(corrupt.exitCode).toBe(1);
+    expect(failureLines(corrupt.err)).toHaveLength(1);
+    expect(cacheLeftovers(corruptCache)).toEqual([]);
+
+    const noisyCache = tmp("codemap-pin-cache-");
+    const noisyServer = await startServer(
+      makeReleaseDir({ noisyVersionFail: true }),
+    );
+    const noisy = await runCli(["--version"], {
+      cwd: makeProject(pinVersion),
+      env: cliEnv({
+        XDG_CACHE_HOME: noisyCache,
+        CODEMAP_DOWNLOAD_URL: noisyServer.url,
+      }),
+    });
+    noisyServer.stop();
+    expect(noisy.exitCode).toBe(1);
+    expect(noisy.err).toContain("line one");
+    expect(failureLines(noisy.err)).toHaveLength(1);
+    expect(cacheLeftovers(noisyCache)).toEqual([]);
+
+    if (process.platform !== "win32") {
+      const slashCache = tmp("codemap-pin-cache-");
+      const slashServer = await startServer(
+        makeReleaseDir({ backslashMember: true }),
+      );
+      const slash = await runCli(["--version"], {
+        cwd: makeProject(pinVersion),
+        env: cliEnv({
+          XDG_CACHE_HOME: slashCache,
+          CODEMAP_DOWNLOAD_URL: slashServer.url,
+        }),
+      });
+      slashServer.stop();
+      expect(slash.exitCode).toBe(1);
+      expect(slash.err).toContain("unexpected");
+      expect(cacheLeftovers(slashCache)).toEqual([]);
+
+      const noTarCache = tmp("codemap-pin-cache-");
+      const noTarServer = await startServer(makeReleaseDir());
+      const noTar = await runCli(["--version"], {
+        cwd: makeProject(pinVersion),
+        env: cliEnv({
+          XDG_CACHE_HOME: noTarCache,
+          CODEMAP_DOWNLOAD_URL: noTarServer.url,
+          PATH: "/nonexistent-pin-test",
+        }),
+      });
+      noTarServer.stop();
+      expect(noTar.exitCode).toBe(1);
+      expect(noTar.err).not.toContain("glibc");
+      expect(noTar.err).toContain("npm i -D");
+      expect(failureLines(noTar.err)).toHaveLength(1);
+      expect(cacheLeftovers(noTarCache)).toEqual([]);
     }
-    expect(musl.out).toBe("");
-    expect(existsSync(cacheEntryPath(muslCache, pinVersion))).toBe(false);
   }, 90000);
 
-  it("SIGINT sent only to the parent reaches the pinned process once", async () => {
-    const cache = tmp("codemap-pin-cache-");
-    seedCache(cache, pinVersion);
-    const mcp = await startMcp({
-      cwd: makeProject(pinVersion),
-      env: cliEnv({ XDG_CACHE_HOME: cache }),
-    });
-    expect(await mcp.kill("SIGINT")).toBe(42);
-    expect(mcp.output()).toContain("ints:1");
-  }, 60000);
-
-  it("terminal SIGINT to the process group reaches the pinned process once", async () => {
-    const cache = tmp("codemap-pin-cache-");
-    seedCache(cache, pinVersion);
-    const child = spawn(bunBin, [indexTs, "mcp"], {
-      cwd: makeProject(pinVersion),
-      env: cliEnv({ XDG_CACHE_HOME: cache }),
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const pid = child.pid;
-    if (pid === undefined) throw new Error("spawned CLI has no pid");
-    try {
-      let buf = "";
-      let resolveReady!: () => void;
-      const readyP = new Promise<void>((resolveReady_) => {
-        resolveReady = resolveReady_;
-      });
-      child.stdout?.on("data", (chunk: Buffer) => {
-        buf += chunk.toString();
-        if (buf.includes("mcp-ready")) resolveReady();
-      });
-      await Promise.race([
-        readyP,
-        Bun.sleep(20000).then(() => {
-          throw new Error("mcp-ready never arrived");
-        }),
-      ]);
-      process.kill(-pid, "SIGINT");
-      const code = await new Promise<number | null>((resolveExit) => {
-        child.on("close", (closeCode) => resolveExit(closeCode));
-      });
-      expect(code).toBe(42);
-      expect(buf).toContain("ints:1");
-    } finally {
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        // group already gone
-      }
-    }
-  }, 60000);
-
-  it("mcp keeps stdout clean while downloading, and forwards SIGTERM", async () => {
+  it("fetch check is guarded even when cwd pin differs from --root pin", async () => {
+    const cwdProject = makeProject("7.7.7");
+    const rootProject = makeProject(pinVersion);
     const cache = tmp("codemap-pin-cache-");
     const server = await startServer(makeReleaseDir());
-    const mcp = await startMcp({
+    const res = await runCli(["--root", rootProject, "--version"], {
+      cwd: cwdProject,
+      env: cliEnv({
+        XDG_CACHE_HOME: cache,
+        CODEMAP_DOWNLOAD_URL: server.url,
+        FAKE_READ_PIN: "1",
+      }),
+    });
+    server.stop();
+    expect(res.exitCode).toBe(0);
+    expect(res.out).toContain(`fake-${pinVersion}`);
+  }, 60000);
+
+  it("pinned child starting codemap again delegates normally", async () => {
+    const cache = tmp("codemap-pin-cache-");
+    seedCache(cache, pinVersion);
+    const res = await runCli(["__grandchild"], {
+      cwd: makeProject(pinVersion),
+      env: cliEnv({
+        XDG_CACHE_HOME: cache,
+        FAKE_GRANDCHILD_BUN: bunBin,
+        FAKE_GRANDCHILD_ENTRY: indexTs,
+      }),
+    });
+    expect(res.exitCode).toBe(0);
+    expect(res.out).toContain(`grandchild:${pinVersion}`);
+  }, 60000);
+
+  posixIt(
+    "empty or relative XDG_CACHE_HOME counts as unset",
+    async () => {
+      const home = tmp("codemap-pin-home-");
+      seedCache(join(home, ".cache"), pinVersion);
+      const project = makeProject(pinVersion);
+      for (const xdg of ["", "relative-cache"]) {
+        const res = await runCli(["--version"], {
+          cwd: project,
+          env: cliEnv({ HOME: home, XDG_CACHE_HOME: xdg }),
+        });
+        expect(res.exitCode).toBe(0);
+        expect(res.out.trim()).toBe(pinVersion);
+      }
+      expect(
+        existsSync(join(project, "relative-cache", "codemap", "versions")),
+      ).toBe(false);
+    },
+    60000,
+  );
+
+  it("half-written cache entry is replaced on fetch", async () => {
+    const cache = tmp("codemap-pin-cache-");
+    const partial = join(
+      cache,
+      "codemap",
+      "versions",
+      pinVersion,
+      "lib",
+      "dist",
+    );
+    mkdirSync(partial, { recursive: true });
+    writeFileSync(join(partial, "index.mjs"), fakeEntry);
+    const server = await startServer(makeReleaseDir());
+    const res = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
         XDG_CACHE_HOME: cache,
         CODEMAP_DOWNLOAD_URL: server.url,
       }),
     });
-    expect(mcp.ready.startsWith("fake-9.9.9 mcp-ready")).toBe(true);
-    expect(await mcp.kill()).toBe(42);
-    expect(await mcp.stderr()).toContain("downloading it once");
     server.stop();
+    expect(res.exitCode).toBe(0);
+    expect(res.out.trim()).toBe(pinVersion);
+    expect(cacheLeftovers(cache)).toEqual([]);
   }, 60000);
+
+  posixIt(
+    "mcp wrapper ends the pinned child when its own parent dies",
+    async () => {
+      const cache = tmp("codemap-pin-cache-");
+      seedCache(cache, pinVersion);
+      const marker = join(tmp("codemap-pin-marker-"), "marker.txt");
+      const spawnerPath = join(tmp("codemap-pin-spawner-"), "spawner.mjs");
+      writeFileSync(
+        spawnerPath,
+        [
+          'import { spawn } from "node:child_process";',
+          'const child = spawn(process.env.FAKE_BUN, [process.env.FAKE_ENTRY, "mcp"], { stdio: ["ignore", "pipe", "pipe"], env: process.env });',
+          'child.stdout.on("data", (c) => { if (c.toString().includes("mcp-ready")) { console.log("WRAPPER " + child.pid); process.exit(0); } });',
+          "setTimeout(() => process.exit(3), 20000);",
+        ].join("\n"),
+      );
+      const spawner = Bun.spawn([bunBin, spawnerPath], {
+        cwd: makeProject(pinVersion),
+        stdout: "pipe",
+        stderr: "pipe",
+        stdin: "ignore",
+        env: cliEnv({
+          XDG_CACHE_HOME: cache,
+          FAKE_BUN: bunBin,
+          FAKE_ENTRY: indexTs,
+          FAKE_MARKER_FILE: marker,
+        }),
+      });
+      procs.push(spawner as unknown as { kill: (signal?: string) => void });
+      const reader = (spawner.stdout as ReadableStream<Uint8Array>).getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (!buf.includes("WRAPPER ")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value);
+      }
+      const wrapperPid = Number(/WRAPPER (\d+)/.exec(buf)?.[1]);
+      expect(Number.isInteger(wrapperPid)).toBe(true);
+      const deadline = Date.now() + 10000;
+      let wrapperDead = false;
+      while (Date.now() < deadline) {
+        try {
+          process.kill(wrapperPid, 0);
+        } catch {
+          wrapperDead = true;
+        }
+        if (wrapperDead && existsSync(marker)) break;
+        await Bun.sleep(200);
+      }
+      expect(wrapperDead).toBe(true);
+      expect(existsSync(marker)).toBe(true);
+    },
+    60000,
+  );
+
+  posixIt(
+    "SIGINT sent only to the parent reaches the pinned process once",
+    async () => {
+      const cache = tmp("codemap-pin-cache-");
+      seedCache(cache, pinVersion);
+      const mcp = await startMcp({
+        cwd: makeProject(pinVersion),
+        env: cliEnv({ XDG_CACHE_HOME: cache }),
+      });
+      expect(await mcp.kill("SIGINT")).toBe(42);
+      expect(mcp.output()).toContain("ints:1");
+    },
+    60000,
+  );
+
+  posixIt(
+    "terminal SIGINT via pseudo-terminal reaches pinned process once",
+    async () => {
+      const cache = tmp("codemap-pin-cache-");
+      seedCache(cache, pinVersion);
+      const scriptArgs =
+        process.platform === "darwin"
+          ? ["-q", "/dev/null", bunBin, indexTs, "mcp"]
+          : ["-qec", `${bunBin} ${indexTs} mcp`, "/dev/null"];
+      const intFile = join(tmp("codemap-pin-int-"), "ints.txt");
+      writeFileSync(intFile, "");
+      const child = spawn("script", scriptArgs, {
+        cwd: makeProject(pinVersion),
+        env: cliEnv({ XDG_CACHE_HOME: cache, FAKE_INT_FILE: intFile }),
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const pid = child.pid;
+      if (pid === undefined) throw new Error("spawned script has no pid");
+      try {
+        let buf = "";
+        let resolveReady!: () => void;
+        const readyP = new Promise<void>((resolveReady_) => {
+          resolveReady = resolveReady_;
+        });
+        child.stdout?.on("data", (chunk: Buffer) => {
+          buf += chunk.toString();
+          if (buf.includes("mcp-ready")) resolveReady();
+        });
+        await Promise.race([
+          readyP,
+          Bun.sleep(20000).then(() => {
+            throw new Error("mcp-ready never arrived");
+          }),
+        ]);
+        const shimPid = Number(
+          execFileSync("pgrep", ["-P", String(pid)], {
+            encoding: "utf8",
+          })
+            .trim()
+            .split("\n")[0],
+        );
+        process.kill(-shimPid, "SIGINT");
+        await new Promise<void>((resolveClose) => {
+          child.on("close", () => resolveClose());
+        });
+        const deadline = Date.now() + 5000;
+        while (
+          Date.now() < deadline &&
+          readFileSync(intFile, "utf8") !== "1\n"
+        ) {
+          await Bun.sleep(100);
+        }
+        expect(readFileSync(intFile, "utf8")).toBe("1\n");
+      } finally {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          // group already gone
+        }
+      }
+    },
+    60000,
+  );
+
+  posixIt(
+    "mcp keeps stdout clean while downloading, and forwards SIGTERM",
+    async () => {
+      const cache = tmp("codemap-pin-cache-");
+      const server = await startServer(makeReleaseDir());
+      const mcp = await startMcp({
+        cwd: makeProject(pinVersion),
+        env: cliEnv({
+          XDG_CACHE_HOME: cache,
+          CODEMAP_DOWNLOAD_URL: server.url,
+        }),
+      });
+      expect(mcp.ready.startsWith("fake-9.9.9 mcp-ready")).toBe(true);
+      expect(await mcp.kill()).toBe(42);
+      expect(await mcp.stderr()).toContain("downloading it once");
+      server.stop();
+    },
+    60000,
+  );
 });
 
 it.skipIf(process.platform !== "win32")(

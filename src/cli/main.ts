@@ -29,7 +29,7 @@ export async function main(): Promise<void> {
   } = parseBootstrapArgs(argv);
 
   const { runVersionPin } = await import("./version-pin.js");
-  await runVersionPin({ root, stateDir });
+  await runVersionPin({ root, stateDir, isMcp: rest[0] === "mcp" });
 
   if (rest[0] === "--help" || rest[0] === "-h") {
     printCliUsage();
