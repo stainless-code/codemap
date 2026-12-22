@@ -11,7 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { upsertMcpServersFile, upsertVsCodeMcpFile } from "./agents-init-mcp";
+import { appendToStringArray, setObjectMember } from "./agents-init-jsonc";
+import {
+  entryIsCodemapWritten,
+  upsertMcpServersFile,
+  upsertVsCodeMcpFile,
+} from "./agents-init-mcp";
 import type { McpServerEntry } from "./agents-init-mcp";
 
 const CLI = join(import.meta.dir, "index.ts");
@@ -163,8 +168,14 @@ describe("agents init MCP JSON preservation (S7/S8/S9, real CLI)", () => {
         "}\n";
       writeProjectFile(dir, ".mcp.json", original);
       const kept = runCli(dir, home, ["--mcp", "--write"]);
-      expect(kept.status).toBe(1);
-      expect(kept.stdout + kept.stderr).toContain("Keeping");
+      expect(kept.status).toBe(0);
+      expect(kept.stdout + kept.stderr).toContain(
+        "Keeping your existing codemap entry",
+      );
+      expect(kept.stdout + kept.stderr).toContain(
+        "kept: .mcp.json (Claude Code)",
+      );
+      expect(kept.stdout + kept.stderr).not.toContain("failed:");
       expect(readProjectFile(dir, ".mcp.json")).toBe(original);
 
       const forced = runCli(dir, home, ["--force", "--mcp", "--write"]);
@@ -380,7 +391,7 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           oursLines = [
             `${u}${u}"codemap": {`,
             `${u}${u}${u}"command": "npx",`,
-            `${u}${u}${u}"args": ["old"]`,
+            `${u}${u}${u}"args": ["codemap", "mcp", "--watch"]`,
             `${u}${u}}`,
           ];
           blocks.push(oursLines);
@@ -503,5 +514,294 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("entryIsCodemapWritten (exact written forms only)", () => {
+  const tail = ["mcp", "--watch"];
+  const cases: { name: string; entry: unknown; ours: boolean }[] = [
+    {
+      name: "bare codemap",
+      entry: { command: "codemap", args: tail },
+      ours: true,
+    },
+    {
+      name: "bare codemap with root pair",
+      entry: {
+        command: "codemap",
+        args: [...tail, "--root", "${workspaceFolder}"],
+      },
+      ours: true,
+    },
+    {
+      name: "codemap.cmd",
+      entry: { command: "codemap.cmd", args: tail },
+      ours: true,
+    },
+    {
+      name: "local .bin path",
+      entry: { command: "node_modules/.bin/codemap", args: tail },
+      ours: true,
+    },
+    {
+      name: "npx codemap",
+      entry: { command: "npx", args: ["codemap", ...tail] },
+      ours: true,
+    },
+    {
+      name: "npx spec latest",
+      entry: {
+        command: "npx",
+        args: ["@stainless-code/codemap@latest", ...tail],
+      },
+      ours: true,
+    },
+    {
+      name: "npx spec range",
+      entry: {
+        command: "npx",
+        args: ["@stainless-code/codemap@^1.2.3", ...tail],
+      },
+      ours: true,
+    },
+    {
+      name: "npx spec bare",
+      entry: { command: "npx", args: ["@stainless-code/codemap", ...tail] },
+      ours: true,
+    },
+    {
+      name: "bunx codemap",
+      entry: { command: "bunx", args: ["codemap", ...tail] },
+      ours: true,
+    },
+    {
+      name: "bun x spec",
+      entry: {
+        command: "bun",
+        args: ["x", "@stainless-code/codemap@latest", ...tail],
+      },
+      ours: true,
+    },
+    {
+      name: "pnpm exec",
+      entry: { command: "pnpm", args: ["exec", "codemap", ...tail] },
+      ours: true,
+    },
+    {
+      name: "pnpm dlx",
+      entry: {
+        command: "pnpm",
+        args: ["dlx", "@stainless-code/codemap@1.2.3", ...tail],
+      },
+      ours: true,
+    },
+    {
+      name: "yarn exec",
+      entry: { command: "yarn", args: ["exec", "codemap", ...tail] },
+      ours: true,
+    },
+    {
+      name: "yarn dlx",
+      entry: {
+        command: "yarn",
+        args: ["dlx", "@stainless-code/codemap@latest", ...tail],
+      },
+      ours: true,
+    },
+    {
+      name: "amazonq extra keys",
+      entry: {
+        command: "npx",
+        args: ["codemap", ...tail],
+        transportType: "stdio",
+        disabled: false,
+        timeout: 60,
+      },
+      ours: true,
+    },
+    {
+      name: "vscode type stdio",
+      entry: { type: "stdio", command: "npx", args: ["codemap", ...tail] },
+      ours: true,
+    },
+    {
+      name: "node script (reported case)",
+      entry: { command: "node", args: ["./tools/my-codemap-proxy.js"] },
+      ours: false,
+    },
+    {
+      name: "node codemap dist script",
+      entry: {
+        command: "node",
+        args: [
+          "/x/node_modules/@stainless-code/codemap/dist/index.js",
+          ...tail,
+        ],
+      },
+      ours: false,
+    },
+    {
+      name: "own path command",
+      entry: { command: "/opt/my/bin/tool", args: tail },
+      ours: false,
+    },
+    {
+      name: "./codemap own script",
+      entry: { command: "./codemap", args: tail },
+      ours: false,
+    },
+    {
+      name: "extra flag",
+      entry: { command: "codemap", args: [...tail, "--bogus"] },
+      ours: false,
+    },
+    {
+      name: "missing --watch",
+      entry: { command: "codemap", args: ["mcp"] },
+      ours: false,
+    },
+    {
+      name: "not mcp",
+      entry: { command: "codemap", args: ["serve"] },
+      ours: false,
+    },
+    {
+      name: "env present",
+      entry: { command: "codemap", args: tail, env: { X: "1" } },
+      ours: false,
+    },
+    {
+      name: "unknown key",
+      entry: { command: "codemap", args: tail, custom: 1 },
+      ours: false,
+    },
+    {
+      name: "npx other package",
+      entry: { command: "npx", args: ["other-pkg", ...tail] },
+      ours: false,
+    },
+    {
+      name: "root pair with own value",
+      entry: { command: "codemap", args: [...tail, "--root", "/mine"] },
+      ours: false,
+    },
+    {
+      name: "pnpm exec spec (not written)",
+      entry: {
+        command: "pnpm",
+        args: ["exec", "@stainless-code/codemap@latest", ...tail],
+      },
+      ours: false,
+    },
+    { name: "args missing", entry: { command: "codemap" }, ours: false },
+    { name: "not an object", entry: "codemap", ours: false },
+    {
+      name: "type http",
+      entry: { type: "http", command: "codemap", args: tail },
+      ours: false,
+    },
+  ];
+  for (const c of cases) {
+    it(`${c.name} -> ${c.ours ? "ours" : "theirs"}`, () => {
+      expect(entryIsCodemapWritten(c.entry)).toBe(c.ours);
+    });
+  }
+
+  it("a node-script entry is kept without force and replaced with force (library)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-jsonc-node-"));
+    try {
+      const path = join(dir, "mcp.json");
+      const original =
+        '{\n  "mcpServers": {\n    "codemap": { "command": "node", "args": ["./tools/my-codemap-proxy.js"] }\n  }\n}\n';
+      writeFileSync(path, original, "utf-8");
+      const kept = upsertMcpServersFile({
+        path,
+        label: "mcp.json",
+        entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+        force: false,
+        boundaryRoot: dir,
+      });
+      expect(kept).toBe("kept-foreign");
+      expect(readFileSync(path, "utf-8")).toBe(original);
+      const replaced = upsertMcpServersFile({
+        path,
+        label: "mcp.json",
+        entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+        force: true,
+        boundaryRoot: dir,
+      });
+      expect(replaced).toBe("wrote");
+      expect(readFileSync(path, "utf-8")).not.toContain("my-codemap-proxy");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("insert keeps a same-line trailing comment with its member", () => {
+  const entry = { command: "codemap", args: ["mcp", "--watch"] };
+  const renderedMember =
+    '    "codemap": {\n      "command": "codemap",\n      "args": [\n        "mcp",\n        "--watch"\n      ]\n    }';
+
+  it("comma before a line comment", () => {
+    const input =
+      '{\n  "mcpServers": {\n    "other": {"command": "x"}, // keep\n  }\n}\n';
+    expect(setObjectMember(input, ["mcpServers", "codemap"], entry)).toBe(
+      `{\n  "mcpServers": {\n    "other": {"command": "x"}, // keep\n${renderedMember}\n  }\n}\n`,
+    );
+  });
+
+  it("no comma before a line comment", () => {
+    const input =
+      '{\n  "mcpServers": {\n    "other": {"command": "x"} // keep\n  }\n}\n';
+    expect(setObjectMember(input, ["mcpServers", "codemap"], entry)).toBe(
+      `{\n  "mcpServers": {\n    "other": {"command": "x"}, // keep\n${renderedMember}\n  }\n}\n`,
+    );
+  });
+
+  it("comma before a block comment", () => {
+    const input =
+      '{\n  "mcpServers": {\n    "other": {"command": "x"}, /* keep */\n  }\n}\n';
+    expect(setObjectMember(input, ["mcpServers", "codemap"], entry)).toBe(
+      `{\n  "mcpServers": {\n    "other": {"command": "x"}, /* keep */\n${renderedMember}\n  }\n}\n`,
+    );
+  });
+
+  it("no comma before a block comment", () => {
+    const input =
+      '{\n  "mcpServers": {\n    "other": {"command": "x"} /* keep */\n  }\n}\n';
+    expect(setObjectMember(input, ["mcpServers", "codemap"], entry)).toBe(
+      `{\n  "mcpServers": {\n    "other": {"command": "x"}, /* keep */\n${renderedMember}\n  }\n}\n`,
+    );
+  });
+
+  it("array: comma before a line comment", () => {
+    const input =
+      '{\n  "permissions": {\n    "allow": [\n      "x", // keep\n    ]\n  }\n}\n';
+    expect(
+      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+    ).toBe(
+      '{\n  "permissions": {\n    "allow": [\n      "x", // keep\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
+    );
+  });
+
+  it("array: no comma before a line comment", () => {
+    const input =
+      '{\n  "permissions": {\n    "allow": [\n      "x" // keep\n    ]\n  }\n}\n';
+    expect(
+      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+    ).toBe(
+      '{\n  "permissions": {\n    "allow": [\n      "x", // keep\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
+    );
+  });
+
+  it("array: block comment without comma", () => {
+    const input =
+      '{\n  "permissions": {\n    "allow": [\n      "x" /* keep */\n    ]\n  }\n}\n';
+    expect(
+      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+    ).toBe(
+      '{\n  "permissions": {\n    "allow": [\n      "x", /* keep */\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
+    );
   });
 });

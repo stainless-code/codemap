@@ -150,33 +150,91 @@ const CODEMAP_WRITTEN_ENTRY_KEYS = new Set([
   "timeout",
 ]);
 
-function commandLooksCodemap(command: unknown): boolean {
-  if (typeof command !== "string") return false;
-  const base = command.split(/[\\/]/).pop() ?? "";
-  const bare = base.replace(/\.(cmd|exe|ps1|bat)$/i, "");
+/** Written spec suffixes: a dist-tag or pinned version, or a declared semver range. */
+const CODEMAP_SPEC_VERSION_RE =
+  /^(?:[A-Za-z0-9][A-Za-z0-9._+^-]*|[~^](0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?)$/;
+
+function isCodemapPackageSpec(spec: string): boolean {
+  const prefix = "@stainless-code/codemap";
+  if (spec === prefix) return true;
+  if (!spec.startsWith(`${prefix}@`)) return false;
+  return CODEMAP_SPEC_VERSION_RE.test(spec.slice(prefix.length + 1));
+}
+
+/** The only tail codemap writes after its runner form (`buildCodemapMcpSpawn`). */
+function hasCodemapWrittenTail(args: readonly string[]): boolean {
+  if (args[0] !== "mcp" || args[1] !== "--watch") return false;
+  if (args.length === 2) return true;
   return (
-    bare.endsWith("codemap") ||
-    ["npx", "bunx", "pnpm", "yarn", "npm", "node", "bun", "deno"].includes(bare)
+    args.length === 4 &&
+    args[2] === "--root" &&
+    args[3] === "${workspaceFolder}"
   );
 }
 
 /**
- * True when a stored `codemap` entry has the shape codemap itself writes.
- * Codemap never writes `env`, so an entry with one (or another command, or
- * unknown keys) is the user's own and must be kept without `--force`.
+ * Length of the runner prefix codemap writes (today and in released
+ * versions), or -1: bare `codemap` (global or the local
+ * `node_modules/.bin` form), `npx`/`bunx`/`bun x` with `codemap` or a
+ * codemap package spec, `pnpm`/`yarn` `exec codemap`, `pnpm`/`yarn` `dlx`
+ * with a codemap package spec.
  */
-function entryIsCodemapWritten(existing: unknown): boolean {
+function codemapRunnerPrefix(command: string, args: readonly string[]): number {
+  const base = (command.split(/[\\/]/).pop() ?? "").replace(
+    /\.(cmd|exe|ps1|bat)$/i,
+    "",
+  );
+  if (base === "codemap") {
+    if (command.replace(/\.(cmd|exe|ps1|bat)$/i, "") === "codemap") return 0;
+    return /(^|[\\/])node_modules[\\/]\.bin[\\/]codemap(\.(cmd|exe|bat|ps1))?$/i.test(
+      command,
+    )
+      ? 0
+      : -1;
+  }
+  if (base === "npx" || base === "bunx") {
+    const first = args[0] ?? "";
+    return first === "codemap" || isCodemapPackageSpec(first) ? 1 : -1;
+  }
+  if (base === "bun") {
+    const second = args[1] ?? "";
+    return args[0] === "x" &&
+      (second === "codemap" || isCodemapPackageSpec(second))
+      ? 2
+      : -1;
+  }
+  if (base === "pnpm" || base === "yarn") {
+    if (args[0] === "exec") return args[1] === "codemap" ? 2 : -1;
+    if (args[0] === "dlx") {
+      return isCodemapPackageSpec(args[1] ?? "") ? 2 : -1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * True only when a stored `codemap` entry is exactly a form codemap itself
+ * writes: a runner form above followed by `mcp --watch` and optionally the
+ * `--root ${workspaceFolder}` pair, with no `env` and no unknown keys.
+ * Anything else — a `node` script, the user's own path, extra flags — is
+ * the user's entry and must be kept without `--force`.
+ */
+export function entryIsCodemapWritten(existing: unknown): boolean {
   if (!isPlainObject(existing)) return false;
   if ("env" in existing) return false;
-  if (!commandLooksCodemap(existing.command)) return false;
-  const args = existing.args;
-  if (
-    args !== undefined &&
-    (!Array.isArray(args) || args.some((a) => typeof a !== "string"))
-  ) {
+  if ("type" in existing && existing.type !== "stdio") return false;
+  if (!Object.keys(existing).every((k) => CODEMAP_WRITTEN_ENTRY_KEYS.has(k))) {
     return false;
   }
-  return Object.keys(existing).every((k) => CODEMAP_WRITTEN_ENTRY_KEYS.has(k));
+  const command = existing.command;
+  const args = existing.args;
+  if (typeof command !== "string") return false;
+  if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) {
+    return false;
+  }
+  const prefix = codemapRunnerPrefix(command, args as string[]);
+  if (prefix < 0) return false;
+  return hasCodemapWrittenTail((args as string[]).slice(prefix));
 }
 
 export type UpsertMcpResult = "wrote" | "unchanged" | "kept-foreign";
@@ -379,33 +437,34 @@ export function verifyClaudeCodemapPermissions(opts: {
   }
 }
 
-/**
- * Merge the codemap MCP server into a JSON file with top-level `mcpServers`.
- * Preserves unrelated servers; replaces only the `codemap` entry.
- */
-export function upsertMcpServersFile(opts: {
+interface UpsertServersFileOpts {
   path: string;
   label: string;
-  entry: McpServerEntry;
+  /** Top-level map key: `mcpServers` or `servers`. */
+  mapKey: "mcpServers" | "servers";
+  /** Entry value stored under the codemap key. */
+  desired: unknown;
   force?: boolean | undefined;
   /** Symlink boundary (project root, or home for user-global configs). */
   boundaryRoot?: string | undefined;
-}): UpsertMcpResult {
+  validate: (parsed: unknown) => void;
+  createFresh: () => unknown;
+  verify: () => void;
+}
+
+/**
+ * Shared body for the `mcpServers` and VS Code `servers` upserts: edit only
+ * the codemap entry's value span in place; a foreign entry is kept unless
+ * `force` is set.
+ */
+function upsertServersFile(opts: UpsertServersFileOpts): UpsertMcpResult {
   if (opts.boundaryRoot !== undefined) {
     assertNoOutsideSymlink(opts.path, opts.boundaryRoot, opts.label);
   }
   mkdirSync(dirname(opts.path), { recursive: true });
   if (!existsSync(opts.path)) {
-    writeJsonIfChanged(
-      opts.path,
-      mergeCodemapMcpServer({}, opts.entry),
-      opts.label,
-    );
-    verifyCodemapMcpServersFile({
-      path: opts.path,
-      label: opts.label,
-      expectedEntry: opts.entry,
-    });
+    writeJsonIfChanged(opts.path, opts.createFresh(), opts.label);
+    opts.verify();
     return "wrote";
   }
   let parsed: unknown;
@@ -419,13 +478,14 @@ export function upsertMcpServersFile(opts: {
       { cause: err },
     );
   }
-  const { existing } = normalizeExistingMcpServersFile(parsed, {
-    label: opts.label,
-  });
-  const existingEntry = existing.mcpServers?.[CODEMAP_MCP_SERVER_KEY];
+  opts.validate(parsed);
+  const map = isPlainObject(parsed) ? parsed[opts.mapKey] : undefined;
+  const existingEntry = isPlainObject(map)
+    ? map[CODEMAP_MCP_SERVER_KEY]
+    : undefined;
   if (
     existingEntry !== undefined &&
-    !valuesEqual(existingEntry, opts.entry) &&
+    !valuesEqual(existingEntry, opts.desired) &&
     !entryIsCodemapWritten(existingEntry) &&
     opts.force !== true
   ) {
@@ -435,8 +495,8 @@ export function upsertMcpServersFile(opts: {
   try {
     next = setObjectMember(
       text,
-      ["mcpServers", CODEMAP_MCP_SERVER_KEY],
-      opts.entry,
+      [opts.mapKey, CODEMAP_MCP_SERVER_KEY],
+      opts.desired,
     );
   } catch (err) {
     throw new Error(
@@ -450,85 +510,70 @@ export function upsertMcpServersFile(opts: {
     writeFileSync(opts.path, next, "utf-8");
     console.log(`  Wrote ${opts.label}`);
   }
-  verifyCodemapMcpServersFile({
-    path: opts.path,
-    label: opts.label,
-    expectedEntry: opts.entry,
-  });
+  opts.verify();
   return next === text ? "unchanged" : "wrote";
 }
 
-/** Merge codemap into VS Code / Copilot `.vscode/mcp.json` (`servers` key). */
-export function upsertVsCodeMcpFile(opts: {
+export interface UpsertMcpServersFileOpts {
   path: string;
   label: string;
   entry: McpServerEntry;
   force?: boolean | undefined;
   /** Symlink boundary (project root, or home for user-global configs). */
   boundaryRoot?: string | undefined;
-}): UpsertMcpResult {
-  if (opts.boundaryRoot !== undefined) {
-    assertNoOutsideSymlink(opts.path, opts.boundaryRoot, opts.label);
-  }
-  mkdirSync(dirname(opts.path), { recursive: true });
-  const desired = { type: "stdio" as const, ...opts.entry };
-  if (!existsSync(opts.path)) {
-    writeJsonIfChanged(
-      opts.path,
-      mergeCodemapVsCodeServer({}, opts.entry),
-      opts.label,
-    );
-    verifyCodemapVsCodeMcpFile({
-      path: opts.path,
-      label: opts.label,
-      expectedEntry: opts.entry,
-    });
-    return "wrote";
-  }
-  let parsed: unknown;
-  let text: string;
-  try {
-    text = readFileSync(opts.path, "utf-8");
-    parsed = parseJsonc(text);
-  } catch (err) {
-    throw new Error(
-      `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
-      { cause: err },
-    );
-  }
-  const { existing } = normalizeExistingVsCodeMcpFile(parsed, {
-    label: opts.label,
-  });
-  const existingEntry = existing.servers?.[CODEMAP_MCP_SERVER_KEY];
-  if (
-    existingEntry !== undefined &&
-    !valuesEqual(existingEntry, desired) &&
-    !entryIsCodemapWritten(existingEntry) &&
-    opts.force !== true
-  ) {
-    return "kept-foreign";
-  }
-  let next: string;
-  try {
-    next = setObjectMember(text, ["servers", CODEMAP_MCP_SERVER_KEY], desired);
-  } catch (err) {
-    throw new Error(
-      `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
-      { cause: err },
-    );
-  }
-  if (next === text) {
-    console.log(`  ${opts.label} already up to date`);
-  } else {
-    writeFileSync(opts.path, next, "utf-8");
-    console.log(`  Wrote ${opts.label}`);
-  }
-  verifyCodemapVsCodeMcpFile({
+}
+
+/**
+ * Merge the codemap MCP server into a JSON file with top-level `mcpServers`.
+ * Preserves unrelated servers; replaces only the `codemap` entry.
+ */
+export function upsertMcpServersFile(
+  opts: UpsertMcpServersFileOpts,
+): UpsertMcpResult {
+  return upsertServersFile({
     path: opts.path,
     label: opts.label,
-    expectedEntry: opts.entry,
+    mapKey: "mcpServers",
+    desired: opts.entry,
+    force: opts.force,
+    boundaryRoot: opts.boundaryRoot,
+    validate: (parsed) => {
+      normalizeExistingMcpServersFile(parsed, { label: opts.label });
+    },
+    createFresh: () => mergeCodemapMcpServer({}, opts.entry),
+    verify: () => {
+      verifyCodemapMcpServersFile({
+        path: opts.path,
+        label: opts.label,
+        expectedEntry: opts.entry,
+      });
+    },
   });
-  return next === text ? "unchanged" : "wrote";
+}
+
+/** Merge codemap into VS Code / Copilot `.vscode/mcp.json` (`servers` key). */
+export function upsertVsCodeMcpFile(
+  opts: UpsertMcpServersFileOpts,
+): UpsertMcpResult {
+  return upsertServersFile({
+    path: opts.path,
+    label: opts.label,
+    mapKey: "servers",
+    desired: { type: "stdio" as const, ...opts.entry },
+    force: opts.force,
+    boundaryRoot: opts.boundaryRoot,
+    validate: (parsed) => {
+      normalizeExistingVsCodeMcpFile(parsed, { label: opts.label });
+    },
+    createFresh: () => mergeCodemapVsCodeServer({}, opts.entry),
+    verify: () => {
+      verifyCodemapVsCodeMcpFile({
+        path: opts.path,
+        label: opts.label,
+        expectedEntry: opts.entry,
+      });
+    },
+  });
 }
 
 export function mergeClaudeCodemapPermissions(
@@ -714,6 +759,7 @@ export async function applyAgentsInitMcp(
   );
 
   const failures: string[] = [];
+  const keptForeign: string[] = [];
   const written: string[] = [];
   for (const id of targets) {
     const def = getAgentsInitMcpTargetDef(id);
@@ -741,7 +787,7 @@ export async function applyAgentsInitMcp(
               boundaryRoot,
             });
       if (result === "kept-foreign") {
-        failures.push(def.label);
+        keptForeign.push(def.label);
         console.log(
           `  Keeping your existing codemap entry in ${def.label} — it was not written by codemap, so it stays as it is. Codemap would write:`,
         );
@@ -786,12 +832,21 @@ export async function applyAgentsInitMcp(
     }
   }
 
+  if (failures.length > 0 || keptForeign.length > 0) {
+    const summary = [
+      `  MCP config written for: ${written.length > 0 ? written.join(", ") : "nothing yet"}.`,
+    ];
+    if (keptForeign.length > 0) {
+      summary.push(`kept: ${keptForeign.join(", ")}.`);
+    }
+    if (failures.length > 0) {
+      summary.push(`failed: ${failures.join(", ")}.`);
+    }
+    console.log(summary.join(" "));
+  }
   if (failures.length > 0) {
-    console.log(
-      `  MCP config written for: ${written.length > 0 ? written.join(", ") : "nothing yet"}. Failed: ${failures.join(", ")}.`,
-    );
     throw new Error(
-      `Codemap: could not write MCP config for ${failures.join(", ")} — see above for what to add by hand.`,
+      `codemap: could not write MCP config for ${failures.join(", ")} — see above for what to add by hand.`,
     );
   }
 }

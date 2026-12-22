@@ -177,6 +177,70 @@ function memberSeparator(text: string, member: JsoncMember): string {
   return /^[ \t]{0,2}$/.test(sep) ? sep : " ";
 }
 
+interface SameLineTrailing {
+  end: number;
+  commentStart: number;
+  hasComment: boolean;
+}
+
+/**
+ * Scan spaces/tabs and comments on the same line starting at `from`.
+ * A `//` comment runs to the end of its line; the comment stays with the
+ * member before it when a new member is inserted after it.
+ */
+function scanSameLineTrailing(text: string, from: number): SameLineTrailing {
+  let i = from;
+  let commentStart = -1;
+  for (;;) {
+    while (text[i] === " " || text[i] === "\t" || text[i] === "\r") i++;
+    if (text[i] === "/" && text[i + 1] === "/") {
+      if (commentStart < 0) commentStart = i;
+      while (i < text.length && text[i] !== "\n") i++;
+      return { end: i, commentStart, hasComment: true };
+    }
+    if (text[i] === "/" && text[i + 1] === "*") {
+      if (commentStart < 0) commentStart = i;
+      const close = text.indexOf("*/", i + 2);
+      if (close === -1) fail(i, "unterminated comment");
+      i = close + 2;
+      continue;
+    }
+    break;
+  }
+  return { end: i, commentStart, hasComment: commentStart >= 0 };
+}
+
+/**
+ * Insert `memberText` (which starts with the separator that belongs before
+ * it: `,` included by the caller where needed) after the member ending at
+ * `valueEnd`, keeping a same-line trailing comment with that member.
+ * `commaText` is inserted before the comment when no comma follows it.
+ */
+function insertAfterMemberWithTrailingComment(
+  text: string,
+  valueEnd: number,
+  commaText: string,
+  memberText: string,
+): string {
+  const trailing = scanSameLineTrailing(text, valueEnd);
+  const afterTrailing = skipTrivia(text, trailing.end);
+  if (text[afterTrailing] === ",") {
+    const afterComma = scanSameLineTrailing(text, afterTrailing + 1);
+    const at = afterComma.hasComment ? afterComma.end : afterTrailing + 1;
+    return text.slice(0, at) + memberText + text.slice(at);
+  }
+  if (trailing.hasComment) {
+    const withMember =
+      text.slice(0, trailing.end) + memberText + text.slice(trailing.end);
+    // The comma belongs right after the value, before its trailing spaces.
+    const commaAt = valueEnd;
+    return withMember.slice(0, commaAt) + commaText + withMember.slice(commaAt);
+  }
+  return (
+    text.slice(0, valueEnd) + commaText + memberText + text.slice(valueEnd)
+  );
+}
+
 function insertMember(
   text: string,
   objStart: number,
@@ -209,21 +273,33 @@ function insertMember(
   const sep = memberSeparator(text, last);
   if (inline) {
     const rendered = renderValue(value, unit, eol, "", true);
+    const memberOnly = `${JSON.stringify(key)}:${sep}${rendered}`;
+    const trailing = scanSameLineTrailing(text, last.valueEnd);
+    const afterTrailing = skipTrivia(text, trailing.end);
+    const commaComment =
+      text[afterTrailing] === ","
+        ? scanSameLineTrailing(text, afterTrailing + 1).hasComment
+        : false;
+    if (trailing.hasComment || commaComment) {
+      return insertAfterMemberWithTrailingComment(
+        text,
+        last.valueEnd,
+        ",",
+        memberOnly,
+      );
+    }
     const at = last.valueEnd;
-    const inserted = `,${JSON.stringify(key)}:${sep}${rendered}`;
-    return text.slice(0, at) + inserted + text.slice(at);
+    return text.slice(0, at) + "," + memberOnly + text.slice(at);
   }
   let memberIndent = indentOfLineAt(text, last.keyStart);
   if (memberIndent === "") memberIndent = outerIndent + unit;
   const rendered = renderValue(value, unit, eol, memberIndent, false);
   const memberText = `${eol}${memberIndent}${JSON.stringify(key)}:${sep}${rendered}`;
-  const after = skipTrivia(text, last.valueEnd);
-  if (text[after] === ",") {
-    const at = after + 1;
-    return text.slice(0, at) + memberText + text.slice(at);
-  }
-  return (
-    text.slice(0, last.valueEnd) + "," + memberText + text.slice(last.valueEnd)
+  return insertAfterMemberWithTrailingComment(
+    text,
+    last.valueEnd,
+    ",",
+    memberText,
   );
 }
 
@@ -363,19 +439,29 @@ export function appendToStringArray(
   }
   const inner = text.slice(arrStart + 1, closeBracket);
   if (!inner.includes("\n")) {
+    const trailing = scanSameLineTrailing(text, last.end);
+    const afterTrailing = skipTrivia(text, trailing.end);
+    const commaComment =
+      text[afterTrailing] === ","
+        ? scanSameLineTrailing(text, afterTrailing + 1).hasComment
+        : false;
+    if (trailing.hasComment || commaComment) {
+      return insertAfterMemberWithTrailingComment(
+        text,
+        last.end,
+        ",",
+        ` ${quoted}`,
+      );
+    }
     return text.slice(0, last.end) + `, ${quoted}` + text.slice(last.end);
   }
   let elemIndent = indentOfLineAt(text, first.start);
   if (elemIndent === "") elemIndent = nav.ownerIndent + unit;
-  const after = skipTrivia(text, last.end);
-  if (text[after] === ",") {
-    const at = after + 1;
-    return text.slice(0, at) + `${eol}${elemIndent}${quoted}` + text.slice(at);
-  }
-  return (
-    text.slice(0, last.end) +
-    `,${eol}${elemIndent}${quoted}` +
-    text.slice(last.end)
+  return insertAfterMemberWithTrailingComment(
+    text,
+    last.end,
+    ",",
+    `${eol}${elemIndent}${quoted}`,
   );
 }
 
