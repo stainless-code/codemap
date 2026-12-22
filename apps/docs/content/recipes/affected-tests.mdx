@@ -34,4 +34,4 @@ Multiple paths for `query_recipe` / recipe params are joined with ASCII RS (char
 
 ## Rows
 
-Each row: `test_path`, `impact_depth` (`0` = the test file itself changed). Catalog: `codemap query --recipes-json`.
+Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed). Catalog: `codemap query --recipes-json`.

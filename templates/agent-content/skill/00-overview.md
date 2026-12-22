@@ -1,9 +1,11 @@
 ---
 name: codemap
 description: Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by Codemap.
+topic: overview
+when: Start here for query commands, the output contract, and customising the skill.
 ---
 
-# Codemap — full reference
+# Codemap
 
 Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by **Codemap**.
 
@@ -22,7 +24,7 @@ If `codemap` isn't on `PATH`: `npx @stainless-code/codemap`, `pnpm dlx @stainles
 ## Query output contract
 
 - **Success (default)** → `--json` / `--format json` prints a JSON **array of row objects** to stdout.
-- **Composed shapes** → `--summary` → `{"count": N}`; `--group-by` → `{"group_by": "<mode>", "groups": [...]}`; `--baseline` → diff envelope `{baseline, current_row_count, added, removed}` (see flags below).
+- **Composed shapes** → `--summary` → `{"count": N}`; `--group-by` → `{"group_by": "<mode>", "groups": [...]}`; `--baseline` → diff envelope `{baseline, current_row_count, added, removed}` (flags: `codemap skill recipes`).
 - **Failure** → stdout is a single `{"error": "<message>"}` and exit code is 1. Covers invalid SQL, database open errors, and bootstrap failures (config load, resolver setup) — not just SQL runtime errors. The CLI sets `process.exitCode` instead of `process.exit`, so piped stdout is not cut off.
 - **No row cap.** Add `LIMIT` (and `ORDER BY`) in SQL when you need bounded output.
 - When answering structural questions from the index, **ground the answer in the query rows** — do not invent or silently drop rows. Use `--json` for large or multi-column results.

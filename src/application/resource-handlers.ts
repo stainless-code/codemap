@@ -14,7 +14,13 @@
 
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { assembleAgentContent, assembleMcpInstructions } from "./agent-content";
+import {
+  assembleAgentContent,
+  assembleMcpInstructions,
+  assembleSkillIndex,
+  assembleSkillTopic,
+  listSkillTopics,
+} from "./agent-content";
 import { withCompleteIndex } from "./index-guard";
 import {
   getQueryRecipeCatalogEntry,
@@ -36,6 +42,8 @@ export interface ResourcePayload {
 let schemaCache: ResourcePayload | undefined;
 let schemaCatalogCache: SchemaCatalogRow[] | undefined;
 let skillCache: ResourcePayload | undefined;
+let skillFullCache: ResourcePayload | undefined;
+const skillTopicCache = new Map<string, ResourcePayload>();
 let ruleCache: ResourcePayload | undefined;
 let mcpInstructionsCache: ResourcePayload | undefined;
 
@@ -47,6 +55,8 @@ export function _resetResourceCachesForTests(): void {
   schemaCache = undefined;
   schemaCatalogCache = undefined;
   skillCache = undefined;
+  skillFullCache = undefined;
+  skillTopicCache.clear();
   ruleCache = undefined;
   mcpInstructionsCache = undefined;
 }
@@ -69,6 +79,10 @@ export function readResource(uri: string): ResourcePayload | undefined {
   }
   if (uri === "codemap://schema") return readSchema();
   if (uri === "codemap://skill") return readSkill();
+  if (uri === "codemap://skill/full") return readSkillFull();
+  if (uri.startsWith("codemap://skill/")) {
+    return readSkillTopic(uri.slice("codemap://skill/".length));
+  }
   if (uri === "codemap://rule") return readRule();
   if (uri === "codemap://mcp-instructions") return readMcpInstructions();
   if (uri.startsWith("codemap://files/")) {
@@ -120,8 +134,17 @@ export function listResources(): { uri: string; description: string }[] {
     {
       uri: "codemap://skill",
       description:
-        "Full text of the assembled codemap skill (`templates/agent-content/skill/`).",
+        "Topic index of the codemap skill: one line per topic with when to fetch it and how. Same text as `codemap skill`.",
     },
+    {
+      uri: "codemap://skill/full",
+      description:
+        "Full text of the assembled codemap skill. Same text as `codemap skill --full`.",
+    },
+    ...listSkillTopics().map((topic) => ({
+      uri: `codemap://skill/${topic.id}`,
+      description: `Codemap skill topic \`${topic.id}\`: ${topic.when}`,
+    })),
     {
       uri: "codemap://rule",
       description:
@@ -198,9 +221,28 @@ function readSkill(): ResourcePayload {
   if (skillCache !== undefined) return skillCache;
   skillCache = {
     mimeType: "text/markdown",
-    text: assembleAgentContent("skill"),
+    text: assembleSkillIndex(),
   };
   return skillCache;
+}
+
+function readSkillFull(): ResourcePayload {
+  if (skillFullCache !== undefined) return skillFullCache;
+  skillFullCache = {
+    mimeType: "text/markdown",
+    text: assembleAgentContent("skill"),
+  };
+  return skillFullCache;
+}
+
+function readSkillTopic(topic: string): ResourcePayload | undefined {
+  const cached = skillTopicCache.get(topic);
+  if (cached !== undefined) return cached;
+  const text = assembleSkillTopic(topic);
+  if (text === undefined) return undefined;
+  const payload: ResourcePayload = { mimeType: "text/markdown", text };
+  skillTopicCache.set(topic, payload);
+  return payload;
 }
 
 function readRule(): ResourcePayload {

@@ -91,7 +91,9 @@ codemap agents init                   # scaffold .agents/ pointers
 codemap agents init --mcp             # + PM-aware MCP config
 codemap mcp                           # stdio MCP (watcher default-ON)
 codemap serve --port 7878             # HTTP twin: POST /tool/{name}
-codemap skill                         # live skill markdown
+codemap skill                         # skill topic index
+codemap skill <topic>                 # one skill topic (see the index)
+codemap skill --full                  # complete skill document
 codemap rule                          # live rule markdown
 ```
 
