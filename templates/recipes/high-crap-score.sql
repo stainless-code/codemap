@@ -23,18 +23,18 @@ test_files(path) AS (
     OR f.path GLOB '*.test.jsx'
     OR f.path GLOB '*.spec.jsx'
 ),
-reachable_files(file_path, depth, visited) AS (
-  SELECT path, 0, char(30) || path || char(30)
+-- UNION keeps one row per file and depth. A column that differs per path would
+-- make this follow every path again.
+reachable_files(file_path, depth) AS (
+  SELECT path, 0
   FROM test_files
-  UNION ALL
+  UNION
   SELECT
     d.to_path,
-    rf.depth + 1,
-    rf.visited || d.to_path || char(30)
+    rf.depth + 1
   FROM dependencies d
   JOIN reachable_files rf ON d.from_path = rf.file_path
   WHERE rf.depth < 50
-    AND instr(rf.visited, char(30) || d.to_path || char(30)) = 0
 ),
 effective AS (
   SELECT

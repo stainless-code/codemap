@@ -28,7 +28,7 @@ Reverse BFS on `dependencies` from changed source files → test files that tran
 
 **Test detection:** always includes indexed `test_suites.file_path`. When `test_glob` is omitted, also matches default `*.test.*` / `*.spec.*` suffix globs (SQLite `GLOB`; `*` matches `/`). When `test_glob` is set, it **replaces** those default suffix globs (not additive). Empty `test_glob=""` disables suffix matching but keeps `test_suites`.
 
-**Depth:** `impact_depth` 0 = the test file itself changed. `max_depth=0` on a non-test source returns `[]`. Expansion runs while `depth < max_depth` (same sentinel as `codemap impact`).
+**Depth:** `impact_depth` is the shortest hop count from any changed file, and each test appears once. 0 = the test file itself changed. `max_depth=0` on a non-test source returns `[]`. Expansion runs while `depth < max_depth` (same sentinel as `codemap impact`).
 
 **Not a verdict** — output is file paths + hop depth; CI decides whether to run, skip, or fail.
 
