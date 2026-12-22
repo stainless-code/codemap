@@ -22,49 +22,33 @@ import {
 } from "node:path";
 import { parseArgs } from "node:util";
 
-import { processTreeBytes } from "../src/memory-sampler";
+import { everydayJobs } from "./measure-everyday";
+import type { KnownAnswers } from "./measure-everyday";
+import { failureReason, highest, watchMemory } from "./measure-process";
+import type { Cost } from "./measure-process";
 
-const REPOSITORIES: Record<string, { url: string; commit: string }> = {
-  codemap: {
-    url: "https://github.com/stainless-code/codemap.git",
-    commit: "8f70d7662a04d3ba25b0c994248c6039f32bff6e",
-  },
-  "typescript-eslint": {
-    url: "https://github.com/typescript-eslint/typescript-eslint.git",
-    commit: "6a7b0eaaadc98efa44f277f72b64b8263ec93d63",
-  },
-  "cal.com": {
-    url: "https://github.com/calcom/cal.com.git",
-    commit: "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
-  },
-  webpack: {
-    url: "https://github.com/webpack/webpack.git",
-    commit: "f37004962ac8223c37f270bbdc9b7dce88e6c838",
-  },
-  n8n: {
-    url: "https://github.com/n8n-io/n8n.git",
-    commit: "0240373f1e037c6edeb7bd6624785146b40a3cd2",
-  },
-  vscode: {
-    url: "https://github.com/microsoft/vscode.git",
-    commit: "374cee6a2d7870b495e6aec338dbd8bbe7f7e85b",
-  },
-};
+const WORK_DIR = join(realpathSync(tmpdir()), "codemap-measure");
+const REPO_ROOT = resolve(import.meta.dirname, "..");
+const REPOSITORIES = JSON.parse(
+  readFileSync(
+    process.env.CODEMAP_MEASURE_REPOSITORIES ??
+      join(REPO_ROOT, "fixtures/benchmark/repositories.json"),
+    "utf8",
+  ),
+) as Record<string, { url: string; commit: string; everyday: KnownAnswers }>;
 
 const USAGE = `usage: bun run measure [<repository>...] [options]
 
 Repositories: ${Object.keys(REPOSITORIES).join(", ")}, or a folder.
 Without one, all of the set.
 
+  --everyday              measure the everyday jobs instead of a full index: first
+                          lookup, searches, updates and the MCP server
   --build <file|version>  a built dist/index.mjs, or a version from npm; give it
                           twice to compare two builds (default: dist/index.mjs)
   --runs <n>              runs of each build on each repository (default: 3)
   --max-load <n>          before each run, wait until the load average is below n
   --out <file>            where to save all runs as JSON`;
-
-const SAMPLE_EVERY_MS = 100;
-const WORK_DIR = join(realpathSync(tmpdir()), "codemap-measure");
-const REPO_ROOT = resolve(import.meta.dirname, "..");
 
 interface Build {
   name: string;
@@ -77,22 +61,20 @@ interface Repository {
   commit: string;
 }
 
-interface PhaseCost {
-  ms: number;
-  peak_memory_bytes?: number;
-}
-
 interface Run {
   repository: string;
   commit: string;
   build: string;
   load_average: number;
   files?: number;
-  total_ms: number;
+  total_ms?: number;
   peak_memory_bytes?: number;
-  index_bytes: number;
-  phases: Record<string, PhaseCost>;
-  failure?: { reason: string; phase: string; stderr: string };
+  index_bytes?: number;
+  /** Of a full index. */
+  phases?: Record<string, Cost>;
+  /** Of the everyday jobs. */
+  jobs?: Record<string, Cost>;
+  failure?: { reason: string; phase?: string; job?: string; detail: string };
 }
 
 function usageError(message: string): never {
@@ -119,12 +101,18 @@ function isPinned(name: string): boolean {
   return Object.hasOwn(REPOSITORIES, name);
 }
 
-function repositoryFolder(name: string): string {
-  return isPinned(name) ? join(WORK_DIR, "repositories", name) : resolve(name);
+function needsHistory(name: string, everyday: boolean): boolean {
+  return everyday && REPOSITORIES[name]?.everyday.full_history === true;
 }
 
-function prepareRepository(name: string): Repository {
-  const folder = repositoryFolder(name);
+function repositoryFolder(name: string, everyday: boolean): string {
+  if (!isPinned(name)) return resolve(name);
+  const clone = needsHistory(name, everyday) ? `${name}-with-history` : name;
+  return join(WORK_DIR, "repositories", clone);
+}
+
+function prepareRepository(name: string, everyday: boolean): Repository {
+  const folder = repositoryFolder(name, everyday);
   if (!isPinned(name)) {
     const head = spawnSync("git", ["rev-parse", "HEAD"], {
       cwd: folder,
@@ -147,9 +135,11 @@ function prepareRepository(name: string): Repository {
   });
   if (head.stdout.trim() !== pinned.commit) {
     console.error(`Fetching ${name}…`);
-    git("fetch", "--quiet", "--depth", "1", pinned.url, pinned.commit);
+    const depth = needsHistory(name, everyday) ? [] : ["--depth", "1"];
+    git("fetch", "--quiet", "--no-tags", ...depth, pinned.url, pinned.commit);
     git("checkout", "--quiet", "--force", "--detach", pinned.commit);
   }
+  git("reset", "--quiet", "--hard", pinned.commit);
   return { name, folder, commit: pinned.commit };
 }
 
@@ -184,14 +174,6 @@ function prepareBuild(spec: string): Build {
   return { name: spec, entry };
 }
 
-function failureReason(stderr: string, exit: string): string {
-  if (/out of memory|cannot allocate memory/i.test(stderr)) {
-    return "out of memory";
-  }
-  if (exit === "SIGKILL") return "killed (SIGKILL), perhaps out of memory";
-  return `failed (${exit})`;
-}
-
 function readReport(path: string): Record<string, unknown> {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
@@ -204,9 +186,9 @@ function readReport(path: string): Record<string, unknown> {
 function phaseCosts(
   report: Record<string, unknown>,
   totalMs: number,
-): Record<string, PhaseCost> {
+): Record<string, Cost> {
   const peaks = report.peak_memory_bytes as Record<string, number> | undefined;
-  const phases: Record<string, PhaseCost> = {};
+  const phases: Record<string, Cost> = {};
   let rest = totalMs;
   for (const [key, value] of Object.entries(report)) {
     const phase = /^(.+)_ms$/.exec(key)?.[1];
@@ -223,11 +205,6 @@ function phaseCosts(
   return phases;
 }
 
-function highest(values: (number | undefined)[]): number | undefined {
-  const known = values.filter((value) => value !== undefined);
-  return known.length === 0 ? undefined : Math.max(...known);
-}
-
 let stopRun = (): void => {};
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
@@ -236,8 +213,42 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-async function measureOnce(build: Build, repository: Repository): Promise<Run> {
-  mkdirSync(WORK_DIR, { recursive: true });
+async function measureEveryday(
+  build: Build,
+  repository: Repository,
+): Promise<Run> {
+  const scratch = mkdtempSync(join(WORK_DIR, "run-"));
+  const load = loadavg()[0]!;
+  const jobs = everydayJobs({
+    entry: build.entry,
+    folder: repository.folder,
+    commit: repository.commit,
+    stateDir: join(scratch, "state"),
+    known: REPOSITORIES[repository.name]!.everyday,
+  });
+  const cleanUp = () => rmSync(scratch, { recursive: true, force: true });
+  stopRun = () => {
+    jobs.stop();
+    cleanUp();
+  };
+  try {
+    return {
+      repository: repository.name,
+      commit: repository.commit,
+      build: build.name,
+      load_average: Number(load.toFixed(2)),
+      ...(await jobs.run()),
+    };
+  } finally {
+    cleanUp();
+    stopRun = () => {};
+  }
+}
+
+async function measureFullIndex(
+  build: Build,
+  repository: Repository,
+): Promise<Run> {
   const scratch = mkdtempSync(join(WORK_DIR, "run-"));
   const stateDir = join(scratch, "state");
   const reportPath = join(scratch, "report.json");
@@ -261,12 +272,9 @@ async function measureOnce(build: Build, repository: Repository): Promise<Run> {
       stderr: "pipe",
     },
   );
-  let peak: number | undefined;
-  const sampler = setInterval(() => {
-    peak = highest([peak, processTreeBytes(child.pid)]);
-  }, SAMPLE_EVERY_MS);
+  const memory = watchMemory(child.pid);
   const cleanUp = (): void => {
-    clearInterval(sampler);
+    memory.stop();
     child.kill("SIGKILL");
     rmSync(scratch, { recursive: true, force: true });
   };
@@ -289,7 +297,7 @@ async function measureOnce(build: Build, repository: Repository): Promise<Run> {
       files: files === undefined ? undefined : Number(files),
       total_ms: totalMs,
       peak_memory_bytes: highest([
-        peak,
+        memory.peak(),
         ...Object.values(phases).map((phase) => phase.peak_memory_bytes),
       ]),
       index_bytes: ["index.db", "index.db-wal"]
@@ -304,7 +312,7 @@ async function measureOnce(build: Build, repository: Repository): Promise<Run> {
       run.failure = {
         reason: failureReason(stderr, exit),
         phase: String(report.unfinished_phase ?? "unknown"),
-        stderr: stderr.slice(-2000),
+        detail: stderr.slice(-2000),
       };
     }
     return run;
@@ -334,10 +342,11 @@ function spread(
   values: (number | undefined)[],
   unit: string,
   divisor: number,
+  digits = 2,
 ): string {
   const known = values.filter((value) => value !== undefined);
   if (known.length === 0) return "–";
-  const format = (value: number) => (value / divisor).toFixed(2);
+  const format = (value: number) => (value / divisor).toFixed(digits);
   const middle = `${format(median(known))} ${unit}`;
   return known.length === 1
     ? middle
@@ -345,6 +354,8 @@ function spread(
 }
 
 const seconds = (values: (number | undefined)[]) => spread(values, "s", 1000);
+const duration = (values: (number | undefined)[]) =>
+  (highest(values) ?? 0) < 1000 ? spread(values, "ms", 1, 0) : seconds(values);
 const gigabytes = (values: (number | undefined)[]) =>
   spread(values, "GB", 1024 ** 3);
 
@@ -360,20 +371,22 @@ function change(sides: (number | undefined)[][]): string {
   return `${percent < 0 ? "−" : "+"}${Math.abs(percent).toFixed(1)}%`;
 }
 
-/** One Markdown table: phases as rows, the median (lowest–highest) of each build as columns. */
+/** One Markdown table: phases or jobs as rows, the median (lowest–highest) of each build as columns. */
 function printTable(runs: Run[], builds: Build[]): void {
   const sides = builds.map(({ name }) =>
     runs.filter((run) => run.build === name && run.failure === undefined),
   );
   const { repository, commit } = runs[0]!;
   const files = runs.find((run) => run.files !== undefined)?.files;
-  console.log(
-    `\n${repository} (${commit.slice(0, 8)}, ${files ?? "unknown"} files)`,
-  );
+  const size =
+    runs[0]!.jobs === undefined ? `, ${files ?? "unknown"} files` : "";
+  console.log(`\n${repository} (${commit.slice(0, 8)}${size})`);
   for (const { build, failure } of runs) {
     if (failure === undefined) continue;
-    const { reason, phase } = failure;
-    console.log(`${build}: ${reason}, phase: ${phase}`);
+    const { reason, phase, job, detail } = failure;
+    console.log(
+      `${build}: ${reason}, ${job === undefined ? `phase: ${phase}` : `job: ${job}\n${detail}`}`,
+    );
   }
   if (sides.every((side) => side.length === 0)) return;
 
@@ -381,9 +394,10 @@ function printTable(runs: Run[], builds: Build[]): void {
   if (compare) {
     console.log(`Before: ${builds[0]!.name}\nAfter: ${builds[1]!.name}`);
   }
+  const everyday = runs[0]!.jobs !== undefined;
   const row = (cells: string[]) => console.log(`| ${cells.join(" | ")} |`);
   const header = [
-    "Phase",
+    everyday ? "Job" : "Phase",
     ...(compare
       ? [
           "Time before",
@@ -397,27 +411,36 @@ function printTable(runs: Run[], builds: Build[]): void {
   ];
   row(header);
   row(header.map((_, index) => (index === 0 ? "---" : "---:")));
-  const costRow = (name: string, cost: (run: Run) => PhaseCost | undefined) => {
+  const costRow = (name: string, cost: (run: Run) => Cost | undefined) => {
     const ms = sides.map((side) => side.map((run) => cost(run)?.ms));
     const peaks = sides.map((side) =>
       side.map((run) => cost(run)?.peak_memory_bytes),
     );
     row([
       name,
-      ...sides.flatMap((_, i) => [seconds(ms[i]!), gigabytes(peaks[i]!)]),
+      ...sides.flatMap((_, i) => [
+        everyday ? duration(ms[i]!) : seconds(ms[i]!),
+        gigabytes(peaks[i]!),
+      ]),
       ...(compare ? [change(ms), change(peaks)] : []),
     ]);
   };
+  if (everyday) {
+    for (const job of Object.keys(sides.flat()[0]!.jobs!)) {
+      costRow(job, (run) => run.jobs?.[job]);
+    }
+    return;
+  }
   const phases = new Set(
-    sides.flat().flatMap((run) => Object.keys(run.phases)),
+    sides.flat().flatMap((run) => Object.keys(run.phases ?? {})),
   );
   phases.delete("other");
   for (const phase of [...phases, "other"]) {
-    const ran = sides.flat().some((run) => (run.phases[phase]?.ms ?? 0) > 0);
-    if (ran) costRow(phase, (run) => run.phases[phase]);
+    const ran = sides.flat().some((run) => (run.phases?.[phase]?.ms ?? 0) > 0);
+    if (ran) costRow(phase, (run) => run.phases?.[phase]);
   }
   costRow("**Total**", (run) => ({
-    ms: run.total_ms,
+    ms: run.total_ms!,
     peak_memory_bytes: run.peak_memory_bytes,
   }));
   const sizes = sides.map((side) => side.map((run) => run.index_bytes));
@@ -455,6 +478,7 @@ function readArguments() {
         runs: { type: "string", default: "3" },
         "max-load": { type: "string" },
         out: { type: "string" },
+        everyday: { type: "boolean", default: false },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -483,13 +507,21 @@ async function main(): Promise<void> {
   const unknown = names.find((name) => !isPinned(name) && !existsSync(name));
   if (unknown !== undefined) usageError(`Unknown repository ${unknown}.`);
 
+  const { everyday } = values;
+  const folder = names.find((name) => !isPinned(name));
+  if (everyday && folder !== undefined) {
+    usageError(
+      `--everyday checks known answers, so it needs a repository of the set, not ${folder}.`,
+    );
+  }
+
   const startedAt = new Date().toISOString();
   const out = resolve(
     values.out ??
       join(WORK_DIR, `result-${startedAt.replaceAll(/[:.]/g, "-")}.json`),
   );
   const measured = names.find((name) =>
-    isInside(realPath(repositoryFolder(name)), realPath(out)),
+    isInside(realPath(repositoryFolder(name, everyday)), realPath(out)),
   );
   if (measured !== undefined) {
     usageError(
@@ -498,7 +530,8 @@ async function main(): Promise<void> {
   }
   mkdirSync(dirname(out), { recursive: true });
   const builds = specs.map(prepareBuild);
-  const repositories = names.map(prepareRepository);
+  mkdirSync(WORK_DIR, { recursive: true });
+  const repositories = names.map((name) => prepareRepository(name, everyday));
   const result = {
     started_at: startedAt,
     machine: {
@@ -515,7 +548,10 @@ async function main(): Promise<void> {
     for (let i = 0; i < runs; i++) {
       for (const build of i % 2 === 0 ? builds : builds.toReversed()) {
         await waitForQuietMachine(maxLoad);
-        const run = await measureOnce(build, repository);
+        const run = await (everyday ? measureEveryday : measureFullIndex)(
+          build,
+          repository,
+        );
         repositoryRuns.push(run);
         result.runs.push(run);
         writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
