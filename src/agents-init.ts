@@ -440,10 +440,8 @@ function pointerFileHasForeignContent(path: string): boolean {
   } catch {
     return false;
   }
-  if (looksLikeLegacyCodemapPointer(content)) {
-    return false;
-  }
-  return content.replace(codemapPointerBlockRegex("gm"), "").trim().length > 0;
+  const own = content.replace(codemapPointerBlockRegex("gm"), "").trim();
+  return own !== "" && !looksLikeLegacyCodemapPointer(own);
 }
 
 function folderEvidence(
@@ -466,7 +464,7 @@ function folderEvidence(
         if (hit !== null) {
           return hit;
         }
-      } else if (!excluded.has(rel)) {
+      } else if (ent.name !== ".DS_Store" && !excluded.has(rel)) {
         return rel;
       }
     }

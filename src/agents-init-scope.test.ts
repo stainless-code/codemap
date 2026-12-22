@@ -385,6 +385,32 @@ describe("agents init scope part 1 (real CLI)", () => {
     }
   });
 
+  it("--detect still finds a file with the user's own text after codemap added its section", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeFileSync(join(dir, "CLAUDE.md"), "# House rules\n", "utf-8");
+      for (let run = 0; run < 2; run++) {
+        const r = runCli(dir, home, ["--detect"]);
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain("Detected Claude Code — CLAUDE.md");
+      }
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect ignores a folder that holds only .DS_Store", () => {
+    const { dir, home } = makeProject();
+    try {
+      mkdirSync(join(dir, ".cursor"));
+      writeFileSync(join(dir, ".cursor", ".DS_Store"), "x", "utf-8");
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.stdout).toContain("No existing host setups detected");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
   it("--detect combines with --dir", () => {
     const { dir, home } = makeProject();
     try {
