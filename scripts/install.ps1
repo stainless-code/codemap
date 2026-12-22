@@ -172,6 +172,36 @@ function Invoke-CodemapInstaller {
     }
     Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
   }
+  function Get-HttpStatusCode {
+    param($Err)
+    $ex = $Err.Exception
+    while ($null -ne $ex) {
+      try {
+        $resp = $ex.Response
+        if ($null -ne $resp -and $null -ne $resp.StatusCode) { return [int]$resp.StatusCode }
+      } catch { }
+      try {
+        if ($null -ne $ex.StatusCode) { return [int]$ex.StatusCode }
+      } catch { }
+      $ex = $ex.InnerException
+    }
+    return 0
+  }
+  function Throw-DownloadFailure {
+    param([string]$Url, $Err, [string]$NotFoundMessage)
+    $status = Get-HttpStatusCode $Err
+    if ($status -eq 404) { throw $NotFoundMessage }
+    $reason = ''
+    try { $reason = (($Err.Exception.Message -split '\r?\n')[0]).Trim() } catch { }
+    if ($status -gt 0) {
+      $detail = "HTTP $status"
+      if ($reason) { $detail = "HTTP ${status}: $reason" }
+    } else {
+      $detail = $reason
+    }
+    if ($detail) { throw "download failed: $Url ($detail); install with $NpmHint" }
+    throw "download failed: $Url; install with $NpmHint"
+  }
   function Resolve-LatestVersion {
     $latest = $LatestUrl
     if ($DownloadUrl -ne $RepoBase) { $latest = "$DownloadUrl/latest" }
@@ -187,8 +217,11 @@ function Invoke-CodemapInstaller {
     try {
       $response = $request.GetResponse()
     } catch [System.Net.WebException] {
-      if ($_.Exception.Response) { $response = $_.Exception.Response } else { throw "could not resolve the latest release via $latest" }
+      if ($_.Exception.Response) { $response = $_.Exception.Response } else { Throw-DownloadFailure $latest $_ "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
     }
+    $finalStatus = 0
+    try { $finalStatus = [int]$response.StatusCode } catch { }
+    if ($finalStatus -eq 404) { throw "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
     try {
       $location = $response.Headers['Location']
       if (-not $location) { throw "latest did not redirect (GET $latest)" }
@@ -355,8 +388,8 @@ function Invoke-CodemapInstaller {
       $ChecksumsPath = Join-Path $Tmp $Checksums
       $ReleaseUrl = "$DownloadUrl/$TagPrefix$Version"
       Write-Host "install: downloading codemap $Version (windows/amd64)"
-      try { Save-Url "$ReleaseUrl/$ArchiveName" $ArchivePath } catch { throw "no standalone archive for codemap $Version (windows/amd64) yet; install with $NpmHint" }
-      try { Save-Url "$ReleaseUrl/$Checksums" $ChecksumsPath } catch { throw "download failed: $ReleaseUrl/$Checksums" }
+      try { Save-Url "$ReleaseUrl/$ArchiveName" $ArchivePath } catch { Throw-DownloadFailure "$ReleaseUrl/$ArchiveName" $_ "no standalone archive for codemap $Version (windows/amd64) yet; install with $NpmHint" }
+      try { Save-Url "$ReleaseUrl/$Checksums" $ChecksumsPath } catch { Throw-DownloadFailure "$ReleaseUrl/$Checksums" $_ "no standalone archive for codemap $Version (windows/amd64) yet; install with $NpmHint" }
     }
     if (-not (Test-Path -LiteralPath $ChecksumsPath -PathType Leaf)) { throw "missing $Checksums beside the archive; nothing installed" }
     $expected = $null
