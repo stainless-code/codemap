@@ -20,6 +20,7 @@ import {
   mergeCodemapVsCodeServer,
   normalizeExistingMcpServersFile,
   normalizeExistingVsCodeMcpFile,
+  upsertMcpServersFile,
   verifyCodemapMcpServersFile,
 } from "./agents-init-mcp";
 import { getAgentsInitMcpTargetDef } from "./agents-init-mcp-registry";
@@ -32,6 +33,21 @@ const NPM_LOCAL_INVOCATION: ResolvedCodemapInvocation = {
   installMethod: "project-installed",
   agent: "npm",
 };
+
+/** Capture console.log lines while `fn` runs (the per-file reasons land there). */
+async function captureLogLines(fn: () => Promise<void>): Promise<string[]> {
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  try {
+    await fn();
+  } finally {
+    console.log = original;
+  }
+  return lines;
+}
 
 function seedInstalledCodemapPackage(dir: string): void {
   const packageDir = join(dir, "node_modules", "@stainless-code", "codemap");
@@ -234,6 +250,105 @@ describe("verifyCodemapMcpServersFile", () => {
 });
 
 describe("applyAgentsInitMcp", () => {
+  it("does not freeze a project pin into MCP config when codemap is installed", async () => {
+    const dir = mkdtempSync(
+      join(tmpdir(), "codemap-agents-mcp-pin-installed-"),
+    );
+    try {
+      seedInstalledCodemapProject(dir);
+      mkdirSync(join(dir, ".codemap"), { recursive: true });
+      writeFileSync(join(dir, ".codemap", "version"), "9.9.9\n");
+      await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
+      const cursor = JSON.parse(
+        readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
+      ) as {
+        mcpServers: Record<string, { command: string; args: string[] }>;
+      };
+      expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.command).toBe("npx");
+      expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
+        "codemap",
+        "mcp",
+        "--watch",
+        "--root",
+        "${workspaceFolder}",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not follow a project pin when codemap is not installed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-pin-declared-"));
+    try {
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          devDependencies: { "@stainless-code/codemap": "^1.2.3" },
+        }),
+      );
+      writeFileSync(join(dir, "package-lock.json"), "{}");
+      mkdirSync(join(dir, ".codemap"), { recursive: true });
+      writeFileSync(join(dir, ".codemap", "version"), "9.9.9\n");
+      await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
+      const cursor = JSON.parse(
+        readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
+      ) as {
+        mcpServers: Record<string, { command: string; args: string[] }>;
+      };
+      expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
+        "@stainless-code/codemap@^1.2.3",
+        "mcp",
+        "--watch",
+        "--root",
+        "${workspaceFolder}",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("tolerates a broken project pin during init", async () => {
+    const installed = mkdtempSync(
+      join(tmpdir(), "codemap-agents-mcp-bad-pin-installed-"),
+    );
+    const declared = mkdtempSync(
+      join(tmpdir(), "codemap-agents-mcp-bad-pin-declared-"),
+    );
+    try {
+      seedInstalledCodemapProject(installed);
+      mkdirSync(join(installed, ".codemap"), { recursive: true });
+      writeFileSync(join(installed, ".codemap", "version"), "^not-a-pin\n");
+      await applyAgentsInitMcp({
+        projectRoot: installed,
+        targets: ["cursor"],
+      });
+      const installedCursor = JSON.parse(
+        readFileSync(join(installed, ".cursor", "mcp.json"), "utf-8"),
+      ) as { mcpServers: Record<string, { args: string[] }> };
+      expect(installedCursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args[0]).toBe(
+        "codemap",
+      );
+
+      writeFileSync(join(declared, "package.json"), '{"name":"x"}');
+      writeFileSync(join(declared, "package-lock.json"), "{}");
+      mkdirSync(join(declared, ".codemap"), { recursive: true });
+      writeFileSync(join(declared, ".codemap", "version"), "^not-a-pin\n");
+      await applyAgentsInitMcp({
+        projectRoot: declared,
+        targets: ["cursor"],
+      });
+      const declaredCursor = JSON.parse(
+        readFileSync(join(declared, ".cursor", "mcp.json"), "utf-8"),
+      ) as { mcpServers: Record<string, { args: string[] }> };
+      expect(declaredCursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args[0]).toBe(
+        "@stainless-code/codemap@latest",
+      );
+    } finally {
+      rmSync(installed, { recursive: true, force: true });
+      rmSync(declared, { recursive: true, force: true });
+    }
+  });
+
   it("writes pnpm exec spawn when pnpm-lock is present", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-pnpm-"));
     try {
@@ -633,15 +748,41 @@ describe("applyAgentsInitMcp", () => {
     }
   });
 
+  it("leaves an entry equal to what codemap writes completely untouched", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    try {
+      const path = join(dir, "mcp.json");
+      const original =
+        '{\n  "mcpServers": {\n    "codemap": { "command": "npx", "args": ["codemap", "mcp", "--watch"] } // keep me\n  }\n}\n';
+      writeFileSync(path, original, "utf-8");
+      const result = upsertMcpServersFile({
+        path,
+        label: "mcp.json",
+        entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+        force: false,
+        boundaryRoot: dir,
+      });
+      expect(result).toBe("unchanged");
+      expect(readFileSync(path, "utf-8")).toBe(original);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects invalid JSON without --force", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".cursor"), { recursive: true });
       writeFileSync(join(dir, ".cursor", "mcp.json"), "{ not json", "utf-8");
-      await expect(
-        applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] }),
-      ).rejects.toThrow(/could not parse/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] }),
+        ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
+      });
+      expect(lines.join("\n")).toMatch(
+        /Could not write \.cursor\/mcp\.json \(.*\): Codemap: could not parse/,
+      );
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -658,9 +799,12 @@ describe("applyAgentsInitMcp", () => {
         `${JSON.stringify({ mcpServers: "bad" }, null, 2)}\n`,
         "utf-8",
       );
-      await expect(
-        applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] }),
-      ).rejects.toThrow(/mcpServers must be a JSON object/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] }),
+        ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
+      });
+      expect(lines.join("\n")).toContain("mcpServers must be a JSON object");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -675,13 +819,16 @@ describe("applyAgentsInitMcp", () => {
         `${JSON.stringify({ mcpServers: "bad", editor: "cursor" }, null, 2)}\n`,
         "utf-8",
       );
-      await expect(
-        applyAgentsInitMcp({
-          projectRoot: dir,
-          targets: ["cursor"],
-          force: true,
-        }),
-      ).rejects.toThrow(/mcpServers must be a JSON object/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({
+            projectRoot: dir,
+            targets: ["cursor"],
+            force: true,
+          }),
+        ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
+      });
+      expect(lines.join("\n")).toContain("mcpServers must be a JSON object");
       const parsed = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
       ) as { editor: string; mcpServers: unknown };
@@ -701,13 +848,16 @@ describe("applyAgentsInitMcp", () => {
         `${JSON.stringify({ servers: "bad", editor: "vscode" }, null, 2)}\n`,
         "utf-8",
       );
-      await expect(
-        applyAgentsInitMcp({
-          projectRoot: dir,
-          targets: ["vscode"],
-          force: true,
-        }),
-      ).rejects.toThrow(/servers must be a JSON object/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({
+            projectRoot: dir,
+            targets: ["vscode"],
+            force: true,
+          }),
+        ).rejects.toThrow(/could not write MCP config for \.vscode\/mcp\.json/);
+      });
+      expect(lines.join("\n")).toContain("servers must be a JSON object");
       const parsed = JSON.parse(
         readFileSync(join(dir, ".vscode", "mcp.json"), "utf-8"),
       ) as { editor: string; servers: unknown };
@@ -723,13 +873,16 @@ describe("applyAgentsInitMcp", () => {
     try {
       mkdirSync(join(dir, ".cursor"), { recursive: true });
       writeFileSync(join(dir, ".cursor", "mcp.json"), "{ not json", "utf-8");
-      await expect(
-        applyAgentsInitMcp({
-          projectRoot: dir,
-          targets: ["cursor"],
-          force: true,
-        }),
-      ).rejects.toThrow(/fix JSON manually/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({
+            projectRoot: dir,
+            targets: ["cursor"],
+            force: true,
+          }),
+        ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
+      });
+      expect(lines.join("\n")).toMatch(/Could not write .*could not parse/);
       expect(readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8")).toBe(
         "{ not json",
       );
@@ -742,13 +895,16 @@ describe("applyAgentsInitMcp", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
     try {
       writeFileSync(join(dir, ".mcp.json"), "{ not json", "utf-8");
-      await expect(
-        applyAgentsInitMcp({
-          projectRoot: dir,
-          targets: ["claude-code"],
-          force: true,
-        }),
-      ).rejects.toThrow(/fix JSON manually/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({
+            projectRoot: dir,
+            targets: ["claude-code"],
+            force: true,
+          }),
+        ).rejects.toThrow(/could not write MCP config for \.mcp\.json/);
+      });
+      expect(lines.join("\n")).toMatch(/Could not write .*could not parse/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -763,13 +919,18 @@ describe("applyAgentsInitMcp", () => {
         "{ not json",
         "utf-8",
       );
-      await expect(
-        applyAgentsInitMcp({
-          projectRoot: dir,
-          targets: ["claude-code"],
-          force: true,
-        }),
-      ).rejects.toThrow(/fix JSON manually/);
+      const lines = await captureLogLines(async () => {
+        await expect(
+          applyAgentsInitMcp({
+            projectRoot: dir,
+            targets: ["claude-code"],
+            force: true,
+          }),
+        ).rejects.toThrow(/could not write MCP config/);
+      });
+      expect(lines.join("\n")).toMatch(
+        /Could not write \.claude\/settings\.json \(Codemap MCP permissions\): .*could not parse/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -880,7 +1041,7 @@ describe("applyAgentsInitMcp", () => {
       );
       await expect(
         applyAgentsInitMcp({ projectRoot: dir, targets: ["claude-code"] }),
-      ).rejects.toThrow(/permissions\.allow must be a string\[\]/);
+      ).rejects.toThrow(/could not write MCP config/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

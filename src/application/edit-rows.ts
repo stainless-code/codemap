@@ -1,0 +1,490 @@
+import type { CodemapDatabase } from "../db";
+import { hashContent } from "../hash";
+import { readUtf8WithinProjectRoot } from "../path-containment";
+import { getProjectRoot } from "../runtime";
+import { getQueryRecipeCatalogEntry } from "./query-recipes";
+
+export interface HydrateEditRowsOpts {
+  recipeId?: string | null | undefined;
+  mode?: "output" | "apply";
+  root?: string;
+}
+
+type EditRecipe = "stale-imports" | "add-jsdoc-deprecated";
+
+interface ImportSpecifier {
+  kind: "named" | "default";
+  start: number;
+  end: number;
+  unused: boolean;
+}
+
+interface LineInfo {
+  text: string;
+  eol: "\n" | "\r\n";
+}
+
+const EDIT_RECIPES: ReadonlySet<string> = new Set([
+  "stale-imports",
+  "add-jsdoc-deprecated",
+]);
+
+const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
+  "stale-imports": ["edit_kind", "edit_payload"],
+  "add-jsdoc-deprecated": ["edit_kind", "edit_column_start", "edit_prefix"],
+};
+
+const STALE_BEFORE = "\u0000codemap-stale-row";
+
+/** Whether the rows of this recipe are filled from the files on disk. */
+export function isEditRecipe(recipeId: string | null | undefined): boolean {
+  return editRecipe(recipeId) !== undefined;
+}
+
+function editRecipe(
+  recipeId: string | null | undefined,
+): EditRecipe | undefined {
+  if (
+    recipeId === null ||
+    recipeId === undefined ||
+    !EDIT_RECIPES.has(recipeId) ||
+    getQueryRecipeCatalogEntry(recipeId)?.source !== "bundled"
+  ) {
+    return undefined;
+  }
+  return recipeId as EditRecipe;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasInternalColumns(
+  rows: readonly unknown[],
+  recipe: EditRecipe,
+): boolean {
+  if (rows.length === 0) return false;
+  const required = REQUIRED_COLUMNS[recipe];
+  return rows.every(
+    (row) => isRecord(row) && required.every((column) => column in row),
+  );
+}
+
+function nonEditColumns(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (!key.startsWith("edit_")) out[key] = value;
+  }
+  return out;
+}
+
+function hydratedRow(
+  row: Record<string, unknown>,
+  before: string,
+  after: string,
+): Record<string, unknown> {
+  return {
+    ...nonEditColumns(row),
+    before_pattern: before,
+    after_pattern: after,
+  };
+}
+
+function conflictRow(
+  row: Record<string, unknown>,
+  lineStart: number,
+  line: string | undefined,
+): Record<string, unknown> {
+  return {
+    ...nonEditColumns(row),
+    line_start: lineStart,
+    before_pattern: line !== undefined && line.length > 0 ? line : STALE_BEFORE,
+    after_pattern: "",
+  };
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
+function fileEol(source: string): LineInfo["eol"] {
+  const newline = source.indexOf("\n");
+  return newline > 0 && source[newline - 1] === "\r" ? "\r\n" : "\n";
+}
+
+function lineAt(source: string, lineNumber: number): LineInfo | undefined {
+  const raw = source.split("\n")[lineNumber - 1];
+  if (raw === undefined) return undefined;
+  if (raw.endsWith("\r")) {
+    return { text: raw.slice(0, -1), eol: "\r\n" };
+  }
+  return { text: raw, eol: fileEol(source) };
+}
+
+function jsdocAfter(
+  lineInfo: LineInfo,
+  row: Record<string, unknown>,
+): string | null {
+  if (row.edit_kind !== "jsdoc") return null;
+  const prefix = row.edit_prefix;
+  const column = row.edit_column_start;
+  if (
+    typeof prefix !== "string" ||
+    prefix.length === 0 ||
+    /[\r\n]/.test(prefix) ||
+    (prefix.endsWith(" */") ? prefix.slice(0, -3) : prefix).includes("*/") ||
+    typeof column !== "number" ||
+    !Number.isInteger(column) ||
+    column < 0 ||
+    column > lineInfo.text.length
+  ) {
+    return null;
+  }
+  const bom = lineInfo.text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const content = bom === "" ? lineInfo.text : lineInfo.text.slice(1);
+  const contentColumn = column - bom.length;
+  if (contentColumn < 0 || contentColumn > content.length) return null;
+  const beforeName = content
+    .slice(0, contentColumn)
+    .replace(/^[ \t]*/, "")
+    .trimEnd();
+  if (
+    !/^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*$/.test(
+      beforeName,
+    )
+  ) {
+    return null;
+  }
+  const indent = /^[ \t]*/.exec(content)?.[0] ?? "";
+  return `${bom}${indent}${prefix}${lineInfo.eol}${content}`;
+}
+
+function parseSpecifiers(
+  value: unknown,
+  lineLength: number,
+): ImportSpecifier[] | null {
+  if (typeof value !== "string") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) return null;
+  const specs: ImportSpecifier[] = [];
+  for (const item of parsed) {
+    if (!isRecord(item)) return null;
+    const kind = item.kind;
+    const start = item.start;
+    const end = item.end;
+    const unused = item.unused;
+    if (kind !== "named" && kind !== "default") return null;
+    if (
+      typeof start !== "number" ||
+      !Number.isInteger(start) ||
+      typeof end !== "number" ||
+      !Number.isInteger(end) ||
+      start < 0 ||
+      end <= start ||
+      end > lineLength
+    ) {
+      return null;
+    }
+    if (unused !== 0 && unused !== 1 && unused !== true && unused !== false) {
+      return null;
+    }
+    specs.push({ kind, start, end, unused: unused === 1 || unused === true });
+  }
+  specs.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < specs.length; i++) {
+    if (specs[i]!.start < specs[i - 1]!.end) return null;
+  }
+  return specs;
+}
+
+function importStatementAloneOnLine(line: string): boolean {
+  let i = line.startsWith("\uFEFF") ? 1 : 0;
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+  if (!line.startsWith("import", i)) return false;
+  const afterKeyword = line[i + 6];
+  if (afterKeyword !== undefined && /[A-Za-z0-9_$]/.test(afterKeyword)) {
+    return false;
+  }
+  i += 6;
+  let depth = 0;
+  while (i < line.length) {
+    const ch = line[i]!;
+    if (ch === "/" && (line[i + 1] === "/" || line[i + 1] === "*")) {
+      return false;
+    }
+    if (ch === "'" || ch === '"') return false;
+    if (ch === "{") {
+      depth++;
+      i++;
+      continue;
+    }
+    if (ch === "}") {
+      depth--;
+      if (depth < 0) return false;
+      i++;
+      continue;
+    }
+    if (
+      depth === 0 &&
+      line.startsWith("from", i) &&
+      (i === 0 || !/[A-Za-z0-9_$]/.test(line[i - 1]!)) &&
+      (line[i + 4] === undefined || !/[A-Za-z0-9_$]/.test(line[i + 4]!))
+    ) {
+      i += 4;
+      while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+      const quote = line[i];
+      if (quote !== '"' && quote !== "'") return false;
+      i++;
+      let closed = false;
+      while (i < line.length) {
+        const current = line[i]!;
+        if (current === "\\") {
+          i += 2;
+          continue;
+        }
+        if (current === quote) {
+          closed = true;
+          i++;
+          break;
+        }
+        i++;
+      }
+      if (!closed) return false;
+      while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+      const attributeKeyword = ["with", "assert"].find((keyword) => {
+        if (!line.startsWith(keyword, i)) return false;
+        const after = line[i + keyword.length];
+        return after === undefined || !/[A-Za-z0-9_$]/.test(after);
+      });
+      if (attributeKeyword !== undefined) {
+        i += attributeKeyword.length;
+        while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+        if (line[i] !== "{") return false;
+        i++;
+        let attributeDepth = 1;
+        while (i < line.length && attributeDepth > 0) {
+          const chInAttributes = line[i]!;
+          if (chInAttributes === '"' || chInAttributes === "'") {
+            i++;
+            let attributeClosed = false;
+            while (i < line.length) {
+              if (line[i] === "\\") {
+                i += 2;
+                continue;
+              }
+              if (line[i] === chInAttributes) {
+                attributeClosed = true;
+                i++;
+                break;
+              }
+              i++;
+            }
+            if (!attributeClosed) return false;
+            continue;
+          }
+          if (/^\/[/*]/.test(line.slice(i, i + 2))) return false;
+          if (chInAttributes === "{") attributeDepth++;
+          if (chInAttributes === "}") attributeDepth--;
+          i++;
+        }
+        if (attributeDepth !== 0) return false;
+        while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+      }
+      if (line[i] === ";") i++;
+      while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+      return i === line.length;
+    }
+    i++;
+  }
+  return false;
+}
+
+function removeImportSpecifiers(
+  line: string,
+  specs: readonly ImportSpecifier[],
+): string | null {
+  const defaults = specs.filter((spec) => spec.kind === "default");
+  const named = specs.filter((spec) => spec.kind === "named");
+  if (defaults.length > 1) return null;
+  const unusedDefault = defaults.find((spec) => spec.unused);
+  const keptDefault = defaults.find((spec) => !spec.unused);
+  const keptNamed = named.filter((spec) => !spec.unused);
+  const unusedNamed = named.filter((spec) => spec.unused);
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+
+  if (unusedDefault !== undefined) {
+    if (keptNamed.length === 0) return null;
+    let comma = unusedDefault.end;
+    while (
+      comma < line.length &&
+      (line[comma] === " " || line[comma] === "\t")
+    ) {
+      comma++;
+    }
+    if (line[comma] !== ",") return null;
+    let end = comma + 1;
+    while (end < line.length && (line[end] === " " || line[end] === "\t")) {
+      end++;
+    }
+    edits.push({ start: unusedDefault.start, end, text: "" });
+  }
+
+  if (unusedNamed.length > 0) {
+    if (named.length === 0) return null;
+    const firstNamed = named[0]!;
+    const lastNamed = named[named.length - 1]!;
+    if (keptNamed.length === 0) {
+      if (keptDefault === undefined) return null;
+      const open = line.lastIndexOf("{", firstNamed.start);
+      const close = line.indexOf("}", lastNamed.end);
+      if (open === -1 || close === -1) return null;
+      const comma = line.lastIndexOf(",", open);
+      if (comma === -1 || comma < keptDefault.end) return null;
+      if (!/^[ \t]*$/.test(line.slice(keptDefault.end, comma))) return null;
+      if (!/^[ \t]*$/.test(line.slice(comma + 1, open))) return null;
+      const replacement =
+        close + 1 < line.length && !/[ \t]/.test(line[close + 1]!) ? " " : "";
+      edits.push({ start: comma, end: close + 1, text: replacement });
+    } else {
+      const open = line.lastIndexOf("{", firstNamed.start);
+      const close = line.indexOf("}", lastNamed.end);
+      if (open === -1 || close === -1) return null;
+      const innerStart = open + 1;
+      const inner = line.slice(innerStart, close);
+      const leading = inner.slice(0, firstNamed.start - innerStart);
+      const trailing = inner.slice(lastNamed.end - innerStart);
+      let separator = ", ";
+      if (named.length > 1) {
+        const gap = line.slice(named[0]!.end, named[1]!.start);
+        const match = /^[ \t]*,[ \t]*/.exec(gap);
+        if (match !== null) separator = match[0];
+        else if (gap.includes(",")) separator = ",";
+      }
+      const keptText = keptNamed
+        .map((spec) => line.slice(spec.start, spec.end))
+        .join(separator);
+      edits.push({
+        start: innerStart,
+        end: close,
+        text: `${leading}${keptText}${trailing}`,
+      });
+    }
+  }
+
+  let out = line;
+  edits.sort((a, b) => b.start - a.start);
+  for (const edit of edits) {
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  }
+  return out;
+}
+
+function staleImportsAfter(
+  lineInfo: LineInfo,
+  row: Record<string, unknown>,
+): string | null {
+  const kind = row.edit_kind;
+  if (kind !== "line" && kind !== "import") return null;
+  const line = lineInfo.text;
+  const specs = parseSpecifiers(row.edit_payload, line.length);
+  if (specs === null) return null;
+  if (!importStatementAloneOnLine(line)) return null;
+  const unused = specs.filter((spec) => spec.unused);
+  const kept = specs.filter((spec) => !spec.unused);
+  if (unused.length === 0) return null;
+  if (kind === "line") {
+    if (kept.length !== 0) return null;
+    return line.startsWith("\uFEFF") ? "\uFEFF" : "";
+  }
+  if (kept.length === 0) return null;
+  const after = removeImportSpecifiers(line, specs);
+  if (after === null || after === line) return null;
+  return after;
+}
+
+/** Fill hydrated edit rows from indexed files and current disk source, keyed by recipe. */
+export function hydrateEditRows<T>(
+  rows: T[],
+  db: CodemapDatabase,
+  opts: HydrateEditRowsOpts = {},
+): T[] {
+  const recipe = editRecipe(opts.recipeId);
+  if (recipe === undefined || !hasInternalColumns(rows, recipe)) return rows;
+  const mode = opts.mode ?? "output";
+  const root = opts.root ?? getProjectRoot();
+  const indexedHashes = new Map<string, string | null>();
+  const files = new Map<
+    string,
+    { kind: "source"; source: string; hash: string } | { kind: "other" }
+  >();
+  const out: T[] = [];
+
+  for (const entry of rows) {
+    if (!isRecord(entry)) continue;
+    const row = entry as Record<string, unknown>;
+    const filePath = typeof row.file_path === "string" ? row.file_path : "";
+    const lineStart = positiveInteger(row.line_start);
+    if (filePath.length === 0 || lineStart === undefined) continue;
+
+    let indexedHash = indexedHashes.get(filePath);
+    if (indexedHash === undefined) {
+      try {
+        const found = db
+          .query<{ content_hash: string }>(
+            "SELECT content_hash FROM files WHERE path = ?",
+          )
+          .get(filePath);
+        indexedHash = found?.content_hash ?? null;
+      } catch {
+        indexedHash = null;
+      }
+      indexedHashes.set(filePath, indexedHash);
+    }
+    if (indexedHash === null) continue;
+
+    let file = files.get(filePath);
+    if (file === undefined) {
+      const read = readUtf8WithinProjectRoot(root, filePath);
+      file = read.ok
+        ? {
+            kind: "source",
+            source: read.content,
+            hash: hashContent(read.content),
+          }
+        : { kind: "other" };
+      files.set(filePath, file);
+    }
+    if (file.kind !== "source") {
+      if (mode === "apply")
+        out.push(conflictRow(row, lineStart, undefined) as T);
+      continue;
+    }
+    if (file.hash !== indexedHash) {
+      if (mode === "apply") {
+        const line = lineAt(file.source, lineStart)?.text;
+        out.push(conflictRow(row, lineStart, line) as T);
+      }
+      continue;
+    }
+    const lineInfo = lineAt(file.source, lineStart);
+    if (lineInfo === undefined || lineInfo.text.length === 0) {
+      if (mode === "apply")
+        out.push(conflictRow(row, lineStart, undefined) as T);
+      continue;
+    }
+    const after =
+      recipe === "add-jsdoc-deprecated"
+        ? jsdocAfter(lineInfo, row)
+        : staleImportsAfter(lineInfo, row);
+    if (after === null) continue;
+    out.push(hydratedRow(row, lineInfo.text, after) as T);
+  }
+  return out;
+}

@@ -53,7 +53,7 @@ Two-snapshot structural-drift command: `codemap audit` diffs the live `<state-di
 
 ### `audit --base <ref>` / git-ref baseline
 
-Ad-hoc audit snapshot from any git committish (`origin/main`, `HEAD~5`, `<sha>`, tag, …). `git archive --format=tar <sha>` is piped through `tar -x` into `<projectRoot>/.codemap/audit-cache/<sha>/` — a plain extracted tree with no `.git` artifact and no registered git worktree, so `git clean -xdf` and `rm -rf` both sweep it without flag escalation. Codemap reindexes into the cache's `.codemap/index.db`, then per-delta canonical SQL runs on that DB vs the live one. Cache key is the **resolved sha** (`git rev-parse --verify`), so `--base origin/main` and `--base <sha>` (when they point at the same commit) share one cache entry. **Atomic populate** — per-pid temp dir + POSIX `rename`; concurrent processes resolving the same sha race-safely without lock files. Eviction: hardcoded LRU 5 entries / 500 MiB. Per-delta `base.source` is `"ref"` (vs `"baseline"`) and the delta carries `base.ref` (user-supplied string) + `base.sha` (resolved). Each `added` row carries **`attribution: introduced | inherited`** — finding key (`requiredColumns` → `JSON.stringify`) vs merge-base index; filter branch-only deltas with `jq 'select(.attribution == "introduced")'`. `--summary` adds `added_introduced` / `added_inherited` counts per delta. Mutually exclusive with `--baseline <prefix>`; composes orthogonally with per-delta `--<delta>-baseline <name>` overrides. Hard error on non-git projects (no graceful fallback — there's no meaningful "ref" without git). Both transports (MCP `audit` tool's `base?` arg, HTTP `POST /tool/audit`) call the same `runAuditFromRef` engine in `application/audit-engine.ts`.
+Ad-hoc audit snapshot from any git committish (`origin/main`, `HEAD~5`, `<sha>`, tag, …). `git archive --format=tar <sha>` is piped through `tar -x` into `<projectRoot>/.codemap/audit-cache/v<schema>-<sha>/` — a plain extracted tree with no `.git` artifact and no registered git worktree, so `git clean -xdf` and `rm -rf` both sweep it without flag escalation. Codemap reindexes into the cache's `.codemap/index.db`, then per-delta canonical SQL runs on that DB vs the live one. Cache key is the **resolved sha** (`git rev-parse --verify`), so `--base origin/main` and `--base <sha>` (when they point at the same commit) share one cache entry. **Atomic populate** — per-pid temp dir + POSIX `rename`; concurrent processes resolving the same sha race-safely without lock files. Eviction: hardcoded LRU 5 entries / 500 MiB. Per-delta `base.source` is `"ref"` (vs `"baseline"`) and the delta carries `base.ref` (user-supplied string) + `base.sha` (resolved). Each `added` row carries **`attribution: introduced | inherited`** — finding key (`requiredColumns` → `JSON.stringify`) vs merge-base index; filter branch-only deltas with `jq 'select(.attribution == "introduced")'`. `--summary` adds `added_introduced` / `added_inherited` counts per delta. Mutually exclusive with `--baseline <prefix>`; composes orthogonally with per-delta `--<delta>-baseline <name>` overrides. Hard error on non-git projects (no graceful fallback — there's no meaningful "ref" without git). Both transports (MCP `audit` tool's `base?` arg, HTTP `POST /tool/audit`) call the same `runAuditFromRef` engine in `application/audit-engine.ts`.
 
 ### `attribution` (audit delta)
 
@@ -115,7 +115,7 @@ The extraction path a file took during parsing. One of `ts`, `css`, or `text`. S
 
 ### `.codemap/` / `<state-dir>` / `CODEMAP_STATE_DIR`
 
-The codemap state directory under `<project_root>` — holds `index.db` (+ WAL / SHM), project-local `recipes/`, `config.{ts,js,json}`, and the self-managed `.gitignore` (per plan §D7 + D11). Default name `.codemap/`; override via `--state-dir <path>` CLI or `CODEMAP_STATE_DIR` env (relative paths resolve against `<project_root>`). Resolved at bootstrap, not via the config file (chicken-and-egg). **`audit --base` cache** is always at `<projectRoot>/.codemap/audit-cache/<sha>/` (hardcoded; does not follow `--state-dir`). Engine: `src/application/state-dir.ts` (`resolveStateDir`).
+The codemap state directory under `<project_root>` — holds `index.db` (+ WAL / SHM), project-local `recipes/`, `config.{ts,js,json}`, and the self-managed `.gitignore` (per plan §D7 + D11). Default name `.codemap/`; override via `--state-dir <path>` CLI or `CODEMAP_STATE_DIR` env (relative paths resolve against `<project_root>`). Resolved at bootstrap, not via the config file (chicken-and-egg). **`audit --base` cache** is always at `<projectRoot>/.codemap/audit-cache/v<schema>-<sha>/` (hardcoded; does not follow `--state-dir`). Engine: `src/application/state-dir.ts` (`resolveStateDir`).
 
 ### `.codemap/index.db` (the index)
 
@@ -308,7 +308,7 @@ Index mode that drops every table and rebuilds from scratch — `codemap --full`
 
 ### gate
 
-A user-configured recipe or read-only SQL query with a maximum allowed row count and a level. `codemap gate` evaluates these thresholds. An exceeded `error` gate fails CI. Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, params, and row, so the id in gate output can be checked with `verify` against a surface for that query. The surface has to be made before the cited files change, or hold the gate row's `evidence_hash`. SARIF carries both in `partialFingerprints`; annotations and markdown list each finding's `signal_id`.
+A user-configured recipe or read-only SQL query with a maximum allowed row count and a level. `codemap gate` builds or refreshes the index like `codemap query`; `--no-auto-index` or config `autoIndex: false` skips the refresh but runs the same refresh check (including uncommitted edits), warns on stderr when the index is stale, and returns the verdict. A missing index under opt-out is refused with `codemap gate: no index …` naming the config key when `autoIndex: false` is the reason; `--list`, an empty gate list, and a scoped gate without `--base` run before any index work. A failed refresh exits `1` with the reason and no verdict. MCP/HTTP/API behave the same; API `gate()` accepts `{ noAutoIndex: true }` and returns `index_freshness` on the JSON envelope only when indexing ran or the index was stale (formatted strings stay plain). An exceeded `error` gate fails CI. Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, params, and row, so the id in gate output can be checked with `verify` against a surface for that query. The surface has to be made before the cited files change, or hold the gate row's `evidence_hash`. SARIF carries both in `partialFingerprints`; annotations and markdown list each finding's `signal_id`.
 
 ### `getMeta` / `setMeta`
 
@@ -384,7 +384,7 @@ One row per JSX attribute on a `jsx_elements` row. `value_kind` in `{string, exp
 
 ### `jsx_elements` (table)
 
-One row per JSX element or fragment in `.tsx`/`.jsx` files. `parent_element_id` linked in a per-file post-insert pass. `is_fragment = 1` for `<>…</>`. Powers `find-jsx-usages`.
+One row per JSX element or fragment in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX. `parent_element_id` linked in a per-file post-insert pass. `is_fragment = 1` for `<>…</>`. Powers `find-jsx-usages`.
 
 ---
 
@@ -468,7 +468,7 @@ TS shape returned by parse workers and built up by language adapters. Header (`r
 
 ### parse error
 
-A syntax diagnostic returned by a parser, or a failure thrown during parsing. Stored in `parse_errors` per file; `index_freshness.parse_error_files` counts affected files. A file may retain extracted symbols alongside diagnostics.
+A syntax diagnostic returned by a parser, or a failure thrown during parsing. Stored in `parse_errors` per file; `index_freshness.parse_error_files` counts affected files. A file may retain extracted symbols alongside diagnostics. A file that cannot be read at all is not a parse error: it stays out of the index and the run warns about it once.
 
 ### parser
 

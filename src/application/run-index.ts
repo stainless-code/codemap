@@ -39,6 +39,7 @@ import {
   normalizeProjectPath,
   runtimeIndexContext,
   targetedReindex,
+  warnUnreadableFiles,
 } from "./index-engine";
 import type { IndexContext } from "./index-engine";
 import {
@@ -576,6 +577,7 @@ export async function runScopedIndexFilesLocked(options: {
         mode: "files",
         files,
         quiet: options.quiet ?? true,
+        skipChurn: true,
       },
       context,
     );
@@ -611,7 +613,7 @@ export function runCodemapIndexIfNeeded<T>(
     db: CodemapDatabase,
     context: IndexContext,
   ) => "full" | "incremental" | undefined,
-  read: (result: IndexResult | null) => T,
+  read: (result: IndexResult | null) => T | Promise<T>,
 ): Promise<T> {
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
@@ -639,7 +641,8 @@ export function runCodemapIndexIfNeeded<T>(
       } finally {
         closeDb(db);
       }
-      return read(result);
+      // Awaited so an async reader keeps the queue slot and lock until it finishes.
+      return await read(result);
     } finally {
       release();
     }
@@ -648,7 +651,10 @@ export function runCodemapIndexIfNeeded<T>(
 
 async function runCodemapIndexBody(
   db: CodemapDatabase,
-  options: RunIndexOptions,
+  options: RunIndexOptions & {
+    /** Do not walk the Git history, unless the run becomes a full one. */
+    skipChurn?: boolean | undefined;
+  },
   context: IndexContext,
 ): Promise<IndexResult> {
   const { config } = context;
@@ -787,6 +793,7 @@ async function runCodemapIndexBody(
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
       const diff = getChangedFiles(db, config, tree);
       if (diff) {
+        warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {
           console.log(
             `  Incremental: ${diff.changed.length} changed, ${diff.deleted.length} deleted`,
@@ -886,7 +893,9 @@ async function runCodemapIndexBody(
   const churnChanged = previous?.churn !== fingerprint.churn;
   let churnCurrent = true;
   let churnMs: number | undefined;
-  if (churnMode !== "idle" || churnChanged || previous === undefined) {
+  if (options.skipChurn === true && result.mode !== "full") {
+    churnCurrent = false;
+  } else if (churnMode !== "idle" || churnChanged || previous === undefined) {
     const churn = refreshFileChurn(db, {
       quiet,
       mode: churnChanged ? "full" : churnMode,

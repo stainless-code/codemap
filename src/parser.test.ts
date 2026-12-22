@@ -28,6 +28,52 @@ describe("extractFileData", () => {
       expect(d.symbols.some((s) => s.name === "answer")).toBe(true);
     });
 
+    it("parses JSX in .js files (symbols, components, JSX rows)", () => {
+      const src = `export function Button({ label }) {\n  return <button className="b" onClick={() => {}}>{label}</button>;\n}\n`;
+      const d = extractFileData("/proj/x.js", src, "x.js");
+      expect(d.parseErrors).toEqual([]);
+      expect(d.symbols.some((s) => s.name === "Button")).toBe(true);
+      expect(d.components.some((c) => c.name === "Button")).toBe(true);
+      expect(d.jsxElements.length).toBeGreaterThan(0);
+      expect(d.jsxAttributes.some((a) => a.name === "className")).toBe(true);
+    });
+
+    it("parses JSX in .mjs and .cjs files", () => {
+      const src = `export const View = () => <div><span>hi</span></div>;\n`;
+      for (const ext of [".mjs", ".cjs"]) {
+        const d = extractFileData(`/proj/x${ext}`, src, `x${ext}`);
+        expect(d.parseErrors).toEqual([]);
+        expect(d.symbols.some((s) => s.name === "View")).toBe(true);
+        expect(d.jsxElements.length).toBeGreaterThan(0);
+      }
+    });
+
+    it("JSX in .js with a later syntax error reports the real error, like .jsx", () => {
+      const src = `export function A() { return <div/>; }\nexport const broken = ;\n`;
+      const asJs = extractFileData("/proj/x.js", src, "x.js");
+      const asJsx = extractFileData("/proj/x.jsx", src, "x.jsx");
+      expect(asJs.parseErrors.length).toBeGreaterThan(0);
+      expect(asJs.parseErrors.map((e) => e.message)).toEqual(
+        asJsx.parseErrors.map((e) => e.message),
+      );
+      expect(asJs.parseErrors[0]?.message).not.toContain("JSX");
+      expect(asJs.symbols.map((s) => s.name)).toEqual(
+        asJsx.symbols.map((s) => s.name),
+      );
+      expect(asJs.components.map((c) => c.name)).toEqual(
+        asJsx.components.map((c) => c.name),
+      );
+      expect(asJs.jsxElements.length).toBe(asJsx.jsxElements.length);
+    });
+
+    it("still parses plain .js comparisons as JavaScript", () => {
+      const src = `export const ok = (a, b) => a < b && a > -1;\nexport const label = ok(1, 2) ? "y" : "n";\n`;
+      const d = extractFileData("/proj/plain.js", src, "plain.js");
+      expect(d.parseErrors).toEqual([]);
+      expect(d.symbols.some((s) => s.name === "ok")).toBe(true);
+      expect(d.symbols.some((s) => s.name === "label")).toBe(true);
+    });
+
     it("does not treat .mts as JSX for component detection", () => {
       const src = `export function NotAComponent() { return null; }\n`;
       const d = extractFileData("/proj/x.mts", src, "x.mts");

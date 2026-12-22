@@ -9,6 +9,7 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
+import { hydrateEditRows } from "./edit-rows";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 
@@ -46,7 +47,11 @@ export interface ExecuteQueryOpts {
   changedFiles?: Set<string> | undefined;
   groupBy?: GroupByMode | undefined;
   recipeActions?: ReadonlyArray<unknown> | undefined;
+  /** Present only for recipe runs; ties edit-row hydration to the recipe that ran. */
+  recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
+  /** User-supplied ad-hoc SQL (not a recipe): enables read-only error translation. */
+  adHoc?: boolean;
   root: string;
 }
 
@@ -118,6 +123,10 @@ function executeQueryOnDb(
     if (opts.changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, opts.changedFiles);
     }
+    rows = hydrateEditRows(rows, db, {
+      recipeId: opts.recipeId,
+      root: opts.root,
+    });
 
     if (opts.groupBy !== undefined) {
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);
@@ -154,6 +163,7 @@ function executeQueryOnDb(
         err instanceof Error ? err.message : String(err),
         db,
         opts.sql,
+        { adHoc: opts.adHoc === true },
       ),
     };
   }

@@ -19,6 +19,7 @@ import {
   normaliseRecipeParams,
   withSignalIds,
 } from "./decision-surface";
+import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
@@ -113,6 +114,7 @@ function evaluateGate(
   gate: GateConfig,
   baseDb: CodemapDatabase | undefined,
   changedFiles: Set<string> | undefined,
+  root: string,
 ): GateEnvelope["gates"][number] {
   const { name, level, recipe, params } = gate;
   const max = gate.max ?? 0;
@@ -146,60 +148,78 @@ function evaluateGate(
     signalIdentity = getQueryRecipeIdentity(recipe);
   }
 
-  let rows: unknown[];
-  let fileHashes: ReadonlyMap<string, string>;
-  try {
-    // One snapshot: an index commit in between would pair rows with the wrong hashes.
-    [rows, fileHashes] = withQueryRows(
-      sql,
-      bindValues,
-      (found, db): [unknown[], ReadonlyMap<string, string>] => [
-        found,
-        getFileHashesForRows(db, found),
-      ],
-    );
-  } catch (error) {
-    throw new Error(
-      `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+  let baseRows: unknown[] | undefined;
   if (gate.scope === "introduced" && baseDb !== undefined) {
     try {
-      const identity =
-        recipe === undefined ? undefined : getQueryRecipeIdentity(recipe);
-      const baseRows = baseDb.query(sql).all(...(bindValues ?? []));
-      rows = diffRows(baseRows, rows, (row) =>
-        queryRowKey(row, identity),
-      ).added;
+      baseRows = baseDb.query(sql).all(...(bindValues ?? []));
     } catch (error) {
       throw new Error(
         `Gate "${name}" comparison: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
-  if (gate.scope === "changed" && changedFiles !== undefined) {
-    // Query's changed-file filter preserves rows without paths. Gates require a match.
-    const located = rows.filter(
-      (row) =>
-        typeof row === "object" &&
-        row !== null &&
-        PATH_COLUMNS.some(
-          (column) =>
-            column in row && typeof Reflect.get(row, column) === "string",
-        ),
+  let rows: unknown[] = [];
+  let invalidRows = false;
+  try {
+    // One snapshot: an index commit in between would pair rows with the wrong hashes.
+    const evaluated = withQueryRows(
+      sql,
+      bindValues,
+      (
+        found,
+        db,
+      ): {
+        invalid: boolean;
+        rows: unknown[];
+      } => {
+        let selected: unknown[] = found;
+        if (baseRows !== undefined) {
+          const identity =
+            recipe === undefined ? undefined : getQueryRecipeIdentity(recipe);
+          selected = diffRows(baseRows, selected, (row) =>
+            queryRowKey(row, identity),
+          ).added;
+        }
+        if (gate.scope === "changed" && changedFiles !== undefined) {
+          // Query's changed-file filter preserves rows without paths. Gates require a match.
+          const located = selected.filter(
+            (row) =>
+              typeof row === "object" &&
+              row !== null &&
+              PATH_COLUMNS.some(
+                (column) =>
+                  column in row && typeof Reflect.get(row, column) === "string",
+              ),
+          );
+          selected = filterRowsByChangedFiles(located, changedFiles);
+        }
+        if (!selected.every(isGateRow)) {
+          return { invalid: true, rows: selected };
+        }
+        const hydrated = hydrateEditRows(selected, db, {
+          recipeId: recipe,
+          root,
+        });
+        const withIds = withSignalIds({
+          rows: hydrated,
+          recipeId: recipe ?? null,
+          sql,
+          params: signalParams,
+          identity: signalIdentity,
+          fileHashes: getFileHashesForRows(db, hydrated),
+        });
+        return { invalid: false, rows: withIds };
+      },
     );
-    rows = filterRowsByChangedFiles(located, changedFiles);
+    invalidRows = evaluated.invalid;
+    rows = evaluated.rows;
+  } catch (error) {
+    throw new Error(
+      `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
-  if (!rows.every(isGateRow))
+  if (invalidRows)
     throw new Error(`Gate "${name}" ${source}: expected row objects.`);
-  rows = withSignalIds({
-    rows,
-    recipeId: recipe ?? null,
-    sql,
-    params: signalParams,
-    identity: signalIdentity,
-    fileHashes,
-  });
   if (recipe !== undefined) {
     const actions = getQueryRecipeActionsRendered(recipe, params);
     if (actions !== undefined && actions.length > 0) {
@@ -218,10 +238,13 @@ function evaluateGate(
   };
 }
 
+export type GateReadLock = <T>(read: () => T | Promise<T>) => Promise<T>;
+
 export async function runGates(
   config: readonly GateConfig[],
   root: string,
   base?: string,
+  lock?: GateReadLock,
 ): Promise<GateEnvelope> {
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
@@ -229,7 +252,7 @@ export async function runGates(
   let changedFiles: Set<string> | undefined;
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
     const gates = config.map((gate) =>
-      evaluateGate(gate, baseDb, changedFiles),
+      evaluateGate(gate, baseDb, changedFiles, root),
     );
     const failed = gates.filter((gate) => gate.status === "fail");
     const status = failed.some((gate) => gate.level === "error")
@@ -239,8 +262,14 @@ export async function runGates(
         : "pass";
     return { status, gates };
   }
+  const evaluateLocked = async (
+    baseDb?: CodemapDatabase,
+  ): Promise<GateEnvelope> => {
+    const run = () => evaluate(baseDb);
+    return lock === undefined ? run() : await lock(run);
+  };
 
-  if (scoped === undefined) return evaluate();
+  if (scoped === undefined) return await evaluateLocked();
   // Argument check first: the same `--base` requirement `Codemap#gate()`
   // applies before it builds the in-memory index.
   const baseRef = requireGateBase(scoped, base);
@@ -263,7 +292,7 @@ export async function runGates(
       );
     changedFiles = files.files;
   }
-  if (introduced === undefined) return evaluate();
+  if (introduced === undefined) return await evaluateLocked();
 
   const result = await withWorktreeSnapshot(
     {
@@ -271,11 +300,11 @@ export async function runGates(
       sha: resolved.sha,
       reindex: makeWorktreeReindex({ pinDatabaseToCache: true }),
     },
-    (entry) => {
+    async (entry) => {
       const baseDb = openCodemapDatabase(entry.dbPath);
       try {
         baseDb.run("PRAGMA query_only = 1");
-        return evaluate(baseDb);
+        return await evaluateLocked(baseDb);
       } finally {
         baseDb.close();
       }

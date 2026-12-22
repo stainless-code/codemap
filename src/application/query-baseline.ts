@@ -1,9 +1,13 @@
 import { closeDb, getQueryBaseline, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
+import { hydrateEditRows, isEditRecipe } from "./edit-rows";
 import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
+import { enrichQueryError } from "./query-errors";
+import { getQueryRecipeIdentity } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
+import { queryRowKey } from "./row-identity";
 
 export interface QueryBaselineMeta {
   name: string;
@@ -42,6 +46,10 @@ export function compareQueryBaseline(opts: {
   changedFiles?: Set<string>;
   summary?: boolean;
   recipeActions?: ReadonlyArray<unknown>;
+  recipeId?: string | null;
+  root?: string;
+  /** User-supplied ad-hoc SQL: enables the read-only error translation. */
+  adHoc?: boolean;
 }):
   | QueryBaselineDiffPayload
   | QueryBaselineDiffSummaryPayload
@@ -84,15 +92,44 @@ export function compareQueryBaseline(opts: {
         .all(...(opts.bindValues ?? [])) as unknown[];
     } catch (err) {
       return {
-        error: err instanceof Error ? err.message : String(err),
+        error: enrichQueryError(
+          err instanceof Error ? err.message : String(err),
+          db,
+          opts.sql,
+          { adHoc: opts.adHoc === true },
+        ),
       };
     }
 
     if (opts.changedFiles !== undefined) {
       currentRows = filterRowsByChangedFiles(currentRows, opts.changedFiles);
     }
+    currentRows = hydrateEditRows(currentRows, db, {
+      recipeId: opts.recipeId,
+      root: opts.root,
+    });
 
-    const { added, removed } = diffRows(baselineRows, currentRows);
+    // Other recipes compare whole rows, so that a changed value shows up.
+    const identity =
+      opts.recipeId && isEditRecipe(opts.recipeId)
+        ? getQueryRecipeIdentity(opts.recipeId)
+        : undefined;
+    let added: unknown[];
+    let removed: unknown[];
+    try {
+      const keyForRow =
+        identity === undefined
+          ? (row: unknown): string => JSON.stringify(row)
+          : (row: unknown): string => queryRowKey(row, identity);
+      ({ added, removed } = diffRows(baselineRows, currentRows, keyForRow));
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      const recipeArg =
+        opts.recipeId === undefined ? "" : ` --recipe ${opts.recipeId}`;
+      return {
+        error: `codemap: baseline "${opts.baselineName}" cannot be compared with this build's row identity${opts.recipeId === undefined ? "" : ` for recipe "${opts.recipeId}"`}: ${detail} Save it again with \`codemap query${recipeArg} --save-baseline=${opts.baselineName}\` and the same --params.`,
+      };
+    }
     const enrichedAdded =
       opts.recipeActions !== undefined && opts.recipeActions.length > 0
         ? added.map((row) => attachActions(row, opts.recipeActions!))

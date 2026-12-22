@@ -30,7 +30,10 @@ import {
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
-import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
+import {
+  GRAPH_WARNING_MCP_PREFIX,
+  WARNING_MCP_PREFIX,
+} from "./resolution-coverage";
 import {
   decodeEscapes,
   readResource,
@@ -59,7 +62,6 @@ import {
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
-  handleGate,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -74,6 +76,7 @@ import {
   traceArgsSchema,
   handleListBaselines,
   handleQuery,
+  withPreparedGate,
   withPreparedQuery,
   handleQueryBatch,
   handleQueryRecipe,
@@ -152,8 +155,9 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
     };
   }
   if (r.format === "json") {
-    const freshness =
-      r.queryFreshness ?? resolveTransportIndexFreshness(r.payload);
+    const freshness = r.freshnessSettled
+      ? (r.queryFreshness ?? null)
+      : (r.queryFreshness ?? resolveTransportIndexFreshness(r.payload));
     const payload = preserveEnvelope
       ? r.payload
       : mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
@@ -173,6 +177,12 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       content.push({
         type: "text",
         text: `${GRAPH_WARNING_MCP_PREFIX}${r.warning}`,
+      });
+    }
+    if (r.generalWarning !== undefined) {
+      content.push({
+        type: "text",
+        text: `${WARNING_MCP_PREFIX}${r.generalWarning}`,
       });
     }
     if (r.affectedSummary !== undefined) {
@@ -226,10 +236,10 @@ export function createMcpServer(opts: ServerOpts): McpServer {
       "gate",
       withToolAnnotations("gate", {
         description:
-          "Evaluate gates defined in project config. Accepts an optional git base and output format. JSON matches codemap gate --json.",
+          "Evaluate gates defined in project config. Builds or refreshes the index as needed (respects autoIndex: false). Accepts an optional git base and output format. JSON matches codemap gate --json.",
         inputSchema: gateArgsSchema,
       }),
-      async (args) => wrapToolResult(await handleGate(args), true),
+      async (args) => wrapToolResult(await withPreparedGate(args), true),
     );
   });
   maybeRegister("context", () => registerContextTool(server));
@@ -472,7 +482,7 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
     "affected",
     withToolAnnotations("affected", {
       description:
-        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, else `exhausted`.",
+        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, else `exhausted`.",
       inputSchema: affectedArgsSchema,
     }),
     async (args) => wrapToolResult(await handleAffected(args, opts.root)),
@@ -532,7 +542,7 @@ function registerApplyTool(server: McpServer, opts: ServerOpts): void {
     "apply",
     withToolAnnotations("apply", {
       description:
-        "Apply the diff hunks a recipe describes (one per row of {file_path, line_start, before_pattern, after_pattern}) to disk. Substrate-shaped fix executor — recipe SQL is the synthesis surface, codemap executes. Args: recipe (id), params (k=v map for parametrised recipes), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
+        "Apply the diff hunks a recipe describes (one per row of {file_path, line_start, before_pattern, after_pattern}) to disk. Substrate-shaped fix executor — recipe SQL is the synthesis surface, codemap executes. Args: recipe (id), params (k=v map for parametrised recipes), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
       inputSchema: applyArgsSchema,
     }),
     async (args) => wrapToolResult(await handleApply(args, opts.root)),
@@ -544,7 +554,7 @@ function registerApplyDiffInputTool(server: McpServer, opts: ServerOpts): void {
     "apply_diff_input",
     withToolAnnotations("apply_diff_input", {
       description:
-        "Apply a unified diff (git-style `-`/`+` hunks) to disk — same row contract and executor as `apply_rows`, but `diff_text` is parsed into diff rows (CLI twin: codemap apply --diff-input). Args: diff_text, dry_run, yes (required for writes), commit_message (optional git commit after clean apply). No recipe policy gates.",
+        "Apply a unified diff (git-style `-`/`+` hunks) to disk — same row contract and executor as `apply_rows`, but `diff_text` is parsed into diff rows (CLI twin: codemap apply --diff-input). Args: diff_text, dry_run, yes (required for writes), commit_message (optional git commit after clean apply; refused before writing when a touched file has uncommitted changes). No recipe policy gates.",
       inputSchema: applyDiffInputArgsSchema,
     }),
     async (args) => wrapToolResult(await handleApplyDiffInput(args, opts.root)),

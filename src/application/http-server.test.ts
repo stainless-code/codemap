@@ -694,6 +694,61 @@ describe("http-server — POST /tool/{other tools}", () => {
     }
   }, 180_000);
 
+  it("affected selects a declared testReads test over HTTP", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(
+      resolveCodemapConfig(benchDir, {
+        autoIndex: true,
+        testReads: [
+          { test: "test/source-scan.test.ts", globs: ["src/**"] },
+          { test: "test/missing.test.ts", globs: ["nope/**"] },
+        ],
+      }),
+    );
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(
+      join(benchDir, "src", "price.ts"),
+      "export const price = 1;\n",
+    );
+    mkdirSync(join(benchDir, "test"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "test", "source-scan.test.ts"),
+      'import { test, expect } from "bun:test";\nimport { readFileSync } from "node:fs";\ntest("no TODO", () => { expect(readFileSync("src/price.ts", "utf8")).not.toContain("TODO"); });\n',
+    );
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "affected", {
+      paths: ["src/price.ts"],
+    });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual([
+      {
+        test_path: "test/source-scan.test.ts",
+        impact_depth: 1,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    const summary = JSON.parse(
+      r.headers.get("x-codemap-affected-summary") ?? "{}",
+    );
+    expect(summary.coverage.coverage).toBe("partial");
+    expect(summary.warnings).toHaveLength(2);
+    expect(summary.warnings[0]).toContain("test/missing.test.ts");
+    // testReads warnings ride the general warning header, not the graph one.
+    expect(r.headers.get("x-codemap-warning") ?? "").toContain("testReads");
+    expect(r.headers.get("x-codemap-warning") ?? "").toContain(
+      "test/missing.test.ts",
+    );
+    expect(r.headers.get("x-codemap-graph-warning") ?? "").not.toContain(
+      "testReads",
+    );
+  }, 180_000);
+
   it("affected headers stay small after many scoped calls accumulate anchors", async () => {
     rmSync(getDatabasePath(), { force: true });
     initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
@@ -2091,6 +2146,84 @@ it("keeps query arrays stable across HTTP refreshes, opt-outs, and MCP refreshes
     await client.close();
     await server.close();
   }
+});
+
+it("reports partial coverage for a symbol recipe over HTTP and MCP", async () => {
+  rmSync(getDatabasePath());
+  writeFileSync(join(benchDir, "src", "b.ts"), "export const B = 1;\n");
+  await createCodemap({ root: benchDir });
+  serverHandle = await startServer();
+  const http = await postTool(serverHandle.port, "query_recipe", {
+    recipe: "find-symbol-definitions",
+    params: { name: "A" },
+  });
+  expect(http.json).toMatchObject([{ file_path: "src/a.ts", name: "A" }]);
+  expect(http.headers.get("X-Codemap-Warning")).toContain(
+    "1 of 2 files indexed; scoped to A;",
+  );
+
+  const server = createMcpServer({ root: benchDir, version: "0.0.0-test" });
+  const client = new Client({ name: "coverage-test", version: "0.0.0" });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  try {
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const mcp = await client.callTool({
+      name: "query_recipe",
+      arguments: { recipe: "find-symbol-definitions", params: { name: "B" } },
+    });
+    expect(mcp.content).toMatchObject([
+      { type: "text", text: expect.stringContaining('"src/b.ts"') },
+      {
+        type: "text",
+        text: expect.stringContaining(
+          '"coverage":{"coverage":"partial","indexed_files":2,"include_set_files":2',
+        ),
+      },
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+it("builds the full index for a churn recipe after a scoped lookup", async () => {
+  rmSync(getDatabasePath());
+  writeFileSync(join(benchDir, "src", "b.ts"), "export const B = 1;\n");
+  writeFileSync(
+    join(benchDir, "churn.json"),
+    JSON.stringify([
+      { file_path: "src/b.ts", commit_count: 7, weighted_commits: 7 },
+    ]),
+  );
+  await createCodemap({ root: benchDir });
+  serverHandle = await startServer();
+  const { port } = serverHandle;
+  const lookup = await postTool(port, "query_recipe", {
+    recipe: "find-symbol-definitions",
+    params: { name: "A" },
+  });
+  expect(lookup.headers.get("X-Codemap-Auto-Indexed")).toContain(
+    '"mode":"scoped","files":1',
+  );
+  const imported = await postTool(port, "ingest_churn", { path: "churn.json" });
+  expect(imported.status).toBe(200);
+
+  const sql = "SELECT file_path, commit_count FROM file_churn";
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: false }));
+  const refused = await postTool(port, "query", { sql });
+  expect(refused.status).toBe(400);
+  expect(refused.json.error).toContain("codemap --full");
+
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+  const churn = await postTool(port, "query", { sql });
+  expect(churn.json).toEqual([{ file_path: "src/b.ts", commit_count: 7 }]);
+  expect(churn.headers.get("X-Codemap-Auto-Indexed")).toContain(
+    '"mode":"full"',
+  );
 });
 
 describe("http-server — ingest payload confinement (#397)", () => {

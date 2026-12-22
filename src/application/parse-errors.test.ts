@@ -1,10 +1,17 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import { closeDb, openDb } from "../db";
+import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { buildContextEnvelope } from "./context-engine";
@@ -70,6 +77,97 @@ it("persists syntax errors, warns, and clears errors after an incremental fix", 
     expect(db.query("SELECT * FROM parse_errors").all()).toEqual([]);
     expect(computeIndexFreshness(db).parse_error_files).toBe(0);
     expect(stderr.mock.calls.flat().join("\n")).not.toContain("parse errors");
+  } finally {
+    stderr.mockRestore();
+    closeDb(db);
+  }
+});
+
+it("a file that vanished before reading is not a parse error", async () => {
+  root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
+  initCodemap(resolveCodemapConfig(root, undefined));
+  const db = openDb();
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await indexFiles(db, ["gone.js"], true, undefined, {
+      quiet: true,
+      commit: "test",
+    });
+    expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+    expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+      "Parse error in gone.js",
+    );
+    expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+      "could not be read",
+    );
+  } finally {
+    stderr.mockRestore();
+    closeDb(db);
+  }
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "an unreadable file stays out of the index with one warning, then heals",
+  async () => {
+    root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
+    initCodemap(resolveCodemapConfig(root, undefined));
+    const locked = join(root, "locked.js");
+    writeFileSync(locked, "export const secret = 1;\n");
+    chmodSync(locked, 0o000);
+    const db = openDb();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await indexFiles(db, ["locked.js"], true, undefined, {
+        quiet: true,
+        commit: "test",
+      });
+      expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+      expect(
+        db.query("SELECT path FROM files WHERE path = 'locked.js'").all(),
+      ).toEqual([]);
+      const errText = stderr.mock.calls.flat().join("\n");
+      expect(errText).toContain(
+        "Warning: 1 file(s) could not be read (permission denied): locked.js",
+      );
+      expect(errText).not.toContain(root);
+      stderr.mockClear();
+      chmodSync(locked, 0o644);
+      configureResolver(root, null);
+      await indexFiles(db, ["locked.js"], false, undefined, {
+        quiet: true,
+        commit: "test",
+      });
+      expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+        "could not be read",
+      );
+      const syms = db
+        .query("SELECT name FROM symbols WHERE file_path = 'locked.js'")
+        .all() as { name: string }[];
+      expect(syms.some((s) => s.name === "secret")).toBe(true);
+    } finally {
+      chmodSync(locked, 0o644);
+      stderr.mockRestore();
+      closeDb(db);
+    }
+  },
+);
+
+it("a directory given for indexing is not reported as unreadable", async () => {
+  root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
+  initCodemap(resolveCodemapConfig(root, undefined));
+  mkdirSync(join(root, "somedir"));
+  const db = openDb();
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await indexFiles(db, ["somedir"], true, undefined, {
+      quiet: true,
+      commit: "test",
+    });
+    expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+    expect(db.query("SELECT path FROM files").all()).toEqual([]);
+    expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+      "could not be read",
+    );
   } finally {
     stderr.mockRestore();
     closeDb(db);

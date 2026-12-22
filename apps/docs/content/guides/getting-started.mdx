@@ -15,7 +15,19 @@ Agents burn tokens scanning files to find one symbol. A SQLite index (`.codemap/
 
 Experimental — the API may change between minor releases. Pin your version.
 
+## Try it first
+
+Run one query on any JavaScript or TypeScript project. Nothing is installed in the project, and nothing is written to it:
+
+```bash
+npx @stainless-code/codemap query --ephemeral --recipe find-symbol-definitions --params name=createCodemap
+```
+
+`--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups, `affected-tests`, and `stale-imports` with `in_file` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
+
 ## Install
+
+With npm or Bun — the `codemap` command runs on Node `>=22.14.0`. With only Bun (`>=1.0.31`), use the `bunx` form below:
 
 ```package-install
 npm i -D @stainless-code/codemap
@@ -27,14 +39,31 @@ Or run the published binary without adding a dependency — same CLI either way:
 npx @stainless-code/codemap
 ```
 
-Or with Homebrew on macOS or Linux — Node comes with the formula as a dependency:
+With Homebrew on macOS or Linux — Node comes with the formula as a dependency:
 
 ```bash
 brew install stainless-code/tap/codemap
 ```
 
-**Engines:** Node `^20.19.0 || >=22.12.0` and/or Bun `>=1.0.31`.
+Or with the standalone installer — no Node or Bun needed. On macOS (Apple silicon and Intel) and Linux (x64 and arm64, glibc):
 
+```bash
+curl -fsSL https://stainless-code.com/codemap/install.sh | sh
+```
+
+On Windows x64 (ARM64 runs the x64 build through emulation):
+
+```powershell
+irm https://stainless-code.com/codemap/install.ps1 | iex
+```
+
+`install.sh` needs curl, tar, find, cmp, and `sha256sum` or `shasum`; `install.ps1` needs Windows PowerShell 5.1 or PowerShell 7.
+
+The installer puts `codemap` in `~/.codemap-cli` (`%LOCALAPPDATA%\codemap-cli` on Windows) and adds that folder to your PATH if it is missing — fish users get a printed `fish_add_path` command instead of a PATH edit. Pin a version with `CODEMAP_VERSION` (for example `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.12.0 sh`, or `$env:CODEMAP_VERSION = '0.12.0'` before the PowerShell one-liner). Choose another folder with `CODEMAP_INSTALL`. Uninstall with `curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall`; for a custom folder, name it again: `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall`. In PowerShell, uninstall with the script's `-Uninstall` switch, which leaves nothing set in your session: `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall`. If this site is down, both installers are also release assets under `releases/latest/download/`.
+
+The npm package `codemap` and the Homebrew formula `codemap` without the `stainless-code` prefix are other projects.
+
+**Engines:** Node `>=22.14.0` and/or Bun `>=1.0.31`.
 ## Pin a version for the project
 
 Commit one exact version to `.codemap/version`:
@@ -44,7 +73,11 @@ mkdir -p .codemap
 echo 0.12.0 > .codemap/version
 ```
 
-Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache (`~/.cache/codemap/versions`, or `%LOCALAPPDATA%\codemap\versions` on Windows). `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
+Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache, separated by operating system and CPU: `~/.cache/codemap/versions/<os>-<arch>/<version>` (for example `~/.cache/codemap/versions/darwin-arm64/0.12.0`; `%LOCALAPPDATA%\codemap\versions\<os>-<arch>\<version>` on Windows). Old versions are not cleaned up automatically; remove folders you no longer need. `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
+
+The pin wins over an explicit `npx @stainless-code/codemap@1.2.3` too: in a pinned project, change or remove `.codemap/version` to run another version. (The GitHub Action's `version` input is the exception — it wins over the pin; see the [GitHub Action guide](/guides/github-action).)
+
+Pinned downloads use Node's `fetch`, which reads `HTTP_PROXY` / `HTTPS_PROXY` (and `NO_PROXY`) only when the process starts with `NODE_USE_ENV_PROXY=1` (Node 22.21+ and the standalone archive's Node 24; Node 20 does not have it, and `ALL_PROXY` is not read). If a proxy setting applies to the download host and the request fails or times out, the error names the proxy setting, shows the underlying network cause, and suggests installing with npm (`npm i -D @stainless-code/codemap@<version>`) or extracting the release archive into the cache folder above.
 
 ## Index once
 

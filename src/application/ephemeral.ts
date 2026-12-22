@@ -5,10 +5,13 @@ import {
   getEphemeralDatabase,
   isEphemeralIndexBuilt,
   markEphemeralIndexBuilt,
+  peekEphemeralDatabase,
 } from "../db";
 import { isEphemeralMode } from "../runtime";
 import { runCodemapIndex } from "./run-index";
 import type { IndexMode, RunIndexOptions } from "./run-index";
+import { applyScopedIndex } from "./scoped-index";
+import type { PreparedQueryScope, ScopedIndexRun } from "./scoped-index";
 import type { IndexResult } from "./types";
 
 /**
@@ -110,6 +113,33 @@ export async function ensureEphemeralIndexInOperation(): Promise<IndexResult | n
   const result = await runCodemapIndex(db, { mode: "full", quiet: true });
   markEphemeralIndexBuilt(db);
   return result;
+}
+
+/**
+ * Answer one recipe run from an in-memory index of only the files it needs.
+ * Call inside {@link runExclusive}.
+ *
+ * `read` is synchronous and the handle is closed before this resolves, so no
+ * other operation can take the partial index for a complete one.
+ *
+ * @returns `false`, without calling `read`, when the run needs the full index
+ * or a handle is already open.
+ */
+export async function runScopedEphemeralInOperation(
+  scope: PreparedQueryScope,
+  read: (run: ScopedIndexRun) => void,
+): Promise<boolean> {
+  assertEphemeralMode("runScopedEphemeral");
+  if (peekEphemeralDatabase() !== null) return false;
+  try {
+    const run = await applyScopedIndex(scope);
+    if (run === undefined) return false;
+    markEphemeralIndexBuilt(getEphemeralDatabase());
+    read(run);
+    return true;
+  } finally {
+    closeEphemeralDatabase();
+  }
 }
 
 /**

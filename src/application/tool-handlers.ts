@@ -20,10 +20,12 @@ import { existsSync } from "node:fs";
 
 import { z } from "zod";
 
+import type { GateConfig } from "../config";
 import {
   closeDb,
   createSchema,
   deleteQueryBaseline,
+  EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
   listQueryBaselines,
   openDb,
   openReadonlyDb,
@@ -32,7 +34,7 @@ import {
 import { getFilesChangedSince } from "../git-changed";
 import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
-import { getCodemapConfig, getProjectRoot } from "../runtime";
+import { getCodemapConfig, getProjectRoot, isEphemeralMode } from "../runtime";
 import {
   affectedMaxDepth,
   executeAffectedTests,
@@ -64,14 +66,25 @@ import {
   DECISION_SURFACE_VERSION,
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
-import { formatGateResult, GATE_FORMATS, runGates } from "./gate-engine";
+import { ensureEphemeralIndexInOperation, runExclusive } from "./ephemeral";
+import {
+  assertBaseSnapshotGateAllowed,
+  findScopedGate,
+  formatGateResult,
+  GATE_FORMATS,
+  requireGateBase,
+  requiresBaseSnapshot,
+  runGates,
+} from "./gate-engine";
 import type { GateEnvelope, GateFormat } from "./gate-engine";
 import { findImpact } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
-import { getCurrentCommit } from "./index-engine";
+import { getCurrentCommit, runtimeIndexContext } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
+import { computeIndexFreshness } from "./index-freshness";
 import { assertReadableIndex, withCompleteIndex } from "./index-guard";
+import { inspectIndex } from "./index-inspection";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { BadgeStyle } from "./output-formatters";
@@ -91,7 +104,7 @@ import {
   compareQueryBaseline,
 } from "./query-baseline";
 import { executeQuery } from "./query-engine";
-import { readPreparedQuery } from "./query-freshness";
+import { assertSchemaIsCurrent, readPreparedQuery } from "./query-freshness";
 import {
   buildRecipeScope,
   getQueryRecipeActionsRendered,
@@ -107,7 +120,11 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
-import { runCodemapIndexIfNeeded } from "./run-index";
+import {
+  runCodemapIndexIfNeeded,
+  runExclusiveIndexOperation,
+} from "./run-index";
+import { hasIndexAt } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
@@ -144,7 +161,10 @@ export type ToolResult =
       ok: true;
       format: "json";
       payload: unknown;
+      /** Graph-channel warning (imports mostly unresolved). */
       warning?: string;
+      /** General warning that is not about the import graph. */
+      generalWarning?: string;
       affectedSummary?: AffectedSummary;
     }
   | { ok: true; format: "sarif"; payload: string }
@@ -159,6 +179,8 @@ export type ToolResult =
 
 export type PreparedToolResult = ToolResult & {
   queryFreshness?: IndexFreshness;
+  /** Gate sets this even when there is no freshness to report. */
+  freshnessSettled?: boolean;
 };
 
 export async function withPreparedQuery(
@@ -184,16 +206,41 @@ export async function withPreparedQuery(
   }
 }
 
+/** Gate handler: prepares the index, evaluates under the read lock, and wraps errors. */
+export async function withPreparedGate(
+  args: GateArgs,
+): Promise<PreparedToolResult> {
+  try {
+    const { envelope, freshness } = await runPreparedGate(args);
+    const result = gateToolResultFromEnvelope(args.format, envelope);
+    return {
+      ...result,
+      freshnessSettled: true,
+      ...(freshness !== null ? { queryFreshness: freshness } : {}),
+    };
+  } catch (error) {
+    return {
+      ...err(
+        error instanceof Error ? error.message : String(error),
+        gateErrorStatus(error),
+      ),
+      freshnessSettled: true,
+    };
+  }
+}
+
 const ok = (
   payload: unknown,
   warning?: string,
   affectedSummary?: AffectedSummary,
+  generalWarning?: string,
 ): ToolResult => ({
   ok: true,
   format: "json",
   payload,
   ...(warning !== undefined ? { warning } : {}),
   ...(affectedSummary !== undefined ? { affectedSummary } : {}),
+  ...(generalWarning !== undefined ? { generalWarning } : {}),
 });
 const err = (error: string, status: 400 | 404 | 500 = 400): ToolResult => ({
   ok: false,
@@ -330,6 +377,8 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        root,
+        adHoc: true,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       return ok(payload);
@@ -341,6 +390,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         recipeId: undefined,
         recipeActions: undefined,
+        adHoc: true,
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
         badgeStyle: args.badge_style,
@@ -352,6 +402,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
       summary: args.summary,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
+      adHoc: true,
       root,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
@@ -433,6 +484,8 @@ export function handleQueryRecipe(
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
         recipeActions,
+        recipeId: args.recipe,
+        root,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       tryRecordRecipeRun(args.recipe);
@@ -461,6 +514,7 @@ export function handleQueryRecipe(
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       recipeActions,
+      recipeId: args.recipe,
       bindValues: resolvedParams.values,
       root,
     });
@@ -506,6 +560,7 @@ export function handleQueryBatch(
           summary: merged.summary,
           changedFiles: changed as Set<string> | undefined,
           groupBy: merged.group_by,
+          adHoc: true,
           root,
         });
       } catch (e) {
@@ -635,6 +690,7 @@ export function handleDecisionSurface(
       declaredParams,
       resolvedParams,
       identity,
+      root,
       commit: tryGetGitRefSafe() ?? "",
     });
     if (!built.ok) return err(built.error);
@@ -741,22 +797,237 @@ type GateToolResult =
     })
   | { ok: false; error: string };
 
-export async function handleGate(args: GateArgs): Promise<GateToolResult> {
+export interface GatePreparedOutcome {
+  envelope: GateEnvelope;
+  freshness: IndexFreshness | null;
+}
+
+export interface GatePreparedOptions {
+  noAutoIndex?: boolean;
+  noAutoIndexFlagName?: string;
+}
+
+class GatePreflightError extends Error {}
+
+interface GateOptOutWhy {
+  flag: boolean;
+  config: boolean;
+  flagName: string;
+}
+
+function gatePreflight(
+  gates: readonly GateConfig[],
+  base: string | undefined,
+): void {
+  const scoped = findScopedGate(gates);
+  if (scoped !== undefined) requireGateBase(scoped, base);
+  assertBaseSnapshotGateAllowed(gates, base);
+}
+
+function gateMissingIndexMessage(
+  databasePath: string,
+  why: GateOptOutWhy,
+): string {
+  const remedies: string[] = [];
+  if (why.flag) remedies.push(`drop ${why.flagName}`);
+  if (why.config) remedies.push("set `autoIndex: true` in config");
+  const remedy =
+    remedies.length > 0 ? remedies.join(" or ") : "drop `--no-auto-index`";
+  return `codemap gate: no index at ${databasePath}; run \`codemap --full\` or ${remedy}.`;
+}
+
+function reportableGateFreshness(
+  freshness: IndexFreshness | null,
+): IndexFreshness | null {
+  if (freshness === null) return null;
+  return freshness.auto_indexed !== undefined || freshness.warning !== null
+    ? freshness
+    : null;
+}
+
+function combineGateFreshness(
+  refreshFreshness: IndexFreshness | null,
+  current: IndexFreshness | null,
+): IndexFreshness | null {
+  if (current === null) return refreshFreshness;
+  if (refreshFreshness?.auto_indexed !== undefined) {
+    return { ...current, auto_indexed: refreshFreshness.auto_indexed };
+  }
+  return current;
+}
+
+/** Read freshness from the index while the caller holds the queue slot and lock. */
+function readGateFreshnessLocked(realCheck: boolean): IndexFreshness | null {
+  const db = openReadonlyDb();
   try {
-    const { gates, root } = getCodemapConfig();
-    // Gate rows are counts over the whole tree; a subset would report `pass`
-    // for files the index never saw, so the guard owns this read.
-    const envelope = await withCompleteIndex("codemap gate", () =>
+    if (!realCheck) return computeIndexFreshness(db);
+    const wouldRefresh = inspectIndex(db, runtimeIndexContext()) !== undefined;
+    const cheap = computeIndexFreshness(db);
+    if (!wouldRefresh && !cheap.pending_sync) {
+      // The refresh decision says the index is current; a commit-only drift
+      // stamp is not evidence that a gate answer is old.
+      return { ...cheap, warning: null };
+    }
+    if (cheap.warning !== null) return cheap;
+    const withDisk = computeIndexFreshness(db, { include_disk_drift: true });
+    if (withDisk.warning !== null) return withDisk;
+    return {
+      ...cheap,
+      warning:
+        "Index is stale; run `codemap` to refresh it before trusting gate results.",
+    };
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+async function withGateOptOut<T>(
+  why: GateOptOutWhy,
+  read: () => T | Promise<T>,
+): Promise<{ value: T; freshness: IndexFreshness | null }> {
+  return await runExclusiveIndexOperation(async () => {
+    const config = getCodemapConfig();
+    if (!hasIndexAt(config.databasePath)) {
+      throw new GatePreflightError(
+        gateMissingIndexMessage(config.databasePath, why),
+      );
+    }
+    return await withCompleteIndex<{
+      value: T;
+      freshness: IndexFreshness | null;
+    }>(
+      "codemap gate",
+      async () => {
+        assertSchemaIsCurrent(config.databasePath);
+        const freshness = readGateFreshnessLocked(true);
+        const value = await read();
+        return { value, freshness: reportableGateFreshness(freshness) };
+      },
+      { allowUpgrade: false },
+    );
+  });
+}
+
+export async function runPreparedGate(
+  args: GateArgs,
+  opts: GatePreparedOptions = {},
+): Promise<GatePreparedOutcome> {
+  const config = getCodemapConfig();
+  const { gates, root } = config;
+  // Checks that need no index run before any build/refresh.
+  if (gates.length === 0) {
+    const envelope: GateEnvelope = { status: "pass", gates: [] };
+    if (isEphemeralMode()) return { envelope, freshness: null };
+    return await withCompleteIndex(
+      "codemap gate",
+      () => ({ envelope, freshness: null }),
+      { allowUpgrade: false },
+    );
+  }
+  gatePreflight(gates, args.base);
+
+  if (isEphemeralMode()) {
+    if (opts.noAutoIndex === true) {
+      throw new Error(EPHEMERAL_NO_AUTO_INDEX_MESSAGE);
+    }
+    return await runExclusive(async () => {
+      await ensureEphemeralIndexInOperation();
+      return {
+        envelope: await runGates(gates, root, args.base),
+        freshness: null,
+      };
+    });
+  }
+
+  const flag = opts.noAutoIndex === true;
+  const configOff = config.autoIndex === false;
+  const why: GateOptOutWhy = {
+    flag,
+    config: configOff,
+    flagName: opts.noAutoIndexFlagName ?? "--no-auto-index",
+  };
+  const optOut = flag || configOff;
+  const introduced = requiresBaseSnapshot(gates);
+
+  if (!optOut) {
+    if (!introduced) {
+      return await readPreparedQuery<GatePreparedOutcome>(async (freshness) => {
+        const envelope = await runGates(gates, root, args.base);
+        return { envelope, freshness: reportableGateFreshness(freshness) };
+      });
+    }
+    const refreshFreshness = await readPreparedQuery((freshness) => freshness);
+    let finalFreshness: IndexFreshness | null = null;
+    const envelope = await runGates(gates, root, args.base, (read) =>
+      runExclusiveIndexOperation(async () => {
+        finalFreshness = readGateFreshnessLocked(false);
+        return await read();
+      }),
+    );
+    return {
+      envelope,
+      freshness: reportableGateFreshness(
+        combineGateFreshness(refreshFreshness, finalFreshness),
+      ),
+    };
+  }
+
+  if (!introduced) {
+    const { value, freshness } = await withGateOptOut(why, () =>
       runGates(gates, root, args.base),
     );
-    const { format = "json" } = args;
-    if (format === "json") return { ok: true, format, payload: envelope };
-    return {
-      ok: true,
-      format,
-      payload: formatGateResult(envelope, format),
-      status: envelope.status,
-    };
+    return { envelope: value, freshness };
+  }
+
+  // Refuse a missing/partial/stale-schema index before building the base snapshot.
+  await withGateOptOut(why, async () => undefined);
+  let finalFreshness: IndexFreshness | null = null;
+  const envelope = await runGates(gates, root, args.base, (read) =>
+    runExclusiveIndexOperation(async () => {
+      finalFreshness = readGateFreshnessLocked(true);
+      return await read();
+    }),
+  );
+  return {
+    envelope,
+    freshness: reportableGateFreshness(finalFreshness),
+  };
+}
+
+function gateErrorStatus(error: unknown): 400 | 500 {
+  if (error instanceof PartialIndexError || error instanceof GatePreflightError)
+    return 400;
+  if (
+    error instanceof Error &&
+    (/^codemap gate: no index/.test(error.message) ||
+      /requires --base/.test(error.message) ||
+      /^Gate "/.test(error.message) ||
+      /^ephemeral mode can't evaluate/.test(error.message))
+  ) {
+    return 400;
+  }
+  return 500;
+}
+
+function gateToolResultFromEnvelope(
+  format: GateArgs["format"],
+  envelope: GateEnvelope,
+): GateToolResult {
+  if (format === undefined || format === "json") {
+    return { ok: true, format: "json", payload: envelope };
+  }
+  return {
+    ok: true,
+    format,
+    payload: formatGateResult(envelope, format),
+    status: envelope.status,
+  };
+}
+
+export async function handleGate(args: GateArgs): Promise<GateToolResult> {
+  try {
+    const outcome = await runPreparedGate(args);
+    return gateToolResultFromEnvelope(args.format, outcome.envelope);
   } catch (error) {
     return {
       ok: false,
@@ -978,7 +1249,12 @@ export function handleSaveBaseline(
     } else {
       sql = args.sql!;
     }
-    const payload = executeQuery({ sql, root });
+    const payload = executeQuery({
+      sql,
+      root,
+      recipeId: recipeId ?? undefined,
+      adHoc: recipeId === undefined,
+    });
     if (isEnginePayloadError(payload)) return err(payload.error);
     const rows = payload as unknown[];
     const db = openDb();
@@ -1158,6 +1434,7 @@ export const affectedArgsSchema = {
   changed_since: z.string().optional(),
   test_glob: z.string().optional(),
   max_depth: z.number().int().nonnegative().optional(),
+  test_glob_only: z.boolean().optional(),
 };
 
 export interface AffectedArgs {
@@ -1165,6 +1442,7 @@ export interface AffectedArgs {
   changed_since?: string;
   test_glob?: string;
   max_depth?: number;
+  test_glob_only?: boolean;
 }
 
 export async function handleAffected(
@@ -1188,6 +1466,7 @@ export async function handleAffected(
         changedPaths,
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
+        testGlobOnly: args.test_glob_only,
       });
       if (!result.ok) {
         return err(result.error, result.kind === "internal" ? 500 : undefined);
@@ -1200,7 +1479,7 @@ export async function handleAffected(
         maxDepth: args.max_depth,
         tests: result.rows.length,
       });
-      return ok(result.rows, result.warning, summary);
+      return ok(result.rows, result.warning, summary, result.generalWarning);
     };
 
     if (changedPaths.length === 0) return run();
@@ -1220,6 +1499,9 @@ export async function handleAffected(
     const scope = buildRecipeScope("affected-tests", {
       changed_files: joinChangedPaths(changedPaths),
       ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
+      ...(args.test_glob_only !== undefined
+        ? { test_glob_only: args.test_glob_only }
+        : {}),
       max_depth: affectedMaxDepth(args.max_depth) + 1,
     });
     return await withPreparedQuery(run, scope);
@@ -1558,6 +1840,7 @@ export async function handleApply(
             force: args.force === true,
             yes: args.yes === true,
             maxPasses: args.max_passes ?? 10,
+            commitMessage: args.commit_message,
           })
         : await runApplyFromRecipe({
             projectRoot: root,
@@ -1566,6 +1849,7 @@ export async function handleApply(
             dryRun,
             force: args.force === true,
             yes: args.yes === true,
+            commitMessage: args.commit_message,
           });
 
     const gitErr = maybeGitCommitAfterApply(
@@ -1596,6 +1880,7 @@ export async function handleApplyDiffInput(
       projectRoot: root,
       diffText: args.diff_text,
       dryRun,
+      commitMessage: args.commit_message,
     });
     const gitErr = maybeGitCommitAfterApply(payload, args.commit_message, root);
     if (gitErr !== undefined) return err(gitErr, 400);
@@ -1773,12 +2058,15 @@ function runFormattedQuery(args: {
     | "codeclimate"
     | "badge";
   badgeStyle?: BadgeStyle | undefined;
+  adHoc?: boolean;
   root: string;
 }): ToolResult {
   const payload = executeQuery({
     sql: args.sql,
+    adHoc: args.adHoc === true,
     changedFiles: args.changedFiles,
     recipeActions: args.recipeActions,
+    recipeId: args.recipeId,
     bindValues: args.bindValues,
     root: args.root,
   });

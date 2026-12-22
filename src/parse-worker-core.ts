@@ -47,10 +47,11 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
     let source: string;
     try {
       source = readFileSync(absPath, "utf-8");
-    } catch {
+    } catch (err) {
       results.push({
         relPath,
         error: true,
+        readError: err instanceof Error ? err.message : String(err),
         fileRow: {} as FileRow,
         category: "text",
       });
@@ -61,10 +62,11 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
     let stat: ReturnType<typeof statSync>;
     try {
       stat = statSync(absPath);
-    } catch {
+    } catch (err) {
       results.push({
         relPath,
         error: true,
+        readError: err instanceof Error ? err.message : String(err),
         fileRow: {} as FileRow,
         category: "text",
       });
@@ -95,6 +97,7 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
       absPath,
       relPath,
       source,
+      captureEditPositions: true,
       ...(clonesEnabled === true ? { collectCloneTokens: true } : {}),
     };
 

@@ -89,6 +89,7 @@ import {
   persistCloneDetection,
 } from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
+import { hydrateEditRows } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
 import {
@@ -392,6 +393,7 @@ export function getChangedFiles(
   sourceCache: ChangedSourceCache;
   /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call. */
   existingHashes: Map<string, string>;
+  unreadable?: UnreadableFile[];
 } | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
   if (lastCommit === undefined) return null;
@@ -493,6 +495,7 @@ export function getChangedFiles(
       }
     }
     const changed: string[] = [];
+    const unreadable: UnreadableFile[] = [];
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
       snapshotPaths === undefined && getMeta(db, "indexed_at") !== undefined;
@@ -533,8 +536,12 @@ export function getChangedFiles(
       let source: string;
       try {
         source = readFileSync(absPath, "utf-8");
-      } catch {
+      } catch (err) {
         deleted.add(f);
+        const reason = err instanceof Error ? err.message : String(err);
+        if (isUnreadableReason(reason)) {
+          unreadable.push({ file_path: f, reason });
+        }
         continue;
       }
       const hash = hashContent(source);
@@ -559,6 +566,7 @@ export function getChangedFiles(
       existingPaths,
       sourceCache,
       existingHashes,
+      unreadable,
     };
   } catch {
     return null;
@@ -585,9 +593,39 @@ function reportParseError(
   }
 }
 
+function isVanishedReadError(reason: string): boolean {
+  return /^(ENOENT|ENOTDIR)\b/.test(reason);
+}
+
+/** Worth one warning line: not vanished mid-run, not a directory. */
+function isUnreadableReason(reason: string): boolean {
+  return !isVanishedReadError(reason) && !/^EISDIR\b/.test(reason);
+}
+
+/** "EACCES: permission denied, open '/abs/path'" -> "permission denied". */
+function shortReadReason(reason: string): string {
+  const noPath = reason.split(", open '")[0] ?? reason;
+  return noPath.replace(/^[A-Z]+:\s*/, "");
+}
+
+export interface UnreadableFile {
+  file_path: string;
+  reason: string;
+}
+
+/** One warning line for every file the run could not read. */
+export function warnUnreadableFiles(failures: readonly UnreadableFile[]): void {
+  if (failures.length === 0) return;
+  const paths = failures.slice(0, 5).map((f) => f.file_path);
+  console.error(
+    `Warning: ${failures.length} file(s) could not be read (${shortReadReason(failures[0].reason)}): ${paths.join(", ")}${failures.length > paths.length ? ", ..." : ""}`,
+  );
+}
+
 function countParseFailures(results: readonly ParsedFile[]): number {
   let failures = 0;
   for (const parsed of results) {
+    if (parsed.readError !== undefined) continue;
     if (parsed.error || parsed.parseError || parsed.parseErrors?.length)
       failures++;
   }
@@ -731,11 +769,18 @@ function insertParsedResults(
   { config: { root, stateDir, clones }, resolver }: IndexContext,
 ) {
   let indexed = 0;
+  const unreadable: UnreadableFile[] = [];
 
   const insertAll = () => {
     for (const parsed of results) {
       if (parsed.error) {
-        reportParseError(stateDir, parsed.relPath, "file read failed");
+        // The file stays out of the index (its old rows were deleted by
+        // the caller) and is retried next run; say so once per run below.
+        // Vanished mid-run files and directories are not reported.
+        const reason = parsed.readError;
+        if (reason !== undefined && isUnreadableReason(reason)) {
+          unreadable.push({ file_path: parsed.relPath, reason });
+        }
         continue;
       }
 
@@ -920,6 +965,7 @@ function insertParsedResults(
   };
 
   insertAll();
+  warnUnreadableFiles(unreadable);
   return indexed;
 }
 
@@ -1056,6 +1102,9 @@ export async function indexFiles(
         .sort((a, b) => b.parse_ms - a.parse_ms)
         .slice(0, 10);
     }
+    for (const parsed of results) {
+      if (parsed.error) indexedPaths.delete(parsed.relPath);
+    }
     const insertStart = performance.now();
     indexed = db.transaction(() =>
       insertParsedResults(db, results, indexedPaths, context),
@@ -1067,6 +1116,7 @@ export async function indexFiles(
     const sourceCache = options?.sourceCache;
     const toParse: string[] = [];
     const readFailed: string[] = [];
+    const unreadable: UnreadableFile[] = [];
 
     const rejectedIndexedPaths = rejectedFilePaths.filter((path) =>
       existingHashes.has(path),
@@ -1081,8 +1131,12 @@ export async function indexFiles(
       } else {
         try {
           hash = hashContent(readFileSync(absPath, "utf-8"));
-        } catch {
+        } catch (err) {
           readFailed.push(relPath);
+          const reason = err instanceof Error ? err.message : String(err);
+          if (isUnreadableReason(reason)) {
+            unreadable.push({ file_path: relPath, reason });
+          }
           continue;
         }
       }
@@ -1093,6 +1147,8 @@ export async function indexFiles(
         toParse.push(relPath);
       }
     }
+
+    warnUnreadableFiles(unreadable);
 
     const parseStart = performance.now();
     const parsedResults = await parseFilesParallel(toParse, config);
@@ -1489,6 +1545,10 @@ export function printQueryResult(
     changedFiles?: Set<string> | undefined;
     recipeActions?: ReadonlyArray<unknown> | undefined;
     bindValues?: QueryBindValue[] | undefined;
+    recipeId?: string | null | undefined;
+    root?: string | undefined;
+    /** User-supplied ad-hoc SQL: enables the read-only error translation. */
+    adHoc?: boolean;
     /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
     rows?: readonly unknown[] | undefined;
   },
@@ -1512,6 +1572,10 @@ export function printQueryResult(
       if (changedFiles !== undefined) {
         rows = filterRowsByChangedFiles([...rows], changedFiles);
       }
+      rows = hydrateEditRows([...rows], db, {
+        recipeId: opts?.recipeId,
+        root: opts?.root,
+      });
     }
     if (summary) {
       if (json) {
@@ -1536,6 +1600,7 @@ export function printQueryResult(
       err instanceof Error ? err.message : String(err),
       db,
       sql,
+      { adHoc: opts?.adHoc === true },
     );
     if (json) {
       console.log(JSON.stringify({ error: msg }));
@@ -1570,10 +1635,22 @@ function attachRecipeActions(
 export function queryRows(
   sql: string,
   bindValues?: QueryBindValue[] | undefined,
+  opts?: {
+    recipeId?: string | null | undefined;
+    root?: string | undefined;
+    changedFiles?: Set<string> | undefined;
+  },
 ): unknown[] {
-  return withReadonlyQuery(sql, (db) =>
-    db.query(sql).all(...(bindValues ?? [])),
-  );
+  return withReadonlyQuery(sql, (db) => {
+    let rows: unknown[] = db.query(sql).all(...(bindValues ?? []));
+    if (opts?.changedFiles !== undefined) {
+      rows = filterRowsByChangedFiles(rows, opts.changedFiles);
+    }
+    return hydrateEditRows(rows, db, {
+      recipeId: opts?.recipeId,
+      root: opts?.root,
+    });
+  });
 }
 
 /** Consume query results and their associated index metadata from one snapshot. */
@@ -1602,13 +1679,11 @@ function withReadonlyQuery<T>(sql: string, run: (db: CodemapDatabase) => T): T {
     assertSingleQueryStatement(sql);
     return run(db);
   } catch (err) {
-    throw new Error(
-      enrichQueryError(
-        err instanceof Error ? err.message : String(err),
-        db,
-        sql,
-      ),
-    );
+    const message = err instanceof Error ? err.message : String(err);
+    const enriched = enrichQueryError(message, db, sql);
+    // `run` also throws errors of its own, whose class the callers check.
+    if (err instanceof Error && enriched === message) throw err;
+    throw new Error(enriched);
   } finally {
     closeDb(db, { readonly: true });
   }

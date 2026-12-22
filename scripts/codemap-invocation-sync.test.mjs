@@ -9,6 +9,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
+  VERSION_PIN_RE as pinReFromShared,
+  parseVersionPin,
+  readVersionPin,
+  resolveVersionPinPath,
+} from "../src/application/version-pin.ts";
+import {
   buildCodemapMcpSpawn as spawnFromTs,
   formatCodemapExec as execFromTs,
   normalizeSpawnCommand as normalizeFromTs,
@@ -19,19 +25,24 @@ import {
   buildCodemapMcpSpawn as spawnFromMjs,
   formatCodemapExec as execFromMjs,
   normalizeSpawnCommand as normalizeFromMjs,
+  PIN_VERSION_RE as pinReFromMjs,
   resolveCodemapCliInvocation as resolveFromMjs,
   SAFE_CODEMAP_VERSION_RE as versionReFromMjs,
 } from "./codemap-invocation.mjs";
 
 let workRoot;
+const originalStateDirEnv = process.env.CODEMAP_STATE_DIR;
 
 beforeAll(() => {
+  delete process.env.CODEMAP_STATE_DIR;
   workRoot = join(tmpdir(), `codemap-invocation-sync-${process.pid}`);
   rmSync(workRoot, { recursive: true, force: true });
   mkdirSync(workRoot, { recursive: true });
 });
 
 afterAll(() => {
+  if (originalStateDirEnv === undefined) delete process.env.CODEMAP_STATE_DIR;
+  else process.env.CODEMAP_STATE_DIR = originalStateDirEnv;
   rmSync(workRoot, { recursive: true, force: true });
 });
 
@@ -50,7 +61,7 @@ function makeFixture(name, files) {
   return dir;
 }
 
-/** @type {Array<{ label: string; fixture: Record<string, string>; opts: { projectRoot: string; packageManager?: string; version?: string }; cwd?: string; expected?: string }>} */
+/** @type {Array<{ label: string; fixture: Record<string, string>; opts: { projectRoot: string; packageManager?: string; version?: string; stateDir?: string; honorProjectPin?: boolean }; cwd?: string; expected?: string }>} */
 const CASES = [
   {
     label: "pnpm execute-local",
@@ -171,6 +182,51 @@ const LATEST = `dlx-latest: npx ${NAME}@latest`;
 const BERRY_LATEST = `dlx-latest: yarn dlx ${NAME}@latest`;
 
 CASES.push(
+  {
+    label: "project pin wins over installed copy",
+    fixture: {
+      ".codemap/version": "  v1.2.3\n",
+      ...INSTALLED,
+      ...declares("^1.0.0"),
+      "package-lock.json": "{}",
+    },
+    opts: {
+      projectRoot: "",
+      packageManager: "npm",
+      honorProjectPin: true,
+    },
+    expected: `dlx-pinned: npx ${NAME}@1.2.3`,
+  },
+  {
+    label: "version input wins over project pin",
+    fixture: {
+      ".codemap/version": "1.2.3\n",
+      ...declares("^1.0.0"),
+      "package-lock.json": "{}",
+    },
+    opts: {
+      projectRoot: "",
+      packageManager: "npm",
+      version: "2.0.0",
+      honorProjectPin: true,
+    },
+    expected: `dlx-pinned: npx ${NAME}@2.0.0`,
+  },
+  {
+    label: "project pin via stateDir",
+    fixture: {
+      "custom-state/version": "3.4.5",
+      ...declares("^1.0.0"),
+      "package-lock.json": "{}",
+    },
+    opts: {
+      projectRoot: "",
+      packageManager: "npm",
+      stateDir: "custom-state",
+      honorProjectPin: true,
+    },
+    expected: `dlx-pinned: npx ${NAME}@3.4.5`,
+  },
   npm("installed but undeclared", { ...INSTALLED }, LOCAL),
   npm("bare codemap", { ...bare }, LATEST),
   npm(
@@ -325,4 +381,194 @@ describe("codemap-invocation TS ↔ mjs sync", () => {
   it("SAFE_CODEMAP_VERSION_RE matches", () => {
     expect(String(versionReFromMjs)).toBe(String(versionReFromTs));
   });
+
+  it("PIN_VERSION_RE matches", () => {
+    expect(String(pinReFromMjs)).toBe(String(pinReFromShared));
+  });
+
+  it("invalid pin errors match", async () => {
+    const dir = makeFixture("sync-invalid-pin", {
+      ".codemap/version": "^1.2.3\n",
+      "package.json": "{}",
+      "package-lock.json": "{}",
+    });
+    const opts = {
+      projectRoot: dir,
+      packageManager: "npm",
+      honorProjectPin: true,
+    };
+    let tsMessage = "";
+    let mjsMessage = "";
+    try {
+      await resolveFromTs(opts);
+    } catch (err) {
+      tsMessage = err instanceof Error ? err.message : String(err);
+    }
+    try {
+      await resolveFromMjs(opts);
+    } catch (err) {
+      mjsMessage = err instanceof Error ? err.message : String(err);
+    }
+    expect(mjsMessage).toBe(tsMessage);
+    expect(mjsMessage).toContain(join(dir, ".codemap", "version"));
+    expect(mjsMessage).toContain('"^1.2.3"');
+  });
+
+  it("ignores the project pin by default in both resolvers", async () => {
+    const dir = makeFixture("sync-pin-default-off", {
+      ".codemap/version": "^1.2.3\n",
+      "package.json": "{}",
+      "package-lock.json": "{}",
+    });
+    const opts = { projectRoot: dir, packageManager: "npm" };
+    const ts = await resolveFromTs(opts);
+    const mjs = await resolveFromMjs(opts);
+    expect(mjs).toEqual(ts);
+    expect(ts.installMethod).toBe("dlx-latest");
+    expect(ts.args).toEqual([`${NAME}@latest`]);
+  });
+
+  const STATE_DIR_CASES = [
+    {
+      label: "default",
+      stateDir: undefined,
+      env: undefined,
+      expectedRel: ".codemap/version",
+    },
+    {
+      label: "empty env",
+      stateDir: undefined,
+      env: "",
+      expectedRel: ".codemap/version",
+    },
+    {
+      label: "whitespace env",
+      stateDir: undefined,
+      env: "   ",
+      expectedRel: ".codemap/version",
+    },
+    {
+      label: "trimmed env",
+      stateDir: undefined,
+      env: "  custom-state  ",
+      expectedRel: "custom-state/version",
+    },
+    {
+      label: "empty flag falls back to env",
+      stateDir: "   ",
+      env: "env-state",
+      expectedRel: "env-state/version",
+    },
+    {
+      label: "flag wins over env and trims",
+      stateDir: " flag-state ",
+      env: "env-state",
+      expectedRel: "flag-state/version",
+    },
+  ];
+
+  for (const testCase of STATE_DIR_CASES) {
+    it(`pin path parity: ${testCase.label}`, async () => {
+      const dir = makeFixture(
+        `sync-state-${testCase.label.replace(/\s+/g, "-")}`,
+        {
+          [testCase.expectedRel]: "1.2.3\n",
+          "package.json": "{}",
+          "package-lock.json": "{}",
+        },
+      );
+      const envBefore = process.env.CODEMAP_STATE_DIR;
+      try {
+        if (testCase.env === undefined) delete process.env.CODEMAP_STATE_DIR;
+        else process.env.CODEMAP_STATE_DIR = testCase.env;
+        const opts = {
+          projectRoot: dir,
+          packageManager: "npm",
+          ...(testCase.stateDir === undefined
+            ? {}
+            : { stateDir: testCase.stateDir }),
+          honorProjectPin: true,
+        };
+        const ts = await resolveFromTs(opts);
+        const mjs = await resolveFromMjs(opts);
+        expect(mjs).toEqual(ts);
+        expect(ts.installMethod).toBe("dlx-pinned");
+        expect(ts.args).toEqual([`${NAME}@1.2.3`]);
+        expect(ts.pinPath).toBe(join(dir, testCase.expectedRel));
+        expect(
+          resolveVersionPinPath(dir, {
+            stateDir: testCase.stateDir,
+            env: testCase.env,
+          }),
+        ).toBe(ts.pinPath);
+        expect(readVersionPin(ts.pinPath)).toBe("1.2.3");
+      } finally {
+        if (envBefore === undefined) delete process.env.CODEMAP_STATE_DIR;
+        else process.env.CODEMAP_STATE_DIR = envBefore;
+      }
+    });
+  }
+
+  const PIN_CASES = [
+    "1.2.3",
+    "  v1.2.3\n",
+    "v0.0.1\n",
+    "1.2.3-beta.1+build.5",
+    "^1.2.3",
+    "latest",
+    "",
+    "   ",
+    "1.2.3 4.5.6",
+    "1.2.3\n2.0.0",
+    "V1.2.3",
+    "v 1.2.3",
+    "1.2",
+    "1.2.3-",
+    "1.2.3-a..b",
+  ];
+
+  for (const [index, content] of PIN_CASES.entries()) {
+    it(`pin format parity: ${JSON.stringify(content)}`, async () => {
+      const dir = makeFixture(`sync-pin-${index}`, {
+        ".codemap/version": content,
+        "package.json": "{}",
+        "package-lock.json": "{}",
+      });
+      const pinPath = join(dir, ".codemap", "version");
+      const opts = {
+        projectRoot: dir,
+        packageManager: "npm",
+        honorProjectPin: true,
+      };
+      const attempt = async (resolve) => {
+        try {
+          return { ok: true, value: await resolve(opts) };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      };
+      const ts = await attempt(resolveFromTs);
+      const mjs = await attempt(resolveFromMjs);
+      expect(mjs).toEqual(ts);
+      if (ts.ok) {
+        const expectedPin = content.trim().replace(/^v/, "");
+        expect(ts.value.installMethod).toBe("dlx-pinned");
+        expect(ts.value.args).toEqual([`${NAME}@${expectedPin}`]);
+        expect(readVersionPin(pinPath)).toBe(expectedPin);
+        expect(parseVersionPin(content, pinPath)).toBe(expectedPin);
+      } else {
+        expect(ts.error).toContain(pinPath);
+        let sharedError = "";
+        try {
+          parseVersionPin(content, pinPath);
+        } catch (err) {
+          sharedError = err instanceof Error ? err.message : String(err);
+        }
+        expect(sharedError).toBe(ts.error);
+      }
+    });
+  }
 });

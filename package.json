@@ -146,7 +146,7 @@
   },
   "engines": {
     "bun": ">=1.0.31",
-    "node": ">=22.12.0"
+    "node": ">=22.14.0"
   },
   "packageManager": "bun@1.4.4",
   "contributing": ".github/CONTRIBUTING.md"
