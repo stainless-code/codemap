@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -34,12 +35,58 @@ interface Fixture {
 
 let fixture: Fixture | undefined;
 
-afterEach(() => {
+async function removeFixtureRoot(root: string): Promise<void> {
+  const deadline = Date.now() + (isWindows ? 10_000 : 0);
+  for (;;) {
+    try {
+      rmSync(root, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const retryable =
+        isWindows &&
+        (code === "EBUSY" ||
+          code === "EPERM" ||
+          code === "ENOTEMPTY" ||
+          code === "EACCES");
+      if (!retryable || Date.now() >= deadline) throw error;
+      await Bun.sleep(100);
+    }
+  }
+}
+
+afterEach(async () => {
   if (fixture !== undefined) {
-    rmSync(fixture.root, { recursive: true, force: true });
+    const root = fixture.root;
     fixture = undefined;
+    await removeFixtureRoot(root);
   }
 });
+
+async function waitForHookIndex(wt: string, log: string): Promise<string> {
+  const stateDir = join(wt, ".codemap");
+  const worktreeDb = join(stateDir, "index.db");
+  const lock = join(stateDir, "index.lock");
+  const probe = join(stateDir, "index.db.ready");
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    if (existsSync(log) && existsSync(worktreeDb) && !existsSync(lock)) {
+      try {
+        renameSync(worktreeDb, probe);
+        renameSync(probe, worktreeDb);
+        return worktreeDb;
+      } catch {
+        if (existsSync(probe)) renameSync(probe, worktreeDb);
+      }
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        "timed out waiting for the hook codemap process to finish",
+      );
+    }
+    await Bun.sleep(25);
+  }
+}
 
 function pathKeyOf(env: NodeJS.ProcessEnv): string {
   const key = Object.keys(env).find((k) => k.toLowerCase() === "path");
@@ -514,11 +561,7 @@ describe("agents init git hooks where Git looks", () => {
     git(wt, commitEnv, ["add", "a.txt"]);
     git(wt, commitEnv, ["commit", "-qm", "second"]);
 
-    const worktreeDb = join(wt, ".codemap", "index.db");
-    for (let i = 0; i < 100; i++) {
-      if (existsSync(log) && existsSync(worktreeDb)) break;
-      await Bun.sleep(50);
-    }
+    const worktreeDb = await waitForHookIndex(wt, log);
     expect(nativePath(text(log).trim())).toBe(nativePath(wt));
     expect(existsSync(worktreeDb)).toBe(true);
     expect(existsSync(join(main, ".codemap", "index.db"))).toBe(false);
