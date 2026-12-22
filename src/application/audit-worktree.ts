@@ -10,9 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { schemaNeedsRebuild } from "../db";
+import { SCHEMA_VERSION } from "../db";
 import { isEphemeralMode } from "../runtime";
-import { openCodemapDatabase } from "../sqlite-db";
 
 /**
  * Strip GIT_* env vars before spawning a git command.
@@ -40,11 +39,11 @@ export function gitSpawnEnv(): NodeJS.ProcessEnv {
 
 /**
  * Sha-keyed source cache for `audit --base <ref>`. Each entry is a plain
- * extracted tree at `<projectRoot>/.codemap/audit-cache/<sha>/` (no `.git`
+ * extracted tree at `<projectRoot>/.codemap/audit-cache/v<schema>-<sha>/` (no `.git`
  * artifact — `git archive | tar -x`, NOT `git worktree add`) with its own
  * `.codemap/index.db`. Cache-hit detection: that DB exists.
  *
- * **Concurrency.** Per-pid temp dir + POSIX `rename` to the final `<sha>/`
+ * **Concurrency.** Per-pid temp dir + POSIX `rename` to the final
  * slot — losers fall through to cache-hit; no lock files.
  *
  * **Eviction.** LRU after 5 entries OR 500 MiB (D2); plain `rm -rf`.
@@ -56,6 +55,14 @@ const MAX_CACHE_BYTES = 500 * 1024 * 1024;
 
 export interface WorktreeCacheOpts {
   projectRoot: string;
+}
+
+/**
+ * The name carries the schema version, so that a snapshot indexed by another
+ * codemap version is a miss. The LRU sweep removes the old ones.
+ */
+function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
+  return join(opts.projectRoot, CACHE_DIR_NAME, `v${SCHEMA_VERSION}-${sha}`);
 }
 
 export interface PopulatedCacheEntry {
@@ -155,29 +162,22 @@ export function worktreeDatabasePath(worktreePath: string): string {
 }
 
 /**
- * Cache-hit fast path. Returns the entry when `<sha>/.codemap/index.db`
+ * Cache-hit fast path. Returns the entry when its `.codemap/index.db`
  * exists. Caller falls back to {@link populateWorktree} on a miss.
  */
 export function lookupCacheEntry(
   sha: string,
   opts: WorktreeCacheOpts,
 ): PopulatedCacheEntry | undefined {
-  const worktreePath = join(opts.projectRoot, CACHE_DIR_NAME, sha);
+  const worktreePath = cacheEntryPath(sha, opts);
   const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
-  let indexedAt: number;
-  try {
-    indexedAt = statSync(dbPath).mtimeMs;
-    const db = openCodemapDatabase(dbPath, true);
-    try {
-      if (schemaNeedsRebuild(db)) return undefined;
-    } finally {
-      db.close();
-    }
-  } catch {
-    return undefined;
-  }
-  return { worktreePath, dbPath, sha, indexedAt };
+  return {
+    worktreePath,
+    dbPath,
+    sha,
+    indexedAt: statSync(dbPath).mtimeMs,
+  };
 }
 
 export interface PopulateOpts extends WorktreeCacheOpts {
@@ -225,7 +225,7 @@ export function populateWorktree(
 /**
  * Populate a cache entry atomically (D11): per-pid temp dir → `git archive |
  * tar -x` → caller's `reindex` builds the DB → POSIX `rename` to the final
- * `<sha>/` slot. Lost-race losers fall through to `lookupCacheEntry`. Temp
+ * slot. Lost-race losers fall through to `lookupCacheEntry`. Temp
  * dirs are removed in `finally` so `.codemap/audit-cache/.tmp.*` never
  * accumulates.
  */
@@ -246,7 +246,7 @@ async function populateWorktreeAndUse<T>(
   // already serialises in-process; this catches the multi-process case.
   const tmpName = `.tmp.${opts.sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
   const tmpPath = join(cacheRoot, tmpName);
-  const finalPath = join(cacheRoot, opts.sha);
+  const finalPath = cacheEntryPath(opts.sha, opts);
 
   let cleanup = true;
   try {
@@ -303,24 +303,12 @@ async function populateWorktreeAndUse<T>(
       // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
       if (winner !== undefined) return use(winner);
-      // The existing slot is unusable (an older schema or damaged DB):
-      // replace it with the fresh extraction.
-      if (existsSync(finalPath)) {
-        removeWorktree(finalPath);
-        try {
-          renameSync(tmpPath, finalPath);
-          cleanup = false;
-        } catch {
-          const replacement = lookupCacheEntry(opts.sha, opts);
-          if (replacement !== undefined) return use(replacement);
-        }
-      }
-      if (cleanup) {
-        return {
-          code: "worktree-add-failed",
-          error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
-        };
-      }
+      // Unexpected: rename failed AND no winner present. Surface a clean
+      // error rather than poisoning subsequent runs.
+      return {
+        code: "worktree-add-failed",
+        error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
+      };
     }
   } finally {
     if (cleanup && existsSync(tmpPath)) {

@@ -80,7 +80,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | ------------------- | ---------------------------------------------------------------------- |
 | `working-directory` | Monorepo subdirectory                                                  |
 | `package-manager`   | Override autodetect (`npm` / `pnpm` / `yarn` / `bun`, …)               |
-| `version`           | Pin CLI; empty → installed copy, `package.json` version, or `@latest`  |
+| `version`           | Pin CLI; wins over the project pin. Empty → project pin, installed copy, `package.json` version, or `@latest` |
 | `mode` / `recipe`   | See Modes                                                              |
 | `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`)        |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
@@ -93,11 +93,17 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `fail-on`           | Gate mode accepts `any` (default, same as `error`), `error`, or `warning`. Other modes accept `any` or `never`. |
 | `changed-since`     | Filter rows to files changed since a ref                               |
 | `group-by`          | `owner` / `directory` / `package`                                      |
-| `state-dir`         | Override `.codemap/`                                                   |
+| `state-dir`         | Override `.codemap/` (also where `.codemap/version` is read)           |
 | `token`             | SARIF upload + PR comment; empty → `github.token`                      |
 | `command`           | Raw CLI args, whitespace-split (overrides mode / recipe / …)           |
 
-With no `version`, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z` (pre-releases included), optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
+The Action resolves the CLI version in this order: `version` input, the project pin at `<state-dir>/version` (default `<working-directory>/.codemap/version`), an installed `@stainless-code/codemap`, a declared version in `package.json`, then `@latest`. The step log line says which source won and why (`installed in node_modules`, `declared (Yarn PnP)`, and so on). A malformed pin fails the step with the file name and value; it never falls back to another version.
+
+Pin lookup uses the Action's `working-directory` and `state-dir` input only. If `command` passes `--root <dir>` (or `--state-dir`) for another folder, that folder's pin is ignored: the Action resolves the version from its own working directory and the guard below stops the started codemap from reading the other folder's pin.
+
+The Action sets `CODEMAP_PIN_RESOLVED=1` on both codemap steps for every source (version input, project pin, installed copy, declared dependency, or `@latest`). The started codemap does not re-read `.codemap/version`, download the standalone archive again, or switch back to the pin. A `version` input that differs from the pin wins. Outside the Action, `npx @stainless-code/codemap@1.2.3` in a pinned project still follows the pin, and `codemap agents init --mcp` does not freeze the pin into generated MCP config.
+
+With no `version` and no pin, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z` (pre-releases included), optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
 
 ## Outputs
 
@@ -105,7 +111,7 @@ With no `version`, an installed `@stainless-code/codemap` runs. If it is only de
 | ---------------- | -------------------------------------------------- |
 | `agent`          | Resolved package manager                           |
 | `exec`           | Shell-ready invoke string                          |
-| `install_method` | `project-installed` / `dlx-pinned` / `dlx-latest`  |
+| `install_method` | `project-installed` / `dlx-pinned` (version input, project pin, or package.json) / `dlx-latest` |
 | `output-file`    | Echo of `output-path`                              |
 
 Recipe example:

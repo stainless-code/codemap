@@ -10,6 +10,11 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
 
+import {
+  readVersionPin,
+  resolveVersionPinPath,
+} from "./application/version-pin";
+
 /** Keep `scripts/codemap-invocation.mjs` in sync. */
 
 export const CODEMAP_PUBLISHED_NAME = "@stainless-code/codemap";
@@ -22,12 +27,22 @@ export type CodemapInstallMethod =
 
 export type CodemapInvocationMode = "auto" | "global";
 
+export type CodemapVersionSource =
+  | "version-input"
+  | "project-pin"
+  | "project-installed"
+  | "package.json-declared"
+  | "latest";
+
 export interface ResolvedCodemapInvocation {
   command: string;
   args: string[];
   installMethod: CodemapInstallMethod;
   agent: string;
+  versionSource?: CodemapVersionSource;
+  pinPath?: string;
   globalFound?: boolean;
+  installedVia?: "node_modules" | "pnp";
 }
 
 const VALID_AGENTS = new Set(["npm", "pnpm", "yarn", "yarn@berry", "bun"]);
@@ -100,6 +115,7 @@ function hasAny(dir: string, names: readonly string[]): boolean {
 
 function inspectProjectCodemap(workingDir: string): {
   installed: boolean;
+  installedVia?: "node_modules" | "pnp";
   declaredVersion: string | undefined;
 } {
   const declaringDir = findUp(
@@ -114,6 +130,9 @@ function inspectProjectCodemap(workingDir: string): {
   if (declaringDir === undefined) {
     return {
       installed: inNodeModules !== undefined,
+      ...(inNodeModules === undefined
+        ? {}
+        : { installedVia: "node_modules" as const }),
       declaredVersion: undefined,
     };
   }
@@ -122,9 +141,16 @@ function inspectProjectCodemap(workingDir: string): {
     hasAny(dir, [...PNP_FILES, ...LOCKFILES]),
   );
   const usesPnp = projectRoot !== undefined && hasAny(projectRoot, PNP_FILES);
+  const installedVia =
+    inNodeModules !== undefined
+      ? ("node_modules" as const)
+      : usesPnp
+        ? ("pnp" as const)
+        : undefined;
   const spec = declaredCodemapSpec(declaringDir)?.trim() ?? "";
   return {
-    installed: inNodeModules !== undefined || usesPnp,
+    installed: installedVia !== undefined,
+    ...(installedVia === undefined ? {} : { installedVia }),
     declaredVersion: DECLARED_VERSION_RE.test(spec) ? spec : undefined,
   };
 }
@@ -155,7 +181,9 @@ function normalizeDetectedAgent(
 function isInsideNodeModulesBin(absDir: string): boolean {
   const segments = absDir.split(sep);
   const segEq = (a: string, b: string): boolean =>
-    process.platform === "win32" ? a.toLowerCase() === b : a === b;
+    process.platform === "win32"
+      ? a.toLowerCase() === b.toLowerCase()
+      : a === b;
   for (let i = 0; i + 1 < segments.length; i++) {
     if (segEq(segments[i], "node_modules") && segEq(segments[i + 1], ".bin")) {
       return true;
@@ -205,8 +233,12 @@ export async function resolveCodemapCliInvocation(opts: {
   projectRoot: string;
   packageManager?: string | undefined;
   version?: string | undefined;
+  stateDir?: string | undefined;
+  /** Only the Action's resolver reads `<state-dir>/version`; init leaves pin handling to the started codemap. */
+  honorProjectPin?: boolean | undefined;
   invocation?: CodemapInvocationMode | undefined;
 }): Promise<ResolvedCodemapInvocation> {
+  const projectRoot = opts.projectRoot;
   const versionInput = (opts.version ?? "").trim();
   validateCodemapVersionInput(versionInput);
 
@@ -225,32 +257,54 @@ export async function resolveCodemapCliInvocation(opts: {
       globalFound: hasGlobalCodemapOnPath(),
     };
   }
+
+  const pinPath =
+    versionInput === "" && opts.honorProjectPin === true
+      ? resolveVersionPinPath(projectRoot, {
+          stateDir: opts.stateDir,
+          env: process.env.CODEMAP_STATE_DIR,
+        })
+      : undefined;
+  const pinnedVersion =
+    pinPath === undefined ? undefined : readVersionPin(pinPath);
+
   if (agent === "") {
-    const detected = await detect({ cwd: opts.projectRoot });
+    const detected = await detect({ cwd: projectRoot });
     agent = normalizeDetectedAgent(detected);
   }
 
   let intent: "execute" | "execute-local";
   let commandArgs: string[];
   let installMethod: CodemapInstallMethod;
+  let versionSource: CodemapVersionSource;
+  let installedVia: "node_modules" | "pnp" | undefined;
   if (versionInput !== "") {
     intent = "execute";
     commandArgs = [`${CODEMAP_PUBLISHED_NAME}@${versionInput}`];
     installMethod = "dlx-pinned";
+    versionSource = "version-input";
+  } else if (pinnedVersion !== undefined) {
+    intent = "execute";
+    commandArgs = [`${CODEMAP_PUBLISHED_NAME}@${pinnedVersion}`];
+    installMethod = "dlx-pinned";
+    versionSource = "project-pin";
   } else {
-    const { installed, declaredVersion } = inspectProjectCodemap(
-      opts.projectRoot,
-    );
-    if (installed) {
+    const inspected = inspectProjectCodemap(projectRoot);
+    if (inspected.installed) {
       intent = "execute-local";
       commandArgs = ["codemap"];
       installMethod = "project-installed";
+      versionSource = "project-installed";
+      installedVia = inspected.installedVia;
     } else {
       intent = "execute";
       commandArgs = [
-        `${CODEMAP_PUBLISHED_NAME}@${declaredVersion ?? "latest"}`,
+        `${CODEMAP_PUBLISHED_NAME}@${inspected.declaredVersion ?? "latest"}`,
       ];
-      installMethod = declaredVersion ? "dlx-pinned" : "dlx-latest";
+      installMethod = inspected.declaredVersion ? "dlx-pinned" : "dlx-latest";
+      versionSource = inspected.declaredVersion
+        ? "package.json-declared"
+        : "latest";
     }
   }
 
@@ -270,6 +324,11 @@ export async function resolveCodemapCliInvocation(opts: {
     ...normalized,
     installMethod,
     agent,
+    versionSource,
+    ...(versionSource === "project-pin" && pinPath !== undefined
+      ? { pinPath }
+      : {}),
+    ...(installedVia === undefined ? {} : { installedVia }),
   };
 }
 

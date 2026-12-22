@@ -250,6 +250,105 @@ describe("verifyCodemapMcpServersFile", () => {
 });
 
 describe("applyAgentsInitMcp", () => {
+  it("does not freeze a project pin into MCP config when codemap is installed", async () => {
+    const dir = mkdtempSync(
+      join(tmpdir(), "codemap-agents-mcp-pin-installed-"),
+    );
+    try {
+      seedInstalledCodemapProject(dir);
+      mkdirSync(join(dir, ".codemap"), { recursive: true });
+      writeFileSync(join(dir, ".codemap", "version"), "9.9.9\n");
+      await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
+      const cursor = JSON.parse(
+        readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
+      ) as {
+        mcpServers: Record<string, { command: string; args: string[] }>;
+      };
+      expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.command).toBe("npx");
+      expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
+        "codemap",
+        "mcp",
+        "--watch",
+        "--root",
+        "${workspaceFolder}",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not follow a project pin when codemap is not installed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-pin-declared-"));
+    try {
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          devDependencies: { "@stainless-code/codemap": "^1.2.3" },
+        }),
+      );
+      writeFileSync(join(dir, "package-lock.json"), "{}");
+      mkdirSync(join(dir, ".codemap"), { recursive: true });
+      writeFileSync(join(dir, ".codemap", "version"), "9.9.9\n");
+      await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
+      const cursor = JSON.parse(
+        readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
+      ) as {
+        mcpServers: Record<string, { command: string; args: string[] }>;
+      };
+      expect(cursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args).toEqual([
+        "@stainless-code/codemap@^1.2.3",
+        "mcp",
+        "--watch",
+        "--root",
+        "${workspaceFolder}",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("tolerates a broken project pin during init", async () => {
+    const installed = mkdtempSync(
+      join(tmpdir(), "codemap-agents-mcp-bad-pin-installed-"),
+    );
+    const declared = mkdtempSync(
+      join(tmpdir(), "codemap-agents-mcp-bad-pin-declared-"),
+    );
+    try {
+      seedInstalledCodemapProject(installed);
+      mkdirSync(join(installed, ".codemap"), { recursive: true });
+      writeFileSync(join(installed, ".codemap", "version"), "^not-a-pin\n");
+      await applyAgentsInitMcp({
+        projectRoot: installed,
+        targets: ["cursor"],
+      });
+      const installedCursor = JSON.parse(
+        readFileSync(join(installed, ".cursor", "mcp.json"), "utf-8"),
+      ) as { mcpServers: Record<string, { args: string[] }> };
+      expect(installedCursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args[0]).toBe(
+        "codemap",
+      );
+
+      writeFileSync(join(declared, "package.json"), '{"name":"x"}');
+      writeFileSync(join(declared, "package-lock.json"), "{}");
+      mkdirSync(join(declared, ".codemap"), { recursive: true });
+      writeFileSync(join(declared, ".codemap", "version"), "^not-a-pin\n");
+      await applyAgentsInitMcp({
+        projectRoot: declared,
+        targets: ["cursor"],
+      });
+      const declaredCursor = JSON.parse(
+        readFileSync(join(declared, ".cursor", "mcp.json"), "utf-8"),
+      ) as { mcpServers: Record<string, { args: string[] }> };
+      expect(declaredCursor.mcpServers[CODEMAP_MCP_SERVER_KEY]?.args[0]).toBe(
+        "@stainless-code/codemap@latest",
+      );
+    } finally {
+      rmSync(installed, { recursive: true, force: true });
+      rmSync(declared, { recursive: true, force: true });
+    }
+  });
+
   it("writes pnpm exec spawn when pnpm-lock is present", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-pnpm-"));
     try {

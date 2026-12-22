@@ -12,11 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
-import {
-  closeEphemeralDatabase,
-  createTables,
-  stampSchemaVersion,
-} from "../db";
+import { closeEphemeralDatabase, createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
@@ -253,6 +249,15 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(hit?.dbPath).toBe((populated as { dbPath: string }).dbPath);
   });
 
+  it("doesn't reuse a base that another index version cached", async () => {
+    // What codemap 0.11.7 (schema 40) leaves behind: no version in the name.
+    const old = join(projectRoot, ".codemap/audit-cache", baseSha, ".codemap");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(join(old, "index.db"), "");
+
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toBeUndefined();
+  });
+
   it("cache entry is a plain tree — no `.git` artifact and no registered worktree", async () => {
     const populated = await populateWorktree({
       projectRoot,
@@ -309,47 +314,6 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(hit).not.toBeUndefined();
     // Confirm we never called reindex again because the caller skipped populate.
     expect(reindexCalls).toBe(1);
-  });
-
-  it("rejects a cached entry missing edit columns and replaces it on repopulate", async () => {
-    let calls = 0;
-    const reindex = async (worktreePath: string) => {
-      calls += 1;
-      const db = openCodemapDatabase(
-        join(worktreePath, ".codemap", "index.db"),
-      );
-      try {
-        createTables(db);
-        stampSchemaVersion(db);
-      } finally {
-        db.close();
-      }
-    };
-    const first = await populateWorktree({
-      projectRoot,
-      sha: baseSha,
-      reindex,
-    });
-    expect(first).toMatchObject({ sha: baseSha });
-    const firstPath = (first as { dbPath: string }).dbPath;
-    const db = openCodemapDatabase(firstPath);
-    try {
-      db.run("ALTER TABLE imports DROP COLUMN line_end");
-    } finally {
-      db.close();
-    }
-    expect(lookupCacheEntry(baseSha, { projectRoot })).toBeUndefined();
-
-    const second = await populateWorktree({
-      projectRoot,
-      sha: baseSha,
-      reindex,
-    });
-    expect(second).toMatchObject({ sha: baseSha });
-    expect(calls).toBe(2);
-    expect(lookupCacheEntry(baseSha, { projectRoot })).toMatchObject({
-      sha: baseSha,
-    });
   });
 
   it("cleans up temp dir on reindex failure (no .tmp.* leftover)", async () => {

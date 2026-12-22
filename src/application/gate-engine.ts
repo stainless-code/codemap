@@ -238,10 +238,13 @@ function evaluateGate(
   };
 }
 
+export type GateReadLock = <T>(read: () => T | Promise<T>) => Promise<T>;
+
 export async function runGates(
   config: readonly GateConfig[],
   root: string,
   base?: string,
+  lock?: GateReadLock,
 ): Promise<GateEnvelope> {
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
@@ -259,8 +262,14 @@ export async function runGates(
         : "pass";
     return { status, gates };
   }
+  const evaluateLocked = async (
+    baseDb?: CodemapDatabase,
+  ): Promise<GateEnvelope> => {
+    const run = () => evaluate(baseDb);
+    return lock === undefined ? run() : await lock(run);
+  };
 
-  if (scoped === undefined) return evaluate();
+  if (scoped === undefined) return await evaluateLocked();
   // Argument check first: the same `--base` requirement `Codemap#gate()`
   // applies before it builds the in-memory index.
   const baseRef = requireGateBase(scoped, base);
@@ -283,7 +292,7 @@ export async function runGates(
       );
     changedFiles = files.files;
   }
-  if (introduced === undefined) return evaluate();
+  if (introduced === undefined) return await evaluateLocked();
 
   const result = await withWorktreeSnapshot(
     {
@@ -291,11 +300,11 @@ export async function runGates(
       sha: resolved.sha,
       reindex: makeWorktreeReindex({ pinDatabaseToCache: true }),
     },
-    (entry) => {
+    async (entry) => {
       const baseDb = openCodemapDatabase(entry.dbPath);
       try {
         baseDb.run("PRAGMA query_only = 1");
-        return evaluate(baseDb);
+        return await evaluateLocked(baseDb);
       } finally {
         baseDb.close();
       }
