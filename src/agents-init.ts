@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import type { Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { applyAgentsInitMcp } from "./agents-init-mcp";
@@ -23,7 +24,12 @@ import type { AgentsInitMcpTarget } from "./agents-init-mcp-registry";
 import { AGENTS_INIT_TARGET_IDS } from "./agents-init-targets";
 import type { AgentsInitTarget } from "./agents-init-targets";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
-import { installGitHooks, uninstallGitHooks } from "./application/git-hooks";
+import type { GitHooksInstallPlan } from "./application/git-hooks";
+import {
+  installGitHooks,
+  planGitHooksInstall,
+  uninstallGitHooks,
+} from "./application/git-hooks";
 import { ensureStateGitignore, resolveStateDir } from "./application/state-dir";
 
 export { resolveAgentsTemplateDir } from "./agents-template-path";
@@ -387,7 +393,9 @@ export interface AgentsInitOptions {
   dir?: string;
   /** Select every integration and every MCP target (including user-global). */
   all?: boolean;
-  /** Write MCP config. When false, print it instead. Library default is true; the CLI passes false unless `--write` is given. */
+  /** Wire only hosts that already have a non-empty setup in the project. Never reads the home directory. */
+  detect?: boolean;
+  /** Write MCP config when MCP is requested (`mcp` or `mcpWrite`); when false, print it instead. Library default is true; the CLI passes false unless `--write` is given. */
   mcpWrite?: boolean;
   /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
   homeDir?: string;
@@ -401,23 +409,211 @@ function explicitTargetsOf(options: AgentsInitOptions): AgentsInitTarget[] {
   return out;
 }
 
+interface DetectedHost {
+  target: AgentsInitTarget;
+  evidence: string;
+}
+
+const DETECT_HOST_LABELS: Readonly<Record<AgentsInitTarget, string>> = {
+  cursor: "Cursor",
+  "claude-md": "Claude Code",
+  copilot: "GitHub Copilot",
+  windsurf: "Windsurf",
+  continue: "Continue",
+  cline: "Cline",
+  "amazon-q": "Amazon Q",
+  "agents-md": "AGENTS.md",
+  "gemini-md": "Gemini",
+};
+
+function regularFileSize(path: string): number {
+  try {
+    const st = statSync(path);
+    return st.isFile() ? st.size : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function pointerFileHasForeignContent(path: string): boolean {
+  if (regularFileSize(path) === 0) {
+    return false;
+  }
+  let content: string;
+  try {
+    content = readFileSync(path, "utf-8");
+  } catch {
+    return false;
+  }
+  const own = content.replace(codemapPointerBlockRegex("gm"), "").trim();
+  return own !== "" && !looksLikeLegacyCodemapPointer(own);
+}
+
+function folderEvidence(
+  root: string,
+  relDir: string,
+  excluded: ReadonlySet<string>,
+): string | null {
+  const walk = (dir: string, prefix: string): string | null => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const ent of entries) {
+      const rel = `${prefix}${ent.name}`;
+      if (ent.isDirectory()) {
+        const hit = walk(join(dir, ent.name), `${rel}/`);
+        if (hit !== null) {
+          return hit;
+        }
+      } else if (ent.name !== ".DS_Store" && !excluded.has(rel)) {
+        return rel;
+      }
+    }
+    return null;
+  };
+  return walk(join(root, relDir), `${relDir}/`);
+}
+
+function mirrorExclusionSet(
+  ruleFiles: string[],
+  dirRel: string,
+  rename: (rel: string) => string = (rel) => rel,
+): ReadonlySet<string> {
+  return new Set(ruleFiles.map((r) => `${dirRel}/${rename(r)}`));
+}
+
+function detectHostEvidence(
+  root: string,
+  target: AgentsInitTarget,
+  ruleFiles: string[],
+): string | null {
+  switch (target) {
+    case "cursor": {
+      return folderEvidence(
+        root,
+        ".cursor",
+        mirrorExclusionSet(ruleFiles, ".cursor/rules", mdToMdc),
+      );
+    }
+    case "claude-md": {
+      if (pointerFileHasForeignContent(join(root, "CLAUDE.md"))) {
+        return "CLAUDE.md";
+      }
+      const folderHit = folderEvidence(root, ".claude", new Set());
+      if (folderHit !== null) {
+        return folderHit;
+      }
+      return regularFileSize(join(root, ".mcp.json")) > 0 ? ".mcp.json" : null;
+    }
+    case "copilot": {
+      if (
+        pointerFileHasForeignContent(
+          join(root, ".github", "copilot-instructions.md"),
+        )
+      ) {
+        return ".github/copilot-instructions.md";
+      }
+      return folderEvidence(root, ".vscode", new Set());
+    }
+    case "windsurf": {
+      return folderEvidence(
+        root,
+        ".windsurf",
+        mirrorExclusionSet(ruleFiles, ".windsurf/rules"),
+      );
+    }
+    case "continue": {
+      return folderEvidence(
+        root,
+        ".continue",
+        mirrorExclusionSet(ruleFiles, ".continue/rules"),
+      );
+    }
+    case "cline": {
+      if (regularFileSize(join(root, ".clinerules")) > 0) {
+        console.log(
+          "  Skipped Cline — .clinerules is a file, and codemap puts its rule in a .clinerules/ folder.",
+        );
+        return null;
+      }
+      const hit = folderEvidence(
+        root,
+        ".clinerules",
+        mirrorExclusionSet(ruleFiles, ".clinerules"),
+      );
+      return hit ?? folderEvidence(root, ".cline", new Set());
+    }
+    case "amazon-q": {
+      return folderEvidence(
+        root,
+        ".amazonq",
+        mirrorExclusionSet(ruleFiles, ".amazonq/rules"),
+      );
+    }
+    case "agents-md": {
+      return pointerFileHasForeignContent(join(root, "AGENTS.md"))
+        ? "AGENTS.md"
+        : null;
+    }
+    case "gemini-md": {
+      if (pointerFileHasForeignContent(join(root, "GEMINI.md"))) {
+        return "GEMINI.md";
+      }
+      return folderEvidence(root, ".gemini", new Set());
+    }
+  }
+}
+
+function detectHosts(root: string): DetectedHost[] {
+  const { ruleFiles } = resolveBundledAgentMirrorPaths();
+  const out: DetectedHost[] = [];
+  for (const target of AGENTS_INIT_TARGET_IDS) {
+    const evidence = detectHostEvidence(root, target, ruleFiles);
+    if (evidence !== null) {
+      out.push({ target, evidence });
+    }
+  }
+  return out;
+}
+
 interface AgentsInitScope {
   integrations: AgentsInitTarget[];
   mcpTargets: AgentsInitMcpTarget[];
+  detected: DetectedHost[];
+  fromDetect: boolean;
 }
 
 function resolveInitScope(
   options: AgentsInitOptions,
   explicit: AgentsInitTarget[],
+  root: string,
 ): AgentsInitScope {
   if (options.all === true) {
     return {
       integrations: [...AGENTS_INIT_TARGET_IDS],
       mcpTargets: [...ALL_AGENTS_INIT_MCP_TARGETS],
+      detected: [],
+      fromDetect: false,
     };
   }
   const hasExplicit =
     options.targets !== undefined || options.agents !== undefined;
+  if (options.detect === true && !hasExplicit) {
+    const detected = detectHosts(root);
+    const integrations = detected.map((d) => d.target);
+    return {
+      integrations,
+      mcpTargets: resolveAgentsInitMcpTargets(integrations).filter(
+        (id) => getAgentsInitMcpTargetDef(id).scope !== "user-global",
+      ),
+      detected,
+      fromDetect: true,
+    };
+  }
   const mcpTargets = hasExplicit
     ? resolveAgentsInitMcpTargets(explicit)
     : resolveAgentsInitMcpTargets(undefined);
@@ -429,6 +625,8 @@ function resolveInitScope(
       : mcpTargets.filter(
           (id) => getAgentsInitMcpTargetDef(id).scope !== "user-global",
         ),
+    detected: [],
+    fromDetect: false,
   };
 }
 
@@ -661,23 +859,88 @@ function applyMaybeAgentsInitTargetsOnExisting(
   ensureGitignoreCodemapPattern(root);
 }
 
+function applyGitHooksInstall(
+  root: string,
+  plan: GitHooksInstallPlan | undefined,
+): boolean {
+  if (plan === undefined) return true;
+  const result = installGitHooks(root, undefined, plan);
+  if (!result.installed) {
+    if (result.guidance !== undefined) console.error(result.guidance);
+    for (const warning of result.warnings) console.error(warning);
+  }
+  const scope = result.linkedWorktree
+    ? "; they run for all worktrees of the repository"
+    : " for background codemap sync";
+  if (result.written.length > 0) {
+    const verb = result.installed
+      ? "Installed git hooks"
+      : "Wrote codemap blocks to git hooks";
+    console.log(
+      `  ${verb} (${result.written.join(", ")}) in ${result.hooksDir}${scope}`,
+    );
+  }
+  for (const hookPath of result.madeExecutable) {
+    console.log(`  Made ${hookPath} executable so Git runs it`);
+  }
+  return result.installed;
+}
+
 /**
  * Copy bundled `rules/` and `skills/` into `<projectRoot>/.agents/`, optional integrations, `.gitignore` hint.
  * **`--force`** deletes only template-backed files, then writes those files again with per-file copies — your other files under **`.agents/`**, **`rules/`**, or **`skills/`** stay.
- * @returns `false` when `.agents/` exists and `--force` was not used (unless only side effects like `--git-hooks` / `--mcp`).
+ * @returns `false` when `.agents/` exists and `--force` was not used (unless only side effects like `--git-hooks` / `--mcp`), or when `--git-hooks` could not install because `core.hooksPath` is set.
  */
 export async function runAgentsInit(
   options: AgentsInitOptions,
 ): Promise<boolean> {
   const root = effectiveRootOf(options);
-  const scope = resolveInitScope(options, explicitTargetsOf(options));
+  const scope = resolveInitScope(options, explicitTargetsOf(options), root);
+
+  if (scope.fromDetect) {
+    if (scope.detected.length === 0) {
+      console.log(
+        "  No existing host setups detected — continuing with the standard .agents/ setup.",
+      );
+    } else {
+      for (const host of scope.detected) {
+        console.log(
+          `  Detected ${DETECT_HOST_LABELS[host.target]} — ${host.evidence}`,
+        );
+      }
+    }
+  }
 
   if (options.gitHooks === "uninstall") {
-    uninstallGitHooks(root);
-    console.log("  Removed codemap blocks from git hooks");
+    const result = uninstallGitHooks(root);
+    for (const warning of result.broken) console.error(warning);
+    if (result.cleaned.length > 0) {
+      const verb = result.manualCleanup.length > 0 ? "Cleaned" : "Removed";
+      console.log(`  ${verb} codemap blocks from ${result.cleaned.join(", ")}`);
+      if (result.sharedHooksDir !== undefined) {
+        console.log(
+          `  Shared hooks folder ${result.sharedHooksDir}; this applies to all worktrees of the repository`,
+        );
+      }
+    } else if (
+      result.manualCleanup.length === 0 &&
+      result.broken.length === 0
+    ) {
+      console.log("  There was nothing to remove from git hooks");
+    }
+    if (result.manualCleanup.length > 0) {
+      console.log(
+        `  Codemap blocks are still in ${result.manualCleanup.join(", ")}; clean them by hand`,
+      );
+    }
+    for (const skipped of result.skippedOutside) {
+      console.log(
+        `  Left hooks folder outside the project untouched: ${skipped}`,
+      );
+    }
     applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
     await maybeApplyAgentsInitMcp(options, root, scope);
-    return true;
+    return result.broken.length === 0;
   }
 
   const templateRoot = resolveAgentsTemplateDir();
@@ -691,6 +954,8 @@ export async function runAgentsInit(
   const templateSkills = join(templateRoot, "skills");
   const bundledRuleFiles = listRegularFilesRecursive(templateRules);
   const bundledSkillFiles = listRegularFilesRecursive(templateSkills);
+  const hookPlan =
+    options.gitHooks === "install" ? planGitHooksInstall(root) : undefined;
 
   const destRoot = join(root, ".agents");
   const destRules = join(destRoot, "rules");
@@ -714,15 +979,10 @@ export async function runAgentsInit(
         );
         return false;
       }
-      if (options.gitHooks === "install") {
-        installGitHooks(root);
-        console.log(
-          "  Installed git hooks (post-commit, post-merge, post-checkout) for background codemap sync",
-        );
-      }
+      const hooksOk = applyGitHooksInstall(root, hookPlan);
       applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
       await maybeApplyAgentsInitMcp(options, root, scope);
-      return true;
+      return hooksOk;
     }
     removeBundledPathsIfExist(destRules, bundledRuleFiles);
     removeBundledPathsIfExist(destSkills, bundledSkillFiles);
@@ -756,14 +1016,9 @@ export async function runAgentsInit(
 
   ensureGitignoreCodemapPattern(root);
 
-  if (options.gitHooks === "install") {
-    installGitHooks(root);
-    console.log(
-      "  Installed git hooks (post-commit, post-merge, post-checkout) for background codemap sync",
-    );
-  }
+  const hooksOk = applyGitHooksInstall(root, hookPlan);
 
   await maybeApplyAgentsInitMcp(options, root, scope);
 
-  return true;
+  return hooksOk;
 }

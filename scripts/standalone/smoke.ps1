@@ -1,5 +1,8 @@
 param([Parameter(Mandatory)][string]$Archive)
 $ErrorActionPreference = 'Stop'
+$originalPath = $env:PATH
+$originalUserProfile = $env:USERPROFILE
+$originalLocation = (Get-Location).Path
 
 $file = Get-Item $Archive
 $contract = Get-Content "$PSScriptRoot/../../release/contract.json" -Raw | ConvertFrom-Json
@@ -64,6 +67,8 @@ try {
 
   Write-Output "smoke: $($file.Name) passed"
 } finally {
-  Set-Location $PSScriptRoot
+  Set-Location $originalLocation
+  $env:PATH = $originalPath
+  $env:USERPROFILE = $originalUserProfile
   Remove-Item $work -Recurse -Force
 }
