@@ -4,15 +4,19 @@
  */
 
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
-import { getDatabasePath } from "../runtime";
+import { getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
 import { executeQuery } from "./query-engine";
-import { reverseDependencyClosure } from "./query-planner";
+import {
+  reverseDependencyClosure,
+  specifierMatchesGonePath,
+} from "./query-planner";
 import {
   getQueryRecipeActions,
   getQueryRecipeParams,
@@ -98,6 +102,128 @@ export function resolveAffectedChangedPaths(opts: {
   return { ok: true, paths: normalizeChangedPathList(result.files) };
 }
 
+/** Changed paths with no file on disk: deleted, or renamed away from. */
+function goneChangedPaths(
+  root: string,
+  changedPaths: readonly string[],
+): string[] {
+  return normalizeChangedPathList(changedPaths).filter(
+    (path) => !existsSync(join(root, path)),
+  );
+}
+
+/**
+ * Direct importers of each gone path, from the index's own import rows:
+ * rows still resolved to the gone path, plus unresolved rows (static,
+ * re-export, dynamic) whose specifier names it. The resolver cannot
+ * confirm the second kind — the target is gone — so the planner's
+ * gone-path comparison stands in, and over-selecting is accepted.
+ */
+function unresolvedImporters(
+  db: ReturnType<typeof openReadonlyDb>,
+  gone: readonly string[],
+): Map<string, string[]> {
+  const byAnchor = new Map<string, string[]>();
+  if (gone.length === 0) return byAnchor;
+  const add = (anchor: string, fromPath: string): void => {
+    const list = byAnchor.get(anchor) ?? [];
+    if (!list.includes(fromPath)) list.push(fromPath);
+    byAnchor.set(anchor, list);
+  };
+  const placeholders = gone.map(() => "?").join(", ");
+  try {
+    for (const row of db
+      .query<{ file_path: string; resolved_path: string }>(
+        `SELECT file_path, resolved_path FROM imports WHERE resolved_path IN (${placeholders})`,
+      )
+      .all(...gone)) {
+      add(row.resolved_path, row.file_path);
+    }
+  } catch {
+    return byAnchor;
+  }
+  const unresolved: Array<{ file_path: string; source: string }> = [];
+  const collect = (sql: string): void => {
+    try {
+      unresolved.push(
+        ...db.query<{ file_path: string; source: string }>(sql).all(),
+      );
+    } catch {
+      // An index predating a table has no rows to reconcile from it.
+    }
+  };
+  collect("SELECT file_path, source FROM imports WHERE resolved_path IS NULL");
+  collect(
+    "SELECT file_path, re_export_source AS source FROM exports WHERE re_export_source IS NOT NULL AND re_export_resolved_path IS NULL",
+  );
+  collect(
+    "SELECT file_path, source_text AS source FROM dynamic_imports WHERE source_kind = 'literal' AND resolved_path IS NULL AND source_text IS NOT NULL",
+  );
+  for (const row of unresolved) {
+    for (const anchor of gone) {
+      if (
+        specifierMatchesGonePath(row.file_path, row.source, new Set([anchor]))
+      ) {
+        add(anchor, row.file_path);
+      }
+    }
+  }
+  return byAnchor;
+}
+
+/** {@link unresolvedImporters} over a fresh read-only handle, or none. */
+function readUnresolvedImporters(
+  root: string,
+  changedPaths: readonly string[],
+): Map<string, string[]> {
+  const gone = goneChangedPaths(root, changedPaths);
+  if (gone.length === 0) return new Map();
+  const databasePath = getDatabasePath();
+  if (databasePath === ":memory:" || !existsSync(databasePath)) {
+    return new Map();
+  }
+  const db = openReadonlyDb();
+  try {
+    return unresolvedImporters(db, gone);
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+function mergeAffectedRows(
+  base: unknown[],
+  extra: unknown[],
+  depthOffset: number,
+): unknown[] {
+  const merged = new Map<string, Record<string, unknown>>();
+  const offer = (row: unknown, offset: number): void => {
+    if (typeof row !== "object" || row === null || !("test_path" in row)) {
+      return;
+    }
+    const record = row as Record<string, unknown>;
+    const testPath = String(record.test_path);
+    const depth =
+      (typeof record.impact_depth === "number" ? record.impact_depth : 0) +
+      offset;
+    const existing = merged.get(testPath);
+    if (
+      existing !== undefined &&
+      typeof existing.impact_depth === "number" &&
+      existing.impact_depth <= depth
+    ) {
+      return;
+    }
+    merged.set(testPath, { ...record, impact_depth: depth });
+  };
+  for (const row of base) offer(row, 0);
+  for (const row of extra) offer(row, depthOffset);
+  return [...merged.values()].sort(
+    (a, b) =>
+      Number(a.impact_depth) - Number(b.impact_depth) ||
+      String(a.test_path).localeCompare(String(b.test_path)),
+  );
+}
+
 export function executeAffectedTests(opts: {
   root: string;
   changedPaths: string[];
@@ -111,20 +237,6 @@ export function executeAffectedTests(opts: {
     return { ok: true, rows: [] };
   }
 
-  const declared = getQueryRecipeParams("affected-tests");
-  const resolved = resolveRecipeParams({
-    recipeId: "affected-tests",
-    declared,
-    provided: {
-      changed_files: changedRaw,
-      ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
-      ...(opts.maxDepth !== undefined ? { max_depth: opts.maxDepth } : {}),
-    },
-  });
-  if (!resolved.ok) {
-    return { ok: false, error: resolved.error, kind: "param" };
-  }
-
   const sql = getQueryRecipeSql("affected-tests");
   if (sql === undefined) {
     return {
@@ -134,27 +246,58 @@ export function executeAffectedTests(opts: {
     };
   }
 
-  const payload = executeQuery({
-    sql,
-    bindValues: resolved.values,
-    root: opts.root,
-    recipeActions: getQueryRecipeActions("affected-tests"),
-  });
+  const declared = getQueryRecipeParams("affected-tests");
+  const runRecipe = (
+    changedPaths: string[],
+    maxDepth: number | undefined,
+  ):
+    | { ok: true; rows: unknown[] }
+    | { ok: false; error: string; kind: "param" | "query" } => {
+    const resolved = resolveRecipeParams({
+      recipeId: "affected-tests",
+      declared,
+      provided: {
+        changed_files: joinChangedPaths(changedPaths),
+        ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
+        ...(maxDepth !== undefined ? { max_depth: maxDepth } : {}),
+      },
+    });
+    if (!resolved.ok) {
+      return { ok: false, error: resolved.error, kind: "param" };
+    }
+    const payload = executeQuery({
+      sql,
+      bindValues: resolved.values,
+      root: opts.root,
+      recipeActions: getQueryRecipeActions("affected-tests"),
+    });
+    if (
+      payload !== null &&
+      typeof payload === "object" &&
+      !Array.isArray(payload) &&
+      "error" in payload
+    ) {
+      return {
+        ok: false,
+        error: String((payload as { error: string }).error),
+        kind: "query",
+      };
+    }
+    return { ok: true, rows: payload as unknown[] };
+  };
 
-  if (
-    payload !== null &&
-    typeof payload === "object" &&
-    !Array.isArray(payload) &&
-    "error" in payload
-  ) {
-    return {
-      ok: false,
-      error: String((payload as { error: string }).error),
-      kind: "query",
-    };
+  const main = runRecipe(opts.changedPaths, opts.maxDepth);
+  if (!main.ok) return main;
+  let rows = main.rows;
+
+  const byAnchor = readUnresolvedImporters(opts.root, opts.changedPaths);
+  const importers = [...new Set([...byAnchor.values()].flat())];
+  const depth = affectedMaxDepth(opts.maxDepth);
+  if (importers.length > 0 && depth > 0) {
+    const extra = runRecipe(importers, depth - 1);
+    if (extra.ok) rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  const rows = payload as unknown[];
   if (rows.length > 0) return { ok: true, rows };
   const db = openDb();
   try {
@@ -195,10 +338,15 @@ export function summarizeAffected(opts: {
   const maxDepth = affectedMaxDepth(opts.maxDepth);
   const db = openReadonlyDb();
   try {
+    const extraImporters = unresolvedImporters(
+      db,
+      goneChangedPaths(getProjectRoot(), opts.changedPaths),
+    );
     const walk = reverseDependencyClosure(
       db,
       normalizeChangedPathList(opts.changedPaths),
       maxDepth + 1,
+      extraImporters,
     );
     let deepest = 0;
     for (const depth of walk.values()) deepest = Math.max(deepest, depth);

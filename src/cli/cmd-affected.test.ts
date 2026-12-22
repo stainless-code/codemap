@@ -514,6 +514,202 @@ function writeChain(
   );
 }
 
+describe("codemap affected — deleted file still imported", () => {
+  function writeRepro(dir: string): void {
+    const write = (relPath: string, text: string): void => {
+      const path = join(dir, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write("package.json", '{"name":"repro"}\n');
+    write("src/a.ts", "export const a = 1;\n");
+    write("src/b.ts", 'import { a } from "./a";\nexport const b = a;\n');
+    write(
+      "test/b.test.ts",
+      'import { b } from "../src/b";\nimport { test } from "bun:test";\ntest("b", () => { b; });\n',
+    );
+    write("src/lonely.ts", "export const lonely = 1;\n");
+  }
+
+  const reproRoots: string[] = [];
+  afterAll(() => {
+    for (const dir of reproRoots) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function reproRoot(): string {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-affected-deleted-"));
+    writeRepro(dir);
+    reproRoots.push(dir);
+    return dir;
+  }
+
+  it("finds the importer test after deletion from a full index", async () => {
+    const root = reproRoot();
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    const before = await runCli(["affected", "src/a.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(before.exitCode).toBe(0);
+    expect(JSON.parse(before.out)).toEqual([
+      {
+        test_path: "test/b.test.ts",
+        impact_depth: 2,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+
+    rmSync(join(root, "src", "a.ts"));
+    const r = await runCli(
+      ["affected", "src/a.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const payload = JSON.parse(r.out) as {
+      matches: Array<{
+        test_path: string;
+        impact_depth: number;
+        actions?: unknown;
+      }>;
+      summary: {
+        tests: number;
+        max_depth_reached: number;
+        terminated_by: string;
+        coverage: { coverage: string };
+      };
+    };
+    expect(payload.matches).toEqual([
+      {
+        test_path: "test/b.test.ts",
+        impact_depth: 2,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    expect(payload.summary.tests).toBe(1);
+    expect(payload.summary.max_depth_reached).toBe(2);
+    expect(payload.summary.terminated_by).toBe("exhausted");
+    expect(payload.summary.coverage.coverage).toBe("full");
+    expect(r.err).toContain("Auto-indexed (incremental)");
+  }, 180_000);
+
+  it("finds the importer test after deletion with no index yet", async () => {
+    const root = reproRoot();
+    rmSync(join(root, "src", "a.ts"));
+    const r = await runCli(["affected", "src/a.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{
+      test_path: string;
+      impact_depth: number;
+    }>;
+    expect(rows.map((row) => row.test_path)).toEqual(["test/b.test.ts"]);
+    expect(rows[0]?.impact_depth).toBe(2);
+    expect(r.err).toContain("Index coverage: partial");
+  }, 180_000);
+
+  it("still returns [] for a deleted file nothing imports", async () => {
+    const root = reproRoot();
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src", "lonely.ts"));
+    const r = await runCli(["affected", "src/lonely.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out)).toEqual([]);
+  }, 180_000);
+
+  it("finds importers through .js specifiers, aliases, re-exports, dynamic import, require and index", async () => {
+    const root = reproRoot();
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write(
+      "tsconfig.json",
+      '{"compilerOptions":{"baseUrl":".","paths":{"@lib/base":["src/lib2/base.ts"]}}}\n',
+    );
+    write("src/lib2/base.ts", "export const base = 1;\n");
+    write("src/pkg/index.ts", "export const pkg = 1;\n");
+    write(
+      "src/m-js.ts",
+      'import { base } from "./lib2/base.js";\nexport const mJs = base;\n',
+    );
+    write(
+      "src/m-alias.ts",
+      'import { base } from "@lib/base";\nexport const mAlias = base;\n',
+    );
+    write("src/barrel.ts", 'export { base } from "./lib2/base";\n');
+    write(
+      "src/m-reexport.ts",
+      'import { base } from "./barrel";\nexport const mReexport = base;\n',
+    );
+    write(
+      "src/m-dynamic.ts",
+      'export const load = () => import("./lib2/base");\n',
+    );
+    write(
+      "src/m-require.ts",
+      'const { base } = require("./lib2/base");\nexport const mRequire = base;\n',
+    );
+    write(
+      "src/m-index.ts",
+      'import { pkg } from "./pkg";\nexport const mIndex = pkg;\n',
+    );
+    const importerTest = (name: string, mod: string, expr: string): void => {
+      write(
+        `test/${name}.test.ts`,
+        `import { ${expr} } from "../src/${mod}";\nimport { test } from "bun:test";\ntest("${name}", () => { ${expr}; });\n`,
+      );
+    };
+    importerTest("m-js", "m-js", "mJs");
+    importerTest("m-alias", "m-alias", "mAlias");
+    importerTest("m-reexport", "m-reexport", "mReexport");
+    write(
+      "test/m-dynamic.test.ts",
+      'import { load } from "../src/m-dynamic";\nimport { test } from "bun:test";\ntest("m-dynamic", () => { load; });\n',
+    );
+    importerTest("m-require", "m-require", "mRequire");
+    importerTest("m-index", "m-index", "mIndex");
+
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src", "lib2", "base.ts"));
+    rmSync(join(root, "src", "pkg", "index.ts"));
+
+    const r = await runCli(
+      ["affected", "src/lib2/base.ts", "src/pkg/index.ts", "--json"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path).sort()).toEqual([
+      "test/m-alias.test.ts",
+      "test/m-dynamic.test.ts",
+      "test/m-index.test.ts",
+      "test/m-js.test.ts",
+      "test/m-reexport.test.ts",
+      "test/m-require.test.ts",
+    ]);
+  }, 180_000);
+});
+
 describe("codemap query --recipe — partial index coverage", () => {
   const chainA = "src/lib/base.ts";
   const chainB = "src/lib/other.ts";

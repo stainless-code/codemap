@@ -624,6 +624,35 @@ describe("MCP transports", () => {
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("full");
   }, 120_000);
 
+  it("answers MCP affected for a deleted file that is still imported", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("src/a.ts", "export const a = 1;\n");
+    write("src/b.ts", 'import { a } from "./a";\nexport const b = a;\n');
+    write(
+      "test/b.test.ts",
+      'import { b } from "../src/b";\nimport { test } from "bun:test";\ntest("b", () => { b; });\n',
+    );
+    rmSync(join(root, "src", "a.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", { paths: ["src/a.ts"] });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual([
+      {
+        test_path: "test/b.test.ts",
+        impact_depth: 2,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {

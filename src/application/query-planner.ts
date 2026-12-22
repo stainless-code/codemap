@@ -1077,6 +1077,7 @@ export function reverseDependencyClosure(
   db: CodemapDatabase,
   seeds: readonly string[],
   depth: number,
+  extraImporters?: ReadonlyMap<string, readonly string[]>,
 ): Map<string, number> {
   const seen = new Map(seeds.map((seed) => [seed, 0]));
   let frontier = [...seen.keys()];
@@ -1093,6 +1094,15 @@ export function reverseDependencyClosure(
         if (seen.has(row.from_path)) continue;
         seen.set(row.from_path, hop + 1);
         next.push(row.from_path);
+      }
+      if (extraImporters !== undefined) {
+        for (const node of chunk) {
+          for (const fromPath of extraImporters.get(node) ?? []) {
+            if (seen.has(fromPath)) continue;
+            seen.set(fromPath, hop + 1);
+            next.push(fromPath);
+          }
+        }
       }
     }
     frontier = next;
@@ -1418,6 +1428,51 @@ function specifierNamesGonePath(
   ]);
   for (const target of gone) {
     if (forms.has(withoutSourceExtension(target))) return true;
+  }
+  return false;
+}
+
+/**
+ * `true` when `specifier` in `importer` names one of `gone` — a relative
+ * specifier textually (see {@link specifierNamesGonePath}), or a bare one
+ * whose last segment matches a gone target's stem or parent directory, the
+ * forms a tsconfig alias to a deleted file takes (`@lib/base`, `@lib` for
+ * `src/lib/index.ts`). The resolver cannot confirm either: it reads a
+ * filesystem the target is no longer on. A match only ever widens the
+ * answer to a superset of the files the run already names.
+ */
+export function specifierMatchesGonePath(
+  importer: string,
+  specifier: string,
+  gone: ReadonlySet<string>,
+): boolean {
+  if (specifierNamesGonePath(importer, specifier, gone)) return true;
+  const isRelative =
+    specifier === "." ||
+    specifier === ".." ||
+    specifier.startsWith("./") ||
+    specifier.startsWith("../");
+  if (isRelative) {
+    const joined = posix.normalize(
+      posix.join(posix.dirname(importer), specifier),
+    );
+    if (joined === ".." || joined.startsWith("../")) return false;
+    const joinedStem = withoutSourceExtension(joined);
+    for (const target of gone) {
+      if (joinedStem.startsWith(`${withoutSourceExtension(target)}/`)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const trimmed = specifier.replace(/\/+$/u, "");
+  const lastSegment = trimmed.slice(trimmed.lastIndexOf("/") + 1).toLowerCase();
+  if (lastSegment.length === 0) return false;
+  const lastStem = withoutSourceExtension(lastSegment);
+  for (const target of gone) {
+    const stem = withoutSourceExtension(basename(target)).toLowerCase();
+    if (lastStem === stem) return true;
+    if (lastSegment === basename(dirname(target)).toLowerCase()) return true;
   }
   return false;
 }
