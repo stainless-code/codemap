@@ -339,8 +339,8 @@ export interface RunIndexOptions {
   commit?: string;
   /**
    * `--discard-legacy-churn`: on the first rebuild of a pre-#380 index whose
-   * churn rows Git cannot recompute, drop them instead of stopping with a
-   * recovery message. Nothing is adopted. See `adoptLegacyIngestedChurn`.
+   * churn rows the refresh cannot rewrite, drop them instead of keeping them.
+   * See `adoptLegacyIngestedChurn`.
    */
   discardLegacyChurn?: boolean;
 }

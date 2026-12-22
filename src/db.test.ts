@@ -22,7 +22,6 @@ import {
   replaceFileChurn,
   replaceIngestedFileChurn,
   adoptLegacyIngestedChurn,
-  legacyChurnRefusalMessage,
   pruneFileChurnOrphans,
   META_CALL_ATTRIBUTION_KEY,
   SCHEMA_VERSION,
@@ -955,38 +954,27 @@ describe("SQLite layer (in-memory)", () => {
         `);
 
         // Must not take the provenance branch (which would run
-        // `WHERE source = 'manual'` against a table without the column), and
-        // must not adopt: the derived refresh rewrites the row, so nothing is
-        // copied.
-        expect(
-          adoptLegacyIngestedChurn(db, { derivedPaths: new Set(["a.ts"]) }),
-        ).toEqual({ ok: true });
-        // No preserved table: adoption never ran, so nothing was created.
+        // `WHERE source = 'manual'` against a table without the column).
+        adoptLegacyIngestedChurn(db);
         expect(
           db
-            .query(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'file_churn_ingest'",
-            )
-            .get() ?? null,
-        ).toBeNull();
-
-        // Nothing produces a derived row, so nothing proves the row
-        // recomputable: stop.
-        expect(
-          adoptLegacyIngestedChurn(db, { derivedPaths: new Set() }).ok,
-        ).toBe(false);
+            .query("SELECT file_path, commit_count FROM file_churn_legacy")
+            .all(),
+        ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
       } finally {
         db.close();
       }
     },
   );
 
-  /** A pre-#380 index: no `source` column, so provenance is unknowable. */
+  /** The churn tables as 0.11.7 leaves them: only `file_churn`, no `source`. */
   const legacyChurnDb = (rows: Array<[path: string, count: number]>) => {
     const db = openCodemapDatabase(":memory:");
     createTables(db);
     createIndexes(db);
     db.run("ALTER TABLE file_churn DROP COLUMN source");
+    db.run("DROP TABLE file_churn_ingest");
+    db.run("DROP TABLE file_churn_legacy");
     for (const [path, count] of rows) {
       insertFile(db, {
         path,
@@ -1005,6 +993,11 @@ describe("SQLite layer (in-memory)", () => {
     return db;
   };
 
+  const hasRows = (db: CodemapDatabase, table: string) =>
+    db
+      .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?")
+      .get(table) != null && db.query(`SELECT 1 FROM ${table}`).get() != null;
+
   const churnRowsOf = (db: CodemapDatabase) =>
     db
       .query(
@@ -1012,65 +1005,26 @@ describe("SQLite layer (in-memory)", () => {
       )
       .all();
 
-  it("rebuilds when the derived refresh produces a row for every legacy path", () => {
+  it("sets every row of an older index aside", () => {
+    const rows = [
+      { file_path: "a.ts", commit_count: 7 },
+      { file_path: "b.ts", commit_count: 42 },
+    ];
     const db = legacyChurnDb([
-      ["a.ts", 1],
-      ["b.ts", 2],
+      ["a.ts", 7],
+      ["b.ts", 42],
     ]);
     try {
+      adoptLegacyIngestedChurn(db);
       expect(
-        adoptLegacyIngestedChurn(db, {
-          derivedPaths: new Set(["a.ts", "b.ts", "c.ts"]),
-        }),
-      ).toEqual({ ok: true });
-      // Nothing is adopted: the rebuild rewrites both rows.
-      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("stops when the derived refresh produces no row for a legacy path", () => {
-    const db = legacyChurnDb([
-      ["derived.ts", 7],
-      ["manual.ts", 42],
-    ]);
-    try {
-      const result = adoptLegacyIngestedChurn(db, {
-        derivedPaths: new Set(["derived.ts"]),
-      });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      // Only the row nothing rewrites is counted.
-      expect(result.error).toBe(legacyChurnRefusalMessage(1));
-      expect(result.error).toContain("produces no row");
-      expect(result.error).toContain("Keep your churn JSON");
-      expect(result.error).toContain("--discard-legacy-churn");
-      expect(result.error).toContain("codemap ingest-churn <your file>");
-      // Nothing was written, dropped, or guessed — not even a preserved row.
-      expect(churnRowsOf(db)).toEqual([
-        { file_path: "derived.ts", commit_count: 7 },
-        { file_path: "manual.ts", commit_count: 42 },
-      ]);
-      expect(db.query("SELECT 1 FROM file_churn_ingest").all()).toEqual([]);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("stops when nothing is recomputable at all", () => {
-    // A non-Git checkout with no loadable `churn.file`: no path can be proven
-    // recomputable, so the upgrade stops rather than guess.
-    const db = legacyChurnDb([["a.ts", 42]]);
-    try {
-      const result = adoptLegacyIngestedChurn(db, { derivedPaths: new Set() });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.error).toBe(legacyChurnRefusalMessage(1));
-      expect(churnRowsOf(db)).toEqual([
-        { file_path: "a.ts", commit_count: 42 },
-      ]);
-      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+        db
+          .query(
+            "SELECT file_path, commit_count FROM file_churn_legacy ORDER BY file_path",
+          )
+          .all(),
+      ).toEqual(rows);
+      expect(churnRowsOf(db)).toEqual(rows);
+      expect(hasRows(db, "file_churn_ingest")).toBe(false);
     } finally {
       closeDb(db);
     }
@@ -1082,16 +1036,9 @@ describe("SQLite layer (in-memory)", () => {
       ["manual.ts", 42],
     ]);
     try {
-      // No derived-row computation at all: the user already answered.
-      expect(
-        adoptLegacyIngestedChurn(db, {
-          derivedPaths: () => {
-            throw new Error("must not compute derived rows when discarding");
-          },
-          discardLegacyChurn: true,
-        }),
-      ).toEqual({ ok: true });
-      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+      adoptLegacyIngestedChurn(db, { discardLegacyChurn: true });
+      expect(hasRows(db, "file_churn_legacy")).toBe(false);
+      expect(hasRows(db, "file_churn_ingest")).toBe(false);
       expect(churnRowsOf(db)).toEqual([
         { file_path: "derived.ts", commit_count: 7 },
         { file_path: "manual.ts", commit_count: 42 },
@@ -1128,12 +1075,9 @@ describe("SQLite layer (in-memory)", () => {
       db.run("DROP TABLE jsx_elements");
 
       expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(
-        adoptLegacyIngestedChurn(db, { derivedPaths: new Set(["a.ts"]) }),
-      ).toEqual({ ok: true });
+      adoptLegacyIngestedChurn(db);
 
-      // A recomputable legacy table needs no preserved copy: the rebuild keeps
-      // the shape exactly as it found it and the derived refresh rewrites it.
+      // The preserved copy is written after the refresh, not here.
       expect(
         db
           .query(
@@ -1192,15 +1136,9 @@ describe("SQLite layer (in-memory)", () => {
         "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('b.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z', 'manual')",
       );
 
-      // Per-row provenance is exact, so no derived rows are computed: only
-      // `manual` rows are user data, and only the ones the preserved set is
-      // missing.
-      const noProbe = () => {
-        throw new Error(
-          "must not compute derived rows when provenance is per row",
-        );
-      };
-      adoptLegacyIngestedChurn(db, { derivedPaths: noProbe });
+      // Per-row provenance is exact: only `manual` rows are user data, and only
+      // the ones the preserved set is missing.
+      adoptLegacyIngestedChurn(db);
       expect(
         db
           .query(
@@ -1211,7 +1149,7 @@ describe("SQLite layer (in-memory)", () => {
 
       // Idempotent: an existing preserved value wins.
       db.run("UPDATE file_churn_ingest SET commit_count = 7");
-      adoptLegacyIngestedChurn(db, { derivedPaths: noProbe });
+      adoptLegacyIngestedChurn(db);
       expect(
         db.query("SELECT commit_count FROM file_churn_ingest").all(),
       ).toEqual([{ commit_count: 7 }]);
