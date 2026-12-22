@@ -33,7 +33,7 @@ jobs:
         run: |
           targets='.archives[] | select(.goos == "linux" and .goarch == "amd64")'
           if [ "$RELEASE" = true ] || ! git diff --quiet HEAD^1 -- \
-            release scripts/build-standalone.ts scripts/standalone scripts/install.sh bun.lock .github/workflows/standalone.yml; then
+            package.json release scripts/build-standalone.ts scripts/standalone scripts/install.sh scripts/install.ps1 scripts/install-ps1.test.mjs bun.lock .github/workflows/standalone.yml; then
             targets='.archives[]'
           fi
           echo "archives=$(jq -c "[$targets]" release/contract.json)" | tee -a "$GITHUB_OUTPUT"
@@ -88,8 +88,34 @@ jobs:
         shell: pwsh
         run: scripts/standalone/smoke.ps1 (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*")
 
+      - name: PowerShell installer tests (PowerShell 7)
+        if: runner.os == 'Windows'
+        env:
+          CODEMAP_TEST_SHELL: pwsh
+        run: bun test --isolate scripts/install-ps1.test.mjs
+
+      - name: PowerShell installer tests (Windows PowerShell 5.1)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          CODEMAP_TEST_SHELL: powershell
+        run: bun test --isolate scripts/install-ps1.test.mjs
+
+      - name: Install the real archive with install.ps1 (PowerShell 7), index, uninstall
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        env:
+          CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli-ps7
+        run: scripts/standalone/install-smoke.ps1 -ProjectName ps-project
+
+      - name: Install the real archive with install.ps1 (Windows PowerShell 5.1), index, uninstall
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: powershell
+        env:
+          CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli-ps51
+        run: scripts/standalone/install-smoke.ps1 -ProjectName ps-project51
+
       - name: Hand over the archive
-        if: inputs.release
+        if: ${{ inputs.release && success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: standalone-${{ matrix.archive.goos }}-${{ matrix.archive.goarch }}
