@@ -265,8 +265,11 @@ describe("changes that need no work", () => {
     git("add", "src");
     write("README.md", "1");
     await settled();
-    // macOS reports the root folder itself under its own name.
-    expect(batches.flat().filter((path) => path !== basename(root))).toEqual(
+    // macOS reports the root folder itself under its own name. Windows can lose
+    // events in a burst like this: then the whole project ("") is checked.
+    const harmless = [basename(root)];
+    if (process.platform === "win32") harmless.push("");
+    expect(batches.flat().filter((path) => !harmless.includes(path))).toEqual(
       [],
     );
     expect(indexed()).toEqual(START);

@@ -192,11 +192,14 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
       });
       expect(readJson(result)).toEqual([]);
       const blocks = textBlocks(result);
-      expect(blocks).toHaveLength(4);
+      expect(blocks).toHaveLength(5);
       expect(blocks[1]).toStartWith("@codemap/index_freshness\n");
       expect(blocks[2]).toStartWith("@codemap/graph_warning\n");
-      expect(blocks[3]).toStartWith("@codemap/affected_summary\n");
       expect(blocks[2]).toContain("unresolved");
+      // The fixture imports a file of its own package that doesn't exist.
+      expect(blocks[3]).toStartWith("@codemap/warning\n");
+      expect(blocks[3]).toContain("codemap-unresolvable-fixture/missing");
+      expect(blocks[4]).toStartWith("@codemap/affected_summary\n");
     } finally {
       await server.close();
     }
