@@ -224,7 +224,7 @@ function persistTierSubstrate(
  * minus everything `.gitignore` excludes. `undefined` when `root` is not a Git
  * work tree, so callers can fall back to globbing.
  */
-export function listGitFiles(root: string): Set<string> | undefined {
+function listGitFiles(root: string): Set<string> | undefined {
   const result = spawnSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
@@ -292,7 +292,7 @@ export function collectFiles({
 }
 
 /** The `paths` in {@link listGitFiles}; all of them outside a Git work tree. */
-export function keepGitFiles(
+function keepGitFiles(
   root: string,
   paths: readonly string[],
   gitFiles: ReadonlySet<string> | undefined,
@@ -310,6 +310,20 @@ export function keepGitFiles(
     files.push(...unlisted.filter((path) => listed.has(foldPath(path))));
   }
   return files;
+}
+
+/** The files among `paths` that {@link collectFiles} takes, mostly without a walk. */
+export function keepIncludedFiles(
+  config: ResolvedCodemapConfig,
+  paths: readonly string[],
+): string[] {
+  const { root, include } = config;
+  const isIncluded = extensionMatcher(include);
+  if (isIncluded !== undefined) {
+    return keepGitFiles(root, paths.filter(isIncluded), listGitFiles(root));
+  }
+  const all = new Set(collectFiles({ config }));
+  return normalizeTargets(root, paths).filter((path) => all.has(path));
 }
 
 /** Targeted paths in their stored form: normalized, as the disk spells them. */

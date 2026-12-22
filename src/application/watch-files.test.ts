@@ -24,6 +24,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, openDb } from "../db";
 import { configureResolver } from "../resolver";
 import {
+  getCodemapConfig,
   getExcludeDirNames,
   getProjectRoot,
   getTsconfigPath,
@@ -86,6 +87,7 @@ async function start(
   watching = runWatchLoop({
     root,
     excludeDirNames: getExcludeDirNames(),
+    include: getCodemapConfig().include,
     debounceMs: 100,
     onPrime: createPrimeIndex({ quiet: true }),
     onChange: async (paths) => {
@@ -266,7 +268,7 @@ describe("changes that need no work", () => {
     rmSync(at("generated/deep"), { recursive: true });
     write(".codemap/something.ts", "1");
     git("add", "src");
-    write("README.md", "1");
+    write("README.txt", "1");
     await settled();
     // macOS reports the root folder itself under its own name. Windows can lose
     // events in a burst like this: then the whole project ("") is checked.
@@ -275,7 +277,6 @@ describe("changes that need no work", () => {
     expect(batches.flat().filter((path) => !harmless.includes(path))).toEqual(
       [],
     );
-    // The check of the whole project may also find README.md.
     expect(indexed()).toMatchObject(START);
     const ignored = /^(?:node_modules|generated)\//;
     expect(Object.keys(indexed()).filter((path) => ignored.test(path))).toEqual(
@@ -337,7 +338,12 @@ describe("files that Git ignores", () => {
     ).toEqual({ ...START, "src/n.ts": "n" });
     expect(
       await after(() => renameSync(at("generated"), at("src/out"))),
-    ).toMatchObject({ "src/out/deep/client.ts": "client" });
+    ).toEqual({
+      ...START,
+      "src/n.ts": "n",
+      "src/out/deep/client.ts": "client",
+      "src/out/old.ts": "changed",
+    });
     expect(
       await after(() => renameSync(at("src/out"), at("generated"))),
     ).toEqual({ ...START, "src/n.ts": "n" });
@@ -348,11 +354,31 @@ describe("files that Git ignores", () => {
     await start();
     expect(
       await after(() => {
-        git("init", "-q", "vendor/lib");
-        write("vendor/lib/v.ts", "export const v = 1;\n");
+        git("init", "-q", "packages/lib");
+        write("packages/lib/v.ts", "export const v = 1;\n");
         write("src/caf\u00e9.ts".normalize("NFD"), "export const c = 1;\n");
       }),
     ).toEqual({ ...START, ["src/caf\u00e9.ts".normalize("NFD")]: "c" });
+  }, 20_000);
+
+  it("do not stop the other files when Git can't list them", async () => {
+    repository();
+    await start();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      writeFileSync(at(".git/index"), "broken");
+      expect(
+        await after(() => {
+          write("src/a.ts", "export const changed = 1;\n");
+          write("src/n.ts", "export const n = 1;\n");
+        }),
+      ).toEqual({ ...START, "src/a.ts": "changed" });
+      expect(String(stderr.mock.calls[0]?.[0])).toStartWith(
+        "codemap watch: new files are not indexed yet: git ls-files failed:",
+      );
+    } finally {
+      stderr.mockRestore();
+    }
   }, 20_000);
 
   it("are indexed all the same when Git tracks them", async () => {
@@ -439,12 +465,105 @@ describe("files that Git ignores", () => {
     }
   }, 30_000);
 
+  it("are still followed after another watch loop stops", async () => {
+    repository("");
+    write("out/o.ts", "export const o = 1;\n");
+    await start();
+    await runWatchLoop({
+      root,
+      excludeDirNames: getExcludeDirNames(),
+      onChange: () => {},
+    }).stop();
+    expect(await after(() => write(".git/info/exclude", "out/\n"))).toEqual(
+      START,
+    );
+  }, 20_000);
+
   it("are indexed in a project without Git", async () => {
     write(".gitignore", "generated/\n");
     await start();
     expect(
       await after(() => write("generated/g.ts", "export const g = 1;\n")),
     ).toEqual({ ...START, "generated/g.ts": "g" });
+  }, 20_000);
+});
+
+describe("include", () => {
+  it("is what a server watches, too", async () => {
+    write(".codemap/config.json", '{"include":["src/**/*.ts","src/**/*.vue"]}');
+    const cli = join(import.meta.dir, "../index.ts");
+    const run = (...args: string[]) => [process.execPath, cli, ...args];
+    expect(Bun.spawnSync(run("--full", "--root", root)).exitCode).toBe(0);
+    const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+    const port = String(probe.port);
+    await probe.stop(true);
+    const server = Bun.spawn(run("serve", "--port", port, "--root", root), {
+      stderr: "pipe",
+    });
+    try {
+      let log = "";
+      void (async () => {
+        for await (const chunk of server.stderr) {
+          log += new TextDecoder().decode(chunk);
+        }
+      })();
+      const logged = async (text: string) => {
+        const deadline = Date.now() + 10_000;
+        while (!log.includes(text) && Date.now() < deadline) {
+          await Bun.sleep(50);
+        }
+        expect(log).toContain(text);
+      };
+      await logged("(watch: on)");
+      await fetch(`http://127.0.0.1:${port}/tool/show`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "a" }),
+      });
+      await logged("prime catch-up");
+      write("lib/o.ts", "export const outside = 1;\n");
+      write("src/page.vue", "<template />\n");
+      initCodemap(resolveCodemapConfig(root, {}));
+      const paths = () => Object.keys(indexed());
+      const deadline = Date.now() + 10_000;
+      while (!paths().includes("src/page.vue") && Date.now() < deadline) {
+        await Bun.sleep(100);
+      }
+      expect(paths()).toEqual([...Object.keys(START), "src/page.vue"].sort());
+    } finally {
+      server.kill();
+      await server.exited;
+    }
+  }, 30_000);
+
+  it.each<[string, string[]]>([
+    ["file extensions only", ["**/*.ts", "**/*.vue"]],
+    ["folders", ["src/**/*.ts", "src/**/*.vue"]],
+  ])(
+    "with %s decides which new files are indexed",
+    async (_name, include) => {
+      await start({ config: { include } });
+      write("src/n.ts", "export const n = 1;\n");
+      write("src/page.vue", "<template />\n");
+      write("src/style.css", ".a {}\n");
+      write("lib/b.ts", "export const outside = 1;\n");
+      await settled();
+      const outside = include[0] === "**/*.ts" ? ["lib/b.ts"] : [];
+      expect(Object.keys(indexed())).toEqual(
+        [...outside, ...Object.keys(START), "src/n.ts", "src/page.vue"].sort(),
+      );
+    },
+    20_000,
+  );
+
+  it("takes documents and data by default", async () => {
+    await start();
+    write("README.md", "# Title\n");
+    write("data.json", "{}\n");
+    await settled();
+    expect(Object.keys(indexed())).toEqual(
+      ["README.md", "data.json", ...Object.keys(START)].sort(),
+    );
   }, 20_000);
 });
 

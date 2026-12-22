@@ -25,19 +25,16 @@ describe("shouldIndexPath", () => {
       "src/foo.mjs",
       "src/foo.cjs",
       "src/foo.css",
+      "README.md",
+      "package.json",
+      "tsconfig.json",
     ]) {
       expect(shouldIndexPath(p, exclude)).toBe(true);
     }
   });
 
   it("rejects unindexed extensions", () => {
-    for (const p of [
-      "README.md",
-      "package.json",
-      "tsconfig.json",
-      "src/foo.txt",
-      "src/foo.png",
-    ]) {
+    for (const p of ["src/foo.txt", "src/foo.png"]) {
       expect(shouldIndexPath(p, exclude)).toBe(false);
     }
   });
@@ -207,8 +204,8 @@ describe("runWatchLoop — backend dispatch + path filter", () => {
       backend,
     });
 
-    backend.fire("change", "/tmp/proj/README.md");
-    backend.fire("change", "/tmp/proj/package.json");
+    backend.fire("change", "/tmp/proj/README.txt");
+    backend.fire("change", "/tmp/proj/logo.png");
     backend.fire("add", "/tmp/proj/.codemap/codemap.db");
 
     await new Promise((r) => setTimeout(r, 60));

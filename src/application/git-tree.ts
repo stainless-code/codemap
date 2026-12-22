@@ -214,6 +214,18 @@ function findManifests(
 }
 
 /**
+ * False only for a path that no include pattern can match, by its extension.
+ */
+export function includeExtensionMatcher(
+  include: readonly string[],
+): (path: string) => boolean {
+  const anyFolder = include.map((pattern) =>
+    pattern.replace(/^.*\*(?=\.(?:\w+|\{[\w,]+\})$)/, "**/*"),
+  );
+  return extensionMatcher(anyFolder) ?? (() => true);
+}
+
+/**
  * A test for include patterns that only name file extensions, like the default
  * ones. `undefined` when a pattern needs the glob library.
  */
