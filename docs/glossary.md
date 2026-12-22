@@ -308,7 +308,7 @@ Index mode that drops every table and rebuilds from scratch — `codemap --full`
 
 ### gate
 
-A user-configured recipe or read-only SQL query with a maximum allowed row count and a level. `codemap gate` evaluates these thresholds. An exceeded `error` gate fails CI. Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, params, and row, so the id in gate output can be checked with `verify` against a surface for that query. The surface has to be made before the cited files change, or hold the gate row's `evidence_hash`. SARIF carries both in `partialFingerprints`; annotations and markdown list each finding's `signal_id`.
+A user-configured recipe or read-only SQL query with a maximum allowed row count and a level. `codemap gate` builds or refreshes the index like `codemap query` (`--no-auto-index` or `autoIndex: false` reads the existing index and reports staleness), evaluates these thresholds, and exits `1` with the reason if the refresh fails. An exceeded `error` gate fails CI. Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, params, and row, so the id in gate output can be checked with `verify` against a surface for that query. The surface has to be made before the cited files change, or hold the gate row's `evidence_hash`. SARIF carries both in `partialFingerprints`; annotations and markdown list each finding's `signal_id`.
 
 ### `getMeta` / `setMeta`
 

@@ -63,7 +63,12 @@ export async function readPreparedQuery<T>(
         assertSchemaIsCurrent(config.databasePath);
         // An allowed run on a partial index still reports what it covers: the
         // partial answer stays visible instead of looking like the whole tree.
-        return allowPartial ? read(readCheapIndexFreshness()) : read(null);
+        // On a full index, surface a staleness warning (commit drift, pending
+        // sync) so an opt-out answer says it may be old.
+        const freshness = allowPartial ? readCheapIndexFreshness() : null;
+        if (freshness !== null || allowPartial) return read(freshness);
+        const stale = readCheapIndexFreshness();
+        return read(stale?.warning != null ? stale : null);
       },
       { allowPartial, allowUpgrade: false },
     );

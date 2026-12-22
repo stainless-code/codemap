@@ -386,7 +386,9 @@ describe("action.yml gate mode", () => {
       if (!output) throw new Error(result.stderr || result.stdout);
       const sarif = JSON.parse(output);
       expect(sarif.version).toBe("2.1.0");
-      expect(result.stdout).toContain(`gate --base ${base} --format sarif`);
+      expect(result.stdout).toContain(
+        `gate --base ${base} --format sarif --no-auto-index`,
+      );
       expect(readFileSync(githubOutput, "utf8")).toContain("sarif_ready=true");
       return { status: result.status, results: sarif.runs[0].results };
     };

@@ -1,6 +1,10 @@
 import { parseArgs } from "node:util";
 
 import { GATE_FORMATS } from "../application/gate-engine";
+import {
+  readPreparedQuery,
+  reportQueryFreshness,
+} from "../application/query-freshness";
 import { handleGate } from "../application/tool-handlers";
 import { getCodemapConfig } from "../runtime";
 import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
@@ -12,14 +16,16 @@ export async function runGateCmd(
   args: string[],
 ): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log(`Usage: codemap gate [--base <ref>] [--json | --format sarif|annotations|markdown] [--list]
+    console.log(`Usage: codemap gate [--base <ref>] [--no-auto-index] [--json | --format sarif|annotations|markdown] [--list]
 
 Evaluate recipe or SQL gates declared in config.
   --base <ref>  Compare introduced or changed gates against the merge base with HEAD.
+  --no-auto-index  Read the existing index without building or refreshing it.
   --json   Print the result as JSON.
   --format <format>  json (same as --json), sarif, annotations, or markdown.
   --list   List configured gates and their recipe ID or SQL without running them.
 
+Builds or refreshes the index before evaluating, like \`codemap query\`.
 An error-level gate exits 1 when its row count exceeds its max.`);
     return;
   }
@@ -39,6 +45,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         json: { type: "boolean" },
         list: { type: "boolean" },
         format: { type: "string" },
+        "no-auto-index": { type: "boolean" },
       },
     });
     if (values.base?.trim() === "")
@@ -74,6 +81,11 @@ An error-level gate exits 1 when its row count exceeds its max.`);
       return;
     }
 
+    const freshness = await readPreparedQuery(
+      (current) => current,
+      values["no-auto-index"] === true,
+    );
+    reportQueryFreshness(freshness);
     const result = await handleGate({ base: values.base, format });
     if (!result.ok) throw new Error(result.error);
     if (result.format !== "json") {

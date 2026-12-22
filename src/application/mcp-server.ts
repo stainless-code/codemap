@@ -70,6 +70,7 @@ import {
   traceArgsSchema,
   handleListBaselines,
   handleQuery,
+  withPreparedGate,
   withPreparedQuery,
   handleQueryBatch,
   handleQueryRecipe,
@@ -225,7 +226,8 @@ export function createMcpServer(opts: ServerOpts): McpServer {
           "Evaluate gates defined in project config. Accepts an optional git base and output format. JSON matches codemap gate --json.",
         inputSchema: gateArgsSchema,
       }),
-      async (args) => wrapToolResult(await handleGate(args), true),
+      async (args) =>
+        wrapToolResult(await withPreparedGate(() => handleGate(args)), true),
     );
   });
   maybeRegister("context", () => registerContextTool(server));

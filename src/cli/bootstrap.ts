@@ -38,8 +38,8 @@ Audit (structural drift — baseline snapshots or git ref):
 Verify (check citations against a decision surface and the current index):
   codemap verify --surface <file> --cite <signal_id> | --doc <path> [--json]
 
-Gates (evaluate configured SQL and recipe thresholds):
-  codemap gate [--json] [--list]
+Gates (evaluate configured SQL and recipe thresholds; refreshes the index like query):
+  codemap gate [--base <ref>] [--no-auto-index] [--json] [--list]
 
 Agents:
   codemap agents init [options] (run codemap agents init --help)

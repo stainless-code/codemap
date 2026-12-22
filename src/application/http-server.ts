@@ -65,6 +65,7 @@ import {
   handleTrace,
   handleListBaselines,
   handleQuery,
+  withPreparedGate,
   withPreparedQuery,
   handleQueryBatch,
   handleQueryRecipe,
@@ -594,7 +595,7 @@ async function dispatchTool(
     case "gate": {
       const r = validate(gateArgsSchema, args, "gate");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleGate(r.value);
+      result = await withPreparedGate(() => handleGate(r.value));
       break;
     }
     case "audit": {

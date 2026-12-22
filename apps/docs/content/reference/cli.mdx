@@ -166,11 +166,14 @@ codemap gate --list
 codemap gate --json
 codemap gate --base origin/main --json
 codemap gate --format sarif
+codemap gate --no-auto-index --json
 ```
+
+`gate` builds or refreshes the index before evaluating, like `codemap query`, and prints the same `Auto-indexed (…)` line on stderr. `--no-auto-index` reads the existing index without refreshing it and reports a stale index on stderr. `autoIndex: false` in config opts out as well. If the refresh fails, the command exits `1` with the reason and no verdict.
 
 Use `--format sarif` for SARIF 2.1.0 findings with each failed gate’s name and level. Use `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary that lists failed gates first.
 
-Add a `gates` array to your Codemap config. Each gate takes a recipe ID and optional `params`, or an inline SQL query. Run `codemap` to refresh the index before evaluating gates.
+Add a `gates` array to your Codemap config. Each gate takes a recipe ID and optional `params`, or an inline SQL query.
 
 ```json
 {

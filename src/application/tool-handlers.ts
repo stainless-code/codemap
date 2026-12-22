@@ -178,6 +178,27 @@ export async function withPreparedQuery(
   }
 }
 
+/**
+ * Gate handlers evaluate asynchronously and may index a base snapshot, so the
+ * freshness prelude returns before the handler runs (no queue slot held).
+ */
+export async function withPreparedGate(
+  run: () => Promise<ToolResult>,
+): Promise<PreparedToolResult> {
+  try {
+    const freshness = await readPreparedQuery((current) => current);
+    const result = await run();
+    return freshness === null
+      ? result
+      : { ...result, queryFreshness: freshness };
+  } catch (error) {
+    return err(
+      error instanceof Error ? error.message : String(error),
+      error instanceof PartialIndexError ? 400 : 500,
+    );
+  }
+}
+
 const ok = (
   payload: unknown,
   warning?: string,

@@ -272,7 +272,9 @@ export class Codemap {
       if (!result.ok) throw new Error(result.error);
       return result.payload;
     };
-    return isEphemeralMode() ? runExclusive(run) : run();
+    if (isEphemeralMode()) return runExclusive(run);
+    await readPreparedQuery(() => null);
+    return run();
   }
 
   /**
