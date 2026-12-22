@@ -337,7 +337,7 @@ export function registerShadow(): void {
 };
 
 describe("callback synthesis integration — binding scope", () => {
-  it("skips anonymous-callback handlers, shadowed handlers and shadowed receivers", async () => {
+  it("attributes anonymous-callback handlers to the enclosing function and skips shadowed handlers and receivers", async () => {
     const dir = join(MINIMAL_ROOT, EMITTER_DIR);
     mkdirSync(dir, { recursive: true });
     for (const [name, source] of Object.entries(BINDING_FILES)) {
@@ -363,7 +363,13 @@ describe("callback synthesis integration — binding scope", () => {
        ORDER BY file_path, callee_name`,
     )) as { file_path: string; caller_name: string; callee_name: string }[];
 
-    expect(rows).toEqual([]);
+    expect(rows).toEqual([
+      {
+        file_path: `${EMITTER_DIR}/anonymous.ts`,
+        caller_name: "publishLate",
+        callee_name: "wireLate",
+      },
+    ]);
   });
 });
 

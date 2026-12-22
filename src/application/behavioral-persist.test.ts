@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { createTables, insertFile, insertSymbols } from "../db";
+import { createTables, insertFile, insertSymbols, maxSymbolId } from "../db";
+import type { CodemapDatabase } from "../db";
 import type { ParsedDecorator } from "../extractors/behavioral";
 import { extractFileData } from "../parser";
 import { openCodemapDatabase } from "../sqlite-db";
-import { insertDecorators } from "./behavioral-persist";
+import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 
 const REL_PATH = "x.ts";
 
@@ -295,5 +296,73 @@ class B { m() {} }
     const decRow = decoratorRow(db);
     expect(decRow.target_symbol_id).toBe(methodM.id);
     db.close();
+  });
+});
+
+describe("symbol lookups during a full rebuild", () => {
+  /** Records the lookup SQL so its query plan can be checked. */
+  function recordLookups(db: CodemapDatabase): string[] {
+    const seen: string[] = [];
+    const query = db.query.bind(db);
+    db.query = ((sql: string) => {
+      if (sql.includes("FROM symbols")) seen.push(sql);
+      return query(sql);
+    }) as typeof db.query;
+    return seen;
+  }
+
+  it("reads only the file's own symbols while no index exists", () => {
+    const { db } = indexSource("class Other { @dec m() {} }");
+    const src = `/** @deprecated old */\nexport function f() {}\nclass C { @dec m() {} }`;
+    const path = "y.ts";
+    insertFile(db, {
+      path,
+      content_hash: "h2",
+      size: src.length,
+      line_count: 3,
+      language: "ts",
+      last_modified: 0,
+      indexed_at: 0,
+    });
+    const data = extractFileData(`/proj/${path}`, src, path);
+    const lookups = recordLookups(db);
+    const floor = maxSymbolId(db);
+    expect(floor).toBeGreaterThan(0);
+    insertSymbols(db, data.symbols);
+    const legacy = data.decorators.map((d) => ({
+      ...d,
+      target_name: undefined,
+    }));
+    insertDecorators(db, path, data.decorators, floor);
+    insertDecorators(db, path, legacy as unknown as ParsedDecorator[], floor);
+    insertJsdocTags(db, path, data.jsdocTags, floor);
+
+    expect(new Set(lookups).size).toBe(4);
+    for (const sql of new Set(lookups)) {
+      const plan = db
+        .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...Array(sql.split("?").length - 1).fill(0));
+      expect(plan.map((row) => row.detail).join("; ")).toBe(
+        sql.includes("MAX(id)")
+          ? "SEARCH symbols"
+          : "SEARCH symbols USING INTEGER PRIMARY KEY (rowid>?)",
+      );
+    }
+    expect(
+      db
+        .query(
+          `SELECT s.name, s.file_path FROM decorators d
+           JOIN symbols s ON s.id = d.target_symbol_id
+           WHERE d.file_path = 'y.ts'
+           UNION ALL
+           SELECT s.name, s.file_path FROM jsdoc_tags t
+           JOIN symbols s ON s.id = t.symbol_id`,
+        )
+        .all(),
+    ).toEqual([
+      { name: "m", file_path: path },
+      { name: "m", file_path: path },
+      { name: "f", file_path: path },
+    ]);
   });
 });

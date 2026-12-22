@@ -716,6 +716,30 @@ describe("query --print-plan — file anchor", () => {
     }
   });
 
+  it("rejects a file anchor that is a symlink inside the project", () => {
+    symlinkSync(
+      join(root, "src/lib/permissions.ts"),
+      join(root, "src/lib/inlink.ts"),
+    );
+    writeExactFileRecipe();
+    const plan = printPlanJson(
+      "--recipe",
+      "team-exact-file",
+      "--params",
+      "file_path=src/lib/inlink.ts",
+    );
+    expect(plan).toEqual({ anchor: "file", mode: "full", files: [] });
+    const text = printPlanText(
+      "--recipe",
+      "team-exact-file",
+      "--params",
+      "file_path=src/lib/inlink.ts",
+    );
+    expect(text).toContain("symbolic link");
+    expect(text).toContain("links are skipped");
+    expect(text).toContain("mode: full");
+  });
+
   it("plans the transitive importer closure affected-tests reads", () => {
     // changed file ← middle ← test: the test file is two `dependencies` hops
     // away, and the recipe's reverse BFS (max_depth default 50) returns it.

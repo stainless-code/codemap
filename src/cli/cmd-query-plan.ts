@@ -43,7 +43,7 @@ export interface PrintPlanOpts {
  */
 export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
   try {
-    await bootstrapCodemap(opts);
+    await bootstrapCodemap({ ...opts, readOnly: true });
     const entry = getQueryRecipeCatalogEntry(opts.recipeId);
     if (entry === undefined) {
       fail(unknownQueryRecipeMessage(opts.recipeId), opts.json);
@@ -137,6 +137,9 @@ function formatNote(note: PlanNote): string {
     }
     case "symlink-outside": {
       return `note: anchor path ${value} is a symlink to a target outside the project root — it is not read and not planned.`;
+    }
+    case "symlink": {
+      return `note: anchor path ${value} is a symbolic link or passes through one — links are skipped and it is not read or planned.`;
     }
     case "missing": {
       return `note: anchor path ${value} is not a file in this project — it is not planned.`;

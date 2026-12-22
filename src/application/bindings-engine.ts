@@ -4,6 +4,7 @@
  * globals → unresolved order. Re-export chains defer to Tier 6.
  */
 
+import { appendRows } from "../append-rows";
 import type {
   BindingRow,
   CodemapDatabase,
@@ -383,6 +384,7 @@ type IndexedSymbol = SymbolEntry &
      * apart — a file-local `namespace X` must win over it.
      */
     globalAugmentation?: boolean;
+    moduleSignature?: boolean;
   };
 
 type NamespaceScope = Pick<
@@ -833,6 +835,40 @@ export function resolveNamespaceValueMember(
   );
 }
 
+function declarationInSpace(
+  declarations: readonly IndexedSymbol[],
+  first: IndexedSymbol,
+  kind: ReferenceRow["kind"],
+): IndexedSymbol {
+  if (first.scope_local_id !== 0) return first;
+  if (kind === "type") {
+    if (!first.moduleSignature) return first;
+    return (
+      declarations.find(
+        (entry) => entry.scope_local_id === 0 && !entry.moduleSignature,
+      ) ?? first
+    );
+  }
+  if (!["interface", "type", "namespace"].includes(first.kind)) return first;
+  return declarations.find((entry) => entry.moduleSignature) ?? first;
+}
+
+export function mergedNamespaceOfSignature(
+  ctx: BindingIndexContext,
+  symbol: IndexedSymbol,
+): IndexedSymbol | undefined {
+  if (!symbol.moduleSignature) return undefined;
+  return ctx
+    .symbolsInFile(symbol.file_path)
+    ?.get(symbol.name)
+    ?.find(
+      (candidate) =>
+        candidate.kind === "namespace" &&
+        candidate.scope_local_id === 0 &&
+        !candidate.globalAugmentation,
+    );
+}
+
 interface ImportSpec {
   source: string;
   imported_name: string;
@@ -881,8 +917,9 @@ function bindingRows<T>(
   const rows: T[] = [];
   for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
     const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
-    rows.push(
-      ...db
+    appendRows(
+      rows,
+      db
         .query<T>(
           `${sql} AND ${fileColumn} IN (${chunk.map(() => "?").join(",")})${order}`,
         )
@@ -986,7 +1023,9 @@ export function loadBindingIndexContext(
       db,
       `SELECT id, file_path, name, line_start, scope_local_id, is_exported, kind,
               body_line_count,
-              CASE WHEN kind = 'namespace' THEN signature END AS signature
+              CASE WHEN kind = 'namespace' OR (
+                kind = 'function' AND body_line_count IS NULL AND scope_local_id = 0
+              ) THEN signature END AS signature
        FROM symbols WHERE 1`,
       paths,
       "file_path",
@@ -1005,6 +1044,10 @@ export function loadBindingIndexContext(
         body_line_count: s.body_line_count,
         globalAugmentation:
           s.kind === "namespace" && isGlobalAugmentation(s.signature),
+        moduleSignature:
+          s.kind === "function" &&
+          s.signature !== null &&
+          !isGlobalAugmentation(s.signature),
       };
       symbolsById.set(symbol.id, symbol);
       let byName = symbolsByFile.get(s.file_path);
@@ -1268,27 +1311,29 @@ export function createBindingResolveScope(db: CodemapDatabase) {
   return { expand, refresh };
 }
 
+interface ReferenceSite {
+  id: number;
+  file_path: string;
+  name: string;
+  scope_local_id: number;
+  kind: ReferenceRow["kind"];
+  line_start: number;
+  column_start: number;
+  is_write: number;
+}
+
+// Skip kind='member' refs — property access RHS isn't a binding.
+// Consumers querying for member usage filter `kind='member'` directly.
+const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
+
 export function resolveBindings(
   db: CodemapDatabase,
   filePaths?: string[],
 ): BindingRow[] {
-  // Skip kind='member' refs — property access RHS isn't a binding.
-  // Consumers querying for member usage filter `kind='member'` directly.
   if (filePaths?.length === 0) return [];
   // Chunking keeps a scoped pass to one statement per chunk instead of one
-  // per path, and a full pass reads the table once.
-  const sql = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
-  interface ReferenceSite {
-    id: number;
-    file_path: string;
-    name: string;
-    scope_local_id: number;
-    kind: ReferenceRow["kind"];
-    line_start: number;
-    column_start: number;
-    is_write: number;
-  }
-  const refs = bindingRows<ReferenceSite>(db, sql, filePaths);
+  // per path.
+  const refs = bindingRows<ReferenceSite>(db, REFERENCE_SITES_SQL, filePaths);
 
   const ctx = loadBindingIndexContext(db, filePaths);
   return refs.map((ref) => resolveOne(ref, ctx));
@@ -1474,6 +1519,7 @@ function resolveOne(
         candidate = findMergedSpaceMember(candidates, scope, groups, ref.kind);
       }
       if (candidate) {
+        candidate = declarationInSpace(candidates, candidate, ref.kind);
         if (
           candidate.kind === "function" &&
           candidate.body_line_count == null
@@ -1511,6 +1557,7 @@ function resolveOne(
         ctx,
         targetFile,
         imp.imported_name,
+        ref.kind,
       );
       if (exported) {
         return {
@@ -1564,6 +1611,7 @@ export function resolveExportedSymbol(
   ctx: BindingIndexContext,
   targetFile: string,
   exportName: string,
+  kind: ReferenceRow["kind"] = "value",
 ): { symbol: SymbolEntry | undefined; reExported: boolean } | null {
   const { exportGraph, symbolsInFile } = ctx;
   exportGraph.loadFile(targetFile);
@@ -1581,9 +1629,12 @@ export function resolveExportedSymbol(
     : localName !== undefined
       ? symbolsInFile(targetFile)
       : undefined;
-  const symbol = targetSymbols
-    ?.get(resolved?.to_name ?? localName ?? exportName)
-    ?.find((entry) => entry.scope_local_id === 0);
+  const declarations = targetSymbols?.get(
+    resolved?.to_name ?? localName ?? exportName,
+  );
+  const first = declarations?.find((entry) => entry.scope_local_id === 0);
+  const symbol =
+    declarations && first && declarationInSpace(declarations, first, kind);
   return { symbol, reExported: resolved !== null };
 }
 
@@ -2034,6 +2085,37 @@ export function resolveReExportChains(
 export function persistReExportChains(db: CodemapDatabase) {
   db.run("DELETE FROM re_export_chains");
   insertReExportChains(db, resolveReExportChains(db));
+}
+
+/** References held in memory at once by {@link rebuildBindings}. */
+const BINDING_PAGE_ROWS = 50_000;
+
+/**
+ * Resolve and store the bindings of the whole project. A large repository has
+ * millions of references, so they are read, resolved and stored page by page
+ * instead of all being held in memory.
+ */
+export function rebuildBindings(
+  db: CodemapDatabase,
+  pageRows = BINDING_PAGE_ROWS,
+): void {
+  const ctx = loadBindingIndexContext(db);
+  const page = db.query<ReferenceSite>(
+    `${REFERENCE_SITES_SQL} AND id > ? ORDER BY id LIMIT ?`,
+  );
+  db.transaction(() => {
+    db.run("DELETE FROM bindings");
+    let lastId = 0;
+    for (;;) {
+      const refs = page.all(lastId, pageRows);
+      if (refs.length === 0) return;
+      insertBindings(
+        db,
+        refs.map((ref) => resolveOne(ref, ctx)),
+      );
+      lastId = refs[refs.length - 1]!.id;
+    }
+  })();
 }
 
 /** Replace bindings for the resolved scope, including references now unresolved. */

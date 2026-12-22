@@ -15,6 +15,7 @@ import {
   buildFileRollup,
   buildSchemaCatalog,
   buildSymbolLookup,
+  decodeEscapes,
   listResources,
   readResource,
 } from "./resource-handlers";
@@ -115,6 +116,12 @@ describe("readResource — codemap://symbols/{name}", () => {
     const payload = JSON.parse(r!.text);
     expect(payload.matches).toHaveLength(1);
     expect(payload.matches[0].file_path).toBe("src/legacy/foo.ts");
+  });
+
+  it("decodes escapes next to a literal %", () => {
+    expect(decodeEscapes("src/50%%20off/%2Ba.ts")).toBe("src/50% off/+a.ts");
+    expect(decodeEscapes("100%")).toBe("100%");
+    expect(decodeEscapes("%E9")).toBe("%E9");
   });
 
   it("returns empty matches for unknown name", () => {

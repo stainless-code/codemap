@@ -22,6 +22,7 @@ import type {
   TSGlobalDeclaration,
   TSModuleDeclaration,
   TSTypeName,
+  Program,
   VisitorObject,
 } from "oxc-parser";
 
@@ -132,6 +133,7 @@ function registerSymbolHandlers(
   } = ctx;
 
   const directlyExported = new WeakSet<object>();
+  const moduleSignatures = new WeakSet<object>();
   const moduleContexts: {
     scopeCount: number;
     restoreScope: (() => void) | undefined;
@@ -180,6 +182,8 @@ function registerSymbolHandlers(
     if (!name) return;
     const lineStart = offsetToLine(lineMap, node.start);
     const lineEnd = offsetToLine(lineMap, node.end);
+    const globalPrefix =
+      !node.body && moduleContexts.at(-1)?.globalAugmentation ? "global " : "";
 
     const symbolIndex = symbols.length;
     symbols.push({
@@ -188,7 +192,7 @@ function registerSymbolHandlers(
       kind: "function",
       line_start: lineStart,
       line_end: lineEnd,
-      signature: buildFunctionSignature(name, node),
+      signature: `${globalPrefix}${buildFunctionSignature(name, node)}`,
       ...exportFlags(node, name),
       members: null,
       doc_comment: findJsDoc(jsDocComments, node.start, source),
@@ -222,7 +226,31 @@ function registerSymbolHandlers(
     }
   }
 
+  function collectModuleSignatures(program: Program) {
+    const represented = new Set<string>();
+    const signatures: Function[] = [];
+    for (const statement of program.body) {
+      const declaration =
+        statement.type === "ExportNamedDeclaration" ||
+        statement.type === "ExportDefaultDeclaration"
+          ? statement.declaration
+          : statement;
+      if (declaration?.type === "TSDeclareFunction") {
+        signatures.push(declaration);
+      } else if (declaration?.type === "FunctionDeclaration") {
+        if (declaration.id) represented.add(declaration.id.name);
+      }
+    }
+    for (const signature of signatures) {
+      const name = signature.id?.name;
+      if (!name || represented.has(name)) continue;
+      represented.add(name);
+      moduleSignatures.add(signature);
+    }
+  }
+
   Object.assign(visitor, {
+    Program: collectModuleSignatures,
     ExportNamedDeclaration(node: ExportNamedDeclaration) {
       // `export` inside `declare global` publishes into the global scope, not
       // the file: the declaration is no more a file export than a bare one.
@@ -233,7 +261,10 @@ function registerSymbolHandlers(
     },
     FunctionDeclaration: emitFunction,
     TSDeclareFunction(node: Function) {
-      if (moduleContexts.at(-1)?.scopeId === scopes.currentLocalId()) {
+      if (
+        moduleSignatures.has(node) ||
+        moduleContexts.at(-1)?.scopeId === scopes.currentLocalId()
+      ) {
         emitFunction(node);
       }
     },

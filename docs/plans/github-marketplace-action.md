@@ -107,7 +107,7 @@ Grill resolutions are frozen in the shipped files — don't re-litigate here. Fu
 
 Slices 1-4 are in-tree; Slice 5 is a sequenced manual runbook that requires a merged commit + access to the Marketplace publishing UI.
 
-**Pre-condition: CLI / Action version stream decoupling (per Q7).** The Action's `@v1` and the CLI's npm version live in separate namespaces — Action publishes at `v1.0.0` independent of CLI version. The Action's default invocation does `<pm> dlx @stainless-code/codemap@latest`, so the CLI just needs the shipped `--format sarif` (audit) + `--ci` flags available on npm. **CLI v1.0.0 is not required** for Action v1.0.0.
+**Pre-condition: CLI / Action version stream decoupling (per Q7).** The Action's `@v1` and the CLI's npm version live in separate namespaces — Action publishes at `v1.0.0` independent of CLI version. With no local or declared copy, the Action runs `<pm> dlx @stainless-code/codemap@latest`, so the CLI just needs the shipped `--format sarif` (audit) + `--ci` flags available on npm. **CLI v1.0.0 is not required** for Action v1.0.0.
 
 **Steps:**
 

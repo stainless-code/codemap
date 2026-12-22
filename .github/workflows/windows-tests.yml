@@ -32,6 +32,10 @@ jobs:
       - name: Golden queries
         run: bun run test:golden
 
+      # Some tests also run the built package on Node, and skip that without dist/.
+      - name: Build the package for the Node tests
+        run: bun run build
+
       - name: Unit tests
         if: ${{ !cancelled() }}
         run: bun test --isolate --timeout 60000 ./src

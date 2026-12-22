@@ -1122,7 +1122,7 @@
     "calls": [
       {
         "file_path": "__edge__/nested-scopes.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "draw",
         "caller_scope": "Canvas.draw.$anon_4",
         "callee_name": "Error",
         "line_start": 6,
@@ -1137,7 +1137,7 @@
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "draw",
         "caller_scope": "Canvas.draw.$anon_4.$anon_5",
         "callee_name": "console.log",
         "line_start": 6,
@@ -1152,7 +1152,7 @@
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "draw",
         "caller_scope": "Canvas.draw.$anon_4.$anon_6",
         "callee_name": "console.log",
         "line_start": 7,
@@ -1980,7 +1980,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1",
         "callee_name": "it.skip",
         "line_start": 6,
@@ -1995,7 +1995,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_2",
         "callee_name": "expect",
         "line_start": 7,
@@ -2010,7 +2010,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_2",
         "callee_name": "labyrinth",
         "line_start": 7,
@@ -2025,7 +2025,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1",
         "callee_name": "it.only",
         "line_start": 10,
@@ -2040,7 +2040,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_3",
         "callee_name": "expect",
         "line_start": 11,
@@ -2055,7 +2055,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_3",
         "callee_name": "labyrinth",
         "line_start": 11,
@@ -2070,7 +2070,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1",
         "callee_name": "it.todo",
         "line_start": 14,
@@ -2085,7 +2085,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1",
         "callee_name": "it",
         "line_start": 16,
@@ -2100,7 +2100,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_4",
         "callee_name": "expect",
         "line_start": 17,
@@ -2115,7 +2115,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_5",
         "callee_name": "it",
         "line_start": 22,
@@ -2130,7 +2130,7 @@
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_5.$anon_6",
         "callee_name": "expect",
         "line_start": 23,
@@ -4430,7 +4430,7 @@
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1",
         "callee_name": "it",
         "line_start": 12,
@@ -4445,7 +4445,7 @@
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
-        "caller_name": "<anonymous>",
+        "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_2",
         "callee_name": "usedInTestCallback",
         "line_start": 13,
@@ -5132,7 +5132,7 @@
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "summariseOrders",
         "caller_scope": "summariseOrders.$anon_5",
         "callee_name": "order.lines.reduce",
         "line_start": 21,
@@ -5857,7 +5857,7 @@
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "summariseOrdersWithAudit",
         "caller_scope": "summariseOrdersWithAudit.$anon_3",
         "callee_name": "order.lines.reduce",
         "line_start": 17,
@@ -12511,7 +12511,7 @@
       },
       {
         "file_path": "src/consumer.ts",
-        "caller_name": "<anonymous>",
+        "caller_name": "run",
         "caller_scope": "run.$anon_4",
         "callee_name": "now",
         "line_start": 27,
