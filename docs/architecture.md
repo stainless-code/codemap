@@ -1182,9 +1182,12 @@ Coverage is recorded, never implied:
   same serialization the ordinary path uses — so a queued rebuild cannot
   interleave with the read. An async read is awaited inside that hold, so the
   slot and the lock outlive it.
-- **In-memory / ephemeral indexes (#305)** do not exist yet. Scoped indexing
-  always writes the persistent index; the in-memory path will need its own
-  coverage bookkeeping.
+- **Ephemeral runs.** `query --ephemeral` applies the same plan to the in-memory
+  database (`runScopedEphemeralInOperation` in `src/application/ephemeral.ts`).
+  The handle is opened, read, and closed inside one queued operation, so a
+  partial in-memory index never serves another query. A run the planner cannot
+  scope, or one that finds a handle already open, uses the full in-memory index,
+  and the CLI says so before it builds one.
 
 ## File Artifacts
 

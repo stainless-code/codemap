@@ -6,6 +6,7 @@ import {
   closeEphemeral,
   ensureEphemeralIndexInOperation,
   runExclusive,
+  runScopedEphemeralInOperation,
 } from "../application/ephemeral";
 import {
   getCurrentCommit,
@@ -29,6 +30,7 @@ import { compareQueryBaseline } from "../application/query-baseline";
 import { attachActions } from "../application/query-engine";
 import { assertSingleQueryStatement } from "../application/query-errors";
 import {
+  formatCoverageLine,
   readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
@@ -58,6 +60,7 @@ import {
   closeDb,
   deleteQueryBaseline,
   EPHEMERAL_NO_AUTO_INDEX_MESSAGE,
+  isEphemeralIndexBuilt,
   listQueryBaselines,
   openDb,
   peekEphemeralDatabase,
@@ -912,9 +915,10 @@ Flags:
                           absent, so coverage recipes report no measured
                           coverage (e.g. \`worst-covered-exports\` lists exports
                           at 0%).
-                          Always indexes the whole project in memory (never reads
-                          the persistent index) and reports the work in one stderr
-                          line. Does not compose with --no-auto-index,
+                          Never reads the persistent index. A recipe that needs
+                          only some files indexes just those; every other query
+                          indexes the whole project in memory. Reports the work on
+                          stderr. Does not compose with --no-auto-index,
                           --save-baseline, --baseline, --baselines, --drop-baseline,
                           --print-plan, --print-sql, or --recipes-json.
   --json                  Alias for --format json. Default success shape: JSON
@@ -1353,16 +1357,30 @@ export async function runQueryCmd(opts: {
     };
     const runRead = async (): Promise<void> => {
       if (isEphemeralMode()) {
-        // Build the whole index in memory first — there is nothing on disk to
-        // refresh, and `readPreparedQuery` short-circuits for `:memory:`. One
-        // stderr line, because index progress must never reach stdout. Keyed on
+        // Index in memory first — there is nothing on disk to refresh, and
+        // `readPreparedQuery` short-circuits for `:memory:`. Reports go to
+        // stderr, because index progress must never reach stdout. Keyed on
         // the mode, not on `opts.ephemeral`: a caller can boot the process
         // ephemeral without passing the flag through to this helper.
+        const { scope } = preparedQuery;
+        if (
+          scope !== undefined &&
+          (await runScopedEphemeralInOperation(scope, (run) => {
+            reportEphemeralIndex(run.files, run.elapsed_ms);
+            console.error(formatCoverageLine(run.coverage));
+            readAndPrint(null);
+          }))
+        ) {
+          return;
+        }
+        if (!isEphemeralIndexBuilt()) {
+          console.error(
+            "Ephemeral: this query needs the full index; indexing the whole project in memory.",
+          );
+        }
         const built = await ensureEphemeralIndexInOperation();
         if (built !== null) {
-          console.error(
-            `Ephemeral: indexed ${built.indexed} file(s) in ${Math.round(built.elapsedMs)}ms in memory; nothing written to the state dir.`,
-          );
+          reportEphemeralIndex(built.indexed, built.elapsedMs);
         }
       }
       await readPreparedQuery(readAndPrint, preparedQuery);
@@ -1385,6 +1403,12 @@ export async function runQueryCmd(opts: {
     // already open belongs to another caller and stays theirs.
     if (ownsEphemeralHandle) await closeEphemeral();
   }
+}
+
+function reportEphemeralIndex(files: number, elapsedMs: number): void {
+  console.error(
+    `Ephemeral: indexed ${files} file(s) in ${Math.round(elapsedMs)}ms in memory; nothing written to the state dir.`,
+  );
 }
 
 function resolveRecipeBindValues(opts: {

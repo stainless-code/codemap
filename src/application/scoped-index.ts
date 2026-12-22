@@ -1,7 +1,8 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { getCodemapConfig, getDatabasePath } from "../runtime";
+import { getEphemeralDatabase } from "../db";
+import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { readIndexCoverage } from "./index-coverage";
@@ -96,8 +97,11 @@ export function runScopedIndexQuery<T>(
   });
 }
 
-/** The scoped plan, applied. Callers hold the queue slot and the index lock. */
-async function applyScopedIndex(
+/**
+ * The scoped plan, applied. Callers hold the queue slot and the index lock; an
+ * in-memory run holds the ephemeral operation queue instead.
+ */
+export async function applyScopedIndex(
   scope: PreparedQueryScope,
 ): Promise<ScopedIndexRun | undefined> {
   if (!scopeCanBePartial(scope)) return undefined;
@@ -158,7 +162,9 @@ async function applyScopedIndex(
     plan,
     files: files.length,
     elapsed_ms: Math.round(performance.now() - started),
-    coverage: readCoverageAt(databasePath),
+    coverage: isEphemeralMode()
+      ? readIndexCoverage(getEphemeralDatabase())
+      : readCoverageAt(databasePath),
     mode: result.mode === "full" ? "full" : "scoped",
   };
 }

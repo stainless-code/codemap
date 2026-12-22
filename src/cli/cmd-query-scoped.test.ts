@@ -10,6 +10,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -17,6 +18,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+import { snapshotTree } from "../test-helpers/tree-snapshot";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const FIXTURE = join(REPO_ROOT, "fixtures/minimal");
@@ -242,5 +245,75 @@ describe("symbol recipes on a partial index", () => {
     );
     expect(result.exitCode).toBe(1);
     expect(JSON.stringify(result.out)).toContain("The index is partial");
+  });
+});
+
+describe("--ephemeral on a project without an index", () => {
+  it.each([
+    ["find-symbol-definitions", "name=ProductCard", "find-symbol-definitions"],
+    ["find-references", "name=ProductCard", "find-references"],
+    [
+      "affected-tests",
+      "changed_files=src/lib/complexity-fixture.ts",
+      "affected-tests-complexity",
+    ],
+    [
+      "stale-imports",
+      "in_file=src/components/shop/ProductCard",
+      "stale-imports",
+    ],
+  ])(
+    "%s indexes some files in memory and writes nothing",
+    (recipe, params, golden) => {
+      useFixture();
+      const before = snapshotTree(root);
+      const result = run(recipe, params, "--ephemeral");
+      expect(result.exitCode).toBe(0);
+      expect(withoutActions(result.out)).toEqual(
+        goldenRows(golden) as unknown[],
+      );
+      expect(result.coverage?.indexed).toBeLessThan(result.coverage!.total);
+      expect(result.err).toContain(
+        `Ephemeral: indexed ${result.coverage?.indexed} file(s) in `,
+      );
+      expect(result.err).not.toContain("needs the full index");
+      expect(snapshotTree(root)).toEqual(before);
+    },
+  );
+
+  it.each([
+    ["fan-out", ""],
+    ["find-symbol-references", "name=createClient,file_path=src/api/client.ts"],
+  ])(
+    "%s says that it needs the full index, and builds it",
+    (recipe, params) => {
+      useFixture();
+      const before = snapshotTree(root);
+      const result = run(recipe, params, "--ephemeral");
+      expect(result.exitCode).toBe(0);
+      expect(withoutActions(result.out)).toEqual(
+        goldenRows(recipe) as unknown[],
+      );
+      expect(result.err).toContain("this query needs the full index");
+      expect(result.coverage).toBeUndefined();
+      expect(snapshotTree(root)).toEqual(before);
+    },
+  );
+
+  it("creates no state folder", () => {
+    write("src/a.ts", "export const target = 1;\n");
+    write("src/b.ts", "export const other = 1;\n");
+    const result = run("find-symbol-definitions", "name=target", "--ephemeral");
+    expect(paths(result.out)).toEqual(["src/a.ts"]);
+    expect(readdirSync(root)).toEqual(["src"]);
+  });
+
+  it("ignores an index on disk that is out of date", () => {
+    write("src/a.ts", "export const target = 1;\n");
+    write("src/b.ts", "export const other = 1;\n");
+    run("find-symbol-definitions", "name=target");
+    write("src/b.ts", "export const target = 2;\n");
+    const result = run("find-symbol-definitions", "name=target", "--ephemeral");
+    expect(paths(result.out)).toEqual(["src/a.ts", "src/b.ts"]);
   });
 });

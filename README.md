@@ -30,6 +30,12 @@ bun add @stainless-code/codemap
 # or: npm install @stainless-code/codemap
 ```
 
+Or try it on any project without installing or writing anything:
+
+```bash
+npx @stainless-code/codemap query --ephemeral --recipe find-symbol-definitions --params name=foo
+```
+
 **Engines:** Node **`>=22.12.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
 
 ---

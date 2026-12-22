@@ -15,6 +15,16 @@ Agents burn tokens scanning files to find one symbol. A SQLite index (`.codemap/
 
 Experimental — the API may change between minor releases. Pin your version.
 
+## Try it first
+
+Run one query on any JavaScript or TypeScript project. Nothing is installed in the project, and nothing is written to it:
+
+```bash
+npx @stainless-code/codemap query --ephemeral --recipe find-symbol-definitions --params name=createCodemap
+```
+
+`--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups, `affected-tests`, and `stale-imports` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
+
 ## Install
 
 ```package-install
