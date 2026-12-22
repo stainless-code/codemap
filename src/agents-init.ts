@@ -286,6 +286,17 @@ See [GitHub Docs: custom instructions for Copilot](https://docs.github.com/copil
 export const CODMAP_POINTER_BEGIN = "<!-- codemap-pointer:begin -->";
 export const CODMAP_POINTER_END = "<!-- codemap-pointer:end -->";
 
+function escapeRegexChars(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function codemapPointerBlockRegex(flags = "m"): RegExp {
+  return new RegExp(
+    `${escapeRegexChars(CODMAP_POINTER_BEGIN)}\\s*[\\s\\S]*?${escapeRegexChars(CODMAP_POINTER_END)}`,
+    flags,
+  );
+}
+
 function wrapCodemapPointerBlock(inner: string): string {
   return `${CODMAP_POINTER_BEGIN}\n${inner.trim()}\n${CODMAP_POINTER_END}\n`;
 }

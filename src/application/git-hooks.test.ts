@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { installCleanGitEnv } from "../test/clean-git-env";
 import {
@@ -43,7 +43,20 @@ describe("git-hooks", () => {
     const twice = upsertHookBlock(once);
     expect(twice).toBe(once);
     expect(twice).toContain(CODEMAP_HOOK_BEGIN);
-    expect(twice).toContain("( codemap >/dev/null 2>&1 & )");
+    expect(twice).toContain(
+      '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )',
+    );
+  });
+
+  it("upsertHookBlock refreshes an old block to the current body", () => {
+    const old =
+      "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\n( codemap >/dev/null 2>&1 & )\n# CODEMAP_HOOK_END\n";
+    const refreshed = upsertHookBlock(old);
+    expect(refreshed).toContain(
+      '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )',
+    );
+    expect(refreshed).not.toContain("( codemap >/dev/null 2>&1 & )");
+    expect(stripHookBlock(refreshed)).toBe("#!/bin/sh\n");
   });
 
   it("stripHookBlock exactly inverts upsertHookBlock, several trailing breaks included", () => {
@@ -85,7 +98,9 @@ describe("git-hooks", () => {
       const hookPath = join(dir, ".git", "hooks", "post-commit");
       expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       const body = readFileSync(hookPath, "utf8");
-      expect(body).toContain("( codemap >/dev/null 2>&1 & )");
+      expect(body).toContain(
+        '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )',
+      );
       try {
         const mode = statSync(hookPath).mode & 0o777;
         expect(mode & 0o111).not.toBe(0);
@@ -96,6 +111,77 @@ describe("git-hooks", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "hook finds project-local codemap in node_modules/.bin on a real commit (path with spaces)",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "codemap git hooks-"));
+      try {
+        const init = spawnSync("git", ["init", "-q"], {
+          cwd: dir,
+          encoding: "utf8",
+        });
+        expect(init.status).toBe(0);
+        const marker = join(dir, "ran.txt");
+        const shimDir = join(dir, "node_modules", ".bin");
+        mkdirSync(shimDir, { recursive: true });
+        const shim = join(shimDir, "codemap");
+        writeFileSync(shim, `#!/bin/sh\necho ran >> "${marker}"\n`);
+        chmodSync(shim, 0o755);
+        installGitHooks(dir, ["post-commit"]);
+        writeFileSync(join(dir, "a.txt"), "x\n");
+        const add = spawnSync("git", ["add", "a.txt"], {
+          cwd: dir,
+          encoding: "utf8",
+        });
+        expect(add.status).toBe(0);
+        const commit = spawnSync("git", ["commit", "-q", "-m", "x"], {
+          cwd: dir,
+          encoding: "utf8",
+        });
+        expect(commit.status, commit.stderr).toBe(0);
+        // The hook runs codemap in the background; give it a moment.
+        for (let i = 0; i < 50 && !fs.existsSync(marker); i++) {
+          await Bun.sleep(100);
+        }
+        expect(fs.existsSync(marker)).toBe(true);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "a missing codemap never blocks a commit",
+    () => {
+      const dir = makeGitRepo();
+      try {
+        installGitHooks(dir, ["post-commit"]);
+        writeFileSync(join(dir, "a.txt"), "x\n");
+        const gitPath = spawnSync("which", ["git"], {
+          encoding: "utf8",
+        }).stdout.trim();
+        const env = {
+          ...process.env,
+          PATH: `${dirname(gitPath)}:/usr/bin:/bin`,
+        };
+        const add = spawnSync("git", ["add", "a.txt"], {
+          cwd: dir,
+          encoding: "utf8",
+          env,
+        });
+        expect(add.status).toBe(0);
+        const commit = spawnSync("git", ["commit", "-q", "-m", "x"], {
+          cwd: dir,
+          encoding: "utf8",
+          env,
+        });
+        expect(commit.status, commit.stderr).toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "does not report installed when chmod fails on a non-executable hook",
@@ -162,7 +248,7 @@ describe("git-hooks", () => {
 
   it("buildHookBlock matches plan hook body shape", () => {
     expect(buildHookBlock()).toBe(
-      `${CODEMAP_HOOK_BEGIN}\n( codemap >/dev/null 2>&1 & )\n${CODEMAP_HOOK_END}\n`,
+      `${CODEMAP_HOOK_BEGIN}\n( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )\n${CODEMAP_HOOK_END}\n`,
     );
   });
 });

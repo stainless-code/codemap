@@ -33,7 +33,8 @@ export const DEFAULT_GIT_HOOKS: readonly GitHookName[] = [
   "post-checkout",
 ] as const;
 
-const HOOK_BODY = "( codemap >/dev/null 2>&1 & )\n";
+const HOOK_BODY =
+  '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )\n';
 const CREATED_COMMENT = "# codemap created this file";
 
 const REPO_GIT_ENV_VARS = new Set([

@@ -51,6 +51,10 @@ function makeProject() {
   };
 }
 
+function gitInit(dir: string): void {
+  spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf-8" });
+}
+
 function cleanup(p: { dir: string; home: string }): void {
   rmSync(p.dir, { recursive: true, force: true });
   rmSync(p.home, { recursive: true, force: true });
@@ -106,6 +110,7 @@ function seedUserProject(dir: string): void {
 function roundTrip(linkMode: "symlink" | "copy"): void {
   const p = makeProject();
   try {
+    gitInit(p.dir);
     seedUserProject(p.dir);
     const before = snapshotTree(p.dir);
     const installArgs = [
@@ -214,7 +219,7 @@ describe("agents init --uninstall (real CLI)", () => {
   it("removes hook files that only codemap wrote", () => {
     const p = makeProject();
     try {
-      mkdirSync(join(p.dir, ".git"), { recursive: true });
+      gitInit(p.dir);
       const installed = runCli(p.dir, p.home, ["--git-hooks"]);
       expect(installed.status, installed.stderr).toBe(0);
       for (const name of ["post-commit", "post-merge", "post-checkout"]) {
@@ -484,6 +489,11 @@ describe("agents init --uninstall (real CLI)", () => {
             "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\n( codemap >/dev/null 2>&1 & )\n# CODEMAP_HOOK_END\n",
           );
           mkdirSync(join(dir, ".git"), { recursive: true });
+          gitInit(dir);
+          rmSync(join(dir, ".git", "hooks"), {
+            recursive: true,
+            force: true,
+          });
           symlinkSync(out, join(dir, ".git", "hooks"), "dir");
         },
       },
@@ -542,6 +552,7 @@ describe("agents init --uninstall (real CLI)", () => {
   it("keeps empty or blank pointer and hook files the user had first", () => {
     const p = makeProject();
     try {
+      gitInit(p.dir);
       writeFile(p.dir, "CLAUDE.md", "");
       writeFile(p.dir, "AGENTS.md", "\n\n");
       writeFile(p.dir, ".git/hooks/post-commit", "\n");
@@ -570,6 +581,7 @@ describe("agents init --uninstall (real CLI)", () => {
   it("hooks invert install exactly; a stray end marker is kept, not removed", () => {
     const p = makeProject();
     try {
+      gitInit(p.dir);
       writeFile(p.dir, ".git/hooks/post-commit", "echo mine\n\n\n");
       chmodSync(join(p.dir, ".git", "hooks", "post-commit"), 0o755);
       const installed = runCli(p.dir, p.home, ["--git-hooks"]);
@@ -586,11 +598,61 @@ describe("agents init --uninstall (real CLI)", () => {
         readFileSync(join(p.dir, ".git", "hooks", "post-checkout"), "utf-8"),
       ).toBe(stray);
       expect(removed.stdout).toContain(
-        "Kept .git/hooks/post-checkout — it has a stray codemap end marker",
+        "Kept .git/hooks/post-checkout — its codemap block markers are broken (end marker before begin)",
       );
       expect(removed.stdout).not.toContain(
         "Removed codemap block from .git/hooks/post-checkout",
       );
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("a hook with only an end marker is a failed step and stays unchanged", () => {
+    const p = makeProject();
+    try {
+      gitInit(p.dir);
+      const original = "echo mine\n# CODEMAP_HOOK_END\n";
+      writeFile(p.dir, ".git/hooks/post-commit", original);
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status).toBe(1);
+      expect(
+        readFileSync(join(p.dir, ".git", "hooks", "post-commit"), "utf-8"),
+      ).toBe(original);
+      expect(r.stdout).toContain(
+        "Kept .git/hooks/post-commit — its codemap block markers are broken (end marker before begin)",
+      );
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("removes a --mcp-invocation global entry (plain codemap command)", () => {
+    const p = makeProject();
+    try {
+      writeFile(
+        p.dir,
+        ".mcp.json",
+        `${JSON.stringify(
+          {
+            mcpServers: {
+              codemap: { command: "codemap", args: ["mcp", "--watch"] },
+              foreign: { command: "other", args: [] },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status, r.stderr).toBe(0);
+      const parsed = JSON.parse(
+        readFileSync(join(p.dir, ".mcp.json"), "utf-8"),
+      ) as {
+        mcpServers: Record<string, unknown>;
+      };
+      expect(parsed.mcpServers.codemap).toBeUndefined();
+      expect(parsed.mcpServers.foreign).toBeDefined();
     } finally {
       cleanup(p);
     }

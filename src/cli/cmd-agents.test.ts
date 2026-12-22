@@ -110,6 +110,7 @@ describe("parseAgentsInitRest", () => {
       ["--uninstall", "--no-git-hooks"],
       ["--uninstall", "--link-mode", "copy"],
       ["--uninstall", "--agent", "cursor", "--link-mode", "copy"],
+      ["--uninstall", "--detect"],
     ]) {
       const refused = parseAgentsInitRest(args);
       expect(refused.kind).toBe("error");
@@ -134,9 +135,6 @@ describe("parseAgentsInitRest", () => {
       expect(refused.kind).toBe("error");
       if (refused.kind === "error") {
         expect(refused.message).toContain("--detect cannot be combined");
-      }
-    }
-  });
       }
     }
   });

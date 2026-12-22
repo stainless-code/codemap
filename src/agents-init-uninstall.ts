@@ -31,7 +31,11 @@ import {
 import type { AgentsInitMcpTargetDef } from "./agents-init-mcp-registry";
 import { AGENTS_INIT_TARGET_IDS } from "./agents-init-targets";
 import type { AgentsInitTarget } from "./agents-init-targets";
-import { uninstallGitHooks } from "./application/git-hooks";
+import {
+  DEFAULT_GIT_HOOKS,
+  hooksDirPath,
+  uninstallGitHooks,
+} from "./application/git-hooks";
 import { SAFE_CODEMAP_VERSION_RE } from "./codemap-invocation";
 
 export interface AgentsInitUninstallOptions {
@@ -588,6 +592,30 @@ function removeGitHookBlocks(
   includeShared: boolean,
 ): void {
   if (!includeShared) return;
+  // The shared remover follows the folder Git names; keep uninstall's own
+  // rule on top of it: never write through a linked hooks folder or file.
+  let gitHooksDir: string;
+  try {
+    gitHooksDir = hooksDirPath(root);
+  } catch {
+    // Not a Git repository (or not its top folder): the shared code cannot
+    // run there. A linked legacy hooks folder still gets named.
+    linkedAncestor(state, root, join(root, ".git", "hooks"));
+    return;
+  }
+  const candidateDirs = new Set([gitHooksDir, join(root, ".git", "hooks")]);
+  for (const dir of candidateDirs) {
+    if (linkedAncestor(state, root, dir)) return;
+  }
+  for (const dir of candidateDirs) {
+    for (const name of DEFAULT_GIT_HOOKS) {
+      const abs = join(dir, name);
+      if (lstatMaybe(abs)?.isSymbolicLink()) {
+        logKept(displayRel(root, abs), "it is a link; leaving it alone");
+        return;
+      }
+    }
+  }
   let result: ReturnType<typeof uninstallGitHooks>;
   try {
     result = uninstallGitHooks(root);

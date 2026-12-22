@@ -220,6 +220,9 @@ export function parseAgentsInitRest(
   if (uninstall && linkMode !== undefined) {
     return combo("codemap: --uninstall cannot be combined with --link-mode.");
   }
+  if (uninstall && detect) {
+    return combo("codemap: --uninstall cannot be combined with --detect.");
+  }
 
   let targets: AgentsInitTarget[] | undefined;
   if (targetsRaw.length > 0) {
