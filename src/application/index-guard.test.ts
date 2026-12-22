@@ -545,6 +545,8 @@ describe("MCP transports", () => {
     expect(result.isError).toBe(true);
     expect(String(result.payload.error)).toMatch(/partial/i);
     expect(String(result.payload.error)).toContain("codemap --full");
+    expect(String(result.payload.error)).toContain("autoIndex");
+    expect(String(result.payload.error)).not.toContain("--no-auto-index");
   });
 
   it("extends the partial index for MCP affected when automatic indexing is on", async () => {
@@ -582,7 +584,7 @@ describe("MCP transports", () => {
     expect(result.payload).toEqual(full.rows);
   }, 120_000);
 
-  it("answers two concurrent MCP affected calls from one scoped index", async () => {
+  it("answers two concurrent MCP affected calls with the same rows and partial coverage", async () => {
     init({ autoIndex: true });
     const [first, second] = await Promise.all([
       callTool("affected", { paths: [ANCHOR] }),
@@ -669,7 +671,11 @@ describe("MCP transports", () => {
       cwd: root,
       stdio: "ignore",
     });
-    execSync("git config user.name Codemap Test", {
+    execSync('git config user.name "Codemap Test"', {
+      cwd: root,
+      stdio: "ignore",
+    });
+    execSync("git config commit.gpgsign false", {
       cwd: root,
       stdio: "ignore",
     });
@@ -682,6 +688,34 @@ describe("MCP transports", () => {
     expect(result.isError).toBe(false);
     expect(result.payload.length).toBeGreaterThan(0);
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
+  }, 120_000);
+
+  it("refuses MCP affected on a damaged index, also with an empty path list", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    writeFileSync(getCodemapConfig().databasePath, "not a sqlite database");
+
+    const empty = await callTool("affected", { paths: [] });
+    expect(empty.isError).toBe(true);
+    expect(String(empty.payload.error)).toMatch(/could not read the index/i);
+    expect(String(empty.payload.error)).toContain("codemap --full");
+
+    const nonempty = await callTool("affected", { paths: [ANCHOR] });
+    expect(nonempty.isError).toBe(true);
+    expect(String(nonempty.payload.error)).toMatch(/could not read the index/i);
+    expect(String(nonempty.payload.error)).toContain("codemap --full");
+  }, 120_000);
+
+  it("refuses MCP affected with no index and automatic indexing off", async () => {
+    init({ autoIndex: false });
+    const databasePath = getCodemapConfig().databasePath;
+    rmSync(databasePath, { force: true });
+    const result = await callTool("affected", { paths: [ANCHOR] });
+    expect(result.isError).toBe(true);
+    expect(String(result.payload.error)).toMatch(/no index/i);
+    expect(String(result.payload.error)).toContain("autoIndex");
+    expect(String(result.payload.error)).toContain("codemap --full");
+    expect(existsSync(databasePath)).toBe(false);
   }, 120_000);
 
   it("refuses MCP show on a partial index with automatic indexing off", async () => {

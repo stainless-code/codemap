@@ -663,6 +663,34 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(summary.coverage.coverage).toBe("partial");
   }, 120_000);
 
+  it("affected summary header carries an anchor count, not every anchor path", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(join(benchDir, "src", "lib.ts"), "export const lib = 1;\n");
+    mkdirSync(join(benchDir, "src", "__tests__"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "src", "__tests__", "lib.test.ts"),
+      'import { lib } from "../lib";\nexpect(lib).toBe(1);\n',
+    );
+    const paths = [
+      "src/lib.ts",
+      ...Array.from(
+        { length: 499 },
+        (_, i) => `src/deeply/nested/dir/module-${i}-with-a-long-name.ts`,
+      ),
+    ];
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "affected", { paths });
+    expect(r.status).toBe(200);
+    const summary = JSON.parse(
+      r.headers.get("x-codemap-affected-summary") ?? "{}",
+    );
+    expect(summary.coverage.coverage).toBe("partial");
+    expect(summary.coverage.anchor_count).toBe(500);
+    expect(summary.coverage.anchors).toBeUndefined();
+  }, 180_000);
+
   it("affected with non-integer max_depth → 400 (Zod rejects)", async () => {
     serverHandle = await startServer();
     const r = await postTool(serverHandle.port, "affected", {
