@@ -44,7 +44,7 @@
   "checksums": "checksums.txt",
   "urls": {
     "releaseBase": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}",
-    "archive": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/codemap_{version}_{goos}_{goarch}.{ext}",
+    "archive": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/{file}",
     "checksums": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/checksums.txt"
   }
 }

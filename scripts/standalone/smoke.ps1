@@ -53,6 +53,9 @@ try {
   $expected = '[{"files":16,"symbols":14,"imports":13,"dependencies":13,"css_variables":1,"css_classes":1}]'
   if ($counts -ne $expected) { throw "smoke: expected $expected, got $counts" }
 
+  $links = codemap query --json "SELECT COUNT(*) AS links FROM dependencies WHERE from_path LIKE 'src/%' AND to_path LIKE 'src/%'"
+  if ($links -ne '[{"links":13}]') { throw "smoke: expected 13 links between src/ paths, got $links" }
+
   $recipe = codemap query --recipe files-hashes --json | Out-String
   $recipeRows = [regex]::Matches($recipe, '"path":').Count
   if ($recipeRows -ne 16) { throw "smoke: files-hashes returned $recipeRows rows, expected 16" }

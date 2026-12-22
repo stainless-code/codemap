@@ -61,7 +61,11 @@ jobs:
 
       - name: Build the archive
         shell: bash
-        run: bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
+        env:
+          TARGET: ${{ matrix.archive.goos }}_${{ matrix.archive.goarch }}
+        run: |
+          bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
+          ls "$RUNNER_TEMP"/standalone/codemap_*_"$TARGET".*
 
       - name: Smoke test the archive
         if: runner.os != 'Windows'
