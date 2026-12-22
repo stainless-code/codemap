@@ -14,12 +14,30 @@ RELEASED_PLATFORMS='darwin/arm64 darwin/amd64 linux/amd64 linux/arm64'
 BINARY='codemap'
 MARKER='# codemap installer'
 MODE=install; ARCHIVE=''; TMP=''; STAGE=''; TRASH=''
-PROFILE_TMP=''; RECEIPT_TMP=''; PROFILE_MSG=''
+PROFILE_TMP=''; RECEIPT_TMP=''; PROFILE_MSG=''; LINK_TMP=''; TARGET_DIR=''; PATH_LINE_ADDED=0
 
 die() { echo "install: $*" >&2; exit 1; }
 # shellcheck disable=SC2329
+roll_back() {
+  if [ -d "$TRASH" ]; then
+    rm -rf "$TARGET_DIR"; mv "$TRASH" "$TARGET_DIR"
+  elif [ -z "$TRASH" ]; then
+    # The switch is done when the link names the new folder. Then keep it.
+    [ "$(readlink "$INSTALL/$BINARY" 2>/dev/null)" != "versions/$VERSION/$BINARY" ] || return 0
+    rm -rf "$TARGET_DIR"
+  fi
+  if [ -e "$RECEIPT_TMP" ]; then :
+  elif [ -f "$TMP/old-receipt" ]; then cat "$TMP/old-receipt" > "$RECEIPT"
+  else rm -f "$RECEIPT"; fi
+  [ "$PATH_LINE_ADDED" = 0 ] || ( remove_path_line "$PROFILE" ) >&2
+}
+# shellcheck disable=SC2329
 cleanup() {
+  trap - 0 1 2 15
+  set +e
+  [ -z "$LINK_TMP" ] || rm -f "$LINK_TMP"
   [ -z "$STAGE" ] || rm -rf "$STAGE"
+  [ -z "$TARGET_DIR" ] || roll_back
   [ -z "$TMP" ] || rm -rf "$TMP"
   [ -z "$PROFILE_TMP" ] || rm -f "$PROFILE_TMP"
   [ -z "$RECEIPT_TMP" ] || rm -f "$RECEIPT_TMP"
@@ -89,8 +107,9 @@ fail_profile() {
   die "could not replace $1 safely; profile unchanged"
 }
 resolve_link() {
-  p="$1"
+  p="$1"; hops=0
   while [ -L "$p" ]; do
+    hops=$((hops + 1)); [ "$hops" -le 40 ] || return 1
     t="$(readlink "$p")" || return 1
     case "$t" in
       /*) p="$t" ;;
@@ -120,7 +139,7 @@ safe_replace_profile() {
 }
 remove_path_line() {
   line="$(path_line)"
-  for PROFILE in "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"; do
+  for PROFILE in "$@"; do
     [ -f "$PROFILE" ] || continue
     grep -Fxq "$line" "$PROFILE" || continue
     set +e; grep -Fvx "$line" "$PROFILE" > "$TMP/pruned-profile"; rc=$?; set -e
@@ -132,7 +151,7 @@ remove_path_line() {
 
 uninstall() {
   ensure_tmp
-  [ "$NO_MODIFY_PATH" = 1 ] || remove_path_line
+  [ "$NO_MODIFY_PATH" = 1 ] || remove_path_line "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile"
   if [ ! -f "$RECEIPT" ]; then
     if [ -e "$INSTALL/$BINARY" ] || [ -L "$INSTALL/$BINARY" ]; then
       die "refusing to remove $INSTALL/$BINARY: no installer receipt (not installed by this script)"
@@ -184,9 +203,12 @@ if [ "$os" = darwin ] && [ "$arch" = amd64 ] && command -v sysctl >/dev/null 2>&
   echo "install: running under Rosetta 2; installing the native darwin/arm64 build" >&2
 fi
 if [ "$os" = linux ]; then
-  musl=0
-  for f in /lib/ld-musl-*.so.1; do [ -e "$f" ] && musl=1; done
-  if [ "$musl" = 0 ] && command -v ldd >/dev/null 2>&1 && ldd --version 2>&1 | grep -qi musl; then musl=1; fi
+  # A glibc system can have the musl loader too (musl-tools), so ask ldd first.
+  case "$(ldd --version 2>&1 || true)" in
+    *musl*) musl=1 ;;
+    *GNU*|*GLIBC*|*glibc*) musl=0 ;;
+    *) musl=0; for f in /lib/ld-musl-*.so.1; do [ ! -e "$f" ] || musl=1; done ;;
+  esac
   [ "$musl" = 0 ] || die "no standalone archive for musl Linux (the bundled Node needs glibc); install with npm install -g @stainless-code/codemap"
 fi
 case " $RELEASED_PLATFORMS " in
@@ -218,7 +240,7 @@ fetch_file() { curl -fsSL "$1" -o "$2"; }
 
 if [ -n "$ARCHIVE" ]; then
   [ -f "$ARCHIVE" ] || die "no such archive: $ARCHIVE"
-  archive_dir="$(cd "$(dirname "$ARCHIVE")" && pwd)"
+  archive_dir="$(CDPATH='' cd -- "$(dirname -- "$ARCHIVE")" && pwd)"
   archive_name="$(basename "$ARCHIVE")"
   case "$archive_name" in
     codemap_*.tar.gz) ;;
@@ -280,7 +302,7 @@ while IFS= read -r member || [ -n "$member" ]; do
   esac
   top="${member%%/*}"
   case " $MEMBERS " in
-    *" $top "*) ;;
+    *" ${top%% *} "*) [ "$top" = "${top%% *}" ] || die "archive has unexpected member: $member" ;;
     *) die "archive has unexpected member: $member" ;;
   esac
   case " $SEEN " in
@@ -354,38 +376,29 @@ update_profile() {
     if [ -s "$PROFILE" ] && [ -n "$(tail -c 1 "$PROFILE")" ]; then echo >> "$TMP/new-profile"; fi
   fi
   path_line >> "$TMP/new-profile" || die "could not prepare the new $PROFILE; profile unchanged and old version kept"
+  PATH_LINE_ADDED=1
   safe_replace_profile "$PROFILE" "$TMP/new-profile"
   PROFILE_MSG="install: appended $INSTALL to PATH in $PROFILE (restart your shell)"
 }
-update_profile
 
-TARGET_DIR="$INSTALL/versions/$VERSION"
+# From here to the switch, cleanup undoes every step.
 previous_target="$(readlink "$INSTALL/$BINARY" 2>/dev/null || true)"
 previous="${previous_target%/"$BINARY"}"; previous="${previous##*/}"
+if [ -f "$RECEIPT" ]; then cp "$RECEIPT" "$TMP/old-receipt" || die "could not read $RECEIPT; old version kept"; fi
+TARGET_DIR="$INSTALL/versions/$VERSION"
 if [ -e "$TARGET_DIR" ]; then
-  TRASH="$INSTALL/versions/.old.$$"; rm -rf "$TRASH"
+  rm -rf "$INSTALL/versions/.old.$$"; TRASH="$INSTALL/versions/.old.$$"
   mv "$TARGET_DIR" "$TRASH" || die "could not set aside the existing $VERSION folder; the old version is untouched"
 fi
-if ! mv "$STAGE" "$TARGET_DIR"; then
-  [ -z "$TRASH" ] || mv "$TRASH" "$TARGET_DIR" 2>/dev/null || true
-  die "could not move the staged folder into place; the old version is kept"
-fi
+mv "$STAGE" "$TARGET_DIR" || die "could not move the staged folder into place; the old version is kept"
 STAGE=''
-undo_move() {
-  rm -rf "$TARGET_DIR" || true
-  if [ -n "$TRASH" ]; then mv "$TRASH" "$TARGET_DIR" 2>/dev/null || true; TRASH=''; fi
-}
 LINK_TMP="$INSTALL/.codemap-link.$$"; rm -f "$LINK_TMP"
-if ! ln -s "versions/$VERSION/$BINARY" "$LINK_TMP"; then undo_move; die "could not create the $BINARY link in $INSTALL; old version kept"; fi
-if ! mv -f "$LINK_TMP" "$INSTALL/$BINARY"; then undo_move; die "could not switch $INSTALL/$BINARY to version $VERSION"; fi
-if ! mv "$RECEIPT_TMP" "$RECEIPT"; then
-  if [ -n "$previous_target" ]; then
-    ln -s "$previous_target" "$LINK_TMP" 2>/dev/null && mv -f "$LINK_TMP" "$INSTALL/$BINARY" 2>/dev/null || true
-  fi
-  undo_move
-  die "could not write $RECEIPT; switched back to the old version"
-fi
+ln -s "versions/$VERSION/$BINARY" "$LINK_TMP" || die "could not create the $BINARY link in $INSTALL; old version kept"
+mv "$RECEIPT_TMP" "$RECEIPT" || die "could not write $RECEIPT; old version kept"
 RECEIPT_TMP=''
+update_profile
+mv -f "$LINK_TMP" "$INSTALL/$BINARY" || die "could not switch $INSTALL/$BINARY to version $VERSION; old version kept"
+TARGET_DIR=''; LINK_TMP=''
 if [ -n "$TRASH" ]; then rm -rf "$TRASH" || true; TRASH=''; fi
 if [ -n "$previous" ] && [ "$previous" != "$VERSION" ]; then
   for version_dir in "$INSTALL"/versions/*; do

@@ -386,6 +386,66 @@ it("profile folder is read-only", () => {
   expect(readProfile(home)).toBe("# user rc\nexport EDITOR=vim\n");
 });
 
+function snapshot(root) {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      const content = entry.isSymbolicLink()
+        ? readlinkSync(path)
+        : readFileSync(path, "utf8");
+      return `${path}\n${content}`;
+    })
+    .toSorted();
+}
+const starts = { fresh: null, update: "1.2.3", reinstall: "2.0.0" };
+const steps = {
+  "set aside the old folder": ["mv", "*/versions/.old.*"],
+  "move the new folder": ["mv", "*/versions/2.0.0"],
+  "create the link": ["ln", "*"],
+  "write the receipt": ["mv", "*/.codemap-installer"],
+  "write the profile": ["mv", "*/.bashrc"],
+  switch: ["mv", "*/.codemap-cli/codemap"],
+};
+const interruptions = Object.keys(starts).flatMap((start) =>
+  Object.keys(steps)
+    .filter((step) => start === "reinstall" || !step.startsWith("set aside"))
+    .flatMap((step) => ["fails", "is killed"].map((how) => [start, step, how])),
+);
+it.each(interruptions)("%s: %s %s, and nothing changed", (start, step, how) => {
+  publish("1.2.3");
+  publish("2.0.0");
+  const home = makeHome();
+  const install = join(home, ".codemap-cli");
+  if (starts[start] !== null) {
+    ok(runV(home, starts[start]));
+    writeFileSync(join(home, ".bashrc"), "# my own\n");
+  }
+  const before = snapshot(home);
+  const [tool, pattern] = steps[step];
+  const dir = mkdtempSync(join(tmpdir(), "codemap-interrupt-"));
+  const act =
+    how === "fails"
+      ? "exit 1"
+      : `/bin/${tool} "$@"; kill -TERM "$PPID"; sleep 0.1; exit 0`;
+  fakeTool(
+    dir,
+    tool,
+    `for last; do :; done\n[ -e "${dir}/done" ] || case "$last" in ${pattern}) : > "${dir}/done"; ${act} ;; esac\nexec /bin/${tool} "$@"`,
+  );
+  const path = `${dir}:${fakeBin}:${SYSTEM_PATH}`;
+  const { result } = runV(home, "2.0.0", { path });
+  expect(existsSync(join(dir, "done"))).toBe(true);
+  expect(result.status, result.stderr).toBe(1);
+  if (step === "switch" && how === "is killed") {
+    expect(versionOf(install)).toBe("2.0.0");
+  } else {
+    expect(snapshot(home)).toEqual(before);
+  }
+  ok(runV(home, "2.0.0"));
+  expect(versionOf(install)).toBe("2.0.0");
+});
+
 const rows = [
   "Darwin|arm64|0|0|darwin|arm64",
   "Darwin|x86_64|0|0|darwin|amd64",
@@ -450,6 +510,11 @@ it("refuses when no SHA-256 tool is available", () => {
 const good = goodMembers("3.0.0");
 const badArchives = [
   ["unexpected member", [...good, F("extra.txt", "x\n")], /unexpected member/],
+  [
+    "two names in one",
+    [...good, F("LICENSE README.md", "x\n")],
+    /unexpected member/,
+  ],
   [
     "missing lib",
     good.filter((m) => !m.name.startsWith("lib/")),

@@ -33,7 +33,7 @@ jobs:
         run: |
           targets='.archives[] | select(.goos == "linux" and .goarch == "amd64")'
           if [ "$RELEASE" = true ] || ! git diff --quiet HEAD^1 -- \
-            release scripts/build-standalone.ts scripts/standalone bun.lock .github/workflows/standalone.yml; then
+            release scripts/build-standalone.ts scripts/standalone scripts/install.sh bun.lock .github/workflows/standalone.yml; then
             targets='.archives[]'
           fi
           echo "archives=$(jq -c "[$targets]" release/contract.json)" | tee -a "$GITHUB_OUTPUT"
