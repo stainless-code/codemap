@@ -119,6 +119,8 @@ describe("CSS @import edges", () => {
       "tailwindcss",
       "@scope/pkg/x.css",
       "bootstrap/dist/css/bootstrap.css",
+      "theme/a.css",
+      "css-app/a.css",
       "normalize.css",
       "https://example.com/a.css",
       "//example.com/a.css",
@@ -129,6 +131,7 @@ describe("CSS @import edges", () => {
       "src/main.css": [...outside, ...missing]
         .map((source) => `@import "${source}";`)
         .join("\n"),
+      "tsconfig.json": '{"compilerOptions":{"paths":{"theme/*":["./src/*"]}}}',
       "src/tailwindcss": "",
       "node_modules/tailwindcss/index.css": "",
       "node_modules/normalize.css/normalize.css": "",
@@ -185,10 +188,27 @@ describe("CSS @import edges", () => {
     }
   }, 60_000);
 
+  it("links a stylesheet that is indexed after its importer", () => {
+    const root = project({
+      "src/main.css": '@import "./a.css";\n',
+      "src/a.css": "",
+    });
+    expect(codemap(root, "--files", "src/main.css")).toMatch(
+      /dependencies:\s+0/,
+    );
+
+    codemap(root, "--files", "src/a.css");
+    const incremental = graph(root);
+    expect(incremental.edges).toEqual(["src/main.css > src/a.css"]);
+    codemap(root, "--full");
+    expect(incremental).toEqual(graph(root));
+  }, 60_000);
+
   it("keeps incremental rows equal to a full index", () => {
     const root = project({
       "src/main.css": '@import "./a.css";\n@import "b.css";\n',
-      "src/query.css": '@import "./a.css?inline";\n@import "./c.css?inline";\n',
+      ".codemap/config.json": '{"include":["**/*.css","**/*.CSS"]}',
+      "src/QUERY.CSS": '@import "./a.css?inline";\n@import "./c.css?inline";\n',
       "src/a.css": "",
     });
     for (const args of [

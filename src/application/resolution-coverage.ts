@@ -26,8 +26,9 @@ import { getProjectRoot, getTsconfigPath } from "../runtime";
  * specifiers count as external. Aliases include those inherited through
  * the configured tsconfig's `extends` chain.
  *
- * In a stylesheet, a missing `a.css` counts as unresolved too, unless a package
- * with that name is installed.
+ * In a stylesheet, only relative and root paths count as unresolved, and a
+ * missing `a.css` unless a package with that name is installed. CSS knows no
+ * aliases and no self-references.
  */
 
 export interface UnresolvedSpecifier {
@@ -141,7 +142,7 @@ export function computeResolutionCoverage(
     }
     const isExternal =
       root !== null && isStylesheet(row.file_path)
-        ? isExternalCssImport(row.source, join(root, row.file_path), classifier)
+        ? isExternalCssImport(row.source, join(root, row.file_path))
         : isExternalImportSpecifier(row.source, classifier);
     if (isExternal) {
       external++;
@@ -459,15 +460,10 @@ export function isExternalImportSpecifier(
   return true;
 }
 
-function isExternalCssImport(
-  source: string,
-  importerPath: string,
-  context: SpecifierClassifierContext,
-): boolean {
-  if (source.startsWith("//")) return true;
+function isExternalCssImport(source: string, importerPath: string): boolean {
   const bareFile = /^([^@/#~:?]+\.css)(?:[?#]|$)/i.exec(source)?.[1];
   return bareFile === undefined
-    ? isExternalImportSpecifier(source, context)
+    ? !/^(?:\.|\/(?!\/))/.test(source)
     : isInstalledPackage(bareFile, dirname(importerPath));
 }
 

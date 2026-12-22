@@ -531,7 +531,7 @@ function refreshUnchangedModuleEdges(
   for (const { candidates, update, resolve } of [
     {
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
-                   WHERE resolved_path IS NULL OR ? OR file_path LIKE '%.css'`,
+                   WHERE resolved_path IS NULL OR ? OR lower(file_path) LIKE '%.css'`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
@@ -555,7 +555,8 @@ function refreshUnchangedModuleEdges(
       if (parsedPaths.has(row.file_path)) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
       if (isStylesheet(row.file_path)) {
-        if (target === row.resolved_path) continue;
+        const isNewEdge = target !== null && addedPaths.has(target);
+        if (target === row.resolved_path && !isNewEdge) continue;
       } else if (
         !target ||
         !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
