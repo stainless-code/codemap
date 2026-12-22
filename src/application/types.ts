@@ -1,3 +1,4 @@
+import type { IndexPhase } from "./phase-recorder";
 import type { ResolutionCoverage } from "./resolution-coverage";
 
 /**
@@ -35,7 +36,7 @@ export interface IndexTableStats extends Record<string, number> {
 }
 
 /**
- * Optional per-phase timing breakdown emitted when `--performance` is set.
+ * Time and peak memory of each phase, emitted when `--performance` is set.
  * Top-10 slowest files are surfaced for quick triage of pathological inputs
  * (giant generated files, regex-heavy fixtures, etc.).
  */
@@ -59,17 +60,32 @@ export interface IndexPerformanceReport {
   re_export_chains_ms: number;
   /** `resolveTypeHeritage` + persist wall. */
   heritage_ms: number;
+  /** Resolution of call targets, and heuristic calls when enabled. */
+  calls_ms: number;
   /** `persistCloneDetection` wall; 0 when clones are disabled. */
   clones_ms: number;
   /** `refreshFileChurn` wall (every index pass). */
   churn_ms: number;
+  /** Row counts and resolution coverage for the summary. */
+  stats_ms: number;
+  /** Publishing a full rebuild; 0 for other runs. */
+  commit_ms: number;
+  /** Time of the run that belongs to no other phase. */
+  other_ms: number;
+  /** The whole run: the sum of all phases, `collect_ms`, `churn_ms` and `other_ms` included. */
+  run_ms: number;
   /**
    * `indexFiles` wall-clock — `parse + insert + index_create + DDL + bindings
-   * + module_cycles + re_export_chains + heritage_ms + clones_ms`. Does **not**
-   * include `collect_ms` (collect happens before `indexFiles`); the end-to-end
-   * run wall is `collect_ms + total_ms`.
+   * + module_cycles + re_export_chains + heritage_ms + calls_ms + clones_ms`.
+   * Does **not** include `collect_ms`, `churn_ms` and `commit_ms`, which happen
+   * outside `indexFiles`; the end-to-end run wall is `run_ms`.
    */
   total_ms: number;
+  /**
+   * Highest resident memory during each phase: this process with its worker
+   * threads, plus its child processes where `ps` is usable. 0 for a phase that did not run.
+   */
+  peak_memory_bytes: Record<IndexPhase, number>;
   /** Up to 10 files with the highest per-file parse time, descending. */
   slowest_files: { path: string; parse_ms: number }[];
 }
@@ -88,8 +104,6 @@ export interface IndexRunStats {
   fullRebuild: boolean;
   /** Row counts per table after the run completed. */
   stats: IndexTableStats;
-  /** Set only when `--performance` (or `RunIndexOptions.performance`) is on. */
-  performance?: IndexPerformanceReport;
 }
 
 /**

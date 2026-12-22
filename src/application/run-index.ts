@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
@@ -57,6 +57,7 @@ import {
   PATIENT_LOCK_WAIT_MS,
   waitForIndexLock,
 } from "./index-lock";
+import { PhaseRecorder, printPerformanceReport } from "./phase-recorder";
 import {
   computeResolutionCoverage,
   persistResolutionCoverage,
@@ -67,11 +68,7 @@ import {
   refreshIndexInChild,
   serverStopSignal,
 } from "./server-indexing";
-import type {
-  IndexPerformanceReport,
-  IndexResult,
-  IndexTableStats,
-} from "./types";
+import type { IndexResult, IndexTableStats } from "./types";
 
 /**
  * Returns `true` when the persisted `meta.fts5_enabled` differs from the
@@ -275,53 +272,6 @@ function printTopSpecifiers(
   }
 }
 
-const NOTHING_INDEXED: Omit<IndexPerformanceReport, "churn_ms"> = {
-  collect_ms: 0,
-  parse_ms: 0,
-  insert_ms: 0,
-  index_create_ms: 0,
-  bindings_ms: 0,
-  module_cycles_ms: 0,
-  re_export_chains_ms: 0,
-  heritage_ms: 0,
-  clones_ms: 0,
-  total_ms: 0,
-  slowest_files: [],
-};
-
-function patchPerformanceJsonWithChurn(
-  churnMs: number,
-  replaceWith?: Omit<IndexPerformanceReport, "churn_ms">,
-): void {
-  const perfJsonPath = process.env.CODEMAP_PERFORMANCE_JSON;
-  if (perfJsonPath === undefined || perfJsonPath === "") return;
-  try {
-    if (replaceWith === undefined && !existsSync(perfJsonPath)) {
-      writeFileSync(
-        perfJsonPath,
-        JSON.stringify({ churn_ms: churnMs } satisfies Pick<
-          IndexPerformanceReport,
-          "churn_ms"
-        >),
-      );
-      return;
-    }
-    const perf =
-      replaceWith ??
-      (JSON.parse(
-        readFileSync(perfJsonPath, "utf-8"),
-      ) as IndexPerformanceReport);
-    writeFileSync(
-      perfJsonPath,
-      JSON.stringify({ ...perf, churn_ms: churnMs }, null, 2),
-    );
-  } catch (err) {
-    console.error(
-      `[churn] failed to patch performance JSON: ${err instanceof Error ? err.message : err}`,
-    );
-  }
-}
-
 /**
  * - `incremental` — git-based diff vs last indexed commit (default).
  * - `full` — re-glob and re-index everything.
@@ -345,8 +295,9 @@ export interface RunIndexOptions {
    */
   quiet?: boolean;
   /**
-   * Emits a per-phase timing breakdown. Full rebuilds also include the ten
-   * slowest files. Off by default — wired by the CLI's `--performance` flag.
+   * Prints the time and peak memory of each phase. Full rebuilds also include
+   * the ten slowest files. Off by default — wired by the CLI's `--performance`
+   * flag.
    */
   performance?: boolean;
   /**
@@ -744,8 +695,9 @@ async function runCodemapIndexBody(
   options: IndexBodyOptions,
   context: IndexContext,
 ): Promise<IndexResult> {
+  const phases = options.performance ? new PhaseRecorder() : undefined;
   try {
-    return await refreshIndexTables(db, options, context);
+    return await refreshIndexTables(db, options, context, phases);
   } catch (error) {
     try {
       endIndexRebuild(db, "ROLLBACK");
@@ -753,6 +705,8 @@ async function runCodemapIndexBody(
       // SQLite already rolled back, for example because the disk is full.
     }
     throw error;
+  } finally {
+    phases?.stop();
   }
 }
 
@@ -760,14 +714,13 @@ async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
   context: IndexContext,
+  phases?: PhaseRecorder,
 ): Promise<IndexResult> {
   const { config } = context;
   const quiet = options.quiet ?? false;
   const startedAt = performance.now();
   const listedAt = Date.now();
   let mode: IndexMode = options.mode ?? "incremental";
-
-  const wantPerformance = options.performance === true;
 
   const needsSchemaRebuild = schemaNeedsRebuild(db);
   const tree =
@@ -819,13 +772,12 @@ async function refreshIndexTables(
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
-  let skippedIndexing = false;
   let runFailed = false;
   try {
     if (mode === "full") {
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
-      const collectStart = performance.now();
+      phases?.enter("collect");
       const files = collectFiles(context);
       if (options.mode === "files") {
         const discovered = new Set(files);
@@ -841,7 +793,7 @@ async function refreshIndexTables(
           files.push(path);
         }
       }
-      const collectMs = performance.now() - collectStart;
+      phases?.enter("other");
       beginIndexRebuild(db, config.ephemeral);
       const run = await indexFiles(
         db,
@@ -850,8 +802,7 @@ async function refreshIndexTables(
         undefined,
         {
           quiet,
-          performance: wantPerformance,
-          collectMs,
+          phases,
           commit,
         },
         context,
@@ -868,7 +819,6 @@ async function refreshIndexTables(
       if (targetFiles.length === 0) {
         churnMode = "idle";
         churnChangedPaths = [];
-        skippedIndexing = true;
         result = {
           mode: "files",
           indexed: 0,
@@ -885,7 +835,7 @@ async function refreshIndexTables(
           targetFiles,
           quiet,
           context,
-          wantPerformance,
+          phases,
         );
         result = {
           mode: "files",
@@ -920,7 +870,7 @@ async function refreshIndexTables(
               quiet,
               sourceCache: diff.sourceCache,
               existingHashes: diff.existingHashes,
-              performance: wantPerformance,
+              phases,
               deletedPaths: diff.deleted,
               commit,
             },
@@ -937,7 +887,6 @@ async function refreshIndexTables(
         } else {
           churnMode = "idle";
           churnChangedPaths = [];
-          skippedIndexing = true;
           if (!quiet) console.log("  Index is up to date");
           result = {
             mode: "incremental",
@@ -955,9 +904,9 @@ async function refreshIndexTables(
             "  No previous index or incompatible history, doing full rebuild...",
           );
         }
-        const fallbackCollectStart = performance.now();
+        phases?.enter("collect");
         const files = collectFiles(context);
-        const fallbackCollectMs = performance.now() - fallbackCollectStart;
+        phases?.enter("other");
         beginIndexRebuild(db, config.ephemeral);
         const run = await indexFiles(
           db,
@@ -966,8 +915,7 @@ async function refreshIndexTables(
           undefined,
           {
             quiet,
-            performance: wantPerformance,
-            collectMs: fallbackCollectMs,
+            phases,
             commit,
           },
           context,
@@ -999,10 +947,10 @@ async function refreshIndexTables(
 
   const churnChanged = previous?.churn !== fingerprint.churn;
   let churnCurrent = true;
-  let churnMs: number | undefined;
   if (options.skipChurn === true && result.mode !== "full") {
     churnCurrent = false;
   } else if (churnMode !== "idle" || churnChanged || previous === undefined) {
+    phases?.enter("churn");
     const churn = refreshFileChurn(db, {
       quiet,
       mode: churnChanged ? "full" : churnMode,
@@ -1014,19 +962,12 @@ async function refreshIndexTables(
       churnFile: config.churn.file,
     });
     churnCurrent = churn.ok || (head === "" && config.churn.file === null);
-    churnMs = churn.elapsedMs;
-    if (wantPerformance && !quiet && churn.elapsedMs > 0) {
-      console.error(`[churn] ingest: ${churn.elapsedMs}ms`);
-    }
   }
-  if (skippedIndexing && wantPerformance) {
-    patchPerformanceJsonWithChurn(churnMs ?? 0, NOTHING_INDEXED);
-  } else if (churnMs !== undefined) {
-    patchPerformanceJsonWithChurn(churnMs);
-  }
+  phases?.enter("stats");
   const resolutionCoverage = computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
   const stats = fetchTableStats(db);
+  phases?.enter("other");
   db.transaction(() => {
     // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
@@ -1063,12 +1004,17 @@ async function refreshIndexTables(
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") markFullCoverage(db);
   })();
-  if (result.mode === "full") endIndexRebuild(db, "COMMIT");
+  if (result.mode === "full") {
+    phases?.enter("commit");
+    endIndexRebuild(db, "COMMIT");
+  }
+  const performanceReport = phases?.finish(result.elapsedMs);
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);
   }
   // Deletion-only runs are idle for churn but still changed the index.
   if (!quiet && (result.idle !== true || deletedCount > 0)) {
+    if (performanceReport) printPerformanceReport(performanceReport);
     console.log(
       `  ${formatIndexSummary({
         mode: result.mode,

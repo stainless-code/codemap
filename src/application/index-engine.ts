@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { isAbsolute, join, normalize, sep } from "node:path";
 
@@ -107,14 +107,11 @@ import {
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
+import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
-import type {
-  IndexPerformanceReport,
-  IndexRunStats,
-  IndexTableStats,
-} from "./types";
+import type { IndexRunStats, IndexTableStats } from "./types";
 
 export interface IndexContext {
   readonly config: ResolvedCodemapConfig;
@@ -1063,8 +1060,7 @@ export async function indexFiles(
   knownIndexedPaths?: Set<string>,
   options?: {
     quiet?: boolean;
-    performance?: boolean;
-    collectMs?: number;
+    phases?: PhaseRecorder;
     /** Skip `git rev-parse HEAD` and stamp this sha. See `RunIndexOptions.commit`. */
     commit?: string;
     /** When set, incremental branch skips the second readFileSync + hashContent per entry. Absent / sparse → inline read+hash. */
@@ -1081,17 +1077,8 @@ export async function indexFiles(
   const { config, resolver } = context;
   const { root, fts5 } = config;
   const quiet = options?.quiet ?? false;
-  const wantPerformance = options?.performance === true;
+  const phases = options?.phases;
   const startTime = performance.now();
-  let parseMs = 0;
-  let insertMs = 0;
-  let indexCreateMs = 0;
-  let bindingsMs = 0;
-  let heritageMs = 0;
-  let clonesMs = 0;
-  let moduleCyclesMs = 0;
-  let reExportChainsMs = 0;
-  let slowest: { path: string; parse_ms: number }[] = [];
 
   if (fullRebuild) {
     // Resolver inputs (the tsconfig chain, every in-root and ancestor
@@ -1138,14 +1125,13 @@ export async function indexFiles(
     const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
     const workers = new ParseWorkers();
     const parseBatch = (start: number) => {
-      const parseStart = performance.now();
+      // A handful of files is parsed right here, not in a worker.
+      phases?.enter("parse");
       const batch = parseFilesParallel(
         paths.slice(start, start + batchFiles),
         config,
         workers,
       );
-      // A handful of files is parsed right here, not in a worker.
-      parseMs += performance.now() - parseStart;
       // An insert that throws leaves this promise without a reader.
       batch.catch(() => {});
       return batch;
@@ -1157,23 +1143,18 @@ export async function indexFiles(
       // two batches are in memory.
       let parsing = parseBatch(0);
       for (let start = 0; start < total; start += batchFiles) {
-        const parseStart = performance.now();
+        phases?.enter("parse");
         const results = await parsing;
-        parseMs += performance.now() - parseStart;
         if (start + batchFiles < total) {
           parsing = parseBatch(start + batchFiles);
         }
+        phases?.enter("other");
         results.sort((a, b) =>
           a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
         );
         parseFailures += countParseFailures(results);
-        if (wantPerformance) {
-          for (const { relPath, parseMs } of results) {
-            if (parseMs === undefined) continue;
-            slowest.push({ path: relPath, parse_ms: Math.round(parseMs) });
-          }
-        }
-        const insertStart = performance.now();
+        phases?.addParsed(results);
+        phases?.enter("insert");
         const inserted = db.transaction(() =>
           insertParsedResults(db, results, indexedPaths, context, {
             done: start,
@@ -1182,14 +1163,13 @@ export async function indexFiles(
         )();
         indexed += inserted.indexed;
         unreadable.push(...inserted.unreadable);
-        insertMs += performance.now() - insertStart;
       }
     } finally {
       workers.dispose();
     }
+    phases?.enter("other");
     if (indexed < total) dropEdgesToMissingFiles(db);
     warnUnreadableFiles(unreadable);
-    slowest = slowest.sort((a, b) => b.parse_ms - a.parse_ms).slice(0, 10);
     heritageScopePaths = undefined;
   } else {
     const existingHashes = options?.existingHashes ?? getAllFileHashes(db);
@@ -1228,9 +1208,9 @@ export async function indexFiles(
       }
     }
 
-    const parseStart = performance.now();
+    phases?.enter("parse");
     const parsedResults = await parseFilesParallel(toParse, config);
-    parseMs = performance.now() - parseStart;
+    phases?.enter("other");
     parseFailures = countParseFailures(parsedResults);
 
     const parsedPaths = new Set(
@@ -1280,12 +1260,14 @@ export async function indexFiles(
       for (const parsed of parsedResults) {
         deleteFileData(db, parsed.relPath);
       }
+      phases?.enter("insert");
       const inserted = insertParsedResults(
         db,
         parsedResults,
         indexedPaths,
         context,
       );
+      phases?.enter("other");
       indexed += inserted.indexed;
       unreadable.push(...inserted.unreadable);
       return fileSetChanged
@@ -1325,9 +1307,9 @@ export async function indexFiles(
   }
 
   if (fullRebuild) {
-    const idxStart = performance.now();
+    phases?.enter("index_create");
     createIndexes(db);
-    indexCreateMs = performance.now() - idxStart;
+    phases?.enter("other");
     // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
     // phase below — those steps insert another N rows per ref (~243k on a
     // 2k-file tree) and FK validation + fsync per row dominated bindings_ms by
@@ -1347,7 +1329,7 @@ export async function indexFiles(
 
   // Refresh both old and new consumers after replacing the source rows.
   if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
-    const bindingsStart = performance.now();
+    phases?.enter("bindings");
     if (bindingScopePaths === undefined) rebuildBindings(db);
     else {
       persistBindings(
@@ -1356,33 +1338,29 @@ export async function indexFiles(
         bindingScopePaths,
       );
     }
-    bindingsMs = performance.now() - bindingsStart;
 
-    const cyclesStart = performance.now();
+    phases?.enter("module_cycles");
     persistModuleCycles(db);
-    moduleCyclesMs = performance.now() - cyclesStart;
 
-    const reExportStart = performance.now();
+    phases?.enter("re_export_chains");
     persistReExportChains(db);
-    reExportChainsMs = performance.now() - reExportStart;
   }
 
   let callResolveScope: string[] | undefined;
   if (fullRebuild) {
-    const heritageStart = performance.now();
+    phases?.enter("heritage");
     const heritageRows = resolveTypeHeritage(db);
     persistTypeHeritageResolution(db, heritageRows);
-    heritageMs = performance.now() - heritageStart;
   } else if (heritageScopePaths && heritageScopePaths.length > 0) {
-    const heritageStart = performance.now();
+    phases?.enter("heritage");
     const scope = expandHeritageResolveScope(db, heritageScopePaths);
     callResolveScope = [...new Set([...scope, ...(bindingScopePaths ?? [])])];
     const heritageRows = resolveTypeHeritage(db, scope);
     persistTypeHeritageResolution(db, heritageRows);
-    heritageMs = performance.now() - heritageStart;
   }
 
   if (fullRebuild || (callResolveScope && callResolveScope.length > 0)) {
+    phases?.enter("calls");
     const callScopePaths = callResolveScope ? callResolveScope : undefined;
     runCallResolveAndSynthesis(
       db,
@@ -1395,12 +1373,11 @@ export async function indexFiles(
   // while enabled (full or incremental), so recipes never read a half-updated
   // snapshot. Skipped entirely when off: no tokenisation, no rows.
   if (config.clones.enabled) {
-    const clonesStart = performance.now();
+    phases?.enter("clones");
     const cloneStats = persistCloneDetection(db, {
       minTokens: config.clones.minTokens,
       mode: config.clones.mode,
     });
-    clonesMs = performance.now() - clonesStart;
     if (!quiet) {
       console.error(
         `[clones] ${cloneStats.groups} groups / ${cloneStats.instances} instances (mode=${config.clones.mode}, min_tokens=${config.clones.minTokens})`,
@@ -1409,7 +1386,9 @@ export async function indexFiles(
   }
 
   const elapsed = Math.round(performance.now() - startTime);
+  phases?.enter("stats");
   const stats = fetchTableStats(db);
+  phases?.enter("other");
   const parseErrorFiles = countParseErrorFiles(db);
   if (parseErrorFiles > 0) {
     const paths = db
@@ -1421,36 +1400,6 @@ export async function indexFiles(
     console.error(
       `Warning: ${parseErrorFiles} file(s) with parse errors: ${paths.join(", ")}${parseErrorFiles > paths.length ? ", ..." : ""}`,
     );
-  }
-
-  let perf: IndexPerformanceReport | undefined;
-  if (wantPerformance) {
-    const collectMs = Math.round(options?.collectMs ?? 0);
-    perf = {
-      collect_ms: collectMs,
-      parse_ms: Math.round(parseMs),
-      insert_ms: Math.round(insertMs),
-      index_create_ms: Math.round(indexCreateMs),
-      bindings_ms: Math.round(bindingsMs),
-      module_cycles_ms: Math.round(moduleCyclesMs),
-      re_export_chains_ms: Math.round(reExportChainsMs),
-      heritage_ms: Math.round(heritageMs),
-      clones_ms: Math.round(clonesMs),
-      churn_ms: 0,
-      total_ms: elapsed,
-      slowest_files: slowest,
-    };
-    // Env-var output for scripts/check-perf-baseline.ts; absent var = no-op.
-    const perfJsonPath = process.env.CODEMAP_PERFORMANCE_JSON;
-    if (perfJsonPath !== undefined && perfJsonPath !== "") {
-      try {
-        writeFileSync(perfJsonPath, JSON.stringify(perf, null, 2));
-      } catch (err) {
-        console.error(
-          `[performance] failed to write ${perfJsonPath}: ${err instanceof Error ? err.message : err}`,
-        );
-      }
-    }
   }
 
   if (fts5WasEmpty && fts5) {
@@ -1473,42 +1422,6 @@ export async function indexFiles(
     for (const [key, value] of Object.entries(stats)) {
       console.log(`  ${(key + ":").padEnd(14)}${value}`);
     }
-    if (perf) {
-      console.log(`  ───────────────────────────────────`);
-      console.log(`  Performance breakdown (ms)`);
-      console.log(`    collect:        ${perf.collect_ms}  (file glob)`);
-      console.log(`    parse:          ${perf.parse_ms}  (workers)`);
-      console.log(`    insert:         ${perf.insert_ms}  (bulk SQL)`);
-      console.log(
-        `    index_create:   ${perf.index_create_ms}  (B-tree build)`,
-      );
-      console.log(
-        `    bindings:       ${perf.bindings_ms}  (resolveBindings + persist)`,
-      );
-      console.log(
-        `    module_cycles:  ${perf.module_cycles_ms}  (persistModuleCycles)`,
-      );
-      console.log(
-        `    re_exports:     ${perf.re_export_chains_ms}  (persistReExportChains)`,
-      );
-      console.log(
-        `    heritage:       ${perf.heritage_ms}  (resolveTypeHeritage + persist)`,
-      );
-      console.log(
-        `    clones:         ${perf.clones_ms}  (persistCloneDetection)`,
-      );
-      console.log(
-        `    index_run:      ${perf.total_ms}  (parse + insert + index_create + DDL + bindings + cycles + re_exports + heritage + clones)`,
-      );
-      if (perf.slowest_files.length > 0) {
-        console.log(
-          `  Top ${perf.slowest_files.length} slowest files (parse ms)`,
-        );
-        for (const f of perf.slowest_files) {
-          console.log(`    ${String(f.parse_ms).padStart(5)}  ${f.path}`);
-        }
-      }
-    }
     console.log();
   }
 
@@ -1518,7 +1431,6 @@ export async function indexFiles(
     elapsedMs: elapsed,
     fullRebuild,
     stats,
-    performance: perf,
   };
 }
 
@@ -1572,7 +1484,7 @@ export async function targetedReindex(
   targetFiles: string[],
   quiet?: boolean,
   context = runtimeIndexContext(),
-  performanceReport?: boolean,
+  phases?: PhaseRecorder,
 ) {
   const startTime = performance.now();
   createSchema(db);
@@ -1602,7 +1514,7 @@ export async function targetedReindex(
     targetFiles,
     false,
     existingPaths,
-    { quiet, performance: performanceReport, deletedPaths: respelled },
+    { quiet, phases, deletedPaths: respelled },
     context,
   );
 }

@@ -3,7 +3,6 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -27,7 +26,7 @@ import {
 import * as workerPool from "../worker-pool";
 import { collectFiles, indexFiles, runtimeIndexContext } from "./index-engine";
 import { indexLockPath, readIndexLock } from "./index-lock";
-import type { IndexPerformanceReport } from "./types";
+import { PhaseRecorder } from "./phase-recorder";
 
 const CLI = join(import.meta.dir, "../index.ts");
 const canHideFiles = process.platform !== "win32" && process.getuid?.() !== 0;
@@ -81,12 +80,16 @@ function init(): void {
   configureResolver(getProjectRoot(), getTsconfigPath());
 }
 
-async function rebuild(db: CodemapDatabase, batchFiles: number) {
+async function rebuild(
+  db: CodemapDatabase,
+  batchFiles: number,
+  phases?: PhaseRecorder,
+) {
   return indexFiles(db, collectFiles(runtimeIndexContext()), true, undefined, {
     quiet: true,
     commit: "test",
     batchFiles,
-    performance: true,
+    phases,
   });
 }
 
@@ -249,22 +252,18 @@ describe("a full rebuild in batches", () => {
   it("reports the slowest files and the phases of all batches", async () => {
     writeLinkedProject(30);
     init();
-    const report = join(root, "perf.json");
-    const previous = process.env.CODEMAP_PERFORMANCE_JSON;
-    process.env.CODEMAP_PERFORMANCE_JSON = report;
     const stderr = spyOn(console, "error").mockImplementation(() => {});
     const db = openDb();
+    const phases = new PhaseRecorder();
+    let elapsedMs = 0;
     try {
-      await rebuild(db, 4);
+      ({ elapsedMs } = await rebuild(db, 4, phases));
     } finally {
       closeDb(db);
       stderr.mockRestore();
-      if (previous === undefined) delete process.env.CODEMAP_PERFORMANCE_JSON;
-      else process.env.CODEMAP_PERFORMANCE_JSON = previous;
+      phases.stop();
     }
-    const perf = JSON.parse(
-      readFileSync(report, "utf8"),
-    ) as IndexPerformanceReport;
+    const perf = phases.finish(elapsedMs);
     const times = perf.slowest_files.map((file) => file.parse_ms);
     expect(times).toHaveLength(10);
     expect(times).toEqual([...times].sort((a, b) => b - a));

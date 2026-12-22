@@ -101,8 +101,8 @@ Environment: CODEMAP_ROOT (same as --root), CODEMAP_STATE_DIR (same as --state-d
 Options:
   --full          Full rebuild
   --state-dir DIR State directory for codemap-managed files (default .codemap/ under root)
-  --performance   Print per-phase timing breakdown + top-10 slowest files
-                  (full rebuild only)
+  --performance   Print time and peak memory of each phase, and the 10 slowest
+                  files of a full rebuild
   --churn-since REF
                   Only count git commits after REF for file_churn ingest
                   (overrides config churn.since)

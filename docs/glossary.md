@@ -364,7 +364,7 @@ TS shape for one row of the `imports` table.
 
 ### `IndexPerformanceReport`
 
-TS shape emitted under `IndexRunStats.performance` when `--performance` is set. Nine per-phase timings (`collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `module_cycles_ms`, `re_export_chains_ms`, `heritage_ms`, `clones_ms`) + `total_ms` + top-10 slowest files. Note: `total_ms` is `indexFiles` wall-clock (parse + insert + DDL + bindings + cycles + re_exports + heritage + clones) and excludes `collect_ms`; end-to-end run wall is `collect_ms + total_ms`. Setting `CODEMAP_PERFORMANCE_JSON=<path>` dumps the report as JSON post-run.
+TS shape of the `--performance` report: the time of each phase (`<phase>_ms`), their sum `run_ms`, `total_ms`, the peak memory of each phase (`peak_memory_bytes`) and the ten slowest files. `total_ms` is the wall-clock of `indexFiles` only. Setting `CODEMAP_PERFORMANCE_JSON=<path>` saves the report as JSON. Details: [architecture.md](./architecture.md) § Performance wiring.
 
 ### `IndexResult`
 

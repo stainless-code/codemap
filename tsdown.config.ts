@@ -6,6 +6,7 @@ export default defineConfig({
   entry: [
     "src/index.ts",
     "src/index-child.ts",
+    "src/memory-sampler-worker.ts",
     "src/parse-worker-node.ts",
     "src/parse-worker.ts",
   ],
