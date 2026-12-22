@@ -192,9 +192,10 @@ describe("MCP resolution coverage — unresolvable fixture", () => {
       });
       expect(readJson(result)).toEqual([]);
       const blocks = textBlocks(result);
-      expect(blocks).toHaveLength(3);
+      expect(blocks).toHaveLength(4);
       expect(blocks[1]).toStartWith("@codemap/index_freshness\n");
       expect(blocks[2]).toStartWith("@codemap/graph_warning\n");
+      expect(blocks[3]).toStartWith("@codemap/affected_summary\n");
       expect(blocks[2]).toContain("unresolved");
     } finally {
       await server.close();
