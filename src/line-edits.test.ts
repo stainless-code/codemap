@@ -86,6 +86,15 @@ describe("claimLineEdit", () => {
     });
   });
 
+  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "refuses a present but invalid column_start (%p) instead of scanning",
+    (column) => {
+      expect(claim("a.fn() + b.fn();", "fn", "next", [], column)).toEqual({
+        kind: "not-found",
+      });
+    },
+  );
+
   it("reports already-claimed when the explicit column is already edited", () => {
     const claims: LineEditClaim[] = [
       { column_start: 2, column_end: 4, after_pattern: "next" },

@@ -378,6 +378,7 @@ function dedupeEdges(
       is_method_call: 0,
       is_constructor_call: 0,
       is_optional_chain: 0,
+      is_optional_member: 0,
       provenance: "heuristic",
     });
     perFile.set(row.file_path, count + 1);

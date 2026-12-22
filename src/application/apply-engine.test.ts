@@ -926,6 +926,34 @@ describe("applyDiffPayload", () => {
       );
     });
 
+    it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      "refuses an invalid column_start (%p) instead of scanning the line",
+      (column) => {
+        const root = tmpProject();
+        writeSource(root, "a.ts", "const foo = 1; const foo = 2;\n");
+
+        const result = applyDiffPayload({
+          rows: [
+            {
+              file_path: "a.ts",
+              line_start: 1,
+              before_pattern: "foo",
+              after_pattern: "bar",
+              column_start: column,
+            },
+          ],
+          projectRoot: root,
+          dryRun: false,
+        });
+
+        expect(result.applied).toBe(false);
+        expect(result.conflicts[0]?.reason).toBe("invalid column_start");
+        expect(readSource(root, "a.ts")).toBe(
+          "const foo = 1; const foo = 2;\n",
+        );
+      },
+    );
+
     it("still reports drift when the pattern is gone from the line", () => {
       const root = tmpProject();
       writeSource(root, "e.ts", "mine.run();\n");

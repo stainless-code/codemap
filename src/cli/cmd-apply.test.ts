@@ -402,6 +402,49 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(readFile("src/helper.ts")).toContain("function worker(");
     });
 
+    it("refuses a row whose column_start is present but invalid", async () => {
+      writeFileSync(
+        join(projectRoot, "src", "helper.ts"),
+        "export const helper = 1; const helperAgain = 2;\n",
+        "utf8",
+      );
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      const before = readFile("src/helper.ts");
+      const rowsPath = join(projectRoot, "apply-invalid-column.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+            column_start: -1,
+          },
+          {
+            file_path: "src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+            column_start: 1.5,
+          },
+        ]),
+        "utf8",
+      );
+      const r = await runCli(["apply", "--rows", rowsPath, "--yes", "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(false);
+      expect(env.conflicts.map((c: { reason: string }) => c.reason)).toEqual([
+        "invalid column_start",
+        "invalid column_start",
+      ]);
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
     it("refuses a surface-anchored row after the cited file changes (#341)", async () => {
       // Write a surface, then apply its rows verbatim: columns under `row`, the
       // anchor beside it. Surface rows need no reshaping to become apply rows.
@@ -1102,7 +1145,7 @@ export function staleOne(): number { return 2; }
     });
 
     it("renames only the optional-chain call the calls row proves at its column", async () => {
-      // R2: an `L?.fn` row needs a column-correlated `is_optional_chain = 1`
+      // R2: an `L?.fn` row needs a column-correlated `is_optional_member = 1`
       // proof. `calls` keeps one row per scope and callee, and non-call
       // property access has no fact — both get no row (documented limits).
       // In this file the outer `L?.fn(...)` is the proved call; the nested
@@ -1124,6 +1167,35 @@ export function staleOne(): number { return 2; }
         "export const b = L?.fn() + L?.fn();",
         "export const c = L?.fn;",
       ]);
+    });
+
+    it("separates optional member access from optional calls in one rename", async () => {
+      const use = [
+        'import * as L from "./lib";',
+        "export function a() { return L?.fn(); }",
+        "export function b() { return L.fn?.(); }",
+        "export function c() { return L!.fn?.(); }",
+        "export function d() { return L .fn?.(); }",
+        "export function e() { return L?.fn?.(); }",
+        "",
+      ].join("\n");
+      await renameIn({ "lib.ts": lib, "use.ts": use });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export function a() { return L?.renamed(); }",
+        "export function b() { return L.renamed?.(); }",
+        "export function c() { return L!.fn?.(); }",
+        "export function d() { return L .fn?.(); }",
+        "export function e() { return L?.renamed?.(); }",
+      ]);
+      const reindex = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reindex.exitCode).toBe(0);
+      const errors = await runCli(
+        ["query", "--json", "SELECT COUNT(*) AS n FROM parse_errors"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(errors.exitCode).toBe(0);
+      expect(JSON.parse(errors.out)).toEqual([{ n: 0 }]);
     });
 
     it("emits no row for wrap(L).fn when an unrelated L.fn() is on the same line", async () => {
