@@ -496,10 +496,13 @@ describe("churn after a scoped lookup", () => {
 
   it("still refuses imported churn that names no file of the project", () => {
     run("find-symbol-definitions", "name=target");
+    write("dist/bundle.js", "export const built = 1;\n");
     write(
       "churn.json",
       JSON.stringify([
         { file_path: "lib/x.ts", commit_count: 7, weighted_commits: 7 },
+        { file_path: "dist/bundle.js", commit_count: 7, weighted_commits: 7 },
+        { file_path: "src", commit_count: 7, weighted_commits: 7 },
       ]),
     );
     const imported = cli("ingest-churn", "churn.json", "--json");
