@@ -10,17 +10,13 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import {
-  adoptLegacyIngestedChurn,
   closeDb,
   createSchema,
-  createTables,
-  dropAll,
   getMeta,
   insertFile,
   insertFileChurn,
   META_CHURN_CONFIG_FINGERPRINT,
   META_CHURN_INDEXED_COMMIT,
-  SCHEMA_VERSION,
   setMeta,
 } from "../db";
 import { initCodemap } from "../runtime";
@@ -1516,170 +1512,6 @@ describe("ingested churn preservation", () => {
           }
         ).n,
       ).toBe(1);
-    } finally {
-      closeDb(db);
-    }
-  });
-});
-
-// #398 item 1: adoption copies the legacy rows aside before `dropAll()`, and the
-// refresh promotes every row it did not replace into the preserved (manual)
-// set, so an unreadable `churn.file` or a failed `git log` cannot lose data.
-describe("legacy churn staged across a rebuild (#398)", () => {
-  afterEach(() => {
-    rmSync(projectRoot, { recursive: true, force: true });
-  });
-
-  const insertFiles = (
-    db: ReturnType<typeof openCodemapDatabase>,
-    paths: string[],
-  ) => {
-    for (const path of paths) {
-      insertFile(db, {
-        path,
-        content_hash: path,
-        size: 10,
-        line_count: 1,
-        language: "typescript",
-        last_modified: 1,
-        indexed_at: 1,
-      });
-    }
-  };
-
-  const churnOf = (db: ReturnType<typeof openCodemapDatabase>, path: string) =>
-    db
-      .query("SELECT commit_count FROM file_churn WHERE file_path = ?")
-      .get(path);
-
-  const legacyJson = (entries: Array<[string, number]>) =>
-    JSON.stringify(
-      entries.map(([file_path, commit_count]) => ({
-        file_path,
-        commit_count,
-        weighted_commits: commit_count / 2,
-        lines_added: 7,
-        lines_removed: 2,
-        last_commit_at: null,
-        churn_trend: null,
-        computed_at: "2026-06-10T00:00:00Z",
-      })),
-    );
-
-  /** A pre-#380 index: `files` is populated and `file_churn` has no provenance. */
-  const legacyIndex = (
-    db: ReturnType<typeof openCodemapDatabase>,
-    files: string[],
-    rows: Array<[string, number]>,
-  ) => {
-    createSchema(db);
-    insertFiles(db, files);
-    db.run("ALTER TABLE file_churn DROP COLUMN source");
-    for (const [file_path, commit_count] of rows) {
-      db.run(
-        "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES (?, ?, ?, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
-        [file_path, commit_count, commit_count / 2],
-      );
-    }
-  };
-
-  /** What `indexFiles`' rebuild block does: drop, re-create, re-index `files`. */
-  const dropForRebuild = (
-    db: ReturnType<typeof openCodemapDatabase>,
-    files: string[],
-  ) => {
-    dropAll(db);
-    createTables(db);
-    setMeta(db, "schema_version", String(SCHEMA_VERSION));
-    insertFiles(db, files);
-  };
-
-  it("promotes a legacy row when churn.file becomes unreadable after the drop", () => {
-    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stage-config-"));
-    initCodemap(resolveCodemapConfig(projectRoot, undefined));
-    const configPath = join(projectRoot, "config-churn.json");
-    writeFileSync(configPath, legacyJson([["src/manual.ts", 42]]));
-
-    const db = openCodemapDatabase(":memory:");
-    try {
-      legacyIndex(db, ["src/a.ts", "src/manual.ts"], [["src/manual.ts", 42]]);
-      adoptLegacyIngestedChurn(db);
-
-      // Between adoption and the refresh the file became unreadable.
-      rmSync(configPath);
-      dropForRebuild(db, ["src/a.ts", "src/manual.ts"]);
-
-      const refreshed = refreshFileChurn(db, {
-        projectRoot,
-        mode: "full",
-        halfLifeDays: 90,
-        since: null,
-        churnFile: configPath,
-        quiet: true,
-      });
-      expect(refreshed.ok).toBe(false);
-      // The refresh rewrote nothing for it: the legacy value is promoted, and
-      // from then on it is preserved user data, not a guess.
-      expect(churnOf(db, "src/manual.ts")).toEqual({ commit_count: 42 });
-      // The caller's count includes the promoted row: it is read after the
-      // restoration, not from the (empty) derived write.
-      expect(refreshed.rowCount).toBe(1);
-      expect(
-        db
-          .query(
-            "SELECT source FROM file_churn WHERE file_path = 'src/manual.ts'",
-          )
-          .get(),
-      ).toEqual({ source: "manual" });
-      expect(
-        db
-          .query(
-            "SELECT file_path, commit_count FROM file_churn_ingest ORDER BY file_path",
-          )
-          .all(),
-      ).toEqual([{ file_path: "src/manual.ts", commit_count: 42 }]);
-      // Nothing is left pending: a second rebuild cannot promote it twice.
-      expect(
-        db
-          .query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn_legacy")
-          .get(),
-      ).toEqual({ n: 0 });
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("promotes a legacy row when git collection fails after the drop", () => {
-    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-stage-gitfail-"));
-    git(["init", "-q", "-b", "main"]);
-    git(["config", "user.email", "t@example.com"]);
-    git(["config", "user.name", "T"]);
-    git(["config", "commit.gpgsign", "false"]);
-    initCodemap(resolveCodemapConfig(projectRoot, undefined));
-    writeFileSync(join(projectRoot, "a.ts"), "export const a = 1;\n");
-    commitAll("seed");
-
-    const db = openCodemapDatabase(":memory:");
-    try {
-      legacyIndex(db, ["a.ts"], [["a.ts", 42]]);
-      adoptLegacyIngestedChurn(db);
-
-      dropForRebuild(db, ["a.ts"]);
-
-      // `git log` cannot answer after the drop: the pass writes no derived row.
-      const refreshed = refreshFileChurn(db, {
-        projectRoot,
-        mode: "full",
-        halfLifeDays: 90,
-        since: "refs/heads/no-such-ref",
-        quiet: true,
-      });
-      expect(refreshed.ok).toBe(false);
-      expect(refreshed.reason).toContain("git log failed");
-      expect(churnOf(db, "a.ts")).toEqual({ commit_count: 42 });
-      expect(
-        db.query("SELECT file_path, commit_count FROM file_churn_ingest").all(),
-      ).toEqual([{ file_path: "a.ts", commit_count: 42 }]);
     } finally {
       closeDb(db);
     }

@@ -21,7 +21,6 @@ export async function runIndexCmd(opts: {
 
   const args = opts.rest;
   const targetFiles = parseIndexFilesArgs(args);
-  const discardLegacyChurn = args.includes("--discard-legacy-churn");
   const db = openDb();
   try {
     if (targetFiles !== null) {
@@ -30,12 +29,9 @@ export async function runIndexCmd(opts: {
           console.warn(`  ${f}: non-standard extension, indexing as text`);
         }
       }
-      // `--files` upgrades to a full rebuild whenever the schema or the
-      // fingerprint says so, so the churn opt-out has to reach that route too.
       await runCodemapIndex(db, {
         mode: "files",
         files: targetFiles,
-        discardLegacyChurn,
       });
     } else {
       const fullRebuild = args.includes("--full");
@@ -43,7 +39,6 @@ export async function runIndexCmd(opts: {
       await runCodemapIndex(db, {
         mode: fullRebuild ? "full" : "incremental",
         performance: reportPerformance,
-        discardLegacyChurn,
       });
     }
   } catch (err) {

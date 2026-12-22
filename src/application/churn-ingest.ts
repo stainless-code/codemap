@@ -11,7 +11,6 @@ import {
   META_CHURN_INDEXED_COMMIT,
   pruneFileChurnOrphans,
   replaceFileChurn,
-  restoreLegacyFileChurn,
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
@@ -309,7 +308,7 @@ function tryConfigChurnFallback(
       `[churn] file_churn loaded from config churn.file: ${loaded.ingested} files`,
     );
   }
-  return finish({ ok: true, rowCount: loaded.ingested });
+  return finish({ ok: true, rowCount: countFileChurn(db) });
 }
 
 function optionalRuntimeChurnFile(): string | null {
@@ -496,47 +495,8 @@ export function ingestFileChurnFromGit(
   return finish({ ok: true, rowCount });
 }
 
-/**
- * Index-time churn refresh — git-native with config JSON fallback.
- *
- * Also the point a legacy rebuild's staged churn rejoins the index: if
- * `adoptLegacyIngestedChurn` copied a pre-#380 `file_churn` aside before
- * `dropAll()`, every row this refresh did not replace is promoted to preserved
- * (manual) user data once it returns — see `restoreLegacyFileChurn` (#398).
- */
+/** Index-time churn refresh — git-native with config JSON fallback. */
 export function refreshFileChurn(
-  db: CodemapDatabase,
-  options?: ChurnRefreshOptions,
-): ChurnIngestResult {
-  const result = refreshThenRestore(db, options);
-  // Count after the restoration: a refresh that wrote nothing (an unreadable
-  // `churn.file`, a failed `git log`) still promotes the staged legacy rows,
-  // and the caller's count must include them (#398).
-  return { ...result, rowCount: countFileChurn(db) };
-}
-
-/** The refresh itself, with staged-churn restoration on success and failure. */
-function refreshThenRestore(
-  db: CodemapDatabase,
-  options?: ChurnRefreshOptions,
-): ChurnIngestResult {
-  try {
-    return runFileChurnRefresh(db, options);
-  } finally {
-    // After the derived write, never before: a path the refresh covered must
-    // keep the refreshed value, and a path it could not cover (an include rule
-    // that dropped it, an unreadable `churn.file`, a failed `git log`) keeps its
-    // legacy value as preserved manual churn instead of losing it.
-    const kept = restoreLegacyFileChurn(db);
-    if (kept > 0) {
-      console.error(
-        `[churn] Kept ${kept} churn ${kept === 1 ? "row" : "rows"} from the older index that could not be recalculated. You don't have to do anything.`,
-      );
-    }
-  }
-}
-
-function runFileChurnRefresh(
   db: CodemapDatabase,
   options?: ChurnRefreshOptions,
 ): ChurnIngestResult {
@@ -590,7 +550,7 @@ function runFileChurnRefresh(
       }
       return {
         ok: true,
-        rowCount: loaded.ingested,
+        rowCount: countFileChurn(db),
         elapsedMs: Math.round(performance.now() - t0),
         reason: "config churn.file",
       };

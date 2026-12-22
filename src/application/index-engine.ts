@@ -13,7 +13,6 @@ import {
   createTables,
   createIndexes,
   dropAll,
-  adoptLegacyIngestedChurn,
   getMeta,
   setMeta,
   deleteFileData,
@@ -993,8 +992,6 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
-    /** `--discard-legacy-churn`: drop pre-#380 churn rows the refresh cannot rewrite. */
-    discardLegacyChurn?: boolean;
     /** Test hook for the batch size of a full rebuild. */
     batchFiles?: number;
   },
@@ -1022,9 +1019,6 @@ export async function indexFiles(
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.
     resolver.refreshModuleResolution();
-    adoptLegacyIngestedChurn(db, {
-      discardLegacyChurn: options?.discardLegacyChurn === true,
-    });
     dropAll(db);
     createTables(db);
     // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
