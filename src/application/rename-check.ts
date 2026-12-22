@@ -34,7 +34,7 @@ export interface RenameRow {
 
 export type RenameCheck = { exports: RenameExports } | { refusal: string };
 
-const RESERVED_WORDS = new Set(
+export const RESERVED_WORDS = new Set(
   `arguments await break case catch class const continue debugger default delete
   do else enum eval export extends false finally for function if implements
   import in instanceof interface let new null package private protected public

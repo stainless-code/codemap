@@ -24,6 +24,8 @@ import { applyRowsError } from "./apply-row-schema";
 import { gitSpawnEnv } from "./audit-worktree";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
+import { MIGRATE_CHECKS } from "./migrate-check";
+import type { ApplyCheck, Refusal } from "./migrate-check";
 import { readPreparedQuery } from "./query-freshness";
 import {
   getQueryRecipeCatalogEntry,
@@ -96,9 +98,10 @@ export async function runApplyFromRecipe(
     );
   }
 
-  const isBundledRename =
-    opts.recipeId === "rename-preview" &&
+  const isBundled =
     getQueryRecipeCatalogEntry(opts.recipeId)?.source === "bundled";
+  const isBundledRename = isBundled && opts.recipeId === "rename-preview";
+  const migrateCheck = isBundled ? MIGRATE_CHECKS[opts.recipeId] : undefined;
 
   const resolved = resolveRecipeParams({
     recipeId: opts.recipeId,
@@ -109,7 +112,7 @@ export async function runApplyFromRecipe(
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
-  const outcome = await readPreparedQuery<ApplyRunResult | RenameRefusal>(
+  const outcome = await readPreparedQuery<ApplyRunResult | Refusal>(
     () =>
       withQueryRows(sql, resolved.values, (rows, db) => {
         const hydrated = hydrateEditRows(rows, db, {
@@ -119,7 +122,12 @@ export async function runApplyFromRecipe(
         });
         const skippedUses = isBundledRename
           ? checkRenameRun(db, sql, resolved.values, rows, opts)
-          : [];
+          : (migrateCheck?.({
+              db,
+              projectRoot: opts.projectRoot,
+              values: resolved.values,
+              rows: rows as ApplyInputRow[],
+            }) ?? []);
         if ("refusal" in skippedUses) return skippedUses;
         const result = applyWithIndex(
           {
@@ -144,10 +152,6 @@ export async function runApplyFromRecipe(
   );
   if ("refusal" in outcome) throw new ApplyRunError(outcome.refusal);
   return outcome;
-}
-
-interface RenameRefusal {
-  refusal: string;
 }
 
 /** Paths as the index writes them: relative to the project, without `./`. */
@@ -192,7 +196,7 @@ function checkRenameRun(
   values: ResolvedRecipeParamValue[],
   rows: Record<string, unknown>[],
   opts: ApplyFromRecipeOpts,
-): SkippedUseRow[] | RenameRefusal {
+): ApplyCheck {
   const [oldName, newName, kind, inFile, tests, reExports, defineIn] = values;
   const reader = createSourceReader(opts.projectRoot);
   const context = {

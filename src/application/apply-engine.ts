@@ -179,9 +179,9 @@ export interface ApplyJsonPayload {
   files: ApplyFile[];
   conflicts: ConflictRow[];
   /**
-   * Possible uses of the renamed symbol that got no edit row (dynamic imports,
-   * nested namespaces, files with a syntax error, …). Set only by
-   * `rename-preview` recipe runs, and only when non-empty. Reporting only —
+   * Possible uses that got no edit row (dynamic imports, nested namespaces,
+   * files with a syntax error, …). Set only by the bundled rename and
+   * `migrate-*` recipes, and only when non-empty. Reporting only —
    * a skipped use never fails the run.
    */
   skipped_uses?: SkippedUseRow[];

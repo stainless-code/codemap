@@ -6,6 +6,7 @@
     "before_pattern": "TODO",
     "after_pattern": "FIXME",
     "location_kind": "marker",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 0
   }
 ]

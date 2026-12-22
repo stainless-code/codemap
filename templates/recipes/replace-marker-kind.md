@@ -23,7 +23,9 @@ actions:
 
 Marker token replacement edit rows when changing the category of tracked work.
 
-Rewrites marker line content by replacing one kind token with another (e.g. `TODO` → `FIXME`).
+Replaces one marker word with another (e.g. `TODO` → `FIXME`) at its exact column.
+
+In JavaScript and TypeScript only markers in comments change. `const TODO = 1` and `"TODO: text"` stay, although `markers-by-kind` lists them. In a file with a syntax error some comments can be missed.
 
 ```bash
 codemap query --recipe replace-marker-kind --params from_kind=TODO,to_kind=FIXME --format diff

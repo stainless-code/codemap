@@ -605,7 +605,7 @@ function renderTerminal(
   dryRun: boolean,
 ): void {
   renderOutcome(result, recipeId, dryRun);
-  for (const line of skippedUseLines(result)) console.log(line);
+  for (const line of skippedUseLines(result, recipeId)) console.log(line);
 }
 
 function renderOutcome(
@@ -658,12 +658,13 @@ function renderOutcome(
   );
 }
 
-function skippedUseLines(result: ApplyJsonPayload): string[] {
+function skippedUseLines(result: ApplyJsonPayload, recipeId: string): string[] {
   const skipped = result.skipped_uses ?? [];
   if (skipped.length === 0) return [];
   const noun = skipped.length === 1 ? "use" : "uses";
+  const change = recipeId === "rename-preview" ? "renamed" : "changed";
   return [
-    `apply: ${skipped.length} possible ${noun} not renamed — check by hand:`,
+    `apply: ${skipped.length} possible ${noun} not ${change} — check by hand:`,
     ...skipped.map((use) => `  - ${use.file_path}:${use.line_start}`),
   ];
 }
@@ -675,7 +676,7 @@ function printPromptSummary(preview: ApplyJsonPayload, recipeId: string): void {
   for (const file of preview.files) {
     console.error(`  - ${file.file_path} (${file.rows_applied} rows)`);
   }
-  for (const line of skippedUseLines(preview)) {
+  for (const line of skippedUseLines(preview, recipeId)) {
     console.error(line);
   }
   console.error("");
