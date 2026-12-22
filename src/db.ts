@@ -26,6 +26,14 @@ export const META_FTS5_ENABLED_KEY = "fts5_enabled";
  */
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
+/**
+ * `meta` key tracking the `caller_name` attribution build; mismatch forces a
+ * rebuild. v41 is unreleased (0.11.7 shipped v40), so earlier v41 builds —
+ * which lack the marker — rebuild once instead of on a SCHEMA_VERSION bump.
+ */
+export const META_CALL_ATTRIBUTION_KEY = "call_attribution";
+export const CALL_ATTRIBUTION_VALUE = "named-owner-v1";
+
 export type { CodemapDatabase };
 
 /**
@@ -1184,35 +1192,12 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
-  // Earlier v41 builds stored calls inside unnamed callbacks with
-  // caller_name '<anonymous>', which no call-graph walk can reach.
-  // SCHEMA_VERSION stays 41 because v41 is unreleased; an index holding
-  // such rows rebuilds once here instead of on a bump. Indexes without
-  // callback calls hold no '<anonymous>' rows and are already correct.
-  (db) => {
-    const tables = new Set(
-      db
-        .query<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('calls', 'evented_calls')",
-        )
-        .all()
-        .map((row) => row.name),
-    );
-    return (
-      (tables.has("calls") &&
-        db
-          .query(
-            "SELECT 1 FROM calls WHERE caller_name = '<anonymous>' LIMIT 1",
-          )
-          .get() != null) ||
-      (tables.has("evented_calls") &&
-        db
-          .query(
-            "SELECT 1 FROM evented_calls WHERE caller_name = '<anonymous>' LIMIT 1",
-          )
-          .get() != null)
-    );
-  },
+  // Earlier v41 builds attributed calls inside unnamed callbacks to
+  // '<anonymous>' and class-body calls to '<module>'; which rows differ is
+  // not decidable from the rows alone, so the marker `stampSchemaVersion`
+  // writes decides: absent or stale means rebuild once. SCHEMA_VERSION
+  // stays 41 because v41 is unreleased.
+  (db) => getMeta(db, META_CALL_ATTRIBUTION_KEY) !== CALL_ATTRIBUTION_VALUE,
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -1237,7 +1222,12 @@ export function createSchema(db: CodemapDatabase) {
 
   createTables(db);
   createIndexes(db);
+  stampSchemaVersion(db);
+}
+
+export function stampSchemaVersion(db: CodemapDatabase): void {
   setMeta(db, "schema_version", String(SCHEMA_VERSION));
+  setMeta(db, META_CALL_ATTRIBUTION_KEY, CALL_ATTRIBUTION_VALUE);
 }
 
 export function dropAll(db: CodemapDatabase) {

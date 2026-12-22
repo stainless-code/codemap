@@ -24,6 +24,7 @@ import {
   adoptLegacyIngestedChurn,
   legacyChurnRefusalMessage,
   pruneFileChurnOrphans,
+  META_CALL_ATTRIBUTION_KEY,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -305,22 +306,13 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("refuses earlier v41 indexes holding <anonymous> callers", () => {
+  it("refuses earlier v41 indexes without the call-attribution marker", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createSchema(db);
       expect(schemaNeedsRebuild(db)).toBe(false);
 
-      db.run(
-        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ["src/a.ts", "h", 1, 1, "ts", 0, 0],
-      );
-      db.run(
-        `INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ["src/a.ts", "<anonymous>", "outer.$anon_1", "helper", 1, 0, 1],
-      );
+      db.run("DELETE FROM meta WHERE key = ?", [META_CALL_ATTRIBUTION_KEY]);
 
       expect(schemaNeedsRebuild(db)).toBe(true);
       expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
