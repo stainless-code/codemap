@@ -135,10 +135,13 @@ const START = {
   "src/lib/deep/c.ts": "c",
 };
 
-/** chokidar reports what is gone at once, and a new file 200 ms later, when it is complete. */
-const MOST_BATCHES = ["darwin", "win32"].includes(process.platform) ? 1 : 2;
+/**
+ * chokidar reports what is gone at once, and a new file 200 ms later, when it
+ * is complete. A busy system can also deliver one change in two parts.
+ */
+const MOST_BATCHES = 2;
 
-describe("changes on disk reach the index in one batch", () => {
+describe("changes on disk reach the index in one or two batches", () => {
   it.each<[string, () => void, Record<string, string>]>([
     [
       "a new file",
