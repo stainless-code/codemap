@@ -114,8 +114,14 @@ function isSymbolicLink(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
-/** `linked/../x` starts in the folder that `linked` points to, so the parent is resolved by the system. */
+/**
+ * On POSIX, `linked/../x` starts in the folder that `linked` points to, so the
+ * system resolves the parent. Windows drops `linked/..` from the text first.
+ */
 function linkTarget(link: string): string {
+  if (process.platform === "win32") {
+    return resolve(dirname(link), readlinkSync(link));
+  }
   const to = readlinkSync(link);
   const raw = isAbsolute(to) ? to : `${dirname(link)}${sep}${to}`;
   const slash = Math.max(raw.lastIndexOf("/"), raw.lastIndexOf(sep));

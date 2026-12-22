@@ -529,7 +529,7 @@ describe("agents init MCP leftovers (real CLI)", () => {
     }
   });
 
-  it.skipIf(!canCreateSymlinks())(
+  it.skipIf(!canCreateSymlinks() || process.platform === "win32")(
     "refuses a link that leaves the project through a linked folder and ..",
     () => {
       const { dir, home } = makeProject();

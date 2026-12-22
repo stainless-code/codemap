@@ -1097,4 +1097,515 @@ describe("recipe edit rows match source text", () => {
       }),
     ]);
   }, 120_000);
+
+  it("stale-imports identity ignores used names and line moves, and catches unused name or source changes", async () => {
+    const root = project("edit-identity");
+    initRepo(root);
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const alsoUsed = 2;\nexport const oldUnused = 3;\n",
+    );
+    write(
+      root,
+      "src/y.ts",
+      "export const used = 1;\nexport const alsoUsed = 2;\nexport const newUnused = 3;\n",
+    );
+    write(
+      root,
+      "src/mod.ts",
+      'import { used, oldUnused } from "./lib";\nexport const v = used;\n',
+    );
+    const base = commitAll(root, "base");
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const rowsWithKeys = async (): Promise<Array<Record<string, any>>> => {
+      const result = await runCli(root, [
+        "query",
+        "--json",
+        "--with-row-keys",
+        "--recipe",
+        "stale-imports",
+        "--params",
+        "in_file=src/mod.ts",
+      ]);
+      expect(result.exitCode).toBe(0);
+      return parseJson(result);
+    };
+
+    const baseRow = (await rowsWithKeys())[0]!;
+    expect(baseRow).toMatchObject({
+      file_path: "src/mod.ts",
+      source: "./lib",
+      unused_names: '["oldUnused"]',
+      line_start: 1,
+      before_pattern: 'import { used, oldUnused } from "./lib";',
+      after_pattern: 'import { used } from "./lib";',
+    });
+    expect(JSON.parse(baseRow.row_key)).toEqual({
+      file_path: "src/mod.ts",
+      source: "./lib",
+      unused_names: '["oldUnused"]',
+    });
+    expect(Object.keys(baseRow).some((key) => key.startsWith("edit_"))).toBe(
+      false,
+    );
+    const saved = await runCli(root, [
+      "query",
+      "--json",
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/mod.ts",
+      "--save-baseline=snap",
+    ]);
+    expect(saved.exitCode).toBe(0);
+
+    write(
+      root,
+      "src/mod.ts",
+      '// moved\nimport { used as renamed, alsoUsed, oldUnused } from "./lib";\nexport const v = renamed + alsoUsed;\n',
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    const movedRow = (await rowsWithKeys())[0]!;
+    expect(movedRow.line_start).toBe(2);
+    expect(movedRow.row_key).toBe(baseRow.row_key);
+
+    writeStateConfig(root, {
+      gates: [
+        {
+          name: "stale imports",
+          recipe: "stale-imports",
+          params: { in_file: "src/mod.ts" },
+          scope: "introduced",
+          level: "error",
+          max: 0,
+        },
+      ],
+    });
+    const sameGate = await runCli(root, ["gate", "--base", base, "--json"]);
+    expect(sameGate.exitCode).toBe(0);
+    expect(
+      parseJson<{ gates: Array<{ count: number }> }>(sameGate).gates[0]?.count,
+    ).toBe(0);
+    const sameBaseline = parseJson<{
+      added: unknown[];
+      removed: unknown[];
+      current_row_count: number;
+    }>(
+      await runCli(root, [
+        "query",
+        "--json",
+        "--recipe",
+        "stale-imports",
+        "--params",
+        "in_file=src/mod.ts",
+        "--baseline=snap",
+      ]),
+    );
+    expect(sameBaseline.added).toEqual([]);
+    expect(sameBaseline.removed).toEqual([]);
+    expect(sameBaseline.current_row_count).toBe(1);
+
+    write(
+      root,
+      "src/mod.ts",
+      '// moved\nimport { used as renamed, alsoUsed, newUnused } from "./y";\nexport const v = renamed + alsoUsed;\n',
+    );
+    commitAll(root, "replace unused source and name");
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    const replacedRow = (await rowsWithKeys())[0]!;
+    expect(replacedRow).toMatchObject({
+      file_path: "src/mod.ts",
+      source: "./y",
+      unused_names: '["newUnused"]',
+      line_start: 2,
+    });
+    expect(replacedRow.row_key).not.toBe(baseRow.row_key);
+
+    const gate = await runCli(root, ["gate", "--base", base, "--json"]);
+    expect(gate.exitCode).toBe(1);
+    const gateRows = parseJson<{
+      gates: Array<{ count: number; rows: Array<Record<string, any>> }>;
+    }>(gate).gates[0]!.rows;
+    expect(gateRows).toHaveLength(1);
+    expect(gateRows[0]).toMatchObject({
+      file_path: "src/mod.ts",
+      source: "./y",
+      unused_names: '["newUnused"]',
+      before_pattern:
+        'import { used as renamed, alsoUsed, newUnused } from "./y";',
+      after_pattern: 'import { used as renamed, alsoUsed } from "./y";',
+    });
+    expect(
+      Object.keys(gateRows[0]!).some((key) => key.startsWith("edit_")),
+    ).toBe(false);
+
+    const diff = parseJson<{
+      current_row_count: number;
+      added: Array<Record<string, any>>;
+      removed: Array<Record<string, any>>;
+    }>(
+      await runCli(root, [
+        "query",
+        "--json",
+        "--recipe",
+        "stale-imports",
+        "--params",
+        "in_file=src/mod.ts",
+        "--baseline=snap",
+      ]),
+    );
+    expect(diff.current_row_count).toBe(1);
+    expect(diff.added).toHaveLength(1);
+    expect(diff.removed).toHaveLength(1);
+    expect(diff.added[0]).toMatchObject({
+      source: "./y",
+      unused_names: '["newUnused"]',
+    });
+    expect(diff.removed[0]).toMatchObject({
+      source: "./lib",
+      unused_names: '["oldUnused"]',
+    });
+    for (const row of [...diff.added, ...diff.removed]) {
+      expect(Object.keys(row).some((key) => key.startsWith("edit_"))).toBe(
+        false,
+      );
+    }
+    const summary = parseJson<{
+      current_row_count: number;
+      added: number;
+      removed: number;
+    }>(
+      await runCli(root, [
+        "query",
+        "--json",
+        "--recipe",
+        "stale-imports",
+        "--params",
+        "in_file=src/mod.ts",
+        "--baseline=snap",
+        "--summary",
+      ]),
+    );
+    expect(summary).toMatchObject({
+      current_row_count: diff.current_row_count,
+      added: diff.added.length,
+      removed: diff.removed.length,
+    });
+  }, 120_000);
+
+  it("gate rows carry the surface ids, verify, and apply from a gate row with BOM preserved", async () => {
+    const root = project("edit-gate-ids");
+    initRepo(root);
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const oldUnused = 2;\nexport const newUnused = 3;\n",
+    );
+    write(
+      root,
+      "src/base.ts",
+      'import { used, oldUnused } from "./lib";\nexport const base = used;\n',
+    );
+    const base = commitAll(root, "base");
+    write(
+      root,
+      "src/new.ts",
+      '\uFEFFimport { used, newUnused } from "./lib";\nexport const added = used;\n',
+    );
+    commitAll(root, "head");
+    writeStateConfig(root, {
+      gates: [
+        {
+          name: "stale imports",
+          recipe: "stale-imports",
+          scope: "introduced",
+          level: "error",
+          max: 0,
+        },
+      ],
+    });
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const surfacePath = join(root, "surface.json");
+    const surfaceResult = await runCli(root, [
+      "query",
+      "--json",
+      "--recipe",
+      "stale-imports",
+      "--surface",
+      surfacePath,
+    ]);
+    expect(surfaceResult.exitCode).toBe(0);
+    const surface = JSON.parse(readFileSync(surfacePath, "utf8")) as {
+      rows: Array<{
+        signal_id: string;
+        evidence_hash: string;
+        row: Record<string, any>;
+      }>;
+    };
+    const gateResult = await runCli(root, ["gate", "--base", base, "--json"]);
+    expect(gateResult.exitCode).toBe(1);
+    const gateRow = parseJson<{
+      gates: Array<{ rows: Array<Record<string, any>> }>;
+    }>(gateResult).gates[0]!.rows.find(
+      (row) => row.file_path === "src/new.ts",
+    )!;
+    expect(gateRow).toBeDefined();
+    expect(gateRow.before_pattern).toBe(
+      '\uFEFFimport { used, newUnused } from "./lib";',
+    );
+    expect(gateRow.after_pattern).toBe('\uFEFFimport { used } from "./lib";');
+    expect(Object.keys(gateRow).some((key) => key.startsWith("edit_"))).toBe(
+      false,
+    );
+    const surfaceRow = surface.rows.find(
+      (row) => row.row.file_path === "src/new.ts",
+    )!;
+    expect(gateRow.signal_id).toBe(surfaceRow.signal_id);
+    expect(gateRow.evidence_hash).toBe(surfaceRow.evidence_hash);
+    expect(surfaceRow.row).not.toHaveProperty("edit_kind");
+    expect(surfaceRow.row).not.toHaveProperty("edit_payload");
+
+    const verify = await runCli(root, [
+      "verify",
+      "--surface",
+      surfacePath,
+      "--cite",
+      gateRow.signal_id,
+      "--json",
+    ]);
+    expect(verify.exitCode).toBe(0);
+    expect(
+      parseJson<{ citations: Array<{ status: string }> }>(verify),
+    ).toMatchObject({ citations: [{ status: "valid" }] });
+
+    const rowFile = join(root, ".codemap", "gate-row.json");
+    writeFileSync(rowFile, JSON.stringify([gateRow]), "utf8");
+    const applied = await runCli(root, [
+      "apply",
+      "--rows",
+      rowFile,
+      "--yes",
+      "--json",
+    ]);
+    expect(applied.exitCode).toBe(0);
+    expect(
+      parseJson<{ applied: boolean; conflicts: unknown[] }>(applied),
+    ).toMatchObject({ applied: true, conflicts: [] });
+    const updated = read(root, "src/new.ts");
+    expect(updated).toBe(
+      '\uFEFFimport { used } from "./lib";\nexport const added = used;\n',
+    );
+    expect(updated.match(/\uFEFF/g)?.length).toBe(1);
+    assertParses("src/new.ts", updated);
+  }, 120_000);
+
+  it("stale-imports supports import attributes and keeps a line-1 BOM", async () => {
+    const root = project("edit-attrs-bom");
+    write(
+      root,
+      "src/lib.ts",
+      "export default function def() { return 0; }\nexport const used = 1;\nexport const unused = 2;\n",
+    );
+    write(
+      root,
+      "src/attr-all.ts",
+      'import data from "./lib" with { type: "json" };\nexport const attrAll = 1;\n',
+    );
+    write(
+      root,
+      "src/attr-mixed.ts",
+      'import { used, unused } from "./lib" with { type: "json" };\nexport const attrMixed = used;\n',
+    );
+    write(
+      root,
+      "src/bom-mixed.ts",
+      '\uFEFFimport { used, unused } from "./lib";\nexport const bomMixed = used;\n',
+    );
+    write(
+      root,
+      "src/bom-all.ts",
+      '\uFEFFimport { unused } from "./lib";\nexport const bomAll = 1;\n',
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const rows = await recipeRows(root, "stale-imports", "in_file=src/");
+    const byFile = new Map(rows.map((row) => [row.file_path, row]));
+    expect(byFile.get("src/attr-all.ts")).toMatchObject({
+      source: "./lib",
+      unused_names: '["data"]',
+      after_pattern: "",
+    });
+    expect(byFile.get("src/attr-mixed.ts")?.after_pattern).toBe(
+      'import { used } from "./lib" with { type: "json" };',
+    );
+    expect(byFile.get("src/bom-mixed.ts")).toMatchObject({
+      source: "./lib",
+      unused_names: '["unused"]',
+      before_pattern: '\uFEFFimport { used, unused } from "./lib";',
+      after_pattern: '\uFEFFimport { used } from "./lib";',
+    });
+    expect(byFile.get("src/bom-all.ts")?.after_pattern).toBe("\uFEFF");
+
+    const applied = await runCli(root, [
+      "apply",
+      "stale-imports",
+      "--params",
+      "in_file=src/",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(applied.exitCode).toBe(0);
+    expect(
+      parseJson<{ conflicts: unknown[]; applied: boolean }>(applied),
+    ).toMatchObject({ conflicts: [], applied: true });
+    expect(read(root, "src/attr-all.ts")).toBe("\nexport const attrAll = 1;\n");
+    expect(read(root, "src/attr-mixed.ts")).toBe(
+      'import { used } from "./lib" with { type: "json" };\nexport const attrMixed = used;\n',
+    );
+    expect(read(root, "src/bom-mixed.ts")).toBe(
+      '\uFEFFimport { used } from "./lib";\nexport const bomMixed = used;\n',
+    );
+    const bomAll = read(root, "src/bom-all.ts");
+    expect(bomAll.startsWith("\uFEFF")).toBe(true);
+    expect(bomAll).not.toContain("import");
+    for (const rel of [
+      "src/attr-all.ts",
+      "src/attr-mixed.ts",
+      "src/bom-mixed.ts",
+      "src/bom-all.ts",
+    ]) {
+      assertParses(rel, read(root, rel));
+    }
+  }, 120_000);
+
+  it("add-jsdoc-deprecated identity, invalid replacement and trailing CRLF line", async () => {
+    const root = project("jsdoc-identity");
+    write(root, "src/a.ts", "export function alpha() { return 1; }\n");
+    write(
+      root,
+      "src/crlf.ts",
+      "const x = 1;\r\nexport function lastFn() { return x; }",
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const rowsWithKeys = async (
+      name: string,
+      replacement = "next",
+    ): Promise<Array<Record<string, any>>> => {
+      const result = await runCli(root, [
+        "query",
+        "--json",
+        "--with-row-keys",
+        "--recipe",
+        "add-jsdoc-deprecated",
+        "--params",
+        `name=${name},replacement=${replacement}`,
+      ]);
+      expect(result.exitCode).toBe(0);
+      return parseJson(result);
+    };
+
+    const original = (await rowsWithKeys("alpha"))[0]!;
+    expect(original).toMatchObject({
+      file_path: "src/a.ts",
+      name: "alpha",
+      line_start: 1,
+    });
+    expect(JSON.parse(original.row_key)).toEqual({
+      file_path: "src/a.ts",
+      name: "alpha",
+    });
+    expect(Object.keys(original).some((key) => key.startsWith("edit_"))).toBe(
+      false,
+    );
+
+    write(
+      root,
+      "src/a.ts",
+      "const pad = 1;\n\nexport function alpha() { return 1; }\n",
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    const moved = (await rowsWithKeys("alpha"))[0]!;
+    expect(moved.line_start).toBe(3);
+    expect(moved.row_key).toBe(original.row_key);
+
+    const invalid = await rowsWithKeys("alpha", "bad */ code");
+    expect(invalid).toEqual([]);
+    const invalidApply = await runCli(root, [
+      "apply",
+      "add-jsdoc-deprecated",
+      "--params",
+      "name=alpha,replacement=bad */ code",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(invalidApply.exitCode).toBe(0);
+    expect(
+      parseJson<{ summary: { rows: number }; conflicts: unknown[] }>(
+        invalidApply,
+      ),
+    ).toMatchObject({ summary: { rows: 0 }, conflicts: [] });
+    expect(read(root, "src/a.ts")).not.toContain("@deprecated");
+
+    const crlfApply = await runCli(root, [
+      "apply",
+      "add-jsdoc-deprecated",
+      "--params",
+      "name=lastFn,replacement=next",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(crlfApply.exitCode).toBe(0);
+    const crlf = read(root, "src/crlf.ts");
+    expect(crlf).toBe(
+      "const x = 1;\r\n/** @deprecated Use next */\r\nexport function lastFn() { return x; }",
+    );
+    expect(crlf.replaceAll("\r\n", "")).not.toContain("\n");
+    assertParses("src/crlf.ts", crlf);
+  }, 120_000);
+
+  it("a project recipe overriding stale-imports with the same internal columns is not filled from disk", async () => {
+    const root = project("edit-override-columns");
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const unused = 2;\n",
+    );
+    write(
+      root,
+      "src/mod.ts",
+      'import { used, unused } from "./lib";\nexport const v = used;\n',
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    const rawRow = {
+      file_path: "src/mod.ts",
+      line_start: 1,
+      line_end: 1,
+      source: "./fake",
+      unused_names: '["fake"]',
+      edit_kind: "line",
+      edit_payload: "not-json",
+      location_kind: "import_line",
+      chain_depth: 0,
+    };
+    write(
+      root,
+      ".codemap/recipes/stale-imports.sql",
+      `SELECT '${rawRow.file_path}' AS file_path, ${rawRow.line_start} AS line_start, ${rawRow.line_end} AS line_end, '${rawRow.source}' AS source, '${rawRow.unused_names}' AS unused_names, '${rawRow.edit_kind}' AS edit_kind, 'not-json' AS edit_payload, '${rawRow.location_kind}' AS location_kind, ${rawRow.chain_depth} AS chain_depth`,
+    );
+    const overridden = await runCli(root, [
+      "query",
+      "--json",
+      "--recipe",
+      "stale-imports",
+    ]);
+    expect(overridden.exitCode).toBe(0);
+    expect(parseJson(overridden)).toEqual([rawRow]);
+  }, 120_000);
 });

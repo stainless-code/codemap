@@ -46,11 +46,26 @@ marked AS (
     END AS is_unused
   FROM specifiers s
 ),
+ordered AS (
+  SELECT * FROM marked
+  ORDER BY import_id, file_path, line, specifier_column_start
+),
+unused AS (
+  SELECT import_id, file_path, line, json_group_array(local_name) AS unused_names
+  FROM (
+    SELECT import_id, file_path, line, local_name
+    FROM marked
+    WHERE is_unused = 1
+    ORDER BY import_id, file_path, line, local_name
+  )
+  GROUP BY import_id, file_path, line
+),
 grouped AS (
   SELECT
     file_path,
     line,
     import_id,
+    MAX(source) AS source,
     COUNT(*) AS sib_count,
     SUM(is_unused) AS unused_count,
     json_group_array(
@@ -60,19 +75,24 @@ grouped AS (
         'end', specifier_column_end,
         'unused', is_unused
       )
-      ORDER BY specifier_column_start
     ) AS edit_payload
-  FROM marked
+  FROM ordered
   GROUP BY import_id, file_path, line
 )
 SELECT
-  file_path,
-  line AS line_start,
-  line AS line_end,
-  CASE WHEN unused_count = sib_count THEN 'line' ELSE 'import' END AS edit_kind,
-  edit_payload,
-  CASE WHEN unused_count = sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
+  g.file_path,
+  g.line AS line_start,
+  g.line AS line_end,
+  g.source,
+  u.unused_names,
+  CASE WHEN g.unused_count = g.sib_count THEN 'line' ELSE 'import' END AS edit_kind,
+  g.edit_payload,
+  CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
   0 AS chain_depth
-FROM grouped
-WHERE unused_count > 0
-ORDER BY file_path, line;
+FROM grouped g
+JOIN unused u
+  ON u.import_id = g.import_id
+ AND u.file_path = g.file_path
+ AND u.line = g.line
+WHERE g.unused_count > 0
+ORDER BY g.file_path, g.line;

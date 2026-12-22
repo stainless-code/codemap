@@ -172,7 +172,6 @@ function evaluateGate(
         invalid: boolean;
         rows: unknown[];
       } => {
-        const fileHashes = getFileHashesForRows(db, found);
         let selected: unknown[] = found;
         if (baseRows !== undefined) {
           const identity =
@@ -197,19 +196,19 @@ function evaluateGate(
         if (!selected.every(isGateRow)) {
           return { invalid: true, rows: selected };
         }
+        const hydrated = hydrateEditRows(selected, db, {
+          recipeId: recipe,
+          root,
+        });
         const withIds = withSignalIds({
-          rows: selected,
+          rows: hydrated,
           recipeId: recipe ?? null,
           sql,
           params: signalParams,
           identity: signalIdentity,
-          fileHashes,
+          fileHashes: getFileHashesForRows(db, hydrated),
         });
-        const hydrated = hydrateEditRows(withIds, db, {
-          recipeId: recipe,
-          root,
-        });
-        return { invalid: false, rows: hydrated };
+        return { invalid: false, rows: withIds };
       },
     );
     invalidRows = evaluated.invalid;

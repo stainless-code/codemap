@@ -2,6 +2,7 @@ import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
 import { readUtf8WithinProjectRoot } from "../path-containment";
 import { getProjectRoot } from "../runtime";
+import { getQueryRecipeCatalogEntry } from "./query-recipes";
 
 export interface HydrateEditRowsOpts {
   recipeId?: string | null | undefined;
@@ -38,11 +39,15 @@ const STALE_BEFORE = "\u0000codemap-stale-row";
 function editRecipe(
   recipeId: string | null | undefined,
 ): EditRecipe | undefined {
-  return recipeId !== null &&
-    recipeId !== undefined &&
-    EDIT_RECIPES.has(recipeId)
-    ? (recipeId as EditRecipe)
-    : undefined;
+  if (
+    recipeId === null ||
+    recipeId === undefined ||
+    !EDIT_RECIPES.has(recipeId) ||
+    getQueryRecipeCatalogEntry(recipeId)?.source !== "bundled"
+  ) {
+    return undefined;
+  }
+  return recipeId as EditRecipe;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -99,13 +104,18 @@ function positiveInteger(value: unknown): number | undefined {
     : undefined;
 }
 
+function fileEol(source: string): LineInfo["eol"] {
+  const newline = source.indexOf("\n");
+  return newline > 0 && source[newline - 1] === "\r" ? "\r\n" : "\n";
+}
+
 function lineAt(source: string, lineNumber: number): LineInfo | undefined {
   const raw = source.split("\n")[lineNumber - 1];
   if (raw === undefined) return undefined;
   if (raw.endsWith("\r")) {
     return { text: raw.slice(0, -1), eol: "\r\n" };
   }
-  return { text: raw, eol: "\n" };
+  return { text: raw, eol: fileEol(source) };
 }
 
 function jsdocAfter(
@@ -118,6 +128,8 @@ function jsdocAfter(
   if (
     typeof prefix !== "string" ||
     prefix.length === 0 ||
+    /[\r\n]/.test(prefix) ||
+    (prefix.endsWith(" */") ? prefix.slice(0, -3) : prefix).includes("*/") ||
     typeof column !== "number" ||
     !Number.isInteger(column) ||
     column < 0 ||
@@ -188,7 +200,7 @@ function parseSpecifiers(
 }
 
 function importStatementAloneOnLine(line: string): boolean {
-  let i = 0;
+  let i = line.startsWith("\uFEFF") ? 1 : 0;
   while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
   if (!line.startsWith("import", i)) return false;
   const afterKeyword = line[i + 6];
@@ -241,6 +253,44 @@ function importStatementAloneOnLine(line: string): boolean {
       }
       if (!closed) return false;
       while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+      const attributeKeyword = ["with", "assert"].find((keyword) => {
+        if (!line.startsWith(keyword, i)) return false;
+        const after = line[i + keyword.length];
+        return after === undefined || !/[A-Za-z0-9_$]/.test(after);
+      });
+      if (attributeKeyword !== undefined) {
+        i += attributeKeyword.length;
+        while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+        if (line[i] !== "{") return false;
+        i++;
+        let attributeDepth = 1;
+        while (i < line.length && attributeDepth > 0) {
+          const chInAttributes = line[i]!;
+          if (chInAttributes === '"' || chInAttributes === "'") {
+            i++;
+            let attributeClosed = false;
+            while (i < line.length) {
+              if (line[i] === "\\") {
+                i += 2;
+                continue;
+              }
+              if (line[i] === chInAttributes) {
+                attributeClosed = true;
+                i++;
+                break;
+              }
+              i++;
+            }
+            if (!attributeClosed) return false;
+            continue;
+          }
+          if (chInAttributes === "{") attributeDepth++;
+          if (chInAttributes === "}") attributeDepth--;
+          i++;
+        }
+        if (attributeDepth !== 0) return false;
+        while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
+      }
       if (line[i] === ";") i++;
       while (i < line.length && (line[i] === " " || line[i] === "\t")) i++;
       return i === line.length;
@@ -345,7 +395,7 @@ function staleImportsAfter(
   if (unused.length === 0) return null;
   if (kind === "line") {
     if (kept.length !== 0) return null;
-    return "";
+    return line.startsWith("\uFEFF") ? "\uFEFF" : "";
   }
   if (kept.length === 0) return null;
   const after = removeImportSpecifiers(line, specs);

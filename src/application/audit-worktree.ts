@@ -10,7 +10,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { schemaNeedsRebuild } from "../db";
 import { isEphemeralMode } from "../runtime";
+import { openCodemapDatabase } from "../sqlite-db";
 
 /**
  * Strip GIT_* env vars before spawning a git command.
@@ -75,6 +77,17 @@ export type WorktreeError =
   /** Mode refusal: this run cannot materialise a base snapshot at all. */
   | { error: string; code: "ephemeral-refused" };
 
+function shallowHistoryHint(projectRoot: string): string {
+  const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    env: gitSpawnEnv(),
+  });
+  return shallow.status === 0 && shallow.stdout.trim() === "true"
+    ? " This clone has shallow history, so older refs may be missing; fetch the rest with `git fetch --unshallow`, then retry."
+    : "";
+}
+
 /**
  * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
  * Returns `{error, code}` on failure (no git, ref not found, etc.).
@@ -99,11 +112,12 @@ export function resolveSha(
   );
   if (out.status !== 0) {
     const stderr = out.stderr.toString().trim();
+    const shallowHint = shallowHistoryHint(projectRoot);
     return {
       code: "ref-unresolved",
       error: `codemap audit: --base: cannot resolve "${ref}" to a commit${
         stderr ? ` (${stderr})` : ""
-      }.`,
+      }.${shallowHint}`,
     };
   }
   return { sha: out.stdout.toString().trim() };
@@ -122,7 +136,7 @@ export function resolveMergeBase(
   if (result.status !== 0) {
     return {
       code: "ref-unresolved",
-      error: `--base: cannot find a merge base for "${ref}" and HEAD.`,
+      error: `--base: cannot find a merge base for "${ref}" and HEAD.${shallowHistoryHint(projectRoot)}`,
     };
   }
   return { sha: result.stdout.toString().trim() };
@@ -151,12 +165,19 @@ export function lookupCacheEntry(
   const worktreePath = join(opts.projectRoot, CACHE_DIR_NAME, sha);
   const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
-  return {
-    worktreePath,
-    dbPath,
-    sha,
-    indexedAt: statSync(dbPath).mtimeMs,
-  };
+  let indexedAt: number;
+  try {
+    indexedAt = statSync(dbPath).mtimeMs;
+    const db = openCodemapDatabase(dbPath, true);
+    try {
+      if (schemaNeedsRebuild(db)) return undefined;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return undefined;
+  }
+  return { worktreePath, dbPath, sha, indexedAt };
 }
 
 export interface PopulateOpts extends WorktreeCacheOpts {
@@ -282,12 +303,24 @@ async function populateWorktreeAndUse<T>(
       // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
       if (winner !== undefined) return use(winner);
-      // Unexpected: rename failed AND no winner present. Surface a clean
-      // error rather than poisoning subsequent runs.
-      return {
-        code: "worktree-add-failed",
-        error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
-      };
+      // The existing slot is unusable (an older schema or damaged DB):
+      // replace it with the fresh extraction.
+      if (existsSync(finalPath)) {
+        removeWorktree(finalPath);
+        try {
+          renameSync(tmpPath, finalPath);
+          cleanup = false;
+        } catch {
+          const replacement = lookupCacheEntry(opts.sha, opts);
+          if (replacement !== undefined) return use(replacement);
+        }
+      }
+      if (cleanup) {
+        return {
+          code: "worktree-add-failed",
+          error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
+        };
+      }
     }
   } finally {
     if (cleanup && existsSync(tmpPath)) {

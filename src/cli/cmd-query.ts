@@ -975,14 +975,17 @@ Flags:
                           Snapshot the result rows to the query_baselines table inside \`<state-dir>/index.db\`
                           (default \`.codemap/index.db\`; no parallel JSON files; survives --full and SCHEMA bumps).
                           for later --baseline diffs. Name defaults to the --recipe id; ad-hoc SQL
-                          must pass an explicit =<name>. Stores SQL, rows, row count, current git
+                          must pass an explicit =<name>. Stores SQL, filled rows, row count, current git
                           HEAD (when available), and a timestamp. Re-saving with the same name
                           overwrites in place. Survives --full and SCHEMA_VERSION rebuilds.
   --baseline[=<name>]     Diff the current result against the saved baseline of the same name.
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
-                          JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
-                          Recipe actions, when defined, attach to the added rows only.
+                          declared recipe identity columns (line moves and used-name edits do not
+                          count) or exact JSON.stringify(row) when none are declared; no fuzzy
+                          "changed" category. Baselines for stale-imports or add-jsdoc-deprecated
+                          saved before identity columns existed must be saved again. Recipe
+                          actions, when defined, attach to the added rows only.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
@@ -1241,6 +1244,7 @@ export async function runQueryCmd(opts: {
         bindValues: bindValues.values,
         recipeId: opts.recipeId,
         root: getProjectRoot(),
+        adHoc: opts.recipeId === undefined,
         rows,
       });
       if (code === 0) recipeQuerySucceeded = true;
@@ -1323,6 +1327,7 @@ export async function runQueryCmd(opts: {
           recipeActions,
           recipeId: opts.recipeId,
           bindValues: bindValues.values,
+          adHoc: opts.recipeId === undefined,
         });
         if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
         return;
@@ -1705,7 +1710,10 @@ function runSaveBaseline(opts: {
 }) {
   let rows: unknown[];
   try {
-    rows = queryRows(opts.sql, opts.bindValues);
+    rows = queryRows(opts.sql, opts.bindValues, {
+      recipeId: opts.recipeId,
+      root: getProjectRoot(),
+    });
   } catch (err) {
     emitErrorMaybeJson(
       err instanceof Error ? err.message : String(err),
@@ -1763,6 +1771,7 @@ function runBaselineDiff(opts: {
   recipeActions: ReadonlyArray<unknown> | undefined;
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
+  adHoc?: boolean;
 }) {
   const result = compareQueryBaseline({
     baselineName: opts.baselineName,
@@ -1773,6 +1782,7 @@ function runBaselineDiff(opts: {
     recipeActions: opts.recipeActions,
     recipeId: opts.recipeId,
     root: getProjectRoot(),
+    adHoc: opts.adHoc === true,
   });
 
   if ("error" in result) {

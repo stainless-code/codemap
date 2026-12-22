@@ -50,6 +50,8 @@ export interface ExecuteQueryOpts {
   /** Present only for recipe runs; ties edit-row hydration to the recipe that ran. */
   recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
+  /** User-supplied ad-hoc SQL (not a recipe): enables read-only error translation. */
+  adHoc?: boolean;
   root: string;
 }
 
@@ -161,6 +163,7 @@ function executeQueryOnDb(
         err instanceof Error ? err.message : String(err),
         db,
         opts.sql,
+        { adHoc: opts.adHoc === true },
       ),
     };
   }

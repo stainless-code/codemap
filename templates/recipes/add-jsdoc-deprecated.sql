@@ -12,6 +12,7 @@ target_symbols AS (
 )
 SELECT
   s.file_path,
+  s.name,
   s.line_start,
   s.line_start AS line_end,
   'jsdoc' AS edit_kind,
