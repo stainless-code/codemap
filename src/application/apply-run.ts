@@ -13,6 +13,7 @@ import type {
   SkippedUseRow,
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
+import { gitSpawnEnv } from "./audit-worktree";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
 import {
@@ -42,6 +43,8 @@ export interface ApplyFromRecipeOpts {
   force: boolean;
   yes: boolean;
   ttyConfirmed?: boolean;
+  /** When set, refuse before writing if a file to be edited has uncommitted changes. */
+  commitMessage?: string;
 }
 
 export async function runApplyFromRecipe(
@@ -86,6 +89,12 @@ export async function runApplyFromRecipe(
   return readPreparedQuery(
     () =>
       withQueryRows(sql, resolved.values, (rows, db) => {
+        if (opts.commitMessage !== undefined && !opts.dryRun) {
+          assertCommittableClean(
+            opts.projectRoot,
+            rows.map((row) => row.file_path),
+          );
+        }
         const skippedUses = isBundledRename
           ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
           : [];
@@ -104,11 +113,19 @@ export interface ApplyFromRowsOpts {
   projectRoot: string;
   rows: Record<string, unknown>[];
   dryRun: boolean;
+  /** When set, refuse before writing if a file to be edited has uncommitted changes. */
+  commitMessage?: string;
 }
 
 export async function runApplyFromRows(
   opts: ApplyFromRowsOpts,
 ): Promise<ApplyRunResult> {
+  if (opts.commitMessage !== undefined && !opts.dryRun) {
+    assertCommittableClean(
+      opts.projectRoot,
+      opts.rows.map((row) => row.file_path),
+    );
+  }
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
     return { payload: applyDiffPayload(opts) };
@@ -152,12 +169,14 @@ export async function runApplyFromDiffText(opts: {
   projectRoot: string;
   diffText: string;
   dryRun: boolean;
+  commitMessage?: string;
 }): Promise<ApplyRunResult> {
   const rows = parseUnifiedDiffToRows(opts.diffText);
   return runApplyFromRows({
     projectRoot: opts.projectRoot,
     rows,
     dryRun: opts.dryRun,
+    commitMessage: opts.commitMessage,
   });
 }
 
@@ -234,6 +253,7 @@ export async function runApplyUntilEmpty(opts: {
   yes: boolean;
   maxPasses: number;
   ttyConfirmed?: boolean;
+  commitMessage?: string;
 }): Promise<ApplyRunResult> {
   const touchedAcrossPasses = new Map<string, ApplyFile>();
   let last: ApplyRunResult = {
@@ -283,6 +303,7 @@ export async function runApplyUntilEmpty(opts: {
       force: opts.force,
       yes: opts.yes,
       ttyConfirmed: opts.ttyConfirmed,
+      commitMessage: opts.commitMessage,
     });
     collectSkippedUses(last.payload);
     if (last.payload.conflicts.length > 0) {
@@ -333,6 +354,7 @@ export async function runApplyUntilEmpty(opts: {
       force: opts.force,
       yes: opts.yes,
       ttyConfirmed: opts.ttyConfirmed,
+      commitMessage: opts.commitMessage,
     });
     collectSkippedUses(last.payload);
     if (last.payload.conflicts.length > 0) {
@@ -377,6 +399,51 @@ export async function runApplyUntilEmpty(opts: {
     passes: opts.maxPasses,
     terminated_by: "cap",
   };
+}
+
+/**
+ * Tracked paths among `filePaths` with uncommitted changes (staged or
+ * unstaged). Untracked files do not count: committing a touched new file is
+ * the requested operation, and `git add` stages it whole anyway. Empty
+ * outside a git repo: the commit step reports that itself.
+ */
+export function uncommittedFiles(
+  projectRoot: string,
+  filePaths: readonly string[],
+): string[] {
+  const wanted = [...new Set(filePaths.filter((f) => f.length > 0))];
+  if (wanted.length === 0) return [];
+  const out = spawnSync(
+    "git",
+    ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--", ...wanted],
+    { cwd: projectRoot, encoding: "utf8", env: gitSpawnEnv() },
+  );
+  if (out.status !== 0) return [];
+  const dirty = new Set<string>();
+  const records = out.stdout.split("\0");
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i]!;
+    if (record.length < 4) continue;
+    const xy = record.slice(0, 2);
+    if (xy === "  " || xy === "??") continue;
+    dirty.add(record.slice(3));
+    if (xy.includes("R") || xy.includes("C")) i++;
+  }
+  return wanted.filter((f) => dirty.has(f));
+}
+
+function assertCommittableClean(
+  projectRoot: string,
+  filePaths: readonly unknown[],
+): void {
+  const dirty = uncommittedFiles(
+    projectRoot,
+    filePaths.filter((f): f is string => typeof f === "string"),
+  );
+  if (dirty.length === 0) return;
+  throw new ApplyRunError(
+    `codemap apply: --commit stages whole files, so it cannot run while a file it edits has uncommitted changes. Commit or stash your changes in ${dirty.join(", ")} first, or omit --commit.`,
+  );
 }
 
 /** Git commit after apply when payload is commit-safe (no partial fixpoint). */
@@ -432,7 +499,10 @@ export function gitCommitAppliedFiles(opts: {
     { cwd: opts.projectRoot, encoding: "utf8" },
   );
   if (commit.status !== 0) {
-    return `git commit failed: ${commit.stderr || commit.stdout || "unknown error"}`;
+    const detail =
+      commit.stderr || commit.stdout || `git exited with code ${commit.status}`;
+    const files = opts.filePaths.join(", ");
+    return `git commit failed: ${detail} The applied edits are still in the working tree and staged. Keep them with \`git commit -m "${opts.message}" -- ${files}\` after fixing the cause, or undo with \`git restore --staged -- ${files}\` and \`git checkout -- ${files}\`.`;
   }
   return undefined;
 }

@@ -126,7 +126,7 @@ codemap apply rename-preview \
   --yes --commit "refactor: rename foo → bar"
 ```
 
-`--until-empty` loops apply → reindex → repeat until no rows (or `--max-passes`). `--commit` runs `git add` on touched files + commit after a clean apply.
+`--until-empty` loops apply → reindex → repeat until no rows (or `--max-passes`). `--commit` runs `git add` on touched files + commit after a clean apply. It refuses before writing anything when a file it would edit already has uncommitted (staged or unstaged) changes, so your own lines in those files are never swept into the commit; commit or stash them first, or omit `--commit`. If the commit itself fails (for example a hook), the edits stay in the working tree staged, and the error says how to keep or undo them.
 
 ## MCP twins
 

@@ -20,6 +20,7 @@ import {
 } from "bun:test";
 import { execSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1912,6 +1913,104 @@ export function staleOne(): number { return 2; }
       });
       expect(log.trim()).toBe("codemap: rename helper to worker");
       expect(readFile("src/helper.ts")).toContain("function worker()");
+    });
+
+    async function dirtyHelperAndReindex(stage: boolean): Promise<void> {
+      const path = join(projectRoot, "src", "helper.ts");
+      writeFileSync(
+        path,
+        `${readFileSync(path, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      if (stage) {
+        execSync("git add -- src/helper.ts", {
+          cwd: projectRoot,
+          env: gitSpawnEnv(),
+          stdio: "ignore",
+        });
+      }
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+    }
+
+    const renameCommitArgs = [
+      "apply",
+      "rename-preview",
+      "--params",
+      "old=helper,new=worker",
+      "--yes",
+      "--json",
+    ];
+
+    it("refuses --commit when a touched file has unstaged user changes", async () => {
+      await dirtyHelperAndReindex(false);
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+      const log = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(log.trim().split("\n").length).toBe(1);
+    });
+
+    it("refuses --commit when a touched file has staged user changes", async () => {
+      await dirtyHelperAndReindex(true);
+      const before = readFile("src/helper.ts");
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFile("src/helper.ts")).toBe(before);
+    });
+
+    it("applies to a dirty touched file when --commit is not passed", async () => {
+      await dirtyHelperAndReindex(false);
+
+      const r = await runCli(renameCommitArgs, { CODEMAP_ROOT: projectRoot });
+
+      expect(r.exitCode).toBe(0);
+      const edited = readFile("src/helper.ts");
+      expect(edited).toContain("function worker()");
+      expect(edited).toContain("// user edit");
+    });
+
+    it("reports state and exit code when the commit hook fails silently", async () => {
+      const hookPath = join(projectRoot, ".git", "hooks", "pre-commit");
+      writeFileSync(hookPath, "#!/bin/sh\nexit 3\n", "utf8");
+      chmodSync(hookPath, 0o755);
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.error).toContain("code 1");
+      expect(env.error).not.toContain("unknown error");
+      expect(env.error).toContain("staged");
+      expect(env.error).toContain("git restore --staged");
+      expect(readFile("src/helper.ts")).toContain("function worker()");
+      const staged = execSync("git diff --cached --name-only", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      });
+      expect(staged).toContain("src/helper.ts");
     });
   });
 });
