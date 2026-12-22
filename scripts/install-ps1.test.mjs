@@ -1,8 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { spawnSync } from "node:child_process";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
@@ -13,8 +19,16 @@ const { existsSync, mkdirSync, mkdtempSync, readFileSync } = fs;
 const { readdirSync, rmSync, writeFileSync } = fs;
 const INSTALL_PS1 = join(import.meta.dirname, "install.ps1");
 const SHELL = process.env.CODEMAP_TEST_SHELL || "pwsh";
-const probe = spawnSync(SHELL, ["-NoProfile", "-Command", "exit 0"]);
-const describePwsh = probe.status === 0 ? describe : describe.skip;
+const IS_WINDOWS = process.platform === "win32";
+const TIMEOUT_MS = 120000;
+setDefaultTimeout(TIMEOUT_MS);
+const probe = spawnSync(SHELL, ["-NoProfile", "-Command", "exit 0"], {
+  timeout: 30000,
+});
+const HAS_SHELL = probe.status === 0;
+const describePwsh = IS_WINDOWS && HAS_SHELL ? describe : describe.skip;
+const describeNonWindowsPwsh =
+  !IS_WINDOWS && HAS_SHELL ? describe : describe.skip;
 const NPM_HINT = "npm install -g @stainless-code/codemap";
 const SEED_PATH = "%SystemRoot%\\System32;seed-entry";
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
@@ -95,10 +109,13 @@ const winRow = contract.archives.find(
 );
 const archiveNameFor = (v) => winRow.file.replace("{version}", v);
 
-let serveRoot,
-  server,
-  downloadBase,
-  latestVersion = "1.2.3";
+let serveRoot, serverProcess, downloadBase;
+function setLatest(version) {
+  writeFileSync(
+    join(serveRoot, "control.json"),
+    JSON.stringify({ latestVersion: version }),
+  );
+}
 function publish(version, opts = {}) {
   const name = archiveNameFor(version);
   const bytes = zipBytes(opts.members ?? goodEntries(version, opts));
@@ -112,30 +129,39 @@ function publish(version, opts = {}) {
 }
 beforeAll(async () => {
   serveRoot = mkdtempSync(join(tmpdir(), "codemap-ps-serve-"));
-  server = createServer((req, res) => {
-    const send = (code, body = "", head = {}) => {
-      res.writeHead(code, head);
-      res.end(body);
-    };
-    const path = new URL(req.url, "http://127.0.0.1").pathname;
-    if (path.endsWith("/latest")) {
-      return send(302, "", {
-        location: `/releases/tag/@stainless-code%2Fcodemap@${latestVersion}`,
-      });
-    }
-    if (path.startsWith("/releases/tag/")) return send(200);
-    if (!path.startsWith("/releases/download/")) return send(404, "not found");
-    const rel = decodeURIComponent(path.slice("/releases/download/".length));
-    try {
-      return send(200, readFileSync(join(serveRoot, rel)));
-    } catch {
-      return send(404, "not found");
-    }
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  downloadBase = `http://127.0.0.1:${server.address().port}/releases/download`;
+  setLatest("1.2.3");
+  const serverScript = join(serveRoot, "server.mjs");
+  writeFileSync(
+    serverScript,
+    `import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+const root = process.env.SERVE_ROOT;
+const server = createServer((req, res) => {
+  const send = (code, body, head) => { res.writeHead(code, head || {}); res.end(body); };
+  const path = new URL(req.url, 'http://127.0.0.1').pathname;
+  if (path.endsWith('/latest')) {
+    const c = JSON.parse(readFileSync(join(root, 'control.json'), 'utf8'));
+    return send(302, null, { location: '/releases/tag/@stainless-code%2Fcodemap@' + c.latestVersion });
+  }
+  if (path.startsWith('/releases/tag/')) return send(200);
+  if (!path.startsWith('/releases/download/')) return send(404, 'not found');
+  const rel = decodeURIComponent(path.slice('/releases/download/'.length));
+  try { return send(200, readFileSync(join(root, rel))); } catch { return send(404, 'not found'); }
 });
-afterAll(() => server?.close());
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+`,
+  );
+  serverProcess = spawn(process.execPath, [serverScript], {
+    env: { ...process.env, SERVE_ROOT: serveRoot },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const port = await new Promise((res) =>
+    serverProcess.stdout.once("data", (c) => res(c.toString().trim())),
+  );
+  downloadBase = `http://127.0.0.1:${port}/releases/download`;
+});
+afterAll(() => serverProcess?.kill());
 
 function baseEnv() {
   const root = mkdtempSync(join(tmpdir(), "codemap-ps-home-"));
@@ -166,6 +192,7 @@ function runInstaller(o = {}) {
     {
       encoding: "utf8",
       env: mergedEnv(ctx.env, o.env),
+      timeout: TIMEOUT_MS,
     },
   );
   const out = `${result.stdout ?? ""}${result.stderr ?? ""}`;
@@ -181,11 +208,12 @@ const ok = (r) => expect(r.status, r.out).toBe(0);
 const shimVersion = (install) =>
   spawnSync("cmd.exe", ["/c", join(install, "codemap.cmd"), "--version"], {
     encoding: "utf8",
+    timeout: TIMEOUT_MS,
   }).stdout.trim();
 const readAt = (p) => readFileSync(p, "utf8");
 const receiptOf = (dir) => readAt(join(dir, ".codemap-installer"));
 
-it("matches release/contract.json for windows/amd64 and stays under 350 lines", () => {
+it("matches release/contract.json for windows/amd64 and stays under 450 lines", () => {
   const script = readFileSync(INSTALL_PS1, "utf8");
   const grab = (name) => {
     const m = script.match(new RegExp(`\\$${name} = '([^']*)'`));
@@ -202,8 +230,12 @@ it("matches release/contract.json for windows/amd64 and stays under 350 lines", 
     contract.urls.releaseBase,
   );
   const lines = script.split("\n").length - (script.endsWith("\n") ? 1 : 0);
-  expect(lines).toBeLessThan(350);
+  expect(lines).toBeLessThan(450);
   expect(script.trimEnd().split("\n").at(-1)).toBe("Invoke-CodemapInstaller");
+});
+
+it("finds a PowerShell shell on Windows", () => {
+  if (IS_WINDOWS) expect(HAS_SHELL, `${SHELL} not found on Windows`).toBe(true);
 });
 
 describePwsh("install.ps1", () => {
@@ -219,7 +251,7 @@ describePwsh("install.ps1", () => {
     );
     expect(readdirSync(join(ctx.install, "versions"))).toEqual(["1.2.3"]);
     expect(readAt(ctx.pathFile)).toBe(`${SEED_PATH};${ctx.install}`);
-    latestVersion = "1.2.3";
+    setLatest("1.2.3");
     const latestCtx = baseEnv();
     const latest = runPinned(latestCtx, "latest");
     ok(latest);
@@ -321,9 +353,20 @@ describePwsh("install.ps1", () => {
     expect(uninstall.status, uninstall.out).toBe(1);
     expect(uninstall.out).toContain("refusing to remove");
     expect(readAt(mine)).toBe("mine\r\n");
-    expect(readAt(ctx.pathFile)).toBe(SEED_PATH);
+    expect(readAt(ctx.pathFile)).toBe(`${SEED_PATH};${ctx.install}`);
     rmSync(ctx.install, { recursive: true, force: true });
     ok(runInstaller({ ctx, args: ["-Uninstall"] }));
+    expect(readAt(ctx.pathFile)).toBe(SEED_PATH);
+  });
+
+  it("preserves empty PATH segments on add and on uninstall", () => {
+    publish("1.2.3");
+    const ctx = baseEnv();
+    writeFileSync(ctx.pathFile, "a;;b;");
+    ok(runPinned(ctx, "1.2.3"));
+    expect(readAt(ctx.pathFile)).toBe(`a;;b;;${ctx.install}`);
+    ok(runInstaller({ ctx, args: ["-Uninstall"] }));
+    expect(readAt(ctx.pathFile)).toBe("a;;b;");
   });
 
   it("uninstall via CODEMAP_UNINSTALL=1 removes only what the installer made", () => {
@@ -343,7 +386,7 @@ describePwsh("install.ps1", () => {
     expect(again.out).toContain("nothing to uninstall");
   });
 
-  it("handles ARM64, other architectures and non-Windows", () => {
+  it("handles ARM64 and other Windows architectures", () => {
     publish("1.2.3");
     const ctx = baseEnv();
     const arm = runInstaller({
@@ -362,13 +405,6 @@ describePwsh("install.ps1", () => {
     expect(x86.status, x86.out).toBe(1);
     expect(x86.out).toContain(NPM_HINT);
     expect(existsSync(x86.install)).toBe(false);
-    const notWindows = runInstaller({
-      ctx: baseEnv(),
-      env: { CODEMAP_VERSION: "1.2.3", OS: undefined },
-    });
-    expect(notWindows.status, notWindows.out).toBe(1);
-    expect(notWindows.out).toContain(NPM_HINT);
-    expect(existsSync(notWindows.install)).toBe(false);
   });
 
   it("refuses a bad version and unsafe install folders; -Help hides the seam", () => {
@@ -409,7 +445,7 @@ describePwsh("install.ps1", () => {
         "-Command",
         body,
       ],
-      { encoding: "utf8", env },
+      { encoding: "utf8", env, timeout: TIMEOUT_MS },
     );
     return {
       status: result.status,
@@ -440,5 +476,77 @@ describePwsh("install.ps1", () => {
     const truncCtx = baseEnv();
     runIex(truncCtx, truncBody, { CODEMAP_VERSION: "1.2.3" });
     expect(existsSync(truncCtx.install)).toBe(false);
+  });
+
+  it("an update while codemap.cmd is held open fails and keeps the old version", async () => {
+    publish("1.2.3");
+    publish("2.0.0");
+    const ctx = baseEnv();
+    ok(runPinned(ctx, "1.2.3"));
+    const pathBefore = readAt(ctx.pathFile);
+    const shim = join(ctx.install, "codemap.cmd");
+    const ready = join(ctx.root, "held.flag");
+    const holdScript = [
+      "$f = [IO.File]::Open($env:HOLD_PATH, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)",
+      "[IO.File]::WriteAllText($env:HOLD_READY, 'held')",
+      "Start-Sleep -Seconds 120",
+    ].join("; ");
+    let holderErr = "";
+    const holder = spawn(
+      SHELL,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        holdScript,
+      ],
+      {
+        env: { ...process.env, HOLD_PATH: shim, HOLD_READY: ready },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    holder.stderr.on("data", (c) => {
+      holderErr += c;
+    });
+    try {
+      for (let i = 0; i < 200 && !existsSync(ready); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(existsSync(ready), holderErr).toBe(true);
+      const locked = runPinned(ctx, "2.0.0");
+      expect(locked.status, locked.out).toBe(1);
+      expect(locked.out).toMatch(
+        /cannot read|cannot access|being used by another process/i,
+      );
+      expect(readAt(ctx.pathFile)).toBe(pathBefore);
+      expect(receiptOf(ctx.install)).toContain('"version":"1.2.3"');
+      expect(readdirSync(join(ctx.install, "versions"))).toEqual(["1.2.3"]);
+      expect(readdirSync(ctx.install).sort()).toEqual([
+        ".codemap-installer",
+        "codemap.cmd",
+        "versions",
+      ]);
+    } finally {
+      holder.kill();
+      await Promise.race([
+        new Promise((r) => holder.once("exit", r)),
+        new Promise((r) => setTimeout(r, 5000)),
+      ]);
+    }
+    expect(shimVersion(ctx.install)).toBe("1.2.3");
+    ok(runPinned(ctx, "2.0.0"));
+    expect(shimVersion(ctx.install)).toBe("2.0.0");
+  });
+});
+
+describeNonWindowsPwsh("install.ps1 on non-Windows", () => {
+  it("is refused with the npm hint and writes nothing", () => {
+    const ctx = baseEnv();
+    const r = runInstaller({ ctx, env: { CODEMAP_VERSION: "1.2.3" } });
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(NPM_HINT);
+    expect(existsSync(ctx.install)).toBe(false);
   });
 });

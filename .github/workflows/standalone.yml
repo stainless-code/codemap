@@ -33,7 +33,7 @@ jobs:
         run: |
           targets='.archives[] | select(.goos == "linux" and .goarch == "amd64")'
           if [ "$RELEASE" = true ] || ! git diff --quiet HEAD^1 -- \
-            package.json release scripts/build-standalone.ts scripts/standalone scripts/install.sh scripts/install.ps1 scripts/install-ps1.test.mjs bun.lock .github/workflows/standalone.yml; then
+            package.json release scripts/build-standalone.ts scripts/standalone/install-smoke.ps1 scripts/standalone scripts/install.sh scripts/install.ps1 scripts/install-ps1.test.mjs bun.lock .github/workflows/standalone.yml; then
             targets='.archives[]'
           fi
           echo "archives=$(jq -c "[$targets]" release/contract.json)" | tee -a "$GITHUB_OUTPUT"
@@ -95,57 +95,27 @@ jobs:
         run: bun test --isolate scripts/install-ps1.test.mjs
 
       - name: PowerShell installer tests (Windows PowerShell 5.1)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           CODEMAP_TEST_SHELL: powershell
         run: bun test --isolate scripts/install-ps1.test.mjs
 
       - name: Install the real archive with install.ps1 (PowerShell 7), index, uninstall
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         env:
           CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli-ps7
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-          $archive = (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*_windows_amd64.zip").Path
-          & scripts/install.ps1 -Archive $archive
-          $install = $env:CODEMAP_INSTALL; $codemap = Join-Path $install 'codemap.cmd'
-          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains $install) { throw 'user PATH missing the install folder' }
-          $version = ((& $codemap --version) -join "`n").Trim(); if ($archive -notlike "*_$version_*") { throw "archive does not report $version" }
-          $project = Join-Path $env:RUNNER_TEMP 'ps-project'; New-Item -ItemType Directory -Force -Path (Join-Path $project 'src') | Out-Null
-          Set-Content (Join-Path $project 'src/a.ts') 'export function a() { return 1; }'
-          Set-Content (Join-Path $project 'src/b.ts') 'import { a } from "./a"; export function b() { return a(); }'
-          Set-Location $project; & $codemap --full; if ($LASTEXITCODE -ne 0) { throw "codemap --full failed $LASTEXITCODE" }
-          $count = ((& $codemap query --json 'SELECT COUNT(*) AS files FROM files') -join "`n").Trim(); if ($count -ne '[{"files":2}]') { throw "expected 2 files, got $count" }
-          & scripts/install.ps1 -Uninstall
-          if (Test-Path $codemap) { throw 'uninstall left codemap.cmd' }
-          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -contains $install) { throw 'uninstall left the PATH entry' }
+        run: scripts/standalone/install-smoke.ps1 -ProjectName ps-project
 
       - name: Install the real archive with install.ps1 (Windows PowerShell 5.1), index, uninstall
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
         env:
           CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli-ps51
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-          $archive = (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*_windows_amd64.zip").Path
-          & scripts/install.ps1 -Archive $archive
-          $install = $env:CODEMAP_INSTALL; $codemap = Join-Path $install 'codemap.cmd'
-          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains $install) { throw 'user PATH missing the install folder' }
-          $version = ((& $codemap --version) -join "`n").Trim(); if ($archive -notlike "*_$version_*") { throw "archive does not report $version" }
-          $project = Join-Path $env:RUNNER_TEMP 'ps-project51'; New-Item -ItemType Directory -Force -Path (Join-Path $project 'src') | Out-Null
-          Set-Content (Join-Path $project 'src/a.ts') 'export function a() { return 1; }'
-          Set-Content (Join-Path $project 'src/b.ts') 'import { a } from "./a"; export function b() { return a(); }'
-          Set-Location $project; & $codemap --full; if ($LASTEXITCODE -ne 0) { throw "codemap --full failed $LASTEXITCODE" }
-          $count = ((& $codemap query --json 'SELECT COUNT(*) AS files FROM files') -join "`n").Trim(); if ($count -ne '[{"files":2}]') { throw "expected 2 files, got $count" }
-          & scripts/install.ps1 -Uninstall
-          if (Test-Path $codemap) { throw 'uninstall left codemap.cmd' }
-          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -contains $install) { throw 'uninstall left the PATH entry' }
+        run: scripts/standalone/install-smoke.ps1 -ProjectName ps-project51
 
       - name: Hand over the archive
-        if: inputs.release
+        if: ${{ inputs.release && success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: standalone-${{ matrix.archive.goos }}-${{ matrix.archive.goarch }}
