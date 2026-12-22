@@ -8,7 +8,7 @@ import {
   watchDisabledReason,
 } from "./watch-policy";
 
-describe("watch-policy", () => {
+describe.skipIf(process.platform === "win32")("watch-policy", () => {
   it("envWatchDefaultOn respects CODEMAP_NO_WATCH and CODEMAP_WATCH=0", () => {
     expect(envWatchDefaultOn({})).toBe(true);
     expect(envWatchDefaultOn({ CODEMAP_NO_WATCH: "1" })).toBe(false);

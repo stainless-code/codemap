@@ -2,10 +2,12 @@ import { existsSync } from "node:fs";
 import { stdin as input } from "node:process";
 
 import {
+  affectedMaxDepth,
   executeAffectedTests,
   joinChangedPaths,
   normalizeChangedPathList,
   resolveAffectedChangedPaths,
+  summarizeAffected,
 } from "../application/affected-engine";
 import {
   readPreparedQuery,
@@ -29,6 +31,8 @@ export interface AffectedOpts {
   testGlob: string | undefined;
   maxDepth: number | undefined;
   json: boolean;
+  /** Print `{matches, summary}` instead of the row array. Needs `json`. */
+  withSummary?: boolean | undefined;
   /**
    * Read the existing index and never write it: no scoped index, no refresh,
    * and no recipe-recency bump. Mirrors `codemap query --no-auto-index`.
@@ -51,7 +55,7 @@ export async function readChangedPathsFromStdin(): Promise<string[]> {
 }
 
 export function printAffectedCmdHelp(): void {
-  console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--no-auto-index] [--json] [<path>...]
+  console.log(`Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
 List test files transitively impacted by changed source files (reverse BFS on
 \`dependencies\`). Output is file paths only — CI composes the runner command.
@@ -73,6 +77,10 @@ Flags:
                         anything else refuses with the \`codemap --full\` hint, and
                         a missing index is reported instead of created.
   --json                Emit JSON array of {test_path, impact_depth, actions?}.
+  --with-summary        With --json, emit {matches, summary} instead: the same
+                        rows, plus {tests, max_depth_reached, terminated_by,
+                        coverage}. terminated_by is "depth" when max_depth left
+                        files unvisited, else "exhausted".
   --help, -h            Show this help.
 
 Examples:
@@ -81,6 +89,7 @@ Examples:
   codemap affected src/lib/cache.ts --json
   codemap affected --params test_glob='src/**/__tests__/*' --json
   codemap affected src/lib/cache.ts --no-auto-index --json
+  codemap affected --changed-since origin/main --json --with-summary
 `);
 }
 
@@ -95,6 +104,7 @@ export function parseAffectedRest(rest: string[]):
       testGlob: string | undefined;
       maxDepth: number | undefined;
       json: boolean;
+      withSummary?: true | undefined;
       noAutoIndex: true | undefined;
     } {
   if (rest[0] !== "affected") {
@@ -110,6 +120,7 @@ export function parseAffectedRest(rest: string[]):
   let testGlob: string | undefined;
   let maxDepth: number | undefined;
   let json = false;
+  let withSummary: true | undefined;
   let noAutoIndex: true | undefined;
   const positionalPaths: string[] = [];
 
@@ -121,6 +132,10 @@ export function parseAffectedRest(rest: string[]):
     }
     if (a === "--json") {
       json = true;
+      continue;
+    }
+    if (a === "--with-summary") {
+      withSummary = true;
       continue;
     }
     if (a === "--no-auto-index") {
@@ -194,6 +209,13 @@ export function parseAffectedRest(rest: string[]):
     };
   }
 
+  if (withSummary === true && !json) {
+    return {
+      kind: "error",
+      message: "codemap affected: --with-summary requires --json.",
+    };
+  }
+
   return {
     kind: "run",
     stdin,
@@ -202,6 +224,7 @@ export function parseAffectedRest(rest: string[]):
     testGlob,
     maxDepth,
     json,
+    withSummary,
     noAutoIndex,
   };
 }
@@ -240,6 +263,11 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
       return;
     }
     assertIndexExistsForReadOnlyRun(opts);
+    // The summary looks one hop past the cap, so a scoped index covers it too.
+    const planDepth =
+      opts.withSummary === true
+        ? affectedMaxDepth(opts.maxDepth) + 1
+        : opts.maxDepth;
     await readPreparedQuery(
       (freshness) => {
         reportQueryFreshness(freshness);
@@ -249,7 +277,7 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
         scope: buildRecipeScope("affected-tests", {
           changed_files: joinChangedPaths(opts.changedPaths),
           ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
-          ...(opts.maxDepth !== undefined ? { max_depth: opts.maxDepth } : {}),
+          ...(planDepth !== undefined ? { max_depth: planDepth } : {}),
         }),
         ...(opts.noAutoIndex === true ? { noAutoIndex: true } : {}),
       },
@@ -301,7 +329,18 @@ function runRecipeAndPrintRows(opts: AffectedOpts): void {
   }
 
   if (opts.json) {
-    console.log(JSON.stringify(rows));
+    const payload =
+      opts.withSummary === true
+        ? {
+            matches: rows,
+            summary: summarizeAffected({
+              changedPaths: opts.changedPaths,
+              maxDepth: opts.maxDepth,
+              tests: rows.length,
+            }),
+          }
+        : rows;
+    console.log(JSON.stringify(payload));
     return;
   }
 
@@ -354,6 +393,7 @@ export async function runAffectedFromParsed(opts: {
     testGlob: opts.parsed.testGlob,
     maxDepth: opts.parsed.maxDepth,
     json: opts.parsed.json,
+    withSummary: opts.parsed.withSummary,
     noAutoIndex: opts.parsed.noAutoIndex,
   });
 }

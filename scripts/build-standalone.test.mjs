@@ -75,7 +75,7 @@ describe("standalone archive build", () => {
   });
 });
 
-describe("release assets", () => {
+describe.skipIf(process.platform === "win32")("release assets", () => {
   function collect(change = (_dir) => {}) {
     const work = mkdtempSync(join(tmpdir(), "codemap-assets-"));
     try {

@@ -31,6 +31,7 @@ LEFT JOIN suppressions sup
   AND sup.recipe_id IN ('untested-and-dead', 'coverage-confirmed-dead')
   AND (sup.line_number = 0 OR sup.line_number = s.line_start)
 WHERE s.kind = 'function'
+  AND s.body_line_count IS NOT NULL
   AND s.is_exported = 1
   AND NOT EXISTS (
     SELECT 1 FROM calls
