@@ -14,6 +14,7 @@ import {
 } from "../db";
 import {
   loadBindingIndexContext,
+  mergedNamespaceOfSignature,
   resolveExportedSymbol,
   resolveNameAtSite,
   resolveNamespaceValueMember,
@@ -140,10 +141,13 @@ function resolveOneCall(
       name: receiver,
       scope_local_id: callScopeLocalId(db, call),
     });
-    const receiverSymbol =
+    const boundSymbol =
       binding.resolved_symbol_id == null
         ? undefined
         : ctx.symbolsById(binding.resolved_symbol_id);
+    const receiverSymbol =
+      boundSymbol &&
+      (mergedNamespaceOfSignature(ctx, boundSymbol) ?? boundSymbol);
     if (receiverSymbol?.kind !== "namespace")
       return { resolved: false, queue: false };
     // A scoped run indexes the importer only; the namespace's declaring file

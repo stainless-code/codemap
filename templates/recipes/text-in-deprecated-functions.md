@@ -11,6 +11,8 @@ Deprecated functions in marker-bearing files with low coverage when triaging mai
 
 **Demonstrates the FTS5 composability advantage** that ripgrep can't match: full-text content search (`source_fts MATCH 'TODO OR FIXME OR HACK'`) JOINed with structural metadata (`symbols.doc_comment` for `@deprecated`) AND coverage data (`coverage.coverage_pct`) in one SQL statement. ripgrep would produce a list of file paths that the agent would then have to JOIN with `symbols` / `coverage` in JS — the round-trip cost is real.
 
+Functions without a body, such as `declare function`, are left out.
+
 **Returns empty when FTS5 is disabled** (`source_fts` virtual table is empty). Enable via either of:
 
 - `.codemap/config.ts` → `export default defineConfig({ fts5: true })` then run `codemap --full`.
