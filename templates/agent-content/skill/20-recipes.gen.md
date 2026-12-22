@@ -1,3 +1,8 @@
+---
+topic: recipe-catalog
+when: Look up recipe ids, params, and descriptions.
+---
+
 <!--
   Generated recipe-catalog section — body replaced at fetch time with the
   live bundled catalog. Fallback below is used only when the renderer is

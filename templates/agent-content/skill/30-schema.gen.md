@@ -1,3 +1,8 @@
+---
+topic: schema
+when: Look up table DDL from the live index schema.
+---
+
 <!--
   Generated schema section — body replaced at fetch time with live DDL from
   the indexed database. Fallback below is used only when the renderer is

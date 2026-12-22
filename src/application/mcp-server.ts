@@ -13,7 +13,7 @@ import {
   initCodemap,
 } from "../runtime";
 import { AFFECTED_SUMMARY_MCP_PREFIX } from "./affected-engine";
-import { assembleMcpInstructions } from "./agent-content";
+import { assembleMcpInstructions, listSkillTopics } from "./agent-content";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import {
   formatIndexFreshnessMcpBlock,
@@ -584,8 +584,22 @@ function registerResources(server: McpServer): void {
     server,
     "skill",
     "codemap://skill",
-    "Full text of the assembled codemap skill. Agents that don't preload the skill at session start can fetch it here.",
+    "Topic index of the codemap skill (same as `codemap skill`): one line per topic with when to fetch it and how. Fetch one topic at `codemap://skill/<topic>` or the full skill at `codemap://skill/full`.",
   );
+  registerStaticResource(
+    server,
+    "skill-full",
+    "codemap://skill/full",
+    "Full text of the assembled codemap skill (same as `codemap skill --full`).",
+  );
+  for (const topic of listSkillTopics()) {
+    registerStaticResource(
+      server,
+      `skill-${topic.id}`,
+      `codemap://skill/${topic.id}`,
+      `Codemap skill topic \`${topic.id}\`: ${topic.when}`,
+    );
+  }
   registerStaticResource(
     server,
     "rule",
@@ -596,7 +610,7 @@ function registerResources(server: McpServer): void {
     server,
     "mcp-instructions",
     "codemap://mcp-instructions",
-    "MCP initialize tool-selection playbook (operational guidance only; full catalog in codemap://skill).",
+    "MCP initialize tool-selection playbook (operational guidance only; skill topic index in codemap://skill).",
   );
 
   // codemap://recipes/{id} — one recipe (template form). Payload includes

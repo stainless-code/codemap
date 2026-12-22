@@ -1,15 +1,18 @@
 /**
- * Server-side source of the "full" skill / rule markdown that
- * `codemap skill` / `codemap rule` and `codemap://skill` /
- * `codemap://rule` return. Lives at `templates/agent-content/<kind>/*.md`
+ * Server-side source of the skill / rule markdown that `codemap skill`
+ * (topic index, one topic, or full), `codemap skill --full`,
+ * `codemap rule`, and `codemap://skill` / `codemap://skill/<topic>` /
+ * `codemap://skill/full` / `codemap://rule` return. Lives at
+ * `templates/agent-content/<kind>/*.md`
  * — separate from `templates/agents/{rules,skills}/` because the latter
  * is written to consumer disk by `agents init`, while these stay inside
  * the published package and feed the live fetch surface.
  *
  * Section files are concatenated in lexical name order (joined with a
  * blank line), so a numeric prefix (`00-`, `10-`, `20-`) controls
- * section order. Future bullets replace the single `00-full.md` files
- * with multiple sections, including `*.gen.md` ones generated from the
+ * section order. For `skill`, each section file is one topic and
+ * declares `topic:` + `when:` frontmatter that drives the index and
+ * per-topic resources. `*.gen.md` sections are generated from the
  * live recipe catalog / schema DDL.
  */
 
@@ -27,10 +30,10 @@ export type AgentContentKind = "skill" | "rule";
  * Bump when the shape of the pointer files in
  * `templates/agents/{rules/codemap,skills/codemap/SKILL}.md` changes
  * (frontmatter schema, fetch instructions, etc.) — not when the
- * full content served by `codemap skill` / `codemap rule` changes.
+ * content served by `codemap skill` / `codemap rule` changes.
  * Should fire roughly once a year, not per release.
  */
-export const EXPECTED_POINTER_VERSION = 1;
+export const EXPECTED_POINTER_VERSION = 2;
 
 /** Root directory containing per-kind subdirs (`skill/`, `rule/`). */
 export function resolveAgentContentDir(): string {
@@ -77,6 +80,95 @@ function isGeneratedSection(kind: AgentContentKind, name: string): boolean {
   return name.endsWith(".gen.md") && `${kind}/${name}` in RENDERERS;
 }
 
+const SKILL_TOPIC_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+const RESERVED_SKILL_TOPIC_IDS = new Set(["full"]);
+
+interface SkillSectionSource {
+  name: string;
+  id: string;
+  when: string;
+  body: string;
+}
+
+function parseFrontmatter(
+  raw: string,
+): { lines: string[]; body: string } | undefined {
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0] !== "---") return undefined;
+  const end = lines.indexOf("---", 1);
+  if (end === -1) return undefined;
+  return {
+    lines: lines.slice(1, end),
+    body: lines.slice(end + 1).join("\n"),
+  };
+}
+
+function parseSkillSection(name: string, raw: string): SkillSectionSource {
+  const frontmatter = parseFrontmatter(raw);
+  if (frontmatter === undefined) {
+    throw new Error(
+      `codemap: skill section "${name}" needs frontmatter with topic and when.`,
+    );
+  }
+  let id: string | undefined;
+  let when: string | undefined;
+  const kept: string[] = [];
+  for (const line of frontmatter.lines) {
+    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (match?.[1] === "topic") {
+      id = match[2]!.trim();
+      continue;
+    }
+    if (match?.[1] === "when") {
+      when = match[2]!.trim();
+      continue;
+    }
+    kept.push(line);
+  }
+  if (
+    id === undefined ||
+    !SKILL_TOPIC_ID_RE.test(id) ||
+    RESERVED_SKILL_TOPIC_IDS.has(id)
+  ) {
+    throw new Error(
+      `codemap: skill section "${name}" needs a lowercase topic id (reserved: full).`,
+    );
+  }
+  if (when === undefined || when.length === 0) {
+    throw new Error(
+      `codemap: skill section "${name}" needs a one-line when summary.`,
+    );
+  }
+  const body =
+    kept.length > 0
+      ? `---\n${kept.join("\n")}\n---\n${frontmatter.body}`
+      : frontmatter.body.replace(/^\n+/, "");
+  return { name, id, when, body };
+}
+
+function loadSkillSections(): SkillSectionSource[] {
+  const dir = join(resolveAgentContentDir(), "skill");
+  const seen = new Set<string>();
+  return listSectionNames("skill").map((name) => {
+    const section = parseSkillSection(
+      name,
+      readFileSync(join(dir, name), "utf8"),
+    );
+    if (seen.has(section.id)) {
+      throw new Error(`codemap: duplicate skill topic "${section.id}".`);
+    }
+    seen.add(section.id);
+    return section;
+  });
+}
+
+function renderSkillSectionBody(section: SkillSectionSource): string {
+  if (isGeneratedSection("skill", section.name)) {
+    return RENDERERS[`skill/${section.name}`]!().trimEnd();
+  }
+  return section.body.trimEnd();
+}
+
 function renderSection(
   kind: AgentContentKind,
   name: string,
@@ -104,11 +196,48 @@ function listSectionNames(kind: AgentContentKind): string[] {
  * sections are read verbatim from disk.
  */
 export function assembleAgentContent(kind: AgentContentKind): string {
+  if (kind === "skill") {
+    const sections = loadSkillSections().map(renderSkillSectionBody);
+    return sections.join("\n\n") + "\n";
+  }
   const dir = join(resolveAgentContentDir(), kind);
   const sections = listSectionNames(kind).map((name) =>
     renderSection(kind, name, join(dir, name)),
   );
   return sections.join("\n\n") + "\n";
+}
+
+export interface SkillTopic {
+  id: string;
+  when: string;
+}
+
+export function listSkillTopics(): SkillTopic[] {
+  return loadSkillSections().map(({ id, when }) => ({ id, when }));
+}
+
+export function assembleSkillTopic(topic: string): string | undefined {
+  const section = loadSkillSections().find((s) => s.id === topic);
+  if (section === undefined) return undefined;
+  return renderSkillSectionBody(section) + "\n";
+}
+
+export function assembleSkillIndex(): string {
+  const topics = listSkillTopics();
+  const lines = [
+    "# Codemap skill — topic index",
+    "",
+    "`codemap skill` prints this topic index. Fetch one topic with `codemap skill <topic>` or the full skill with `codemap skill --full`.",
+    "MCP/HTTP: read `codemap://skill` for this index, `codemap://skill/<topic>` for one topic, or `codemap://skill/full` for the full skill (HTTP: `GET /resources/{encoded-uri}` against `codemap serve`).",
+    "",
+    "## Topics",
+    "",
+    ...topics.map(
+      (topic) =>
+        `- **\`${topic.id}\`** — ${topic.when} Fetch: \`codemap skill ${topic.id}\` · MCP \`codemap://skill/${topic.id}\`.`,
+    ),
+  ];
+  return lines.join("\n") + "\n";
 }
 
 /**
@@ -123,7 +252,7 @@ function renderRecipesSection(): string {
   lines.push("## Recipe catalog (auto-generated)");
   lines.push("");
   lines.push(
-    "Every recipe id you can pass to `codemap query --recipe <id>`. Rendered from the live on-disk catalog at assembly time (`codemap skill` every call; MCP/HTTP `codemap://skill` memoizes the assembled body per server process).",
+    "Every recipe id you can pass to `codemap query --recipe <id>`. Rendered from the live on-disk catalog at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
   );
   lines.push("");
   lines.push("| id | source | params | description |");
@@ -244,7 +373,7 @@ function renderSchemaSection(): string {
   lines.push("## Schema reference (auto-generated)");
   lines.push("");
   lines.push(
-    "Every table in `.codemap/index.db`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill` every call; MCP/HTTP `codemap://skill` memoizes per server process).",
+    "Every table in `.codemap/index.db`. Sourced from the live `createTables()` DDL in `src/db.ts`; rendered at assembly time (`codemap skill --full` / `codemap skill <topic>` every call; MCP/HTTP skill resources memoize per server process).",
   );
   lines.push("");
   for (const r of rows) {

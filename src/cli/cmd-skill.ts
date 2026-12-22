@@ -1,4 +1,9 @@
-import { assembleAgentContent } from "../application/agent-content";
+import {
+  assembleAgentContent,
+  assembleSkillIndex,
+  assembleSkillTopic,
+  listSkillTopics,
+} from "../application/agent-content";
 import type { AgentContentKind } from "../application/agent-content";
 
 /**
@@ -15,8 +20,18 @@ export type { AgentContentKind };
 
 export type AgentContentRest =
   | { kind: "help"; verb: AgentContentKind }
-  | { kind: "run"; verb: AgentContentKind }
+  | {
+      kind: "run";
+      verb: AgentContentKind;
+      topic?: string;
+      full?: boolean;
+    }
   | { kind: "error"; message: string };
+
+export interface AgentContentRunOptions {
+  topic?: string;
+  full?: boolean;
+}
 
 /** Parse `codemap skill` / `codemap rule` argv after bootstrap strips global flags. */
 export function parseAgentContentRest(rest: string[]): AgentContentRest {
@@ -31,7 +46,28 @@ export function parseAgentContentRest(rest: string[]): AgentContentRest {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     return { kind: "help", verb };
   }
-  const bad = args.find((a) => a !== "--help" && a !== "-h");
+  if (verb === "skill" && args.length === 1) {
+    const arg = args[0]!;
+    if (arg === "--full") return { kind: "run", verb, full: true };
+    if (!arg.startsWith("-")) {
+      const topics = listSkillTopics();
+      if (topics.some((topic) => topic.id === arg)) {
+        return { kind: "run", verb, topic: arg };
+      }
+      return {
+        kind: "error",
+        message: `codemap skill: unknown topic "${arg}". Valid topics: ${topics.map((topic) => topic.id).join(", ")}. Run \`codemap skill\` for the topic index.`,
+      };
+    }
+  }
+  const extra =
+    verb === "skill" && listSkillTopics().some((topic) => topic.id === args[0])
+      ? args.slice(1)
+      : args;
+  const bad = extra.find(
+    (a) =>
+      a !== "--help" && a !== "-h" && !(verb === "skill" && a === "--full"),
+  );
   if (bad !== undefined) {
     return {
       kind: "error",
@@ -45,6 +81,28 @@ export function parseAgentContentRest(rest: string[]): AgentContentRest {
 }
 
 export function printAgentContentCmdHelp(kind: AgentContentKind): void {
+  if (kind === "skill") {
+    console.log(`Usage: codemap skill [<topic> | --full]
+
+Prints the codemap skill bundled with the installed codemap package
+(source: templates/agent-content/skill/*.md assembled). Pointer files
+written by \`codemap agents init\` direct agents to the topic index so
+upgrading codemap auto-refreshes the served content — no \`agents init\`
+re-run needed.
+
+With no arguments, prints the topic index: one line per topic with when
+to reach for it and how to fetch it.
+
+  codemap skill <topic>   Print one topic (the index lists valid names)
+  codemap skill --full    Print the complete document
+
+Examples:
+  codemap skill
+  codemap skill overview
+  codemap skill --full
+`);
+    return;
+  }
   const verb = kind;
   const source = `templates/agent-content/${kind}/*.md (assembled)`;
   console.log(`Usage: codemap ${verb}
@@ -56,10 +114,25 @@ auto-refreshes the served content — no \`agents init\` re-run needed.
 
 Examples:
   codemap ${verb}
-  codemap ${verb} > .agents/${kind === "skill" ? "skills/codemap/SKILL" : "rules/codemap"}.full.md
+  codemap ${verb} > .agents/rules/codemap.full.md
 `);
 }
 
-export function runAgentContentCmd(kind: AgentContentKind): void {
-  process.stdout.write(assembleAgentContent(kind));
+export function runAgentContentCmd(
+  kind: AgentContentKind,
+  options: AgentContentRunOptions = {},
+): void {
+  if (kind === "rule") {
+    process.stdout.write(assembleAgentContent("rule"));
+    return;
+  }
+  if (options.full === true) {
+    process.stdout.write(assembleAgentContent("skill"));
+    return;
+  }
+  if (options.topic !== undefined) {
+    process.stdout.write(assembleSkillTopic(options.topic)!);
+    return;
+  }
+  process.stdout.write(assembleSkillIndex());
 }

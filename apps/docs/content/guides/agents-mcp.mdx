@@ -11,7 +11,7 @@ related:
   - /guides/programmatic
 ---
 
-`codemap agents init` drops thin pointer files into `.agents/`; the full skill and rule are served live from the installed package version. Updating `@stainless-code/codemap` refreshes what agents see — no re-init unless the pointer shape itself changes.
+`codemap agents init` drops thin pointer files into `.agents/`; the skill and rule are served live from the installed package version. The skill comes as layers: `codemap skill` prints a topic index, `codemap skill <topic>` prints one topic, and `codemap skill --full` prints the full document. Updating `@stainless-code/codemap` refreshes what agents see — no re-init unless the pointer shape itself changes.
 
 ## Scaffold
 
@@ -28,11 +28,11 @@ codemap agents init --git-hooks            # background index on git events
 
 ## Live content (CLI + MCP + HTTP)
 
-| Surface                | Skill                      | Rule                      |
-| ---------------------- | -------------------------- | ------------------------- |
-| CLI                    | `codemap skill`            | `codemap rule`            |
-| MCP                    | `codemap://skill`          | `codemap://rule`          |
-| HTTP (`codemap serve`) | `GET /resources/{uri}`     | same for `codemap://rule` |
+| Surface                | Skill                                                                     | Rule                      |
+| ---------------------- | ------------------------------------------------------------------------- | ------------------------- |
+| CLI                    | `codemap skill` · `codemap skill <topic>` · `codemap skill --full`        | `codemap rule`            |
+| MCP                    | `codemap://skill` · `codemap://skill/<topic>` · `codemap://skill/full`    | `codemap://rule`          |
+| HTTP (`codemap serve`) | `GET /resources/{uri}`                                                    | same for `codemap://rule` |
 
 Also useful: `codemap://schema`, `codemap://recipes`, `codemap://mcp-instructions`.
 

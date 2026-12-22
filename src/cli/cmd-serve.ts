@@ -240,6 +240,8 @@ wrapper):
                                         codemap://recipes/{id}
                                         codemap://schema
                                         codemap://skill
+                                        codemap://skill/full
+                                        codemap://skill/{topic}
                                         codemap://rule
                                         codemap://mcp-instructions
                                         codemap://files/{path}
