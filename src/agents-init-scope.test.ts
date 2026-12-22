@@ -309,13 +309,13 @@ describe("agents init scope part 1 (real CLI)", () => {
       const r = runCli(dir, home, ["--detect", "--mcp", "--write"]);
       expect(r.status).toBe(0);
       for (const evidence of [
-        join(".cursor", "rules", "mine.mdc"),
+        ".cursor/rules/mine.mdc",
         "CLAUDE.md",
-        join(".github", "copilot-instructions.md"),
-        join(".windsurf", "rules", "mine.md"),
-        join(".continue", "rules", "mine.md"),
-        join(".clinerules", "mine.md"),
-        join(".amazonq", "rules", "mine.md"),
+        ".github/copilot-instructions.md",
+        ".windsurf/rules/mine.md",
+        ".continue/rules/mine.md",
+        ".clinerules/mine.md",
+        ".amazonq/rules/mine.md",
         "AGENTS.md",
         "GEMINI.md",
       ]) {
