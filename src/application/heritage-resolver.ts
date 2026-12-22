@@ -3,6 +3,7 @@
  * using same-file symbols and the import graph (mirrors bindings-engine).
  */
 
+import { appendRows } from "../append-rows";
 import type { CodemapDatabase, TypeHeritageRow } from "../db";
 import {
   findMergedNamespaceMember,
@@ -744,8 +745,9 @@ function selectIn<T>(
   const rows: T[] = [];
   for (let i = 0; i < values.length; i += IN_CHUNK) {
     const chunk = values.slice(i, i + IN_CHUNK);
-    rows.push(
-      ...db
+    appendRows(
+      rows,
+      db
         .query<T>(`${sql} (${chunk.map(() => "?").join(",")})${suffix}`)
         .all(...chunk),
     );
@@ -847,8 +849,9 @@ function selectHeritageRows(
   for (let i = 0; i < filePaths.length; i += IN_CHUNK) {
     const chunk = filePaths.slice(i, i + IN_CHUNK);
     const list = chunk.map(() => "?").join(",");
-    rows.push(
-      ...db
+    appendRows(
+      rows,
+      db
         .query<TypeHeritageRow>(
           `${HERITAGE_ROW_SELECT} WHERE child_file_path IN (${list})
          OR (base_file_path IS NOT NULL AND base_file_path IN (${list}))`,
