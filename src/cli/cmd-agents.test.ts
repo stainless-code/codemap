@@ -124,6 +124,25 @@ describe("parseAgentsInitRest", () => {
     );
   });
 
+  it("parses --detect and refuses it with --agent, --targets, --all and --interactive", () => {
+    const r = parseAgentsInitRest(["--detect", "--mcp"]);
+    expect(r.kind).toBe("run");
+    if (r.kind === "run") expect(r.detect).toBe(true);
+
+    for (const args of [
+      ["--detect", "--agent", "cursor"],
+      ["--detect", "--targets", "cursor"],
+      ["--detect", "--all"],
+      ["--detect", "--interactive"],
+    ]) {
+      const refused = parseAgentsInitRest(args);
+      expect(refused.kind).toBe("error");
+      if (refused.kind === "error") {
+        expect(refused.message).toContain("--detect cannot be combined");
+      }
+    }
+  });
+
   it("rejects unknown --agent ids listing valid ones", () => {
     const r = parseAgentsInitRest(["--agent", "constructor"]);
     expect(r.kind).toBe("error");

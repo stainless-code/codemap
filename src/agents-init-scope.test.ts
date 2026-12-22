@@ -4,8 +4,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,6 +59,12 @@ const WINDSURF_HOME = join(".codeium", "windsurf", "mcp_config.json");
 
 function homeEntries(home: string): string[] {
   return readdirSync(home);
+}
+
+function writeProjectFile(dir: string, rel: string, content: string): void {
+  const abs = join(dir, rel);
+  mkdirSync(join(abs, ".."), { recursive: true });
+  writeFileSync(abs, content, "utf-8");
 }
 
 describe("agents init scope part 1 (real CLI)", () => {
@@ -201,6 +210,261 @@ describe("agents init scope part 1 (real CLI)", () => {
       ).toBe(true);
       expect(existsSync(join(dir, ".agents"))).toBe(false);
       expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect wires only the host already set up (only Cursor used)", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(
+        dir,
+        join(".cursor", "rules", "my-rule.mdc"),
+        "# mine\n",
+      );
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("Cursor");
+      expect(r.stdout).toContain(".cursor/rules/my-rule.mdc");
+      expect(existsSync(join(dir, ".cursor", "rules", "codemap.mdc"))).toBe(
+        true,
+      );
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(false);
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+      expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect --mcp prints only for the detected host (only CLAUDE.md)", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(dir, "CLAUDE.md", "# Mine\n");
+      const r = runCli(dir, home, ["--detect", "--mcp"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("CLAUDE.md");
+      expect(r.stdout).toContain(".mcp.json");
+      expect(r.stdout).not.toContain(".cursor/mcp.json");
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+      expect(existsSync(join(dir, ".cursor"))).toBe(false);
+      expect(readFileSync(join(dir, "CLAUDE.md"), "utf-8")).toContain(
+        "codemap-pointer:begin",
+      );
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect does not count an empty .cursor/ and falls back to a bare run", () => {
+    const { dir, home } = makeProject();
+    try {
+      mkdirSync(join(dir, ".cursor"), { recursive: true });
+      const r = runCli(dir, home, ["--detect", "--force"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("No existing host setups detected");
+      expect(
+        existsSync(join(dir, ".agents", "skills", "codemap", "SKILL.md")),
+      ).toBe(true);
+      expect(existsSync(join(dir, ".cursor", "rules"))).toBe(false);
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect with nothing found writes no MCP config even with --write", () => {
+    const { dir, home } = makeProject();
+    try {
+      const r = runCli(dir, home, ["--detect", "--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("No existing host setups detected");
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(false);
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect with every host set up wires all of them but never HOME", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(dir, join(".cursor", "rules", "mine.mdc"), "# mine\n");
+      writeProjectFile(dir, "CLAUDE.md", "# Mine\n");
+      writeProjectFile(
+        dir,
+        join(".github", "copilot-instructions.md"),
+        "# Mine\n",
+      );
+      writeProjectFile(dir, join(".windsurf", "rules", "mine.md"), "# mine\n");
+      writeProjectFile(dir, join(".continue", "rules", "mine.md"), "# mine\n");
+      writeProjectFile(dir, join(".clinerules", "mine.md"), "# mine\n");
+      writeProjectFile(dir, join(".amazonq", "rules", "mine.md"), "# mine\n");
+      writeProjectFile(dir, "AGENTS.md", "# Mine\n");
+      writeProjectFile(dir, "GEMINI.md", "# Mine\n");
+      const r = runCli(dir, home, ["--detect", "--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      for (const evidence of [
+        join(".cursor", "rules", "mine.mdc"),
+        "CLAUDE.md",
+        join(".github", "copilot-instructions.md"),
+        join(".windsurf", "rules", "mine.md"),
+        join(".continue", "rules", "mine.md"),
+        join(".clinerules", "mine.md"),
+        join(".amazonq", "rules", "mine.md"),
+        "AGENTS.md",
+        "GEMINI.md",
+      ]) {
+        expect(r.stdout).toContain(evidence);
+      }
+      for (const created of [
+        join(".cursor", "rules", "codemap.mdc"),
+        join(".cursor", "mcp.json"),
+        ".mcp.json",
+        join(".vscode", "mcp.json"),
+        join(".continue", "mcpServers", "codemap-mcp.json"),
+        join(".cline", "mcp.json"),
+        join(".amazonq", "mcp.json"),
+        join(".gemini", "settings.json"),
+        join(".windsurf", "rules", "codemap.md"),
+      ]) {
+        expect(existsSync(join(dir, created))).toBe(true);
+      }
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect never detects the user-global Windsurf setup in HOME", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(home, WINDSURF_HOME, '{"mcpServers":{}}\n');
+      const r = runCli(dir, home, ["--detect", "--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("No existing host setups detected");
+      expect(readFileSync(join(home, WINDSURF_HOME), "utf-8")).toBe(
+        '{"mcpServers":{}}\n',
+      );
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect does not count files codemap itself wrote", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(
+        dir,
+        "CLAUDE.md",
+        "<!-- codemap-pointer:begin -->\nplaceholder\n<!-- codemap-pointer:end -->\n",
+      );
+      mkdirSync(join(dir, ".cursor", "rules"), { recursive: true });
+      symlinkSync(
+        join("..", "..", ".agents", "rules", "codemap.md"),
+        join(dir, ".cursor", "rules", "codemap.mdc"),
+      );
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("No existing host setups detected");
+      expect(r.stdout).not.toContain("Detected Cursor");
+      expect(readFileSync(join(dir, "CLAUDE.md"), "utf-8")).toBe(
+        "<!-- codemap-pointer:begin -->\nplaceholder\n<!-- codemap-pointer:end -->\n",
+      );
+      expect(readdirSync(join(dir, ".cursor", "rules"))).toEqual([
+        "codemap.mdc",
+      ]);
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect still finds a file with the user's own text after codemap added its section", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeFileSync(join(dir, "CLAUDE.md"), "# House rules\n", "utf-8");
+      for (let run = 0; run < 2; run++) {
+        const r = runCli(dir, home, ["--detect"]);
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain("Detected Claude Code — CLAUDE.md");
+      }
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect names and skips Cline when .clinerules is a file", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeFileSync(join(dir, ".clinerules"), "Use tabs.\n", "utf-8");
+      mkdirSync(join(dir, ".cursor"));
+      writeFileSync(join(dir, ".cursor", "settings.json"), "{}", "utf-8");
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Skipped Cline — .clinerules is a file");
+      expect(r.stdout).toContain("Detected Cursor");
+      expect(readFileSync(join(dir, ".clinerules"), "utf-8")).toBe(
+        "Use tabs.\n",
+      );
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect ignores a folder that holds only .DS_Store", () => {
+    const { dir, home } = makeProject();
+    try {
+      mkdirSync(join(dir, ".cursor"));
+      writeFileSync(join(dir, ".cursor", ".DS_Store"), "x", "utf-8");
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.stdout).toContain("No existing host setups detected");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect combines with --dir", () => {
+    const { dir, home } = makeProject();
+    try {
+      mkdirSync(join(dir, "sub"), { recursive: true });
+      writeProjectFile(
+        join(dir, "sub"),
+        join(".cursor", "rules", "mine.mdc"),
+        "# mine\n",
+      );
+      const r = runCli(dir, home, ["--detect", "--dir", "sub"]);
+      expect(r.status).toBe(0);
+      expect(
+        existsSync(join(dir, "sub", ".cursor", "rules", "codemap.mdc")),
+      ).toBe(true);
+      expect(existsSync(join(dir, ".agents"))).toBe(false);
+      expect(existsSync(join(dir, ".cursor"))).toBe(false);
+      expect(homeEntries(home)).toEqual([]);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect is refused with --agent, --targets, --all and --interactive", () => {
+    const { dir, home } = makeProject();
+    try {
+      for (const args of [
+        ["--detect", "--agent", "cursor"],
+        ["--detect", "--targets", "cursor"],
+        ["--detect", "--all"],
+        ["--detect", "--interactive"],
+      ]) {
+        const r = runCli(dir, home, args);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("--detect cannot be combined");
+      }
+      expect(existsSync(join(dir, ".agents"))).toBe(false);
     } finally {
       cleanup(dir, home);
     }
