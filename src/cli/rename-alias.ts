@@ -309,6 +309,12 @@ export function printRenameAliasHelp(): void {
 Alias for \`codemap apply rename-preview\` — homonym-safe renames pass \`--define-in\`
 to anchor the file where the symbol is defined. \`--in-file\` only narrows output row paths.
 
+The rename stops with an error, and changes nothing, when the new name is not
+valid or already used there, when the old name is unknown, for class members,
+and when the file with the definition has a syntax error. Uses that are left
+alone (dynamic imports, nested namespaces, JSDoc types, …) are listed by file
+and line. Comments, strings and obj[name] are not checked.
+
 Apply flags pass through: --dry-run, --yes, --force, --json, --until-empty,
 --max-passes N, --commit "<msg>".
 

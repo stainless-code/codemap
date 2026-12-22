@@ -60,19 +60,41 @@ codemap query --recipe rename-preview \
 - Namespace-member usages (`namespace_member_rows`): `import * as L from "./lib"; L.fn()` renames to `L.newName`, and `L?.fn()` to `L?.newName`. One row per member token, emitted only when the receiver resolves to the namespace import. The pattern is receiver-qualified (`L.fn`, or `L?.fn` for a two-column gap) and addressed at the receiver, so a homonym reached through a different receiver on the same line keeps its name. It resolves through `re_export_chains` too, so `import * as L from "./barrel"; L.fn()` (star barrel) works. A two-column row is emitted only with a per-occurrence proof that the separator is `?.` (that member occurrence's own `is_optional_member = 1` reference fact; an optional call like `L.fn?.()` does not count) — see the limits below.
 - Uses of an import follow only when that import is renamed. With `import List from "./List"` (a default import) the name belongs to the importing file, so it stays.
 - JSX tags, opening and closing, also behind a namespace import (`<UI.Panel>`). `<Menu.Panel>` on an object that is not a namespace import stays.
-- Class members, enum members, type parameters and other names that only look the same stay as they are.
+- Class members (methods, getters, properties), enum members, type parameters and other names that only look the same stay as they are.
 
 There is one row per name in the source, and each carries its `column_start` (0-based); for a namespace member it is the column of the receiver. A `column_start` addresses only that exact occurrence: if the line no longer holds the pattern at that column, `apply` reports `line content drifted` and writes nothing — it never falls back to another occurrence on the line (a second call, a string literal), which would silently edit the wrong one.
 
 Several rows may land on one line (`fn(fn(x))`; an import specifier can share a line with a call). `apply` rewrites the line right-to-left across the claimed columns, so every addressed occurrence changes — see **Apply wiring** in [`architecture.md` § CLI usage](../../docs/architecture.md#cli-usage).
 
+## What `codemap rename` refuses
+
+These stop the run with an error and change nothing. The same holds for `codemap apply rename-preview`, MCP and HTTP. `codemap query --recipe rename-preview` only returns rows and does not check.
+
+- A new name that is not valid, is a reserved word, or already means something else in the same scope, in an edited file or in a barrel that exports the symbol.
+- An old name, `define_in` file or `kind` that does not exist.
+- Class members, constructor parameters that are also properties, members of a TypeScript namespace, global declarations and declarations inside `declare module`. Codemap can't find all their uses.
+- A symbol whose own file has a syntax error.
+
+## What `codemap rename` lists
+
+`skipped_uses` (also in the terminal, over MCP and HTTP) names file and line of possible uses that were left alone. The exit code does not change.
+
+- Dynamic imports, `require` and mocks: `(await import("./lib")).fn()`, `const { fn } = require("./lib")`, `vi.mock("./lib", () => ({ fn }))`, `typeof import("./lib").fn`.
+- Members behind a nested namespace (`export * as core from "./lib"`, then `z.core.fn`), and other spellings of a namespace member (`L!.fn`, `L .fn`, `wrap(L).fn`).
+- Imports of the project's own packages that do not resolve.
+- `declare module "./lib" { interface T {} }` when `T` is renamed.
+- Uses of a name that a file without imports and exports declares for the whole project (`interface Env` in a `.d.ts` file).
+- Types and parameter names in JSDoc comments (`@param {T} name`) of edited files.
+- Places that `in_file`, `include_tests` or `include_re_exports` left out.
+- Lines with the name in a file that has a syntax error.
+
 ## What v1 does not cover
 
-- String literals, comments, dynamic dispatch (`obj[name]`), template-literal property access.
+- String literals, comments (except types in JSDoc), dynamic dispatch (`obj[name]`), template-literal property access.
 - JSX attribute renames (use `migrate-jsx-prop`).
 - The name a file gives to a default import.
 - Multi-hop barrel chains beyond `re_export_chains` materialisation.
-- Namespace re-export names (`export * as ns from "./lib"`): `ns` is a local name in the barrel, and `ns.fn()` consumers are not reached — rename the member at the definition instead.
+- Namespace re-export names (`export * as ns from "./lib"`): `ns` is not a symbol. Uses like `ns.fn()` are listed when `fn` is renamed.
 - A namespace receiver more than two columns from its member (`L ?. fn`, or `L` on one line and `.fn()` on the next) — the site is skipped rather than edited.
 - A two-column gap without a per-occurrence `?.` proof — `String(L?.fn)` cannot be told apart from `wrap(L).fn`, and an unrelated `L.fn()` on the same line must not lend the proof — so it is skipped.
 - A two-column gap other than `?.` (`L .fn`, `L. fn`, `L!.fn`, `wrap(a, L).fn`, `[L].fn`, `L .fn?.()`, `L!.fn?.()`) gets no row. It stays byte-identical; the rest of the rename still applies. `codemap rename` / `codemap apply rename-preview` list these skipped namespace-member uses by file and line (`skipped_uses` in `--json`, also over MCP and HTTP) so you can check them by hand (`wrap(L).fn` may be a different `fn`) — the exit code is unchanged. Uses the index cannot know (strings, comments, dynamic dispatch) are not listed.

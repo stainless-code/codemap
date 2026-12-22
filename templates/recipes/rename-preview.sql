@@ -6,9 +6,7 @@ WITH RECURSIVE params(old_name, new_name, kind_filter, in_file, include_tests, i
 -- symbol is defined outside the scope but imported inside it the import rows
 -- still surface for review.
 matched_symbols AS (
-  SELECT
-    s.*,
-    s.kind IN ('method', 'property', 'getter', 'setter') AS is_member
+  SELECT s.*
   FROM symbols s, params p
   WHERE s.name = p.old_name
     AND (p.define_in IS NULL OR s.file_path = p.define_in)
@@ -20,21 +18,18 @@ matched_symbols AS (
 ),
 -- `kind` picks a declaration. Others with the same name in the same scope
 -- (`const T` + `interface T`, overloads) go with it: one import names them all.
--- Class members are a symbol of their own and never follow a binding.
+-- Class members are left out: nothing links `new A().run()` to its definition.
 target_symbols AS (
   SELECT s.*
   FROM symbols s
   JOIN params p ON s.name = p.old_name
-  WHERE EXISTS (
+  WHERE s.kind NOT IN ('method', 'property', 'getter', 'setter')
+    AND EXISTS (
       SELECT 1
       FROM matched_symbols m
       WHERE m.file_path = s.file_path
         AND m.scope_local_id = s.scope_local_id
-        AND m.is_member = (s.kind IN ('method', 'property', 'getter', 'setter'))
-        AND (
-          m.is_member = 0
-          OR NOT EXISTS (SELECT 1 FROM matched_symbols WHERE is_member = 0)
-        )
+        AND m.kind NOT IN ('method', 'property', 'getter', 'setter')
     )
 ),
 -- Files that export the target as `old_name` and will export it as `new_name`.

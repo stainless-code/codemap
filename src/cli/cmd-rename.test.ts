@@ -1,68 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 
-import { gitSpawnEnv } from "../application/audit-worktree";
+import { createRenameProject } from "../test-helpers/rename-project";
 
-const indexTs = join(import.meta.dir, "..", "index.ts");
-let projectRoot: string;
+let project: ReturnType<typeof createRenameProject>;
 
 beforeEach(() => {
-  projectRoot = realpathSync(mkdtempSync(join(tmpdir(), "codemap-rename-")));
+  project = createRenameProject();
 });
 
 afterEach(() => {
-  rmSync(projectRoot, { recursive: true, force: true });
+  project.remove();
 });
-
-async function runCli(args: string[]) {
-  const proc = Bun.spawn([process.execPath, indexTs, ...args], {
-    cwd: projectRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...gitSpawnEnv(), CODEMAP_ROOT: projectRoot },
-  });
-  const [out, err, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { exitCode, out, err };
-}
-
-async function indexProject(files: Record<string, string>) {
-  for (const [name, body] of Object.entries(files)) {
-    mkdirSync(dirname(join(projectRoot, name)), { recursive: true });
-    writeFileSync(join(projectRoot, name), body);
-  }
-  const index = await runCli(["--full"]);
-  expect(index.exitCode, index.err).toBe(0);
-}
-
-function readFiles(names: string[]): Record<string, string> {
-  return Object.fromEntries(
-    names.map((name) => [name, readFileSync(join(projectRoot, name), "utf8")]),
-  );
-}
 
 async function expectRename(opts: {
   before: Record<string, string>;
   args: string[];
   after: Record<string, string>;
 }) {
-  await indexProject(opts.before);
-  const run = await runCli(["rename", ...opts.args, "--yes", "--json"]);
+  await project.index(opts.before);
+  const run = await project.run(["rename", ...opts.args, "--yes", "--json"]);
   expect(run.exitCode, run.out + run.err).toBe(0);
   expect(JSON.parse(run.out)).toMatchObject({ applied: true, conflicts: [] });
-  expect(readFiles(Object.keys(opts.before))).toEqual({
+  expect(project.read(Object.keys(opts.before))).toEqual({
     ...opts.before,
     ...opts.after,
   });
@@ -351,8 +310,8 @@ describe("codemap rename edits only the renamed symbol", () => {
       "a.ts": "export function fn() {}\nfn();\n",
       "use.ts": 'import { fn } from "./a";\nfn();\n',
     };
-    await indexProject(files);
-    const run = await runCli([
+    await project.index(files);
+    const run = await project.run([
       "rename",
       "fn",
       "go",
@@ -361,8 +320,9 @@ describe("codemap rename edits only the renamed symbol", () => {
       "--yes",
       "--json",
     ]);
-    expect(JSON.parse(run.out)).toMatchObject({ applied: false });
-    expect(readFiles(Object.keys(files))).toEqual(files);
+    expect(run.exitCode).toBe(1);
+    expect(JSON.parse(run.out).error).toContain('no class named "fn"');
+    expect(project.read(Object.keys(files))).toEqual(files);
   });
 
   it("renames every declaration that shares the import when --kind names one", async () => {
