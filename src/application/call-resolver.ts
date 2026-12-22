@@ -205,6 +205,14 @@ export function resolveCalls(
   db: CodemapDatabase,
   options?: { filePaths?: readonly string[] },
 ): ResolveCallsResult {
+  // One commit for the whole pass; a commit per call took a third of a full index.
+  return db.transaction(() => resolveCallsInTransaction(db, options))();
+}
+
+function resolveCallsInTransaction(
+  db: CodemapDatabase,
+  options?: { filePaths?: readonly string[] },
+): ResolveCallsResult {
   const filePaths = options?.filePaths;
   if (filePaths?.length) {
     clearCallResolutionsForFiles(db, filePaths);

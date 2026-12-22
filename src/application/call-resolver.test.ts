@@ -293,6 +293,71 @@ describe("resolveCalls", () => {
     }
   });
 
+  it("keeps the earlier results when a pass fails", () => {
+    const db = freshDb();
+    try {
+      seedFile(db, "src/a.ts");
+      insertSymbols(db, [sym("src/a.ts", "known", "function")]);
+      insertScopes(db, [
+        {
+          file_path: "src/a.ts",
+          local_id: 0,
+          kind: "module",
+          parent_local_id: null,
+          line_start: 1,
+          line_end: 10,
+          owner_symbol_name: null,
+        },
+      ]);
+      insertCalls(
+        db,
+        ["known", "missingFn"].map((callee_name, i) => ({
+          file_path: "src/a.ts",
+          caller_name: "fn",
+          caller_scope: "fn",
+          callee_name,
+          line_start: 4 + i,
+          column_start: 0,
+          column_end: 8,
+        })),
+      );
+      const stored = () => [
+        db
+          .query(
+            "SELECT callee_name, callee_symbol_id, callee_resolution_kind FROM calls ORDER BY id",
+          )
+          .all(),
+        db.query("SELECT callee_name FROM unresolved_calls").all(),
+      ];
+      resolveCalls(db);
+      const before = stored();
+      expect(before).toEqual([
+        [
+          {
+            callee_name: "known",
+            callee_symbol_id: expect.any(Number),
+            callee_resolution_kind: "same-file",
+          },
+          {
+            callee_name: "missingFn",
+            callee_symbol_id: null,
+            callee_resolution_kind: "unresolved",
+          },
+        ],
+        [{ callee_name: "missingFn" }],
+      ]);
+
+      db.run(
+        "CREATE TRIGGER fail_pass BEFORE INSERT ON unresolved_calls BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+      );
+      expect(() => resolveCalls(db)).toThrow("stopped");
+
+      expect(stored()).toEqual(before);
+    } finally {
+      db.close();
+    }
+  });
+
   it("skips method calls without queuing false import matches", () => {
     const db = freshDb();
     try {
