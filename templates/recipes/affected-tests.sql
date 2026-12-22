@@ -1,6 +1,8 @@
 WITH RECURSIVE
 params(changed_raw, test_glob, max_depth) AS (
-  SELECT ?, ?, COALESCE(?, 50)
+  -- No shortest path has more hops than there are files. Without this cap, a
+  -- large max_depth would keep walking an import cycle.
+  SELECT ?, ?, MIN(COALESCE(?, 50), (SELECT COUNT(*) FROM files))
 ),
 split(value, remainder) AS (
   SELECT
@@ -45,19 +47,19 @@ changed_files(path) AS (
   FROM split
   WHERE length(trim(value)) > 0
 ),
-impact_walk(file_path, depth, visited) AS (
-  SELECT cf.path, 0, char(30) || cf.path || char(30)
+-- UNION keeps one row per file and depth. A column that differs per path would
+-- make this follow every path again.
+impact_walk(file_path, depth) AS (
+  SELECT cf.path, 0
   FROM changed_files cf
-  UNION ALL
+  UNION
   SELECT
     d.from_path,
-    iw.depth + 1,
-    iw.visited || d.from_path || char(30)
+    iw.depth + 1
   FROM dependencies d
   JOIN impact_walk iw ON d.to_path = iw.file_path
   CROSS JOIN params p
   WHERE iw.depth < p.max_depth
-    AND instr(iw.visited, char(30) || d.from_path || char(30)) = 0
 ),
 test_files(path) AS (
   SELECT DISTINCT f.path
