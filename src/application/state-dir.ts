@@ -40,8 +40,16 @@ export interface ResolveStateDirOpts {
  * (1) `--state-dir <path>`, (2) `CODEMAP_STATE_DIR`, (3) `<root>/.codemap`.
  * Relative paths resolve against `root`. Returns absolute.
  */
+function cleanStateDirValue(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === "" ? undefined : trimmed;
+}
+
 export function resolveStateDir(opts: ResolveStateDirOpts): string {
-  const raw = opts.cliFlag ?? opts.env ?? STATE_DIR_DEFAULT;
+  const raw =
+    cleanStateDirValue(opts.cliFlag) ??
+    cleanStateDirValue(opts.env) ??
+    STATE_DIR_DEFAULT;
   return isAbsolute(raw) ? raw : resolve(opts.root, raw);
 }
 

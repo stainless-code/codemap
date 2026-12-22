@@ -16,14 +16,18 @@ const INSTALLED = {
 };
 
 let workRoot: string;
+const originalStateDirEnv = process.env.CODEMAP_STATE_DIR;
 
 beforeAll(() => {
+  delete process.env.CODEMAP_STATE_DIR;
   workRoot = join(tmpdir(), `codemap-invocation-test-${process.pid}`);
   rmSync(workRoot, { recursive: true, force: true });
   mkdirSync(workRoot, { recursive: true });
 });
 
 afterAll(() => {
+  if (originalStateDirEnv === undefined) delete process.env.CODEMAP_STATE_DIR;
+  else process.env.CODEMAP_STATE_DIR = originalStateDirEnv;
   rmSync(workRoot, { recursive: true, force: true });
 });
 
@@ -150,6 +154,7 @@ describe("resolveCodemapCliInvocation", () => {
     const resolved = await resolveCodemapCliInvocation({
       projectRoot: dir,
       packageManager: "npm",
+      honorProjectPin: true,
     });
     expect(resolved.installMethod).toBe("dlx-pinned");
     expect(resolved.args).toEqual(["@stainless-code/codemap@1.2.3"]);
@@ -166,6 +171,7 @@ describe("resolveCodemapCliInvocation", () => {
       projectRoot: dir,
       packageManager: "npm",
       version: "2.0.0",
+      honorProjectPin: true,
     });
     expect(resolved.installMethod).toBe("dlx-pinned");
     expect(resolved.args).toEqual(["@stainless-code/codemap@2.0.0"]);
@@ -183,13 +189,14 @@ describe("resolveCodemapCliInvocation", () => {
       projectRoot: dir,
       packageManager: "npm",
       stateDir: "custom-state",
+      honorProjectPin: true,
     });
     expect(resolved.installMethod).toBe("dlx-pinned");
     expect(resolved.args).toEqual(["@stainless-code/codemap@3.4.5"]);
     expect(resolved.pinPath).toBe(join(dir, "custom-state", "version"));
   });
 
-  it("rejects an invalid or missing pin with the file name and value", async () => {
+  it("rejects an invalid or missing pin with the file name and value when honouring pins", async () => {
     for (const content of ["^1.2.3", "latest", ""]) {
       const dir = makeFixture(`bad-pin-${content}`, {
         ".codemap/version": content,
@@ -200,15 +207,96 @@ describe("resolveCodemapCliInvocation", () => {
         resolveCodemapCliInvocation({
           projectRoot: dir,
           packageManager: "npm",
+          honorProjectPin: true,
         }),
       ).rejects.toThrow(pinPath);
       await expect(
         resolveCodemapCliInvocation({
           projectRoot: dir,
           packageManager: "npm",
+          honorProjectPin: true,
         }),
       ).rejects.toThrow(JSON.stringify(content));
     }
+  });
+
+  it("ignores the project pin unless the Action path opts in", async () => {
+    const installed = makeFixture("pin-ignored-installed", {
+      ".codemap/version": "^broken\n",
+      "package.json": JSON.stringify({
+        devDependencies: { "@stainless-code/codemap": "^1.0.0" },
+      }),
+      ...INSTALLED,
+      "package-lock.json": "{}",
+    });
+    const local = await resolveCodemapCliInvocation({
+      projectRoot: installed,
+      packageManager: "npm",
+    });
+    expect(local.installMethod).toBe("project-installed");
+    expect(local.versionSource).toBe("project-installed");
+    expect(local.installedVia).toBe("node_modules");
+
+    const declared = makeFixture("pin-ignored-declared", {
+      ".codemap/version": "9.9.9\n",
+      "package.json": JSON.stringify({
+        devDependencies: { "@stainless-code/codemap": "^1.2.3" },
+      }),
+      "package-lock.json": "{}",
+    });
+    const fallback = await resolveCodemapCliInvocation({
+      projectRoot: declared,
+      packageManager: "npm",
+    });
+    expect(fallback.installMethod).toBe("dlx-pinned");
+    expect(fallback.args).toEqual(["@stainless-code/codemap@^1.2.3"]);
+    expect(fallback.versionSource).toBe("package.json-declared");
+  });
+
+  it("reports Yarn PnP as pnp rather than node_modules", async () => {
+    const dir = makeFixture("yarn-pnp-declared", {
+      ".pnp.cjs": "",
+      "package.json": JSON.stringify({
+        packageManager: "yarn@berry@4.0.0",
+        devDependencies: { "@stainless-code/codemap": "^0.11.5" },
+      }),
+      "yarn.lock": "",
+    });
+    const resolved = await resolveCodemapCliInvocation({
+      projectRoot: dir,
+      packageManager: "yarn@berry",
+    });
+    expect(resolved.installMethod).toBe("project-installed");
+    expect(resolved.versionSource).toBe("project-installed");
+    expect(resolved.installedVia).toBe("pnp");
+  });
+
+  it("reads CODEMAP_STATE_DIR when empty or whitespace falls back like --state-dir", async () => {
+    const dir = makeFixture("env-state-dir-pin", {
+      ".codemap/version": "1.2.3\n",
+      "custom-state/version": "4.5.6\n",
+      "package.json": JSON.stringify({ name: "x" }),
+      "package-lock.json": "{}",
+    });
+    for (const envValue of ["", "   "]) {
+      process.env.CODEMAP_STATE_DIR = envValue;
+      const resolved = await resolveCodemapCliInvocation({
+        projectRoot: dir,
+        packageManager: "npm",
+        honorProjectPin: true,
+      });
+      expect(resolved.pinPath).toBe(join(dir, ".codemap", "version"));
+      expect(resolved.args).toEqual(["@stainless-code/codemap@1.2.3"]);
+    }
+    process.env.CODEMAP_STATE_DIR = " custom-state ";
+    const resolved = await resolveCodemapCliInvocation({
+      projectRoot: dir,
+      packageManager: "npm",
+      honorProjectPin: true,
+    });
+    expect(resolved.pinPath).toBe(join(dir, "custom-state", "version"));
+    expect(resolved.args).toEqual(["@stainless-code/codemap@4.5.6"]);
+    delete process.env.CODEMAP_STATE_DIR;
   });
 
   it("rejects VERSION with shell metacharacters", async () => {

@@ -24,6 +24,8 @@ installCodemapTestTeardown();
 
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
+const distEntry = join(repoRoot, "dist", "index.mjs");
+const nodeBin = Bun.which("node") ?? "";
 const realVersion = (
   JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
     version: string;
@@ -250,7 +252,20 @@ function cacheEnv(dir: string): Record<string, string> {
     : { XDG_CACHE_HOME: dir };
 }
 function cliEnv(overrides: Record<string, string>): Record<string, string> {
-  const drop = new Set(["XDG_CACHE_HOME", "LOCALAPPDATA"]);
+  const drop = new Set([
+    "XDG_CACHE_HOME",
+    "LOCALAPPDATA",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "NODE_USE_ENV_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "node_use_env_proxy",
+  ]);
   const entries = Object.entries(process.env).filter(
     ([k, v]) => v !== undefined && !k.startsWith("CODEMAP_") && !drop.has(k),
   );
@@ -270,15 +285,19 @@ async function runCli(
     env: Record<string, string>;
     stdin?: string;
     entry?: string;
+    runner?: string;
   },
 ) {
-  const proc = Bun.spawn([bunBin, opts.entry ?? indexTs, ...args], {
-    cwd: opts.cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-    stdin: opts.stdin === undefined ? "ignore" : "pipe",
-    env: opts.env,
-  });
+  const proc = Bun.spawn(
+    [opts.runner ?? bunBin, opts.entry ?? indexTs, ...args],
+    {
+      cwd: opts.cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: opts.stdin === undefined ? "ignore" : "pipe",
+      env: opts.env,
+    },
+  );
   if (opts.stdin !== undefined) {
     proc.stdin?.write(opts.stdin);
     proc.stdin?.end();
@@ -837,6 +856,172 @@ describe("codemap version pin", () => {
     );
     expect(cacheLeftovers(cache)).toEqual([]);
   }, 60000);
+
+  it("proxy guidance is withheld when the request was answered, env proxy is on, NO_PROXY covers the host, or only ALL_PROXY is set", async () => {
+    const project = makeProject(pinVersion);
+    const emptyServer = await startServer(tmp("codemap-pin-release-"));
+    try {
+      const notFound = await runCli(["--version"], {
+        cwd: project,
+        env: cliEnv({
+          ...cacheEnv(tmp("codemap-pin-cache-")),
+          CODEMAP_DOWNLOAD_URL: emptyServer.url,
+          HTTPS_PROXY: "http://127.0.0.1:9",
+        }),
+      });
+      expect(notFound.exitCode, notFound.err).toBe(1);
+      expect(notFound.err).toContain("HTTP 404");
+      expect(notFound.err).not.toContain("Proxy settings");
+      expect(notFound.err).not.toContain("NODE_USE_ENV_PROXY");
+    } finally {
+      emptyServer.stop();
+    }
+
+    const server = await startServer(makeReleaseDir());
+    const url = server.url;
+    server.stop();
+    await Bun.sleep(50);
+    const envProxy = await runCli(["--version"], {
+      cwd: project,
+      env: cliEnv({
+        ...cacheEnv(tmp("codemap-pin-cache-")),
+        CODEMAP_DOWNLOAD_URL: url,
+        HTTP_PROXY: "http://127.0.0.1:9",
+        NODE_USE_ENV_PROXY: "1",
+      }),
+    });
+    expect(envProxy.exitCode, envProxy.err).toBe(1);
+    expect(envProxy.err).not.toContain("Proxy settings");
+
+    const bypassed = await runCli(["--version"], {
+      cwd: project,
+      env: cliEnv({
+        ...cacheEnv(tmp("codemap-pin-cache-")),
+        CODEMAP_DOWNLOAD_URL: url,
+        HTTP_PROXY: "http://127.0.0.1:9",
+        NO_PROXY: "127.0.0.1",
+      }),
+    });
+    expect(bypassed.exitCode, bypassed.err).toBe(1);
+    expect(bypassed.err).not.toContain("Proxy settings");
+
+    const allProxy = await runCli(["--version"], {
+      cwd: project,
+      env: cliEnv({
+        ...cacheEnv(tmp("codemap-pin-cache-")),
+        CODEMAP_DOWNLOAD_URL: url,
+        ALL_PROXY: "http://127.0.0.1:9",
+      }),
+    });
+    expect(allProxy.exitCode, allProxy.err).toBe(1);
+    expect(allProxy.err).not.toContain("Proxy settings");
+  }, 90000);
+
+  it("timeouts get the proxy guidance too", async () => {
+    const cache = tmp("codemap-pin-cache-");
+    const server = await startServer(makeReleaseDir(), 2000);
+    const res = await runCli(["--version"], {
+      cwd: makeProject(pinVersion),
+      env: cliEnv({
+        ...cacheEnv(cache),
+        CODEMAP_DOWNLOAD_URL: server.url,
+        CODEMAP_DOWNLOAD_TIMEOUT_MS: "300",
+        HTTPS_PROXY: "http://127.0.0.1:9",
+      }),
+    });
+    server.stop();
+    expect(res.exitCode, res.err).toBe(1);
+    expect(res.err).toContain("timed out");
+    expect(res.err).toContain("Proxy settings (HTTPS_PROXY)");
+    expect(res.err).toContain("NODE_USE_ENV_PROXY");
+    expect(cacheLeftovers(cache)).toEqual([]);
+  }, 60000);
+
+  it("reads CODEMAP_STATE_DIR with the same empty/whitespace fallback as the resolver", async () => {
+    const cache = tmp("codemap-pin-cache-");
+    seedCache(cache, pinVersion);
+    const project = makeProject(null);
+    mkdirSync(join(project, ".codemap"), { recursive: true });
+    writeFileSync(join(project, ".codemap", "version"), realVersion);
+    mkdirSync(join(project, "custom-state"), { recursive: true });
+    writeFileSync(join(project, "custom-state", "version"), pinVersion);
+
+    for (const envValue of ["", "   "]) {
+      const res = await runCli(["--version"], {
+        cwd: project,
+        env: cliEnv({
+          ...cacheEnv(cache),
+          CODEMAP_STATE_DIR: envValue,
+        }),
+      });
+      expect(res.exitCode, res.err).toBe(0);
+      expect(res.out.trim()).toBe(realVersion);
+    }
+    const custom = await runCli(["--version"], {
+      cwd: project,
+      env: cliEnv({
+        ...cacheEnv(cache),
+        CODEMAP_STATE_DIR: " custom-state ",
+      }),
+    });
+    expect(custom.exitCode, custom.err).toBe(0);
+    expect(custom.out.trim()).toBe(pinVersion);
+  }, 60000);
+
+  it.skipIf(!existsSync(distEntry) || nodeBin === "")(
+    "Node dist failed download names fetch cause and proxy guidance (and no hint on HTTP 404)",
+    async () => {
+      const project = makeProject(pinVersion);
+      const cache = tmp("codemap-pin-cache-");
+      const server = await startServer(makeReleaseDir());
+      const url = server.url;
+      server.stop();
+      await Bun.sleep(50);
+      const failed = await runCli(["--version"], {
+        cwd: project,
+        env: cliEnv({
+          ...cacheEnv(cache),
+          CODEMAP_DOWNLOAD_URL: url,
+          HTTP_PROXY: "http://127.0.0.1:9",
+        }),
+        runner: nodeBin,
+        entry: distEntry,
+      });
+      expect(failed.exitCode, failed.err).toBe(1);
+      expect(failed.out).toBe("");
+      expect(failed.err).toContain("download failed for ");
+      expect(failed.err).toContain("fetch failed:");
+      expect(failed.err).toMatch(/ECONNREFUSED|connect/i);
+      expect(failed.err).toContain("HTTP_PROXY");
+      expect(failed.err).toContain("NODE_USE_ENV_PROXY");
+      expect(failed.err).toContain("npm i -D @stainless-code/codemap@9.9.9");
+      expect(failed.err).toContain(
+        join(cache, "codemap", "versions", platformCacheKey(), pinVersion),
+      );
+      expect(cacheLeftovers(cache)).toEqual([]);
+
+      const emptyServer = await startServer(tmp("codemap-pin-release-"));
+      try {
+        const notFound = await runCli(["--version"], {
+          cwd: project,
+          env: cliEnv({
+            ...cacheEnv(tmp("codemap-pin-cache-")),
+            CODEMAP_DOWNLOAD_URL: emptyServer.url,
+            HTTP_PROXY: "http://127.0.0.1:9",
+          }),
+          runner: nodeBin,
+          entry: distEntry,
+        });
+        expect(notFound.exitCode, notFound.err).toBe(1);
+        expect(notFound.err).toContain("HTTP 404");
+        expect(notFound.err).not.toContain("Proxy settings");
+        expect(notFound.err).not.toContain("NODE_USE_ENV_PROXY");
+      } finally {
+        emptyServer.stop();
+      }
+    },
+    90000,
+  );
 
   it("fetch check is guarded even when cwd pin differs from --root pin", async () => {
     const cwdProject = makeProject("7.7.7");

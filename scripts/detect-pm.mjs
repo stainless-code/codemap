@@ -34,6 +34,7 @@ async function main() {
     packageManager: explicitAgent !== "" ? explicitAgent : undefined,
     version: versionInput !== "" ? versionInput : undefined,
     stateDir: stateDirInput !== "" ? stateDirInput : undefined,
+    honorProjectPin: true,
   });
   const exec = formatCodemapExec(resolved);
   const why =
@@ -42,7 +43,9 @@ async function main() {
       : resolved.versionSource === "version-input"
         ? "version input"
         : resolved.versionSource === "project-installed"
-          ? "installed in node_modules"
+          ? resolved.installedVia === "pnp"
+            ? "declared (Yarn PnP)"
+            : "installed in node_modules"
           : resolved.versionSource === "package.json-declared"
             ? "package.json dependency"
             : "default latest";

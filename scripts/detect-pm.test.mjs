@@ -26,15 +26,19 @@ const REPO_NODE_MODULES = join(import.meta.dirname, "..", "node_modules");
 const INSTALLED = {
   "node_modules/@stainless-code/codemap/package.json": "{}",
 };
+const originalStateDirEnv = process.env.CODEMAP_STATE_DIR;
 let workRoot;
 
 beforeAll(() => {
+  delete process.env.CODEMAP_STATE_DIR;
   workRoot = join(tmpdir(), `detect-pm-test-${process.pid}`);
   rmSync(workRoot, { recursive: true, force: true });
   mkdirSync(workRoot, { recursive: true });
 });
 
 afterAll(() => {
+  if (originalStateDirEnv === undefined) delete process.env.CODEMAP_STATE_DIR;
+  else process.env.CODEMAP_STATE_DIR = originalStateDirEnv;
   rmSync(workRoot, { recursive: true, force: true });
 });
 
@@ -51,7 +55,12 @@ function makeFixture(name, files) {
 
 function runDetect(env) {
   const result = spawnSync("node", [SCRIPT], {
-    env: { ...process.env, GITHUB_OUTPUT: "", ...env },
+    env: {
+      ...process.env,
+      CODEMAP_STATE_DIR: "",
+      GITHUB_OUTPUT: "",
+      ...env,
+    },
     encoding: "utf8",
   });
   if (result.status !== 0) {
@@ -70,7 +79,12 @@ function runDetect(env) {
 
 function runDetectFail(env) {
   return spawnSync("node", [SCRIPT], {
-    env: { ...process.env, GITHUB_OUTPUT: "", ...env },
+    env: {
+      ...process.env,
+      CODEMAP_STATE_DIR: "",
+      GITHUB_OUTPUT: "",
+      ...env,
+    },
     encoding: "utf8",
   });
 }
@@ -161,6 +175,32 @@ describe("scripts/detect-pm.mjs", () => {
     expect(out.install_method).toBe("dlx-pinned");
     // dlx must use the scoped name so the right registry entry resolves
     expect(out.exec).toContain("@stainless-code/codemap@1.2.3");
+  });
+
+  it("logs Yarn PnP as declared (Yarn PnP), not installed in node_modules", () => {
+    const dir = makeFixture("pnp-pin-fixture", {
+      "package.json": JSON.stringify({
+        packageManager: "yarn@berry@4.0.0",
+        devDependencies: { "@stainless-code/codemap": "^0.11.5" },
+      }),
+      ".pnp.cjs": "",
+      "yarn.lock": "",
+    });
+    const result = spawnSync("node", [SCRIPT], {
+      env: {
+        ...process.env,
+        CODEMAP_STATE_DIR: "",
+        GITHUB_OUTPUT: "",
+        WORKING_DIRECTORY: dir,
+        PACKAGE_MANAGER: "yarn@berry",
+      },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("install_method=project-installed");
+    expect(result.stdout).toContain("yarn exec codemap");
+    expect(result.stdout).toContain("declared (Yarn PnP)");
+    expect(result.stdout).not.toContain("installed in node_modules");
   });
 
   it("uses the project pin before an installed copy and logs why", () => {

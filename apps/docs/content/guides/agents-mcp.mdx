@@ -22,10 +22,13 @@ codemap agents init --mcp                  # set up .agents/ and print MCP confi
 codemap agents init --mcp --write          # write MCP config
 codemap agents init --interactive          # -i; TTY multiselect
 codemap agents init --agent cursor --mcp --write
+codemap agents init --mcp --write --mcp-invocation global  # call a global codemap on PATH
 codemap agents init --git-hooks            # background index on git events
 ```
 
 A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
+
+`--mcp --write --mcp-invocation global` writes `command: "codemap"` for every tool instead of package-manager resolution; `auto` (default) keeps today's detection and never picks global on its own, so a committed config still starts on machines without a global install. The flag without `--write` only prints. If no `codemap` is on PATH, init warns that these configs need one: install it globally (`npm install -g @stainless-code/codemap` or `brew install stainless-code/tap/codemap`).
 
 ## Live content (CLI + MCP + HTTP)
 
@@ -50,7 +53,7 @@ Writes PM-aware spawn for the project’s package manager. Which codemap it runs
 - **Declared in `package.json` but not installed:** that version, via `npx`, `pnpm dlx`, `yarn dlx` or `bunx`. It must be a full `x.y.z` version (pre-releases included), with or without a leading `^` or `~`.
 - **Anything else:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, git, URLs, `1.x`, ranges such as `>=1.2.0`, and tags such as `next`.
 
-Merge is idempotent — foreign MCP servers are preserved. If the project pins a version in `.codemap/version` (see [Getting started](/guides/getting-started)), a `codemap` started from PATH runs the pinned version, downloading it once if needed; a project-local `node_modules` install runs itself.
+Merge is idempotent — foreign MCP servers are preserved. `agents init --mcp` does not read or freeze a project pin into the generated config: it uses the same package-manager/local/detected command as without a pin. If the project pins a version in `.codemap/version` (see [Getting started](/guides/getting-started)), the `codemap` that config starts follows the pin, downloading that version once if needed; a project-local `node_modules` install runs itself.
 
 | Target            | Typical files written                                      |
 | ----------------- | ---------------------------------------------------------- |
