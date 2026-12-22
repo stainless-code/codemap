@@ -19,7 +19,6 @@ import {
   canInstallGitHooks,
   CODEMAP_HOOK_BEGIN,
   CODEMAP_HOOK_END,
-  hasCodemapOnPath,
   installGitHooks,
   isCodemapHookInstalled,
   stripHookBlock,
@@ -54,32 +53,6 @@ describe("git-hooks", () => {
     expect(refreshed).toContain("( codemap >/dev/null 2>&1 & )");
     expect(refreshed).not.toContain("node_modules/.bin");
     expect(stripHookBlock(refreshed)).toBe("#!/bin/sh\n");
-  });
-
-  it("hasCodemapOnPath counts only a real PATH install", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-path-"));
-    try {
-      const projBin = join(root, "proj", "node_modules", ".bin");
-      mkdirSync(projBin, { recursive: true });
-      const projExe = join(projBin, "codemap");
-      writeFileSync(projExe, "#!/bin/sh\n");
-      chmodSync(projExe, 0o755);
-      expect(hasCodemapOnPath({ PATH: projBin })).toBe(false);
-      const realBin = join(root, "bin");
-      mkdirSync(realBin, { recursive: true });
-      const realExe = join(realBin, "codemap");
-      writeFileSync(realExe, "#!/bin/sh\n");
-      chmodSync(realExe, 0o755);
-      expect(hasCodemapOnPath({ PATH: realBin })).toBe(true);
-      expect(hasCodemapOnPath({ PATH: "relative/bin" })).toBe(false);
-      expect(hasCodemapOnPath({ PATH: "" })).toBe(false);
-      if (process.platform !== "win32") {
-        chmodSync(realExe, 0o644);
-        expect(hasCodemapOnPath({ PATH: realBin })).toBe(false);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 
   it("stripHookBlock exactly inverts upsertHookBlock, several trailing breaks included", () => {

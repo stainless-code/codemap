@@ -205,7 +205,7 @@ A gate passes when its row count is at most `max`, which defaults to `0`. The ov
 ## Agents & transports
 
 ```bash
-codemap agents init [--force] [--interactive] [--agent …] [--targets …] [--dir <path>] [--all] [--detect] [--mcp] [--write] [--git-hooks] [--uninstall]
+codemap agents init [--force] [--interactive] [--agent …] [--targets …] [--dir <path>] [--all] [--detect] [--mcp] [--write] [--mcp-invocation <global|auto>] [--git-hooks] [--uninstall]
 codemap skill [<topic> | --full]
 codemap rule
 codemap mcp [--no-watch]
@@ -219,4 +219,5 @@ codemap validate [--json]
 
 `codemap agents init --uninstall` removes what `agents init` wrote: unchanged bundled files under `.agents/` and marked ones (a marked file goes even if somebody edited it), codemap's rule links or marked copies in the tool folders, its section in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` / `.github/copilot-instructions.md` (your text around it stays byte-identical), the `codemap` MCP entry when its command is a spawn form codemap writes (declared ranges included), the `mcp__codemap__*` permission, and its git hook blocks. Refused with `--force`, `--mcp`, `--write`, `--interactive`, `--git-hooks` / `--no-git-hooks`, `--link-mode` and `--detect`. Anything else is kept and named with the reason. Links are never followed. `--agent` / `--targets` / `--all` / `--dir` scope it as for install; the user-global Windsurf MCP config goes only with `--all` or an explicit `windsurf`. The `.codemap/` index stays — delete that folder yourself if you want it gone. A second run removes nothing.
 
+`codemap agents init --mcp --write --mcp-invocation global` writes MCP configs calling a global `codemap` on PATH instead of package-manager resolution; `auto` (default) keeps today's detection. Without `--write` the flag only prints.
 Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Audit & baselines](/guides/audit-baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).

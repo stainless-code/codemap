@@ -12,7 +12,6 @@ import {
 } from "node:fs";
 import {
   basename,
-  delimiter as pathDelimiter,
   dirname,
   isAbsolute,
   join,
@@ -64,43 +63,6 @@ function hookBlock(created: boolean): string {
 
 export function buildHookBlock(): string {
   return hookBlock(false);
-}
-
-/**
- * True when a real `codemap` executable sits on PATH. Folders inside a
- * `node_modules/.bin` (a project's own or the npx cache's) do not count:
- * the hooks must run an installed codemap, never a file a checked-out
- * tree brings along.
- */
-export function hasCodemapOnPath(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const pathValue =
-    env.PATH ?? (process.platform === "win32" ? env.Path : undefined) ?? "";
-  const names =
-    process.platform === "win32"
-      ? ["codemap.cmd", "codemap.exe", "codemap"]
-      : ["codemap"];
-  for (const entry of pathValue.split(pathDelimiter)) {
-    if (!isAbsolute(entry)) continue;
-    const segments = entry.split(pathSep);
-    const binAt = segments.findIndex(
-      (seg, i) => seg === ".bin" && segments[i - 1] === "node_modules",
-    );
-    if (binAt >= 0) continue;
-    for (const name of names) {
-      try {
-        const st = statSync(join(entry, name));
-        if (!st.isFile()) continue;
-        if (process.platform === "win32" || (st.mode & 0o111) !== 0) {
-          return true;
-        }
-      } catch {
-        // Not in this folder; keep looking.
-      }
-    }
-  }
-  return false;
 }
 
 interface HookBlockSpan {

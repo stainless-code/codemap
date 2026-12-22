@@ -22,6 +22,7 @@ codemap agents init --mcp                  # set up .agents/ and print MCP confi
 codemap agents init --mcp --write          # write MCP config
 codemap agents init --interactive          # -i; TTY multiselect
 codemap agents init --agent cursor --mcp --write
+codemap agents init --mcp --write --mcp-invocation global  # call a global codemap on PATH
 codemap agents init --git-hooks            # background index on git events
 codemap agents init --uninstall            # remove only what codemap wrote
 ```
@@ -30,6 +31,7 @@ A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--for
 
 `--uninstall` is the inverse: it removes what init wrote — the bundled `.agents/` files when unchanged or marked (a marked file goes even if somebody edited it), codemap's rule links or marked copies, its section in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` / `.github/copilot-instructions.md` (your text around the section stays byte-identical), the `codemap` MCP entry when its command is a spawn form codemap writes (declared ranges included), its Claude permission, and its git hook blocks. Everything else stays and is named with the reason; links are never followed. Scope it with `--agent`, `--targets`, `--all` or `--dir` as for install (the user-global Windsurf MCP config goes only with `--all` or an explicit `windsurf`). The `.codemap/` index stays; delete that folder yourself if you want it gone.
 
+`--mcp --write --mcp-invocation global` writes `command: "codemap"` for every tool instead of package-manager resolution; `auto` (default) keeps today's detection and never picks global on its own, so a committed config still starts on machines without a global install. The flag without `--write` only prints. If no `codemap` is on PATH, init warns that these configs need one: install it globally (`npm install -g @stainless-code/codemap` or `brew install stainless-code/tap/codemap`).
 ## Live content (CLI + MCP + HTTP)
 
 | Surface                | Skill                                                                     | Rule                      |
