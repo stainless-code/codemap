@@ -268,8 +268,7 @@ export function createTables(db: CodemapDatabase) {
       return_type TEXT,
       is_async INTEGER NOT NULL DEFAULT 0,
       is_generator INTEGER NOT NULL DEFAULT 0,
-      body_hash TEXT,
-      line_text TEXT
+      body_hash TEXT
     ) STRICT;
 
     -- One row per indexed file. Pure counters from the AST walk.
@@ -312,7 +311,6 @@ export function createTables(db: CodemapDatabase) {
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
       line_number INTEGER NOT NULL,
-      line_text TEXT,
       line_end INTEGER
     ) STRICT;
 
@@ -1189,19 +1187,13 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
-  // Earlier v41 builds lack the exact source-line columns edit recipes read.
+  // Earlier v41 builds lack the import span / specifier columns edit recipes read.
   (db) =>
     db
       .query(
-        "SELECT name FROM pragma_table_info('symbols') WHERE name = 'line_text'",
+        "SELECT name FROM pragma_table_info('imports') WHERE name = 'line_end'",
       )
       .all().length !== 1,
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('imports') WHERE name IN ('line_text', 'line_end')",
-      )
-      .all().length !== 2,
   (db) =>
     db
       .query(
@@ -1516,8 +1508,6 @@ export interface SymbolRow {
    * trivial bodies (`body_line_count < 2`).
    */
   body_hash?: string | null;
-  /** Exact source line at `line_start` (edit recipes; captured during parse). */
-  line_text?: string | null;
 }
 
 // SQLite 3.32+ (2020+) default; bun:sqlite + better-sqlite3 13.x both ship
@@ -1592,8 +1582,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, line_text)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1621,7 +1611,6 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.is_async ?? 0,
         s.is_generator ?? 0,
         s.body_hash ?? null,
-        s.line_text ?? null,
       ),
   );
 }
@@ -1642,8 +1631,6 @@ export interface ImportRow {
   specifiers: string;
   is_type_only: number;
   line_number: number;
-  /** Exact source line at `line_number` (edit recipes; captured during parse). */
-  line_text?: string | null;
   /** 1-based line where the import statement ends (edit recipes). */
   line_end?: number | null;
 }
@@ -1652,8 +1639,8 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
   batchInsert(
     db,
     imports,
-    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind, line_text, line_end)",
-    "(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind, line_end)",
+    "(?,?,?,?,?,?,?,?)",
     (imp, v) =>
       v.push(
         imp.file_path,
@@ -1663,7 +1650,6 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
         imp.is_type_only,
         imp.line_number,
         imp.kind ?? "import",
-        imp.line_text ?? null,
         imp.line_end ?? null,
       ),
   );

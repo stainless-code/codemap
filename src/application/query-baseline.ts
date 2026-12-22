@@ -1,6 +1,7 @@
 import { closeDb, getQueryBaseline, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
+import { hydrateEditRows } from "./edit-rows";
 import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
@@ -79,9 +80,10 @@ export function compareQueryBaseline(opts: {
 
     let currentRows: unknown[];
     try {
-      currentRows = db
-        .query(opts.sql)
-        .all(...(opts.bindValues ?? [])) as unknown[];
+      currentRows = hydrateEditRows(
+        db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[],
+        db,
+      );
     } catch (err) {
       return {
         error: err instanceof Error ? err.message : String(err),

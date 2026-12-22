@@ -87,6 +87,8 @@ import {
   persistCloneDetection,
 } from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
+import { hydrateEditRows } from "./edit-rows";
+import type { HydrateEditRowsOpts } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
 import {
@@ -1384,6 +1386,7 @@ export function printQueryResult(
       if (changedFiles !== undefined) {
         rows = filterRowsByChangedFiles([...rows], changedFiles);
       }
+      rows = hydrateEditRows([...rows], db);
     }
     if (summary) {
       if (json) {
@@ -1444,7 +1447,7 @@ export function queryRows(
   bindValues?: QueryBindValue[] | undefined,
 ): unknown[] {
   return withReadonlyQuery(sql, (db) =>
-    db.query(sql).all(...(bindValues ?? [])),
+    hydrateEditRows(db.query(sql).all(...(bindValues ?? [])), db),
   );
 }
 
@@ -1453,11 +1456,16 @@ export function withQueryRows<T>(
   sql: string,
   bindValues: QueryBindValue[] | undefined,
   consume: (rows: Record<string, unknown>[], db: CodemapDatabase) => T,
+  hydrate?: HydrateEditRowsOpts,
 ): T {
   return withReadonlyQuery(sql, (db) => {
     const read = () =>
       consume(
-        db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
+        hydrateEditRows(
+          db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
+          db,
+          hydrate,
+        ),
         db,
       );
     // The in-memory index is one handle used synchronously, so nothing can

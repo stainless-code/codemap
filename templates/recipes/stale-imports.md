@@ -33,7 +33,7 @@ codemap apply stale-imports --params in_file=src/bench,include_type_only=true --
 
 ## Apply scope
 
-- **Exact line edits** — each row carries the real source line as `before_pattern` and the line with the unused name removed (or `""` when the whole import line is unused) as `after_pattern`, quoted from the indexed line. Quotes, spacing, `import type`, aliases (`foo as bar`, `type Foo`), and `default, { named }` imports match the source as written.
+- **Exact line edits** — the recipe emits indexed positions (line, specifier columns); the shared query boundary reads the current source file on disk to fill `before_pattern` and `after_pattern` (the line with the unused name removed, or `""` when the whole import line is unused). Quotes, spacing, `import type`, aliases (`foo as bar`, `type Foo`), and `default, { named }` imports match the source as written. A changed or missing file drops the row.
 - **Sole unused name / all names unused** — a line with one unused specifier and one line whose specifiers are all unused delete the whole import line (one row per import).
 - **Mixed default + named** — an unused default beside kept named bindings removes the default and its comma; an unused named binding beside a kept default removes the named binding (and its braces when it is the only named binding).
 - **Left out (no row):** multi-line import statements, imports with more than one unused name mixed with kept names, and imports that also have a namespace or side-effect specifier. Apply those by hand.

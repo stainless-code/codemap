@@ -9,6 +9,7 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
+import { hydrateEditRows } from "./edit-rows";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 
@@ -118,6 +119,7 @@ function executeQueryOnDb(
     if (opts.changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, opts.changedFiles);
     }
+    rows = hydrateEditRows(rows, db, { root: opts.root });
 
     if (opts.groupBy !== undefined) {
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);

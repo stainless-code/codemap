@@ -5,13 +5,11 @@ eligible AS (
   SELECT
     isp.*,
     i.line_number AS import_line,
-    i.line_text AS line_text,
     p.include_type_only AS include_type_only
   FROM import_specifiers isp
   JOIN imports i ON i.id = isp.import_id
   CROSS JOIN params p
-  WHERE i.line_text IS NOT NULL
-    AND i.line_end = i.line_number
+  WHERE i.line_end = i.line_number
     AND isp.line = i.line_number
     AND (isp.imported_line IS NULL OR isp.imported_line = isp.line)
     AND isp.specifier_column_start IS NOT NULL
@@ -85,13 +83,18 @@ enriched AS (
     ) AS default_end
   FROM stats s
 ),
-all_unused AS (
+edit_rows AS (
   SELECT
     file_path,
     line AS line_start,
     line AS line_end,
-    line_text AS before_pattern,
-    '' AS after_pattern,
+    'line' AS edit_kind,
+    NULL AS edit_which,
+    NULL AS edit_column_start,
+    NULL AS edit_column_end,
+    NULL AS edit_prev_end,
+    NULL AS edit_next_start,
+    NULL AS edit_default_end,
     'import_line' AS location_kind,
     0 AS chain_depth,
     ROW_NUMBER() OVER (PARTITION BY import_id ORDER BY specifier_column_start) AS rn
@@ -99,68 +102,39 @@ all_unused AS (
   WHERE is_unused = 1
     AND sib_count > 0
     AND unused_count = sib_count
-),
-single_unused AS (
-  SELECT
-    e.*,
-    CASE
-      WHEN e.kind = 'default' THEN e.specifier_column_start
-      WHEN e.prev_named_end IS NOT NULL THEN e.prev_named_end
-      WHEN e.next_named_start IS NULL AND e.default_end IS NOT NULL THEN e.default_end
-      ELSE e.specifier_column_start
-    END AS del_start,
-    CASE
-      WHEN e.kind = 'default' THEN
-        CASE
-          WHEN instr(substr(e.line_text, e.specifier_column_end + 1), '{') > 0
-          THEN e.specifier_column_end + instr(substr(e.line_text, e.specifier_column_end + 1), '{') - 1
-          ELSE e.specifier_column_end
-        END
-      WHEN e.prev_named_end IS NOT NULL THEN e.specifier_column_end
-      WHEN e.next_named_start IS NOT NULL THEN e.next_named_start
-      WHEN e.default_end IS NOT NULL THEN
-        CASE
-          WHEN instr(substr(e.line_text, e.specifier_column_end + 1), '}') > 0
-          THEN e.specifier_column_end + instr(substr(e.line_text, e.specifier_column_end + 1), '}') - 1 + 1
-          ELSE e.specifier_column_end
-        END
-      ELSE e.specifier_column_end
-    END AS del_end
-  FROM enriched e
-  WHERE e.is_unused = 1
-    AND e.sib_count > 1
-    AND e.unused_count = 1
-),
-single_rows AS (
+  UNION ALL
   SELECT
     file_path,
     line AS line_start,
     line AS line_end,
-    line_text AS before_pattern,
-    substr(line_text, 1, del_start) || substr(line_text, del_end + 1) AS after_pattern,
+    'import' AS edit_kind,
+    kind AS edit_which,
+    specifier_column_start AS edit_column_start,
+    specifier_column_end AS edit_column_end,
+    prev_named_end AS edit_prev_end,
+    next_named_start AS edit_next_start,
+    default_end AS edit_default_end,
     'import_specifier' AS location_kind,
-    0 AS chain_depth
-  FROM single_unused
-  WHERE del_end > del_start
+    0 AS chain_depth,
+    1 AS rn
+  FROM enriched
+  WHERE is_unused = 1
+    AND sib_count > 1
+    AND unused_count = 1
 )
 SELECT
   file_path,
   line_start,
   line_end,
-  before_pattern,
-  after_pattern,
+  edit_kind,
+  edit_which,
+  edit_column_start,
+  edit_column_end,
+  edit_prev_end,
+  edit_next_start,
+  edit_default_end,
   location_kind,
   chain_depth
-FROM all_unused
+FROM edit_rows
 WHERE rn = 1
-UNION ALL
-SELECT
-  file_path,
-  line_start,
-  line_end,
-  before_pattern,
-  after_pattern,
-  location_kind,
-  chain_depth
-FROM single_rows
-ORDER BY file_path, line_start, before_pattern;
+ORDER BY file_path, line_start, COALESCE(edit_column_start, 0), location_kind;

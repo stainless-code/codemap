@@ -85,17 +85,22 @@ export async function runApplyFromRecipe(
 
   return readPreparedQuery(
     () =>
-      withQueryRows(sql, resolved.values, (rows, db) => {
-        const skippedUses = isBundledRename
-          ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
-          : [];
-        const result = applyWithIndex(
-          { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
-          db,
-        );
-        if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
-        return result;
-      }),
+      withQueryRows(
+        sql,
+        resolved.values,
+        (rows, db) => {
+          const skippedUses = isBundledRename
+            ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
+            : [];
+          const result = applyWithIndex(
+            { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
+            db,
+          );
+          if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
+          return result;
+        },
+        { preserveChanged: true },
+      ),
     { label: "This apply" },
   );
 }

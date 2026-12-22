@@ -413,4 +413,74 @@ describe("recipe edit rows match source text", () => {
       await server.close();
     }
   }, 120_000);
+
+  it("drops rows when the source changed or vanished, and apply reports a changed file", async () => {
+    const root = project("edit-rows-stale");
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const unused = 2;\n",
+    );
+    write(
+      root,
+      "src/mod.ts",
+      'import { used, unused } from "./lib";\nexport const x = used;\n',
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const before = await recipeRows(
+      root,
+      "stale-imports",
+      "in_file=src/mod.ts",
+    );
+    expect(before).toHaveLength(1);
+
+    write(
+      root,
+      "src/mod.ts",
+      'import { used, unused } from "./lib"; // edited\nexport const x = used;\n',
+    );
+    const changed = await runCli(root, [
+      "query",
+      "--no-auto-index",
+      "--json",
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/mod.ts",
+    ]);
+    expect(changed.exitCode).toBe(0);
+    expect(parseJson(changed)).toEqual([]);
+
+    write(root, ".codemap/config.json", JSON.stringify({ autoIndex: false }));
+    const apply = await runCli(root, [
+      "apply",
+      "stale-imports",
+      "--params",
+      "in_file=src/mod.ts",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(apply.exitCode).toBe(1);
+    const payload = parseJson<{ conflicts: Array<{ reason: string }> }>(apply);
+    expect(payload.conflicts).toEqual([
+      expect.objectContaining({
+        reason: "file content changed since rows were computed",
+      }),
+    ]);
+
+    rmSync(join(root, "src", "mod.ts"));
+    const missing = await runCli(root, [
+      "query",
+      "--no-auto-index",
+      "--json",
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/mod.ts",
+    ]);
+    expect(missing.exitCode).toBe(0);
+    expect(parseJson(missing)).toEqual([]);
+  }, 120_000);
 });

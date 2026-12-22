@@ -96,8 +96,8 @@ export interface ExtractFileOptions {
    * never pays it.
    */
   collectCloneTokens?: boolean;
-  /** Capture exact source lines and specifier spans for edit recipes. */
-  captureLineText?: boolean;
+  /** Capture import span + specifier columns for edit recipes. */
+  captureEditPositions?: boolean;
 }
 
 /**
@@ -164,24 +164,6 @@ const EXTRACTORS: readonly TierExtractor[] = [
   markersExtractor,
 ];
 
-function lineTextAt(
-  source: string,
-  lineMap: number[],
-  line: number,
-): string | null {
-  const start = lineMap[line - 1];
-  if (start === undefined) return null;
-  const next = lineMap[line];
-  const raw =
-    next === undefined
-      ? source.slice(start)
-      : source.slice(
-          start,
-          next > start && source[next - 1] === "\n" ? next - 1 : next,
-        );
-  return raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-}
-
 export function extractFileData(
   filePath: string,
   source: string,
@@ -239,8 +221,7 @@ export function extractFileData(
     }
     const importIndex = imports.length;
     const importRow = staticImportToRow(relPath, imp, lineMap);
-    if (options.captureLineText === true) {
-      importRow.line_text = lineTextAt(source, lineMap, importRow.line_number);
+    if (options.captureEditPositions === true) {
       importRow.line_end = offsetToLine(lineMap, imp.end);
     }
     imports.push(importRow);
@@ -327,14 +308,8 @@ export function extractFileData(
     extractor.finalize?.(ctx);
   }
 
-  if (options.captureLineText === true) {
-    for (const symbol of symbols) {
-      symbol.line_text = lineTextAt(source, lineMap, symbol.line_start);
-    }
+  if (options.captureEditPositions === true) {
     for (const imp of imports) {
-      if (imp.line_text === undefined) {
-        imp.line_text = lineTextAt(source, lineMap, imp.line_number);
-      }
       if (imp.line_end === undefined || imp.line_end === null) {
         imp.line_end = imp.line_number;
       }
