@@ -274,8 +274,8 @@ Measured on 2026-12-22 on an Apple M4 Max (arm64), macOS 27.2.1 (26B131), Bun 1.
 
 | Repository               | Commit                                     | Indexed files | Mode       | Full ms | Full DB MB | Incremental ms | Incremental DB MB | `clones_ms` (full / incremental) | Peak RSS MB (off / on) |
 | ------------------------ | ------------------------------------------ | ------------- | ---------- | ------: | ---------: | -------------: | ----------------: | -------------------------------- | ---------------------- |
-| `stainless-code/codemap` | `e02e7787`                                 | 1006          | clones off |    1991 |       70.8 |             15 |              70.8 | 0 / 0                            | 508.8 / 656.4          |
-| `stainless-code/codemap` | `e02e7787`                                 | 1006          | clones on  |    2377 |       89.9 |            278 |              89.8 | 256 / 263                        | 508.8 / 656.4          |
+| `stainless-code/codemap` | `e02e778797294dadec9034184a30bad69780f92f` | 1006          | clones off |    1991 |       70.8 |             15 |              70.8 | 0 / 0                            | 508.8 / 656.4          |
+| `stainless-code/codemap` | `e02e778797294dadec9034184a30bad69780f92f` | 1006          | clones on  |    2377 |       89.9 |            278 |              89.8 | 256 / 263                        | 508.8 / 656.4          |
 | `nestjs/nest`            | `4e115d6fcd8bf742a38488be06172f7efd478c3f` | 2727          | clones off |    7777 |      231.8 |           1227 |             231.8 | 0 / 0                            | 986.1 / 1430.5         |
 | `nestjs/nest`            | `4e115d6fcd8bf742a38488be06172f7efd478c3f` | 2727          | clones on  |    8774 |      271.2 |           1835 |             271.1 | 526 / 600                        | 986.1 / 1430.5         |
 
@@ -289,7 +289,8 @@ The budget is **1.4× full-index time and 1.4× database size** versus clones of
 How to repeat: check out the recorded commit of each repository, then run the loop below from this repository (on macOS; `/usr/bin/time -l` is used for peak RSS). Alternate off/on order by run number; the state directory is fresh for each full run, and its size is the sum of `index.db`, `index.db-wal`, and `index.db-shm`. For peak RSS, run one full index per mode under `/usr/bin/time -l` with a fresh state directory and read `maximum resident set size` (bytes) from stderr. For incremental, first build one off state directory and one on state directory with a full index, then append a comment to one file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) before each run without `--full`.
 
 ```bash
-git worktree add --detach "$TMPDIR/codemap-e02e7787" e02e7787
+git fetch origin refs/pull/489/head
+git worktree add --detach "$TMPDIR/codemap-e02e7787" e02e778797294dadec9034184a30bad69780f92f
 git init -q "$TMPDIR/nest"
 git -C "$TMPDIR/nest" remote add origin https://github.com/nestjs/nest.git
 git -C "$TMPDIR/nest" fetch -q --depth 1 origin 4e115d6fcd8bf742a38488be06172f7efd478c3f
@@ -320,6 +321,9 @@ for repo in "$TMPDIR/codemap-e02e7787" "$TMPDIR/nest"; do
     rm -rf "$state"
   done
 done
+
+git worktree remove --force "$TMPDIR/codemap-e02e7787"
+rm -rf "$TMPDIR/nest"
 ```
 
 ### Why one machine
