@@ -655,6 +655,43 @@ describe("MCP transports", () => {
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
   }, 120_000);
 
+  it("answers MCP affected for a deleted file reached through a tsconfig alias", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    rmSync(join(root, "test"), { recursive: true, force: true });
+    rmSync(join(root, "tsconfig.json"), { force: true });
+    write("package.json", "{}\n");
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: { "@db": ["src/store/client.ts"] },
+        },
+      }),
+    );
+    write("src/store/client.ts", "export const client = 1;\n");
+    write(
+      "src/use-db.ts",
+      'import { client } from "@db";\nexport const useDb = client;\n',
+    );
+    write(
+      "test/use-db.test.ts",
+      'import { useDb } from "../src/use-db";\nimport { test } from "bun:test";\ntest("u", () => { useDb; });\n',
+    );
+    rmSync(join(root, "src", "store", "client.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", {
+      paths: ["src/store/client.ts"],
+    });
+    expect(result.isError).toBe(false);
+    expect(
+      (result.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/use-db.test.ts"]);
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {
