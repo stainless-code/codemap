@@ -447,7 +447,7 @@ Bundled recipes: `unresolved-call-sites`, `call-resolution-stats`.
 | resolution_kind      | TEXT       | `same-file`, `imported`, `qualified-unresolved`, or `unresolved`                                                                    |
 | type_args            | TEXT       | Comma-separated generic args when present (display only; walks use `base_simple_name`)                                              |
 
-Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path` / `base_symbol_id` after bindings on full rebuild. Incremental `--files` re-resolves rows in changed files plus importers and consumers pointing at changed base files. Powers `type-ancestors` and `type-descendants` recipes.
+Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path` / `base_symbol_id` after bindings on full rebuild. Imported bases follow re-exports with the same export graph as `re_export_chains`: explicit exports win over `export *`, stars exclude `default`, and a name that two stars take from different declarations stays unresolved. `import * as NS` and `export * as NS` bases (`NS.Base`) resolve through the module's exports. Incremental `--files` re-resolves rows in changed files plus importers of those files, directly or through barrels, and consumers pointing at changed base files. Powers `type-ancestors` and `type-descendants` recipes.
 
 ### `imports` — Import statements and static CommonJS `require()` (`STRICT`)
 
