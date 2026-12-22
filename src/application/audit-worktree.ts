@@ -287,12 +287,21 @@ async function populateWorktreeAndUse<T>(
       // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
       if (winner !== undefined) return use(winner);
-      // Unexpected: rename failed AND no winner present. Surface a clean
-      // error rather than poisoning subsequent runs.
-      return {
-        code: "worktree-add-failed",
-        error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
-      };
+      // No usable entry: a half-deleted leftover folder is blocking the
+      // rename. Remove it and retry once; a second failure still surfaces
+      // the clean error (unless another process populated the slot meanwhile).
+      removeWorktree(finalPath);
+      try {
+        renameSync(tmpPath, finalPath);
+        cleanup = false;
+      } catch {
+        const winnerAfterRetry = lookupCacheEntry(opts.sha, opts);
+        if (winnerAfterRetry !== undefined) return use(winnerAfterRetry);
+        return {
+          code: "worktree-add-failed",
+          error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,
+        };
+      }
     }
   } finally {
     if (cleanup && existsSync(tmpPath)) {
