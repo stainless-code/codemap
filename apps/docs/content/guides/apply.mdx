@@ -35,7 +35,9 @@ codemap apply rename-preview \
 
 `codemap rename` is `apply rename-preview` with friendlier argv. Homonyms: pass `--define-in <file_path>` to anchor the definition file (`--in-file` only narrows output paths).
 
-Rename covers definitions, import specifiers (an aliased `import { fn as g }` renames only `fn`), call sites, binding-resolved references, JSX tags, namespace members (`import * as L from "./lib"; L.fn()` → `L.newName`), and consumers reached through `export *` barrels. Several edits on one line are fine — each row addresses its own column and the line is rewritten right-to-left, so `import { fn } from "./m"; fn();` renames both occurrences. Two rows that would land on the same span still fail with a `duplicate edit on same line` conflict before anything is written.
+Rename covers definitions, import specifiers (an aliased `import { fn as g }` renames only `fn`), call sites, binding-resolved references, JSX tags, namespace members (`import * as L from "./lib"; L.fn()` → `L.newName`, `L?.fn()` → `L?.newName`, `L.fn?.()` → `L.newName?.()`, `L?.fn?.()` → `L?.newName?.()`), and consumers reached through `export *` barrels. Several edits on one line are fine — each row addresses its own column and the line is rewritten right-to-left, so `import { fn } from "./m"; fn();` renames both occurrences. Two rows that would land on the same span still fail with a `duplicate edit on same line` conflict before anything is written.
+
+Some spellings of a namespace use are not renamed, for example `L!.fn()` or a member on the next line. The output lists them by file and line (`skipped_uses` with `--json`), so you can check them by hand.
 
 ```bash
 codemap rename usePermissions useAccess --kind function --dry-run
@@ -71,6 +73,11 @@ For saved rows, include an optional `if_hash` with the SHA-256 hex digest of
 the file contents when you computed the row. That digest takes precedence
 over the index and still protects the row after a reindex. Unified diffs and
 rows without a digest use line validation for unindexed files.
+
+A row that carries `column_start` must use a non-negative integer. Any other
+present value is refused with an `invalid column_start` conflict before
+anything is written; it never falls back to scanning the line. Rows without
+`column_start`, or with `null`, keep the leftmost-unclaimed-occurrence rule.
 
 ## Evidence-anchored rows
 

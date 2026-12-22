@@ -1,4 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   checkAudit,
@@ -197,6 +201,9 @@ describe("check-audit", () => {
     expect(satisfies("4.1.11", "<4.6.6")).toBe(true);
     expect(satisfies("4.2.1", ">=4.0.0 <4.2.3")).toBe(true);
     expect(satisfies("4.2.3", ">=4.0.0 <4.2.3")).toBe(false);
+    expect(satisfies("4.2.1", ">= 4.0.0 < 4.2.3")).toBe(true);
+    expect(satisfies("4.2.3", ">= 4.0.0 < 4.2.3")).toBe(false);
+    expect(satisfies("4.2.3", "*")).toBe(true);
   });
 
   // Round-1 fail-closed tests (issue #290): each fails on the old script.
@@ -447,14 +454,14 @@ describe("check-audit", () => {
       r1,
       TODAY,
     );
-    expect(f1.length).toBeGreaterThan(0);
+    expect(f1.join(" ")).toContain('unknown severity "severe"');
     const { failures: f2 } = checkAudit(
       { b: [adv("<2.0.0", { severity: undefined })] },
       [],
       r1,
       TODAY,
     );
-    expect(f2.length).toBeGreaterThan(0);
+    expect(f2.join(" ")).toContain("missing severity");
   });
 
   it("safe runtime copy plus vulnerable docs copy may be allowlisted", () => {
@@ -576,4 +583,134 @@ describe("check-audit", () => {
       ).toThrow("unexpected bun.lock shape");
     }
   });
+});
+
+describe("check-audit CLI", () => {
+  const ROOT = join(import.meta.dirname, "..");
+  const DOCS_ID = "GHSA-aaaa-bbbb-cccc";
+  const RUNTIME_ID = "GHSA-dddd-eeee-ffff";
+  let dir;
+  let lock;
+  let allowlist;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "check-audit-"));
+    lock = join(dir, "bun.lock");
+    allowlist = join(dir, "allowlist.json");
+    writeFileSync(
+      lock,
+      JSON.stringify({
+        workspaces: { "": { dependencies: { a: "4" } } },
+        packages: { a: ["a@4.6.7", "", {}] },
+      }),
+    );
+    writeFileSync(
+      allowlist,
+      JSON.stringify([
+        allowlistEntry(DOCS_ID, "d"),
+        allowlistEntry(RUNTIME_ID, "a"),
+      ]),
+    );
+    writeFileSync(join(dir, "bun"), "#!/bin/sh\necho '{}'\n");
+    chmodSync(join(dir, "bun"), 0o755);
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const cli = (...args) =>
+    spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "check-audit.mjs"),
+        "--today",
+        TODAY,
+        "--allowlist",
+        allowlist,
+        ...args,
+      ],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      },
+    );
+
+  const report = (pkg, id, range) => {
+    const path = join(dir, "report.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        [pkg]: [
+          {
+            url: `https://github.com/advisories/${id}`,
+            severity: "high",
+            title: "t",
+            vulnerable_versions: range,
+          },
+        ],
+      }),
+    );
+    return path;
+  };
+
+  const check = (pkg, id, range) =>
+    cli("--lock", lock, "--audit-json", report(pkg, id, range));
+
+  it("an allowlisted advisory needs a readable version range", () => {
+    for (const range of ["<2.0.0", "*", ">= 1.0.0 < 2.0.0"]) {
+      expect(check("d", DOCS_ID, range).status).toBe(0);
+    }
+    for (const range of [
+      undefined,
+      "",
+      "garbage",
+      "<2.0.0 ||",
+      "<2.0.0-01",
+      "<02.0.0",
+      ">= ",
+    ]) {
+      const run = check("d", DOCS_ID, range);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain(
+        `high ${DOCS_ID} for d has a missing or unreadable version range`,
+      );
+    }
+  });
+
+  it("an invalid prerelease number does not read as safe", () => {
+    for (const range of ["<4.6.7-0", "<4.6.7-1a", "<4.6.7-beta.10"]) {
+      expect(check("a", RUNTIME_ID, range).status).toBe(0);
+    }
+    for (const range of ["<4.6.7-01", "<4.6.7-00", "<4.6.7-beta.01"]) {
+      const run = check("a", RUNTIME_ID, range);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain(`runtime high ${RUNTIME_ID} for a`);
+    }
+  });
+
+  it("--lock and --audit-json need a value", () => {
+    const empty = report("d", DOCS_ID, "<2.0.0");
+    for (const [flag, ...args] of [
+      ["--lock"],
+      ["--audit-json"],
+      ["--lock", ""],
+      ["--lock", "--audit-json", empty],
+      ["--audit-json", "--lock", lock],
+    ]) {
+      const run = cli(flag, ...args);
+      expect(run.stderr).toContain(`${flag} needs a value`);
+      expect(run.status).toBe(1);
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "--lock for another file is refused with the live audit",
+    () => {
+      const run = cli("--lock", lock);
+      expect(run.stderr).toContain("--lock needs --audit-json");
+      expect(run.status).toBe(1);
+      expect(cli("--lock", "bun.lock").status).toBe(0);
+      expect(cli("--lock", join(ROOT, "bun.lock")).status).toBe(0);
+    },
+  );
 });

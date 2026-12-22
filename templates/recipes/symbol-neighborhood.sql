@@ -2,25 +2,31 @@ WITH RECURSIVE
 params(name, max_depth, kind_filter) AS (
   SELECT ?, COALESCE(?, 1), ?
 ),
-call_walk(sym, depth, path) AS (
-  SELECT p.name, 0, char(30) || p.name || char(30)
+-- UNION keeps one row per symbol and depth, so the walk grows with symbols and
+-- calls and not with paths.
+call_walk(sym, depth) AS (
+  SELECT p.name, 0
   FROM params p
-  UNION ALL
-  SELECT c.callee_name, cw.depth + 1, cw.path || c.callee_name || char(30)
-  FROM calls c
-  JOIN call_walk cw ON c.caller_name = cw.sym
+  UNION
+  SELECT c.callee_name, cw.depth + 1
+  FROM call_walk cw
   CROSS JOIN params p
+  CROSS JOIN calls c ON c.caller_name = cw.sym
   WHERE (c.provenance IS NULL OR c.provenance = 'ast')
     AND cw.depth < p.max_depth
-    AND instr(cw.path, char(30) || c.callee_name || char(30)) = 0
-  UNION ALL
-  SELECT c.caller_name, cw.depth + 1, cw.path || c.caller_name || char(30)
-  FROM calls c
-  JOIN call_walk cw ON c.callee_name = cw.sym
+  UNION
+  SELECT c.caller_name, cw.depth + 1
+  FROM call_walk cw
   CROSS JOIN params p
+  CROSS JOIN calls c ON c.callee_name = cw.sym
   WHERE (c.provenance IS NULL OR c.provenance = 'ast')
     AND cw.depth < p.max_depth
-    AND instr(cw.path, char(30) || c.caller_name || char(30)) = 0
+),
+-- The center symbol stays at depth 0 here, so call_neighbors leaves it out.
+call_nearest AS (
+  SELECT sym, MIN(depth) AS depth
+  FROM call_walk
+  GROUP BY sym
 ),
 call_neighbors AS (
   SELECT
@@ -48,7 +54,7 @@ call_neighbors AS (
       ELSE 'indirect'
     END AS edge,
     'calls' AS via
-  FROM call_walk cw
+  FROM call_nearest cw
   CROSS JOIN params p
   WHERE cw.depth > 0
     AND cw.depth <= p.max_depth

@@ -187,6 +187,11 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     expect(preview.exitCode).toBe(0);
     const changed = helperSource + "// local edit\n";
     writeFileSync(join(projectRoot, "src/helper.ts"), changed);
+    writeFileSync(
+      join(projectRoot, ".codemap", "config.json"),
+      JSON.stringify({ autoIndex: false }),
+      "utf8",
+    );
     const result = await runCli([...args, "--yes"], env);
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.out)).toMatchObject({
@@ -400,6 +405,49 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(env.mode).toBe("apply");
       expect(env.applied).toBe(true);
       expect(readFile("src/helper.ts")).toContain("function worker(");
+    });
+
+    it("refuses a row whose column_start is present but invalid", async () => {
+      writeFileSync(
+        join(projectRoot, "src", "helper.ts"),
+        "export const helper = 1; const helperAgain = 2;\n",
+        "utf8",
+      );
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(idx.exitCode).toBe(0);
+      const before = readFile("src/helper.ts");
+      const rowsPath = join(projectRoot, "apply-invalid-column.json");
+      writeFileSync(
+        rowsPath,
+        JSON.stringify([
+          {
+            file_path: "src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+            column_start: -1,
+          },
+          {
+            file_path: "src/helper.ts",
+            line_start: 1,
+            before_pattern: "helper",
+            after_pattern: "worker",
+            column_start: 1.5,
+          },
+        ]),
+        "utf8",
+      );
+      const r = await runCli(["apply", "--rows", rowsPath, "--yes", "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(r.exitCode).toBe(1);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(false);
+      expect(env.conflicts.map((c: { reason: string }) => c.reason)).toEqual([
+        "invalid column_start",
+        "invalid column_start",
+      ]);
+      expect(readFile("src/helper.ts")).toBe(before);
     });
 
     it("refuses a surface-anchored row after the cited file changes (#341)", async () => {
@@ -1101,13 +1149,11 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
-    it("renames only the optional-chain call the calls row proves at its column", async () => {
-      // R2: an `L?.fn` row needs a column-correlated `is_optional_chain = 1`
-      // proof. `calls` keeps one row per scope and callee, and non-call
-      // property access has no fact — both get no row (documented limits).
-      // In this file the outer `L?.fn(...)` is the proved call; the nested
-      // call, the repeated calls on the next line, and the property access
-      // below stay byte-identical.
+    it("renames every optional-chain occurrence in one scope, call or not", async () => {
+      // Each member reference carries its own `?.` proof, so a repeated
+      // `L?.fn()` in the same scope and a non-call `L?.fn` rename too —
+      // `calls` alone keeps one row per scope and callee and cannot prove
+      // the later occurrences.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1120,10 +1166,39 @@ export function staleOne(): number { return 2; }
       });
       expectFile("use.ts", [
         'import * as L from "./lib";',
-        "export const a = String(L?.renamed(L?.fn(1)));",
-        "export const b = L?.fn() + L?.fn();",
-        "export const c = L?.fn;",
+        "export const a = String(L?.renamed(L?.renamed(1)));",
+        "export const b = L?.renamed() + L?.renamed();",
+        "export const c = L?.renamed;",
       ]);
+    });
+
+    it("separates optional member access from optional calls in one rename", async () => {
+      const use = [
+        'import * as L from "./lib";',
+        "export function a() { return L?.fn(); }",
+        "export function b() { return L.fn?.(); }",
+        "export function c() { return L!.fn?.(); }",
+        "export function d() { return L .fn?.(); }",
+        "export function e() { return L?.fn?.(); }",
+        "",
+      ].join("\n");
+      await renameIn({ "lib.ts": lib, "use.ts": use });
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export function a() { return L?.renamed(); }",
+        "export function b() { return L.renamed?.(); }",
+        "export function c() { return L!.fn?.(); }",
+        "export function d() { return L .fn?.(); }",
+        "export function e() { return L?.renamed?.(); }",
+      ]);
+      const reindex = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
+      expect(reindex.exitCode).toBe(0);
+      const errors = await runCli(
+        ["query", "--json", "SELECT COUNT(*) AS n FROM parse_errors"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(errors.exitCode).toBe(0);
+      expect(JSON.parse(errors.out)).toEqual([{ n: 0 }]);
     });
 
     it("emits no row for wrap(L).fn when an unrelated L.fn() is on the same line", async () => {
@@ -1165,9 +1240,9 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
-    it("emits no row for non-call L?.fn property access (known limit)", async () => {
-      // R2: without a `calls` row proving `?.` at that column there is no
-      // fact to emit on — no row, no edit.
+    it("renames a non-call L?.fn property access", async () => {
+      // The member reference itself proves `?.` at its column, so property
+      // access needs no `calls` row to rename.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1179,15 +1254,237 @@ export function staleOne(): number { return 2; }
       });
       expectFile("use.ts", [
         'import * as L from "./lib";',
-        "export const a = L?.fn;",
+        "export const a = L?.renamed;",
         "export const b = L.renamed();",
       ]);
     });
 
+    it("renames every L?.fn() in the issue example and reports nothing skipped", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export function f() {",
+          "  L.fn?.();",
+          "  L?.fn();",
+          "  return L?.fn();",
+          "}",
+          "",
+        ].join("\n"),
+      });
+      const r = await applyRename();
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.conflicts).toEqual([]);
+      expect(env.skipped_uses).toBeUndefined();
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "export function f() {",
+        "  L.renamed?.();",
+        "  L?.renamed();",
+        "  return L?.renamed();",
+        "}",
+      ]);
+    });
+
+    it("names skipped namespace-member spellings by file and line", async () => {
+      const use = [
+        'import * as L from "./lib";',
+        "declare const wrap: any, a: any;",
+        "export const a1 = L .fn();",
+        "export const a2 = L. fn();",
+        "export const a3 = L!.fn();",
+        "export const a4 = wrap(a, L).fn;",
+        "export const a5 = [L].fn;",
+        "export const a6 = L ?.fn();",
+        "export const a7 = L",
+        "  .fn();",
+        "export const kept = L.fn();",
+        "",
+      ].join("\n");
+      await indexFiles({ "lib.ts": lib, "use.ts": use });
+      const r = await applyRename();
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.conflicts).toEqual([]);
+      expect(env.skipped_uses).toEqual([
+        { file_path: "src/occ/use.ts", line_start: 3 },
+        { file_path: "src/occ/use.ts", line_start: 4 },
+        { file_path: "src/occ/use.ts", line_start: 5 },
+        { file_path: "src/occ/use.ts", line_start: 6 },
+        { file_path: "src/occ/use.ts", line_start: 7 },
+        { file_path: "src/occ/use.ts", line_start: 8 },
+        { file_path: "src/occ/use.ts", line_start: 10 },
+      ]);
+      expectFile("use.ts", [
+        'import * as L from "./lib";',
+        "declare const wrap: any, a: any;",
+        "export const a1 = L .fn();",
+        "export const a2 = L. fn();",
+        "export const a3 = L!.fn();",
+        "export const a4 = wrap(a, L).fn;",
+        "export const a5 = [L].fn;",
+        "export const a6 = L ?.fn();",
+        "export const a7 = L",
+        "  .fn();",
+        "export const kept = L.renamed();",
+      ]);
+      expect(readFile("src/occ/lib.ts")).toContain("renamed");
+    });
+
+    it("prints skipped uses in text output and still exits 0", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L!.fn();",
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      const r = await runCli(
+        ["rename", "fn", "renamed", "--define-in", "src/occ/lib.ts", "--yes"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(r.out).toContain("src/occ/use.ts:2");
+      expect(r.out).toContain("1 possible use");
+      expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
+    });
+
+    it("lists only members that belong to the namespace", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "declare function wrap(x: unknown): any;",
+          "export class A {",
+          "  fn() {}",
+          "  b() { wrap(L); return this.fn(); }",
+          "  c() {",
+          "    wrap(L);",
+          "    this.fn();",
+          "  }",
+          "}",
+          'export const d = "é" + [L].fn();',
+          "export const e = L // why",
+          "  .fn();",
+          "",
+        ].join("\n"),
+      });
+      const env = JSON.parse((await applyRename()).out);
+      expect(env.skipped_uses).toEqual([
+        { file_path: "src/occ/use.ts", line_start: 11 },
+        { file_path: "src/occ/use.ts", line_start: 13 },
+      ]);
+    });
+
+    it("lists skipped uses in text output when a conflict stops the rename", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": 'import * as L from "./lib";\nexport const a = L!.fn();\n',
+        "other.ts": 'import { fn } from "./lib";\nexport const b = fn();\n',
+      });
+      writeFileSync(
+        join(projectRoot, ".codemap", "config.json"),
+        JSON.stringify({ autoIndex: false }),
+      );
+      writeFileSync(join(projectRoot, "src/occ/other.ts"), "// changed\n");
+      const r = await runCli(
+        ["rename", "fn", "renamed", "--define-in", "src/occ/lib.ts", "--yes"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.out).toContain("aborted");
+      expect(r.out).toContain("src/occ/use.ts:2");
+      expect(readFile("src/occ/lib.ts")).toBe(lib);
+    });
+
+    it("applies a project recipe with the same id and other parameters", async () => {
+      await indexFiles({ "lib.ts": lib });
+      const recipes = join(projectRoot, ".codemap", "recipes");
+      mkdirSync(recipes, { recursive: true });
+      writeFileSync(
+        join(recipes, "rename-preview.sql"),
+        "SELECT 'src/occ/lib.ts' AS file_path, 1 AS line_start, 'fn' AS before_pattern, ? AS after_pattern\n",
+      );
+      writeFileSync(
+        join(recipes, "rename-preview.md"),
+        "---\nparams:\n  - name: to\n    type: string\n    required: true\n---\n\nOur own rename.\n",
+      );
+      const r = await runCli(
+        ["apply", "rename-preview", "--params", "to=mine", "--yes", "--force"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode, r.out + r.err).toBe(0);
+      expect(readFile("src/occ/lib.ts")).toContain("function mine(");
+    });
+
+    it("keeps skipped uses on the until-empty payload after reindexing", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "export const a = L!.fn();",
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      const r = await runCli(
+        [
+          "rename",
+          "fn",
+          "renamed",
+          "--define-in",
+          "src/occ/lib.ts",
+          "--yes",
+          "--until-empty",
+          "--json",
+        ],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.terminated_by).toBe("empty");
+      expect(env.skipped_uses).toEqual([
+        { file_path: "src/occ/use.ts", line_start: 2 },
+      ]);
+      expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
+    });
+
+    it("does not report homonyms, literals, comments or shadowed receivers as skipped", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "other.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          'import * as H from "./other";',
+          "// L!.fn inside a comment",
+          'export const label = "L!.fn";',
+          "export const homonym = H!.fn();",
+          "export function shadowed(L: { fn: () => number }) { return L!.fn(); }",
+          "export const kept = L.fn();",
+          "",
+        ].join("\n"),
+      });
+      const r = await applyRename();
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.out);
+      expect(env.applied).toBe(true);
+      expect(env.skipped_uses).toBeUndefined();
+      expect(readFile("src/occ/use.ts")).toContain("H!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
+      expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
+    });
+
     it("qualifies namespace rows with the receiver, at the receiver's column", async () => {
-      // The optional line comes first so `calls` records it — `calls` keeps
-      // one row per scope and callee, so an earlier `L.fn` would consume the
-      // proof slot and `L?.fn` would get no row (R2 column proof).
+      // Each row is addressed at its receiver token; the `?.` row comes from
+      // that member reference's own optional fact, whatever `calls` recorded.
       await indexFiles({
         "lib.ts": lib,
         "use.ts": [
@@ -1250,9 +1547,10 @@ export function staleOne(): number { return 2; }
       },
     );
 
-    // Columns cannot tell `String(L?.fn)` from `wrap(L).fn`, and `calls` keeps
-    // one row per scope and callee, so these are skipped rather than guessed.
-    it("skips a two-column gap right after an opening token with no call on the line", async () => {
+    // The member reference's own `?.` fact tells `String(L?.fn)` apart from
+    // `wrap(L).fn` (whose member reference is not optional), so a two-column
+    // gap right after an opening token renames when the source really is `?.`.
+    it("renames a two-column gap right after an opening token when it is `?.`", async () => {
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1266,8 +1564,8 @@ export function staleOne(): number { return 2; }
       expectFile("use.ts", [
         'import * as L from "./lib";',
         "export const a = L?.renamed();",
-        "export const b = String(L?.fn);",
-        "export const c = String(L?.fn());",
+        "export const b = String(L?.renamed);",
+        "export const c = String(L?.renamed());",
       ]);
     });
 

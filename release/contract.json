@@ -1,0 +1,50 @@
+{
+  "contract": 1,
+  "project": "codemap",
+  "repo": "stainless-code/codemap",
+  "tagPrefix": "@stainless-code/codemap@",
+  "binary": "codemap",
+  "archives": [
+    {
+      "goos": "darwin",
+      "goarch": "arm64",
+      "file": "codemap_{version}_darwin_arm64.tar.gz",
+      "members": ["codemap", "LICENSE", "README.md", "lib"],
+      "runner": "macos-latest"
+    },
+    {
+      "goos": "darwin",
+      "goarch": "amd64",
+      "file": "codemap_{version}_darwin_amd64.tar.gz",
+      "members": ["codemap", "LICENSE", "README.md", "lib"],
+      "runner": "macos-26-intel"
+    },
+    {
+      "goos": "linux",
+      "goarch": "amd64",
+      "file": "codemap_{version}_linux_amd64.tar.gz",
+      "members": ["codemap", "LICENSE", "README.md", "lib"],
+      "runner": "ubuntu-latest"
+    },
+    {
+      "goos": "linux",
+      "goarch": "arm64",
+      "file": "codemap_{version}_linux_arm64.tar.gz",
+      "members": ["codemap", "LICENSE", "README.md", "lib"],
+      "runner": "ubuntu-24.04-arm"
+    },
+    {
+      "goos": "windows",
+      "goarch": "amd64",
+      "file": "codemap_{version}_windows_amd64.zip",
+      "members": ["codemap.cmd", "LICENSE", "README.md", "lib"],
+      "runner": "windows-latest"
+    }
+  ],
+  "checksums": "checksums.txt",
+  "urls": {
+    "releaseBase": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}",
+    "archive": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/{file}",
+    "checksums": "https://github.com/stainless-code/codemap/releases/download/@stainless-code/codemap@{version}/checksums.txt"
+  }
+}

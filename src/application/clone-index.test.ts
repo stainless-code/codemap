@@ -36,6 +36,25 @@ const FILE_A = `export function summariseA(orders) {\n${SHARED_BLOCK}\n  return 
 // Same block, wrapped in a larger function so the clone sits inside a longer span.
 const FILE_B = `export function summariseB(orders, audit) {\n  audit.push({ step: "start" });\n  if (audit.length > 10) audit.shift();\n${SHARED_BLOCK}\n  audit.push({ step: "done" });\n  return rows.length;\n}\n`;
 
+function templateFile(name: string): string {
+  return [
+    `export function ${name}(rows) {`,
+    "  const names = rows",
+    "    .filter((row) => row.total > 0)",
+    "    .map((row) => row.name)",
+    '    .join(", ");',
+    "  const summary = rows",
+    "    .filter((row) => row.active)",
+    "    .map((row) => row.label)",
+    '    .join(" | ");',
+    "  return `alpha",
+    "beta",
+    "gamma-end`;",
+    "}",
+    "",
+  ].join("\n");
+}
+
 /** Two short identical snippets — each well under the token floor. */
 const SHORT_CLONES = `export function shortA(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n\nexport function shortB(value) {\n  const normalised = value.trim().toLowerCase();\n  return normalised;\n}\n`;
 
@@ -135,6 +154,61 @@ describe("clone detection is opt-in", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("ends a span at the last line of a multi-line template token (#413)", async () => {
+    const root = makeRoot({
+      "a.ts": templateFile("renderA"),
+      "b.ts": templateFile("renderB"),
+    });
+    try {
+      const { db } = await indexRoot(root, {
+        include: ["**/*.ts"],
+        clones: { enabled: true },
+      });
+      let rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.line_end)).toEqual([12, 12]);
+
+      writeFileSync(
+        join(root, "b.ts"),
+        `// header\n${templateFile("renderB")}`,
+      );
+      await runCodemapIndex(db, { mode: "incremental", quiet: true });
+      rows = cloneRecipeRows(db);
+      expect(rows.map((row) => row.line_end)).toEqual([12, 13]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [
+      "a function",
+      "function first() {\n  a();\n  b();\n}",
+      "function second() {\n  c();\n}",
+    ],
+    ["an empty object", "register({\n\n\n});", "register({ name: 1 });"],
+  ])(
+    "ends a span on the line where %s starts, if the copies differ after that (#413)",
+    async (_kind, tailA, tailB) => {
+      const root = makeRoot({
+        "a.ts": `${FILE_A}${tailA}\n`,
+        "b.ts": `${FILE_A.replace("summariseA", "other")}${tailB}\n`,
+      });
+      try {
+        const { db } = await indexRoot(root, {
+          include: ["**/*.ts"],
+          clones: { enabled: true },
+        });
+        const tailLine = FILE_A.split("\n").length;
+        expect(cloneRecipeRows(db).map((row) => row.line_end)).toEqual([
+          tailLine,
+          tailLine,
+        ]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("never reports spans under the configured token floor", async () => {
     const root = makeRoot({ "short.ts": SHORT_CLONES });

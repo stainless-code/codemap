@@ -24,6 +24,7 @@ import {
   deleteQueryBaseline,
   listQueryBaselines,
   openDb,
+  openReadonlyDb,
   upsertQueryBaseline,
 } from "../db";
 import { getFilesChangedSince } from "../git-changed";
@@ -1230,7 +1231,7 @@ export async function handleImpact(args: ImpactArgs): Promise<ToolResult> {
     // The walk reads edges the scoped plans may never have written for the rest
     // of the tree, so a blast radius over a partial index is not an answer.
     const payload = await withCompleteIndex("codemap impact", () => {
-      const db = openDb();
+      const db = openReadonlyDb();
       try {
         const inPath =
           args.in !== undefined && args.in.length > 0
@@ -1562,7 +1563,7 @@ export async function handleApply(
             yes: args.yes === true,
             maxPasses: args.max_passes ?? 10,
           })
-        : runApplyFromRecipe({
+        : await runApplyFromRecipe({
             projectRoot: root,
             recipeId: args.recipe,
             params: args.params,
@@ -1580,6 +1581,7 @@ export async function handleApply(
     return ok(loopResult.payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
+    if (e instanceof PartialIndexError) return err(e.message, 400);
     return err(e instanceof Error ? e.message : String(e), 500);
   }
 }
@@ -1594,7 +1596,7 @@ export async function handleApplyDiffInput(
     const consentErr = assertApplyTransportConsent(dryRun, args.yes);
     if (consentErr !== undefined) return err(consentErr);
 
-    const { payload } = runApplyFromDiffText({
+    const { payload } = await runApplyFromDiffText({
       projectRoot: root,
       diffText: args.diff_text,
       dryRun,
@@ -1604,18 +1606,22 @@ export async function handleApplyDiffInput(
     return ok(payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
+    if (e instanceof PartialIndexError) return err(e.message, 400);
     return err(e instanceof Error ? e.message : String(e), 500);
   }
 }
 
 /** Agent-in-the-loop apply — explicit row contract (Step 8). */
-export function handleApplyRows(args: ApplyRowsArgs, root: string): ToolResult {
+export async function handleApplyRows(
+  args: ApplyRowsArgs,
+  root: string,
+): Promise<ToolResult> {
   try {
     const dryRun = args.dry_run === true;
     const consentErr = assertApplyTransportConsent(dryRun, args.yes);
     if (consentErr !== undefined) return err(consentErr);
 
-    const { payload } = runApplyFromRows({
+    const { payload } = await runApplyFromRows({
       projectRoot: root,
       rows: args.rows,
       dryRun,
@@ -1623,6 +1629,7 @@ export function handleApplyRows(args: ApplyRowsArgs, root: string): ToolResult {
     return ok(payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
+    if (e instanceof PartialIndexError) return err(e.message, 400);
     return err(e instanceof Error ? e.message : String(e), 500);
   }
 }

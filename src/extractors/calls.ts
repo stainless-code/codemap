@@ -87,6 +87,10 @@ function isOptionalChain(
   );
 }
 
+function isOptionalMember(callee: Expression): boolean {
+  return callee.type === "MemberExpression" && Boolean(callee.optional);
+}
+
 export const callsExtractor: TierExtractor = {
   tierId: "calls",
   register(visitor, ctx) {
@@ -125,6 +129,7 @@ export const callsExtractor: TierExtractor = {
             is_method_call: isMethodCall ? 1 : 0,
             is_constructor_call: isConstructorCall ? 1 : 0,
             is_optional_chain: isOptionalChain(node, callee) ? 1 : 0,
+            is_optional_member: isOptionalMember(callee) ? 1 : 0,
             provenance: "ast",
           });
         }

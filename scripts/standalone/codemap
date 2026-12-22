@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+root=$(CDPATH='' cd -P "$(dirname "$self")" && pwd)
+
+exec "$root/lib/runtime/node" "$root/lib/dist/index.mjs" "$@"

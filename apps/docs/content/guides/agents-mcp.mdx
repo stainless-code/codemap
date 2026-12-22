@@ -18,13 +18,14 @@ related:
 ```bash
 codemap agents init
 codemap agents init --force
-codemap agents init --mcp
+codemap agents init --mcp                  # set up .agents/ and print MCP config
+codemap agents init --mcp --write          # write MCP config
 codemap agents init --interactive          # -i; TTY multiselect
-codemap agents init --targets cursor,copilot --mcp
+codemap agents init --agent cursor --mcp --write
 codemap agents init --git-hooks            # background index on git events
 ```
 
-`--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
+A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
 
 ## Live content (CLI + MCP + HTTP)
 
@@ -39,7 +40,8 @@ Also useful: `codemap://schema`, `codemap://recipes`, `codemap://mcp-instruction
 ## MCP wiring
 
 ```bash
-codemap agents init --mcp
+codemap agents init --mcp          # print the config first
+codemap agents init --mcp --write  # write it
 ```
 
 Writes PM-aware spawn for the project’s package manager (`npx`, `pnpm exec`, `yarn exec`, `bunx`, or dlx of `@stainless-code/codemap@latest` when not installed). Merge is idempotent — foreign MCP servers are preserved.

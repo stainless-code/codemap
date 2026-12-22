@@ -131,6 +131,7 @@ export type ConflictReason =
   | "path targets Git metadata"
   | "file content changed since rows were computed"
   | "invalid if_hash"
+  | "invalid column_start"
   | "duplicate edit on same line"
   | "evidence stale"
   | "evidence unverifiable"
@@ -156,6 +157,12 @@ function evidenceHint(conflicts: readonly ConflictRow[]): string | undefined {
   return `codemap apply: ${refused.length} row(s) are anchored to evidence that changed. Re-run the recipe (or \`codemap query --surface\`) against the current index and apply the fresh rows.`;
 }
 
+/** A possible use the recipe did not rename (`wrap(L).fn` may be another `fn`) — reported, never edited. */
+export interface SkippedUseRow {
+  file_path: string;
+  line_start: number;
+}
+
 /** Q5 envelope shape — single shape across `dry-run` and `apply` modes. */
 export interface ApplyJsonPayload {
   mode: "dry-run" | "apply";
@@ -163,6 +170,13 @@ export interface ApplyJsonPayload {
   applied: boolean;
   files: ApplyFile[];
   conflicts: ConflictRow[];
+  /**
+   * Possible uses of the renamed symbol that got no edit row (namespace-member
+   * spellings `rename-preview` deliberately skips). Set only by
+   * `rename-preview` recipe runs, and only when non-empty. Reporting only —
+   * a skipped use never fails the run.
+   */
+  skipped_uses?: SkippedUseRow[];
   /** Set only when a row was refused over stale evidence: how to refresh the rows. */
   hint?: string;
   /** Set when `--until-empty` runs the fixpoint loop. */
@@ -244,7 +258,7 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
     // strips the leftmost match. Empty `before_pattern` stays disallowed
     // (would match anywhere on the line, including the start).
     const after = readStringAllowEmpty(row, "after_pattern");
-    const columnStart = readColumnStart(row, "column_start");
+    const column = readColumnStart(row, "column_start");
     if (
       filePath === undefined ||
       lineStart === undefined ||
@@ -272,6 +286,11 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
       conflict(target.reason);
       continue;
     }
+    if (!column.ok) {
+      conflict("invalid column_start");
+      continue;
+    }
+    const columnStart = column.value;
 
     let cached = sourceCache.get(canonicalPath);
     if (cached === undefined) {
@@ -714,10 +733,11 @@ function readPositiveInt(
 function readColumnStart(
   row: Record<string, unknown>,
   key: string,
-): number | undefined {
+): { ok: true; value: number | undefined } | { ok: false } {
   const value = row[key];
-  if (value === undefined || value === null) return undefined;
-  return Number.isInteger(value) && typeof value === "number" && value >= 0
-    ? value
-    : undefined;
+  if (value === undefined || value === null)
+    return { ok: true, value: undefined };
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? { ok: true, value }
+    : { ok: false };
 }

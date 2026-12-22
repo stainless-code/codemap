@@ -83,7 +83,7 @@ function toPosix(p: string): string {
 
 function resolveRealPath(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return resolve(path);
   }

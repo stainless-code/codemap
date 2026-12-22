@@ -926,6 +926,34 @@ describe("applyDiffPayload", () => {
       );
     });
 
+    it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      "refuses an invalid column_start (%p) instead of scanning the line",
+      (column) => {
+        const root = tmpProject();
+        writeSource(root, "a.ts", "const foo = 1; const foo = 2;\n");
+
+        const result = applyDiffPayload({
+          rows: [
+            {
+              file_path: "a.ts",
+              line_start: 1,
+              before_pattern: "foo",
+              after_pattern: "bar",
+              column_start: column,
+            },
+          ],
+          projectRoot: root,
+          dryRun: false,
+        });
+
+        expect(result.applied).toBe(false);
+        expect(result.conflicts[0]?.reason).toBe("invalid column_start");
+        expect(readSource(root, "a.ts")).toBe(
+          "const foo = 1; const foo = 2;\n",
+        );
+      },
+    );
+
     it("still reports drift when the pattern is gone from the line", () => {
       const root = tmpProject();
       writeSource(root, "e.ts", "mine.run();\n");
@@ -1063,33 +1091,36 @@ describe("applyDiffPayload", () => {
   });
 
   describe("failure modes", () => {
-    it("propagates the writeFileSync error when the file is read-only (chmod 0o444)", () => {
-      const root = tmpProject();
-      writeSource(root, "a.ts", "const foo = 1;\n");
-      // Chmod the directory to read-only so the temp-file write fails.
-      // (The file itself can still be `rename`d to, but writeFileSync of
-      // the temp sibling needs write permission on the parent dir.)
-      chmodSync(root, 0o555);
+    it.skipIf(process.platform === "win32")(
+      "propagates the writeFileSync error when the file is read-only (chmod 0o444)",
+      () => {
+        const root = tmpProject();
+        writeSource(root, "a.ts", "const foo = 1;\n");
+        // Chmod the directory to read-only so the temp-file write fails.
+        // (The file itself can still be `rename`d to, but writeFileSync of
+        // the temp sibling needs write permission on the parent dir.)
+        chmodSync(root, 0o555);
 
-      try {
-        expect(() =>
-          applyDiffPayload({
-            rows: [
-              {
-                file_path: "a.ts",
-                line_start: 1,
-                before_pattern: "foo",
-                after_pattern: "bar",
-              },
-            ],
-            projectRoot: root,
-            dryRun: false,
-          }),
-        ).toThrow();
-      } finally {
-        chmodSync(root, 0o755);
-      }
-    });
+        try {
+          expect(() =>
+            applyDiffPayload({
+              rows: [
+                {
+                  file_path: "a.ts",
+                  line_start: 1,
+                  before_pattern: "foo",
+                  after_pattern: "bar",
+                },
+              ],
+              projectRoot: root,
+              dryRun: false,
+            }),
+          ).toThrow();
+        } finally {
+          chmodSync(root, 0o755);
+        }
+      },
+    );
 
     it("is a no-op on disk when dry-run is requested even with valid rows", () => {
       const root = tmpProject();

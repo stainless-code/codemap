@@ -29,10 +29,11 @@ export interface LineEdit {
    * Optional explicit 0-based column of `before_pattern` on the line — the
    * exact occurrence this row addresses. When the text there is the pattern,
    * that occurrence is the one this row edits; when it is not (hand-built
-   * index, shifted line) the row is `line content drifted` — it never falls
-   * back to another occurrence on the line, even when the pattern appears
-   * elsewhere (a string literal, a second call). Rows without `column_start`
-   * keep the leftmost-unclaimed-occurrence rule.
+   * index, shifted line), or when a present value is not a non-negative
+   * integer, the row is `not-found` — it never falls back to another
+   * occurrence on the line, even when the pattern appears elsewhere (a string
+   * literal, a second call). Rows without `column_start` keep the
+   * leftmost-unclaimed-occurrence rule.
    */
   column_start?: number;
 }
@@ -90,7 +91,10 @@ export function claimLineEdit(
   const { before_pattern: before, after_pattern: after } = edit;
   if (before.length === 0) return { kind: "not-found" };
   const column = edit.column_start;
-  if (column !== undefined && Number.isInteger(column) && column >= 0) {
+  if (column !== undefined) {
+    if (!Number.isInteger(column) || column < 0) {
+      return { kind: "not-found" };
+    }
     if (!line.startsWith(before, column)) {
       // An explicit column addresses only that exact column. A stale column
       // is drift — never a scan to another occurrence (a string literal, a

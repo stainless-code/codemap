@@ -403,6 +403,7 @@ export function createTables(db: CodemapDatabase) {
       is_method_call INTEGER NOT NULL DEFAULT 0,
       is_constructor_call INTEGER NOT NULL DEFAULT 0,
       is_optional_chain INTEGER NOT NULL DEFAULT 0,
+      is_optional_member INTEGER NOT NULL DEFAULT 0,
       callee_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
       callee_resolution_kind TEXT CHECK (
         callee_resolution_kind IS NULL OR callee_resolution_kind IN (
@@ -482,7 +483,8 @@ export function createTables(db: CodemapDatabase) {
       column_end INTEGER NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('value','type','jsx','member')),
       scope_local_id INTEGER NOT NULL DEFAULT 0,
-      is_write INTEGER NOT NULL DEFAULT 0
+      is_write INTEGER NOT NULL DEFAULT 0,
+      is_optional_member INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     -- Per R.12. resolved_symbol_id NULL when is_external/global/unresolved.
@@ -1161,6 +1163,25 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
     db
       .query(
         "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
+      )
+      .all().length !== 1,
+  // Earlier v41 builds lack the optional-member call proof. SCHEMA_VERSION stays
+  // 41 because v41 is unreleased; an index built before
+  // `calls.is_optional_member` existed rebuilds once here instead of on a bump.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('calls') WHERE name = 'is_optional_member'",
+      )
+      .all().length !== 1,
+  // Earlier v41 builds lack the per-occurrence optional-member proof.
+  // SCHEMA_VERSION stays 41 because v41 is unreleased; an index built before
+  // `references.is_optional_member` existed rebuilds once here instead of on
+  // a bump.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
 ];
@@ -2007,6 +2028,7 @@ export interface CallRow {
   is_method_call?: number;
   is_constructor_call?: number;
   is_optional_chain?: number;
+  is_optional_member?: number;
   /** `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy ast-era rows. */
   provenance?: "ast" | "heuristic" | null;
 }
@@ -2015,8 +2037,8 @@ export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
   batchInsert(
     db,
     calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, provenance)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (c, v) =>
       v.push(
         c.file_path,
@@ -2030,6 +2052,7 @@ export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
         c.is_method_call ?? 0,
         c.is_constructor_call ?? 0,
         c.is_optional_chain ?? 0,
+        c.is_optional_member ?? 0,
         c.provenance ?? null,
       ),
   );
@@ -2340,14 +2363,16 @@ export interface ReferenceRow {
   /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
+  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
+  is_optional_member?: number;
 }
 
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
   batchInsert(
     db,
     rows,
-    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write)',
-    "(?,?,?,?,?,?,?,?)",
+    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member)',
+    "(?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2358,6 +2383,7 @@ export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
         r.kind,
         r.scope_local_id,
         r.is_write,
+        r.is_optional_member ?? 0,
       ),
   );
 }

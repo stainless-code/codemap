@@ -88,7 +88,7 @@ Same JSON as `codemap://files/…`, `codemap://schema`, `codemap://symbols/…`.
 
 ```bash
 codemap agents init                   # scaffold .agents/ pointers
-codemap agents init --mcp             # + PM-aware MCP config
+codemap agents init --mcp --write     # + PM-aware MCP config (--mcp alone only prints it)
 codemap mcp                           # stdio MCP (watcher default-ON)
 codemap serve --port 7878             # HTTP twin: POST /tool/{name}
 codemap skill                         # skill topic index

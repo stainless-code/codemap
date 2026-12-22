@@ -717,6 +717,56 @@ describe("extractFileData", () => {
       expect(d.calls.filter((c) => c.callee_name === "Date")).toHaveLength(1);
       expect(d.calls.filter((c) => c.callee_name === "Map")).toHaveLength(1);
     });
+
+    it("separates an optional member access from an optional call", () => {
+      const src = [
+        "function f() {",
+        "  obj.member?.();",
+        "  obj?.call();",
+        "  obj?.both?.();",
+        "  obj.plain();",
+        "}",
+      ].join("\n");
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const byCallee = Object.fromEntries(
+        d.calls.map((c) => [c.callee_name, c]),
+      );
+
+      expect(byCallee["obj.member"]).toMatchObject({
+        is_optional_chain: 1,
+        is_optional_member: 0,
+      });
+      expect(byCallee["obj.call"]).toMatchObject({
+        is_optional_chain: 1,
+        is_optional_member: 1,
+      });
+      expect(byCallee["obj.both"]).toMatchObject({
+        is_optional_chain: 1,
+        is_optional_member: 1,
+      });
+      expect(byCallee["obj.plain"]).toMatchObject({
+        is_optional_chain: 0,
+        is_optional_member: 0,
+      });
+    });
+
+    it("marks every optional member reference occurrence, not just calls", () => {
+      const src = [
+        "function f() {",
+        "  L.fn?.();",
+        "  L?.fn();",
+        "  return L?.fn();",
+        "}",
+        "const g = L?.fn;",
+      ].join("\n");
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const members = d.references.filter(
+        (r) => r.kind === "member" && r.name === "fn",
+      );
+
+      expect(members.map((r) => r.line_start)).toEqual([2, 3, 4, 6]);
+      expect(members.map((r) => r.is_optional_member)).toEqual([0, 1, 1, 1]);
+    });
   });
 
   describe("component detection heuristic", () => {

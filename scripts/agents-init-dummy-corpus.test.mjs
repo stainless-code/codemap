@@ -429,7 +429,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
       mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
       writeFileSync(join(dir, ".agents", "KEEP.md"), "fixture note", "utf-8");
 
-      const mcpOnly = runCli(dir, ["agents", "init", "--mcp"]);
+      const mcpOnly = runCli(dir, ["agents", "init", "--mcp", "--write"]);
       expect(mcpOnly.exitCode).toBe(0);
       expect(readFileSync(join(dir, ".agents", "KEEP.md"), "utf-8")).toBe(
         "fixture note",

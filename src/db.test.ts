@@ -257,6 +257,54 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("refuses earlier v41 indexes missing the optional-member reference column", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run('ALTER TABLE "references" DROP COLUMN is_optional_member');
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(
+        db
+          .query(
+            "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
+          )
+          .get(),
+      ).toEqual({ name: "is_optional_member" });
+      expect(schemaNeedsRebuild(db)).toBe(false);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("refuses earlier v41 indexes missing the optional-member call column", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run("ALTER TABLE calls DROP COLUMN is_optional_member");
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(
+        db
+          .query(
+            "SELECT name FROM pragma_table_info('calls') WHERE name = 'is_optional_member'",
+          )
+          .get(),
+      ).toEqual({ name: "is_optional_member" });
+      expect(schemaNeedsRebuild(db)).toBe(false);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("getAllFileHashes is empty on fresh DB", () => {
     const db = openCodemapDatabase(":memory:");
     try {

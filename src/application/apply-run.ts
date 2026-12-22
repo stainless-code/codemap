@@ -10,12 +10,19 @@ import type {
   ApplyDiffPayloadOpts,
   ApplyFile,
   ApplyJsonPayload,
+  SkippedUseRow,
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { withQueryRows } from "./index-engine";
-import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
+import { readPreparedQuery } from "./query-freshness";
+import {
+  getQueryRecipeCatalogEntry,
+  getQueryRecipeParams,
+  getQueryRecipeSql,
+} from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type { RecipeParamValues } from "./recipe-params";
+import { findSkippedRenameUses } from "./rename-skipped";
 import { runCodemapIndex } from "./run-index";
 import { getIndexedContentHash } from "./show-engine";
 
@@ -37,7 +44,9 @@ export interface ApplyFromRecipeOpts {
   ttyConfirmed?: boolean;
 }
 
-export function runApplyFromRecipe(opts: ApplyFromRecipeOpts): ApplyRunResult {
+export async function runApplyFromRecipe(
+  opts: ApplyFromRecipeOpts,
+): Promise<ApplyRunResult> {
   const allowErr = assertApplyAllowlist({
     recipeId: opts.recipeId,
     yes: opts.yes,
@@ -70,11 +79,24 @@ export function runApplyFromRecipe(opts: ApplyFromRecipeOpts): ApplyRunResult {
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
-  return withQueryRows(sql, resolved.values, (rows, db) =>
-    applyWithIndex(
-      { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
-      db,
-    ),
+  const isBundledRename =
+    opts.recipeId === "rename-preview" &&
+    getQueryRecipeCatalogEntry(opts.recipeId)?.source === "bundled";
+
+  return readPreparedQuery(
+    () =>
+      withQueryRows(sql, resolved.values, (rows, db) => {
+        const skippedUses = isBundledRename
+          ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
+          : [];
+        const result = applyWithIndex(
+          { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
+          db,
+        );
+        if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
+        return result;
+      }),
+    { label: "This apply" },
   );
 }
 
@@ -84,17 +106,24 @@ export interface ApplyFromRowsOpts {
   dryRun: boolean;
 }
 
-export function runApplyFromRows(opts: ApplyFromRowsOpts): ApplyRunResult {
+export async function runApplyFromRows(
+  opts: ApplyFromRowsOpts,
+): Promise<ApplyRunResult> {
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
     return { payload: applyDiffPayload(opts) };
   }
-  const db = openReadonlyDb();
-  try {
-    return db.transaction(() => applyWithIndex(opts, db))();
-  } finally {
-    closeDb(db, { readonly: true });
-  }
+  return readPreparedQuery(
+    () => {
+      const db = openReadonlyDb();
+      try {
+        return db.transaction(() => applyWithIndex(opts, db))();
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    },
+    { label: "This apply" },
+  );
 }
 
 function applyWithIndex(
@@ -119,11 +148,11 @@ function applyWithIndex(
   };
 }
 
-export function runApplyFromDiffText(opts: {
+export async function runApplyFromDiffText(opts: {
   projectRoot: string;
   diffText: string;
   dryRun: boolean;
-}): ApplyRunResult {
+}): Promise<ApplyRunResult> {
   const rows = parseUnifiedDiffToRows(opts.diffText);
   return runApplyFromRows({
     projectRoot: opts.projectRoot,
@@ -224,8 +253,29 @@ export async function runApplyUntilEmpty(opts: {
     },
   };
 
+  // A skipped use is anchored on the pre-rename target symbol, so a pass
+  // after the reindex can no longer see it — collect reports across passes.
+  const skippedAcrossPasses = new Map<string, SkippedUseRow>();
+  const collectSkippedUses = (payload: ApplyJsonPayload): void => {
+    for (const use of payload.skipped_uses ?? []) {
+      skippedAcrossPasses.set(`${use.file_path}:${use.line_start}`, use);
+    }
+  };
+  const withCollectedSkippedUses = (
+    payload: ApplyJsonPayload,
+  ): ApplyJsonPayload => {
+    if (skippedAcrossPasses.size === 0) return payload;
+    return {
+      ...payload,
+      skipped_uses: [...skippedAcrossPasses.values()].sort(
+        (a, b) =>
+          a.file_path.localeCompare(b.file_path) || a.line_start - b.line_start,
+      ),
+    };
+  };
+
   for (let pass = 1; pass <= opts.maxPasses; pass++) {
-    last = runApplyFromRecipe({
+    last = await runApplyFromRecipe({
       projectRoot: opts.projectRoot,
       recipeId: opts.recipeId,
       params: opts.params,
@@ -234,41 +284,48 @@ export async function runApplyUntilEmpty(opts: {
       yes: opts.yes,
       ttyConfirmed: opts.ttyConfirmed,
     });
+    collectSkippedUses(last.payload);
     if (last.payload.conflicts.length > 0) {
       return {
-        payload: finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
-          passes: pass,
-          terminated_by: "conflicts",
-          invocationMode: opts.dryRun ? "dry-run" : "apply",
-        }),
+        payload: withCollectedSkippedUses(
+          finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
+            passes: pass,
+            terminated_by: "conflicts",
+            invocationMode: opts.dryRun ? "dry-run" : "apply",
+          }),
+        ),
         passes: pass,
         terminated_by: "conflicts",
       };
     }
     if (last.payload.summary.rows === 0) {
       return {
-        payload: finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
-          passes: pass,
-          terminated_by: "empty",
-          invocationMode: opts.dryRun ? "dry-run" : "apply",
-        }),
+        payload: withCollectedSkippedUses(
+          finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
+            passes: pass,
+            terminated_by: "empty",
+            invocationMode: opts.dryRun ? "dry-run" : "apply",
+          }),
+        ),
         passes: pass,
         terminated_by: "empty",
       };
     }
     if (opts.dryRun) {
       return {
-        payload: finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
-          passes: pass,
-          terminated_by: "complete",
-          invocationMode: opts.dryRun ? "dry-run" : "apply",
-        }),
+        payload: withCollectedSkippedUses(
+          finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
+            passes: pass,
+            terminated_by: "complete",
+            invocationMode: opts.dryRun ? "dry-run" : "apply",
+          }),
+        ),
         passes: pass,
         terminated_by: "complete",
       };
     }
 
-    last = runApplyFromRecipe({
+    last = await runApplyFromRecipe({
       projectRoot: opts.projectRoot,
       recipeId: opts.recipeId,
       params: opts.params,
@@ -277,13 +334,16 @@ export async function runApplyUntilEmpty(opts: {
       yes: opts.yes,
       ttyConfirmed: opts.ttyConfirmed,
     });
+    collectSkippedUses(last.payload);
     if (last.payload.conflicts.length > 0) {
       return {
-        payload: finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
-          passes: pass,
-          terminated_by: "conflicts",
-          invocationMode: opts.dryRun ? "dry-run" : "apply",
-        }),
+        payload: withCollectedSkippedUses(
+          finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
+            passes: pass,
+            terminated_by: "conflicts",
+            invocationMode: opts.dryRun ? "dry-run" : "apply",
+          }),
+        ),
         passes: pass,
         terminated_by: "conflicts",
       };
@@ -307,11 +367,13 @@ export async function runApplyUntilEmpty(opts: {
   }
 
   return {
-    payload: finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
-      passes: opts.maxPasses,
-      terminated_by: "cap",
-      invocationMode: opts.dryRun ? "dry-run" : "apply",
-    }),
+    payload: withCollectedSkippedUses(
+      finalizeFixpointPayload(last.payload, touchedAcrossPasses, {
+        passes: opts.maxPasses,
+        terminated_by: "cap",
+        invocationMode: opts.dryRun ? "dry-run" : "apply",
+      }),
+    ),
     passes: opts.maxPasses,
     terminated_by: "cap",
   };

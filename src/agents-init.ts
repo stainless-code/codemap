@@ -11,10 +11,16 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { applyAgentsInitMcp } from "./agents-init-mcp";
-import { resolveAgentsInitMcpTargets } from "./agents-init-mcp-registry";
+import {
+  ALL_AGENTS_INIT_MCP_TARGETS,
+  getAgentsInitMcpTargetDef,
+  resolveAgentsInitMcpTargets,
+} from "./agents-init-mcp-registry";
+import type { AgentsInitMcpTarget } from "./agents-init-mcp-registry";
+import { AGENTS_INIT_TARGET_IDS } from "./agents-init-targets";
 import type { AgentsInitTarget } from "./agents-init-targets";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
 import { installGitHooks, uninstallGitHooks } from "./application/git-hooks";
@@ -375,6 +381,64 @@ export interface AgentsInitOptions {
   gitHooks?: "install" | "uninstall";
   /** Write MCP config for supported integrations (see `docs/agents.md`). */
   mcp?: boolean;
+  /** Alias for `targets` from `--agent` (merged with `targets`). */
+  agents?: AgentsInitTarget[];
+  /** Directory that receives `.agents/` and wiring instead of `projectRoot`. */
+  dir?: string;
+  /** Select every integration and every MCP target (including user-global). */
+  all?: boolean;
+  /** Write MCP config. When false, print it instead. Library default is true; the CLI passes false unless `--write` is given. */
+  mcpWrite?: boolean;
+  /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
+  homeDir?: string;
+}
+
+function explicitTargetsOf(options: AgentsInitOptions): AgentsInitTarget[] {
+  const out: AgentsInitTarget[] = [];
+  for (const t of [...(options.targets ?? []), ...(options.agents ?? [])]) {
+    if (!out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+interface AgentsInitScope {
+  integrations: AgentsInitTarget[];
+  mcpTargets: AgentsInitMcpTarget[];
+}
+
+function resolveInitScope(
+  options: AgentsInitOptions,
+  explicit: AgentsInitTarget[],
+): AgentsInitScope {
+  if (options.all === true) {
+    return {
+      integrations: [...AGENTS_INIT_TARGET_IDS],
+      mcpTargets: [...ALL_AGENTS_INIT_MCP_TARGETS],
+    };
+  }
+  const hasExplicit =
+    options.targets !== undefined || options.agents !== undefined;
+  const mcpTargets = hasExplicit
+    ? resolveAgentsInitMcpTargets(explicit)
+    : resolveAgentsInitMcpTargets(undefined);
+  const allowUserGlobal = explicit.includes("windsurf");
+  return {
+    integrations: hasExplicit ? explicit : [],
+    mcpTargets: allowUserGlobal
+      ? mcpTargets
+      : mcpTargets.filter(
+          (id) => getAgentsInitMcpTargetDef(id).scope !== "user-global",
+        ),
+  };
+}
+
+function effectiveRootOf(options: AgentsInitOptions): string {
+  if (options.dir !== undefined && options.dir !== "") {
+    return isAbsolute(options.dir)
+      ? options.dir
+      : resolve(process.cwd(), options.dir);
+  }
+  return options.projectRoot;
 }
 
 /**
@@ -564,31 +628,37 @@ function applyCursorIntegration(
 
 async function maybeApplyAgentsInitMcp(
   options: AgentsInitOptions,
+  root: string,
+  scope: AgentsInitScope,
 ): Promise<void> {
-  if (options.mcp === true) {
-    await applyAgentsInitMcp({
-      projectRoot: options.projectRoot,
-      force: !!options.force,
-      targets: resolveAgentsInitMcpTargets(options.targets),
-    });
+  if (options.mcp !== true && options.mcpWrite !== true) {
+    return;
   }
+  await applyAgentsInitMcp({
+    projectRoot: root,
+    force: !!options.force,
+    targets: scope.mcpTargets,
+    homeDir: options.homeDir,
+    write: options.mcpWrite ?? true,
+  });
 }
 
 /** Side-effect-only path when `.agents/` exists and `--force` is off. */
 function applyMaybeAgentsInitTargetsOnExisting(
   options: AgentsInitOptions,
+  root: string,
+  scope: AgentsInitScope,
 ): void {
-  const targets = options.targets ?? [];
-  if (targets.length === 0) {
+  if (scope.integrations.length === 0) {
     return;
   }
   applyAgentsInitTargets(
-    options.projectRoot,
-    targets,
+    root,
+    scope.integrations,
     options.linkMode ?? "symlink",
     false,
   );
-  ensureGitignoreCodemapPattern(options.projectRoot);
+  ensureGitignoreCodemapPattern(root);
 }
 
 /**
@@ -599,11 +669,14 @@ function applyMaybeAgentsInitTargetsOnExisting(
 export async function runAgentsInit(
   options: AgentsInitOptions,
 ): Promise<boolean> {
+  const root = effectiveRootOf(options);
+  const scope = resolveInitScope(options, explicitTargetsOf(options));
+
   if (options.gitHooks === "uninstall") {
-    uninstallGitHooks(options.projectRoot);
+    uninstallGitHooks(root);
     console.log("  Removed codemap blocks from git hooks");
-    applyMaybeAgentsInitTargetsOnExisting(options);
-    await maybeApplyAgentsInitMcp(options);
+    applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
+    await maybeApplyAgentsInitMcp(options, root, scope);
     return true;
   }
 
@@ -619,7 +692,7 @@ export async function runAgentsInit(
   const bundledRuleFiles = listRegularFilesRecursive(templateRules);
   const bundledSkillFiles = listRegularFilesRecursive(templateSkills);
 
-  const destRoot = join(options.projectRoot, ".agents");
+  const destRoot = join(root, ".agents");
   const destRules = join(destRoot, "rules");
   const destSkills = join(destRoot, "skills");
 
@@ -630,30 +703,26 @@ export async function runAgentsInit(
       );
     }
     if (!options.force) {
+      const sideEffect =
+        options.gitHooks === "install" ||
+        options.mcp === true ||
+        options.mcpWrite === true ||
+        scope.integrations.length > 0;
+      if (!sideEffect) {
+        console.error(
+          `  .agents/ already exists at ${destRoot}. Re-run with --force to refresh bundled template files under rules/ and skills/, or remove the directory.`,
+        );
+        return false;
+      }
       if (options.gitHooks === "install") {
-        installGitHooks(options.projectRoot);
+        installGitHooks(root);
         console.log(
           "  Installed git hooks (post-commit, post-merge, post-checkout) for background codemap sync",
         );
-        applyMaybeAgentsInitTargetsOnExisting(options);
-        await maybeApplyAgentsInitMcp(options);
-        return true;
       }
-      if (options.mcp === true) {
-        applyMaybeAgentsInitTargetsOnExisting(options);
-        await maybeApplyAgentsInitMcp(options);
-        return true;
-      }
-      const targets = options.targets ?? [];
-      if (targets.length > 0) {
-        applyMaybeAgentsInitTargetsOnExisting(options);
-        await maybeApplyAgentsInitMcp(options);
-        return true;
-      }
-      console.error(
-        `  .agents/ already exists at ${destRoot}. Re-run with --force to refresh bundled template files under rules/ and skills/, or remove the directory.`,
-      );
-      return false;
+      applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
+      await maybeApplyAgentsInitMcp(options, root, scope);
+      return true;
     }
     removeBundledPathsIfExist(destRules, bundledRuleFiles);
     removeBundledPathsIfExist(destSkills, bundledSkillFiles);
@@ -676,31 +745,25 @@ export async function runAgentsInit(
 
   console.log(`  Wrote agent templates to ${destRoot}`);
 
-  const targets = options.targets ?? [];
   const linkMode = options.linkMode ?? "symlink";
-  if (targets.length > 0) {
-    applyAgentsInitTargets(
-      options.projectRoot,
-      targets,
-      linkMode,
-      !!options.force,
-    );
+  if (scope.integrations.length > 0) {
+    applyAgentsInitTargets(root, scope.integrations, linkMode, !!options.force);
   } else {
     console.log(
       "  Tip: run `codemap agents init --interactive` to wire editors (Cursor, Copilot, …) or add CLAUDE.md / AGENTS.md",
     );
   }
 
-  ensureGitignoreCodemapPattern(options.projectRoot);
+  ensureGitignoreCodemapPattern(root);
 
   if (options.gitHooks === "install") {
-    installGitHooks(options.projectRoot);
+    installGitHooks(root);
     console.log(
       "  Installed git hooks (post-commit, post-merge, post-checkout) for background codemap sync",
     );
   }
 
-  await maybeApplyAgentsInitMcp(options);
+  await maybeApplyAgentsInitMcp(options, root, scope);
 
   return true;
 }

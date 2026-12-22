@@ -181,6 +181,12 @@ jobs:
       - name: Run pack validation
         run: bun run check:pack
 
+  standalone:
+    name: 🗜 Standalone archives
+    needs: skip-ci
+    if: needs['skip-ci'].outputs.skip != 'true'
+    uses: ./.github/workflows/standalone.yml
+
   benchmark:
     name: 📊 Benchmark (fixture)
     needs: skip-ci
@@ -333,6 +339,7 @@ jobs:
         test,
         build,
         check-pack,
+        standalone,
         docs,
         audit,
         dedupe,
@@ -351,6 +358,7 @@ jobs:
             needs.test.result != 'success' ||
             needs.build.result != 'success' ||
             needs['check-pack'].result != 'success' ||
+            needs.standalone.result != 'success' ||
             needs.docs.result != 'success' ||
             needs.audit.result != 'success' ||
             needs.dedupe.result != 'success' ||

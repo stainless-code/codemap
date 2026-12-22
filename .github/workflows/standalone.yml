@@ -1,0 +1,98 @@
+# Builds and smoke-tests the standalone archives of release/contract.json, each on its own platform.
+name: Standalone archives
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Build every target and hand the archives over as artifacts.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    name: Select targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      archives: ${{ steps.select.outputs.archives }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Select every target, or only linux-x64 when no standalone file changed
+        id: select
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          targets='.archives[] | select(.goos == "linux" and .goarch == "amd64")'
+          if [ "$RELEASE" = true ] || ! git diff --quiet HEAD^1 -- \
+            release scripts/build-standalone.ts scripts/standalone scripts/install.sh bun.lock .github/workflows/standalone.yml; then
+            targets='.archives[]'
+          fi
+          echo "archives=$(jq -c "[$targets]" release/contract.json)" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.archive.goos }}-${{ matrix.archive.goarch }}
+    needs: targets
+    runs-on: ${{ matrix.archive.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        archive: ${{ fromJSON(needs.targets.outputs.archives) }}
+    steps:
+      - name: Keep LF line endings on Windows
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build the archive
+        shell: bash
+        env:
+          TARGET: ${{ matrix.archive.goos }}_${{ matrix.archive.goarch }}
+        run: |
+          bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
+          ls "$RUNNER_TEMP"/standalone/codemap_*_"$TARGET".*
+
+      - name: Smoke test the archive
+        if: runner.os != 'Windows'
+        run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*
+
+      - name: Install with install.sh, then uninstall
+        if: runner.os != 'Windows'
+        run: |
+          home="$RUNNER_TEMP/installer-home"
+          mkdir -p "$home"
+          printf '# user rc\n' > "$home/.bashrc"
+          HOME="$home" SHELL=/bin/bash sh scripts/install.sh "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
+          "$home/.codemap-cli/codemap" --version
+          HOME="$home" SHELL=/bin/bash sh scripts/install.sh --uninstall
+          test ! -e "$home/.codemap-cli/codemap"
+          ! grep -q '# codemap installer' "$home/.bashrc"
+
+      - name: Smoke test the archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/standalone/smoke.ps1 (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*")
+
+      - name: Hand over the archive
+        if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-${{ matrix.archive.goos }}-${{ matrix.archive.goarch }}
+          path: ${{ runner.temp }}/standalone
+          if-no-files-found: error
+          overwrite: true

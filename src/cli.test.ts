@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { isCodemapHookInstalled } from "./application/git-hooks";
 import { parseBootstrapArgs, validateIndexModeArgs } from "./cli";
@@ -18,7 +18,7 @@ import { CODEMAP_VERSION } from "./version";
 describe("parseBootstrapArgs", () => {
   test("passes --help through in rest after --root", () => {
     const { root, rest } = parseBootstrapArgs(["--root", "/tmp/foo", "--help"]);
-    expect(root).toBe("/tmp/foo");
+    expect(root).toBe(resolve("/tmp/foo"));
     expect(rest).toEqual(["--help"]);
   });
 });
@@ -272,7 +272,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --force --mcp writes project MCP configs under --root", async () => {
+  test("agents init --force --mcp --write writes project MCP configs under --root", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-mcp-"));
     try {
       const { exitCode, err } = await runCli([
@@ -282,6 +282,7 @@ describe("CLI unknown / invalid args", () => {
         "init",
         "--force",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
@@ -301,7 +302,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --mcp exits 1 with message on unparseable MCP JSON", async () => {
+  test("agents init --mcp --write exits 1 with message on unparseable MCP JSON", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-mcp-bad-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
@@ -313,6 +314,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(1);
       expect(err).toMatch(/could not parse|Codemap:/);
@@ -322,7 +324,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --mcp on existing .agents/ writes MCP only (CLI subprocess)", async () => {
+  test("agents init --mcp --write on existing .agents/ writes MCP only (CLI subprocess)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-mcp-only-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
@@ -333,6 +335,7 @@ describe("CLI unknown / invalid args", () => {
         "agents",
         "init",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
@@ -372,7 +375,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets cursor --mcp writes Cursor MCP and rules only", async () => {
+  test("agents init --targets cursor --mcp --write writes Cursor MCP and rules only", async () => {
     const dir = mkdtempSync(
       join(tmpdir(), "codemap-cli-agents-targets-cursor-"),
     );
@@ -386,6 +389,7 @@ describe("CLI unknown / invalid args", () => {
         "--targets",
         "cursor",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
@@ -398,7 +402,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets cursor,copilot --mcp writes Cursor and VS Code MCP only", async () => {
+  test("agents init --targets cursor,copilot --mcp --write writes Cursor and VS Code MCP only", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-targets-cc-"));
     try {
       const { exitCode, err } = await runCli([
@@ -410,6 +414,7 @@ describe("CLI unknown / invalid args", () => {
         "--targets",
         "cursor,copilot",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
@@ -569,7 +574,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --targets claude-md --mcp writes root .mcp.json only", async () => {
+  test("agents init --targets claude-md --mcp --write writes root .mcp.json only", async () => {
     const dir = mkdtempSync(
       join(tmpdir(), "codemap-cli-agents-targets-claude-"),
     );
@@ -583,6 +588,7 @@ describe("CLI unknown / invalid args", () => {
         "--targets",
         "claude-md",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
@@ -593,7 +599,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --force --mcp still writes full default MCP set", async () => {
+  test("agents init --force --mcp --write still writes full default MCP set", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-mcp-defaults-"));
     try {
       const { exitCode, err } = await runCli([
@@ -603,6 +609,7 @@ describe("CLI unknown / invalid args", () => {
         "init",
         "--force",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
@@ -701,7 +708,7 @@ describe("CLI unknown / invalid args", () => {
     }
   });
 
-  test("agents init --git-hooks --mcp on existing .agents/ composes side effects", async () => {
+  test("agents init --git-hooks --mcp --write on existing .agents/ composes side effects", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-cli-agents-combo-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
@@ -714,6 +721,7 @@ describe("CLI unknown / invalid args", () => {
         "init",
         "--git-hooks",
         "--mcp",
+        "--write",
       ]);
       expect(exitCode).toBe(0);
       expect(err).toBe("");
