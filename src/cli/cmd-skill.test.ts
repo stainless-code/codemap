@@ -106,6 +106,7 @@ describe("codemap skill CLI", () => {
     expect(firstLines).toContain("codemap skill <topic>");
     expect(firstLines).toContain("codemap skill --full");
     expect(out).toContain("`overview`");
+    expect(out).toContain("`citations`");
     expect(out).toContain("`query-patterns`");
     expect(out).toContain("`troubleshooting`");
     const topicLines = out
@@ -126,6 +127,15 @@ describe("codemap skill CLI", () => {
     expect(out).not.toContain("## Troubleshooting");
     expect(out).not.toContain("## Agent-friendly SQL recipes");
     expect(out).not.toContain("## Running queries");
+  });
+
+  it("prints the citations topic", () => {
+    const { exitCode, out } = runCli("skill", "citations");
+    expect(exitCode).toBe(0);
+    expect(out).toContain("## Citing findings");
+    expect(out).toContain("codemap verify");
+    expect(out).toContain("decision_surface");
+    expect(out).not.toContain("## Query patterns");
   });
 
   it("rejects an unknown topic with the valid names", () => {
@@ -175,6 +185,7 @@ describe("codemap skill CLI", () => {
       "### Conditional aggregation",
       "### Codebase statistics",
       "## Maintenance",
+      "## Citing findings",
       "## Troubleshooting",
     ]) {
       expect(out).toContain(marker);
