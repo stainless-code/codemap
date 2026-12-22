@@ -34,6 +34,19 @@ function makeGitRepo(): string {
   if (init.status !== 0) {
     throw new Error(init.stderr);
   }
+  for (const [key, value] of [
+    ["user.email", "test@example.com"],
+    ["user.name", "Test"],
+    ["commit.gpgsign", "false"],
+  ] as const) {
+    const config = spawnSync("git", ["config", key, value], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    if (config.status !== 0) {
+      throw new Error(config.stderr);
+    }
+  }
   return dir;
 }
 
@@ -122,6 +135,17 @@ describe("git-hooks", () => {
           encoding: "utf8",
         });
         expect(init.status).toBe(0);
+        for (const [key, value] of [
+          ["user.email", "test@example.com"],
+          ["user.name", "Test"],
+          ["commit.gpgsign", "false"],
+        ] as const) {
+          const config = spawnSync("git", ["config", key, value], {
+            cwd: dir,
+            encoding: "utf8",
+          });
+          expect(config.status, config.stderr).toBe(0);
+        }
         const marker = join(dir, "ran.txt");
         const shimDir = join(dir, "node_modules", ".bin");
         mkdirSync(shimDir, { recursive: true });
