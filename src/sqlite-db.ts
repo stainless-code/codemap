@@ -97,7 +97,10 @@ function readonlyNeedsImmutable(path: string): boolean {
 function withWalSidecars<T>(
   path: string,
   openWritable: () => { query(sql: string): { get(): unknown }; close(): void },
-  openReadonly: () => T & { query(sql: string): { get(): unknown } },
+  openReadonly: () => T & {
+    query(sql: string): { get(): unknown };
+    close(): void;
+  },
 ): T {
   if (process.platform !== "darwin" || existsSync(`${path}-wal`)) {
     return openReadonly();
@@ -108,8 +111,13 @@ function withWalSidecars<T>(
     writer = openWritable();
     writer.query(touch).get();
     const reader = openReadonly();
-    reader.query(touch).get();
-    return reader;
+    try {
+      reader.query(touch).get();
+      return reader;
+    } catch (err) {
+      reader.close();
+      throw err;
+    }
   } catch {
     return openReadonly();
   } finally {
