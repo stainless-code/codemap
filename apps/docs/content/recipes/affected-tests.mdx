@@ -57,7 +57,7 @@ What `"exhausted"` doesn't cover:
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
 | `coverage`          | How much of the repo is indexed: files indexed, files in total and the paths a scoped index was built for. When no usable index exists — for example a server started without the watcher, before its first full index — every transport answers from a scoped index of the changed files' importer closure and reports `"partial"`. A stale full index is refreshed before the answer |
 
-Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header, with `anchor_count` in place of the anchor paths. Both always send it, and the row array stays the same.
+Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. The summary `coverage` carries `anchor_count` instead of the anchor paths on every transport, and both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
 
 ## Recipe form
 
