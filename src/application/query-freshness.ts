@@ -43,13 +43,13 @@ function watcherHasWork(): boolean {
  * full index keeps the ordinary incremental refresh.
  */
 export async function readPreparedQuery<T>(
-  read: (freshness: IndexFreshness | null) => T,
+  read: (freshness: IndexFreshness | null) => T | Promise<T>,
   options: boolean | PreparedQueryOptions = {},
 ): Promise<T> {
   const opts: PreparedQueryOptions =
     typeof options === "boolean" ? { noAutoIndex: options } : options;
   const config = getCodemapConfig();
-  if (config.databasePath === ":memory:") return read(null);
+  if (config.databasePath === ":memory:") return await read(null);
   if (opts.noAutoIndex === true || !config.autoIndex) {
     // Nothing may be written, so a partial index answers only a run whose own
     // plan it already covers; every other run goes through the guard, which
@@ -60,7 +60,7 @@ export async function readPreparedQuery<T>(
       opts.scope,
       opts.noAutoIndex === true ? "flag" : "config",
     );
-    return withCompleteIndex(
+    return await withCompleteIndex<T>(
       opts.label ?? "This query",
       () => {
         assertSchemaIsCurrent(config.databasePath);
@@ -85,7 +85,7 @@ export async function readPreparedQuery<T>(
         },
       });
     });
-    if (scoped !== undefined) return scoped.read;
+    if (scoped !== undefined) return await scoped.read;
   }
 
   const started = performance.now();
@@ -182,7 +182,7 @@ function planIsCovered(
 }
 
 /** Refuse an index older than this build before any run reads it. */
-function assertSchemaIsCurrent(databasePath: string): void {
+export function assertSchemaIsCurrent(databasePath: string): void {
   if (!existsSync(databasePath)) return;
   const db = openReadonlyDb();
   try {

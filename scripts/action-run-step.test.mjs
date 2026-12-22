@@ -165,6 +165,16 @@ describe("action.yml `Run codemap` step", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("passes state-dir to pin detection and guards the started codemap", () => {
+    const detectStep = STEPS.find((step) => step.id === "detect-pm");
+    expect(detectStep.env.STATE_DIR).toBe("${{ inputs.state-dir }}");
+    expect(RUN_STEP.env.CODEMAP_PIN_RESOLVED).toBe("1");
+    const postStep = STEPS.find(
+      (step) => step.name === "Post PR summary comment",
+    );
+    expect(postStep.env.CODEMAP_PIN_RESOLVED).toBe("1");
+  });
+
   it("passes params with spaces and shell metacharacters through intact", () => {
     const params = [
       "name=hello world",

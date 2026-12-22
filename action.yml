@@ -16,11 +16,11 @@ inputs:
     required: false
     default: ""
   version:
-    description: "Pin codemap CLI version (e.g. 1.2.3). Empty = the installed @stainless-code/codemap; if it is not installed, the version in package.json (x.y.z or a pre-release, optionally with ^ or ~), else @latest."
+    description: "Pin codemap CLI version (e.g. 1.2.3). Wins over the project version pin. Empty → the project pin in <state-dir>/version, else the installed @stainless-code/codemap, else the version in package.json (x.y.z or a pre-release, optionally with ^ or ~), else @latest."
     required: false
     default: ""
   state-dir:
-    description: "Override codemap state directory location. Empty = .codemap/ at the working-directory root (codemap default)."
+    description: "Override codemap state directory location (also where the version pin is read). Empty = .codemap/ at the working-directory root (codemap default)."
     required: false
     default: ""
 
@@ -96,7 +96,7 @@ outputs:
     description: "Shell-ready command used to invoke codemap."
     value: ${{ steps.detect-pm.outputs.exec }}
   install_method:
-    description: "How codemap was located: 'project-installed' | 'dlx-pinned' (version input or package.json) | 'dlx-latest'."
+    description: "How codemap was located: 'project-installed' | 'dlx-pinned' (version input, project pin, or package.json) | 'dlx-latest'."
     value: ${{ steps.detect-pm.outputs.install_method }}
   output-file:
     description: "Path to the written output file (echoes inputs.output-path)."
@@ -147,6 +147,7 @@ runs:
         PACKAGE_MANAGER: ${{ inputs.package-manager }}
         VERSION: ${{ inputs.version }}
         WORKING_DIRECTORY_INPUT: ${{ inputs.working-directory }}
+        STATE_DIR: ${{ inputs.state-dir }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
         ACTION_STAGE="$RUNNER_TEMP/codemap-action"
@@ -209,6 +210,9 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         EXEC: ${{ steps.detect-pm.outputs.exec }}
+        # The Action already chose the version (input, pin, or local); tell
+        # the started launcher not to re-read the pin and switch/download again.
+        CODEMAP_PIN_RESOLVED: "1"
         MODE: ${{ inputs.mode }}
         RECIPE: ${{ inputs.recipe }}
         PARAMS: ${{ inputs.params }}
@@ -333,6 +337,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         EXEC: ${{ steps.detect-pm.outputs.exec }}
+        CODEMAP_PIN_RESOLVED: "1"
         OUTPUT_PATH: ${{ inputs.output-path }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         GH_TOKEN: ${{ inputs.token != '' && inputs.token || github.token }}

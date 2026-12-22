@@ -19,7 +19,10 @@ import {
   isProcessAlive,
   STDIO_PARENT_POLL_MS,
 } from "../application/session-lifecycle";
-import { resolveStateDir } from "../application/state-dir";
+import {
+  readVersionPin,
+  resolveVersionPinPath,
+} from "../application/version-pin";
 import { CODEMAP_VERSION } from "../version";
 
 const PIN_ENV = "CODEMAP_PIN_RESOLVED";
@@ -75,6 +78,30 @@ function versionsDir(): string {
   return join(resolve(base), "codemap", "versions");
 }
 
+function platformNames(): { goos: string; goarch: string } | null {
+  const goos =
+    process.platform === "win32"
+      ? "windows"
+      : process.platform === "darwin" || process.platform === "linux"
+        ? process.platform
+        : null;
+  const goarch = ({ x64: "amd64", arm64: "arm64" } as Record<string, string>)[
+    process.arch
+  ];
+  return goos && goarch ? { goos, goarch } : null;
+}
+
+function platformCacheKey(): string {
+  const names = platformNames();
+  return names
+    ? `${names.goos}-${names.goarch}`
+    : `${process.platform}-${process.arch}`;
+}
+
+function versionCachePath(version: string): string {
+  return join(versionsDir(), platformCacheKey(), version);
+}
+
 function launchPaths(versionDir: string) {
   const runtime = process.platform === "win32" ? "node.exe" : "node";
   return {
@@ -91,15 +118,9 @@ function launchIn(versionDir: string) {
 }
 
 function platformArchive(version: string) {
-  const goos =
-    process.platform === "win32"
-      ? "windows"
-      : process.platform === "darwin" || process.platform === "linux"
-        ? process.platform
-        : null;
-  const goarchMap: Record<string, string> = { x64: "amd64", arm64: "arm64" };
-  const goarch = goarchMap[process.arch];
-  if (!goos || !goarch) return null;
+  const names = platformNames();
+  if (!names) return null;
+  const { goos, goarch } = names;
   if (goos === "windows") {
     return goarch === "amd64"
       ? { file: `codemap_${version}_windows_amd64.zip`, binary: "codemap.cmd" }
@@ -132,25 +153,157 @@ const tarBin =
     ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
     : "tar";
 
+function errorText(err: unknown): string {
+  if (err instanceof Error) {
+    const nested = (err as { errors?: unknown }).errors;
+    if (Array.isArray(nested) && nested.length > 0) {
+      const first = formatErrorDetail(nested[0]);
+      return err.message ? `${err.message}: ${first}` : `${err.name}: ${first}`;
+    }
+    return err.message || err.name;
+  }
+  if (
+    err !== null &&
+    typeof err === "object" &&
+    "message" in err &&
+    typeof (err as { message?: unknown }).message === "string"
+  ) {
+    return (err as { message: string }).message;
+  }
+  return String(err);
+}
+
+function formatErrorDetail(err: unknown): string {
+  const base = errorText(err);
+  const cause =
+    err !== null && typeof err === "object" && "cause" in err
+      ? (err as { cause?: unknown }).cause
+      : undefined;
+  if (cause === undefined) return base;
+  const causeText = formatErrorDetail(cause);
+  const code =
+    cause !== null && typeof cause === "object" && "code" in cause
+      ? (cause as { code?: unknown }).code
+      : undefined;
+  const suffix =
+    typeof code === "string" && !causeText.includes(code) ? ` (${code})` : "";
+  return `${base}: ${causeText}${suffix}`;
+}
+
+/** Node's built-in env proxy reads HTTP_PROXY / HTTPS_PROXY / NO_PROXY, not ALL_PROXY. */
+function proxyEnvName(): string | undefined {
+  for (const name of [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+  ]) {
+    const value = process.env[name];
+    if (value !== undefined && value.trim() !== "") return name;
+  }
+  return undefined;
+}
+
+function nodeUseEnvProxySet(): boolean {
+  return process.env.NODE_USE_ENV_PROXY === "1";
+}
+
+function splitNoProxyEntry(entry: string): {
+  host: string;
+  port?: string | undefined;
+} {
+  if (entry.startsWith("[")) {
+    const end = entry.indexOf("]");
+    if (end !== -1) {
+      const host = entry.slice(1, end);
+      const rest = entry.slice(end + 1);
+      return rest.startsWith(":") ? { host, port: rest.slice(1) } : { host };
+    }
+  }
+  const firstColon = entry.indexOf(":");
+  if (firstColon > 0 && firstColon === entry.lastIndexOf(":")) {
+    return {
+      host: entry.slice(0, firstColon),
+      port: entry.slice(firstColon + 1),
+    };
+  }
+  return { host: entry };
+}
+
+function noProxyCovers(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const port =
+    parsed.port ||
+    (parsed.protocol === "https:"
+      ? "443"
+      : parsed.protocol === "http:"
+        ? "80"
+        : "");
+  const raw = [process.env.NO_PROXY, process.env.no_proxy]
+    .filter((value): value is string => value !== undefined)
+    .join(",");
+  for (const part of raw.split(",")) {
+    const entry = part.trim();
+    if (entry === "") continue;
+    if (entry === "*") return true;
+    const parsedEntry = splitNoProxyEntry(entry);
+    if (
+      parsedEntry.port !== undefined &&
+      parsedEntry.port !== "" &&
+      parsedEntry.port !== port
+    ) {
+      continue;
+    }
+    const pattern = parsedEntry.host
+      .toLowerCase()
+      .replace(/^\./, "")
+      .replace(/^\[|\]$/g, "");
+    if (pattern === "") continue;
+    if (host === pattern || host.endsWith(`.${pattern}`)) return true;
+  }
+  return false;
+}
+
+type DownloadFailureKind = "http" | "timeout" | "network";
+
+class DownloadError extends Error {
+  readonly kind: DownloadFailureKind;
+
+  constructor(kind: DownloadFailureKind, message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
 async function fetchBytes(url: string): Promise<Buffer> {
   const timeoutMs = Number(process.env.CODEMAP_DOWNLOAD_TIMEOUT_MS) || 300000;
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok)
-      throw new Error(`download failed for ${url} (HTTP ${response.status})`);
+    if (!response.ok) {
+      throw new DownloadError(
+        "http",
+        `download failed for ${url} (HTTP ${response.status})`,
+      );
+    }
     return Buffer.from(await response.arrayBuffer());
   } catch (err) {
-    if (err instanceof Error && err.message.startsWith("download failed"))
-      throw err;
+    if (err instanceof DownloadError) throw err;
     const timedOut =
       err instanceof Error &&
       (err.name === "TimeoutError" || err.name === "AbortError");
-    throw new Error(
+    throw new DownloadError(
+      timedOut ? "timeout" : "network",
       timedOut
         ? `download timed out after ${timeoutMs}ms: ${url} (set CODEMAP_DOWNLOAD_TIMEOUT_MS to change the limit)`
-        : `download failed for ${url} (${err instanceof Error ? err.message : String(err)})`,
+        : `download failed for ${url} (${formatErrorDetail(err).replace(/\s+/g, " ").trim()})`,
     );
   }
 }
@@ -332,9 +485,9 @@ async function fetchPinnedVersion(version: string, pinPath: string) {
   ).replace(/\/+$/, "");
   const prefix = `${base}/@stainless-code/codemap@${version}`;
   console.error(`codemap: this project pins ${version}; downloading it once…`);
-  const versions = versionsDir();
-  cleanStaleDownloads(versions);
-  const tmpRoot = join(versions, `.stage-${process.pid}`);
+  const platformDir = join(versionsDir(), platformCacheKey());
+  cleanStaleDownloads(platformDir);
+  const tmpRoot = join(platformDir, `.stage-${process.pid}`);
   const stage = join(tmpRoot, "app");
   let failure: unknown = null;
   let result: Launch | null = null;
@@ -347,15 +500,28 @@ async function fetchPinnedVersion(version: string, pinPath: string) {
     checkArchiveMembers(archivePath, platform);
     const staged = unpackArchive(archivePath, stage);
     tryStagedVersion(staged, version);
-    result = moveIntoCache(stage, versions, version);
+    result = moveIntoCache(stage, platformDir, version);
   } catch (err) {
     failure = err;
   }
   rmSync(tmpRoot, { recursive: true, force: true });
-  if (failure)
+  if (failure) {
+    const proxyVar = proxyEnvName();
+    const networkFailure =
+      failure instanceof DownloadError &&
+      (failure.kind === "network" || failure.kind === "timeout");
+    const downloadUrl = `${prefix}/${platform.file}`;
+    const proxyHint =
+      proxyVar !== undefined &&
+      networkFailure &&
+      !nodeUseEnvProxySet() &&
+      !noProxyCovers(downloadUrl)
+        ? ` Proxy settings (${proxyVar}) are set but Node's fetch did not use them; set NODE_USE_ENV_PROXY=1 on Node 22.21+ (standalone archives include Node 24), or download ${platform.file} from ${prefix} and extract it into ${versionCachePath(version)}.`
+        : "";
     fail(
-      `this project pins ${version}, but downloading it failed (${failure instanceof Error ? failure.message : String(failure)}); ${failureHint(failure, (failure as { runtimeStart?: boolean }).runtimeStart === true, version, pinPath)}`,
+      `this project pins ${version}, but downloading it failed (${failure instanceof Error ? failure.message : String(failure)}); ${failureHint(failure, (failure as { runtimeStart?: boolean }).runtimeStart === true, version, pinPath)}${proxyHint}`,
     );
+  }
   return result as Launch;
 }
 
@@ -417,30 +583,19 @@ export async function runVersionPin(opts: {
     return;
   }
   if (runsFromProjectNodeModules(opts.root)) return;
-  const stateDir = resolveStateDir({ root: opts.root, cliFlag: opts.stateDir });
-  const pinPath = join(stateDir, "version");
-  if (!existsSync(pinPath)) return;
-  let raw: string;
+  const pinPath = resolveVersionPinPath(opts.root, {
+    stateDir: opts.stateDir,
+    env: process.env.CODEMAP_STATE_DIR,
+  });
+  let pin: string | undefined;
   try {
-    raw = readFileSync(pinPath, "utf8");
+    pin = readVersionPin(pinPath);
   } catch (err) {
-    fail(
-      `could not read the version pin in ${pinPath} (${err instanceof Error ? err.message : String(err)})`,
-    );
+    fail(err instanceof Error ? err.message : String(err));
   }
-  const pin = raw.trim().replace(/^v/, "");
-  if (
-    /[\s]/.test(pin) ||
-    !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?(?:\+[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$/.test(
-      pin,
-    )
-  )
-    fail(
-      `invalid version pin in ${pinPath}: ${JSON.stringify(raw.trim().slice(0, 60))} is not one exact version (expected e.g. 0.12.0)`,
-    );
+  if (pin === undefined) return;
   if (pin === CODEMAP_VERSION) return;
   const launch =
-    launchIn(join(versionsDir(), pin)) ??
-    (await fetchPinnedVersion(pin, pinPath));
+    launchIn(versionCachePath(pin)) ?? (await fetchPinnedVersion(pin, pinPath));
   await delegateToPinned(launch, pin, pinPath, opts.isMcp);
 }
