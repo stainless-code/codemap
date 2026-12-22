@@ -259,6 +259,18 @@ class Module extends API {}
       },
     },
     {
+      label: "a re-exported default, plain and renamed",
+      files: {
+        "default.ts": `export default class Main {}`,
+        "barrel.ts": `export { default } from "./default";\nexport { default as Named } from "./default";`,
+        "child.ts": `import Main, { Named } from "./barrel";\nclass Child extends Main {}\nclass Other extends Named {}`,
+      },
+      expected: {
+        "Child extends": "default.ts:1",
+        "Other extends": "default.ts:1",
+      },
+    },
+    {
       label: "different modules under one export * as name",
       files: {
         "barrel.ts": `export * from "./left";\nexport * from "./right";`,
@@ -334,8 +346,7 @@ class Namespaced extends NS.Base {}
     },
   ];
 
-  async function editAndCompare(path: string, source: string) {
-    write({ [path]: source });
+  async function reindexAndCompare(path: string) {
     await runCodemapIndex(db, { mode: "files", files: [path], quiet: true });
     const fresh = openCodemapDatabase(":memory:");
     try {
@@ -344,6 +355,11 @@ class Namespaced extends NS.Base {}
     } finally {
       fresh.close();
     }
+  }
+
+  async function editAndCompare(path: string, source: string) {
+    write({ [path]: source });
+    await reindexAndCompare(path);
   }
 
   it.each(breakages)("follows $label", async ({ path, broken }) => {
@@ -360,13 +376,17 @@ class Namespaced extends NS.Base {}
     write(start);
     await indexFull();
     rmSync(join(root, "provider.ts"));
-    await runCodemapIndex(db, {
-      mode: "files",
-      files: ["provider.ts"],
-      quiet: true,
-    });
+    await reindexAndCompare("provider.ts");
     expect(edges()).toEqual(unlinked);
     await editAndCompare("provider.ts", PROVIDER);
+    expect(edges()).toEqual(linked);
+  });
+
+  it("follows an edit of the child alone", async () => {
+    write({ ...start, "child.ts": `export {};` });
+    await indexFull();
+    expect(edges()).toEqual({});
+    await editAndCompare("child.ts", start["child.ts"]);
     expect(edges()).toEqual(linked);
   });
 });
