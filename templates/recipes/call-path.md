@@ -27,7 +27,7 @@ actions:
 
 Shortest call or import hop sequence when tracing how two symbols connect.
 
-Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges).
+Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges). When several paths are equally short, the first one by symbol or file name is returned, so repeated runs give the same answer.
 
 **`via` modes:**
 
