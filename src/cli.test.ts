@@ -14,7 +14,10 @@ import { join, resolve } from "node:path";
 
 import { isCodemapHookInstalled } from "./application/git-hooks";
 import { parseBootstrapArgs, validateIndexModeArgs } from "./cli";
+import { installCleanGitEnv } from "./test/clean-git-env";
 import { CODEMAP_VERSION } from "./version";
+
+installCleanGitEnv();
 
 describe("parseBootstrapArgs", () => {
   test("passes --help through in rest after --root", () => {
@@ -35,6 +38,7 @@ async function runCli(
   const indexTs = join(import.meta.dir, "index.ts");
   const proc = Bun.spawn([Bun.which("bun")!, indexTs, ...args], {
     cwd: join(import.meta.dir, ".."),
+    env: { ...process.env },
     stdout: "pipe",
     stderr: "pipe",
   });

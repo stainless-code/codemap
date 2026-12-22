@@ -30,6 +30,9 @@ import {
   buildHookBlock,
   isCodemapHookInstalled,
 } from "./application/git-hooks";
+import { installCleanGitEnv } from "./test/clean-git-env";
+
+installCleanGitEnv();
 
 function initGitRepo(dir: string): void {
   const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });

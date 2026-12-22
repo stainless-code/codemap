@@ -9,16 +9,22 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
-import { buildHookBlock, CODEMAP_HOOK_BEGIN } from "./git-hooks";
+import {
+  buildHookBlock,
+  CODEMAP_HOOK_BEGIN,
+  isCodemapHookInstalled,
+} from "./git-hooks";
 
 const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 const CLI = join(REPO_ROOT, "src", "index.ts");
 const HOOKS = ["post-commit", "post-merge", "post-checkout"] as const;
+const isWindows = process.platform === "win32";
 
 interface Fixture {
   root: string;
@@ -35,6 +41,21 @@ afterEach(() => {
   }
 });
 
+function pathKeyOf(env: NodeJS.ProcessEnv): string {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === "path");
+  return key ?? (isWindows ? "Path" : "PATH");
+}
+
+function withPath(env: NodeJS.ProcessEnv, value: string): NodeJS.ProcessEnv {
+  const key = pathKeyOf(env);
+  const next = { ...env };
+  for (const k of Object.keys(next)) {
+    if (k.toLowerCase() === "path" && k !== key) delete next[k];
+  }
+  next[key] = value;
+  return next;
+}
+
 function makeFixture(): Fixture {
   const root = mkdtempSync(join(tmpdir(), "codemap-git-hooks-path-"));
   const home = join(root, "home");
@@ -47,6 +68,7 @@ function makeFixture(): Fixture {
   }
   env.HOME = home;
   env.GIT_CONFIG_GLOBAL = empty;
+  env.GIT_CONFIG_NOSYSTEM = "1";
   fixture = { root, home, env };
   return fixture;
 }
@@ -71,7 +93,7 @@ function initRepo(dir: string, env: NodeJS.ProcessEnv): void {
 
 function runInit(env: NodeJS.ProcessEnv, root: string, ...args: string[]) {
   const result = spawnSync(
-    "bun",
+    process.execPath,
     [CLI, "--root", root, "agents", "init", ...args],
     { cwd: REPO_ROOT, env, encoding: "utf8" },
   );
@@ -94,7 +116,7 @@ describe("agents init git hooks where Git looks", () => {
     const userHook = join(hooksDir, "post-commit");
     const original = "#!/bin/sh\necho keep\n";
     writeFileSync(userHook, original, "utf8");
-    chmodSync(userHook, 0o750);
+    if (!isWindows) chmodSync(userHook, 0o750);
 
     const installed = runInit(f.env, repo, "--git-hooks");
     expect(installed.exitCode).toBe(0);
@@ -102,14 +124,100 @@ describe("agents init git hooks where Git looks", () => {
     for (const name of HOOKS) {
       expect(text(join(hooksDir, name))).toContain(CODEMAP_HOOK_BEGIN);
     }
-    expect(fileMode(userHook)).toBe(0o750);
+    if (!isWindows) expect(fileMode(userHook)).toBe(0o750);
     expect(text(userHook).startsWith(original)).toBe(true);
 
     const removed = runInit(f.env, repo, "--no-git-hooks");
     expect(removed.exitCode).toBe(0);
     expect(text(userHook)).toBe(original);
-    expect(fileMode(userHook)).toBe(0o750);
+    if (!isWindows) expect(fileMode(userHook)).toBe(0o750);
     expect(existsSync(join(hooksDir, "post-merge"))).toBe(false);
+    expect(existsSync(join(hooksDir, "post-checkout"))).toBe(false);
+  });
+
+  it("treats marker-like comment lines as user text through install, reinstall and remove", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const hook = join(repo, ".git", "hooks", "post-commit");
+    const userLines = [
+      "#!/bin/sh",
+      "# CODEMAP_HOOK_BEGIN is added by codemap",
+      "# CODEMAP_HOOK_END is not a marker",
+      "echo keep",
+      "",
+    ].join("\n");
+    writeFileSync(hook, userLines, "utf8");
+    if (!isWindows) chmodSync(hook, 0o755);
+    expect(isCodemapHookInstalled(repo, "post-commit")).toBe(false);
+
+    const first = runInit(f.env, repo, "--git-hooks");
+    expect(first.exitCode).toBe(0);
+    expect(text(hook).startsWith(userLines)).toBe(true);
+    expect(isCodemapHookInstalled(repo, "post-commit")).toBe(true);
+
+    const second = runInit(f.env, repo, "--git-hooks");
+    expect(second.exitCode).toBe(0);
+    expect(text(hook).match(/^# CODEMAP_HOOK_BEGIN$/gm)?.length).toBe(1);
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    expect(text(hook)).toBe(userLines);
+    expect(isCodemapHookInstalled(repo, "post-commit")).toBe(false);
+  });
+
+  it("leaves broken hook files unchanged on install, install again and remove", () => {
+    const f = makeFixture();
+    const cases = [
+      {
+        name: "begin-without-end",
+        content: "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\necho keep\n",
+        reason: "begin marker without end",
+      },
+      {
+        name: "second-begin",
+        content:
+          "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\n# CODEMAP_HOOK_BEGIN\n# CODEMAP_HOOK_END\necho keep\n",
+        reason: "second begin marker before end",
+      },
+      {
+        name: "end-before-begin",
+        content: "#!/bin/sh\n# CODEMAP_HOOK_END\necho keep\n",
+        reason: "end marker before begin",
+      },
+    ];
+    for (const entry of cases) {
+      const repo = join(f.root, entry.name);
+      initRepo(repo, f.env);
+      const hook = join(repo, ".git", "hooks", "post-commit");
+      writeFileSync(hook, entry.content, "utf8");
+      for (const args of [
+        ["--git-hooks"],
+        ["--git-hooks"],
+        ["--no-git-hooks"],
+      ]) {
+        const result = runInit(f.env, repo, ...args);
+        expect(result.exitCode).toBe(1);
+        expect(result.err).toContain(hook);
+        expect(result.err).toContain(entry.reason);
+        expect(text(hook)).toBe(entry.content);
+      }
+    }
+  });
+
+  it("keeps blank and shebang-only hooks, and deletes a hook file that was empty", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const hooksDir = join(repo, ".git", "hooks");
+    writeFileSync(join(hooksDir, "post-commit"), "\n", "utf8");
+    writeFileSync(join(hooksDir, "post-merge"), "#!/bin/sh\n", "utf8");
+    writeFileSync(join(hooksDir, "post-checkout"), "", "utf8");
+
+    expect(runInit(f.env, repo, "--git-hooks").exitCode).toBe(0);
+    expect(runInit(f.env, repo, "--no-git-hooks").exitCode).toBe(0);
+    expect(text(join(hooksDir, "post-commit"))).toBe("\n");
+    expect(text(join(hooksDir, "post-merge"))).toBe("#!/bin/sh\n");
     expect(existsSync(join(hooksDir, "post-checkout"))).toBe(false);
   });
 
@@ -136,34 +244,47 @@ describe("agents init git hooks where Git looks", () => {
     const userContent = "#!/bin/sh\necho keep\n";
     const legacy = join(repo, ".git", "hooks", "post-commit");
     const inHusky = join(repo, ".husky", "_", "post-commit");
+    const huskyCommit = join(repo, ".husky", "post-commit");
+    const huskyCheckout = join(repo, ".husky", "post-checkout");
     writeFileSync(legacy, `${userContent}${buildHookBlock()}`, "utf8");
     writeFileSync(inHusky, `${userContent}${buildHookBlock()}`, "utf8");
-    expect(runInit(f.env, repo, "--no-git-hooks").exitCode).toBe(0);
+    writeFileSync(huskyCommit, buildHookBlock(), "utf8");
+    writeFileSync(huskyCheckout, `#!/bin/sh\n${buildHookBlock()}`, "utf8");
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
     expect(text(legacy)).toBe(userContent);
     expect(text(inHusky)).toBe(userContent);
+    expect(text(huskyCommit)).toContain(CODEMAP_HOOK_BEGIN);
+    expect(removed.out).toContain(".husky/post-commit");
+    expect(removed.out).toContain(".husky/post-checkout");
+    expect(removed.out).toContain("by hand");
+    expect(removed.out).not.toContain("Removed codemap blocks");
   });
 
-  it("detects a global core.hooksPath and leaves a folder outside the project alone", () => {
+  it("reads core.hooksPath from GIT_CONFIG_GLOBAL and leaves an outside folder alone", () => {
     const f = makeFixture();
     const outside = join(f.root, "outside-hooks");
     mkdirSync(outside);
+    const globalConfig = join(f.root, "global.gitconfig");
     writeFileSync(
-      join(f.home, ".gitconfig"),
-      `[core]\n\thooksPath = ${outside}\n`,
+      globalConfig,
+      `[core]\n\thooksPath = ${outside.replace(/\\/g, "/")}\n`,
+      "utf8",
     );
-    delete f.env.GIT_CONFIG_GLOBAL;
+    f.env.GIT_CONFIG_GLOBAL = globalConfig;
 
     const repo = join(f.root, "repo");
     initRepo(repo, f.env);
     const outsideHook = join(outside, "post-commit");
     const original = "#!/bin/sh\necho outside\n";
     writeFileSync(outsideHook, original, "utf8");
-    chmodSync(outsideHook, 0o751);
+    if (!isWindows) chmodSync(outsideHook, 0o751);
 
     const installed = runInit(f.env, repo, "--git-hooks");
     expect(installed.exitCode).toBe(1);
     expect(installed.err).toContain(outside);
     expect(installed.err).toContain("another hooks folder");
+    expect(installed.err).toContain("make each file executable");
     expect(existsSync(join(repo, ".agents", "rules", "codemap.md"))).toBe(true);
     expect(existsSync(join(repo, ".git", "hooks", "post-commit"))).toBe(false);
 
@@ -175,7 +296,7 @@ describe("agents init git hooks where Git looks", () => {
     expect(removed.out).toContain(outside);
     expect(removed.out).toContain("outside the project");
     expect(text(outsideHook)).toBe(original);
-    expect(fileMode(outsideHook)).toBe(0o751);
+    if (!isWindows) expect(fileMode(outsideHook)).toBe(0o751);
   });
 
   it("installs in the shared folder from a linked worktree and the commit hook indexes that worktree", async () => {
@@ -187,7 +308,9 @@ describe("agents init git hooks where Git looks", () => {
 
     const installed = runInit(f.env, wt, "--git-hooks");
     expect(installed.exitCode).toBe(0);
-    const shared = git(wt, f.env, ["rev-parse", "--git-path", "hooks"]);
+    const shared = resolve(
+      git(wt, f.env, ["rev-parse", "--git-path", "hooks"]),
+    );
     expect(installed.out).toContain(shared);
     expect(installed.out).toContain("all worktrees");
     expect(existsSync(join(shared, "post-commit"))).toBe(true);
@@ -202,7 +325,8 @@ describe("agents init git hooks where Git looks", () => {
       "utf8",
     );
     chmodSync(script, 0o755);
-    const commitEnv = { ...f.env, PATH: `${bin}:${f.env.PATH ?? ""}` };
+    const currentPath = f.env[pathKeyOf(f.env)] ?? "";
+    const commitEnv = withPath(f.env, `${bin}${delimiter}${currentPath}`);
     writeFileSync(join(wt, "a.txt"), "two\n");
     git(wt, commitEnv, ["add", "a.txt"]);
     git(wt, commitEnv, ["commit", "-qm", "second"]);
@@ -216,7 +340,10 @@ describe("agents init git hooks where Git looks", () => {
     expect(existsSync(worktreeDb)).toBe(true);
     expect(existsSync(join(main, ".codemap", "index.db"))).toBe(false);
 
-    expect(runInit(f.env, wt, "--no-git-hooks").exitCode).toBe(0);
+    const removed = runInit(f.env, wt, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    expect(removed.out).toContain(shared);
+    expect(removed.out).toContain("all worktrees");
     expect(existsSync(join(shared, "post-commit"))).toBe(false);
   });
 
@@ -243,21 +370,25 @@ describe("agents init git hooks where Git looks", () => {
     expect(text(sharedHook)).toBe(buildHookBlock());
   });
 
-  it("makes an existing non-executable hook executable and says so", () => {
+  it("makes an existing non-executable hook executable on POSIX and says so", () => {
     const f = makeFixture();
     const repo = join(f.root, "repo");
     initRepo(repo, f.env);
     const hook = join(repo, ".git", "hooks", "post-commit");
     const original = "#!/bin/sh\necho keep\n";
     writeFileSync(hook, original, "utf8");
-    chmodSync(hook, 0o644);
+    if (!isWindows) chmodSync(hook, 0o644);
 
     const installed = runInit(f.env, repo, "--git-hooks");
     expect(installed.exitCode).toBe(0);
-    expect(fileMode(hook)).toBe(0o755);
     expect(text(hook).startsWith(original)).toBe(true);
-    expect(installed.out).toContain("executable");
-    expect(installed.out).toContain(hook);
+    if (isWindows) {
+      expect(installed.out).not.toContain("executable");
+    } else {
+      expect(fileMode(hook)).toBe(0o755);
+      expect(installed.out).toContain("executable");
+      expect(installed.out).toContain(hook);
+    }
 
     const removed = runInit(f.env, repo, "--no-git-hooks");
     expect(removed.exitCode).toBe(0);
@@ -273,4 +404,58 @@ describe("agents init git hooks where Git looks", () => {
     expect(result.err).toContain("not a git repository");
     expect(existsSync(join(dir, ".agents"))).toBe(false);
   });
+
+  it("shows the failure when git cannot run", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const emptyBin = join(f.root, "empty-bin");
+    mkdirSync(emptyBin);
+    const result = runInit(withPath(f.env, emptyBin), repo, "--git-hooks");
+    expect(result.exitCode).toBe(1);
+    expect(result.err).not.toContain("is not a git repository");
+    expect(result.err).toContain("cannot run git");
+    expect(existsSync(join(repo, ".agents"))).toBe(false);
+  });
+
+  it.skipIf(isWindows)("shows Git's own error for dubious ownership", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const bin = join(f.root, "fake-bin");
+    mkdirSync(bin);
+    const fakeGit = join(bin, "git");
+    writeFileSync(
+      fakeGit,
+      "#!/bin/sh\necho \"fatal: detected dubious ownership in repository at '$PWD'\" >&2\nexit 128\n",
+      "utf8",
+    );
+    chmodSync(fakeGit, 0o755);
+    const currentPath = f.env[pathKeyOf(f.env)] ?? "";
+    const env = withPath(f.env, `${bin}${delimiter}${currentPath}`);
+    const result = runInit(env, repo, "--git-hooks");
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain("detected dubious ownership");
+    expect(result.err).not.toContain("is not a git repository");
+    expect(existsSync(join(repo, ".agents"))).toBe(false);
+  });
+
+  it.skipIf(isWindows)(
+    "treats a missing core.hooksPath folder inside a symlinked project as inside",
+    () => {
+      const f = makeFixture();
+      const repo = join(f.root, "repo");
+      initRepo(repo, f.env);
+      const link = join(f.root, "link");
+      symlinkSync(repo, link, "dir");
+      git(repo, f.env, ["config", "core.hooksPath", ".husky/_"]);
+      const legacy = join(repo, ".git", "hooks", "post-commit");
+      writeFileSync(legacy, buildHookBlock(), "utf8");
+
+      const removed = runInit(f.env, link, "--no-git-hooks");
+      expect(removed.exitCode).toBe(0);
+      expect(removed.out).not.toContain("outside the project");
+      expect(existsSync(legacy)).toBe(false);
+    },
+  );
 });

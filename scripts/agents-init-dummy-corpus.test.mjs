@@ -29,6 +29,9 @@ import {
   runAgentsInit,
 } from "../src/agents-init.ts";
 import { isCodemapHookInstalled } from "../src/application/git-hooks.ts";
+import { installCleanGitEnv } from "../src/test/clean-git-env.ts";
+
+installCleanGitEnv();
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const FIXTURE = join(REPO_ROOT, "fixtures/minimal");

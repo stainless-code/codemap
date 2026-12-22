@@ -9,7 +9,15 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep as pathSep,
+} from "node:path";
 
 import { gitSpawnEnv } from "./audit-worktree";
 
@@ -27,56 +35,160 @@ export const DEFAULT_GIT_HOOKS: readonly GitHookName[] = [
 
 const HOOK_BODY = "( codemap >/dev/null 2>&1 & )\n";
 
+const REPO_GIT_ENV_VARS = new Set([
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_PREFIX",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_NAMESPACE",
+  "GIT_SHALLOW_FILE",
+  "GIT_GRAFT_FILE",
+  "GIT_CEILING_DIRECTORIES",
+  "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_QUARANTINE_PATH",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_ATTR_SOURCE",
+]);
+
 export function buildHookBlock(): string {
   return `${CODEMAP_HOOK_BEGIN}\n${HOOK_BODY}${CODEMAP_HOOK_END}\n`;
 }
 
-export function upsertHookBlock(existing: string): string {
-  const block = buildHookBlock();
-  const beginIdx = existing.indexOf(CODEMAP_HOOK_BEGIN);
-  const endIdx = existing.indexOf(CODEMAP_HOOK_END);
-  if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
-    const tail = existing.slice(endIdx + CODEMAP_HOOK_END.length);
-    const prefix = existing.slice(0, beginIdx);
-    return `${prefix}${block}${tail.replace(/^\n?/, "")}`;
+interface HookBlockSpan {
+  start: number;
+  end: number;
+}
+
+type HookBlockInspection =
+  | { kind: "none" }
+  | { kind: "blocks"; spans: HookBlockSpan[] }
+  | { kind: "broken"; reason: string };
+
+function inspectHookBlock(content: string): HookBlockInspection {
+  const spans: HookBlockSpan[] = [];
+  let openStart: number | undefined;
+  let lineStart = 0;
+  for (;;) {
+    const newline = content.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? content.length : newline;
+    let line = content.slice(lineStart, lineEnd);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    const trimmed = line.replace(/^[ \t]+|[ \t]+$/g, "");
+    if (trimmed === CODEMAP_HOOK_BEGIN) {
+      if (openStart !== undefined) {
+        return { kind: "broken", reason: "second begin marker before end" };
+      }
+      openStart = lineStart;
+    } else if (trimmed === CODEMAP_HOOK_END) {
+      if (openStart === undefined) {
+        return { kind: "broken", reason: "end marker before begin" };
+      }
+      spans.push({
+        start: openStart,
+        end: newline === -1 ? content.length : newline + 1,
+      });
+      openStart = undefined;
+    }
+    if (newline === -1) break;
+    lineStart = newline + 1;
   }
+  if (openStart !== undefined) {
+    return { kind: "broken", reason: "begin marker without end" };
+  }
+  return spans.length === 0 ? { kind: "none" } : { kind: "blocks", spans };
+}
+
+export function upsertHookBlock(existing: string): string {
+  const inspection = inspectHookBlock(existing);
+  if (inspection.kind === "broken") return existing;
+  if (inspection.kind === "blocks") {
+    const span = inspection.spans[0];
+    return `${existing.slice(0, span.start)}${buildHookBlock()}${existing.slice(span.end)}`;
+  }
+  const block = buildHookBlock();
   if (existing.length === 0) return block;
   const sep = existing.endsWith("\n") ? "" : "\n";
   return `${existing}${sep}${block}`;
 }
 
 export function stripHookBlock(content: string): string {
-  const beginIdx = content.indexOf(CODEMAP_HOOK_BEGIN);
-  const endIdx = content.indexOf(CODEMAP_HOOK_END);
-  if (beginIdx === -1 || endIdx === -1 || endIdx < beginIdx) {
-    return content;
+  const inspection = inspectHookBlock(content);
+  if (inspection.kind !== "blocks") return content;
+  const span = inspection.spans[0];
+  return `${content.slice(0, span.start)}${content.slice(span.end)}`;
+}
+
+function gitHooksEnv(): NodeJS.ProcessEnv {
+  const env = gitSpawnEnv();
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith("GIT_") && !REPO_GIT_ENV_VARS.has(key)) {
+      env[key] = value;
+    }
   }
-  const before = content.slice(0, beginIdx).replace(/\n$/, "");
-  const after = content
-    .slice(endIdx + CODEMAP_HOOK_END.length)
-    .replace(/^\n/, "");
-  if (before.length === 0) return after;
-  if (after.length === 0) return before.endsWith("\n") ? before : `${before}\n`;
-  return `${before}\n${after}`;
+  return env;
+}
+
+interface GitCommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
+function gitCommand(
+  projectRoot: string,
+  args: readonly string[],
+): GitCommandResult {
+  const result = spawnSync("git", [...args], {
+    cwd: projectRoot,
+    env: gitHooksEnv(),
+    encoding: "utf8",
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    error: result.error,
+  };
 }
 
 function gitOutput(
   projectRoot: string,
   args: readonly string[],
 ): string | null {
-  const result = spawnSync("git", [...args], {
-    cwd: projectRoot,
-    env: gitSpawnEnv(),
-    encoding: "utf8",
-  });
-  return result.status === 0 ? (result.stdout ?? "").trim() : null;
+  const result = gitCommand(projectRoot, args);
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+function gitFailed(result: GitCommandResult, fallback: string): Error {
+  if (result.error !== undefined) {
+    return new Error(`codemap: cannot run git: ${result.error.message}`);
+  }
+  const stderr = result.stderr.trim();
+  return new Error(`codemap: ${stderr || fallback}`);
+}
+
+function isNotGitRepositoryStderr(stderr: string): boolean {
+  return /not a git repository/i.test(stderr);
 }
 
 function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
+  const absolute = resolve(path);
+  const tail: string[] = [];
+  let current = absolute;
+  for (;;) {
+    try {
+      return join(realpathSync(current), ...tail);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return absolute;
+      tail.unshift(basename(current));
+      current = parent;
+    }
   }
 }
 
@@ -95,15 +207,23 @@ function notGitRepository(projectRoot: string): Error {
 }
 
 export function hooksDirPath(projectRoot: string): string {
-  const raw = gitOutput(projectRoot, ["rev-parse", "--git-path", "hooks"]);
-  if (raw === null || raw.length === 0) {
-    throw notGitRepository(projectRoot);
+  const rev = gitCommand(projectRoot, ["rev-parse", "--git-path", "hooks"]);
+  if (rev.status !== 0) {
+    if (rev.error === undefined && isNotGitRepositoryStderr(rev.stderr)) {
+      throw notGitRepository(projectRoot);
+    }
+    throw gitFailed(rev, `git rev-parse failed (exit ${rev.status})`);
   }
-  const top = gitOutput(projectRoot, ["rev-parse", "--show-toplevel"]);
-  if (top === null || top.length === 0) {
-    throw notGitRepository(projectRoot);
+  const raw = rev.stdout.trim();
+  if (raw.length === 0) throw notGitRepository(projectRoot);
+  const top = gitCommand(projectRoot, ["rev-parse", "--show-toplevel"]);
+  if (top.status !== 0) {
+    if (top.error === undefined && isNotGitRepositoryStderr(top.stderr)) {
+      throw notGitRepository(projectRoot);
+    }
+    throw gitFailed(top, `git rev-parse failed (exit ${top.status})`);
   }
-  const topPath = resolve(projectRoot, top);
+  const topPath = resolve(projectRoot, top.stdout.trim());
   if (!samePath(projectRoot, topPath)) {
     throw new Error(
       `codemap: git hooks run in ${canonicalPath(topPath)}, so this command must be run there.`,
@@ -113,7 +233,10 @@ export function hooksDirPath(projectRoot: string): string {
 }
 
 function gitConfigValue(projectRoot: string, key: string): string | null {
-  return gitOutput(projectRoot, ["config", "--get", key]);
+  const result = gitCommand(projectRoot, ["config", "--get", key]);
+  if (result.status === 0) return result.stdout.trim();
+  if (result.status === 1) return null;
+  throw gitFailed(result, `git config failed (exit ${result.status})`);
 }
 
 function isLinkedWorktree(projectRoot: string): boolean {
@@ -149,9 +272,30 @@ export function planGitHooksInstall(projectRoot: string): GitHooksInstallPlan {
   };
 }
 
+export function canInstallGitHooks(projectRoot: string): boolean {
+  try {
+    return planGitHooksInstall(projectRoot).coreHooksPath === null;
+  } catch {
+    return false;
+  }
+}
+
 function isHuskyHooksDir(hooksDir: string): boolean {
   const normalized = hooksDir.replace(/\\/g, "/").replace(/\/+$/, "");
   return normalized.endsWith("/.husky/_");
+}
+
+function displayProjectPath(projectRoot: string, path: string): string {
+  const rel = relative(projectRoot, path);
+  if (
+    rel.length > 0 &&
+    rel !== ".." &&
+    !rel.startsWith(`..${pathSep}`) &&
+    !isAbsolute(rel)
+  ) {
+    return rel.split(pathSep).join("/");
+  }
+  return path;
 }
 
 function huskyHookFiles(
@@ -160,12 +304,9 @@ function huskyHookFiles(
   hooks: readonly GitHookName[],
 ): string[] {
   const parent = dirname(hooksDir);
-  const rel = relative(projectRoot, parent).split(sep).join("/");
-  const prefix =
-    rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel)
-      ? rel
-      : parent.replace(/\\/g, "/");
-  return hooks.map((hook) => `${prefix}/${hook}`);
+  return hooks.map((hook) =>
+    displayProjectPath(projectRoot, join(parent, hook)),
+  );
 }
 
 export function hooksPathGuidance(
@@ -182,7 +323,9 @@ export function hooksPathGuidance(
       lines.push(`  ${file}`);
     }
   } else {
-    lines.push(`Add this block to ${hooks.join(", ")} in ${hooksDir}:`);
+    lines.push(
+      `Add this block to ${hooks.join(", ")} in ${hooksDir} and make each file executable:`,
+    );
   }
   lines.push(buildHookBlock().trimEnd());
   return lines.join("\n");
@@ -194,7 +337,8 @@ export function isCodemapHookInstalled(
 ): boolean {
   const hookPath = join(hooksDirPath(projectRoot), hook);
   if (!existsSync(hookPath)) return false;
-  return readFileSync(hookPath, "utf8").includes(CODEMAP_HOOK_BEGIN);
+  const inspection = inspectHookBlock(readFileSync(hookPath, "utf8"));
+  return inspection.kind === "blocks" && inspection.spans.length > 0;
 }
 
 export type GitHookInstallResult =
@@ -204,7 +348,12 @@ export type GitHookInstallResult =
       linkedWorktree: boolean;
       madeExecutable: string[];
     }
-  | { installed: false; hooksDir: string; guidance: string };
+  | {
+      installed: false;
+      hooksDir: string;
+      guidance?: string;
+      warnings: string[];
+    };
 
 export function installGitHooks(
   projectRoot: string,
@@ -217,28 +366,55 @@ export function installGitHooks(
       installed: false,
       hooksDir: resolved.hooksDir,
       guidance: hooksPathGuidance(projectRoot, resolved.hooksDir, hooks),
+      warnings: [],
     };
   }
   const hooksDir = resolved.hooksDir;
   const madeExecutable: string[] = [];
+  const problems: string[] = [];
+  const canHaveExecBits = process.platform !== "win32";
   mkdirSync(hooksDir, { recursive: true });
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
     const existed = existsSync(hookPath);
     const prev = existed ? readFileSync(hookPath, "utf8") : "";
+    const inspection = inspectHookBlock(prev);
+    if (inspection.kind === "broken") {
+      problems.push(
+        `Codemap: ${hookPath} is broken (${inspection.reason}); left unchanged.`,
+      );
+      continue;
+    }
     const originalMode = existed ? statSync(hookPath).mode & 0o777 : 0o755;
     const mode =
-      existed && (originalMode & 0o111) === 0
+      canHaveExecBits && existed && (originalMode & 0o111) === 0
         ? originalMode | ((originalMode & 0o444) >> 2)
         : originalMode;
     const next = upsertHookBlock(prev);
     writeFileSync(hookPath, next, "utf8");
+    let chmodFailed = false;
     try {
       chmodSync(hookPath, mode);
-      if (existed && mode !== originalMode) madeExecutable.push(hookPath);
     } catch {
+      chmodFailed = true;
       // Windows / sandbox may reject chmod; hook content still written.
     }
+    if (
+      canHaveExecBits &&
+      chmodFailed &&
+      (statSync(hookPath).mode & 0o111) === 0
+    ) {
+      problems.push(
+        `Codemap: ${hookPath} is not executable; Git will ignore it.`,
+      );
+      continue;
+    }
+    if (canHaveExecBits && existed && mode !== originalMode) {
+      madeExecutable.push(hookPath);
+    }
+  }
+  if (problems.length > 0) {
+    return { installed: false, hooksDir, warnings: problems };
   }
   return {
     installed: true,
@@ -260,27 +436,36 @@ function isPathInside(parent: string, child: string): boolean {
   const rel = relative(canonicalPath(parent), canonicalPath(child));
   return (
     rel === "" ||
-    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+    (rel !== ".." && !rel.startsWith(`..${pathSep}`) && !isAbsolute(rel))
   );
 }
 
 function removeCodemapBlocks(
   hooksDir: string,
   hooks: readonly GitHookName[],
-): void {
+): string[] {
+  const problems: string[] = [];
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
     if (!existsSync(hookPath)) continue;
     const prev = readFileSync(hookPath, "utf8");
-    if (!prev.includes(CODEMAP_HOOK_BEGIN)) continue;
+    const inspection = inspectHookBlock(prev);
+    if (inspection.kind === "broken") {
+      problems.push(
+        `Codemap: ${hookPath} is broken (${inspection.reason}); left unchanged.`,
+      );
+      continue;
+    }
+    if (inspection.kind === "none") continue;
     let next = prev;
     for (let i = 0; i < 16; i++) {
       const stripped = stripHookBlock(next);
       if (stripped === next) break;
       next = stripped;
-      if (!next.includes(CODEMAP_HOOK_BEGIN)) break;
+      if (inspectHookBlock(next).kind !== "blocks") break;
     }
-    if (next.trim().length === 0) {
+    if (next === prev) continue;
+    if (inspection.spans[0].start === 0 && next.trim().length === 0) {
       rmSync(hookPath, { force: true });
       continue;
     }
@@ -292,19 +477,25 @@ function removeCodemapBlocks(
       // Windows / sandbox may reject chmod; hook content still written.
     }
   }
+  return problems;
 }
 
 export interface GitHooksUninstallResult {
   hooksDirs: string[];
   skippedOutside: string[];
+  sharedHooksDir?: string;
+  manualCleanup: string[];
+  broken: string[];
 }
 
 export function uninstallGitHooks(
   projectRoot: string,
   hooks: readonly GitHookName[] = DEFAULT_GIT_HOOKS,
 ): GitHooksUninstallResult {
-  const coreHooksPath = gitConfigValue(projectRoot, "core.hooksPath");
   const gitHooksDir = hooksDirPath(projectRoot);
+  const coreHooksPath = gitConfigValue(projectRoot, "core.hooksPath");
+  const linkedWorktree =
+    coreHooksPath === null && isLinkedWorktree(projectRoot);
   const legacyHooksDir = resolve(projectRoot, ".git", "hooks");
   const dirs: string[] = [];
   const skippedOutside: string[] = [];
@@ -323,8 +514,27 @@ export function uninstallGitHooks(
       skippedOutside.push(gitHooksDir);
     }
   }
-  for (const dir of dirs) {
-    removeCodemapBlocks(dir, hooks);
+  const manualCleanup: string[] = [];
+  if (isHuskyHooksDir(gitHooksDir)) {
+    const parent = dirname(gitHooksDir);
+    for (const name of hooks) {
+      const hookPath = join(parent, name);
+      if (!existsSync(hookPath)) continue;
+      const inspection = inspectHookBlock(readFileSync(hookPath, "utf8"));
+      if (inspection.kind === "blocks") {
+        manualCleanup.push(displayProjectPath(projectRoot, hookPath));
+      }
+    }
   }
-  return { hooksDirs: dirs, skippedOutside };
+  const broken: string[] = [];
+  for (const dir of dirs) {
+    broken.push(...removeCodemapBlocks(dir, hooks));
+  }
+  return {
+    hooksDirs: dirs,
+    skippedOutside,
+    sharedHooksDir: linkedWorktree ? gitHooksDir : undefined,
+    manualCleanup,
+    broken,
+  };
 }

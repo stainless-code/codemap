@@ -673,7 +673,8 @@ function applyGitHooksInstall(
   if (plan === undefined) return true;
   const result = installGitHooks(root, undefined, plan);
   if (!result.installed) {
-    console.error(result.guidance);
+    if (result.guidance !== undefined) console.error(result.guidance);
+    for (const warning of result.warnings) console.error(warning);
     return false;
   }
   const scope = result.linkedWorktree
@@ -701,7 +702,20 @@ export async function runAgentsInit(
 
   if (options.gitHooks === "uninstall") {
     const result = uninstallGitHooks(root);
-    console.log("  Removed codemap blocks from git hooks");
+    for (const warning of result.broken) console.error(warning);
+    if (result.manualCleanup.length > 0) {
+      console.log(
+        `  Codemap blocks are still in ${result.manualCleanup.join(", ")}; clean them by hand`,
+      );
+    } else if (result.broken.length === 0) {
+      if (result.sharedHooksDir !== undefined) {
+        console.log(
+          `  Removed codemap blocks from git hooks in ${result.sharedHooksDir}; this applies to all worktrees of the repository`,
+        );
+      } else {
+        console.log("  Removed codemap blocks from git hooks");
+      }
+    }
     for (const skipped of result.skippedOutside) {
       console.log(
         `  Left hooks folder outside the project untouched: ${skipped}`,
@@ -709,7 +723,7 @@ export async function runAgentsInit(
     }
     applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
     await maybeApplyAgentsInitMcp(options, root, scope);
-    return true;
+    return result.broken.length === 0;
   }
 
   const templateRoot = resolveAgentsTemplateDir();
