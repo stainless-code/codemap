@@ -321,6 +321,7 @@ describe("agents init --uninstall (real CLI)", () => {
       expect(existsSync(join(p.dir, ".agents", "rules", "codemap.md"))).toBe(
         true,
       );
+      expect(r.stdout).toContain("shared .agents/ files and git hooks");
     } finally {
       cleanup(p);
     }
@@ -335,6 +336,7 @@ describe("agents init --uninstall (real CLI)", () => {
       const unscoped = runCli(p.dir, p.home, ["--uninstall"]);
       expect(unscoped.status, unscoped.stderr).toBe(0);
       expect(readFileSync(join(p.home, rel), "utf-8")).toBe(original);
+      expect(unscoped.stdout).toContain("~/.codeium/windsurf/mcp_config.json");
 
       const scoped = runCli(p.dir, p.home, [
         "--agent",
@@ -379,6 +381,317 @@ describe("agents init --uninstall (real CLI)", () => {
     }
   });
 
+  it("never follows a linked folder at any level, for any file kind", () => {
+    const marker = "<!-- codemap-init:managed -->\n";
+    const cases: {
+      name: string;
+      link: (dir: string, out: string) => void;
+      sentinels: string[];
+      args: string[];
+    }[] = [
+      {
+        name: "skills/codemap link",
+        args: ["--uninstall"],
+        sentinels: ["SKILL.md"],
+        link: (dir, out) => {
+          writeFile(out, "SKILL.md", `${marker}keep skill\n`);
+          mkdirSync(join(dir, ".agents", "skills"), { recursive: true });
+          symlinkSync(out, join(dir, ".agents", "skills", "codemap"), "dir");
+        },
+      },
+      {
+        name: ".agents link",
+        args: ["--uninstall"],
+        sentinels: ["rules/codemap.md", "skills/codemap/SKILL.md"],
+        link: (dir, out) => {
+          writeFile(out, "rules/codemap.md", `${marker}keep rule\n`);
+          writeFile(out, "skills/codemap/SKILL.md", `${marker}keep skill\n`);
+          symlinkSync(out, join(dir, ".agents"), "dir");
+        },
+      },
+      {
+        name: ".cursor link",
+        args: ["--uninstall"],
+        sentinels: ["rules/codemap.mdc", "mcp.json"],
+        link: (dir, out) => {
+          writeFile(out, "rules/codemap.mdc", `${marker}keep rule\n`);
+          writeFile(
+            out,
+            "mcp.json",
+            stableJson({
+              mcpServers: {
+                codemap: {
+                  command: "npx",
+                  args: ["@stainless-code/codemap@latest", "mcp"],
+                },
+              },
+            }),
+          );
+          symlinkSync(out, join(dir, ".cursor"), "dir");
+        },
+      },
+      {
+        name: ".cursor/rules link",
+        args: ["--uninstall"],
+        sentinels: ["codemap.mdc"],
+        link: (dir, out) => {
+          writeFile(out, "codemap.mdc", `${marker}keep rule\n`);
+          mkdirSync(join(dir, ".cursor"), { recursive: true });
+          symlinkSync(out, join(dir, ".cursor", "rules"), "dir");
+        },
+      },
+      {
+        name: ".github link",
+        args: ["--uninstall"],
+        sentinels: ["copilot-instructions.md"],
+        link: (dir, out) => {
+          writeFile(
+            out,
+            "copilot-instructions.md",
+            "<!-- codemap-pointer:begin -->\nx\n<!-- codemap-pointer:end -->\n",
+          );
+          symlinkSync(out, join(dir, ".github"), "dir");
+        },
+      },
+      {
+        name: ".claude link",
+        args: ["--agent", "claude-code", "--uninstall"],
+        sentinels: ["settings.json"],
+        link: (dir, out) => {
+          writeFile(
+            out,
+            "settings.json",
+            stableJson({
+              permissions: { allow: ["mcp__codemap__*"] },
+            }),
+          );
+          symlinkSync(out, join(dir, ".claude"), "dir");
+        },
+      },
+      {
+        name: ".git/hooks link",
+        args: ["--uninstall"],
+        sentinels: ["post-commit"],
+        link: (dir, out) => {
+          writeFile(
+            out,
+            "post-commit",
+            "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\n( codemap >/dev/null 2>&1 & )\n# CODEMAP_HOOK_END\n",
+          );
+          mkdirSync(join(dir, ".git"), { recursive: true });
+          symlinkSync(out, join(dir, ".git", "hooks"), "dir");
+        },
+      },
+    ];
+    for (const c of cases) {
+      const p = makeProject();
+      try {
+        const out = join(p.home, "outside");
+        mkdirSync(out, { recursive: true });
+        c.link(p.dir, out);
+        const before = new Map(
+          c.sentinels.map((s) => [s, readFileSync(join(out, s), "utf-8")]),
+        );
+        const r = runCli(p.dir, p.home, c.args);
+        expect(r.status, `${c.name}: ${r.stderr}`).toBe(0);
+        expect(r.stdout, c.name).toContain("Kept");
+        for (const s of c.sentinels) {
+          expect(readFileSync(join(out, s), "utf-8"), `${c.name} ${s}`).toBe(
+            before.get(s) ?? "<missing>",
+          );
+        }
+      } finally {
+        cleanup(p);
+      }
+    }
+  });
+
+  it("install twice then uninstall preserves text around a mid-file section", () => {
+    const p = makeProject();
+    try {
+      const original =
+        "Top\r\n\r\n\r\n<!-- codemap-pointer:begin -->\r\nstale\r\n<!-- codemap-pointer:end -->\r\nBottom\r\n\r\n\r\n";
+      writeFile(p.dir, "CLAUDE.md", original);
+      for (let i = 0; i < 2; i++) {
+        const inst = runCli(p.dir, p.home, ["--agent", "claude-code"]);
+        expect(inst.status, inst.stderr).toBe(0);
+      }
+      const installed = readFileSync(join(p.dir, "CLAUDE.md"), "utf-8");
+      expect(installed.startsWith("Top\r\n\r\n\r\n<!--")).toBe(true);
+      expect(installed).toContain("<!-- codemap-pointer:end -->\r\nBottom");
+      expect(installed.endsWith("Bottom\r\n\r\n\r\n")).toBe(true);
+      const gone = runCli(p.dir, p.home, [
+        "--agent",
+        "claude-code",
+        "--uninstall",
+      ]);
+      expect(gone.status, gone.stderr).toBe(0);
+      expect(readFileSync(join(p.dir, "CLAUDE.md"), "utf-8")).toBe(
+        "Top\r\n\r\n\r\nBottom\r\n\r\n\r\n",
+      );
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("keeps empty or blank pointer and hook files the user had first", () => {
+    const p = makeProject();
+    try {
+      writeFile(p.dir, "CLAUDE.md", "");
+      writeFile(p.dir, "AGENTS.md", "\n\n");
+      writeFile(p.dir, ".git/hooks/post-commit", "\n");
+      writeFile(p.dir, ".git/hooks/post-merge", "#!/bin/sh\n");
+      const installed = runCli(p.dir, p.home, [
+        "--targets",
+        "claude-md,agents-md",
+        "--git-hooks",
+      ]);
+      expect(installed.status, installed.stderr).toBe(0);
+      const removed = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(removed.status, removed.stderr).toBe(0);
+      expect(existsSync(join(p.dir, "CLAUDE.md"))).toBe(true);
+      expect(readFileSync(join(p.dir, "AGENTS.md"), "utf-8")).toBe("\n\n");
+      expect(
+        readFileSync(join(p.dir, ".git", "hooks", "post-commit"), "utf-8"),
+      ).toBe("\n");
+      expect(
+        readFileSync(join(p.dir, ".git", "hooks", "post-merge"), "utf-8"),
+      ).toBe("#!/bin/sh\n");
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("hooks invert install exactly; a stray end marker is kept, not removed", () => {
+    const p = makeProject();
+    try {
+      writeFile(p.dir, ".git/hooks/post-commit", "echo mine\n\n\n");
+      chmodSync(join(p.dir, ".git", "hooks", "post-commit"), 0o755);
+      const installed = runCli(p.dir, p.home, ["--git-hooks"]);
+      expect(installed.status, installed.stderr).toBe(0);
+      const stray =
+        "# CODEMAP_HOOK_END\necho x\n# CODEMAP_HOOK_BEGIN\n( codemap >/dev/null 2>&1 & )\n# CODEMAP_HOOK_END\n";
+      writeFile(p.dir, ".git/hooks/post-checkout", stray);
+      const removed = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(removed.status, removed.stderr).toBe(0);
+      expect(
+        readFileSync(join(p.dir, ".git", "hooks", "post-commit"), "utf-8"),
+      ).toBe("echo mine\n\n\n");
+      expect(
+        readFileSync(join(p.dir, ".git", "hooks", "post-checkout"), "utf-8"),
+      ).toBe(stray);
+      expect(removed.stdout).toContain(
+        "Kept .git/hooks/post-checkout — it has a stray codemap end marker",
+      );
+      expect(removed.stdout).not.toContain(
+        "Removed codemap block from .git/hooks/post-checkout",
+      );
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("keeps the Claude permission while the .mcp.json codemap entry stays", () => {
+    for (const badJson of [false, true]) {
+      const p = makeProject();
+      try {
+        const settings = stableJson({
+          permissions: { allow: ["mcp__codemap__*"] },
+        });
+        writeFile(
+          p.dir,
+          ".mcp.json",
+          badJson
+            ? "{oops\n"
+            : stableJson({
+                mcpServers: {
+                  codemap: {
+                    command: "node",
+                    args: ["/work/codemap-notes/server.js"],
+                  },
+                },
+              }),
+        );
+        writeFile(p.dir, ".claude/settings.json", settings);
+        const r = runCli(p.dir, p.home, [
+          "--agent",
+          "claude-code",
+          "--uninstall",
+        ]);
+        expect(r.status).toBe(badJson ? 1 : 0);
+        expect(
+          readFileSync(join(p.dir, ".claude", "settings.json"), "utf-8"),
+        ).toBe(settings);
+        expect(`${r.stdout}${r.stderr}`).toContain(
+          "Kept .claude/settings.json",
+        );
+        expect(`${r.stdout}${r.stderr}`).toContain("entry in .mcp.json stays");
+      } finally {
+        cleanup(p);
+      }
+    }
+  });
+
+  it("markers count only on their own line", () => {
+    const p = makeProject();
+    try {
+      const rule = "See <!-- codemap-init:managed --> in our docs.\n";
+      const mirror = "Quoting <!-- codemap-init:managed --> here.\n";
+      const pointer =
+        "Notes <!-- codemap-pointer:begin --> inline\n<!-- codemap-pointer:end -->\nmore\n";
+      writeFile(p.dir, ".agents/rules/codemap.md", rule);
+      writeFile(p.dir, ".cursor/rules/codemap.mdc", mirror);
+      writeFile(p.dir, "CLAUDE.md", pointer);
+      writeFile(
+        p.dir,
+        ".agents/skills/codemap/SKILL.md",
+        "  <!-- codemap-init:managed -->  \nuser edited\n",
+      );
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(
+        readFileSync(join(p.dir, ".agents", "rules", "codemap.md"), "utf-8"),
+      ).toBe(rule);
+      expect(
+        readFileSync(join(p.dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
+      ).toBe(mirror);
+      expect(readFileSync(join(p.dir, "CLAUDE.md"), "utf-8")).toBe(pointer);
+      expect(
+        existsSync(join(p.dir, ".agents", "skills", "codemap", "SKILL.md")),
+      ).toBe(false);
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("an unreadable folder is a failed step, not absent", () => {
+    const p = makeProject();
+    try {
+      const installed = runCli(p.dir, p.home, ["--agent", "claude-code"]);
+      expect(installed.status, installed.stderr).toBe(0);
+      writeFile(
+        p.dir,
+        ".cursor/rules/codemap.mdc",
+        "<!-- codemap-init:managed -->\n",
+      );
+      chmodSync(join(p.dir, ".cursor", "rules"), 0o000);
+      try {
+        const r = runCli(p.dir, p.home, [
+          "--agent",
+          "cursor,claude-code",
+          "--uninstall",
+        ]);
+        expect(r.status).toBe(1);
+        expect(`${r.stdout}${r.stderr}`).toContain(".cursor/rules/codemap.mdc");
+        expect(existsSync(join(p.dir, "CLAUDE.md"))).toBe(false);
+      } finally {
+        chmodSync(join(p.dir, ".cursor", "rules"), 0o755);
+      }
+    } finally {
+      cleanup(p);
+    }
+  });
+
   it("refuses --uninstall with install-only flags, then says nothing to remove", () => {
     const p = makeProject();
     try {
@@ -389,6 +702,8 @@ describe("agents init --uninstall (real CLI)", () => {
         ["--uninstall", "--interactive"],
         ["--uninstall", "--git-hooks"],
         ["--uninstall", "--no-git-hooks"],
+        ["--uninstall", "--link-mode", "copy"],
+        ["--uninstall", "--agent", "cursor", "--link-mode", "copy"],
       ]) {
         const r = runCli(p.dir, p.home, args);
         expect(r.status).toBe(1);
@@ -398,6 +713,7 @@ describe("agents init --uninstall (real CLI)", () => {
       const plain = runCli(p.dir, p.home, ["--uninstall"]);
       expect(plain.status, plain.stderr).toBe(0);
       expect(plain.stdout).toContain("Nothing to remove");
+      expect(plain.stdout).not.toContain("Windsurf");
     } finally {
       cleanup(p);
     }

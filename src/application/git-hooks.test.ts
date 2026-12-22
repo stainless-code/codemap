@@ -38,6 +38,22 @@ describe("git-hooks", () => {
     expect(twice).toContain("( codemap >/dev/null 2>&1 & )");
   });
 
+  it("stripHookBlock exactly inverts upsertHookBlock, several trailing breaks included", () => {
+    for (const user of [
+      "echo x\n",
+      "echo x\n\n",
+      "echo x\n\n\n",
+      "#!/bin/sh\necho x\n",
+    ]) {
+      expect(stripHookBlock(upsertHookBlock(user))).toBe(user);
+    }
+  });
+
+  it("stripHookBlock ignores a marker quoted mid-line", () => {
+    const s = "echo '# CODEMAP_HOOK_BEGIN'\n";
+    expect(stripHookBlock(s)).toBe(s);
+  });
+
   it("stripHookBlock removes only the codemap block", () => {
     const merged = upsertHookBlock("#!/bin/sh\necho before\n");
     const stripped = stripHookBlock(merged);

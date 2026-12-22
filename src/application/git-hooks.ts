@@ -40,18 +40,34 @@ export function upsertHookBlock(existing: string): string {
   return `${existing}${sep}${block}`;
 }
 
-export function stripHookBlock(content: string): string {
-  const beginIdx = content.indexOf(CODEMAP_HOOK_BEGIN);
-  const endIdx = content.indexOf(CODEMAP_HOOK_END);
-  if (beginIdx === -1 || endIdx === -1 || endIdx < beginIdx) {
-    return content;
+function indexAtLineStart(content: string, marker: string, from = 0): number {
+  let idx = content.indexOf(marker, from);
+  while (idx !== -1 && idx !== 0 && content[idx - 1] !== "\n") {
+    idx = content.indexOf(marker, idx + 1);
   }
-  const before = content.slice(0, beginIdx).replace(/\n$/, "");
-  const after = content
-    .slice(endIdx + CODEMAP_HOOK_END.length)
-    .replace(/^\n/, "");
+  return idx;
+}
+
+export function stripHookBlock(content: string): string {
+  const beginIdx = indexAtLineStart(content, CODEMAP_HOOK_BEGIN);
+  if (beginIdx === -1) return content;
+  const endIdx = indexAtLineStart(
+    content,
+    CODEMAP_HOOK_END,
+    beginIdx + CODEMAP_HOOK_BEGIN.length,
+  );
+  if (endIdx === -1) return content;
+  const before = content.slice(0, beginIdx);
+  let after = content.slice(endIdx + CODEMAP_HOOK_END.length);
+  if (after.startsWith("\r\n")) {
+    after = after.slice(2);
+  } else if (after.startsWith("\n") || after.startsWith("\r")) {
+    after = after.slice(1);
+  }
+  if (after.length === 0) return before;
   if (before.length === 0) return after;
-  if (after.length === 0) return before.endsWith("\n") ? before : `${before}\n`;
+  if (before.endsWith("\n") || before.endsWith("\r"))
+    return `${before}${after}`;
   return `${before}\n${after}`;
 }
 
@@ -64,8 +80,10 @@ export function existingGitHooksDir(projectRoot: string): string | undefined {
   const hooksDir = join(projectRoot, ".git", "hooks");
   try {
     return statSync(hooksDir).isDirectory() ? hooksDir : undefined;
-  } catch {
-    return undefined;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw err;
   }
 }
 

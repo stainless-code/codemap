@@ -794,7 +794,7 @@ describe("upsertCodemapPointerFile", () => {
     }
   });
 
-  it("replaces ALL managed sections when file has two blocks", async () => {
+  it("replaces each of two managed sections in place, keeping everything else", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
     const p = join(dir, "NOTE.md");
     try {
@@ -813,7 +813,31 @@ describe("upsertCodemapPointerFile", () => {
       expect(out).toContain("UPDATED");
       expect(out).not.toContain("FIRST");
       expect(out).not.toContain("SECOND");
-      expect(out.match(new RegExp(CODMAP_POINTER_BEGIN, "g"))?.length).toBe(1);
+      expect(out.match(new RegExp(CODMAP_POINTER_BEGIN, "g"))?.length).toBe(2);
+      expect(out.indexOf("Other content")).toBeGreaterThan(
+        out.indexOf("UPDATED"),
+      );
+      expect(out.lastIndexOf("UPDATED")).toBeGreaterThan(
+        out.indexOf("Other content"),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("in-place replacement keeps blank lines, CRLF, and surrounding text byte-identical", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const p = join(dir, "NOTE.md");
+    try {
+      const original = `Top\r\n\r\n\r\n${wrapPointerTest("FIRST")}Bottom\r\n\r\n\r\n`;
+      writeFileSync(p, original, "utf-8");
+      upsertCodemapPointerFile(p, "SECOND", "NOTE.md", false);
+      const once = readFileSync(p, "utf-8");
+      expect(once).toBe(
+        `Top\r\n\r\n\r\n${wrapPointerTest("SECOND")}Bottom\r\n\r\n\r\n`,
+      );
+      upsertCodemapPointerFile(p, "SECOND", "NOTE.md", false);
+      expect(readFileSync(p, "utf-8")).toBe(once);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

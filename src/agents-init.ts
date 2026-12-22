@@ -284,15 +284,42 @@ function wrapCodemapPointerBlock(inner: string): string {
   return `${CODMAP_POINTER_BEGIN}\n${inner.trim()}\n${CODMAP_POINTER_END}\n`;
 }
 
-function escapeRegexChars(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function indexAtLineStart(content: string, marker: string, from = 0): number {
+  let idx = content.indexOf(marker, from);
+  while (idx !== -1 && idx !== 0 && content[idx - 1] !== "\n") {
+    idx = content.indexOf(marker, idx + 1);
+  }
+  return idx;
 }
 
-function codemapPointerBlockRegex(flags = "m"): RegExp {
-  return new RegExp(
-    `${escapeRegexChars(CODMAP_POINTER_BEGIN)}\\s*[\\s\\S]*?${escapeRegexChars(CODMAP_POINTER_END)}`,
-    flags,
-  );
+export interface CodemapPointerSpan {
+  start: number;
+  endAfter: number;
+}
+
+export function findCodemapPointerSpans(content: string): {
+  spans: CodemapPointerSpan[];
+  dangling: boolean;
+} {
+  const spans: CodemapPointerSpan[] = [];
+  let dangling = false;
+  let from = 0;
+  for (;;) {
+    const start = indexAtLineStart(content, CODMAP_POINTER_BEGIN, from);
+    if (start === -1) break;
+    const endIdx = indexAtLineStart(
+      content,
+      CODMAP_POINTER_END,
+      start + CODMAP_POINTER_BEGIN.length,
+    );
+    if (endIdx === -1) {
+      dangling = true;
+      break;
+    }
+    spans.push({ start, endAfter: endIdx + CODMAP_POINTER_END.length });
+    from = endIdx + CODMAP_POINTER_END.length;
+  }
+  return { spans, dangling };
 }
 
 /** Heuristic: file looks like a prior Codemap pointer file before we added markers (upgrade → single managed block). */
@@ -333,14 +360,15 @@ export function upsertCodemapPointerFile(
 
   const content = readFileSync(path, "utf-8");
 
-  if (content.match(codemapPointerBlockRegex())) {
-    const stripped = content
-      .replace(codemapPointerBlockRegex("gm"), "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trimEnd();
-    const sep = stripped.length === 0 || stripped.endsWith("\n") ? "" : "\n\n";
-    const next =
-      stripped.length === 0 ? wrapped : `${stripped}${sep}${wrapped}`;
+  const { spans } = findCodemapPointerSpans(content);
+  if (spans.length > 0) {
+    const replacement = wrapped.endsWith("\n") ? wrapped.slice(0, -1) : wrapped;
+    let next = content;
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const span = spans[i];
+      next =
+        next.slice(0, span.start) + replacement + next.slice(span.endAfter);
+    }
     if (next === content) {
       console.log(`  Codemap section in ${label} already up to date`);
       return;

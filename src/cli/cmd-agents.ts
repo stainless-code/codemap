@@ -201,6 +201,9 @@ export function parseAgentsInitRest(
       "codemap: --uninstall cannot be combined with --git-hooks / --no-git-hooks.",
     );
   }
+  if (uninstall && linkMode !== undefined) {
+    return combo("codemap: --uninstall cannot be combined with --link-mode.");
+  }
 
   let targets: AgentsInitTarget[] | undefined;
   if (targetsRaw.length > 0) {
