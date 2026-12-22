@@ -17,6 +17,7 @@ const TS_JS_EXT = new Set([
 function parseTsJs(ctx: ParseContext): ParsedFilePayload {
   const data = extractFileData(ctx.absPath, ctx.source, ctx.relPath, {
     collectCloneTokens: ctx.collectCloneTokens === true,
+    captureEditPositions: ctx.captureEditPositions === true,
   });
   return {
     category: "ts",

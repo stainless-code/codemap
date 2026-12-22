@@ -312,6 +312,44 @@ describe("GitHub Actions pins", () => {
     expect(violations[0].reason).toContain("raw uses");
   });
 
+  it("runs every setup-node at a version that satisfies engines.node", () => {
+    // Codemap refuses to start below its engines floor (Node 22.12/22.13
+    // crash its SQLite module), so an Action pinning an older Node would
+    // break every run after publish.
+    const engines = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+      .engines?.node;
+    const floor = /^>=(\d+)\.(\d+)\.(\d+)$/.exec(engines ?? "");
+    expect(
+      floor,
+      `engines.node "${engines}" must be a >= floor`,
+    ).not.toBeNull();
+    const floorParts = floor.slice(1).map(Number);
+    const atLeastFloor = (pin) => {
+      const parts = pin
+        .split(".")
+        .map((part) => Number.parseInt(part, 10) || 0);
+      while (parts.length < 3) parts.push(0);
+      for (let i = 0; i < 3; i++) {
+        if (parts[i] !== floorParts[i]) return parts[i] > floorParts[i];
+      }
+      return true;
+    };
+    const violations = [];
+    for (const file of TARGETS) {
+      const rel = file.slice(ROOT.length + 1);
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        const match = /^\s*node-version:\s*["']?([^"'\s#]+)["']?\s*$/.exec(
+          line,
+        );
+        if (match && !atLeastFloor(match[1])) {
+          violations.push(`${rel}:${index + 1} pins Node ${match[1]}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
+  });
+
   it("pins every remote uses: to a SHA with a version comment", () => {
     /** @type {Array<{ file: string; line: number; ref: string; reason: string }>} */
     const violations = [];

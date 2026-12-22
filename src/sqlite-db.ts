@@ -9,6 +9,35 @@ import { hasMultipleStatements } from "./sqlite-statements";
 
 const require = createRequire(import.meta.url);
 
+/**
+ * Node before 22.14, and 23.0 to 23.5, segfault when better-sqlite3's native
+ * module loads (verified through the latest 13.2.0).
+ * Bun loads `bun:sqlite` instead and is unaffected.
+ */
+export function unsupportedNodeMessage(
+  version: string,
+  isBun: boolean,
+): string | null {
+  if (isBun) return null;
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (m === null) return null;
+  const [major, minor] = [m[1], m[2]].map(Number);
+  const tooOld =
+    major < 22 || (major === 22 && minor < 14) || (major === 23 && minor < 6);
+  if (!tooOld) return null;
+  return `codemap needs Node >=22.14.0, or >=23.6.0 on Node 23 (found ${version}): its SQLite module crashes on older versions. Upgrade Node or run with Bun.`;
+}
+
+/** Throw the one-line version error instead of segfaulting in the loader. */
+export function assertSupportedNode(
+  version: string = process.versions.node ?? "",
+  isBun: boolean = process.versions.bun !== undefined ||
+    typeof Bun !== "undefined",
+): void {
+  const problem = unsupportedNodeMessage(version, isBun);
+  if (problem !== null) throw new Error(problem);
+}
+
 /** Values accepted by SQLite bindings for bound parameters. */
 export type BindValues = (string | number | null)[];
 
@@ -88,27 +117,69 @@ function readonlyNeedsImmutable(path: string): boolean {
   }
 }
 
+/**
+ * The SQLite of macOS, which Bun uses there, can't open a WAL-mode index
+ * read-only without its `-wal`/`-shm` sidecars, and Node removes them on
+ * close. A short writable connection creates them, and they stay while the
+ * read-only one is open.
+ */
+function withWalSidecars<T>(
+  path: string,
+  openWritable: () => { query(sql: string): { get(): unknown }; close(): void },
+  openReadonly: () => T & {
+    query(sql: string): { get(): unknown };
+    close(): void;
+  },
+): T {
+  if (process.platform !== "darwin" || existsSync(`${path}-wal`)) {
+    return openReadonly();
+  }
+  const touch = "SELECT 1 FROM sqlite_master LIMIT 1";
+  let writer;
+  try {
+    writer = openWritable();
+    writer.query(touch).get();
+    const reader = openReadonly();
+    try {
+      reader.query(touch).get();
+      return reader;
+    } catch (err) {
+      reader.close();
+      throw err;
+    }
+  } catch {
+    return openReadonly();
+  } finally {
+    writer?.close();
+  }
+}
+
 function openRaw(path: string, readonly: boolean): SqliteInner {
   if (typeof Bun !== "undefined") {
     const { Database, constants: sqlite } = require("bun:sqlite") as {
       Database: new (
         path: string,
-        opts?: { create?: boolean; readonly?: boolean } | number,
-      ) => unknown;
+        opts?:
+          | { create?: boolean; readonly?: boolean; readwrite?: boolean }
+          | number,
+      ) => SqliteInner & { query(sql: string): { get(): unknown } };
       constants: { SQLITE_OPEN_READONLY: number; SQLITE_OPEN_URI: number };
     };
     if (readonly && readonlyNeedsImmutable(path)) {
       return new Database(
         `${pathToFileURL(path).href}?immutable=1`,
         sqlite.SQLITE_OPEN_READONLY | sqlite.SQLITE_OPEN_URI,
-      ) as SqliteInner;
+      );
     }
-    return new Database(
+    if (!readonly) return new Database(path, { create: true });
+    return withWalSidecars(
       path,
-      readonly ? { readonly: true } : { create: true },
-    ) as SqliteInner;
+      () => new Database(path, { readwrite: true, create: false }),
+      () => new Database(path, { readonly: true }),
+    );
   }
 
+  assertSupportedNode();
   type BetterSqlite = typeof import("better-sqlite3");
   const BetterSqlite = require("better-sqlite3") as BetterSqlite;
   const rawDb = new BetterSqlite(path, { readonly });

@@ -96,6 +96,8 @@ export interface ExtractFileOptions {
    * never pays it.
    */
   collectCloneTokens?: boolean;
+  /** Capture import span + specifier columns for edit recipes. */
+  captureEditPositions?: boolean;
 }
 
 /**
@@ -178,9 +180,32 @@ export function extractFileData(
           ? "ts"
           : "js";
 
-  const isTsx = ext === ".tsx" || ext === ".jsx";
+  // Plain-JS extensions often carry JSX (React/React Native codebases):
+  // the "js" grammar rejects it, so retry as JSX. When both parses fail,
+  // keep the one that gets further (later first error, then fewer errors),
+  // so the diagnostic points at the real error, not the JSX tag.
+  let result = parseSync(filePath, source, { lang, preserveParens: false });
+  let usedJsx = lang === "jsx" || lang === "tsx";
+  if (lang === "js" && result.errors.length > 0) {
+    const jsxResult = parseSync(filePath, source, {
+      lang: "jsx",
+      preserveParens: false,
+    });
+    const firstErrorAt = (r: typeof result): number =>
+      r.errors[0]?.labels?.[0]?.start ?? -1;
+    const jsAt = firstErrorAt(result);
+    const jsxAt = firstErrorAt(jsxResult);
+    const keepJsx =
+      jsxResult.errors.length === 0 ||
+      jsxAt > jsAt ||
+      (jsxAt === jsAt && jsxResult.errors.length < result.errors.length);
+    if (keepJsx) {
+      result = jsxResult;
+      usedJsx = true;
+    }
+  }
 
-  const result = parseSync(filePath, source, { lang, preserveParens: false });
+  const isTsx = usedJsx;
   const lineMap = buildLineMap(source);
   const mod = result.module;
 
@@ -218,7 +243,11 @@ export function extractFileData(
       }
     }
     const importIndex = imports.length;
-    imports.push(staticImportToRow(relPath, imp, lineMap));
+    const importRow = staticImportToRow(relPath, imp, lineMap);
+    if (options.captureEditPositions === true) {
+      importRow.line_end = offsetToLine(lineMap, imp.end);
+    }
+    imports.push(importRow);
     importSpecifiers.push(
       ...staticImportSpecifierRows(relPath, imp, lineMap, importIndex),
     );
@@ -300,6 +329,24 @@ export function extractFileData(
 
   for (const extractor of EXTRACTORS) {
     extractor.finalize?.(ctx);
+  }
+
+  if (options.captureEditPositions === true) {
+    for (const row of importSpecifiers) {
+      if (row.line !== (row.imported_line ?? row.line)) continue;
+      let start =
+        row.kind === "named"
+          ? (row.imported_column ?? row.column_start)
+          : row.column_start;
+      if (row.kind === "named" && row.is_type_only === 1) {
+        const lineStart = lineMap[row.line - 1] ?? 0;
+        const prefix = source.slice(lineStart, lineStart + start);
+        const typeMatch = /\btype\s*$/.exec(prefix);
+        if (typeMatch !== null) start = typeMatch.index;
+      }
+      row.specifier_column_start = start;
+      row.specifier_column_end = row.column_end;
+    }
   }
 
   // Clone tokens ride the same AST (`result.program`), not a second parse.
