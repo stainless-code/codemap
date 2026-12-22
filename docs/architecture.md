@@ -1220,19 +1220,18 @@ During full rebuild, `createTables(db)` runs DDL without indexes. All data is in
 
 ### PRAGMA tuning during rebuild
 
-Three PRAGMAs are temporarily changed for the rebuild transaction:
+Two PRAGMAs are temporarily relaxed for the rebuild transaction:
 
 | PRAGMA         | Rebuild value | Normal value | Why                                                          |
 | -------------- | ------------- | ------------ | ------------------------------------------------------------ |
 | `synchronous`  | `OFF`         | `NORMAL`     | Skips fsync entirely — safe because a crash just means rerun |
 | `foreign_keys` | `OFF`         | `ON`         | Skips FK constraint checks on every INSERT                   |
-| `cache_size`   | `-65536`      | `-16384`     | Uncommitted pages spill to the WAL less often                |
 
-The first two are restored after the rebuild completes; the cache size lasts until the connection closes.
+Both are restored to normal values after the rebuild completes.
 
 ### One transaction
 
-Everything from `dropAll()` to the final `meta` writes is one transaction (`beginIndexRebuild` / `endIndexRebuild` in `run-index.ts`). Other connections read the previous complete index until the commit, and a failed or killed run changes nothing. Until then the new index sits in the WAL file, so a rebuild needs free disk space of about the size of the index.
+Everything from `dropAll()` to the final `meta` writes is one transaction (`beginIndexRebuild` / `endIndexRebuild` in `run-index.ts`). Other connections read the previous complete index until the commit, and a failed or killed run changes nothing. Until then the new index sits in the WAL file on disk, not in memory, so a rebuild needs free disk space of about the size of the index.
 
 Inner `db.transaction()` calls join this transaction instead of opening savepoints (`beginJoinedTransaction` in `sqlite-db.ts`): with an open savepoint, SQLite's in-memory savepoint journal makes every statement slower than the one before when the rebuild reuses pages of an existing index. The in-memory index of an ephemeral run has no other readers and uses no transaction.
 

@@ -644,9 +644,6 @@ function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
   // SQLite ignores both of these inside a transaction.
   db.run("PRAGMA synchronous = OFF");
   db.run("PRAGMA foreign_keys = OFF");
-  // The whole index stays uncommitted until the end; with the default cache it
-  // spills to the WAL and is read back, about 20% more CPU on 6,000 files.
-  db.run("PRAGMA cache_size = -65536");
   if (ephemeral) db.run("PRAGMA journal_mode = OFF");
   else beginJoinedTransaction(db);
 }
