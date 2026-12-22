@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -57,6 +58,15 @@ export function stripHookBlock(content: string): string {
 export function isCodemapHookInstalled(hookPath: string): boolean {
   if (!existsSync(hookPath)) return false;
   return readFileSync(hookPath, "utf8").includes(CODEMAP_HOOK_BEGIN);
+}
+
+export function existingGitHooksDir(projectRoot: string): string | undefined {
+  const hooksDir = join(projectRoot, ".git", "hooks");
+  try {
+    return statSync(hooksDir).isDirectory() ? hooksDir : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function resolveGitHooksDir(projectRoot: string): string {

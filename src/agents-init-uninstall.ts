@@ -1,0 +1,715 @@
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
+import type { Stats } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import {
+  CODMAP_INIT_MANAGED,
+  CODMAP_POINTER_BEGIN,
+  CODMAP_POINTER_END,
+  resolveAgentsTemplateDir,
+  resolveBundledAgentMirrorPaths,
+} from "./agents-init";
+import {
+  CODEMAP_MCP_PERMISSION_ALLOW,
+  CODEMAP_MCP_SERVER_KEY,
+} from "./agents-init-mcp";
+import {
+  AGENTS_INIT_MCP_REGISTRY,
+  ALL_AGENTS_INIT_MCP_TARGETS,
+  resolveAgentsInitMcpTargets,
+  resolveMcpConfigPath,
+} from "./agents-init-mcp-registry";
+import type { AgentsInitMcpTargetDef } from "./agents-init-mcp-registry";
+import { AGENTS_INIT_TARGET_IDS } from "./agents-init-targets";
+import type { AgentsInitTarget } from "./agents-init-targets";
+import {
+  CODEMAP_HOOK_BEGIN,
+  CODEMAP_HOOK_END,
+  DEFAULT_GIT_HOOKS,
+  existingGitHooksDir,
+  stripHookBlock,
+} from "./application/git-hooks";
+import { SAFE_CODEMAP_VERSION_RE } from "./codemap-invocation";
+
+export interface AgentsInitUninstallOptions {
+  projectRoot: string;
+  targets?: AgentsInitTarget[];
+  agents?: AgentsInitTarget[];
+  dir?: string;
+  all?: boolean;
+  homeDir?: string;
+}
+
+interface UninstallState {
+  failed: boolean;
+  removedCount: number;
+  deletedAbs: string[];
+  reportedLinks: Set<string>;
+}
+
+function logRemoved(state: UninstallState, line: string): void {
+  state.removedCount++;
+  console.log(`  Removed ${line}`);
+}
+
+function logKept(label: string, reason: string): void {
+  console.log(`  Kept ${label} — ${reason}`);
+}
+
+function logFailed(state: UninstallState, label: string, reason: string): void {
+  state.failed = true;
+  logKept(label, reason);
+}
+
+function lstatMaybe(abs: string): Stats | undefined {
+  try {
+    return lstatSync(abs);
+  } catch {
+    return undefined;
+  }
+}
+
+function displayRel(root: string, abs: string): string {
+  const rel = relative(root, abs);
+  if (rel === "" || rel.startsWith("..")) return abs;
+  return rel.split(sep).join("/");
+}
+
+function pathSegs(s: string): string[] {
+  return s.split("/").filter((x) => x.length > 0);
+}
+
+type EntryKind = "absent" | "link" | "file" | "other";
+
+function entryKind(abs: string): EntryKind {
+  const st = lstatMaybe(abs);
+  if (st === undefined) return "absent";
+  if (st.isSymbolicLink()) return "link";
+  return st.isFile() ? "file" : "other";
+}
+
+function gateRegularFile(abs: string, label: string): boolean {
+  const kind = entryKind(abs);
+  if (kind === "absent") return false;
+  if (kind === "link") {
+    logKept(label, "it is a link; leaving it alone");
+    return false;
+  }
+  if (kind !== "file") {
+    logKept(label, "it is not a file; leaving it alone");
+    return false;
+  }
+  return true;
+}
+
+function deleteCounted(
+  state: UninstallState,
+  abs: string,
+  label: string,
+): void {
+  try {
+    rmSync(abs);
+    state.deletedAbs.push(abs);
+    logRemoved(state, label);
+  } catch (err) {
+    logFailed(state, label, `could not remove it (${String(err)})`);
+  }
+}
+
+function linkedAncestor(
+  state: UninstallState,
+  base: string,
+  targetAbs: string,
+): boolean {
+  const rel = relative(base, targetAbs);
+  if (rel === "" || rel.startsWith("..")) return false;
+  let cur = base;
+  for (const seg of rel.split(sep)) {
+    cur = join(cur, seg);
+    const st = lstatMaybe(cur);
+    if (st?.isSymbolicLink()) {
+      if (!state.reportedLinks.has(cur)) {
+        state.reportedLinks.add(cur);
+        logKept(
+          displayRel(base, cur),
+          "it is a link; leaving what it points to alone",
+        );
+      }
+      return true;
+    }
+    if (st === undefined) return false;
+  }
+  return false;
+}
+
+const POINTER_FILES: Partial<Record<AgentsInitTarget, string>> = {
+  "claude-md": "CLAUDE.md",
+  copilot: ".github/copilot-instructions.md",
+  "agents-md": "AGENTS.md",
+  "gemini-md": "GEMINI.md",
+};
+
+interface PointerStrip {
+  next: string;
+  removed: number;
+  malformed: boolean;
+}
+
+function stripPointerSections(content: string): PointerStrip {
+  const re = new RegExp(
+    `${CODMAP_POINTER_BEGIN}[\\s\\S]*?${CODMAP_POINTER_END}`,
+    "g",
+  );
+  const spans = [...content.matchAll(re)].map((m) => ({
+    start: m.index,
+    endAfter: m.index + m[0].length,
+  }));
+  if (content.split(CODMAP_POINTER_BEGIN).length - 1 !== spans.length) {
+    return { next: content, removed: 0, malformed: true };
+  }
+  let next = content;
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const span = spans[i];
+    let delStart = span.start;
+    let delEnd = span.endAfter;
+    let consumedBreak = false;
+    if (next.startsWith("\r\n", delEnd)) {
+      delEnd += 2;
+      consumedBreak = true;
+    } else if (next[delEnd] === "\n" || next[delEnd] === "\r") {
+      delEnd++;
+      consumedBreak = true;
+    }
+    if (consumedBreak && delEnd >= next.length) {
+      const before = next.slice(0, delStart);
+      const lastBreak = before.match(/(\r\n|\n|\r)$/);
+      if (lastBreak !== null) {
+        const withoutLast = before.slice(
+          0,
+          before.length - lastBreak[0].length,
+        );
+        if (/(\r\n|\n|\r)$/.test(withoutLast)) {
+          delStart = before.length - lastBreak[0].length;
+        }
+      }
+    }
+    next = next.slice(0, delStart) + next.slice(delEnd);
+  }
+  return { next, removed: spans.length, malformed: false };
+}
+
+function removePointerSection(
+  state: UninstallState,
+  root: string,
+  rel: string,
+): void {
+  const abs = join(root, ...rel.split("/"));
+  if (!gateRegularFile(abs, rel)) return;
+  let content: string;
+  try {
+    content = readFileSync(abs, "utf-8");
+  } catch (err) {
+    logFailed(state, rel, `could not read it (${String(err)})`);
+    return;
+  }
+  const stripped = stripPointerSections(content);
+  if (stripped.malformed) {
+    logKept(rel, "its codemap section has no end marker; leaving it alone");
+    return;
+  }
+  if (stripped.removed === 0) return;
+  if (stripped.next.trim() === "") {
+    deleteCounted(state, abs, rel);
+    return;
+  }
+  try {
+    writeFileSync(abs, stripped.next, "utf-8");
+    logRemoved(state, `codemap section from ${rel}`);
+  } catch (err) {
+    logFailed(
+      state,
+      rel,
+      `could not remove its codemap section (${String(err)})`,
+    );
+  }
+}
+
+function removeBundledFiles(
+  state: UninstallState,
+  root: string,
+  includeShared: boolean,
+): void {
+  if (!includeShared) return;
+  const { ruleFiles, skillFiles } = resolveBundledAgentMirrorPaths();
+  const templateRoot = resolveAgentsTemplateDir();
+  const groups: { kind: string; files: string[] }[] = [
+    { kind: "rules", files: ruleFiles },
+    { kind: "skills", files: skillFiles },
+  ];
+  for (const group of groups) {
+    const baseAbs = join(root, ".agents", group.kind);
+    if (linkedAncestor(state, root, baseAbs)) continue;
+    const baseSt = lstatMaybe(baseAbs);
+    if (baseSt !== undefined && !baseSt.isDirectory()) {
+      logKept(`.agents/${group.kind}`, "it is not a folder; leaving it alone");
+      continue;
+    }
+    for (const rel of group.files) {
+      const segs = pathSegs(rel);
+      const abs = join(baseAbs, ...segs);
+      const label = `.agents/${group.kind}/${rel}`;
+      if (!gateRegularFile(abs, label)) continue;
+      try {
+        const content = readFileSync(abs);
+        const templateAbs = join(templateRoot, group.kind, ...segs);
+        const unchanged =
+          existsSync(templateAbs) && readFileSync(templateAbs).equals(content);
+        if (
+          unchanged ||
+          content.toString("utf-8").includes(CODMAP_INIT_MANAGED)
+        ) {
+          deleteCounted(state, abs, label);
+        } else {
+          logKept(label, "changed since codemap wrote it; leaving it alone");
+        }
+      } catch (err) {
+        logFailed(state, label, `could not remove it (${String(err)})`);
+      }
+    }
+  }
+}
+
+const MIRROR_DEST_DIRS: Partial<Record<AgentsInitTarget, string>> = {
+  cursor: ".cursor/rules",
+  windsurf: ".windsurf/rules",
+  continue: ".continue/rules",
+  cline: ".clinerules",
+  "amazon-q": ".amazonq/rules",
+};
+
+function removeRuleMirrors(
+  state: UninstallState,
+  root: string,
+  integrations: AgentsInitTarget[],
+): void {
+  const { ruleFiles } = resolveBundledAgentMirrorPaths();
+  for (const target of integrations) {
+    const destDirRel = MIRROR_DEST_DIRS[target];
+    if (destDirRel === undefined) continue;
+    const destDirAbs = join(root, ...destDirRel.split("/"));
+    if (linkedAncestor(state, root, destDirAbs)) continue;
+    const dirSt = lstatMaybe(destDirAbs);
+    if (dirSt !== undefined && !dirSt.isDirectory()) {
+      logKept(destDirRel, "it is not a folder; leaving it alone");
+      continue;
+    }
+    for (const rel of ruleFiles) {
+      const destRel =
+        target === "cursor" && rel.endsWith(".md")
+          ? `${rel.slice(0, -3)}.mdc`
+          : rel;
+      const abs = join(destDirAbs, ...pathSegs(destRel));
+      const kind = entryKind(abs);
+      if (kind === "absent") continue;
+      const label = `${destDirRel}/${destRel}`;
+      if (kind === "link") {
+        let linkText: string;
+        try {
+          linkText = readlinkSync(abs);
+        } catch {
+          logKept(label, "could not read its link; leaving it alone");
+          continue;
+        }
+        const expected = resolve(root, ".agents", "rules", ...pathSegs(rel));
+        if (resolve(dirname(abs), linkText) === expected) {
+          deleteCounted(state, abs, label);
+        } else {
+          logKept(label, "its link points elsewhere; leaving it alone");
+        }
+        continue;
+      }
+      if (!gateRegularFile(abs, label)) continue;
+      try {
+        if (readFileSync(abs, "utf-8").includes(CODMAP_INIT_MANAGED)) {
+          deleteCounted(state, abs, label);
+        } else {
+          logKept(label, "not marked as codemap-managed; leaving it alone");
+        }
+      } catch (err) {
+        logFailed(state, label, `could not remove it (${String(err)})`);
+      }
+    }
+  }
+}
+
+function writeJsonPreserving(
+  abs: string,
+  value: unknown,
+  originalText: string,
+): void {
+  const indentMatch = originalText.match(/\n([ \t]+)"/);
+  const indent =
+    indentMatch !== null && /^(\t+| +)$/.test(indentMatch[1])
+      ? indentMatch[1]
+      : "  ";
+  let out =
+    indentMatch === null && !originalText.includes("\n")
+      ? JSON.stringify(value)
+      : JSON.stringify(value, null, indent);
+  const crlf = originalText.includes("\r\n");
+  if (crlf) out = out.replace(/\n/g, "\r\n");
+  if (originalText.endsWith("\n")) out += crlf ? "\r\n" : "\n";
+  writeFileSync(abs, out, "utf-8");
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isCodemapPackageSpec(spec: string): boolean {
+  const prefix = "@stainless-code/codemap@";
+  if (!spec.startsWith(prefix)) return false;
+  return SAFE_CODEMAP_VERSION_RE.test(spec.slice(prefix.length));
+}
+
+function isCodemapWrittenEntry(entry: unknown): boolean {
+  if (!isPlainObject(entry)) return false;
+  const command = entry.command;
+  const args = entry.args;
+  if (typeof command !== "string") return false;
+  if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) {
+    return false;
+  }
+  const [a0, a1, a2] = args as string[];
+  if (command === "codemap") return a0 === "mcp";
+  if (command === "npx" || command === "bunx") {
+    return (a0 === "codemap" || isCodemapPackageSpec(a0 ?? "")) && a1 === "mcp";
+  }
+  if (command === "pnpm" || command === "yarn") {
+    if (a0 === "exec") return a1 === "codemap" && a2 === "mcp";
+    if (a0 === "dlx") return isCodemapPackageSpec(a1 ?? "") && a2 === "mcp";
+  }
+  return false;
+}
+
+function finishJson(
+  state: UninstallState,
+  abs: string,
+  label: string,
+  parsed: Record<string, unknown>,
+  text: string,
+  removedLine: string,
+): void {
+  if (Object.keys(parsed).length === 0) {
+    deleteCounted(state, abs, label);
+    return;
+  }
+  try {
+    writeJsonPreserving(abs, parsed, text);
+    logRemoved(state, removedLine);
+  } catch (err) {
+    logFailed(state, label, `could not write it back (${String(err)})`);
+  }
+}
+
+function loadJsonObject(
+  state: UninstallState,
+  base: string,
+  abs: string,
+  label: string,
+): { parsed: Record<string, unknown>; text: string } | undefined {
+  if (linkedAncestor(state, base, dirname(abs))) return undefined;
+  if (!gateRegularFile(abs, label)) return undefined;
+  let text: string;
+  try {
+    text = readFileSync(abs, "utf-8");
+  } catch (err) {
+    logFailed(state, label, `could not read it (${String(err)})`);
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    logFailed(state, label, "cannot parse JSON; leaving it alone");
+    return undefined;
+  }
+  if (!isPlainObject(parsed)) {
+    logFailed(state, label, "it is not a JSON object; leaving it alone");
+    return undefined;
+  }
+  return { parsed, text };
+}
+
+function removeMcpEntry(
+  state: UninstallState,
+  def: AgentsInitMcpTargetDef,
+  roots: { projectRoot: string; homeDir: string },
+): void {
+  const abs = resolveMcpConfigPath(def, roots);
+  const base = def.scope === "user-global" ? roots.homeDir : roots.projectRoot;
+  const label =
+    def.scope === "user-global"
+      ? `~/${def.pathSegments.join("/")}`
+      : displayRel(roots.projectRoot, abs);
+  const loaded = loadJsonObject(state, base, abs, label);
+  if (loaded === undefined) return;
+  const mapKey = def.format === "vscode-servers" ? "servers" : "mcpServers";
+  const map = loaded.parsed[mapKey];
+  if (map === undefined) return;
+  if (!isPlainObject(map)) {
+    logFailed(state, label, `${mapKey} is not a JSON object; leaving it alone`);
+    return;
+  }
+  const entry = map[CODEMAP_MCP_SERVER_KEY];
+  if (entry === undefined) return;
+  if (!isCodemapWrittenEntry(entry)) {
+    logKept(
+      label,
+      "its codemap entry was not written by codemap; leaving it alone",
+    );
+    return;
+  }
+  delete map[CODEMAP_MCP_SERVER_KEY];
+  if (Object.keys(map).length === 0) delete loaded.parsed[mapKey];
+  finishJson(
+    state,
+    abs,
+    label,
+    loaded.parsed,
+    loaded.text,
+    `codemap entry from ${label}`,
+  );
+}
+
+function removeClaudePermission(state: UninstallState, root: string): void {
+  const abs = join(root, ".claude", "settings.json");
+  const label = ".claude/settings.json";
+  const loaded = loadJsonObject(state, root, abs, label);
+  if (loaded === undefined) return;
+  const permissions = loaded.parsed.permissions;
+  if (permissions === undefined) return;
+  if (!isPlainObject(permissions)) {
+    logFailed(
+      state,
+      label,
+      "permissions is not a JSON object; leaving it alone",
+    );
+    return;
+  }
+  const allow = permissions.allow;
+  if (allow === undefined) return;
+  if (!Array.isArray(allow)) {
+    logFailed(
+      state,
+      label,
+      "permissions.allow is not a list; leaving it alone",
+    );
+    return;
+  }
+  if (!allow.includes(CODEMAP_MCP_PERMISSION_ALLOW)) return;
+  permissions.allow = allow.filter((x) => x !== CODEMAP_MCP_PERMISSION_ALLOW);
+  if ((permissions.allow as unknown[]).length === 0) delete permissions.allow;
+  if (Object.keys(permissions).length === 0) delete loaded.parsed.permissions;
+  finishJson(
+    state,
+    abs,
+    label,
+    loaded.parsed,
+    loaded.text,
+    `${CODEMAP_MCP_PERMISSION_ALLOW} from ${label}`,
+  );
+}
+
+function removeGitHookBlocks(
+  state: UninstallState,
+  root: string,
+  includeShared: boolean,
+): void {
+  if (!includeShared) return;
+  const hooksAbs = existingGitHooksDir(root);
+  if (hooksAbs === undefined) return;
+  if (linkedAncestor(state, root, hooksAbs)) return;
+  for (const name of DEFAULT_GIT_HOOKS) {
+    const abs = join(hooksAbs, name);
+    const label = `.git/hooks/${name}`;
+    if (!gateRegularFile(abs, label)) continue;
+    let content: string;
+    try {
+      content = readFileSync(abs, "utf-8");
+    } catch (err) {
+      logFailed(state, label, `could not read it (${String(err)})`);
+      continue;
+    }
+    if (!content.includes(CODEMAP_HOOK_BEGIN)) continue;
+    const beginIdx = content.indexOf(CODEMAP_HOOK_BEGIN);
+    const endIdx = content.indexOf(CODEMAP_HOOK_END, beginIdx);
+    if (endIdx === -1) {
+      logKept(label, "its codemap block has no end marker; leaving it alone");
+      continue;
+    }
+    let next = content;
+    for (let i = 0; i < 16; i++) {
+      const stripped = stripHookBlock(next);
+      if (stripped === next) break;
+      next = stripped;
+      if (!next.includes(CODEMAP_HOOK_BEGIN)) break;
+    }
+    if (next.trim() === "") {
+      deleteCounted(state, abs, label);
+      continue;
+    }
+    try {
+      writeFileSync(abs, next, "utf-8");
+      logRemoved(state, `codemap block from ${label}`);
+    } catch (err) {
+      logFailed(
+        state,
+        label,
+        `could not remove its codemap block (${String(err)})`,
+      );
+    }
+  }
+}
+
+const KNOWN_EMPTY_FOLDERS = new Set(
+  ".agents,.agents/rules,.agents/skills,.agents/skills/codemap,.cursor,.cursor/rules,.windsurf,.windsurf/rules,.continue,.continue/rules,.continue/mcpServers,.cline,.clinerules,.amazonq,.amazonq/rules,.gemini,.vscode,.github,.claude".split(
+    ",",
+  ),
+);
+
+function removeEmptyFolders(
+  state: UninstallState,
+  root: string,
+  homeDir: string,
+): void {
+  const candidates = new Map<string, string>();
+  const collect = (
+    base: string,
+    deletedAbs: string,
+    known: ReadonlySet<string>,
+    prefix: string,
+  ): void => {
+    let cur = dirname(deletedAbs);
+    for (;;) {
+      const rel = displayRel(base, cur);
+      if (rel === cur || rel === "." || rel === "") return;
+      if (known.has(rel)) candidates.set(cur, `${prefix}${rel}`);
+      const parent = dirname(cur);
+      if (parent === cur) return;
+      cur = parent;
+    }
+  };
+  const homeFolders = new Set([".codeium", ".codeium/windsurf"]);
+  for (const deletedAbs of state.deletedAbs) {
+    collect(root, deletedAbs, KNOWN_EMPTY_FOLDERS, "");
+    collect(homeDir, deletedAbs, homeFolders, "~/");
+  }
+  const ordered = [...candidates.entries()].sort(
+    (a, b) => b[1].split("/").length - a[1].split("/").length,
+  );
+  for (const [abs, label] of ordered) {
+    const st = lstatMaybe(abs);
+    if (st === undefined || st.isSymbolicLink() || !st.isDirectory()) {
+      continue;
+    }
+    let entries: string[];
+    try {
+      entries = readdirSync(abs);
+    } catch {
+      continue;
+    }
+    if (entries.length > 0) continue;
+    try {
+      rmdirSync(abs);
+      logRemoved(state, `empty folder ${label}`);
+    } catch {
+      continue;
+    }
+  }
+}
+
+export function runAgentsInitUninstall(
+  options: AgentsInitUninstallOptions,
+): boolean {
+  const root =
+    options.dir !== undefined && options.dir !== ""
+      ? isAbsolute(options.dir)
+        ? options.dir
+        : resolve(process.cwd(), options.dir)
+      : resolve(options.projectRoot);
+  const homeDir = resolve(options.homeDir ?? homedir());
+  const explicit: AgentsInitTarget[] = [];
+  for (const t of [...(options.targets ?? []), ...(options.agents ?? [])]) {
+    if (!explicit.includes(t)) explicit.push(t);
+  }
+  const scoped = options.all === true || explicit.length > 0;
+  const includeShared = !scoped || options.all === true;
+  const integrations: AgentsInitTarget[] =
+    scoped && options.all !== true ? explicit : [...AGENTS_INIT_TARGET_IDS];
+  const mcpTargets =
+    options.all === true
+      ? [...ALL_AGENTS_INIT_MCP_TARGETS]
+      : scoped
+        ? resolveAgentsInitMcpTargets(explicit)
+        : AGENTS_INIT_MCP_REGISTRY.filter(
+            (def) => def.scope !== "user-global",
+          ).map((def) => def.id);
+  const state: UninstallState = {
+    failed: false,
+    removedCount: 0,
+    deletedAbs: [],
+    reportedLinks: new Set(),
+  };
+  const step = (fn: () => void): void => {
+    try {
+      fn();
+    } catch (err) {
+      state.failed = true;
+      console.log(`  Kept — could not finish one step (${String(err)})`);
+    }
+  };
+
+  step(() => removeRuleMirrors(state, root, integrations));
+  for (const target of integrations) {
+    const rel = POINTER_FILES[target];
+    if (rel === undefined) continue;
+    if (rel.startsWith(".github/")) {
+      if (linkedAncestor(state, root, join(root, ".github"))) continue;
+    }
+    step(() => removePointerSection(state, root, rel));
+  }
+  step(() => removeBundledFiles(state, root, includeShared));
+  for (const id of mcpTargets) {
+    const def = AGENTS_INIT_MCP_REGISTRY.find((d) => d.id === id);
+    if (def === undefined) continue;
+    step(() => removeMcpEntry(state, def, { projectRoot: root, homeDir }));
+    if (id === "claude-code") {
+      step(() => removeClaudePermission(state, root));
+    }
+  }
+  step(() => removeGitHookBlocks(state, root, includeShared));
+  step(() => removeEmptyFolders(state, root, homeDir));
+
+  const codemapSt = lstatMaybe(join(root, ".codemap"));
+  if (codemapSt?.isDirectory()) {
+    logKept(
+      ".codemap/",
+      "the codemap index — delete the folder yourself if you want it gone",
+    );
+  }
+  if (state.removedCount === 0) {
+    console.log("  Nothing to remove.");
+  }
+  return !state.failed;
+}

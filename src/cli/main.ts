@@ -99,6 +99,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
   --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
   --no-git-hooks Remove codemap blocks from git hooks
+  --uninstall    Remove only what codemap agents init wrote (exact matches; your files stay); cannot combine with --force/--mcp/--write/--interactive/--git-hooks
 `);
       return;
     }
@@ -122,6 +123,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       agents: parsed.agents,
       dir: parsed.dir,
       all: parsed.all,
+      uninstall: parsed.uninstall,
       linkMode: parsed.linkMode,
     });
     if (!ok) process.exit(1);

@@ -205,7 +205,7 @@ A gate passes when its row count is at most `max`, which defaults to `0`. The ov
 ## Agents & transports
 
 ```bash
-codemap agents init [--force] [--interactive] [--agent …] [--targets …] [--dir <path>] [--all] [--mcp] [--write] [--git-hooks]
+codemap agents init [--force] [--interactive] [--agent …] [--targets …] [--dir <path>] [--all] [--mcp] [--write] [--git-hooks] [--uninstall]
 codemap skill [<topic> | --full]
 codemap rule
 codemap mcp [--no-watch]
@@ -216,5 +216,7 @@ codemap validate [--json]
 ```
 
 `codemap skill` prints the topic index; `codemap skill <topic>` prints one topic; `codemap skill --full` prints the complete skill. `codemap rule` prints the full rule.
+
+`codemap agents init --uninstall` removes only exact matches of what `agents init` writes: unchanged or marked bundled files under `.agents/`, codemap's rule links or marked copies in the tool folders, its section in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` / `.github/copilot-instructions.md` (your text around it stays byte-identical), the `codemap` MCP entry when its command is a spawn form codemap writes, the `mcp__codemap__*` permission, and its git hook blocks. Anything else is kept and named with the reason. Links are never followed. `--agent` / `--targets` / `--all` / `--dir` scope it as for install; the user-global Windsurf MCP config goes only with `--all` or an explicit `windsurf`. The `.codemap/` index stays — delete that folder yourself if you want it gone. A second run removes nothing.
 
 Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Audit & baselines](/guides/audit-baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).

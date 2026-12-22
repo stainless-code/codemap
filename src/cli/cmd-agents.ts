@@ -34,6 +34,7 @@ export type ParseAgentsInitRestResult =
       agents?: AgentsInitTarget[];
       dir?: string;
       all: boolean;
+      uninstall: boolean;
       linkMode?: AgentsInitLinkMode;
     }
   | { kind: "error"; message: string };
@@ -45,6 +46,7 @@ const INIT_FLAGS_NO_VALUE = new Set([
   "--mcp",
   "--write",
   "--all",
+  "--uninstall",
   "--git-hooks",
   "--no-git-hooks",
   "--help",
@@ -79,6 +81,7 @@ export function parseAgentsInitRest(
   let mcp: boolean | undefined;
   let write = false;
   let all = false;
+  let uninstall = false;
   let gitHooks: "install" | "uninstall" | undefined;
 
   for (let i = 0; i < initRest.length; i++) {
@@ -139,6 +142,7 @@ export function parseAgentsInitRest(
       else if (a === "--mcp") mcp = true;
       else if (a === "--write") write = true;
       else if (a === "--all") all = true;
+      else if (a === "--uninstall") uninstall = true;
       else if (a === "--git-hooks") gitHooks = "install";
       else if (a === "--no-git-hooks") gitHooks = "uninstall";
       continue;
@@ -178,6 +182,23 @@ export function parseAgentsInitRest(
   if (interactive && mcp === true) {
     return combo(
       "codemap: --mcp cannot be combined with --interactive (the prompt asks about MCP config).",
+    );
+  }
+  if (uninstall && force) {
+    return combo("codemap: --uninstall cannot be combined with --force.");
+  }
+  if (uninstall && write) {
+    return combo("codemap: --uninstall cannot be combined with --write.");
+  }
+  if (uninstall && mcp === true) {
+    return combo("codemap: --uninstall cannot be combined with --mcp.");
+  }
+  if (uninstall && interactive) {
+    return combo("codemap: --uninstall cannot be combined with --interactive.");
+  }
+  if (uninstall && gitHooks !== undefined) {
+    return combo(
+      "codemap: --uninstall cannot be combined with --git-hooks / --no-git-hooks.",
     );
   }
 
@@ -249,6 +270,7 @@ export function parseAgentsInitRest(
     agents,
     dir,
     all,
+    uninstall,
     linkMode,
   };
 }
@@ -264,6 +286,7 @@ export interface RunAgentsInitCmdOptions {
   agents?: AgentsInitTarget[];
   dir?: string;
   all?: boolean;
+  uninstall?: boolean;
   linkMode?: AgentsInitLinkMode;
 }
 
@@ -271,6 +294,17 @@ export async function runAgentsInitCmd(
   opts: RunAgentsInitCmdOptions,
 ): Promise<boolean> {
   try {
+    if (opts.uninstall === true) {
+      const { runAgentsInitUninstall } =
+        await import("../agents-init-uninstall.js");
+      return runAgentsInitUninstall({
+        projectRoot: opts.projectRoot,
+        targets: opts.targets,
+        agents: opts.agents,
+        dir: opts.dir,
+        all: opts.all,
+      });
+    }
     if (opts.interactive) {
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
         console.error(

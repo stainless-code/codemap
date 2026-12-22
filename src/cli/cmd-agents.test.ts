@@ -96,6 +96,27 @@ describe("parseAgentsInitRest", () => {
     );
   });
 
+  it("parses --uninstall and refuses it with install-only flags", () => {
+    const r = parseAgentsInitRest(["--uninstall", "--agent", "cursor"]);
+    expect(r.kind).toBe("run");
+    if (r.kind === "run") expect(r.uninstall).toBe(true);
+
+    for (const args of [
+      ["--uninstall", "--force"],
+      ["--uninstall", "--mcp"],
+      ["--uninstall", "--write"],
+      ["--uninstall", "--interactive"],
+      ["--uninstall", "--git-hooks"],
+      ["--uninstall", "--no-git-hooks"],
+    ]) {
+      const refused = parseAgentsInitRest(args);
+      expect(refused.kind).toBe("error");
+      if (refused.kind === "error") {
+        expect(refused.message).toContain("--uninstall cannot be combined");
+      }
+    }
+  });
+
   it("rejects unknown --agent ids listing valid ones", () => {
     const r = parseAgentsInitRest(["--agent", "constructor"]);
     expect(r.kind).toBe("error");

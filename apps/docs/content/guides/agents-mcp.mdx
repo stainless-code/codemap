@@ -23,9 +23,12 @@ codemap agents init --mcp --write          # write MCP config
 codemap agents init --interactive          # -i; TTY multiselect
 codemap agents init --agent cursor --mcp --write
 codemap agents init --git-hooks            # background index on git events
+codemap agents init --uninstall            # remove only what codemap wrote
 ```
 
 A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
+
+`--uninstall` is the inverse: it removes only exact matches of what init wrote — the bundled `.agents/` files when unchanged or marked, codemap's rule links or marked copies, its section in `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` / `.github/copilot-instructions.md` (your text around the section stays byte-identical), the `codemap` MCP entry when its command is a spawn form codemap writes, its Claude permission, and its git hook blocks. Everything else stays and is named with the reason; links are never followed. Scope it with `--agent`, `--targets`, `--all` or `--dir` as for install (the user-global Windsurf MCP config goes only with `--all` or an explicit `windsurf`). The `.codemap/` index stays; delete that folder yourself if you want it gone.
 
 ## Live content (CLI + MCP + HTTP)
 
