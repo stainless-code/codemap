@@ -123,7 +123,7 @@ export const referencesExtractor: TierExtractor = {
         is_shorthand: shorthandStarts.has(start) ? 1 : 0,
         unindexed_scope_local_id: otherModuleNames.has(start)
           ? scopes.currentLexicalId()
-          : unindexed.scopeOf(name),
+          : unindexed.scopeOf(name, kind === "type" ? "type" : "value"),
       });
     }
 
@@ -434,6 +434,10 @@ export const referencesExtractor: TierExtractor = {
         node: VisitorNode<"TSNamespaceExportDeclaration">,
       ) {
         suppressedReads.add(node.id.start);
+      },
+      TSMappedType(node: VisitorNode<"TSMappedType">) {
+        unindexed.handlers.TSMappedType?.(node);
+        suppressedReads.add(node.key.start);
       },
       TSTypeParameter(node: VisitorNode<"TSTypeParameter">) {
         suppressedReads.add(node.name.start);
