@@ -4,14 +4,15 @@
 
 **Two topics — pick the row that matches what you need:**
 
-| You want to…                                                                                                                                             | Read                                                                             |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **Point Codemap at another directory** (large app clone, QA target) while hacking in **this** repo — `CODEMAP_*`, `.env`, where `.codemap/index.db` goes | [§ Indexing another project](#indexing-another-project)                          |
-| **Measure SQL vs glob+read+regex** after an index exists — `src/benchmark.ts`, scenarios, fixtures                                                       | [§ The benchmark script](#the-benchmark-script)                                  |
-| **Compare `codemap query` table vs `--json` stdout** (lines/bytes) on an existing index                                                                  | [§ Query stdout (`benchmark:query`)](#query-stdout-table-vs-json-benchmarkquery) |
-| **Guardrail full-rebuild per-phase walls against a base commit** (local + weekly scheduled)                                                              | [§ Perf baseline (regression guardrail)](#perf-baseline-regression-guardrail)    |
-| **Measure time and peak memory of a full index** on six repositories, or compare two builds of codemap                                                   | [§ Full index of six repositories](#full-index-of-six-repositories)              |
-| **A/B agent eval** — probe, live MCP, and log comparison on fixed probes                                                                                 | [§ Agent eval harness](#agent-eval-harness)                                      |
+| You want to…                                                                                                                                             | Read                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Point Codemap at another directory** (large app clone, QA target) while hacking in **this** repo — `CODEMAP_*`, `.env`, where `.codemap/index.db` goes | [§ Indexing another project](#indexing-another-project)                           |
+| **Measure SQL vs glob+read+regex** after an index exists — `src/benchmark.ts`, scenarios, fixtures                                                       | [§ The benchmark script](#the-benchmark-script)                                   |
+| **Compare `codemap query` table vs `--json` stdout** (lines/bytes) on an existing index                                                                  | [§ Query stdout (`benchmark:query`)](#query-stdout-table-vs-json-benchmarkquery)  |
+| **Guardrail full-rebuild per-phase walls against a base commit** (local + weekly scheduled)                                                              | [§ Perf baseline (regression guardrail)](#perf-baseline-regression-guardrail)     |
+| **Measure time and peak memory of a full index** on six repositories, or compare two builds of codemap                                                   | [§ Full index of six repositories](#full-index-of-six-repositories)               |
+| **Measure the everyday jobs** on the same repositories: lookups, updates, the MCP server                                                                 | [§ Everyday jobs on the six repositories](#everyday-jobs-on-the-six-repositories) |
+| **A/B agent eval** — probe, live MCP, and log comparison on fixed probes                                                                                 | [§ Agent eval harness](#agent-eval-harness)                                       |
 
 ---
 
@@ -236,7 +237,7 @@ bun run measure ~/code/my-app            # any folder
 bun run measure cal.com --build 0.12.0 --build dist/index.mjs   # compare two builds
 ```
 
-- **Repositories:** the script pins codemap, typescript-eslint, cal.com, webpack, n8n and vscode to a commit each, and fetches them on first use.
+- **Repositories:** codemap, typescript-eslint, cal.com, webpack, n8n and vscode, each pinned to a commit in [`fixtures/benchmark/repositories.json`](../fixtures/benchmark/repositories.json) and fetched on first use.
 - **Builds:** a built `dist/index.mjs` or a version from npm. With two, the one that goes first alternates.
 - **Output:** a Markdown table for each repository with the median, and the lowest and highest value in brackets. In a single run the phases add up to the total exactly; medians can differ a little. `--out <file>` chooses where the JSON with every run goes.
 - **Total** is the time from the start of the process to its end. `other` is what no phase covers, for example the start of Node and closing the database.
@@ -281,6 +282,69 @@ Version 0.12.0 can't report the memory of a phase. The next table is from the fi
 | **Total**          | 2.4 s / 1.0 GB |    2.4 s / 0.9 GB | 11.9 s / 2.1 GB | 32.5 s / 2.3 GB | 97.6 s / 3.9 GB | 121.0 s / 6.5 GB |
 
 Run both again with `nice -n 15 bun run measure --max-load 10 --build 0.12.0 --build dist/index.mjs`.
+
+## Everyday jobs on the six repositories
+
+`bun run measure --everyday` measures what people and agents do all day, on the same repositories and with the same options as [a full index](#full-index-of-six-repositories): `--build`, `--runs`, `--max-load` and `--out`. The jobs use the real command line and a real MCP connection.
+
+```bash
+bun run measure --everyday                       # all six, 3 runs each
+bun run measure n8n --everyday --build 0.12.0 --build dist/index.mjs   # compare two builds
+```
+
+One run does these jobs, in this order:
+
+1. **First lookup without an index:** a function by its name, with the recipe `find-symbol-definitions` and then, again without an index, with `codemap show`.
+2. **On the finished index:** `show`, `impact` (direct callers) and the recipe `fan-in`, which reads the whole repository. First from the command line, then from one running MCP server. The server's time to its first answer counts from the start of its process.
+3. **Updates:** `codemap` after one edited file, a query after that edit was committed, and `codemap` after 200 more edited files.
+4. **The MCP server without an index,** from its start to the first right answer.
+
+- **Checking for changes:** `query` first looks for changed files, on the command line and in the server. `show` and `impact` answer from the finished index as it is, so their times contain no such check.
+- **Edits** are the same in every run: a small function at the end of the same files. The clone is reset afterwards.
+- **Answers are checked.** A wrong or empty one fails the run and names the job. The known answers are in [`fixtures/benchmark/repositories.json`](../fixtures/benchmark/repositories.json), for the pinned commits, and were not taken from codemap: the place of a definition was read in the source, and the importers of a file were counted from the import lines. For `impact`, `git grep` counts the calling files during the run. An update must list exactly the edited files.
+- **Pick a new symbol with care** when a commit moves: only one definition, and callers that `git grep` finds in code files. `impact` lists callers by name, so callers with the same name, such as two test files that call at the top level, show up as one.
+- **Git history:** the clone of n8n has its full history for these jobs (30,311 commits, a download of about 700 MB). The others have one commit, so their query after a commit reads almost no history.
+- **Memory** of a command is the highest of the samples and what the system reports for its process. Between two questions to a running server it is the server's.
+
+### Codemap 0.12.0, everyday jobs
+
+Version 0.12.0 from npm, measured on 2026-12-23 on the same machine as [the full index](#codemap-0120): Apple M4 Max, Node 24.22.3. Five runs for the first four repositories, three for n8n and vscode; median (lowest–highest). The load average before each run was below 10, and codemap ran with `nice -n 15`.
+
+| Job                                          |          codemap | typescript-eslint |          cal.com |         webpack |              n8n |           vscode |
+| -------------------------------------------- | ---------------: | ----------------: | ---------------: | --------------: | ---------------: | ---------------: |
+| First lookup without an index, recipe        | 377 ms (375–528) |  631 ms (629–745) |  0.7 s (0.7–1.2) |   12 s (6.2–12) |  2.0 s (1.9–3.3) |  2.8 s (2.7–3.3) |
+| First lookup without an index, `show`        |  2.3 s (2.3–2.4) |   2.2 s (2.2–2.3) |     12 s (11–13) |    33 s (29–37) |  111 s (111–115) |  125 s (116–129) |
+| CLI: symbol lookup                           |    87 ms (85–90) |     86 ms (86–87) |   86 ms (83–137) | 119 ms (83–121) |    87 ms (82–89) | 121 ms (119–124) |
+| CLI: impact                                  |    88 ms (87–91) |     89 ms (87–92) |   92 ms (89–124) |   90 ms (87–92) |    85 ms (84–87) |   98 ms (92–119) |
+| CLI: recipe over all files                   | 135 ms (134–137) |  264 ms (258–266) | 275 ms (270–297) | 2.7 s (2.3–3.1) | 663 ms (653–733) | 550 ms (526–586) |
+| MCP: start to first answer, with an index    | 390 ms (381–428) |  631 ms (629–662) | 689 ms (643–704) | 5.2 s (4.5–6.0) |  1.3 s (1.3–1.4) |  1.0 s (1.0–1.2) |
+| MCP: symbol lookup                           |     17 ms (9–22) |       9 ms (9–10) |     19 ms (9–20) |   13 ms (12–17) |    12 ms (11–18) |    17 ms (11–19) |
+| MCP: impact                                  |     10 ms (9–18) |     10 ms (10–26) |    12 ms (10–18) |   14 ms (13–17) |    11 ms (11–12) |    11 ms (11–14) |
+| MCP: recipe over all files                   |    43 ms (40–44) |  163 ms (156–171) | 173 ms (164–177) | 2.3 s (2.1–2.9) | 542 ms (538–572) | 347 ms (337–400) |
+| Update after 1 edited file                   | 277 ms (267–282) |  344 ms (334–351) | 425 ms (422–436) | 2.7 s (2.5–3.1) |  1.8 s (1.8–2.3) |  2.7 s (2.6–3.0) |
+| First query after a commit                   | 234 ms (234–235) |  490 ms (470–508) | 561 ms (556–630) | 5.2 s (4.6–5.6) |  2.0 s (2.0–2.1) |  1.4 s (1.3–1.5) |
+| Update after 200 edited files                |  2.3 s (2.2–2.3) |   1.5 s (1.5–1.5) |  2.0 s (2.0–2.2) | 6.5 s (6.0–7.2) |     20 s (20–21) |     35 s (33–37) |
+| MCP: start to first answer, without an index |  2.5 s (2.5–2.6) |   2.5 s (2.4–2.5) |     12 s (11–13) |    34 s (30–36) |  110 s (108–112) |  128 s (124–135) |
+
+Median peak memory of the same runs; 1 GB is 1024³ bytes:
+
+| Job                                          | codemap | typescript-eslint | cal.com | webpack |     n8n |  vscode |
+| -------------------------------------------- | ------: | ----------------: | ------: | ------: | ------: | ------: |
+| First lookup without an index, recipe        | 0.26 GB |           0.22 GB | 0.27 GB | 0.33 GB | 0.34 GB | 0.48 GB |
+| First lookup without an index, `show`        | 0.95 GB |           0.87 GB | 2.00 GB | 2.29 GB | 4.76 GB | 6.29 GB |
+| CLI: symbol lookup                           | 0.08 GB |           0.08 GB | 0.08 GB | 0.12 GB | 0.08 GB | 0.08 GB |
+| CLI: impact                                  | 0.08 GB |           0.08 GB | 0.08 GB | 0.12 GB | 0.08 GB | 0.08 GB |
+| CLI: recipe over all files                   | 0.09 GB |           0.11 GB | 0.12 GB | 0.41 GB | 0.20 GB | 0.15 GB |
+| MCP: start to first answer, with an index    | 0.16 GB |           0.22 GB | 0.22 GB | 0.76 GB | 0.39 GB | 0.29 GB |
+| MCP: symbol lookup                           | 0.10 GB |           0.12 GB | 0.12 GB | 0.37 GB | 0.20 GB | 0.16 GB |
+| MCP: impact                                  | 0.10 GB |           0.12 GB | 0.12 GB | 0.37 GB | 0.20 GB | 0.15 GB |
+| MCP: recipe over all files                   | 0.10 GB |           0.13 GB | 0.13 GB | 0.50 GB | 0.22 GB | 0.20 GB |
+| Update after 1 edited file                   | 0.18 GB |           0.17 GB | 0.24 GB | 0.53 GB | 0.51 GB | 0.53 GB |
+| First query after a commit                   | 0.11 GB |           0.15 GB | 0.20 GB | 0.55 GB | 0.39 GB | 0.31 GB |
+| Update after 200 edited files                | 0.61 GB |           0.52 GB | 0.58 GB | 0.91 GB | 1.14 GB | 2.32 GB |
+| MCP: start to first answer, without an index | 1.04 GB |           0.95 GB | 2.13 GB | 2.38 GB | 4.75 GB | 6.41 GB |
+
+Run it again with `nice -n 15 bun run measure --everyday --max-load 10 --build 0.12.0`.
 
 ## Perf baseline (regression guardrail)
 

@@ -1,0 +1,72 @@
+{
+  "codemap": {
+    "url": "https://github.com/stainless-code/codemap.git",
+    "commit": "8f70d7662a04d3ba25b0c994248c6039f32bff6e",
+    "everyday": {
+      "symbol": "resolveRecipeParams",
+      "file": "src/application/recipe-params.ts",
+      "line": 83,
+      "imported": { "file": "src/db.ts", "by": 144 },
+      "edits": "src"
+    }
+  },
+  "typescript-eslint": {
+    "url": "https://github.com/typescript-eslint/typescript-eslint.git",
+    "commit": "6a7b0eaaadc98efa44f277f72b64b8263ec93d63",
+    "everyday": {
+      "symbol": "isTypeAnyType",
+      "file": "packages/type-utils/src/predicates.ts",
+      "line": 75,
+      "imported": {
+        "file": "packages/ast-spec/src/ast-node-types.ts",
+        "by": 171
+      },
+      "edits": "packages/eslint-plugin/src"
+    }
+  },
+  "cal.com": {
+    "url": "https://github.com/calcom/cal.com.git",
+    "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1",
+    "everyday": {
+      "symbol": "parseRecurringEvent",
+      "file": "packages/lib/isRecurringEvent.ts",
+      "line": 10,
+      "imported": { "file": "packages/trpc/server/types.ts", "by": 83 },
+      "edits": "packages/features"
+    }
+  },
+  "webpack": {
+    "url": "https://github.com/webpack/webpack.git",
+    "commit": "f37004962ac8223c37f270bbdc9b7dce88e6c838",
+    "everyday": {
+      "symbol": "LazyBucketSortedSet",
+      "file": "lib/optimize/LazyBucketSortedSet.js",
+      "line": 51,
+      "imported": { "file": "lib/errors/WebpackError.js", "by": 182 },
+      "edits": "lib"
+    }
+  },
+  "n8n": {
+    "url": "https://github.com/n8n-io/n8n.git",
+    "commit": "0240373f1e037c6edeb7bd6624785146b40a3cd2",
+    "everyday": {
+      "symbol": "createErrorResponse",
+      "file": "packages/@n8n/ai-workflow-builder.ee/src/tools/helpers/response.ts",
+      "line": 39,
+      "imported": { "file": "packages/@n8n/typeorm/src/index.ts", "by": 959 },
+      "edits": "packages/cli/src",
+      "full_history": true
+    }
+  },
+  "vscode": {
+    "url": "https://github.com/microsoft/vscode.git",
+    "commit": "374cee6a2d7870b495e6aec338dbd8bbe7f7e85b",
+    "everyday": {
+      "symbol": "getAgentSessionProvider",
+      "file": "src/vs/workbench/contrib/chat/browser/agentSessions/agentSessions.ts",
+      "line": 54,
+      "imported": { "file": "src/vs/base/common/event.ts", "by": 3475 },
+      "edits": "src/vs"
+    }
+  }
+}

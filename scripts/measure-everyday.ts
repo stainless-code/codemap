@@ -1,0 +1,383 @@
+import { spawnSync } from "node:child_process";
+import { appendFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+import { failureReason, highest, watchMemory } from "./measure-process";
+import type { Cost } from "./measure-process";
+
+/** Answers for the pinned commit that were found without codemap. */
+export interface KnownAnswers {
+  /** A function or class with one definition, in `file` at `line`. */
+  symbol: string;
+  file: string;
+  line: number;
+  /** One of the most imported files, and how many files import it. */
+  imported: { file: string; by: number };
+  /** Folder whose files are edited. */
+  edits: string;
+  /** Fetch the whole Git history for these jobs. */
+  full_history?: boolean;
+}
+
+export interface EverydayResult {
+  jobs: Record<string, Cost>;
+  failure?: { reason: string; job: string; detail: string };
+}
+
+const MANY_EDITS = 200;
+const FIRST_ANSWER_LIMIT_MS = 15 * 60_000;
+const RETRY_AFTER_MS = 200;
+const CODE_FILES = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"].map(
+  (extension) => `*.${extension}`,
+);
+
+class JobFailure extends Error {
+  constructor(
+    readonly reason: string,
+    readonly detail: string,
+  ) {
+    super(reason);
+  }
+}
+
+type Check = (answer: unknown) => boolean;
+
+function assertAnswer(text: string, isRight: Check): void {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    throw new JobFailure("wrong answer", text.slice(0, 2000));
+  }
+  if (!isRight(answer)) {
+    throw new JobFailure("wrong answer", text.slice(0, 2000));
+  }
+}
+
+function rowsOf(answer: unknown): Record<string, unknown>[] {
+  const rows = Array.isArray(answer)
+    ? answer
+    : (answer as { matches?: unknown } | null)?.matches;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * Runs the everyday jobs once, in the order of a working day, on a clean clone.
+ * Stops at the first job that fails or answers wrong.
+ */
+export function everydayJobs(options: {
+  entry: string;
+  folder: string;
+  commit: string;
+  stateDir: string;
+  known: KnownAnswers;
+}) {
+  const { entry, folder, commit, stateDir, known } = options;
+  const jobs: Record<string, Cost> = {};
+  const codemap = [entry, "--root", folder, "--state-dir", stateDir];
+  let current = "";
+  let stopProcess = (): void => {};
+
+  const git = (...args: string[]): string => {
+    const result = spawnSync("git", args, {
+      cwd: folder,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_DATE: "2026-12-22T12:00:00Z",
+        GIT_COMMITTER_DATE: "2026-12-22T12:00:00Z",
+      },
+    });
+    if (result.status !== 0) {
+      throw new JobFailure(`git ${args[0]} failed`, result.stderr);
+    }
+    return result.stdout;
+  };
+  const paths = (output: string) => output.split("\0").filter(Boolean);
+
+  const isAt = (file: string, line?: number): Check => {
+    return (answer) =>
+      rowsOf(answer).some(
+        (row) =>
+          row.file_path === file &&
+          (line === undefined || row.line_start === line),
+      );
+  };
+  const isLookup = isAt(known.file, known.line);
+  const isRecipe: Check = (answer) =>
+    rowsOf(answer).some(
+      (row) =>
+        row.to_path === known.imported.file && row.fan_in === known.imported.by,
+    );
+  const isImpact: Check = (answer) => {
+    const callers = paths(
+      git(
+        "grep",
+        "-lzE",
+        `(^|[^A-Za-z0-9_$])${known.symbol}\\(`,
+        "--",
+        ...CODE_FILES,
+      ),
+    );
+    const others = (files: unknown[]) =>
+      [...new Set(files)].filter((file) => file !== known.file).sort();
+    const found = others(rowsOf(answer).map((row) => row.file_path));
+    return found.length > 0 && found.join("\n") === others(callers).join("\n");
+  };
+
+  async function runCli(args: string[]): Promise<Cost & { stdout: string }> {
+    const start = performance.now();
+    const child = Bun.spawn(["node", ...codemap, ...args], {
+      cwd: folder,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const memory = watchMemory(child.pid);
+    stopProcess = () => child.kill("SIGKILL");
+    try {
+      const [stdout, stderr] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      const ms = Math.round(performance.now() - start);
+      if (child.exitCode !== 0) {
+        const exit = String(child.signalCode ?? `exit code ${child.exitCode}`);
+        throw new JobFailure(
+          failureReason(stderr, exit),
+          `${stdout.slice(-1000)}${stderr.slice(-1000)}`,
+        );
+      }
+      return {
+        ms,
+        peak_memory_bytes: highest([
+          memory.peak(),
+          child.resourceUsage()?.maxRSS,
+        ]),
+        stdout,
+      };
+    } finally {
+      memory.stop();
+      stopProcess = () => {};
+    }
+  }
+
+  async function job(name: string, run: () => Promise<Cost>): Promise<void> {
+    current = name;
+    jobs[name] = await run();
+  }
+
+  const cliJob = (name: string, args: string[], isRight: Check) =>
+    job(name, async () => {
+      const { stdout, ...cost } = await runCli(args);
+      assertAnswer(stdout, isRight);
+      return cost;
+    });
+
+  async function withServer(
+    use: (
+      ask: (tool: string, args: object, isRight: Check) => Promise<Cost>,
+    ) => Promise<void>,
+  ): Promise<void> {
+    let start = performance.now();
+    const transport = new StdioClientTransport({
+      command: "node",
+      args: [...codemap, "mcp"],
+      cwd: folder,
+      env: process.env as Record<string, string>,
+      stderr: "ignore",
+    });
+    const client = new Client({ name: "codemap-measure", version: "1.0.0" });
+    const connected = client.connect(transport);
+    const pid = transport.pid;
+    const memory = pid === null ? undefined : watchMemory(pid);
+    stopProcess = () => {
+      // SIGTERM: the server also ends the child that builds its index.
+      if (pid !== null) process.kill(pid, "SIGTERM");
+    };
+    const call = async (tool: string, args: object) => {
+      const result = await client.callTool({
+        name: tool,
+        arguments: args as Record<string, unknown>,
+      });
+      const [first] = result.content as { text?: string }[];
+      return { text: first?.text ?? "", isError: result.isError === true };
+    };
+    try {
+      await connected.catch((error: unknown) => {
+        throw new JobFailure("the server did not start", String(error));
+      });
+      await use(async (tool, args, isRight) => {
+        const deadline = start + FIRST_ANSWER_LIMIT_MS;
+        for (;;) {
+          const { text, isError } = await call(tool, args).catch(
+            (error: unknown) => {
+              throw new JobFailure("the server gave no answer", String(error));
+            },
+          );
+          if (
+            isError &&
+            /being built/.test(text) &&
+            performance.now() < deadline
+          ) {
+            await Bun.sleep(RETRY_AFTER_MS);
+            continue;
+          }
+          const ms = Math.round(performance.now() - start);
+          assertAnswer(text, isRight);
+          const cost = { ms, peak_memory_bytes: memory?.takePeak() };
+          start = performance.now();
+          return cost;
+        }
+      });
+    } finally {
+      memory?.stop();
+      await client.close().catch(() => {});
+      stopProcess = () => {};
+    }
+  }
+
+  const edit = (file: string, id: number): void =>
+    appendFileSync(
+      join(folder, file),
+      `\nfunction codemapMeasured${id}() {}\n`,
+    );
+
+  function filesToEdit(): string[] {
+    const files = paths(git("ls-files", "-z", "--", known.edits)).filter(
+      (file) =>
+        /\.(ts|tsx|js)$/.test(file) &&
+        !file.endsWith(".d.ts") &&
+        file !== known.file,
+    );
+    const step = Math.max(1, Math.floor(files.length / MANY_EDITS));
+    return files.filter((_, i) => i % step === 0).slice(0, MANY_EDITS);
+  }
+
+  const updateJob = (name: string, changed: number, isRight: Check) =>
+    job(name, async () => {
+      const { stdout, ...cost } = await runCli([]);
+      if (!stdout.includes(`Incremental: ${changed} changed, 0 deleted`)) {
+        throw new JobFailure("wrong answer", stdout.slice(0, 2000));
+      }
+      const check = await runCli([
+        "query",
+        "--no-auto-index",
+        "--json",
+        "SELECT file_path FROM symbols WHERE name GLOB 'codemapMeasured*'",
+      ]);
+      assertAnswer(check.stdout, isRight);
+      return cost;
+    });
+
+  async function runAll(): Promise<void> {
+    const show = ["show", known.symbol, "--json"];
+    const recipe = ["query", "--json", "--recipe"];
+    const impact = { target: known.symbol, direction: "up", depth: 1 };
+    const forget = () => rmSync(stateDir, { recursive: true, force: true });
+
+    await cliJob(
+      "First lookup without an index, recipe",
+      [
+        ...recipe,
+        "find-symbol-definitions",
+        "--params",
+        `name=${known.symbol}`,
+      ],
+      isLookup,
+    );
+    forget();
+    await cliJob("First lookup without an index, `show`", show, isLookup);
+
+    await cliJob("CLI: symbol lookup", show, isLookup);
+    await cliJob(
+      "CLI: impact",
+      ["impact", known.symbol, "--direction", "up", "--depth", "1", "--json"],
+      isImpact,
+    );
+    await cliJob("CLI: recipe over all files", [...recipe, "fan-in"], isRecipe);
+
+    await withServer(async (ask) => {
+      await job("MCP: start to first answer, with an index", () =>
+        ask("show", { name: known.symbol }, isLookup),
+      );
+      await job("MCP: symbol lookup", () =>
+        ask("show", { name: known.symbol }, isLookup),
+      );
+      await job("MCP: impact", () => ask("impact", impact, isImpact));
+      await job("MCP: recipe over all files", () =>
+        ask("query_recipe", { recipe: "fan-in" }, isRecipe),
+      );
+    });
+
+    edit(known.file, 0);
+    await updateJob("Update after 1 edited file", 1, isAt(known.file));
+    git(
+      ...["-c", "user.name=codemap", "-c", "user.email=codemap@example.com"],
+      ...["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"],
+      ...["commit", "--quiet", "--all", "--message", "measure"],
+    );
+    await cliJob(
+      "First query after a commit",
+      [
+        ...recipe,
+        "find-symbol-definitions",
+        "--params",
+        "name=codemapMeasured0",
+      ],
+      isAt(known.file),
+    );
+    const many = filesToEdit();
+    for (const [i, file] of many.entries()) edit(file, i + 1);
+    await updateJob(
+      `Update after ${many.length} edited files`,
+      many.length,
+      (answer) => {
+        const found = rowsOf(answer).map((row) => String(row.file_path));
+        return (
+          found.sort().join("\n") === [known.file, ...many].sort().join("\n")
+        );
+      },
+    );
+    cleanClone();
+
+    forget();
+    await withServer((ask) =>
+      job("MCP: start to first answer, without an index", () =>
+        ask("show", { name: known.symbol }, isLookup),
+      ),
+    );
+  }
+
+  function cleanClone(): void {
+    git("reset", "--quiet", "--hard", commit);
+  }
+
+  return {
+    stop(): void {
+      try {
+        stopProcess();
+      } catch {
+        // It has ended by itself.
+      }
+      cleanClone();
+    },
+    async run(): Promise<EverydayResult> {
+      cleanClone();
+      try {
+        await runAll();
+        return { jobs };
+      } catch (error) {
+        if (!(error instanceof JobFailure)) throw error;
+        const { reason, detail } = error;
+        return { jobs, failure: { reason, job: current, detail } };
+      } finally {
+        cleanClone();
+      }
+    },
+  };
+}
