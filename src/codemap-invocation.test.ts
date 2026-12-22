@@ -5,12 +5,15 @@ import { dirname, join } from "node:path";
 
 import {
   buildCodemapMcpSpawn,
-  codemapInProjectDependencies,
   formatCodemapExec,
   normalizeSpawnCommand,
   resolveCodemapCliInvocation,
   SAFE_CODEMAP_VERSION_RE,
 } from "./codemap-invocation";
+
+const INSTALLED = {
+  "node_modules/@stainless-code/codemap/package.json": "{}",
+};
 
 let workRoot: string;
 
@@ -50,40 +53,13 @@ describe("normalizeSpawnCommand", () => {
   });
 });
 
-describe("codemapInProjectDependencies", () => {
-  it("finds scoped devDependency in project root", () => {
-    const dir = makeFixture("scoped-root", {
-      "package.json": JSON.stringify({
-        devDependencies: { "@stainless-code/codemap": "^1.0.0" },
-      }),
-    });
-    expect(codemapInProjectDependencies(dir)).toBe(true);
-  });
-
-  it("walks up to parent package.json", () => {
-    const dir = makeFixture("monorepo-child", {
-      "package.json": JSON.stringify({
-        devDependencies: { "@stainless-code/codemap": "^1.0.0" },
-      }),
-      "apps/web/package.json": JSON.stringify({ name: "web" }),
-    });
-    expect(codemapInProjectDependencies(join(dir, "apps", "web"))).toBe(true);
-  });
-
-  it("returns false when no manifest lists codemap", () => {
-    const dir = makeFixture("no-dep", {
-      "package.json": JSON.stringify({ name: "empty" }),
-    });
-    expect(codemapInProjectDependencies(dir)).toBe(false);
-  });
-});
-
 describe("resolveCodemapCliInvocation", () => {
   it("uses execute-local when codemap is a project dependency", async () => {
     const dir = makeFixture("pnpm-local", {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "pnpm-lock.yaml": "lockfileVersion: 9\n",
     });
     const resolved = await resolveCodemapCliInvocation({
@@ -100,6 +76,7 @@ describe("resolveCodemapCliInvocation", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "bun.lock": "",
     });
     const resolved = await resolveCodemapCliInvocation({
@@ -116,6 +93,7 @@ describe("resolveCodemapCliInvocation", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "yarn.lock": "",
     });
     const resolved = await resolveCodemapCliInvocation({
@@ -147,6 +125,7 @@ describe("resolveCodemapCliInvocation", () => {
         packageManager: "yarn@berry@4.0.0",
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "yarn.lock": "",
     });
     const resolved = await resolveCodemapCliInvocation({
