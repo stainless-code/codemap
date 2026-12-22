@@ -5,9 +5,10 @@ import {
   readFileSync,
   readlinkSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import {
   appendToStringArray,
@@ -89,10 +90,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function entriesEqual(a: McpServerEntry, b: McpServerEntry): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 /** Order-insensitive deep equality for comparing a stored entry with ours. */
 function canonicalValue(value: unknown): string {
   if (Array.isArray(value)) {
@@ -109,6 +106,27 @@ function canonicalValue(value: unknown): string {
 
 function valuesEqual(a: unknown, b: unknown): boolean {
   return canonicalValue(a) === canonicalValue(b);
+}
+
+const MAX_LINK_HOPS = 10;
+
+function isSymbolicLink(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+}
+
+/** `linked/../x` starts in the folder that `linked` points to, so the parent is resolved by the system. */
+function linkTarget(link: string): string {
+  const to = readlinkSync(link);
+  const raw = isAbsolute(to) ? to : `${dirname(link)}${sep}${to}`;
+  const slash = Math.max(raw.lastIndexOf("/"), raw.lastIndexOf(sep));
+  try {
+    return join(
+      realpathSync.native(raw.slice(0, slash) || sep),
+      raw.slice(slash + 1),
+    );
+  } catch {
+    return resolve(raw);
+  }
 }
 
 /**
@@ -128,15 +146,13 @@ export function assertNoOutsideSymlink(
   let target = resolve(path);
   // Follow a link chain hop by hop first: canonicalFsPath alone stops at a
   // broken final link, whose target may still be outside.
-  for (let hop = 0; hop < 10; hop++) {
-    let stat;
-    try {
-      stat = lstatSync(target);
-    } catch {
-      break;
+  for (let hop = 0; isSymbolicLink(target); hop++) {
+    if (hop === MAX_LINK_HOPS) {
+      throw new Error(
+        `Codemap: ${label} (${path}) goes through more than ${MAX_LINK_HOPS} links. Nothing was written through it.`,
+      );
     }
-    if (!stat.isSymbolicLink()) break;
-    target = resolve(dirname(target), readlinkSync(target));
+    target = linkTarget(target);
   }
   const targetReal = canonicalFsPath(target);
   if (isWithinProjectRoot(canonicalFsPath(boundaryRoot), targetReal)) {
@@ -402,7 +418,7 @@ export function verifyCodemapMcpServersFile(opts: {
       `Codemap: ${opts.label} missing ${CODEMAP_MCP_SERVER_KEY} entry after write`,
     );
   }
-  if (!entriesEqual(written, opts.expectedEntry)) {
+  if (!valuesEqual(written, opts.expectedEntry)) {
     throw new Error(
       `Codemap: ${opts.label} codemap entry mismatch after write`,
     );
@@ -438,7 +454,7 @@ export function verifyCodemapVsCodeMcpFile(opts: {
   }
   if (
     written.type !== expected.type ||
-    !entriesEqual(
+    !valuesEqual(
       { command: written.command, args: written.args, env: written.env },
       {
         command: expected.command,
@@ -900,7 +916,7 @@ export async function applyAgentsInitMcp(
 
     if (id === "claude-code" && !claudeEntryOurs) {
       console.log(
-        `  Skipped the ${CODEMAP_MCP_PERMISSION_ALLOW} permission in .claude/settings.json — the codemap entry in .mcp.json is not codemap's own, so the permission must not pre-approve it.`,
+        `  Skipped the ${CODEMAP_MCP_PERMISSION_ALLOW} permission in .claude/settings.json — codemap did not write the entry in .mcp.json.`,
       );
     } else if (id === "claude-code") {
       const settingsLabel = ".claude/settings.json (Codemap MCP permissions)";

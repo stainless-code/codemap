@@ -18,6 +18,7 @@ import {
   upsertVsCodeMcpFile,
 } from "./agents-init-mcp";
 import type { McpServerEntry } from "./agents-init-mcp";
+import { canCreateSymlinks } from "./test/symlink-capable";
 
 const CLI = join(import.meta.dir, "index.ts");
 
@@ -509,6 +510,47 @@ function foreignBlockLines(name: string, shape: number, u: string): string[] {
     `${i2}}`,
   ];
 }
+
+describe("agents init MCP leftovers (real CLI)", () => {
+  it("accepts its own entry with the keys in another order", () => {
+    const { dir, home } = makeProject();
+    try {
+      expect(runCli(dir, home, ["--force", "--mcp", "--write"]).status).toBe(0);
+      const file = JSON.parse(readProjectFile(dir, ".mcp.json"));
+      const { command, args, ...rest } = file.mcpServers.codemap;
+      const sorted = `${JSON.stringify({ mcpServers: { codemap: { args, ...rest, command } } }, null, 2)}\n`;
+      writeProjectFile(dir, ".mcp.json", sorted);
+
+      const again = runCli(dir, home, ["--force", "--mcp", "--write"]);
+      expect(again.status).toBe(0);
+      expect(readProjectFile(dir, ".mcp.json")).toBe(sorted);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it.skipIf(!canCreateSymlinks())(
+    "refuses a link that leaves the project through a linked folder and ..",
+    () => {
+      const { dir, home } = makeProject();
+      const outside = mkdtempSync(join(tmpdir(), "codemap-jsonc-out-"));
+      try {
+        mkdirSync(join(outside, "inner"));
+        writeProjectFile(outside, "target.json", "{}");
+        writeProjectFile(dir, "target.json", "{}");
+        symlinkSync(join(outside, "inner"), join(dir, "d"));
+        symlinkSync("d/../target.json", join(dir, ".mcp.json"));
+
+        const r = runCli(dir, home, ["--force", "--mcp", "--write"]);
+        expect(r.status).toBe(1);
+        expect(readProjectFile(outside, "target.json")).toBe("{}");
+      } finally {
+        cleanup(dir, home);
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+  );
+});
 
 describe("agents init MCP JSON prove-it (300 seeded files)", () => {
   it("everything outside the codemap entry is byte-identical; second run changes nothing", () => {
