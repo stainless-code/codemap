@@ -394,22 +394,12 @@ export function setObjectMember(
 }
 
 /** Append a string to the array at `path` unless already present. */
-export function appendToStringArray(
-  text: string,
-  path: readonly string[],
-  value: string,
-): string {
-  const unit = detectJsonIndentUnit(text);
-  const eol = detectJsonEol(text);
-  const nav = navigate(text, path);
-  if (nav.missingAt >= 0) return setObjectMember(text, path, [value]);
-  const key = path[path.length - 1] as string;
-  const member = lastMember(scanObject(text, nav.objStart).members, key);
-  if (member === undefined) return setObjectMember(text, path, [value]);
-  const arrStart = skipTrivia(text, member.valueStart);
-  if (text[arrStart] !== "[")
-    fail(member.valueStart, `"${key}" is not an array`);
+interface ArrayScan {
+  elements: { start: number; end: number }[];
+  closeBracket: number;
+}
 
+function scanArrayElements(text: string, arrStart: number): ArrayScan {
   const elements: { start: number; end: number }[] = [];
   let i = arrStart + 1;
   for (;;) {
@@ -426,7 +416,26 @@ export function appendToStringArray(
     if (text[i] === "]") break;
     fail(i, "expected ',' or ']' in array");
   }
-  const closeBracket = i;
+  return { elements, closeBracket: i };
+}
+
+export function appendToStringArray(
+  text: string,
+  path: readonly string[],
+  value: string,
+): string {
+  const unit = detectJsonIndentUnit(text);
+  const eol = detectJsonEol(text);
+  const nav = navigate(text, path);
+  if (nav.missingAt >= 0) return setObjectMember(text, path, [value]);
+  const key = path[path.length - 1] as string;
+  const member = lastMember(scanObject(text, nav.objStart).members, key);
+  if (member === undefined) return setObjectMember(text, path, [value]);
+  const arrStart = skipTrivia(text, member.valueStart);
+  if (text[arrStart] !== "[")
+    fail(member.valueStart, `"${key}" is not an array`);
+
+  const { elements, closeBracket } = scanArrayElements(text, arrStart);
   for (const el of elements) {
     const raw = text.slice(el.start, el.end);
     if (raw.startsWith('"')) {
@@ -538,4 +547,127 @@ export function parseJsonc(text: string): unknown {
     i++;
   }
   return JSON.parse(out) as unknown;
+}
+
+interface RemovableItem {
+  start: number;
+  end: number;
+}
+
+/**
+ * Spans to delete so `items[idx]` disappears cleanly: a same-line trailing
+ * comment goes with its item, the separating comma goes with it too (the
+ * following comma, or the preceding one for the last item), and an item on
+ * its own line takes the line break with it. Every other byte stays.
+ */
+function removalSpans(
+  text: string,
+  items: readonly RemovableItem[],
+  idx: number,
+  inline: boolean,
+): [number, number][] {
+  const item = items[idx] as RemovableItem;
+  const trailing = scanSameLineTrailing(text, item.end);
+  let end = trailing.end;
+  const afterTrailing = skipTrivia(text, end);
+  let commaAfterEnd = -1;
+  if (text[afterTrailing] === ",") {
+    const afterComma = scanSameLineTrailing(text, afterTrailing + 1);
+    commaAfterEnd = Math.max(afterComma.end, afterTrailing + 1);
+  }
+  const lineStart = text.lastIndexOf("\n", item.start - 1) + 1;
+  const ownLine = !inline && /^[ \t]*$/.test(text.slice(lineStart, item.start));
+  let start = ownLine ? lineStart : item.start;
+  const spans: [number, number][] = [];
+  const notLast = idx < items.length - 1;
+  if (notLast) {
+    if (commaAfterEnd >= 0) end = commaAfterEnd;
+  } else {
+    if (items.length > 1) {
+      const prev = items[idx - 1] as RemovableItem;
+      const commaPos = skipTrivia(text, prev.end);
+      if (text[commaPos] === ",") {
+        spans.push([commaPos, commaPos + 1]);
+        // Inline last item: the spaces after the comma go with the item.
+        if (!ownLine) start = commaPos + 1;
+      }
+    }
+    if (commaAfterEnd >= 0) end = commaAfterEnd;
+  }
+  if (ownLine) {
+    if (text[end] === "\n") end += 1;
+    else if (text[end] === "\r" && text[end + 1] === "\n") end += 2;
+  }
+  spans.push([start, end]);
+  return spans;
+}
+
+function applyRemovals(
+  text: string,
+  spans: readonly [number, number][],
+): string {
+  let out = text;
+  const ordered = [...spans].sort((a, b) => b[0] - a[0]);
+  for (const [start, end] of ordered) {
+    out = out.slice(0, start) + out.slice(end);
+  }
+  return out;
+}
+
+/** Remove the member at `path` (last duplicate wins); no-op when absent. */
+export function removeObjectMember(
+  text: string,
+  path: readonly string[],
+): string {
+  const nav = navigate(text, path);
+  if (nav.missingAt >= 0) return text;
+  const key = path[path.length - 1] as string;
+  const { members, closeBrace } = scanObject(text, nav.objStart);
+  let idx = -1;
+  for (let i = members.length - 1; i >= 0; i--) {
+    if (members[i]?.key === key) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx < 0) return text;
+  const inline = !text.slice(nav.objStart + 1, closeBrace).includes("\n");
+  const items = members.map((m) => ({ start: m.keyStart, end: m.valueEnd }));
+  return applyRemovals(text, removalSpans(text, items, idx, inline));
+}
+
+/** Remove every occurrence of `value` from the string array at `path`. */
+export function removeStringFromArray(
+  text: string,
+  path: readonly string[],
+  value: string,
+): string {
+  for (;;) {
+    const nav = navigate(text, path);
+    if (nav.missingAt >= 0) return text;
+    const key = path[path.length - 1] as string;
+    const member = lastMember(scanObject(text, nav.objStart).members, key);
+    if (member === undefined) return text;
+    const arrStart = skipTrivia(text, member.valueStart);
+    if (text[arrStart] !== "[") {
+      fail(member.valueStart, `"${key}" is not an array`);
+    }
+    const { elements, closeBracket } = scanArrayElements(text, arrStart);
+    let idx = -1;
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const raw = text.slice(elements[i]?.start, elements[i]?.end);
+      if (!raw.startsWith('"')) continue;
+      try {
+        if (JSON.parse(raw) === value) {
+          idx = i;
+          break;
+        }
+      } catch {
+        fail(elements[i]?.start ?? 0, "bad string element");
+      }
+    }
+    if (idx < 0) return text;
+    const inline = !text.slice(arrStart + 1, closeBracket).includes("\n");
+    text = applyRemovals(text, removalSpans(text, elements, idx, inline));
+  }
 }

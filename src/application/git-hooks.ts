@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import {
   basename,
+  delimiter as pathDelimiter,
   dirname,
   isAbsolute,
   join,
@@ -33,8 +35,7 @@ export const DEFAULT_GIT_HOOKS: readonly GitHookName[] = [
   "post-checkout",
 ] as const;
 
-const HOOK_BODY =
-  '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )\n';
+const HOOK_BODY = "( codemap >/dev/null 2>&1 & )\n";
 const CREATED_COMMENT = "# codemap created this file";
 
 const REPO_GIT_ENV_VARS = new Set([
@@ -63,6 +64,43 @@ function hookBlock(created: boolean): string {
 
 export function buildHookBlock(): string {
   return hookBlock(false);
+}
+
+/**
+ * True when a real `codemap` executable sits on PATH. Folders inside a
+ * `node_modules/.bin` (a project's own or the npx cache's) do not count:
+ * the hooks must run an installed codemap, never a file a checked-out
+ * tree brings along.
+ */
+export function hasCodemapOnPath(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const pathValue =
+    env.PATH ?? (process.platform === "win32" ? env.Path : undefined) ?? "";
+  const names =
+    process.platform === "win32"
+      ? ["codemap.cmd", "codemap.exe", "codemap"]
+      : ["codemap"];
+  for (const entry of pathValue.split(pathDelimiter)) {
+    if (!isAbsolute(entry)) continue;
+    const segments = entry.split(pathSep);
+    const binAt = segments.findIndex(
+      (seg, i) => seg === ".bin" && segments[i - 1] === "node_modules",
+    );
+    if (binAt >= 0) continue;
+    for (const name of names) {
+      try {
+        const st = statSync(join(entry, name));
+        if (!st.isFile()) continue;
+        if (process.platform === "win32" || (st.mode & 0o111) !== 0) {
+          return true;
+        }
+      } catch {
+        // Not in this folder; keep looking.
+      }
+    }
+  }
+  return false;
 }
 
 interface HookBlockSpan {
@@ -492,15 +530,58 @@ function isOnlyShebangOrWhitespace(content: string): boolean {
 }
 
 function removeCodemapBlocks(
+  projectRoot: string,
   hooksDir: string,
   hooks: readonly GitHookName[],
   cleaned: string[],
+  skippedLinks: string[],
 ): string[] {
   const problems: string[] = [];
+  // Never write through a linked folder on the way to the hooks folder:
+  // walk the segments inside the project and stop at the first link.
+  const relToHooks = relative(resolve(projectRoot), resolve(hooksDir));
+  if (
+    relToHooks !== "" &&
+    relToHooks !== ".." &&
+    !relToHooks.startsWith(`..${pathSep}`) &&
+    !isAbsolute(relToHooks)
+  ) {
+    let cur = resolve(projectRoot);
+    for (const seg of relToHooks.split(pathSep)) {
+      cur = join(cur, seg);
+      try {
+        if (lstatSync(cur).isSymbolicLink()) {
+          skippedLinks.push(cur);
+          return problems;
+        }
+      } catch {
+        return problems;
+      }
+    }
+  }
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
     if (!existsSync(hookPath)) continue;
-    const prev = readFileSync(hookPath, "utf8");
+    try {
+      if (lstatSync(hookPath).isSymbolicLink()) {
+        skippedLinks.push(hookPath);
+        continue;
+      }
+    } catch (err) {
+      problems.push(
+        `Codemap: ${hookPath} could not be cleaned (${err instanceof Error ? err.message : String(err)}); left unchanged.`,
+      );
+      continue;
+    }
+    let prev: string;
+    try {
+      prev = readFileSync(hookPath, "utf8");
+    } catch (err) {
+      problems.push(
+        `Codemap: ${hookPath} could not be cleaned (${err instanceof Error ? err.message : String(err)}); left unchanged.`,
+      );
+      continue;
+    }
     const inspection = inspectHookBlock(prev);
     if (inspection.kind === "broken") {
       problems.push(
@@ -518,22 +599,28 @@ function removeCodemapBlocks(
     }
     if (next === prev) continue;
     const first = inspection.spans[0];
-    if (
-      (first.created && isOnlyShebangOrWhitespace(next)) ||
-      (!first.created && first.start === 0 && next.trim().length === 0)
-    ) {
-      rmSync(hookPath, { force: true });
-      cleaned.push(hookPath);
-      continue;
-    }
-    const mode = statSync(hookPath).mode & 0o777;
-    writeFileSync(hookPath, next, "utf8");
     try {
-      chmodSync(hookPath, mode);
-    } catch {
-      // Windows / sandbox may reject chmod; hook content still written.
+      if (
+        (first.created && isOnlyShebangOrWhitespace(next)) ||
+        (!first.created && first.start === 0 && next.trim().length === 0)
+      ) {
+        rmSync(hookPath, { force: true });
+        cleaned.push(hookPath);
+        continue;
+      }
+      const mode = statSync(hookPath).mode & 0o777;
+      writeFileSync(hookPath, next, "utf8");
+      try {
+        chmodSync(hookPath, mode);
+      } catch {
+        // Windows / sandbox may reject chmod; hook content still written.
+      }
+      cleaned.push(hookPath);
+    } catch (err) {
+      problems.push(
+        `Codemap: ${hookPath} could not be cleaned (${err instanceof Error ? err.message : String(err)}); left unchanged.`,
+      );
     }
-    cleaned.push(hookPath);
   }
   return problems;
 }
@@ -544,6 +631,8 @@ export interface GitHooksUninstallResult {
   sharedHooksDir?: string;
   manualCleanup: string[];
   cleaned: string[];
+  /** Hook files that are links; never written through, named by callers. */
+  skippedLinks: string[];
   broken: string[];
 }
 
@@ -586,7 +675,15 @@ export function uninstallGitHooks(
       : [];
   for (const hookPath of manualHooks) {
     if (!existsSync(hookPath)) continue;
-    const inspection = inspectHookBlock(readFileSync(hookPath, "utf8"));
+    let inspection: HookBlockInspection;
+    try {
+      inspection = inspectHookBlock(readFileSync(hookPath, "utf8"));
+    } catch (err) {
+      broken.push(
+        `Codemap: ${hookPath} could not be cleaned (${err instanceof Error ? err.message : String(err)}); left unchanged.`,
+      );
+      continue;
+    }
     if (inspection.kind === "blocks") {
       manualCleanup.push(displayProjectPath(projectRoot, hookPath));
     } else if (inspection.kind === "broken") {
@@ -596,8 +693,11 @@ export function uninstallGitHooks(
     }
   }
   const cleaned: string[] = [];
+  const skippedLinks: string[] = [];
   for (const dir of dirs) {
-    broken.push(...removeCodemapBlocks(dir, hooks, cleaned));
+    broken.push(
+      ...removeCodemapBlocks(projectRoot, dir, hooks, cleaned, skippedLinks),
+    );
   }
   return {
     hooksDirs: dirs,
@@ -605,6 +705,7 @@ export function uninstallGitHooks(
     sharedHooksDir: linkedWorktree ? gitHooksDir : undefined,
     manualCleanup,
     cleaned,
+    skippedLinks,
     broken,
   };
 }

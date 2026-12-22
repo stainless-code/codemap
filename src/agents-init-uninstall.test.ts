@@ -17,6 +17,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { runAgentsInitUninstall } from "./agents-init-uninstall";
+import { installCleanGitEnv } from "./test/clean-git-env";
+
+installCleanGitEnv();
+
 const isWindows = process.platform === "win32";
 const itUnix = isWindows ? anyIt.skip : anyIt;
 
@@ -701,7 +706,7 @@ describe("agents init --uninstall (real CLI)", () => {
             "Kept .claude/settings.json",
           );
           expect(`${r.stdout}${r.stderr}`).toContain(
-            "entry in .mcp.json stays",
+            "entry in .mcp.json was not removed",
           );
         } else {
           expect(`${r.stdout}${r.stderr}`).not.toContain(
@@ -860,7 +865,7 @@ describe("agents init --uninstall (real CLI)", () => {
         "\uFEFFAfter\n",
       );
       expect(readFileSync(join(p.dir, "AGENTS.md"), "utf-8")).toBe(
-        "Top\n  Bottom\n",
+        "Top\nBottom\n",
       );
       expect(readFileSync(join(p.dir, "GEMINI.md"), "utf-8")).toBe(legacy);
     } finally {
@@ -930,10 +935,158 @@ describe("agents init --uninstall (real CLI)", () => {
         expect(r.stderr).toContain("--uninstall cannot be combined");
       }
       expect(existsSync(join(p.dir, ".agents"))).toBe(false);
+      for (const args of [["--uninstall", "--detect"]]) {
+        const r = runCli(p.dir, p.home, args);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("--uninstall cannot be combined");
+      }
       const plain = runCli(p.dir, p.home, ["--uninstall"]);
       expect(plain.status, plain.stderr).toBe(0);
       expect(plain.stdout).toContain("Nothing to remove");
       expect(plain.stdout).not.toContain("Windsurf");
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("a linked hook file is named and skipped; the other hooks are still cleaned", () => {
+    const p = makeProject();
+    const outside = mkdtempSync(join(tmpdir(), "codemap-hooklink-"));
+    try {
+      gitInit(p.dir);
+      const installed = runCli(p.dir, p.home, ["--git-hooks"]);
+      expect(installed.status, installed.stderr).toBe(0);
+      const outsideHook = join(outside, "post-commit");
+      const block = readFileSync(
+        join(p.dir, ".git", "hooks", "post-commit"),
+        "utf-8",
+      );
+      writeFileSync(outsideHook, block, "utf-8");
+      rmSync(join(p.dir, ".git", "hooks", "post-commit"));
+      symlinkSync(outsideHook, join(p.dir, ".git", "hooks", "post-commit"));
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Kept .git/hooks/post-commit");
+      expect(r.stdout).toContain("it is a link");
+      expect(readFileSync(outsideHook, "utf-8")).toBe(block);
+      expect(existsSync(join(p.dir, ".git", "hooks", "post-merge"))).toBe(
+        false,
+      );
+      expect(existsSync(join(p.dir, ".git", "hooks", "post-checkout"))).toBe(
+        false,
+      );
+    } finally {
+      cleanup(p);
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("a git failure while looking up hooks is named and fails the run", () => {
+    const p = makeProject();
+    const emptyBin = mkdtempSync(join(tmpdir(), "codemap-nogit-"));
+    try {
+      gitInit(p.dir);
+      const lines: string[] = [];
+      const originalLog = console.log;
+      const originalPath = process.env.PATH;
+      console.log = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      process.env.PATH = emptyBin;
+      let ok: boolean;
+      try {
+        ok = runAgentsInitUninstall({
+          projectRoot: p.dir,
+          homeDir: p.home,
+        });
+      } finally {
+        console.log = originalLog;
+        process.env.PATH = originalPath;
+      }
+      expect(ok).toBe(false);
+      expect(lines.join("\n")).toContain(
+        "could not look up the git hooks folder",
+      );
+      expect(lines.join("\n")).not.toContain("Nothing to remove");
+    } finally {
+      cleanup(p);
+      rmSync(emptyBin, { recursive: true, force: true });
+    }
+  });
+
+  it("--dir naming a missing folder is an error, not 'nothing to remove'", () => {
+    const p = makeProject();
+    try {
+      const r = runCli(p.dir, p.home, [
+        "--dir",
+        join(p.dir, "missing"),
+        "--uninstall",
+      ]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("does not name an existing folder");
+      expect(r.stdout).not.toContain("Nothing to remove");
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("a pointer file holding only codemap's section behind a BOM is deleted", () => {
+    const p = makeProject();
+    try {
+      const b = "<!-- codemap-pointer:begin -->";
+      const e = "<!-- codemap-pointer:end -->";
+      writeFile(p.dir, "CLAUDE.md", `\uFEFF${b}\nstale\n${e}\n`);
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(p.dir, "CLAUDE.md"))).toBe(false);
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("an old unmarked pointer file codemap wrote is deleted; user text stays", () => {
+    const p = makeProject();
+    try {
+      const legacy =
+        "# Codemap\n\n" +
+        "This project uses [Codemap](https://github.com/stainless-code/codemap) — a structural SQLite index for AI agents.\n\n" +
+        "- **Skill:** `.agents/skills/codemap/SKILL.md`\n" +
+        '- **CLI:** `codemap query "SELECT …" for SQL`\n' +
+        "- **Rules:** `.agents/rules/`\n";
+      writeFile(p.dir, "GEMINI.md", legacy);
+      writeFile(p.dir, "AGENTS.md", "# Team notes\n\nOur own onboarding.\n");
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(p.dir, "GEMINI.md"))).toBe(false);
+      expect(readFileSync(join(p.dir, "AGENTS.md"), "utf-8")).toBe(
+        "# Team notes\n\nOur own onboarding.\n",
+      );
+    } finally {
+      cleanup(p);
+    }
+  });
+
+  it("a declared-range codemap entry (@^1.2.3) is recognised as codemap's and removed", () => {
+    const p = makeProject();
+    try {
+      writeFile(
+        p.dir,
+        ".mcp.json",
+        stableJson({
+          mcpServers: {
+            codemap: {
+              command: "npx",
+              args: ["@stainless-code/codemap@^1.2.3", "mcp", "--watch"],
+            },
+            other: { command: "other", args: [] },
+          },
+        }),
+      );
+      const r = runCli(p.dir, p.home, ["--uninstall"]);
+      expect(r.status, r.stderr).toBe(0);
+      const after = readFileSync(join(p.dir, ".mcp.json"), "utf-8");
+      expect(after).not.toContain("@stainless-code/codemap");
+      expect(after).toContain('"other"');
     } finally {
       cleanup(p);
     }

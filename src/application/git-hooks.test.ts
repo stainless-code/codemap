@@ -19,6 +19,7 @@ import {
   canInstallGitHooks,
   CODEMAP_HOOK_BEGIN,
   CODEMAP_HOOK_END,
+  hasCodemapOnPath,
   installGitHooks,
   isCodemapHookInstalled,
   stripHookBlock,
@@ -43,20 +44,42 @@ describe("git-hooks", () => {
     const twice = upsertHookBlock(once);
     expect(twice).toBe(once);
     expect(twice).toContain(CODEMAP_HOOK_BEGIN);
-    expect(twice).toContain(
-      '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )',
-    );
+    expect(twice).toContain("( codemap >/dev/null 2>&1 & )");
   });
 
   it("upsertHookBlock refreshes an old block to the current body", () => {
     const old =
-      "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\n( codemap >/dev/null 2>&1 & )\n# CODEMAP_HOOK_END\n";
+      '#!/bin/sh\n# CODEMAP_HOOK_BEGIN\n( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )\n# CODEMAP_HOOK_END\n';
     const refreshed = upsertHookBlock(old);
-    expect(refreshed).toContain(
-      '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )',
-    );
-    expect(refreshed).not.toContain("( codemap >/dev/null 2>&1 & )");
+    expect(refreshed).toContain("( codemap >/dev/null 2>&1 & )");
+    expect(refreshed).not.toContain("node_modules/.bin");
     expect(stripHookBlock(refreshed)).toBe("#!/bin/sh\n");
+  });
+
+  it("hasCodemapOnPath counts only a real PATH install", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-path-"));
+    try {
+      const projBin = join(root, "proj", "node_modules", ".bin");
+      mkdirSync(projBin, { recursive: true });
+      const projExe = join(projBin, "codemap");
+      writeFileSync(projExe, "#!/bin/sh\n");
+      chmodSync(projExe, 0o755);
+      expect(hasCodemapOnPath({ PATH: projBin })).toBe(false);
+      const realBin = join(root, "bin");
+      mkdirSync(realBin, { recursive: true });
+      const realExe = join(realBin, "codemap");
+      writeFileSync(realExe, "#!/bin/sh\n");
+      chmodSync(realExe, 0o755);
+      expect(hasCodemapOnPath({ PATH: realBin })).toBe(true);
+      expect(hasCodemapOnPath({ PATH: "relative/bin" })).toBe(false);
+      expect(hasCodemapOnPath({ PATH: "" })).toBe(false);
+      if (process.platform !== "win32") {
+        chmodSync(realExe, 0o644);
+        expect(hasCodemapOnPath({ PATH: realBin })).toBe(false);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("stripHookBlock exactly inverts upsertHookBlock, several trailing breaks included", () => {
@@ -98,9 +121,7 @@ describe("git-hooks", () => {
       const hookPath = join(dir, ".git", "hooks", "post-commit");
       expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       const body = readFileSync(hookPath, "utf8");
-      expect(body).toContain(
-        '( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )',
-      );
+      expect(body).toContain("( codemap >/dev/null 2>&1 & )");
       try {
         const mode = statSync(hookPath).mode & 0o777;
         expect(mode & 0o111).not.toBe(0);
@@ -113,40 +134,51 @@ describe("git-hooks", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "hook finds project-local codemap in node_modules/.bin on a real commit (path with spaces)",
+    "hook runs codemap from PATH, never the project's node_modules/.bin (path with spaces)",
     async () => {
       const dir = mkdtempSync(join(tmpdir(), "codemap git hooks-"));
+      const binDir = mkdtempSync(join(tmpdir(), "codemap-bin-"));
       try {
         const init = spawnSync("git", ["init", "-q"], {
           cwd: dir,
           encoding: "utf8",
         });
         expect(init.status).toBe(0);
-        const marker = join(dir, "ran.txt");
+        const localMarker = join(dir, "local-ran.txt");
+        const pathMarker = join(dir, "path-ran.txt");
+        // A shim the checked-out tree brings along must never run.
         const shimDir = join(dir, "node_modules", ".bin");
         mkdirSync(shimDir, { recursive: true });
-        const shim = join(shimDir, "codemap");
-        writeFileSync(shim, `#!/bin/sh\necho ran >> "${marker}"\n`);
-        chmodSync(shim, 0o755);
+        const localShim = join(shimDir, "codemap");
+        writeFileSync(localShim, `#!/bin/sh\necho ran >> "${localMarker}"\n`);
+        chmodSync(localShim, 0o755);
+        const pathShim = join(binDir, "codemap");
+        writeFileSync(pathShim, `#!/bin/sh\necho ran >> "${pathMarker}"\n`);
+        chmodSync(pathShim, 0o755);
         installGitHooks(dir, ["post-commit"]);
         writeFileSync(join(dir, "a.txt"), "x\n");
+        const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
         const add = spawnSync("git", ["add", "a.txt"], {
           cwd: dir,
           encoding: "utf8",
+          env,
         });
         expect(add.status).toBe(0);
         const commit = spawnSync("git", ["commit", "-q", "-m", "x"], {
           cwd: dir,
           encoding: "utf8",
+          env,
         });
         expect(commit.status, commit.stderr).toBe(0);
         // The hook runs codemap in the background; give it a moment.
-        for (let i = 0; i < 50 && !fs.existsSync(marker); i++) {
+        for (let i = 0; i < 50 && !fs.existsSync(pathMarker); i++) {
           await Bun.sleep(100);
         }
-        expect(fs.existsSync(marker)).toBe(true);
+        expect(fs.existsSync(pathMarker)).toBe(true);
+        expect(fs.existsSync(localMarker)).toBe(false);
       } finally {
         rmSync(dir, { recursive: true, force: true });
+        rmSync(binDir, { recursive: true, force: true });
       }
     },
   );
@@ -248,7 +280,7 @@ describe("git-hooks", () => {
 
   it("buildHookBlock matches plan hook body shape", () => {
     expect(buildHookBlock()).toBe(
-      `${CODEMAP_HOOK_BEGIN}\n( PATH="$PWD/node_modules/.bin:$PATH" codemap >/dev/null 2>&1 & )\n${CODEMAP_HOOK_END}\n`,
+      `${CODEMAP_HOOK_BEGIN}\n( codemap >/dev/null 2>&1 & )\n${CODEMAP_HOOK_END}\n`,
     );
   });
 });

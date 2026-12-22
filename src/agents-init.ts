@@ -26,6 +26,7 @@ import type { AgentsInitTarget } from "./agents-init-targets";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
 import type { GitHooksInstallPlan } from "./application/git-hooks";
 import {
+  hasCodemapOnPath,
   installGitHooks,
   planGitHooksInstall,
   uninstallGitHooks,
@@ -309,11 +310,9 @@ export interface CodemapPointerSpan {
 export function findCodemapPointerSpans(content: string): {
   spans: CodemapPointerSpan[];
   broken: boolean;
-  hasMarker: boolean;
 } {
   const spans: CodemapPointerSpan[] = [];
   let broken = false;
-  let hasMarker = false;
   let openStart = -1;
   let lineStart = 0;
   for (;;) {
@@ -322,14 +321,12 @@ export function findCodemapPointerSpans(content: string): {
     const rawLine = content.slice(lineStart, lineEnd);
     const trimmed = rawLine.trim();
     if (trimmed === CODMAP_POINTER_BEGIN) {
-      hasMarker = true;
       if (openStart !== -1) {
         broken = true;
       } else {
         openStart = lineStart + rawLine.indexOf(CODMAP_POINTER_BEGIN);
       }
     } else if (trimmed === CODMAP_POINTER_END) {
-      hasMarker = true;
       if (openStart === -1) {
         broken = true;
       } else {
@@ -347,11 +344,15 @@ export function findCodemapPointerSpans(content: string): {
     lineStart = newline + 1;
   }
   if (openStart !== -1) broken = true;
-  return { spans, broken, hasMarker };
+  return { spans, broken };
 }
 
-/** Heuristic: file looks like a prior Codemap pointer file before we added markers (upgrade → single managed block). */
-function looksLikeLegacyCodemapPointer(content: string): boolean {
+/**
+ * Heuristic: file looks like a prior Codemap pointer file before we added
+ * markers (upgrade → single managed block). Install replaces such a file
+ * whole, so uninstall treats it as codemap's own text the same way.
+ */
+export function looksLikeLegacyCodemapPointer(content: string): boolean {
   const t = content.trim();
   if (t.length < 80) {
     return false;
@@ -975,6 +976,11 @@ function applyGitHooksInstall(
     console.log(
       `  ${verb} (${result.written.join(", ")}) in ${result.hooksDir}${scope}`,
     );
+    if (!hasCodemapOnPath()) {
+      console.log(
+        "  No codemap found on PATH — the hooks do nothing until codemap is installed globally (brew install stainless-code/tap/codemap or npm install -g @stainless-code/codemap); every codemap query refreshes the index anyway.",
+      );
+    }
   }
   for (const hookPath of result.madeExecutable) {
     console.log(`  Made ${hookPath} executable so Git runs it`);
@@ -1033,6 +1039,9 @@ export async function runAgentsInit(
       console.log(
         `  Left hooks folder outside the project untouched: ${skipped}`,
       );
+    }
+    for (const skipped of result.skippedLinks) {
+      console.log(`  Left linked hook untouched: ${skipped}`);
     }
     const targetsOk = applyMaybeAgentsInitTargetsOnExisting(
       options,
