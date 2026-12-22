@@ -881,12 +881,13 @@ function bindingRows<T>(
   const rows: T[] = [];
   for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
     const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
-    const found = db
-      .query<T>(
-        `${sql} AND ${fileColumn} IN (${chunk.map(() => "?").join(",")})${order}`,
-      )
-      .all(...chunk);
-    for (const row of found) rows.push(row);
+    rows.push(
+      ...db
+        .query<T>(
+          `${sql} AND ${fileColumn} IN (${chunk.map(() => "?").join(",")})${order}`,
+        )
+        .all(...chunk),
+    );
   }
   return rows;
 }
