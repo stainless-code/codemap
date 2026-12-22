@@ -48,6 +48,59 @@ export interface RenameSource {
 
 const PARSED_EXTENSIONS = /\.[cm]?[jt]sx?$/;
 
+/** Same language rules as the indexer: plain JavaScript may carry JSX. */
+function parseProgram(file: string, text: string) {
+  const extension = extname(file).toLowerCase();
+  const parseAs = (lang: "ts" | "tsx" | "js" | "jsx") =>
+    parseSync(file, text, { lang, preserveParens: false });
+  if (extension === ".tsx") return parseAs("tsx");
+  if (/^\.[cm]?ts$/.test(extension)) return parseAs("ts");
+  if (extension === ".jsx") return parseAs("jsx");
+  const plain = parseAs("js");
+  if (plain.errors.length === 0) return plain;
+  const jsx = parseAs("jsx");
+  return jsx.errors.length === 0 ? jsx : plain;
+}
+
+export function parseSource(
+  file: string,
+  text: string,
+): RenameSource | undefined {
+  if (!PARSED_EXTENSIONS.test(file)) return undefined;
+  const { program, comments, errors } = parseProgram(file, text);
+  const lineMap = buildLineMap(text);
+  const offsetOf = (line: number, column: number) =>
+    (lineMap[line - 1] ?? 0) + column;
+  return {
+    text,
+    program,
+    comments,
+    hasErrors: errors.length > 0,
+    lineOf: (offset) => offsetToLine(lineMap, offset),
+    offsetOf,
+    declarationContext(line, column) {
+      const offset = offsetOf(line, column);
+      let node: AstNode | undefined = isAstNode(program) ? program : undefined;
+      while (node) {
+        if (
+          node.type === "TSParameterProperty" &&
+          isAstNode(node.parameter) &&
+          node.parameter.start === offset
+        ) {
+          return "parameter-property";
+        }
+        if (node.type === "TSModuleDeclaration" && node.kind === "global") {
+          return "global";
+        }
+        node = childNodes(node).find(
+          (child) => child.start <= offset && offset < child.end,
+        );
+      }
+      return undefined;
+    },
+  };
+}
+
 /** Reads and parses project files on demand, each one once. */
 export function createSourceReader(projectRoot: string) {
   const texts = new Map<string, string | undefined>();
@@ -66,52 +119,7 @@ export function createSourceReader(projectRoot: string) {
 
   const parse = (file: string): RenameSource | undefined => {
     const text = textOf(file);
-    if (text === undefined || !PARSED_EXTENSIONS.test(file)) return undefined;
-    const extension = extname(file).toLowerCase();
-    const { program, comments, errors } = parseSync(file, text, {
-      lang:
-        extension === ".tsx"
-          ? "tsx"
-          : /^\.[cm]?ts$/.test(extension)
-            ? "ts"
-            : extension === ".jsx"
-              ? "jsx"
-              : "js",
-      preserveParens: false,
-    });
-    const lineMap = buildLineMap(text);
-    const offsetOf = (line: number, column: number) =>
-      (lineMap[line - 1] ?? 0) + column;
-    return {
-      text,
-      program,
-      comments,
-      hasErrors: errors.length > 0,
-      lineOf: (offset) => offsetToLine(lineMap, offset),
-      offsetOf,
-      declarationContext(line, column) {
-        const offset = offsetOf(line, column);
-        let node: AstNode | undefined = isAstNode(program)
-          ? program
-          : undefined;
-        while (node) {
-          if (
-            node.type === "TSParameterProperty" &&
-            isAstNode(node.parameter) &&
-            node.parameter.start === offset
-          ) {
-            return "parameter-property";
-          }
-          if (node.type === "TSModuleDeclaration" && node.kind === "global") {
-            return "global";
-          }
-          node = childNodes(node).find(
-            (child) => child.start <= offset && offset < child.end,
-          );
-        }
-        return undefined;
-      },
-    };
+    return text === undefined ? undefined : parseSource(file, text);
   };
 
   return {

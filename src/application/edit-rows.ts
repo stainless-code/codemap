@@ -3,6 +3,8 @@ import { hashContent } from "../hash";
 import { readUtf8WithinProjectRoot } from "../path-containment";
 import { getProjectRoot } from "../runtime";
 import { getQueryRecipeCatalogEntry } from "./query-recipes";
+import { childNodes, isAstNode, parseSource } from "./rename-source";
+import type { AstNode } from "./rename-source";
 
 export interface HydrateEditRowsOpts {
   recipeId?: string | null | undefined;
@@ -10,7 +12,11 @@ export interface HydrateEditRowsOpts {
   root?: string;
 }
 
-type EditRecipe = "stale-imports" | "add-jsdoc-deprecated";
+type EditRecipe =
+  | "stale-imports"
+  | "add-jsdoc-deprecated"
+  | "migrate-import-source"
+  | "replace-marker-kind";
 
 interface ImportSpecifier {
   kind: "named" | "default";
@@ -27,11 +33,15 @@ interface LineInfo {
 const EDIT_RECIPES: ReadonlySet<string> = new Set([
   "stale-imports",
   "add-jsdoc-deprecated",
+  "migrate-import-source",
+  "replace-marker-kind",
 ]);
 
 const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
   "stale-imports": ["edit_kind", "edit_payload"],
   "add-jsdoc-deprecated": ["edit_kind", "edit_column_start", "edit_prefix"],
+  "migrate-import-source": ["before_pattern"],
+  "replace-marker-kind": ["column_start"],
 };
 
 const STALE_BEFORE = "\u0000codemap-stale-row";
@@ -409,6 +419,73 @@ function staleImportsAfter(
   return after;
 }
 
+interface SourcePlace {
+  line: number;
+  column: number;
+}
+
+/** Module names of `import` and `require`, by the line of the statement. */
+function findImportSources(
+  filePath: string,
+  text: string,
+): Map<string, SourcePlace[]> {
+  const places = new Map<string, SourcePlace[]>();
+  const source = parseSource(filePath, text);
+  if (!source || !isAstNode(source.program)) return places;
+  const add = (statement: AstNode, name: unknown) => {
+    if (!isAstNode(name) || typeof name.value !== "string") return;
+    const key = `${source.lineOf(statement.start)}:${name.value}`;
+    const line = source.lineOf(name.start);
+    const place = { line, column: name.start + 1 - source.offsetOf(line, 0) };
+    places.set(key, [...(places.get(key) ?? []), place]);
+  };
+  const visit = (node: AstNode) => {
+    if (node.type === "ImportDeclaration") add(node, node.source);
+    if (
+      node.type === "CallExpression" &&
+      isAstNode(node.callee) &&
+      node.callee.name === "require" &&
+      Array.isArray(node.arguments) &&
+      node.arguments.length === 1
+    ) {
+      add(node, node.arguments[0]);
+    }
+    childNodes(node).forEach(visit);
+  };
+  visit(source.program);
+  return places;
+}
+
+/** Where a stylesheet's `@import` on this line names the file, when it is clear. */
+function findStylesheetSource(
+  text: string,
+  line: number,
+  name: string,
+): SourcePlace | undefined {
+  const content = lineAt(text, line)?.text ?? "";
+  const quoted = ['"', "'"].flatMap((quote) =>
+    content.split(`${quote}${name}${quote}`).length === 2
+      ? [content.indexOf(`${quote}${name}${quote}`) + 1]
+      : [],
+  );
+  const [column] = quoted;
+  return quoted.length === 1 && column !== undefined
+    ? { line, column }
+    : undefined;
+}
+
+/** In code only a comment holds a marker: `const TODO = 1` is a name. */
+function createMarkerFilter(filePath: string, text: string) {
+  const source = parseSource(filePath, text);
+  return (line: number, column: number): boolean => {
+    if (!source) return true;
+    const offset = source.offsetOf(line, column);
+    return source.comments.some(
+      (comment) => comment.start <= offset && offset < comment.end,
+    );
+  };
+}
+
 /** Fill hydrated edit rows from indexed files and current disk source, keyed by recipe. */
 export function hydrateEditRows<T>(
   rows: T[],
@@ -423,6 +500,11 @@ export function hydrateEditRows<T>(
   const files = new Map<
     string,
     { kind: "source"; source: string; hash: string } | { kind: "other" }
+  >();
+  const importSources = new Map<string, Map<string, SourcePlace[]>>();
+  const markerFilters = new Map<
+    string,
+    ReturnType<typeof createMarkerFilter>
   >();
   const out: T[] = [];
 
@@ -471,6 +553,34 @@ export function hydrateEditRows<T>(
         const line = lineAt(file.source, lineStart)?.text;
         out.push(conflictRow(row, lineStart, line) as T);
       }
+      continue;
+    }
+    if (recipe === "replace-marker-kind") {
+      let isMarker = markerFilters.get(filePath);
+      if (!isMarker) {
+        isMarker = createMarkerFilter(filePath, file.source);
+        markerFilters.set(filePath, isMarker);
+      }
+      if (isMarker(lineStart, Number(row.column_start))) out.push(entry);
+      continue;
+    }
+    if (recipe === "migrate-import-source") {
+      let sources = importSources.get(filePath);
+      if (!sources) {
+        sources = findImportSources(filePath, file.source);
+        importSources.set(filePath, sources);
+      }
+      const name = String(row.before_pattern);
+      const place =
+        sources.get(`${lineStart}:${name}`)?.shift() ??
+        findStylesheetSource(file.source, lineStart, name);
+      out.push({
+        ...row,
+        line_start: place?.line ?? lineStart,
+        line_end: place?.line ?? lineStart,
+        // Column 0 never holds a module name, so apply refuses the row.
+        column_start: place?.column ?? 0,
+      } as T);
       continue;
     }
     const lineInfo = lineAt(file.source, lineStart);

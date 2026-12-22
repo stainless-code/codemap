@@ -5,11 +5,11 @@ params:
   - name: symbol
     type: string
     required: true
-    description: Deprecated callee / import specifier name to rewrite.
+    description: Name of the deprecated symbol.
   - name: replacement
     type: string
     required: true
-    description: Replacement identifier text at call/import sites (e.g. Date.now).
+    description: New name (`clock`) or path (`Date.now`).
   - name: in_file
     type: string
     required: false
@@ -18,11 +18,11 @@ params:
     type: boolean
     required: false
     default: true
-    description: When true (default), only run when the symbol has @deprecated in doc_comment.
+    description: When true (default), the symbol must have @deprecated in its doc comment.
 actions:
   - type: migrate-deprecated
     auto_fixable: false
-    description: Rewrite call sites and direct import specifiers away from a deprecated symbol.
+    description: Change the imports and uses of a deprecated symbol to its replacement.
     command: codemap apply migrate-deprecated --params symbol={{symbol}},replacement={{replacement}} --dry-run --force
 ---
 
@@ -38,15 +38,31 @@ codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --dry-
 codemap apply migrate-deprecated --params symbol=now,replacement=Date.now,require_deprecated=false --dry-run --force
 ```
 
-## v1 scope
+## What it changes
 
-- **Call sites** — `calls` where `callee_name = symbol` (`provenance` ast-only).
-- **Direct imports** — simple binding renames only (`replacement` must be a single identifier — no `.`); member-style replacements (`Date.now`) emit **call_site** rows only.
-- Does not rewrite barrel-only consumers (use `rename-preview` `barrel_import_rows`) or JSDoc text (use `deprecated-usages`).
+Each row names an exact column and a whole name, so `nowish` stays as it is when you migrate `now`.
 
-## Caveats
+- **A plain name** (`replacement=clock`): the import, and every use behind it. `import { now as n }` becomes `import { clock as n }`, `{ now }` becomes `{ now: clock }`, `L.now()` becomes `L.clock()`. Your replacement must be exported from the same file as the old symbol. codemap doesn't check that, your compiler does.
+- **A path** (`replacement=Date.now`): every use, also behind an alias, a default import or a namespace. The import stays. Remove it with [`stale-imports`](./stale-imports.md).
+- If a file already imports the replacement, only the uses change, and the old import stays.
 
-- Substring replace on the line (same as `rename-preview`) — ambiguous when `symbol` appears twice on one line.
-- `replacement` is identifier text, not a full expression rewrite — pass `Date.now` for `now()` call sites.
-- Set `require_deprecated=false` only when intentionally migrating a symbol not yet tagged `@deprecated`.
-- With `require_deprecated=true` (default), call sites must bind to a `@deprecated` definition in `deprecated_targets` — not merely share the name globally.
+The deprecated declaration, the uses inside it and its exports stay. The replacement stays too, so `clock() { return now(); }` never calls itself.
+
+## What it leaves alone
+
+`codemap apply` names file and line of these places in `skipped_uses` (also in the terminal, over MCP and HTTP). `codemap query` only returns the edits.
+
+- Files where the new name already means something else, or that export the old name (`import { now }` + `export { now }`). Such a file is left whole.
+- Default imports, when the replacement is a plain name.
+- `export { now } from "./a"` in a barrel that does not export the replacement, and the imports through it.
+- Uses in the deprecated file itself, when the replacement is not declared or imported there.
+- Uses right in a `namespace` block, and the dynamic uses that [`rename-preview`](./rename-preview.md) lists.
+
+## What stops it
+
+`codemap apply` changes nothing and says why when
+
+- the replacement is not a name (`clock`) or a path (`Date.now`);
+- no top-level symbol with this name is `@deprecated`. With `require_deprecated=false` every exported symbol with this name counts;
+- another declaration with the same name in the same file is not `@deprecated` (`const T` + `type T`). One import names both. `require_deprecated=false` migrates both;
+- it is a class member. codemap can't find every use of those.

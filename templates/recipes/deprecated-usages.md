@@ -31,7 +31,7 @@ codemap apply deprecated-usages --params symbol=now,replacement_message="Use Dat
 
 ## Line anchor
 
-Computes the file line from `symbols.line_start` and newline offsets inside `doc_comment` (block comment immediately above the definition). Fails apply if the on-disk comment drifted from indexed `doc_comment`.
+Computes the file line from `symbols.line_start` and newline offsets inside `doc_comment` (block comment immediately above the definition). `codemap apply` refuses the row when that line does not hold the comment, for example for a comment on one line (`/** @deprecated … */`).
 
 ## Pairing
 

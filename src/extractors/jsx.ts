@@ -7,7 +7,6 @@ import type {
   JSXChild,
   JSXElement,
   JSXElementName,
-  JSXIdentifier,
   JSXFragment,
   JSXOpeningElement,
   JSXOpeningFragment,
@@ -39,7 +38,7 @@ export interface ParsedJsxElement {
 
 export interface ParsedJsxAttribute {
   element_local_id: number;
-  name: string | JSXIdentifier;
+  name: string;
   line: number;
   column_start: number;
   column_end: number;
@@ -154,7 +153,10 @@ export const jsxExtractor: TierExtractor = {
           continue;
         }
         if (attr.type !== "JSXAttribute") continue;
-        const name = attr.name?.name ?? "";
+        const name =
+          attr.name.type === "JSXNamespacedName"
+            ? `${attr.name.namespace.name}:${attr.name.name.name}`
+            : attr.name.name;
         const tokenStart = attr.name?.start ?? attr.start;
         const tokenEnd = attr.name?.end ?? attr.end;
         const line = offsetToLine(lineMap, tokenStart);

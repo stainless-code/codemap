@@ -34,12 +34,12 @@ codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-
 codemap apply migrate-jsx-prop --params old_name=data-id,new_name=data-testid --dry-run
 ```
 
-## Apply patterns
+## What it changes
 
-- `expression` / `string` values — `name=` / `new_name=` (avoids bare `id`-style collisions).
-- `boolean` shorthand — leading-space ` name` token.
-- Skips spread pseudo-attributes (`…spread`).
+- The attribute with exactly this name, at its exact column. `id` never touches `data-id`, `xlink:id` or a string that contains `id=`. Several attributes on one line and tags over several lines work.
+- An element that already has the new attribute is left alone. `codemap apply` lists it in `skipped_uses`.
+- Attribute values, spreads (`{...props}`) and the prop's declaration in the component stay as they are.
 
-Pair read-only discovery with `find-jsx-usages` + `jsx_attributes` SQL. Does not rewrite attribute values or string literals inside expressions.
+Find the attributes first with `find-jsx-usages` and `jsx_attributes` SQL.
 
-`auto_fixable: false` — preview before `--force`.
+`auto_fixable: false`: preview before `--force`.

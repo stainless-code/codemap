@@ -51,8 +51,7 @@ export function persistJsxElementsAndAttributes(
     if (elementId == null) continue;
     attrRows.push({
       element_id: elementId,
-      // Namespaced attributes historically carry the nested JSXIdentifier object.
-      name: attr.name as unknown as string,
+      name: attr.name,
       line: attr.line,
       column_start: attr.column_start,
       column_end: attr.column_end,

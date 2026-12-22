@@ -6,7 +6,8 @@
     "before_pattern": "~/api/client",
     "after_pattern": "~/api/client-v2",
     "location_kind": "import_source",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 30
   },
   {
     "file_path": "src/consumer.ts",
@@ -15,6 +16,7 @@
     "before_pattern": "~/api/client",
     "after_pattern": "~/api/client-v2",
     "location_kind": "import_source",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "column_start": 49
   }
 ]

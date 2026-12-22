@@ -9,7 +9,8 @@ marker_rows AS (
     p.from_kind AS before_pattern,
     p.to_kind AS after_pattern,
     'marker' AS location_kind,
-    0 AS chain_depth
+    0 AS chain_depth,
+    m.column_start
   FROM markers m
   CROSS JOIN params p
   WHERE m.kind = p.from_kind
@@ -17,4 +18,4 @@ marker_rows AS (
 )
 SELECT *
 FROM marker_rows
-ORDER BY file_path, line_start;
+ORDER BY file_path, line_start, column_start;

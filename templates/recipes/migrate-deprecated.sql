@@ -1,65 +1,366 @@
 WITH params(symbol, replacement, in_file, require_deprecated) AS (
   SELECT ?, ?, ?, ?
 ),
-deprecated_targets AS (
-  SELECT s.id, s.name, s.file_path, s.line_start
-  FROM symbols s
-  CROSS JOIN params p
-  WHERE s.name = p.symbol
-    AND (
-      p.require_deprecated IS NULL
-      OR p.require_deprecated = 0
-      OR s.doc_comment LIKE '%@deprecated%'
-    )
+-- `Date.now` is a path: it needs no import, so every use can take it. A plain
+-- name replaces the import specifier too, and the uses behind that import.
+wanted AS (
+  SELECT
+    *,
+    instr(replacement, '.') > 0 AS is_path,
+    CASE instr(replacement, '.')
+      WHEN 0 THEN replacement
+      ELSE substr(replacement, 1, instr(replacement, '.') - 1)
+    END AS root
+  FROM params
+  WHERE length(replacement) > 0 AND replacement != symbol
 ),
-call_rows AS (
-  SELECT DISTINCT
-    c.file_path,
-    c.line_start,
-    c.line_start AS line_end,
-    p.symbol AS before_pattern,
-    p.replacement AS after_pattern,
-    'call_site' AS location_kind,
-    0 AS chain_depth
-  FROM calls c
-  CROSS JOIN params p
-  WHERE c.callee_name = p.symbol
-    AND (c.provenance IS NULL OR c.provenance = 'ast')
-    AND (p.in_file IS NULL OR c.file_path LIKE p.in_file || '%')
+-- Declarations at the top of a file. One import names all declarations with
+-- the same name (`const T` + `type T`), so all of them must be deprecated.
+targets AS MATERIALIZED (
+  SELECT s.id, s.name, s.file_path, s.line_start, s.line_end
+  FROM symbols s
+  JOIN wanted w ON s.name = w.symbol
+  WHERE s.scope_local_id = 0
+    AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
+    AND CASE
+      WHEN w.require_deprecated = 0 THEN
+        s.is_exported = 1 OR s.doc_comment LIKE '%@deprecated%'
+      ELSE NOT EXISTS (
+        SELECT 1
+        FROM symbols o
+        WHERE o.file_path = s.file_path
+          AND o.name = s.name
+          AND o.scope_local_id = 0
+          AND o.kind NOT IN ('method', 'property', 'getter', 'setter')
+          AND COALESCE(o.doc_comment, '') NOT LIKE '%@deprecated%'
+      )
+    END
+),
+-- Files to import the symbol from under its own name: its own file and the
+-- barrels that lead to it. For a plain name a barrel must export the
+-- replacement too, or its importers would lose the import.
+published(file_path, hops) AS (
+  SELECT e.file_path, 0
+  FROM targets t
+  JOIN exports e ON e.file_path = t.file_path AND e.name = t.name
+  WHERE e.is_re_export = 0
+    AND COALESCE(e.re_export_imported_name, e.name) = t.name
+  UNION
+  SELECT rec.from_file, rec.hops
+  FROM re_export_chains rec
+  JOIN wanted w ON rec.from_name = w.symbol AND rec.to_name = w.symbol
+  WHERE rec.to_file IN (SELECT file_path FROM targets)
     AND (
-      p.require_deprecated IS NULL
-      OR p.require_deprecated = 0
+      w.is_path
       OR EXISTS (
         SELECT 1
-        FROM deprecated_targets dt
-        JOIN bindings b ON b.resolved_symbol_id = dt.id
-        JOIN "references" r ON r.id = b.reference_id
-        WHERE r.file_path = c.file_path
-          AND r.line_start = c.line_start
-          AND r.name = p.symbol
+        FROM exports x
+        WHERE x.file_path = rec.from_file AND x.name = w.replacement
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM re_export_chains o
+        WHERE o.from_file = rec.from_file AND o.from_name = w.replacement
       )
     )
 ),
+-- What the replacement means in the files that declare or publish the symbol.
+replacement_symbols(id) AS (
+  SELECT s.id
+  FROM symbols s
+  JOIN wanted w ON s.name = w.root
+  WHERE s.scope_local_id = 0
+    AND s.file_path IN (SELECT file_path FROM targets)
+  UNION
+  SELECT b.resolved_symbol_id
+  FROM "references" r
+  JOIN wanted w ON r.name = w.root
+  JOIN bindings b ON b.reference_id = r.id
+  WHERE b.resolution_kind = 'imported'
+    AND b.resolved_symbol_id IS NOT NULL
+    AND r.file_path IN (SELECT file_path FROM targets)
+  UNION
+  SELECT s.id
+  FROM published pub
+  CROSS JOIN wanted w
+  JOIN re_export_chains rec
+    ON rec.from_file = pub.file_path AND rec.from_name = w.root
+  JOIN symbols s
+    ON s.file_path = rec.to_file
+   AND s.name = rec.to_name
+   AND s.scope_local_id = 0
+),
+import_uses AS MATERIALIZED (
+  SELECT isp.*, pub.hops
+  FROM published pub
+  JOIN imports i ON i.resolved_path = pub.file_path
+  JOIN import_specifiers isp ON isp.import_id = i.id
+  JOIN wanted w ON isp.imported_name = w.symbol
+  WHERE isp.kind = 'named'
+),
+-- Files that already import the replacement: their old import stays.
+has_replacement AS MATERIALIZED (
+  SELECT isp.file_path
+  FROM import_specifiers isp
+  JOIN wanted w ON isp.local_name = w.replacement
+  JOIN "references" r
+    ON r.file_path = isp.file_path
+   AND r.line_start = isp.line
+   AND r.column_start = isp.column_start
+  JOIN bindings b ON b.reference_id = r.id
+  WHERE b.resolved_symbol_id IN (SELECT id FROM replacement_symbols)
+    AND (
+      isp.is_type_only = 0
+      OR NOT EXISTS (
+        SELECT 1
+        FROM import_uses u
+        WHERE u.file_path = isp.file_path AND u.is_type_only = 0
+      )
+    )
+),
+-- Uses right in a `namespace N { … }`: one may be an `export { now }` in it.
+namespace_uses AS (
+  SELECT r.id, r.file_path, r.name
+  FROM scopes sc
+  JOIN "references" r
+    ON r.file_path = sc.file_path AND r.scope_local_id = sc.local_id
+  WHERE sc.kind = 'namespace' AND r.kind != 'member'
+),
+-- Bare uses of the replacement would mean something else in these files.
+blocked AS MATERIALIZED (
+  SELECT s.file_path
+  FROM symbols s
+  JOIN wanted w ON s.name = w.root
+  WHERE s.kind NOT IN ('method', 'property', 'getter', 'setter')
+    AND (
+      s.scope_local_id != 0
+      OR s.file_path NOT IN (SELECT file_path FROM targets)
+    )
+  UNION
+  SELECT r.file_path
+  FROM "references" r
+  JOIN wanted w ON r.name = w.root
+  WHERE r.unindexed_scope_local_id IS NOT NULL AND r.kind != 'member'
+  UNION
+  SELECT u.file_path
+  FROM import_uses u
+  JOIN wanted w ON u.local_name = w.symbol
+  WHERE w.is_path = 0
+    AND u.file_path NOT IN (SELECT file_path FROM has_replacement)
+    AND (
+      EXISTS (
+        SELECT 1
+        FROM "references" r
+        WHERE r.file_path = u.file_path
+          AND r.name = w.replacement
+          AND r.kind != 'member'
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM import_specifiers o
+        WHERE o.file_path = u.file_path AND o.local_name = w.replacement
+      )
+      -- `export { now }` of an import: the file would lose that export.
+      OR EXISTS (
+        SELECT 1
+        FROM exports e
+        WHERE e.file_path = u.file_path
+          AND e.name = w.symbol
+          AND e.is_re_export = 1
+          AND e.local_line = u.line
+          AND e.local_column = u.column_start
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM namespace_uses n
+        WHERE n.file_path = u.file_path AND n.name = w.symbol
+      )
+    )
+  UNION
+  -- A lowercase JSX tag is an HTML element.
+  SELECT r.file_path
+  FROM "references" r
+  JOIN wanted w ON r.name = w.symbol
+  WHERE r.kind = 'jsx'
+    AND w.is_path = 0
+    AND substr(w.replacement, 1, 1) GLOB '[a-z]'
+),
+-- `imported_*` is the `now` in `import { now as n }`. A self-aliased specifier
+-- (`now as now`) carries two tokens; the second branch is the local one.
 import_rows AS (
-  SELECT DISTINCT
-    i.file_path,
-    i.line_number AS line_start,
-    i.line_number AS line_end,
-    p.symbol AS before_pattern,
-    p.replacement AS after_pattern,
+  SELECT
+    u.file_path,
+    COALESCE(u.imported_line, u.line) AS line_start,
+    COALESCE(u.imported_column, u.column_start) AS column_start,
     'import_specifier' AS location_kind,
-    0 AS chain_depth
-  FROM imports i
-  JOIN json_each(i.specifiers) spec ON spec.value = p.symbol
-  JOIN deprecated_targets t ON t.file_path = i.resolved_path
-  CROSS JOIN params p
-  WHERE (p.in_file IS NULL OR i.file_path LIKE p.in_file || '%')
-    AND instr(p.replacement, '.') = 0
-    AND length(trim(p.replacement)) > 0
+    u.hops AS chain_depth,
+    w.symbol AS before_pattern,
+    w.replacement AS after_pattern
+  FROM import_uses u
+  CROSS JOIN wanted w
+  WHERE w.is_path = 0
+    AND (
+      u.local_name != w.symbol
+      OR (
+        u.file_path NOT IN (SELECT file_path FROM blocked)
+        AND u.file_path NOT IN (SELECT file_path FROM has_replacement)
+      )
+    )
+  UNION
+  SELECT
+    u.file_path, u.line, u.column_start, 'import_specifier', u.hops, w.symbol, w.replacement
+  FROM import_uses u
+  JOIN wanted w ON u.local_name = w.symbol
+  WHERE w.is_path = 0
+    AND u.file_path NOT IN (SELECT file_path FROM blocked)
+    AND u.file_path NOT IN (SELECT file_path FROM has_replacement)
+),
+-- `L.now` behind `import * as L`. See `rename-preview.sql` for how the receiver
+-- is matched: it must be the import itself, right before the member.
+namespace_member_rows AS (
+  SELECT
+    m.file_path,
+    m.line_start,
+    recv.column_start,
+    'namespace_member',
+    pub.hops,
+    recv.name || CASE m.column_start - recv.column_end WHEN 1 THEN '.' ELSE '?.' END
+      || w.symbol,
+    CASE
+      WHEN w.is_path THEN ''
+      WHEN m.column_start - recv.column_end = 1 THEN recv.name || '.'
+      ELSE recv.name || '?.'
+    END || w.replacement
+  FROM published pub
+  JOIN imports i ON i.resolved_path = pub.file_path
+  JOIN import_specifiers isp ON isp.import_id = i.id AND isp.kind = 'namespace'
+  CROSS JOIN wanted w
+  JOIN "references" m ON m.name = w.symbol AND m.file_path = isp.file_path
+  JOIN "references" recv
+    ON recv.file_path = m.file_path
+   AND recv.line_start = m.line_start
+   AND recv.scope_local_id = m.scope_local_id
+   AND recv.kind != 'member'
+   AND recv.name = isp.local_name
+   AND m.column_start - recv.column_end IN (1, 2)
+  JOIN bindings rb ON rb.reference_id = recv.id AND rb.resolution_kind = 'imported'
+  WHERE m.kind = 'member'
+    AND (m.column_start - recv.column_end = 1 OR m.is_optional_member = 1)
+    AND (w.is_path = 0 OR m.file_path NOT IN (SELECT file_path FROM blocked))
+),
+use_rows AS (
+  SELECT
+    r.file_path,
+    r.line_start,
+    r.column_start,
+    CASE
+      WHEN EXISTS (
+        SELECT 1
+        FROM calls c
+        WHERE c.file_path = r.file_path
+          AND c.line_start = r.line_start
+          AND c.column_start = r.column_start
+          AND c.callee_name = r.name
+          AND (c.provenance IS NULL OR c.provenance = 'ast')
+      ) THEN 'call_site'
+      ELSE 'reference'
+    END,
+    0,
+    r.name,
+    -- `{ now }` is a key and a value. Only the value changes.
+    CASE r.is_shorthand WHEN 1 THEN r.name || ': ' ELSE '' END || w.replacement
+  FROM targets t
+  CROSS JOIN wanted w
+  JOIN bindings b ON b.resolved_symbol_id = t.id
+  JOIN "references" r ON r.id = b.reference_id
+  WHERE r.file_path NOT IN (SELECT file_path FROM blocked)
+    AND r.id NOT IN (SELECT id FROM namespace_uses)
+    AND NOT EXISTS (
+      SELECT 1
+      FROM import_specifiers isp
+      WHERE isp.file_path = r.file_path
+        AND (
+          (isp.line = r.line_start AND isp.column_start = r.column_start)
+          OR (isp.imported_line = r.line_start AND isp.imported_column = r.column_start)
+        )
+    )
+    -- Exports keep the old name, and `export { Date.now as x }` is no code.
+    AND NOT EXISTS (
+      SELECT 1
+      FROM exports e
+      WHERE e.file_path = r.file_path
+        AND (
+          (e.line_start = r.line_start AND e.column_start = r.column_start)
+          OR (
+            r.file_path = t.file_path
+            AND e.local_line = r.line_start
+            AND e.local_column = r.column_start
+          )
+          OR (
+            w.is_path
+            AND e.is_re_export = 1
+            AND e.local_line IS NOT NULL
+            AND e.line_start = r.line_start
+            AND e.column_start > r.column_start
+          )
+        )
+    )
+    AND CASE
+      WHEN r.file_path = t.file_path THEN
+        r.line_start NOT BETWEEN t.line_start AND t.line_end
+        -- `clock() { return now(); }` would call itself.
+        AND NOT EXISTS (
+          SELECT 1
+          FROM symbols s
+          WHERE s.file_path = r.file_path
+            AND s.name = w.root
+            AND s.scope_local_id = 0
+            AND r.line_start BETWEEN s.line_start AND s.line_end
+        )
+        AND (
+          w.is_path
+          OR EXISTS (
+            SELECT 1
+            FROM symbols s
+            WHERE s.file_path = r.file_path
+              AND s.name = w.replacement
+              AND s.scope_local_id = 0
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM import_specifiers isp
+            WHERE isp.file_path = r.file_path AND isp.local_name = w.replacement
+          )
+        )
+      ELSE
+        w.is_path
+        OR (
+          r.name = w.symbol
+          AND EXISTS (
+            SELECT 1
+            FROM import_uses u
+            WHERE u.file_path = r.file_path AND u.local_name = r.name
+          )
+        )
+    END
+),
+edits AS (
+  SELECT * FROM import_rows
+  UNION
+  SELECT * FROM namespace_member_rows
+  UNION
+  SELECT * FROM use_rows
 )
-SELECT *
-FROM call_rows
-UNION ALL
-SELECT *
-FROM import_rows
-ORDER BY file_path, line_start, location_kind;
+SELECT
+  e.file_path,
+  e.line_start,
+  e.line_start AS line_end,
+  e.before_pattern,
+  e.after_pattern,
+  e.location_kind,
+  e.chain_depth,
+  e.column_start
+FROM edits e
+CROSS JOIN params p
+WHERE p.in_file IS NULL OR e.file_path LIKE p.in_file || '%'
+ORDER BY e.file_path, e.line_start, e.location_kind, e.column_start;
