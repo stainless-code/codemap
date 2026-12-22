@@ -867,6 +867,7 @@ async function refreshIndexTables(
       const targetFiles = options.files ?? [];
       if (targetFiles.length === 0) {
         churnMode = "idle";
+        churnChangedPaths = [];
         skippedIndexing = true;
         result = {
           mode: "files",
@@ -935,6 +936,7 @@ async function refreshIndexTables(
           };
         } else {
           churnMode = "idle";
+          churnChangedPaths = [];
           skippedIndexing = true;
           if (!quiet) console.log("  Index is up to date");
           result = {
@@ -1004,7 +1006,8 @@ async function refreshIndexTables(
     const churn = refreshFileChurn(db, {
       quiet,
       mode: churnChanged ? "full" : churnMode,
-      changedPaths: churnChangedPaths,
+      // An earlier run left churn out, for files that this one doesn't know.
+      changedPaths: previous?.churn ? churnChangedPaths : undefined,
       projectRoot: config.root,
       halfLifeDays: config.churn.halfLifeDays,
       since: config.churn.since,

@@ -114,6 +114,10 @@ export interface ChurnRefreshOptions {
   since?: string | null;
   churnFile?: string | null;
   mode?: ChurnRefreshMode;
+  /**
+   * Files written since the last refresh; `undefined` when that isn't known.
+   * Only with it can a refresh leave out what no new commit touched.
+   */
   changedPaths?: string[];
 }
 
@@ -268,13 +272,13 @@ export function churnConfigFingerprint(
   return `${halfLifeDays}|${since ?? ""}`;
 }
 
+/** `head` is from before the log: a commit in the meantime counts as new. */
 function stampChurnMeta(
   db: CodemapDatabase,
-  projectRoot: string,
+  head: string | null,
   halfLifeDays: number,
   since: string | null,
 ): void {
-  const head = resolveGitHead(projectRoot);
   if (head) setMeta(db, META_CHURN_INDEXED_COMMIT, head);
   setMeta(
     db,
@@ -326,8 +330,17 @@ function optionalRuntimeChurnFile(): string | null {
 }
 
 /**
+ * Git compares every changed file of every commit with every path: with 500
+ * paths and 22,000 commits that takes as long as the whole history does.
+ */
+const MAX_SCOPED_LOG_PATHS = 500;
+
+const MAX_CHURN_AGE_MS = 7 * 86_400_000;
+
+/**
  * `git log --numstat` over the project pathspec (or `scopePaths`), limited to
- * `<since>..HEAD` when `since` is set.
+ * `<since>..HEAD` when `since` is set. With many `scopePaths` it also returns
+ * other files.
  */
 function runGitNumstatLog(
   gitRootRaw: string,
@@ -336,32 +349,113 @@ function runGitNumstatLog(
   scopePaths?: string[],
   ignoresCase = false,
 ): { ok: true; stdout: string } | { ok: false; stderr: string } {
-  const pathspecArgs =
-    scopePaths !== undefined
-      ? scopePaths.map(
-          (p) =>
-            (ignoresCase ? ":(icase)" : "") +
-            indexedToGitPath(p, projectPrefix),
-        )
-      : [projectPrefix === "" || projectPrefix === "." ? "." : projectPrefix];
-  const logArgs = [
-    "log",
+  const pathspecs =
+    scopePaths === undefined || scopePaths.length > MAX_SCOPED_LOG_PATHS
+      ? [projectPathspec(projectPrefix)]
+      : scopePaths.flatMap((path) => {
+          const gitPath = indexedToGitPath(path, projectPrefix);
+          if (!ignoresCase) return [`:(literal)${gitPath}`];
+          // Git can hold an accent in another form than the disk.
+          const forms = new Set([
+            gitPath,
+            gitPath.normalize("NFC"),
+            gitPath.normalize("NFD"),
+          ]);
+          return [...forms].map((form) => `:(icase,literal)${form}`);
+        });
+  return runGitLog(gitRootRaw, pathspecs, [
     "--numstat",
     "--format=COMMIT %H %ct",
-    ...(since ? [`${since}..HEAD`] : []),
-    "--",
-    ...pathspecArgs,
-  ];
-  const log = spawnSync("git", logArgs, {
-    cwd: gitRootRaw,
-    env: gitSpawnEnv(),
-    encoding: "utf-8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
+    since ? `${since}..HEAD` : "HEAD",
+  ]);
+}
+
+function projectPathspec(projectPrefix: string): string {
+  return projectPrefix === "" ? "." : `:(literal)${projectPrefix}`;
+}
+
+function runGitLog(
+  cwd: string,
+  pathspecs: string[],
+  args: string[],
+): { ok: true; stdout: string } | { ok: false; stderr: string } {
+  const log = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.quotepath=off",
+      "log",
+      // A log of a few paths can't tell a rename from a new file. All logs have
+      // to count it the same way.
+      "--no-renames",
+      // Without it Git skips the side of a merge that ended with the same files.
+      "--full-history",
+      ...args,
+      // Windows allows 32,767 characters in a command.
+      "--stdin",
+    ],
+    {
+      cwd,
+      env: gitSpawnEnv(),
+      encoding: "utf-8",
+      input: ["--", ...pathspecs, ""].join("\n"),
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
   if (log.status !== 0) {
     return { ok: false, stderr: log.stderr?.toString().trim() || "unknown" };
   }
   return { ok: true, stdout: log.stdout };
+}
+
+/**
+ * The indexed files that a commit since the last refresh touched, also a commit
+ * that is gone (branch switch, amend, rebase). `undefined` when only the whole
+ * history can tell.
+ */
+function pathsOfNewCommits(
+  db: CodemapDatabase,
+  projectRoot: string,
+  prevHead: string | null,
+  head: string | null,
+): string[] | undefined {
+  if (!prevHead || !head) return undefined;
+  const { oldest, others } = db
+    .query<{ oldest: string | null; others: number }>(
+      `SELECT MIN(computed_at) AS oldest, COUNT(*) FILTER (WHERE source = 'config') AS others
+       FROM file_churn WHERE source <> 'manual'`,
+    )
+    .get()!;
+  if (others > 0 || oldest === null) return undefined;
+  // The weight of a commit goes down with its age, also in untouched files.
+  if (Date.now() - Date.parse(oldest) > MAX_CHURN_AGE_MS) return undefined;
+  if (prevHead === head) return [];
+
+  const probe = probeGitWorkTree(projectRoot);
+  if (probe.kind !== "worktree") return undefined;
+  const projectPrefix = toPosix(
+    relative(resolveRealPath(probe.root), resolveRealPath(projectRoot)),
+  );
+  const log = runGitLog(
+    probe.root,
+    [projectPathspec(projectPrefix)],
+    ["--name-only", "--format=", `${prevHead}...${head}`],
+  );
+  if (!log.ok) return undefined;
+
+  const names = db.query<{ path: string }>("SELECT path FROM files").all();
+  const fold =
+    createDiskSpelling(projectRoot) === undefined
+      ? (path: string) => path
+      : foldPath;
+  const indexed = new Map(names.map(({ path }) => [fold(path), path]));
+  const touched = new Set<string>();
+  for (const line of log.stdout.split("\n")) {
+    const path = line && indexedPathFromGit(line, projectPrefix);
+    const spelled = path && indexed.get(fold(path));
+    if (spelled) touched.add(spelled);
+  }
+  return [...touched];
 }
 
 /**
@@ -377,6 +471,8 @@ export function ingestFileChurnFromGit(
     quiet?: boolean;
     /** When set, only these indexed paths are recomputed (merge, not full replace). */
     scopePaths?: string[];
+    /** The commit that `scopePaths` was made for. */
+    head?: string | null;
     /**
      * The refresh this call belongs to. Only `full` recomputed every derived
      * row, so only `full` may clear them (see the not-a-repository branch).
@@ -455,6 +551,7 @@ export function ingestFileChurnFromGit(
   const gitRoot = resolveRealPath(gitRootRaw);
   const projectPrefix = toPosix(relative(gitRoot, projectRoot));
 
+  const head = options.head ?? resolveGitHead(projectRoot);
   const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
   const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
   const log = runGitNumstatLog(
@@ -507,7 +604,7 @@ export function ingestFileChurnFromGit(
       `[churn] file_churn ${merge ? "merged" : "populated"}: ${rows.length} files (${rowCount} total)`,
     );
   }
-  stampChurnMeta(db, projectRoot, halfLife, since);
+  stampChurnMeta(db, head, halfLife, since);
   return finish({ ok: true, rowCount });
 }
 
@@ -608,7 +705,7 @@ export function refreshFileChurn(
   const storedFp = getMeta(db, META_CHURN_CONFIG_FINGERPRINT);
   if (mode === "deletions" && (storedFp === undefined || storedFp === fp)) {
     const rowCount = countFileChurn(db);
-    stampChurnMeta(db, projectRoot, halfLifeDays, since ?? null);
+    stampChurnMeta(db, head, halfLifeDays, since ?? null);
     return {
       ok: true,
       rowCount,
@@ -624,6 +721,7 @@ export function refreshFileChurn(
     churnFile: configChurnFile,
     quiet,
     mode,
+    head,
   };
 
   if (
@@ -638,6 +736,24 @@ export function refreshFileChurn(
         scopePaths: options.changedPaths,
       }),
     );
+  }
+
+  // `since` can move with HEAD (`HEAD~200`), and then every count changes.
+  if (options?.changedPaths !== undefined && storedFp === fp && !since) {
+    const touched = pathsOfNewCommits(db, projectRoot, prevHead, head);
+    if (touched !== undefined) {
+      const scopePaths = [...new Set([...options.changedPaths, ...touched])];
+      if (scopePaths.length > 0) {
+        return finish(ingestFileChurnFromGit(db, { ...base, scopePaths }));
+      }
+      stampChurnMeta(db, head, halfLifeDays, since ?? null);
+      return finish({
+        ok: true,
+        rowCount: countFileChurn(db),
+        elapsedMs: Math.round(performance.now() - t0),
+        reason: "no commit touched an indexed file",
+      });
+    }
   }
 
   return finish(ingestFileChurnFromGit(db, base));
