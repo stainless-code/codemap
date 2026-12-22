@@ -596,6 +596,22 @@ describe("codemap rename lists what it leaves alone", () => {
     );
   });
 
+  it("a module object that its file only spreads or reads from another one", async () => {
+    expect(
+      await renameAndList(
+        {
+          "a.ts": fnLib,
+          "nested.ts": 'export * as core from "./a";\n',
+          "spread.ts":
+            'import * as L from "./a";\nexport const copy = { ...L };\n',
+          "member.ts":
+            'import * as N from "./nested";\nexport const own = { m: N.core };\n',
+        },
+        scoped,
+      ),
+    ).toEqual(["member.ts:2", "spread.ts:2"]);
+  });
+
   it("no place where a module object is only read", async () => {
     expect(
       await renameAndList(
