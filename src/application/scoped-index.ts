@@ -39,6 +39,12 @@ export interface PreparedQueryScope {
    * files that mention the name are all the recipe needs.
    */
   mentionsOnly?: boolean | undefined;
+  /**
+   * Own-package imports the planner could not follow to source, filled in
+   * from the plan when the scoped index is applied (or the guard plans).
+   * The run reads it back to say `unresolved` without a full index.
+   */
+  ownPackageGaps?: string[] | undefined;
 }
 
 /**
@@ -135,6 +141,9 @@ export async function applyScopedIndex(
     autoIndex: config.autoIndex,
   });
   if (plan.mode !== "scoped") return undefined;
+  if (plan.ownPackageGaps !== undefined) {
+    scope.ownPackageGaps = plan.ownPackageGaps;
+  }
   // A deleted file under the prefix can leave rows in an index on disk, which
   // an empty write would keep; a new in-memory index has none.
   if (

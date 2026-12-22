@@ -647,12 +647,7 @@
     "jsxAttributes": [
       {
         "element_local_id": 0,
-        "name": {
-          "type": "JSXIdentifier",
-          "name": "lang",
-          "start": 34,
-          "end": 38
-        },
+        "name": "xml:lang",
         "line": 1,
         "column_start": 30,
         "column_end": 38,

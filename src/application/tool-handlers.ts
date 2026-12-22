@@ -1506,6 +1506,15 @@ async function answerAffected(
     if (!pathsResult.ok) return err(pathsResult.error);
     const changedPaths = pathsResult.paths;
 
+    const scope = buildRecipeScope("affected-tests", {
+      changed_files: joinChangedPaths(changedPaths),
+      ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
+      ...(args.test_glob_only !== undefined
+        ? { test_glob_only: args.test_glob_only }
+        : {}),
+      max_depth: affectedMaxDepth(args.max_depth) + 1,
+    });
+
     const run = (): ToolResult => {
       const result = executeAffectedTests({
         root,
@@ -1513,6 +1522,7 @@ async function answerAffected(
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
         testGlobOnly: args.test_glob_only,
+        ownPackageGaps: scope?.ownPackageGaps,
       });
       if (!result.ok) {
         return err(result.error, result.kind === "internal" ? 500 : undefined);
@@ -1524,6 +1534,7 @@ async function answerAffected(
         changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
+        ownPackageGaps: scope?.ownPackageGaps,
       });
       return ok(result.rows, result.warning, summary, result.generalWarning);
     };
@@ -1542,14 +1553,6 @@ async function answerAffected(
       );
     }
 
-    const scope = buildRecipeScope("affected-tests", {
-      changed_files: joinChangedPaths(changedPaths),
-      ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
-      ...(args.test_glob_only !== undefined
-        ? { test_glob_only: args.test_glob_only }
-        : {}),
-      max_depth: affectedMaxDepth(args.max_depth) + 1,
-    });
     return await withPreparedQuery(run, scope);
   } catch (e) {
     return indexReadErr(e);

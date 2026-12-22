@@ -290,20 +290,21 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
       opts.withSummary === true
         ? affectedMaxDepth(opts.maxDepth) + 1
         : opts.maxDepth;
+    const scope = buildRecipeScope("affected-tests", {
+      changed_files: joinChangedPaths(opts.changedPaths),
+      ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
+      ...(opts.testGlobOnly !== undefined
+        ? { test_glob_only: opts.testGlobOnly }
+        : {}),
+      ...(planDepth !== undefined ? { max_depth: planDepth } : {}),
+    });
     await readPreparedQuery(
       (freshness) => {
         reportQueryFreshness(freshness);
-        runRecipeAndPrintRows(opts);
+        runRecipeAndPrintRows(opts, scope?.ownPackageGaps);
       },
       {
-        scope: buildRecipeScope("affected-tests", {
-          changed_files: joinChangedPaths(opts.changedPaths),
-          ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
-          ...(opts.testGlobOnly !== undefined
-            ? { test_glob_only: opts.testGlobOnly }
-            : {}),
-          ...(planDepth !== undefined ? { max_depth: planDepth } : {}),
-        }),
+        scope,
         ...(opts.noAutoIndex === true ? { noAutoIndex: true } : {}),
       },
     );
@@ -332,13 +333,17 @@ function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
 }
 
 /** Execute `affected-tests` and render its rows (the body of `runAffectedCmd`). */
-function runRecipeAndPrintRows(opts: AffectedOpts): void {
+function runRecipeAndPrintRows(
+  opts: AffectedOpts,
+  ownPackageGaps?: readonly string[] | undefined,
+): void {
   const result = executeAffectedTests({
     root: getProjectRoot(),
     changedPaths: opts.changedPaths,
     testGlob: opts.testGlob,
     maxDepth: opts.maxDepth,
     testGlobOnly: opts.testGlobOnly,
+    ownPackageGaps,
   });
   if (!result.ok) {
     throw new Error(result.error);
@@ -366,6 +371,7 @@ function runRecipeAndPrintRows(opts: AffectedOpts): void {
               changedPaths: opts.changedPaths,
               maxDepth: opts.maxDepth,
               tests: rows.length,
+              ownPackageGaps,
             }),
           }
         : rows;

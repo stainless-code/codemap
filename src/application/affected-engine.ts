@@ -128,7 +128,8 @@ export function projectRelativeChangedPaths(
       const rel = projectRelativeOf(root, path);
       if (rel !== null && rel.length > 0) path = rel;
     }
-    mapped.push(spell(path));
+    // An absolute path that is left lies outside the project.
+    mapped.push(isAbsolute(path) ? path : spell(path));
   }
   return normalizeChangedPathList(mapped);
 }
@@ -427,9 +428,13 @@ function ownPackageGapEntries(
 
 /** The "some imports could not be mapped" sentence for a scan. */
 function incompleteImportWarning(unmappable: readonly string[]): string {
-  const examples = unmappable.slice(0, 3).join(", ");
-  const more =
-    unmappable.length > 3 ? `, and ${unmappable.length - 3} more` : "";
+  // Sorted and deduped so a scoped run (gaps carried from the disk scan)
+  // and a full run (gaps read from index rows) produce the same text.
+  const sorted = [...new Set(unmappable)].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  const examples = sorted.slice(0, 3).join(", ");
+  const more = sorted.length > 3 ? `, and ${sorted.length - 3} more` : "";
   return `codemap affected: some imports could not be mapped to files (${examples}${more}), so this result may be incomplete.`;
 }
 
@@ -585,6 +590,8 @@ export function executeAffectedTests(opts: {
   testGlob?: string | undefined;
   maxDepth?: number | undefined;
   testGlobOnly?: boolean | undefined;
+  /** Own-package gaps the planner carried on the scope (scoped runs). */
+  ownPackageGaps?: readonly string[] | undefined;
 }):
   | {
       ok: true;
@@ -713,7 +720,11 @@ export function executeAffectedTests(opts: {
   }
 
   const warnings: string[] = [];
-  const unmappable = [...scan.unmappable, ...ownPackageGaps];
+  const unmappable = [
+    ...scan.unmappable,
+    ...ownPackageGaps,
+    ...(opts.ownPackageGaps ?? []),
+  ];
   if (unmappable.length > 0) {
     warnings.push(incompleteImportWarning(unmappable));
   }
@@ -753,6 +764,8 @@ export function summarizeAffected(opts: {
   changedPaths: string[];
   maxDepth?: number | undefined;
   tests: number;
+  /** Own-package gaps the planner carried on the scope (scoped runs). */
+  ownPackageGaps?: readonly string[] | undefined;
 }): AffectedSummary {
   const links = testReadLinks();
   const assessment = assessTestReads(
@@ -794,7 +807,11 @@ export function summarizeAffected(opts: {
       new Set(walk.keys()),
       new Set([...scan.byAnchor.values()].flat()),
     );
-    const unmappable = [...scan.unmappable, ...ownPackageGaps];
+    const unmappable = [
+      ...scan.unmappable,
+      ...ownPackageGaps,
+      ...(opts.ownPackageGaps ?? []),
+    ];
     // A declared test counts toward the depth only when it is returned:
     // selected by a glob match, present on disk, and within the depth cap.
     if (assessment.selected.length > 0 && maxDepth >= 1) {

@@ -7,6 +7,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -232,6 +233,17 @@ it.skipIf(ignoresCase)(
     codemap(root, "--full");
     write(root, "src/A.ts", "export const upper = 2;\n");
     expectDiskSpelling(root);
+  },
+  60_000,
+);
+
+it.skipIf(process.platform === "win32")(
+  "indexes a project with a link to itself at the top",
+  () => {
+    const root = project({ "src/a.ts": "export const a = 1;\n" });
+    symlinkSync("!loop", join(root, "!loop"));
+    codemap(root, "--full");
+    expect(answers(root).files).toEqual(["src/a.ts"]);
   },
   60_000,
 );
