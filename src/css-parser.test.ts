@@ -437,6 +437,27 @@ describe("extractCssData escaped line breaks in strings", () => {
   });
 });
 
+describe("unquoted @import url()", () => {
+  const sources = (css: string) =>
+    extractCssData("/proj/styles.css", css, "styles.css").importSources.map(
+      ({ source }) => source,
+    );
+
+  it("reads a long run of unclosed url( in linear time", () => {
+    const start = performance.now();
+    expect(sources("@import url(".repeat(80_000))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("finds each closed one", () => {
+    expect(
+      sources(
+        ".a { color: red; }\n@import url(./a.css);\n@import url( ./b\\).css );\n@import url(./open.css",
+      ),
+    ).toEqual(["./a.css", "./b).css"]);
+  });
+});
+
 describe("codemap --full on a stylesheet with escapes", () => {
   it("indexes the later @import and the variable on its own line", () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-css-escapes-"));
