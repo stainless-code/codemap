@@ -936,9 +936,7 @@ function readString(
 function readDiffColumnStart(row: Record<string, unknown>): number | undefined {
   const value = row["column_start"];
   if (value === undefined || value === null) return undefined;
-  return Number.isInteger(value) && typeof value === "number" && value >= 0
-    ? value
-    : undefined;
+  return typeof value === "number" ? value : Number.NaN;
 }
 
 /** `after_pattern` may be `""` for deletions; other diff fields stay non-empty. */

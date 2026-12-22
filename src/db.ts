@@ -403,6 +403,7 @@ export function createTables(db: CodemapDatabase) {
       is_method_call INTEGER NOT NULL DEFAULT 0,
       is_constructor_call INTEGER NOT NULL DEFAULT 0,
       is_optional_chain INTEGER NOT NULL DEFAULT 0,
+      is_optional_member INTEGER NOT NULL DEFAULT 0,
       callee_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
       callee_resolution_kind TEXT CHECK (
         callee_resolution_kind IS NULL OR callee_resolution_kind IN (
@@ -1161,6 +1162,15 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
     db
       .query(
         "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
+      )
+      .all().length !== 1,
+  // Earlier v41 builds lack the optional-member call proof. SCHEMA_VERSION stays
+  // 41 because v41 is unreleased; an index built before
+  // `calls.is_optional_member` existed rebuilds once here instead of on a bump.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('calls') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
 ];
@@ -2007,6 +2017,7 @@ export interface CallRow {
   is_method_call?: number;
   is_constructor_call?: number;
   is_optional_chain?: number;
+  is_optional_member?: number;
   /** `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy ast-era rows. */
   provenance?: "ast" | "heuristic" | null;
 }
@@ -2015,8 +2026,8 @@ export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
   batchInsert(
     db,
     calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, provenance)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (c, v) =>
       v.push(
         c.file_path,
@@ -2030,6 +2041,7 @@ export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
         c.is_method_call ?? 0,
         c.is_constructor_call ?? 0,
         c.is_optional_chain ?? 0,
+        c.is_optional_member ?? 0,
         c.provenance ?? null,
       ),
   );

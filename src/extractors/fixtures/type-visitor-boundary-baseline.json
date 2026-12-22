@@ -1123,6 +1123,7 @@
         "is_method_call": 0,
         "is_constructor_call": 1,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -1137,6 +1138,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -1151,6 +1153,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -1939,6 +1942,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -1953,6 +1957,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -1967,6 +1972,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -1981,6 +1987,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -1995,6 +2002,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2009,6 +2017,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2023,6 +2032,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2037,6 +2047,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2051,6 +2062,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2065,6 +2077,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2079,6 +2092,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -2093,6 +2107,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -2989,6 +3004,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -3003,6 +3019,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -3017,6 +3034,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -3031,6 +3049,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -3045,6 +3064,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -4321,6 +4341,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -4335,6 +4356,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -4349,6 +4371,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -4363,6 +4386,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -4377,6 +4401,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -4391,6 +4416,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -4998,6 +5024,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -5012,6 +5039,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -5662,6 +5690,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -5676,6 +5705,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -5690,6 +5720,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -5704,6 +5735,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -6389,6 +6421,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6403,6 +6436,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6417,6 +6451,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6431,6 +6466,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6445,6 +6481,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6459,6 +6496,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6473,6 +6511,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -6487,6 +6526,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -7228,6 +7268,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -7393,6 +7434,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -8580,6 +8622,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -8839,6 +8882,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -8853,6 +8897,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -9085,6 +9130,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -9626,6 +9672,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -9976,6 +10023,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -10152,6 +10200,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -10643,6 +10692,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -10657,6 +10707,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -11361,6 +11412,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -11375,6 +11427,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -12111,6 +12164,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12125,6 +12179,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12139,6 +12194,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12153,6 +12209,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12167,6 +12224,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12181,6 +12239,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12195,6 +12254,7 @@
         "is_method_call": 0,
         "is_constructor_call": 1,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12209,6 +12269,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12223,6 +12284,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12237,6 +12299,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12251,6 +12314,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -12265,6 +12329,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 1,
+        "is_optional_member": 1,
         "provenance": "ast"
       },
       {
@@ -12279,6 +12344,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -13373,6 +13439,7 @@
         "is_method_call": 0,
         "is_constructor_call": 1,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13387,6 +13454,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13401,6 +13469,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13415,6 +13484,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13429,6 +13499,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13443,6 +13514,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13457,6 +13529,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -13471,6 +13544,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -14046,6 +14120,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -14496,6 +14571,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -14510,6 +14586,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -14524,6 +14601,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -14538,6 +14616,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -14552,6 +14631,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -15799,6 +15879,7 @@
         "is_method_call": 0,
         "is_constructor_call": 1,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -15813,6 +15894,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -15827,6 +15909,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -15841,6 +15924,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -18069,6 +18153,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -18083,6 +18168,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -18097,6 +18183,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -18111,6 +18198,7 @@
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -18125,6 +18213,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -18139,6 +18228,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
@@ -18486,6 +18576,7 @@
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       },
       {
@@ -18500,6 +18591,7 @@
         "is_method_call": 0,
         "is_constructor_call": 1,
         "is_optional_chain": 0,
+        "is_optional_member": 0,
         "provenance": "ast"
       }
     ],
