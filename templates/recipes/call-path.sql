@@ -2,53 +2,195 @@ WITH RECURSIVE
 params("from", "to", max_depth, via_mode) AS (
   SELECT ?, ?, COALESCE(?, 10), COALESCE(?, 'calls')
 ),
--- Hops left to "to", walked backwards. UNION keeps one row per symbol and
--- depth, so the walk grows with symbols and edges and not with paths.
-call_walk(node, hops_left) AS (
-  SELECT p."to", 0
+-- A node is a name in one file: two files can each define a `run`. A NULL file
+-- stands for every definition of the name, which only "to" can.
+-- A call leads to the definition it resolves to. An unresolved one leads to the
+-- definition in its own file. From other files it counts only when no second
+-- file defines the name, or when it is an import the index can't follow.
+-- Each arm looks its calls up by index, so that thousands of files with one name
+-- don't each read all the calls of that name. For the same reason the calls from
+-- other files are followed once per name, from a row whose file is ''.
+-- Hops left to "to", walked backwards. UNION keeps one row per node and depth,
+-- so the walk grows with symbols and edges and not with paths.
+call_walk(node, file, hops_left) AS (
+  SELECT p."to", NULL, 0
   FROM params p
   WHERE p.via_mode IN ('calls', 'all')
   UNION
-  SELECT c.caller_name, cw.hops_left + 1
+  SELECT c.caller_name, c.file_path, cw.hops_left + 1
   FROM call_walk cw
   CROSS JOIN params p
   CROSS JOIN calls c ON c.callee_name = cw.node
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+  WHERE cw.file IS NULL
+    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = cw.node)
     AND cw.hops_left + 1 < p.max_depth
     -- Only a direct self-call counts as a path from a symbol to itself.
     AND p."from" != p."to"
+  UNION
+  -- Resolved calls to any definition, under whatever name: an alias, `ns.name`.
+  SELECT c.caller_name, c.file_path, cw.hops_left + 1
+  FROM call_walk cw
+  CROSS JOIN params p
+  CROSS JOIN symbols d ON d.name = cw.node AND d.kind IN ('function', 'class')
+  CROSS JOIN calls c ON c.callee_symbol_id = d.id
+  WHERE cw.file IS NULL
+    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND cw.hops_left + 1 < p.max_depth
+    AND p."from" != p."to"
+  UNION
+  SELECT c.caller_name, c.file_path, cw.hops_left + 1
+  FROM call_walk cw
+  CROSS JOIN params p
+  CROSS JOIN symbols d
+    ON d.name = cw.node AND d.kind IN ('function', 'class')
+      AND d.file_path = cw.file
+  CROSS JOIN calls c ON c.callee_symbol_id = d.id
+  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+    AND cw.hops_left + 1 < p.max_depth
+  UNION
+  SELECT c.caller_name, c.file_path, cw.hops_left + 1
+  FROM call_walk cw
+  CROSS JOIN params p
+  CROSS JOIN calls c ON c.callee_name = cw.node AND c.file_path = cw.file
+  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND cw.hops_left + 1 < p.max_depth
+  UNION
+  SELECT cw.node, '', cw.hops_left
+  FROM call_walk cw
+  WHERE cw.file != ''
+  UNION
+  SELECT c.caller_name, c.file_path, cw.hops_left + 1
+  FROM call_walk cw
+  CROSS JOIN params p
+  CROSS JOIN calls c ON c.callee_name = cw.node
+  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+  WHERE cw.file = ''
+    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND cw.hops_left + 1 < p.max_depth
+    AND (
+      (
+        c.callee_symbol_id IS NULL
+        AND c.callee_resolution_kind IN ('imported', 're-exported')
+      )
+      -- Stops at the first pair of files.
+      OR NOT EXISTS (
+        SELECT 1
+        FROM symbols d
+        CROSS JOIN symbols e
+          ON e.name = d.name AND e.kind IN ('function', 'class', 'method')
+            AND e.file_path > d.file_path
+        WHERE d.name = cw.node AND d.kind IN ('function', 'class', 'method')
+      )
+    )
 ),
 call_nearest AS (
-  SELECT node, MIN(hops_left) AS hops_left
+  SELECT node, file, MIN(hops_left) AS hops_left
   FROM call_walk
+  WHERE file IS NULL OR file != ''
+  GROUP BY node, file
+),
+name_nearest AS (
+  SELECT node, file, MIN(hops_left) AS hops_left
+  FROM call_nearest
+  WHERE file IS NOT NULL
   GROUP BY node
 ),
+-- The calls that lead one hop nearer, by the same rules.
+call_step(id, caller, file, callee, next_node, next_file, hops_left) AS (
+  SELECT
+    c.id, c.caller_name, c.file_path, c.callee_name,
+    n.node, n.file, n.hops_left + 1
+  FROM call_nearest n
+  CROSS JOIN calls c ON c.callee_name = n.node
+  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+  WHERE n.file IS NULL
+    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = n.node)
+  UNION ALL
+  SELECT
+    c.id, c.caller_name, c.file_path, c.callee_name,
+    n.node, n.file, n.hops_left + 1
+  FROM call_nearest n
+  CROSS JOIN symbols d ON d.name = n.node AND d.kind IN ('function', 'class')
+  CROSS JOIN calls c ON c.callee_symbol_id = d.id
+  WHERE n.file IS NULL
+    AND (c.provenance IS NULL OR c.provenance = 'ast')
+  UNION ALL
+  SELECT
+    c.id, c.caller_name, c.file_path, c.callee_name,
+    n.node, n.file, n.hops_left + 1
+  FROM call_nearest n
+  CROSS JOIN symbols d
+    ON d.name = n.node AND d.kind IN ('function', 'class')
+      AND d.file_path = n.file
+  CROSS JOIN calls c ON c.callee_symbol_id = d.id
+  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  UNION ALL
+  SELECT
+    c.id, c.caller_name, c.file_path, c.callee_name,
+    n.node, n.file, n.hops_left + 1
+  FROM call_nearest n
+  CROSS JOIN calls c ON c.callee_name = n.node AND c.file_path = n.file
+  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+  UNION ALL
+  SELECT
+    c.id, c.caller_name, c.file_path, c.callee_name,
+    n.node, n.file, n.hops_left + 1
+  FROM name_nearest n
+  CROSS JOIN calls c ON c.callee_name = n.node
+  LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND (
+      (
+        c.callee_symbol_id IS NULL
+        AND c.callee_resolution_kind IN ('imported', 're-exported')
+      )
+      OR NOT EXISTS (
+        SELECT 1
+        FROM symbols d
+        CROSS JOIN symbols e
+          ON e.name = d.name AND e.kind IN ('function', 'class', 'method')
+            AND e.file_path > d.file_path
+        WHERE d.name = n.node AND d.kind IN ('function', 'class', 'method')
+      )
+    )
+),
+call_best AS (
+  SELECT
+    *,
+    ROW_NUMBER() OVER (
+      PARTITION BY caller, file, hops_left
+      ORDER BY callee, id
+    ) AS choice
+  FROM call_step
+),
 -- Forward again, always to the first callee by name that is one hop nearer.
-call_route(hop, call_id, current, hops_left) AS (
+call_route(hop, call_id, node, file, hops_left) AS (
   SELECT *
   FROM (
-    SELECT 1, c.id, c.callee_name, n.hops_left
-    FROM calls c
-    JOIN call_nearest n ON n.node = c.callee_name
+    SELECT 1, s.id, s.next_node, s.next_file, s.hops_left - 1
+    FROM call_step s
     CROSS JOIN params p
-    WHERE c.caller_name = p."from"
-      AND (c.provenance IS NULL OR c.provenance = 'ast')
-    ORDER BY n.hops_left ASC, c.callee_name ASC, c.file_path ASC, c.id ASC
+    WHERE s.caller = p."from"
+    ORDER BY s.hops_left ASC, s.callee ASC, s.file ASC, s.id ASC
     LIMIT 1
   )
   UNION ALL
-  SELECT cr.hop + 1, c.id, c.callee_name, cr.hops_left - 1
+  SELECT cr.hop + 1, s.id, s.next_node, s.next_file, s.hops_left - 1
   FROM call_route cr
-  JOIN calls c ON c.id = (
-    SELECT next.id
-    FROM calls next
-    JOIN call_nearest n ON n.node = next.callee_name
-    WHERE next.caller_name = cr.current
-      AND (next.provenance IS NULL OR next.provenance = 'ast')
-      AND n.hops_left = cr.hops_left - 1
-    ORDER BY next.callee_name ASC, next.file_path ASC, next.id ASC
-    LIMIT 1
-  )
+  JOIN call_best s
+    ON s.caller = cr.node
+   AND s.file = cr.file
+   AND s.hops_left = cr.hops_left
+   AND s.choice = 1
   WHERE cr.hops_left > 0
 ),
 from_files AS (
