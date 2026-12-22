@@ -7,7 +7,7 @@ actions:
     description: "Export with no detectable importer. Review the reason and evidence before deleting."
 ---
 
-Exports without a detectable importer, with evidence for reviewing candidates. For reports, save a `--surface` surface and cite its signal ids.
+Exports without a detectable importer, with evidence for reviewing candidates.
 
 For a report, save the surface with `codemap query --surface surface.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 

@@ -1394,7 +1394,8 @@ describe("MCP server — resources", () => {
         (t) => t.uriTemplate,
       );
       expect(templateUris).toContain("codemap://files/{+path}");
-      expect(templateUris).toContain("codemap://symbols/{+name}");
+      expect(templateUris).toContain("codemap://symbols/{name}{?in}");
+      expect(templateUris).toContain("codemap://symbols/{name}");
     } finally {
       await server.close();
     }
@@ -1571,6 +1572,82 @@ describe("MCP server — resources", () => {
           (m) => m.file_path,
         ),
       ).toEqual(["src/a.ts", "src/b.ts"]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("codemap://symbols/{name} keeps a raw + in ?in and decodes encoded forms", async () => {
+    const db = openDb();
+    try {
+      db.run(
+        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+         VALUES ('src/routes/+page.ts', 'hp', 10, 1, 'typescript', 1, 1),
+                ('src/other.ts', 'ho', 10, 1, 'typescript', 1, 1)`,
+      );
+      db.run(
+        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
+         VALUES ('src/routes/+page.ts', 'load', 'function', 1, 1, 'load', 1, 0),
+                ('src/other.ts', 'load', 'function', 1, 1, 'load', 1, 0)`,
+      );
+    } finally {
+      closeDb(db);
+    }
+    const { client, server } = await makeClient();
+    try {
+      for (const uri of [
+        "codemap://symbols/load?in=src/routes/+page.ts",
+        "codemap://symbols/load?in=src%2Froutes%2F%2Bpage.ts",
+      ]) {
+        const r = await client.readResource({ uri });
+        const parsed = JSON.parse(readResourceText(r));
+        expect(
+          (parsed.matches as Array<{ file_path: string }>).map(
+            (m) => m.file_path,
+          ),
+          uri,
+        ).toEqual(["src/routes/+page.ts"]);
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("codemap://symbols/{name} reads names with /, #, %, $ and unknown names", async () => {
+    const db = openDb();
+    try {
+      db.run(
+        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
+         VALUES ('src/a.ts', 'a/b', 'const', 1, 1, 'x', 1, 0),
+                ('src/a.ts', '#hash', 'const', 2, 2, 'x', 1, 0),
+                ('src/a.ts', '100%', 'const', 3, 3, 'x', 1, 0),
+                ('src/a.ts', '$dollar', 'const', 4, 4, 'x', 1, 0)`,
+      );
+    } finally {
+      closeDb(db);
+    }
+    const { client, server } = await makeClient();
+    try {
+      const cases: Array<[string, string]> = [
+        ["codemap://symbols/a%2Fb?in=src/a.ts", "a/b"],
+        ["codemap://symbols/%23hash?in=src/a.ts", "#hash"],
+        ["codemap://symbols/#hash?in=src/a.ts", "#hash"],
+        ["codemap://symbols/100%25?in=src/a.ts", "100%"],
+        ["codemap://symbols/100%?in=src/a.ts", "100%"],
+        ["codemap://symbols/%24dollar?in=src/a.ts", "$dollar"],
+        ["codemap://symbols/$dollar?in=src/a.ts", "$dollar"],
+      ];
+      for (const [uri, name] of cases) {
+        const r = await client.readResource({ uri });
+        const parsed = JSON.parse(readResourceText(r));
+        expect(parsed.matches, uri).toHaveLength(1);
+        expect(parsed.matches[0].name, uri).toBe(name);
+      }
+      const unknown = await client.readResource({
+        uri: "codemap://symbols/nope",
+      });
+      const parsedUnknown = JSON.parse(readResourceText(unknown));
+      expect(parsedUnknown.matches).toEqual([]);
     } finally {
       await server.close();
     }

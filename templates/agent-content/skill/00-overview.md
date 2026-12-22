@@ -2,7 +2,7 @@
 name: codemap
 description: Query codebase structure via SQLite instead of scanning files. Use when exploring code, finding symbols, tracing dependencies, or auditing a project indexed by Codemap.
 topic: overview
-when: Start here for query commands, the output contract, and customising the skill.
+when: Start here for query commands, the output contract, customising the skill, and writing reports from results.
 ---
 
 # Codemap

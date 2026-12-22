@@ -470,11 +470,32 @@ function readSymbolsResource(uri: string): ResourcePayload | undefined {
     return undefined;
   }
   // pathname is `/<name>` — strip the leading slash. URI-decode the name
-  // since callers may have encoded reserved characters.
-  const name = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  // since callers may have encoded reserved characters. A literal `%` not
+  // followed by two hex digits stays as-is instead of throwing.
+  const decode = (value: string): string => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  const name = decode(parsed.pathname.replace(/^\//, ""));
   if (name.length === 0) return undefined;
 
-  const inPath = parsed.searchParams.get("in") ?? undefined;
+  // Parse the query by hand: `URLSearchParams` would turn a raw `+` in a
+  // path (SvelteKit `+page.ts`) into a space.
+  let inPath: string | undefined;
+  const query = parsed.search.startsWith("?")
+    ? parsed.search.slice(1)
+    : parsed.search;
+  for (const part of query.split("&")) {
+    const eq = part.indexOf("=");
+    const key = eq < 0 ? part : part.slice(0, eq);
+    if (key === "in") {
+      inPath = decode(eq < 0 ? "" : part.slice(eq + 1));
+      break;
+    }
+  }
   const payload = buildSymbolLookup(name, inPath);
   if (payload === undefined) return undefined;
 

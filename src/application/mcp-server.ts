@@ -676,27 +676,56 @@ function registerResources(server: McpServer): void {
     },
   );
 
+  const readSymbol = async (
+    uri: URL,
+    variables: { [key: string]: string | string[] },
+  ) => {
+    // Template captures arrive raw (the SDK does not decode them): decode
+    // an encoded form once (`a%2Fb`, `%23hash`) and leave a raw one alone
+    // (`#hash`, a literal `%`), then re-encode for the resource reader.
+    const decodeCapture = (value: string): string => {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    };
+    const name = decodeCapture(
+      typeof variables.name === "string"
+        ? variables.name
+        : String(variables.name),
+    );
+    const inRaw = variables.in;
+    const inPath =
+      inRaw === undefined
+        ? undefined
+        : decodeCapture(typeof inRaw === "string" ? inRaw : String(inRaw));
+    const resourceUri =
+      inPath !== undefined && inPath.length > 0
+        ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
+        : `codemap://symbols/${encodeURIComponent(name)}`;
+    return readTemplateResource(
+      uri.toString(),
+      await readResourceGuarded(resourceUri),
+      "symbol",
+    );
+  };
+  const symbolConfig = {
+    description:
+      "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
+    mimeType: "application/json",
+  };
   server.registerResource(
     "symbol",
-    new ResourceTemplate("codemap://symbols/{+name}", { list: undefined }),
-    {
-      description:
-        "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
-      mimeType: "application/json",
-    },
-    async (uri) => {
-      const name = decodeURIComponent(uri.pathname.replace(/^\//, ""));
-      const inPath = uri.searchParams.get("in") ?? undefined;
-      const resourceUri =
-        inPath !== undefined && inPath.length > 0
-          ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
-          : `codemap://symbols/${encodeURIComponent(name)}`;
-      return readTemplateResource(
-        uri.toString(),
-        await readResourceGuarded(resourceUri),
-        "symbol",
-      );
-    },
+    new ResourceTemplate("codemap://symbols/{name}{?in}", { list: undefined }),
+    symbolConfig,
+    readSymbol,
+  );
+  server.registerResource(
+    "symbol-plain",
+    new ResourceTemplate("codemap://symbols/{name}", { list: undefined }),
+    symbolConfig,
+    readSymbol,
   );
 }
 
