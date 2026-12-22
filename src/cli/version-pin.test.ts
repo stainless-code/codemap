@@ -95,11 +95,11 @@ if (a[0] === "__grandchild") {
 if (a[0] === "__exit") { console.log("fake-" + v + " exit:" + a[1] + " env:" + process.env.MARKER + " args:" + a.join(" ")); process.exit(Number(a[1] ?? 7)); }
 if (a[0] === "__cat") { console.log("fake-" + v + " env:" + process.env.MARKER); process.stdin.pipe(process.stdout); }
 else if (a[0] === "mcp") {
-  console.log("fake-" + v + " mcp-ready");
   let ints = 0;
   process.on("SIGINT", () => { ints++; if (process.env.FAKE_INT_FILE) { try { appendFileSync(process.env.FAKE_INT_FILE, String(ints) + "\\n"); } catch {} } console.log("ints:" + ints); setTimeout(() => process.exit(42), 100); });
   process.on("SIGTERM", () => { if (process.env.FAKE_MARKER_FILE) { try { writeFileSync(process.env.FAKE_MARKER_FILE, "term\\n"); } catch {} } process.exit(42); });
   setInterval(() => {}, 1000);
+  console.log("fake-" + v + " mcp-ready");
 } else console.log("fake-" + v + " " + a.join(" "));
 `;
 
