@@ -20,7 +20,13 @@ import { createCodemap } from "../api";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
-import { getDatabasePath, initCodemap } from "../runtime";
+import { configureResolver } from "../resolver";
+import {
+  getDatabasePath,
+  getProjectRoot,
+  getTsconfigPath,
+  initCodemap,
+} from "../runtime";
 import {
   createOutsidePayload,
   linkOutside,
@@ -622,6 +628,104 @@ describe("http-server — POST /tool/{other tools}", () => {
       },
     ]);
   });
+
+  it("affected on an unindexed repo answers from a scoped index", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(join(benchDir, "src", "lib.ts"), "export const lib = 1;\n");
+    mkdirSync(join(benchDir, "src", "__tests__"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "src", "__tests__", "lib.test.ts"),
+      'import { lib } from "../lib";\nexpect(lib).toBe(1);\n',
+    );
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "affected", {
+      paths: ["src/lib.ts"],
+    });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual([
+      {
+        test_path: "src/__tests__/lib.test.ts",
+        impact_depth: 1,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    const summary = JSON.parse(
+      r.headers.get("x-codemap-affected-summary") ?? "{}",
+    );
+    expect(summary.coverage.coverage).toBe("partial");
+  }, 120_000);
+
+  it("affected summary header carries an anchor count, not every anchor path", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(join(benchDir, "src", "lib.ts"), "export const lib = 1;\n");
+    mkdirSync(join(benchDir, "src", "__tests__"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "src", "__tests__", "lib.test.ts"),
+      'import { lib } from "../lib";\nexpect(lib).toBe(1);\n',
+    );
+    const paths = [
+      "src/lib.ts",
+      ...Array.from(
+        { length: 499 },
+        (_, i) => `src/deeply/nested/dir/module-${i}-with-a-long-name.ts`,
+      ),
+    ];
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "affected", { paths });
+    expect(r.status).toBe(200);
+    const summary = JSON.parse(
+      r.headers.get("x-codemap-affected-summary") ?? "{}",
+    );
+    expect(summary.coverage.coverage).toBe("partial");
+    expect(summary.coverage.anchor_count).toBe(500);
+    expect(summary.coverage.anchors).toBeUndefined();
+    for (const [name, value] of r.headers.entries()) {
+      expect(value.length, `header ${name}`).toBeLessThan(2048);
+    }
+  }, 180_000);
+
+  it("affected headers stay small after many scoped calls accumulate anchors", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(join(benchDir, "src", "lib.ts"), "export const lib = 1;\n");
+    mkdirSync(join(benchDir, "src", "__tests__"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "src", "__tests__", "lib.test.ts"),
+      'import { lib } from "../lib";\nexpect(lib).toBe(1);\n',
+    );
+    serverHandle = await startServer();
+    for (let call = 0; call < 20; call++) {
+      const paths = [
+        "src/lib.ts",
+        ...Array.from(
+          { length: 49 },
+          (_, i) => `src/accumulated/module-${call}-${i}-with-a-long-name.ts`,
+        ),
+      ];
+      const r = await postTool(serverHandle.port, "affected", { paths });
+      expect(r.status).toBe(200);
+    }
+    const r = await postTool(serverHandle.port, "affected", {
+      paths: ["src/lib.ts"],
+    });
+    expect(r.status).toBe(200);
+    for (const [name, value] of r.headers.entries()) {
+      expect(value.length, `header ${name}`).toBeLessThan(2048);
+    }
+    const warning = r.headers.get("x-codemap-warning") ?? "";
+    expect(warning).toMatch(/and \d+ more/);
+  }, 300_000);
 
   it("affected with non-integer max_depth → 400 (Zod rejects)", async () => {
     serverHandle = await startServer();
