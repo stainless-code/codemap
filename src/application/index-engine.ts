@@ -21,6 +21,7 @@ import {
   insertParseErrors,
   countParseErrorFiles,
   insertSymbols,
+  maxSymbolId,
   insertImports,
   insertImportsWithSpecifiers,
   insertScopes,
@@ -33,6 +34,7 @@ import {
   insertComponents,
   insertDependencies,
   insertMarkers,
+  insertSourceFts,
   insertSuppressions,
   insertCssVariables,
   insertCssClasses,
@@ -46,7 +48,6 @@ import {
   insertEventedCalls,
   insertTryCatchRows,
   getAllFileHashes,
-  upsertSourceFts,
   META_CLONES_ENABLED_KEY,
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
@@ -164,6 +165,7 @@ function persistTierSubstrate(
     | "decorators"
     | "jsdocTags"
   >,
+  symbolIdFloor: number,
 ) {
   if (data.jsxElements?.length || data.jsxAttributes?.length) {
     persistJsxElementsAndAttributes(
@@ -175,8 +177,10 @@ function persistTierSubstrate(
   if (data.asyncCalls?.length) insertAsyncCalls(db, data.asyncCalls);
   if (data.eventedCalls?.length) insertEventedCalls(db, data.eventedCalls);
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
-  if (data.decorators?.length) insertDecorators(db, relPath, data.decorators);
-  if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
+  if (data.decorators?.length)
+    insertDecorators(db, relPath, data.decorators, symbolIdFloor);
+  if (data.jsdocTags?.length)
+    insertJsdocTags(db, relPath, data.jsdocTags, symbolIdFloor);
 }
 
 /**
@@ -678,7 +682,10 @@ function insertParsedResults(
       }
 
       if (parsed.content !== undefined) {
-        upsertSourceFts(db, parsed.fileRow.path, parsed.content);
+        // Plain insert: this path has no row yet. A full rebuild starts empty,
+        // and an incremental run called `deleteFileData` first. A delete here
+        // would read the text of every file inserted so far.
+        insertSourceFts(db, parsed.fileRow.path, parsed.content);
       }
 
       // Opt-in clone detection: the worker only emits a stream when
@@ -713,6 +720,7 @@ function insertParsedResults(
           }
         } else {
           const absPath = join(root, parsed.relPath);
+          const symbolIdFloor = maxSymbolId(db);
           if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
 
           const deps: DependencyRow[] = [];
@@ -798,7 +806,7 @@ function insertParsedResults(
             });
           }
           if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
-          persistTierSubstrate(db, parsed.relPath, parsed);
+          persistTierSubstrate(db, parsed.relPath, parsed, symbolIdFloor);
         }
         if (parsed.suppressions?.length)
           insertSuppressions(db, parsed.suppressions);
