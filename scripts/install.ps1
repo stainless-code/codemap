@@ -217,11 +217,12 @@ function Invoke-CodemapInstaller {
     try {
       $response = $request.GetResponse()
     } catch [System.Net.WebException] {
-      if ($_.Exception.Response) { $response = $_.Exception.Response } else { Throw-DownloadFailure $latest $_ "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
+      if (-not $_.Exception.Response) { Throw-DownloadFailure $latest $_ "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
+      $response = $_.Exception.Response
+      $errorStatus = Get-HttpStatusCode $_
+      if ($errorStatus -eq 404) { throw "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
+      if ($errorStatus -gt 0) { Throw-DownloadFailure $latest $_ "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
     }
-    $finalStatus = 0
-    try { $finalStatus = [int]$response.StatusCode } catch { }
-    if ($finalStatus -eq 404) { throw "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
     try {
       $location = $response.Headers['Location']
       if (-not $location) { throw "latest did not redirect (GET $latest)" }

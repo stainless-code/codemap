@@ -102,9 +102,6 @@ jobs:
       - name: Check the archives and write one checksums file
         run: scripts/standalone/collect.sh "$RUNNER_TEMP/standalone" "$RUNNER_TEMP/assets"
 
-      - name: Add the installers
-        run: cp scripts/install.sh scripts/install.ps1 "$RUNNER_TEMP/assets/"
-
       - name: Upload to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -121,6 +118,41 @@ jobs:
             esac
           done
           echo "gh release upload failed after 4 tries" >&2
+          exit 1
+
+  # The installers attach as soon as the release exists, even if a platform
+  # build fails — the docs name releases/latest/download/install.sh as the
+  # fallback address. Only this job may write; the build job cannot.
+  standalone-installers:
+    name: Attach the install scripts to the release
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Upload the installers to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(jq -r .tagPrefix release/contract.json)$(jq -r .version package.json)"
+          for attempt in 1 2 3 4; do
+            if gh release upload "$tag" scripts/install.sh scripts/install.ps1 --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            case $attempt in
+              1) sleep 2 ;;
+              2) sleep 5 ;;
+              3) sleep 15 ;;
+            esac
+          done
+          echo "gh release upload (installers) failed after 4 tries" >&2
           exit 1
 
   # Separate job so a tap failure can never fail or repeat the npm publish

@@ -250,7 +250,9 @@ fetch_file() {
     *) FETCH_REASON="$(printf '%s' "$fetch_out" | tr '\n' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')" ;;
   esac
   [ "$fetch_ok" = 1 ] || return 1
-  case "$FETCH_HTTP" in 2*) return 0 ;; *) return 1 ;; esac
+  # curl's exit code decides; the status only explains a failure. file://
+  # transfers report 000 although they succeed.
+  case "$FETCH_HTTP" in 2*|000) return 0 ;; *) return 1 ;; esac
 }
 die_download_failed() {
   # $1 = url that failed, $2 = message for a true 404 response
@@ -288,7 +290,8 @@ else
     latest_url="$LATEST_URL"; [ "$base" = "$REPO_BASE" ] || latest_url="$base/latest"
     FETCH_HTTP=''
     FETCH_REASON=''
-    latest_err="$(mktemp "${TMPDIR:-/tmp}/codemap-latest.XXXXXX")" || die "could not create a temp file"
+    ensure_tmp
+    latest_err="$(mktemp "$TMP/codemap-latest.XXXXXX")" || die "could not create a temp file"
     latest_out="$(curl -sSLI -o /dev/null -w '%{url_effective}\n__CM_HTTP__%{http_code}' "$latest_url" 2>"$latest_err")" && latest_ok=1 || latest_ok=0
     FETCH_REASON="$(tr '\n' ' ' < "$latest_err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')"
     rm -f "$latest_err"
@@ -303,7 +306,7 @@ else
       die_download_failed "$latest_url" "no standalone archive for codemap (latest release) yet; install with npm: npm install -g @stainless-code/codemap"
     fi
     case "$FETCH_HTTP" in
-      2*) ;;
+      2*|000) ;;
       *) die_download_failed "$latest_url" "no standalone archive for codemap (latest release) yet; install with npm: npm install -g @stainless-code/codemap" ;;
     esac
     effective="$(printf '%s' "$effective" | sed 's:/*$::')"

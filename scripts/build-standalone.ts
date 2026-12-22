@@ -104,9 +104,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Download `url`, retrying network errors and 5xx responses with growing
- * waits. A 4xx (including 404) fails at once — retrying cannot publish what
- * a release does not contain.
+ * Download `url`, retrying network errors, 408/429 and 5xx responses with
+ * growing waits. Any other 4xx (including 404) fails at once — retrying
+ * cannot publish what a release does not contain.
  */
 export async function fetchBytesWithRetry(
   url: string,
@@ -118,7 +118,12 @@ export async function fetchBytesWithRetry(
     try {
       const response = await fetcher(url);
       if (!response.ok) {
-        if (response.status >= 500 && wait !== undefined) {
+        if (
+          (response.status >= 500 ||
+            response.status === 408 ||
+            response.status === 429) &&
+          wait !== undefined
+        ) {
           await sleep(wait);
           continue;
         }
@@ -134,26 +139,6 @@ export async function fetchBytesWithRetry(
       if (wait === undefined)
         throw new Error(
           `Download failed: ${url} (${error instanceof Error ? error.message : String(error)}).`,
-        );
-      await sleep(wait);
-    }
-  }
-}
-
-/** Retry a command that downloads (package install) with the same waits. */
-export async function withDownloadRetry<T>(
-  label: string,
-  run: () => Promise<T>,
-  delaysMs: readonly number[] = DOWNLOAD_RETRY_DELAYS_MS,
-): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await run();
-    } catch (error) {
-      const wait = delaysMs[attempt];
-      if (wait === undefined)
-        throw new Error(
-          `${label} failed after ${attempt + 1} tries: ${error instanceof Error ? error.message : String(error)}`,
         );
       await sleep(wait);
     }
@@ -197,11 +182,11 @@ async function addProductionDependencies(
   }
   const firewall = Bun.which("sfw");
   const bun = firewall ? [firewall, "bun"] : ["bun"];
-  await withDownloadRetry("bun install", async () => {
-    await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted --filter ${packageJson.name}`.cwd(
-      installDir,
-    );
-  });
+  // No retry here: a frozen-lockfile mismatch fails the same way every
+  // time, and calling it a download failure would hide that.
+  await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted --filter ${packageJson.name}`.cwd(
+    installDir,
+  );
   cpSync(join(installDir, "node_modules"), join(libDir, "node_modules"), {
     recursive: true,
     filter: (source) =>

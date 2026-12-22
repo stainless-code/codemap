@@ -9,9 +9,9 @@ import {
 
 setDefaultTimeout(30000);
 import { spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { createServer } from "node:http";
 
 const { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync } = fs;
 const { readFileSync, readdirSync, readlinkSync, rmSync } = fs;
@@ -306,7 +306,9 @@ it("reports a 500 archive download as a failed download, not a missing archive",
   expect(result.status, result.stderr).not.toBe(0);
   expect(result.stderr).toContain("download failed:");
   expect(result.stderr).toContain("HTTP 500");
-  expect(result.stderr).not.toContain("no standalone archive for codemap 1.2.3");
+  expect(result.stderr).not.toContain(
+    "no standalone archive for codemap 1.2.3",
+  );
   expect(result.stderr).toContain(NPM_HINT);
 });
 
@@ -320,7 +322,9 @@ it("reports a refused archive download with curl's reason", async () => {
   expect(result.status, result.stderr).not.toBe(0);
   expect(result.stderr).toContain("download failed:");
   expect(result.stderr).toContain("(7)");
-  expect(result.stderr).not.toContain("no standalone archive for codemap 1.2.3");
+  expect(result.stderr).not.toContain(
+    "no standalone archive for codemap 1.2.3",
+  );
 });
 
 it("reports a 404 checksums download like a missing archive", () => {
@@ -374,6 +378,23 @@ it("reports a 404 latest lookup like a missing archive", () => {
     "no standalone archive for codemap (latest release) yet",
   );
   expect(result.stderr).toContain(NPM_HINT);
+});
+
+it("installs from a file:// download base (local mirror)", () => {
+  publish("1.2.3");
+  const mirror = join(serveRoot, "mirror");
+  mkdirSync(join(mirror, "@stainless-code"), { recursive: true });
+  symlinkSync(
+    join(serveRoot, "@stainless-code", "codemap@1.2.3"),
+    join(mirror, "@stainless-code", "codemap@1.2.3"),
+  );
+  const home = makeHome();
+  const install = join(home, ".codemap-cli");
+  const { result } = runV(home, "1.2.3", {
+    env: { CODEMAP_DOWNLOAD_URL: `file://${mirror}` },
+  });
+  ok({ result });
+  expect(versionOf(install)).toBe("1.2.3");
 });
 
 it("installs a pinned version with receipt and one PATH line", () => {

@@ -139,12 +139,12 @@ describe.skipIf(process.platform === "win32")("release assets", () => {
 });
 
 describe("download retries", () => {
-  async function flakyServer(failures) {
+  async function flakyServer(failures, status = 500) {
     let hits = 0;
     const server = createServer((req, res) => {
       hits++;
       if (hits <= failures) {
-        res.writeHead(500);
+        res.writeHead(status);
         res.end("try again");
         return;
       }
@@ -162,6 +162,17 @@ describe("download retries", () => {
 
   it("succeeds after two 5xx answers from a local server", async () => {
     const flaky = await flakyServer(2);
+    try {
+      const bytes = await fetchBytesWithRetry(flaky.url, fetch, [1, 1, 1]);
+      expect(new TextDecoder().decode(bytes)).toBe("payload");
+      expect(flaky.hits()).toBe(3);
+    } finally {
+      await flaky.close();
+    }
+  });
+
+  it("succeeds after two 429 answers from a local server", async () => {
+    const flaky = await flakyServer(2, 429);
     try {
       const bytes = await fetchBytesWithRetry(flaky.url, fetch, [1, 1, 1]);
       expect(new TextDecoder().decode(bytes)).toBe("payload");

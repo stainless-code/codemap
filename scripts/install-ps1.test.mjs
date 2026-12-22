@@ -8,9 +8,9 @@ import {
   setDefaultTimeout,
 } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
@@ -317,6 +317,81 @@ describePwsh("install.ps1", () => {
     expect(shimVersion(localCtx.install)).toBe("1.3.0");
     expect(readAt(localCtx.pathFile)).toBe(SEED_PATH);
     expect(local.out).toContain("PATH not modified (-NoModifyPath)");
+  });
+
+  // The download-failure wording, exercised here so it also runs under
+  // Windows PowerShell 5.1, whose WebException shape differs from PS 7.
+  it("reports a 404 archive download as a missing archive", () => {
+    const r = runPinned(baseEnv(), "8.8.8");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(
+      "no standalone archive for codemap 8.8.8 (windows/amd64) yet",
+    );
+    expect(r.out).toContain(NPM_HINT);
+  });
+
+  it("reports a 500 archive download as a failed download, not a missing archive", () => {
+    publish("1.2.3");
+    setFailure(500, ".zip");
+    const r = runPinned(baseEnv(), "1.2.3");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("download failed:");
+    expect(r.out).toContain(".zip");
+    expect(r.out).toContain("HTTP 500");
+    expect(r.out).not.toContain("no standalone archive for codemap 1.2.3");
+    expect(r.out).toContain(NPM_HINT);
+  });
+
+  it("reports a refused archive download as a failed download", async () => {
+    publish("1.2.3");
+    const r = runPinned(baseEnv(), "1.2.3", {
+      env: { CODEMAP_DOWNLOAD_URL: await refusedBase() },
+    });
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("download failed:");
+    expect(r.out).toContain(".zip");
+    expect(r.out).not.toContain("no standalone archive for codemap 1.2.3");
+  });
+
+  it("reports a 500 checksums download as a failed download", () => {
+    publish("1.2.3");
+    setFailure(500, "checksums.txt");
+    const r = runPinned(baseEnv(), "1.2.3");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("download failed:");
+    expect(r.out).toContain("checksums.txt");
+    expect(r.out).toContain("HTTP 500");
+  });
+
+  it("reports a 500 latest lookup as a failed download", () => {
+    setFailure(500, "/latest");
+    const r = runPinned(baseEnv(), "latest");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("download failed:");
+    expect(r.out).toContain("/latest");
+    expect(r.out).toContain("HTTP 500");
+    expect(r.out).not.toContain("latest did not redirect");
+    expect(r.out).not.toContain("no standalone archive");
+  });
+
+  it("reports a refused latest lookup as a failed download", async () => {
+    const r = runPinned(baseEnv(), "latest", {
+      env: { CODEMAP_DOWNLOAD_URL: await refusedBase() },
+    });
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("download failed:");
+    expect(r.out).toContain("/latest");
+    expect(r.out).not.toContain("no standalone archive");
+  });
+
+  it("reports a 404 latest lookup like a missing archive", () => {
+    setFailure(404, "/latest");
+    const r = runPinned(baseEnv(), "latest");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(
+      "no standalone archive for codemap (latest release) yet",
+    );
+    expect(r.out).toContain(NPM_HINT);
   });
 
   it("the shim passes arguments and exit code through unchanged", () => {
@@ -949,7 +1024,7 @@ describeNonWindowsPwsh("install.ps1 on non-Windows", () => {
       XDG_CONFIG_HOME: join(fakeHome, ".config"),
       OS: "Windows_NT",
       CODEMAP_INSTALL: "C:/codemap-cli",
-      ...(over.env ?? {}),
+      ...over.env,
     });
     const result = spawnSync(SHELL, ["-NonInteractive", "-File", INSTALL_PS1], {
       encoding: "utf8",
@@ -1014,6 +1089,17 @@ describeNonWindowsPwsh("install.ps1 on non-Windows", () => {
     expect(r.status, r.out).toBe(1);
     expect(r.out).toContain("download failed:");
     expect(r.out).toContain("/latest");
+    expect(r.out).not.toContain("no standalone archive");
+  });
+
+  it("reports a 500 latest lookup as a failed download", () => {
+    setFailure(500, "/latest");
+    const r = runSpoofedInstall({ env: { CODEMAP_VERSION: "latest" } });
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("download failed:");
+    expect(r.out).toContain("/latest");
+    expect(r.out).toContain("HTTP 500");
+    expect(r.out).not.toContain("latest did not redirect");
     expect(r.out).not.toContain("no standalone archive");
   });
 
