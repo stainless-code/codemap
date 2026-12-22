@@ -8,8 +8,6 @@ import { detect } from "package-manager-detector/detect";
 
 export const CODEMAP_PUBLISHED_NAME = "@stainless-code/codemap";
 
-export const CODEMAP_DEP_KEYS = ["@stainless-code/codemap", "codemap"] as const;
-
 export type CodemapInstallMethod =
   | "project-installed"
   | "dlx-pinned"
@@ -26,6 +24,9 @@ const VALID_AGENTS = new Set(["npm", "pnpm", "yarn", "yarn@berry", "bun"]);
 
 export const SAFE_CODEMAP_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+^-]*$/;
 
+const DECLARED_VERSION_RE =
+  /^[~^]?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+
 /** MCP JSON executables use `bunx`, not `bun` + `x`. */
 export function normalizeSpawnCommand(
   command: string,
@@ -37,38 +38,71 @@ export function normalizeSpawnCommand(
   return { command, args };
 }
 
-function manifestHasCodemap(manifestPath: string): boolean {
-  if (!existsSync(manifestPath)) return false;
+function declaredCodemapSpec(dir: string): string | undefined {
+  const manifestPath = join(dir, "package.json");
+  if (!existsSync(manifestPath)) return undefined;
   try {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-      optionalDependencies?: Record<string, string>;
+      dependencies?: Record<string, unknown>;
+      devDependencies?: Record<string, unknown>;
+      optionalDependencies?: Record<string, unknown>;
     };
-    const buckets = [
+    for (const bucket of [
       manifest.dependencies,
       manifest.devDependencies,
       manifest.optionalDependencies,
-    ];
-    return buckets.some(
-      (b) =>
-        b !== null &&
-        b !== undefined &&
-        CODEMAP_DEP_KEYS.some((k) => b[k] !== undefined),
-    );
+    ]) {
+      const spec = bucket?.[CODEMAP_PUBLISHED_NAME];
+      if (typeof spec === "string") return spec;
+    }
   } catch {
-    return false;
+    return undefined;
+  }
+  return undefined;
+}
+
+function findUp(
+  startDir: string,
+  matches: (dir: string) => boolean,
+): string | undefined {
+  let dir = startDir;
+  for (;;) {
+    if (matches(dir)) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
   }
 }
 
-export function codemapInProjectDependencies(workingDir: string): boolean {
-  let dir = workingDir;
-  for (;;) {
-    if (manifestHasCodemap(join(dir, "package.json"))) return true;
-    const parent = dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
+function inspectProjectCodemap(workingDir: string): {
+  installed: boolean;
+  declaredVersion: string | undefined;
+} {
+  const declaringDir = findUp(
+    workingDir,
+    (dir) => declaredCodemapSpec(dir) !== undefined,
+  );
+  const inNodeModules = findUp(workingDir, (dir) =>
+    existsSync(
+      join(dir, "node_modules", CODEMAP_PUBLISHED_NAME, "package.json"),
+    ),
+  );
+  if (declaringDir === undefined) {
+    return {
+      installed: inNodeModules !== undefined,
+      declaredVersion: undefined,
+    };
   }
+  const pnpRoot = findUp(
+    declaringDir,
+    (dir) =>
+      existsSync(join(dir, ".pnp.cjs")) || existsSync(join(dir, ".pnp.js")),
+  );
+  const spec = declaredCodemapSpec(declaringDir)?.trim() ?? "";
+  return {
+    installed: inNodeModules !== undefined || pnpRoot !== undefined,
+    declaredVersion: DECLARED_VERSION_RE.test(spec) ? spec : undefined,
+  };
 }
 
 function validateCodemapVersionInput(version: string): void {
@@ -120,14 +154,21 @@ export async function resolveCodemapCliInvocation(opts: {
     intent = "execute";
     commandArgs = [`${CODEMAP_PUBLISHED_NAME}@${versionInput}`];
     installMethod = "dlx-pinned";
-  } else if (codemapInProjectDependencies(opts.projectRoot)) {
-    intent = "execute-local";
-    commandArgs = ["codemap"];
-    installMethod = "project-installed";
   } else {
-    intent = "execute";
-    commandArgs = [`${CODEMAP_PUBLISHED_NAME}@latest`];
-    installMethod = "dlx-latest";
+    const { installed, declaredVersion } = inspectProjectCodemap(
+      opts.projectRoot,
+    );
+    if (installed) {
+      intent = "execute-local";
+      commandArgs = ["codemap"];
+      installMethod = "project-installed";
+    } else {
+      intent = "execute";
+      commandArgs = [
+        `${CODEMAP_PUBLISHED_NAME}@${declaredVersion ?? "latest"}`,
+      ];
+      installMethod = declaredVersion ? "dlx-pinned" : "dlx-latest";
+    }
   }
 
   const resolved = resolveCommand(
