@@ -20,6 +20,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { snapshotTree } from "../test-helpers/tree-snapshot";
+import { installCleanGitEnv } from "../test/clean-git-env";
+
+installCleanGitEnv();
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const FIXTURE = join(REPO_ROOT, "fixtures/minimal");
@@ -51,8 +54,13 @@ function write(relPath: string, text: string): void {
   writeFileSync(path, text, "utf8");
 }
 
+/** Without `env`, Bun passes the `GIT_*` variables of a commit hook on. */
+function spawn(...command: string[]) {
+  return Bun.spawnSync(command, { env: process.env });
+}
+
 function run(recipe: string, params: string, ...flags: string[]) {
-  const proc = Bun.spawnSync([
+  const proc = spawn(
     process.execPath,
     join(REPO_ROOT, "src/index.ts"),
     "--root",
@@ -63,7 +71,7 @@ function run(recipe: string, params: string, ...flags: string[]) {
     "--recipe",
     recipe,
     ...(params === "" ? [] : ["--params", params]),
-  ]);
+  );
   const err = proc.stderr.toString();
   const counts = PARTIAL.exec(err);
   return {
@@ -206,7 +214,7 @@ describe("symbol recipes on a partial index", () => {
   });
 
   it("drops rows of a file that git ignores now", () => {
-    Bun.spawnSync(["git", "init", "-q", root]);
+    spawn("git", "init", "-q", root);
     write(".gitignore", "src/b.ts\n");
     const result = run("find-symbol-definitions", "name=target");
     expect(paths(result.out)).toEqual(["src/a.ts"]);
@@ -313,7 +321,58 @@ describe("--ephemeral on a project without an index", () => {
     write("src/b.ts", "export const other = 1;\n");
     run("find-symbol-definitions", "name=target");
     write("src/b.ts", "export const target = 2;\n");
+    const before = snapshotTree(root);
+    expect(Object.keys(before)).toContain(".codemap/index.db");
     const result = run("find-symbol-definitions", "name=target", "--ephemeral");
     expect(paths(result.out)).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(snapshotTree(root)).toEqual(before);
+  });
+
+  it("answers from no files when `in_file` matches nothing", () => {
+    useFixture();
+    const result = run("stale-imports", "in_file=no/such/dir/", "--ephemeral");
+    expect(result.exitCode).toBe(0);
+    expect(result.out).toEqual([]);
+    expect(result.coverage?.indexed).toBe(0);
+    expect(result.err).not.toContain("needs the full index");
+  });
+
+  function writeFileRecipe(id: string, sql: string): void {
+    write(`.codemap/recipes/${id}.sql`, `${sql}\n`);
+    write(
+      `.codemap/recipes/${id}.md`,
+      "---\nanchor: file\nparams:\n  - name: file_path\n    type: string\n    required: true\n---\n\nTeam recipe.\n",
+    );
+  }
+
+  it("writes nothing when the query fails after indexing", () => {
+    write("src/a.ts", "export const target = 1;\n");
+    writeFileRecipe("team-broken", "SELECT nope FROM files WHERE path = ?");
+    const before = snapshotTree(root);
+    const result = run("team-broken", "file_path=src/a.ts", "--ephemeral");
+    expect(result.exitCode).toBe(1);
+    expect(result.err).toContain("Ephemeral: indexed 1 file(s)");
+    expect(JSON.stringify(result.out)).toContain("no such column: nope");
+    expect(snapshotTree(root)).toEqual(before);
+  });
+
+  it("still reads Git history for a project recipe that uses it", () => {
+    write("src/a.ts", "export const target = 1;\n");
+    writeFileRecipe(
+      "team-churn",
+      "SELECT file_path, commit_count FROM file_churn WHERE file_path = ?",
+    );
+    for (const args of [
+      ["init", "-q"],
+      ["add", "-A"],
+      ["-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-qm", "a"],
+    ]) {
+      expect(spawn("git", "-C", root, ...args).exitCode).toBe(0);
+    }
+    const result = run("team-churn", "file_path=src/a.ts", "--ephemeral");
+    expect(withoutActions(result.out)).toEqual([
+      { file_path: "src/a.ts", commit_count: 1 },
+    ]);
+    expect(result.coverage?.indexed).toBe(1);
   });
 });

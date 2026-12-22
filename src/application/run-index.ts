@@ -547,6 +547,8 @@ export async function runScopedIndexFilesLocked(options: {
   anchors: readonly string[];
   includeSetFiles: number;
   quiet?: boolean | undefined;
+  /** Leave `file_churn` empty: reading it costs a walk of the Git history. */
+  skipChurn?: boolean | undefined;
 }): Promise<IndexResult> {
   const context = runtimeIndexContext();
   const db = openDb();
@@ -575,6 +577,7 @@ export async function runScopedIndexFilesLocked(options: {
         mode: "files",
         files,
         quiet: options.quiet ?? true,
+        skipChurn: options.skipChurn,
       },
       context,
     );
@@ -647,7 +650,7 @@ export function runCodemapIndexIfNeeded<T>(
 
 async function runCodemapIndexBody(
   db: CodemapDatabase,
-  options: RunIndexOptions,
+  options: RunIndexOptions & { skipChurn?: boolean | undefined },
   context: IndexContext,
 ): Promise<IndexResult> {
   const { config } = context;
@@ -881,7 +884,9 @@ async function runCodemapIndexBody(
   const churnChanged = previous?.churn !== fingerprint.churn;
   let churnCurrent = true;
   let churnMs: number | undefined;
-  if (churnMode !== "idle" || churnChanged || previous === undefined) {
+  if (options.skipChurn === true) {
+    churnCurrent = false;
+  } else if (churnMode !== "idle" || churnChanged || previous === undefined) {
     const churn = refreshFileChurn(db, {
       quiet,
       mode: churnChanged ? "full" : churnMode,

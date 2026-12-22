@@ -278,6 +278,9 @@ describe("scoped indexing — file-anchored recipes", () => {
     );
     expect(freshnesses[0]?.auto_indexed?.mode).toBe("full");
     expect(freshnesses[0]?.coverage.coverage).toBe("full");
+    expect(freshnesses[0]?.auto_indexed?.files).toBe(
+      freshnesses[0]?.coverage.indexed_files,
+    );
   }, 120_000);
 
   it("reports the covered-set size, not the row count, for a partial index", async () => {

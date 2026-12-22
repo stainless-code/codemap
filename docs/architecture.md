@@ -1192,7 +1192,9 @@ Coverage is recorded, never implied:
 - **Ephemeral runs.** `query --ephemeral` applies the same plan to the in-memory
   database (`runScopedEphemeralInOperation` in `src/application/ephemeral.ts`).
   The handle is opened, read, and closed inside one queued operation, so a
-  partial in-memory index never serves another query. A run the planner cannot
+  partial in-memory index never serves another query. It leaves `file_churn`
+  empty unless the recipe's SQL names that table, because filling it walks the
+  whole Git history. A run the planner cannot
   scope, or one that finds a handle already open, uses the full in-memory index,
   and the CLI says so before it builds one.
 
