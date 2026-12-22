@@ -431,7 +431,7 @@ function jsDocLines(
 ): number[] {
   const parameter = isParameter ? "|@param\\s+(\\{.*\\}\\s+)?\\[?" : "";
   const typed = new RegExp(
-    `(\\{[^}]*|@(see|throws|extends|augments|implements)\\s+${parameter})(?<![\\w$])${name}(?![\\w$])`,
+    `(\\{[^}]*|@(see|throws|extends|augments|implements)\\s+|@template\\s+(\\{.*\\}\\s+)?\\[?${parameter})(?<![\\w$])${name}(?![\\w$])`,
   );
   if (nameLines(reader.textOf(file) ?? "", typed).length === 0) return [];
   const source = reader.sourceOf(file);

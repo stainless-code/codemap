@@ -72,8 +72,9 @@ These stop the run with an error and change nothing. The same holds for `codemap
 
 - A new name that is not valid, is a reserved word, or already means something else in the same scope, in an edited file, in a barrel that exports the symbol, or in another TypeScript file without imports and exports. A type and a value may share a name.
 - An old name, `define_in` file or `kind` that does not exist, and a path outside the project.
-- Class members, constructor parameters that are also properties, exported members of a TypeScript namespace, and global declarations. Codemap can't find all their uses. A name that a namespace does not export is renamed.
+- Class members, constructor parameters that are also properties, exported members of a TypeScript namespace, global declarations and the `JSX` namespace. Codemap can't find all their uses. A name that a namespace does not export is renamed.
 - A declaration inside `declare module "x"`, unless the renamed symbol comes from `x`.
+- A type parameter of an interface or class with more than one declaration, because all of them must use the same names.
 - A symbol whose own file has a syntax error.
 
 ## What `codemap rename` lists

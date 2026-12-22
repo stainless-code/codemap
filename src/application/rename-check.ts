@@ -13,6 +13,7 @@ export interface RenameRequest {
 }
 
 interface TargetSymbol {
+  name: string;
   file_path: string;
   kind: string;
   line_start: number;
@@ -65,6 +66,11 @@ function newNameProblem({ oldName, newName }: RenameRequest) {
   return undefined;
 }
 
+/** Signature of the namespace or module block a symbol `s` in scope `sc` sits in. */
+const MODULE_SIGNATURE_SQL = `(SELECT m.signature FROM symbols m
+  WHERE m.file_path = s.file_path AND m.kind = 'namespace'
+    AND m.name = sc.owner_symbol_name AND m.line_start = sc.line_start)`;
+
 function findTargets(
   db: CodemapDatabase,
   request: RenameRequest,
@@ -72,13 +78,10 @@ function findTargets(
 ): TargetSymbol[] {
   return db
     .query<TargetSymbol>(
-      `SELECT s.file_path, s.kind, s.line_start, s.name_column_start,
+      `SELECT s.name, s.file_path, s.kind, s.line_start, s.name_column_start,
               s.signature, s.parent_name, s.scope_local_id, s.is_exported,
               sc.kind AS scope_kind,
-              (SELECT m.signature FROM symbols m
-               WHERE m.file_path = s.file_path AND m.kind = 'namespace'
-                 AND m.name = sc.owner_symbol_name AND m.line_start = sc.line_start
-              ) AS module_signature
+              ${MODULE_SIGNATURE_SQL} AS module_signature
        FROM symbols s
        LEFT JOIN scopes sc
          ON sc.file_path = s.file_path AND sc.local_id = s.scope_local_id
@@ -167,6 +170,9 @@ function unsupportedTargetProblem(
       : `${place(first)} is a ${first.kind} of ${first.parent_name ?? "a class"}. codemap can't find every use of a class member, so it does not rename it.`;
   }
   for (const target of names) {
+    if (target.kind === "namespace" && target.name === "JSX") {
+      return `${place(target)} is the JSX namespace. TypeScript looks it up by this name.`;
+    }
     if (
       target.scope_kind === "namespace" &&
       target.is_exported === 1 &&
@@ -183,6 +189,36 @@ function unsupportedTargetProblem(
     }
     if (special === "global") {
       return `${place(target)} is a global declaration. codemap can't find every use of it, so it does not rename it.`;
+    }
+  }
+  return undefined;
+}
+
+/** Every declaration of a merged interface or class must use the same type parameters. */
+function mergedTypeParameterProblem(
+  db: CodemapDatabase,
+  targets: readonly TargetSymbol[],
+): string | undefined {
+  const declarationsOf = db.query<{
+    file_path: string;
+    module_signature: string | null;
+  }>(
+    `SELECT s.file_path, ${MODULE_SIGNATURE_SQL} AS module_signature
+     FROM symbols s
+     LEFT JOIN scopes sc
+       ON sc.file_path = s.file_path AND sc.local_id = s.scope_local_id
+     WHERE s.name = ? AND s.kind IN ('interface', 'class')`,
+  );
+  for (const target of targets) {
+    if (target.kind !== "type-param" || !target.parent_name) continue;
+    if (!/^(interface|class)$/.test(target.scope_kind ?? "")) continue;
+    const declarations = declarationsOf.all(target.parent_name);
+    const inFile = declarations.filter(
+      (at) => at.file_path === target.file_path,
+    );
+    const isExtended = declarations.some((at) => isModule(at.module_signature));
+    if (inFile.length > 1 || (isExtended && declarations.length > 1)) {
+      return `${place(target)} is a type parameter of ${target.parent_name}, which has more than one declaration. All of them must use the same names.`;
     }
   }
   return undefined;
@@ -404,6 +440,7 @@ export function checkRename(
   const refuse = (message: string): RenameCheck => ({
     refusal: `codemap rename: ${message}`,
   });
+  if (request.oldName === "this") return refuse('"this" is not a name.');
   const nameProblem = newNameProblem(request);
   if (nameProblem) return refuse(nameProblem);
 
@@ -415,7 +452,9 @@ export function checkRename(
     brokenFileProblem(
       db,
       targets.map((target) => target.file_path),
-    ) ?? unsupportedTargetProblem(targets, context.sourceOf);
+    ) ??
+    unsupportedTargetProblem(targets, context.sourceOf) ??
+    mergedTypeParameterProblem(db, targets);
   if (problem) return refuse(problem);
 
   if (

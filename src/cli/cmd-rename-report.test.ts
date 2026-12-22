@@ -123,6 +123,26 @@ describe("codemap rename refuses", () => {
     );
   });
 
+  it("the parameter this", async () => {
+    await expectRefused(
+      { "a.ts": "export function f(this: { a: 1 }) { return this.a }\n" },
+      ["this", "self"],
+      '"this" is not a name',
+    );
+  });
+
+  it("a type parameter of an interface that another module extends", async () => {
+    await expectRefused(
+      {
+        "a.ts": "export interface R<S> { a: S }\n",
+        "b.ts":
+          'import type {} from "./a";\ndeclare module "./a" { interface R<S> { c: S } }\n',
+      },
+      ["S", "Z", "--define-in", "a.ts"],
+      "a.ts:1",
+    );
+  });
+
   it("a path outside the project", async () => {
     const files = { "src/a.ts": fnLib };
     for (const flag of ["--define-in", "--in-file"]) {
@@ -170,6 +190,16 @@ describe("codemap rename refuses", () => {
   });
 
   for (const [title, source, name] of [
+    [
+      "the JSX namespace",
+      "export namespace JSX { export type Element = 1 }\n",
+      "JSX",
+    ],
+    [
+      "a type parameter of a merged interface",
+      "export interface R<S> { a: S }\nexport interface R<S> { b: S }\n",
+      "S",
+    ],
     ["a method", "class A { run() {} }\nnew A().run();\n", "run"],
     ["a getter", "class A { get size() { return 1 } }\n", "size"],
     ["a property", "class A { size = 1 }\n", "size"],
@@ -598,11 +628,11 @@ describe("codemap rename lists what it leaves alone", () => {
       await renameAndList(
         {
           "a.ts":
-            "export type Rules = 1;\n/**\n * Rules in prose.\n * @param {Rules} r\n * @see Rules\n */\nexport function f(r: Rules) { return r }\n",
+            "export type Rules = 1;\n/**\n * Rules in prose.\n * @param {Rules} r\n * @see Rules\n * @template {1} Rules\n */\nexport function f(r: Rules) { return r }\n",
         },
         ["Rules", "Policy"],
       ),
-    ).toEqual(["a.ts:4", "a.ts:5"]);
+    ).toEqual(["a.ts:4", "a.ts:5", "a.ts:6"]);
   });
 
   it("places outside --in-file", async () => {
