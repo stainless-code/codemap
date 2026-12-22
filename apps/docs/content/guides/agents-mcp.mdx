@@ -44,7 +44,13 @@ codemap agents init --mcp          # print the config first
 codemap agents init --mcp --write  # write it
 ```
 
-Writes PM-aware spawn for the project’s package manager (`npx`, `pnpm exec`, `yarn exec`, `bunx`, or dlx of `@stainless-code/codemap@latest` when not installed). Merge is idempotent — foreign MCP servers are preserved.
+Writes PM-aware spawn for the project’s package manager. Which codemap it runs:
+
+- **Installed** (`@stainless-code/codemap` is in `node_modules` in the project folder or above, or a Yarn PnP project declares it): the local copy, via `npx codemap`, `pnpm exec codemap`, `yarn exec codemap` or `bunx codemap`.
+- **Declared in `package.json` but not installed:** that version, via `npx`, `pnpm dlx`, `yarn dlx` or `bunx`. It must be a full `x.y.z` version (pre-releases included), with or without a leading `^` or `~`.
+- **Anything else:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, git, URLs, `1.x`, ranges such as `>=1.2.0`, and tags such as `next`.
+
+Merge is idempotent — foreign MCP servers are preserved.
 
 | Target            | Typical files written                                      |
 | ----------------- | ---------------------------------------------------------- |
