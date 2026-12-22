@@ -819,12 +819,11 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
       excludeDirNames: getExcludeDirNames(),
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,
-      releaseGraceMs: 0,
       onPrime: async () => {
         try {
           await createPrimeIndex({ quiet: false, label: "codemap mcp" })();
         } finally {
-          warnIndexFreshnessToStderr("codemap mcp");
+          warnIndexFreshnessToStderr("codemap mcp", {});
         }
       },
       onChange: createReindexOnChange({

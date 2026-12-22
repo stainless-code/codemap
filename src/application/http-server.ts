@@ -34,11 +34,7 @@ import {
   startServerIndexing,
   stopServerIndexing,
 } from "./server-indexing";
-import {
-  bindWatchClientRelease,
-  createManagedWatchSession,
-  HTTP_WATCH_RELEASE_GRACE_MS,
-} from "./session-lifecycle";
+import { createManagedWatchSession } from "./session-lifecycle";
 import type { ManagedWatchSession } from "./session-lifecycle";
 import {
   affectedArgsSchema,
@@ -153,12 +149,11 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
       excludeDirNames: getExcludeDirNames(),
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,
-      releaseGraceMs: HTTP_WATCH_RELEASE_GRACE_MS,
       onPrime: async () => {
         try {
           await createPrimeIndex({ quiet: false, label: "codemap serve" })();
         } finally {
-          warnIndexFreshnessToStderr("codemap serve");
+          warnIndexFreshnessToStderr("codemap serve", {});
         }
       },
       onChange: createReindexOnChange({
@@ -279,7 +274,7 @@ export async function handleRequest(
     );
   }
 
-  // Liveness probe — auth-exempt; no watch client (probes must not keep chokidar hot).
+  // Liveness probe — auth-exempt; no watch client (a probe must not start chokidar).
   if (method === "GET" && path === "/health") {
     const freshness = readCheapIndexFreshness();
     applyIndexFreshnessHeaders(res, freshness);
@@ -311,16 +306,11 @@ export async function handleRequest(
     }
   }
 
+  // One client for the life of the server: closing the watcher between requests
+  // blocked every request for 40 s on a 6,000-file project.
   const session = opts.managedWatchSession;
-  if (session !== undefined) {
-    const acquired = session.acquireClient();
-    setFirstIndexRun(acquired);
-    bindWatchClientRelease(res, {
-      releaseClient: async () => {
-        await acquired;
-        await session.releaseClient();
-      },
-    });
+  if (session !== undefined && session.clientCount() === 0) {
+    setFirstIndexRun(session.acquireClient());
   }
 
   if (method === "GET" && path === "/tools") {

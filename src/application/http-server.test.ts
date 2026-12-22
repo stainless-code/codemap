@@ -188,20 +188,22 @@ describe("http-server — health + tools catalog", () => {
 });
 
 describe("http-server — managed watch session", () => {
-  it("acquires a watch client for tool routes but not /health", async () => {
-    let backendStarted = false;
+  it("starts one watcher on the first tool call, not on /health, and keeps it", async () => {
+    let starts = 0;
+    let stops = 0;
     const session = createManagedWatchSession({
       root: benchDir,
       excludeDirNames: new Set(["node_modules", ".git", "dist"]),
       recipesWatchPrefix: ".codemap/recipes/",
       debounceMs: 0,
       onChange: () => {},
-      releaseGraceMs: 25,
       backend: {
         start() {
-          backendStarted = true;
+          starts++;
         },
-        async stop() {},
+        async stop() {
+          stops++;
+        },
       },
     });
 
@@ -234,18 +236,20 @@ describe("http-server — managed watch session", () => {
       expect(health.status).toBe(200);
       expect(session.clientCount()).toBe(0);
       expect(session.isWatching()).toBe(false);
-      expect(backendStarted).toBe(false);
+      expect(starts).toBe(0);
 
       const tool = await postTool(addr.port, "query", {
         sql: "SELECT COUNT(*) AS count FROM symbols",
       });
       expect(tool.status).toBe(200);
-      expect(session.clientCount()).toBe(0);
-      expect(backendStarted).toBe(true);
+      const tools = await fetch(`http://127.0.0.1:${addr.port}/tools`);
+      expect(tools.status).toBe(200);
+      expect(session.clientCount()).toBe(1);
       expect(session.isWatching()).toBe(true);
+      expect({ starts, stops }).toEqual({ starts: 1, stops: 0 });
 
-      await Bun.sleep(50);
       await session.forceStop();
+      expect(stops).toBe(1);
     } finally {
       await new Promise<void>((resolve) => {
         serverRef.close(() => resolve());

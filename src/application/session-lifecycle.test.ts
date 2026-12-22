@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { EventEmitter } from "node:events";
 
 import {
-  bindWatchClientRelease,
   createManagedWatchSession,
   createStdioDisconnectMonitor,
   isProcessAlive,
@@ -136,7 +135,7 @@ describe("createStdioDisconnectMonitor", () => {
 });
 
 describe("createManagedWatchSession", () => {
-  it("starts the watcher on first acquire and stops on last release", async () => {
+  it("starts the watcher on first acquire and stops on forceStop", async () => {
     const backend = fakeBackend();
     const session = createManagedWatchSession({
       root: "/tmp",
@@ -144,7 +143,6 @@ describe("createManagedWatchSession", () => {
       recipesWatchPrefix: ".codemap/recipes/",
       debounceMs: 0,
       onChange: () => {},
-      releaseGraceMs: 0,
       backend,
     });
 
@@ -153,74 +151,30 @@ describe("createManagedWatchSession", () => {
     expect(session.isWatching()).toBe(true);
     expect(session.clientCount()).toBe(1);
 
-    await session.releaseClient();
+    await session.forceStop();
     expect(session.isWatching()).toBe(false);
     expect(session.clientCount()).toBe(0);
   });
 
-  it("keeps the watcher alive while multiple clients are held", async () => {
-    const backend = fakeBackend();
+  it("starts one watcher for several clients", async () => {
+    let starts = 0;
     const session = createManagedWatchSession({
       root: "/tmp",
       excludeDirNames: new Set(["node_modules"]),
       recipesWatchPrefix: ".codemap/recipes/",
       debounceMs: 0,
       onChange: () => {},
-      releaseGraceMs: 0,
-      backend,
+      backend: {
+        start() {
+          starts++;
+        },
+        async stop() {},
+      },
     });
 
-    await session.acquireClient();
-    await session.acquireClient();
+    await Promise.all([session.acquireClient(), session.acquireClient()]);
     expect(session.clientCount()).toBe(2);
-
-    await session.releaseClient();
-    expect(session.isWatching()).toBe(true);
-
-    await session.releaseClient();
-    expect(session.isWatching()).toBe(false);
-  });
-
-  it("debounces watcher stop for HTTP grace", async () => {
-    const graceMs = 25;
-    const backend = fakeBackend();
-    const session = createManagedWatchSession({
-      root: "/tmp",
-      excludeDirNames: new Set(["node_modules"]),
-      recipesWatchPrefix: ".codemap/recipes/",
-      debounceMs: 0,
-      onChange: () => {},
-      releaseGraceMs: graceMs,
-      backend,
-    });
-
-    await session.acquireClient();
-    await session.releaseClient();
-    expect(session.isWatching()).toBe(true);
-
-    await Bun.sleep(graceMs + 20);
-    expect(session.isWatching()).toBe(false);
-  });
-
-  it("cancels scheduled stop when a new client acquires during grace", async () => {
-    const graceMs = 25;
-    const backend = fakeBackend();
-    const session = createManagedWatchSession({
-      root: "/tmp",
-      excludeDirNames: new Set(["node_modules"]),
-      recipesWatchPrefix: ".codemap/recipes/",
-      debounceMs: 0,
-      onChange: () => {},
-      releaseGraceMs: graceMs,
-      backend,
-    });
-
-    await session.acquireClient();
-    await session.releaseClient();
-    await Bun.sleep(10);
-    await session.acquireClient();
-    await Bun.sleep(graceMs + 20);
-    expect(session.isWatching()).toBe(true);
+    expect(starts).toBe(1);
     await session.forceStop();
   });
 
@@ -240,7 +194,6 @@ describe("createManagedWatchSession", () => {
       recipesWatchPrefix: ".codemap/recipes/",
       debounceMs: 0,
       onChange: () => {},
-      releaseGraceMs: 0,
       onPrime: async () => {
         await primeGate.promise;
       },
@@ -270,7 +223,6 @@ describe("createManagedWatchSession", () => {
       recipesWatchPrefix: ".codemap/recipes/",
       debounceMs: 0,
       onChange: () => {},
-      releaseGraceMs: 0,
       backend: {
         start() {
           throw new Error("start failed");
@@ -280,30 +232,6 @@ describe("createManagedWatchSession", () => {
     });
 
     await expect(session.acquireClient()).rejects.toThrow("start failed");
-    expect(session.clientCount()).toBe(0);
-    expect(session.isWatching()).toBe(false);
-  });
-});
-
-describe("bindWatchClientRelease", () => {
-  it("releases once on finish or close", async () => {
-    const backend = fakeBackend();
-    const session = createManagedWatchSession({
-      root: "/tmp",
-      excludeDirNames: new Set(["node_modules"]),
-      recipesWatchPrefix: ".codemap/recipes/",
-      debounceMs: 0,
-      onChange: () => {},
-      releaseGraceMs: 0,
-      backend,
-    });
-    await session.acquireClient();
-
-    const res = new EventEmitter();
-    bindWatchClientRelease(res, session);
-    res.emit("finish");
-    res.emit("close");
-    await Bun.sleep(0);
     expect(session.clientCount()).toBe(0);
     expect(session.isWatching()).toBe(false);
   });

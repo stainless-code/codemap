@@ -554,6 +554,8 @@ export async function runScopedIndexFilesLocked(options: {
 
 /** Bring the index up to date, or do nothing when it already is. */
 export function refreshStaleIndex(): Promise<IndexResult | null> {
+  // The check alone reads the whole tree, 0.7 s for 6,000 files.
+  if (isServerIndexing()) return enqueueIndexRun(refreshIndexInChild);
   return runCodemapIndexIfNeeded(
     (db, context) => {
       const mode = inspectIndex(db, context);

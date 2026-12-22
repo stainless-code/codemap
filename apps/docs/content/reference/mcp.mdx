@@ -80,6 +80,8 @@ The index is being built: 3500 of 6105 files after 21 s. Repeat the same call in
 
 Over HTTP the status is `503` with a `Retry-After` header. A call that returned this error changed nothing. If the index can't be built, the error says why.
 
+One case still blocks the server: `audit` and `gate` with a `base` index that commit inside the server process the first time, and other requests wait until this is done.
+
 No call reads a half-built index, also not when you run `codemap --full` in a terminal while a server is running. It reads the previous index or waits for the new one.
 
 Baselines workflow: [Audit & baselines](/guides/audit-baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).

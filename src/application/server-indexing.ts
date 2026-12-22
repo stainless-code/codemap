@@ -65,9 +65,14 @@ export function serverStopSignal(): AbortSignal | undefined {
   return server?.stop.signal;
 }
 
-/** Calls that need the index wait for `run`; a failed run has been logged. */
+/** Calls that need the index wait for `run`, and go on without it if it fails. */
 export function setFirstIndexRun(run: Promise<void>): void {
-  firstRun = run.catch(() => {});
+  firstRun = run.catch((error: unknown) => {
+    if (server?.stop.signal.aborted) return;
+    const message = error instanceof Error ? error.message : String(error);
+    // eslint-disable-next-line no-console -- stdout belongs to the MCP protocol
+    console.error(`codemap: the file watcher did not start: ${message}`);
+  });
 }
 
 /** Stop the running rebuild. The previous index stays as it was. */
