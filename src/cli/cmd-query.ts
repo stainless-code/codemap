@@ -981,11 +981,10 @@ Flags:
   --baseline[=<name>]     Diff the current result against the saved baseline of the same name.
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
-                          declared recipe identity columns (line moves and used-name edits do not
-                          count) or exact JSON.stringify(row) when none are declared; no fuzzy
-                          "changed" category. Baselines for stale-imports or add-jsdoc-deprecated
-                          saved before identity columns existed must be saved again. Recipe
-                          actions, when defined, attach to the added rows only.
+                          JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
+                          stale-imports and add-jsdoc-deprecated compare what the finding is, so
+                          moved lines don't count; baselines of these two from 0.11 must be saved
+                          again. Recipe actions, when defined, attach to the added rows only.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).

@@ -36,6 +36,11 @@ const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
 
 const STALE_BEFORE = "\u0000codemap-stale-row";
 
+/** Whether the rows of this recipe are filled from the files on disk. */
+export function isEditRecipe(recipeId: string | null | undefined): boolean {
+  return editRecipe(recipeId) !== undefined;
+}
+
 function editRecipe(
   recipeId: string | null | undefined,
 ): EditRecipe | undefined {
@@ -284,6 +289,7 @@ function importStatementAloneOnLine(line: string): boolean {
             if (!attributeClosed) return false;
             continue;
           }
+          if (/^\/[/*]/.test(line.slice(i, i + 2))) return false;
           if (chInAttributes === "{") attributeDepth++;
           if (chInAttributes === "}") attributeDepth--;
           i++;

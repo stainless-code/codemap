@@ -1,7 +1,7 @@
 import { closeDb, getQueryBaseline, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
-import { hydrateEditRows } from "./edit-rows";
+import { hydrateEditRows, isEditRecipe } from "./edit-rows";
 import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
@@ -109,10 +109,11 @@ export function compareQueryBaseline(opts: {
       root: opts.root,
     });
 
+    // Other recipes compare whole rows, so that a changed value shows up.
     const identity =
-      opts.recipeId === undefined || opts.recipeId === null
-        ? undefined
-        : getQueryRecipeIdentity(opts.recipeId);
+      opts.recipeId && isEditRecipe(opts.recipeId)
+        ? getQueryRecipeIdentity(opts.recipeId)
+        : undefined;
     let added: unknown[];
     let removed: unknown[];
     try {
@@ -126,7 +127,7 @@ export function compareQueryBaseline(opts: {
       const recipeArg =
         opts.recipeId === undefined ? "" : ` --recipe ${opts.recipeId}`;
       return {
-        error: `codemap: baseline "${opts.baselineName}" cannot be compared with this build's row identity${opts.recipeId === undefined ? "" : ` for recipe "${opts.recipeId}"`}: ${detail} Save it again with \`codemap query${recipeArg} --save-baseline=${opts.baselineName}\`.`,
+        error: `codemap: baseline "${opts.baselineName}" cannot be compared with this build's row identity${opts.recipeId === undefined ? "" : ` for recipe "${opts.recipeId}"`}: ${detail} Save it again with \`codemap query${recipeArg} --save-baseline=${opts.baselineName}\` and the same --params.`,
       };
     }
     const enrichedAdded =

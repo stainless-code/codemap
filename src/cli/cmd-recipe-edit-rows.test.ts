@@ -1570,6 +1570,48 @@ describe("recipe edit rows match source text", () => {
     assertParses("src/crlf.ts", crlf);
   }, 120_000);
 
+  it("baselines of other recipes still show a changed value", async () => {
+    const root = project("edit-rows-other-baseline");
+    initRepo(root);
+    write(
+      root,
+      ".codemap/recipes/sizes.md",
+      "---\nidentity: [file_path]\n---\nSymbols per file.\n",
+    );
+    write(
+      root,
+      ".codemap/recipes/sizes.sql",
+      "SELECT file_path, COUNT(*) AS n FROM symbols GROUP BY file_path\n",
+    );
+    write(root, "src/a.ts", "export const a = 1;\n");
+    commitAll(root, "init");
+    const query = (...args: string[]) =>
+      runCli(root, ["query", "--json", "--recipe", "sizes", ...args]);
+    expect((await query("--save-baseline=before")).exitCode).toBe(0);
+
+    write(root, "src/a.ts", "export const a = 1;\nexport const b = 2;\n");
+    const diff = JSON.parse((await query("--baseline=before")).out);
+    expect(diff.added).toEqual([{ file_path: "src/a.ts", n: 2 }]);
+    expect(diff.removed).toEqual([{ file_path: "src/a.ts", n: 1 }]);
+  }, 120_000);
+
+  it("leaves an import with a comment in its attributes alone", async () => {
+    const root = project("edit-rows-attribute-comment");
+    initRepo(root);
+    const line = 'import data from "./a.json" with { /* } */ type: "json" };\n';
+    write(root, "src/a.json", "{}\n");
+    write(root, "src/a.ts", line);
+    commitAll(root, "init");
+    const rows = await runCli(root, [
+      "query",
+      "--json",
+      "--recipe",
+      "stale-imports",
+    ]);
+    expect(rows.exitCode).toBe(0);
+    expect(JSON.parse(rows.out)).toEqual([]);
+  }, 120_000);
+
   it("a project recipe overriding stale-imports with the same internal columns is not filled from disk", async () => {
     const root = project("edit-override-columns");
     write(
