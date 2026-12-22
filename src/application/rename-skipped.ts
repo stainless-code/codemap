@@ -466,7 +466,7 @@ function passesModuleOn(
   );
   return [...imports, ...namespaceNames].some((name) =>
     new RegExp(
-      `(?<![\\w$.]|\\bas\\s+)${escapeName(name)}(?![\\w$]|\\s*[.?!])`,
+      `(?<![\\w$]|\\bas\\s+)${escapeName(name)}(?![\\w$]|\\s*[.?!])`,
     ).test(text),
   );
 }
@@ -519,7 +519,7 @@ function wholeName(name: string): RegExp {
 }
 
 function escapeName(name: string): string {
-  return name.replace(/\$/g, "\\$");
+  return name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
 /** Possible uses that a `rename-preview` run leaves alone. Call it before the edits are written. */
