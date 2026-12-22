@@ -220,6 +220,50 @@ describe("agents init git hooks where Git looks", () => {
     expect(existsSync(join(shared, "post-commit"))).toBe(false);
   });
 
+  it("refuses hooks from a project folder below the worktree top", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const sub = join(repo, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    const top = realpathSync(repo);
+    const sentence = `git hooks run in ${top}, so this command must be run there.`;
+
+    const installed = runInit(f.env, sub, "--git-hooks");
+    expect(installed.exitCode).toBe(1);
+    expect(installed.err).toContain(sentence);
+    expect(existsSync(join(sub, ".agents"))).toBe(false);
+    expect(existsSync(join(repo, ".git", "hooks", "post-commit"))).toBe(false);
+
+    const sharedHook = join(repo, ".git", "hooks", "post-commit");
+    writeFileSync(sharedHook, buildHookBlock(), "utf8");
+    const removed = runInit(f.env, sub, "--no-git-hooks");
+    expect(removed.exitCode).toBe(1);
+    expect(removed.err).toContain(sentence);
+    expect(text(sharedHook)).toBe(buildHookBlock());
+  });
+
+  it("makes an existing non-executable hook executable and says so", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const hook = join(repo, ".git", "hooks", "post-commit");
+    const original = "#!/bin/sh\necho keep\n";
+    writeFileSync(hook, original, "utf8");
+    chmodSync(hook, 0o644);
+
+    const installed = runInit(f.env, repo, "--git-hooks");
+    expect(installed.exitCode).toBe(0);
+    expect(fileMode(hook)).toBe(0o755);
+    expect(text(hook).startsWith(original)).toBe(true);
+    expect(installed.out).toContain("executable");
+    expect(installed.out).toContain(hook);
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    expect(text(hook)).toBe(original);
+  });
+
   it("refuses --git-hooks outside a git repository before writing .agents", () => {
     const f = makeFixture();
     const dir = join(f.root, "plain");

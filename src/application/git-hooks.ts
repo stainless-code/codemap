@@ -72,11 +72,41 @@ function gitOutput(
   return result.status === 0 ? (result.stdout ?? "").trim() : null;
 }
 
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+function samePath(a: string, b: string): boolean {
+  const ca = canonicalPath(a);
+  const cb = canonicalPath(b);
+  return process.platform === "win32"
+    ? ca.toLowerCase() === cb.toLowerCase()
+    : ca === cb;
+}
+
+function notGitRepository(projectRoot: string): Error {
+  return new Error(
+    `codemap: ${projectRoot} is not a git repository — git hooks require .git/`,
+  );
+}
+
 export function hooksDirPath(projectRoot: string): string {
   const raw = gitOutput(projectRoot, ["rev-parse", "--git-path", "hooks"]);
   if (raw === null || raw.length === 0) {
+    throw notGitRepository(projectRoot);
+  }
+  const top = gitOutput(projectRoot, ["rev-parse", "--show-toplevel"]);
+  if (top === null || top.length === 0) {
+    throw notGitRepository(projectRoot);
+  }
+  const topPath = resolve(projectRoot, top);
+  if (!samePath(projectRoot, topPath)) {
     throw new Error(
-      `codemap: ${projectRoot} is not a git repository — git hooks require .git/`,
+      `codemap: git hooks run in ${canonicalPath(topPath)}, so this command must be run there.`,
     );
   }
   return resolve(projectRoot, raw);
@@ -84,14 +114,6 @@ export function hooksDirPath(projectRoot: string): string {
 
 function gitConfigValue(projectRoot: string, key: string): string | null {
   return gitOutput(projectRoot, ["config", "--get", key]);
-}
-
-function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
 }
 
 function isLinkedWorktree(projectRoot: string): boolean {
@@ -105,9 +127,9 @@ function isLinkedWorktree(projectRoot: string): boolean {
   ) {
     return false;
   }
-  return (
-    canonicalPath(resolve(projectRoot, gitDir)) !==
-    canonicalPath(resolve(projectRoot, commonDir))
+  return !samePath(
+    resolve(projectRoot, gitDir),
+    resolve(projectRoot, commonDir),
   );
 }
 
@@ -176,7 +198,12 @@ export function isCodemapHookInstalled(
 }
 
 export type GitHookInstallResult =
-  | { installed: true; hooksDir: string; linkedWorktree: boolean }
+  | {
+      installed: true;
+      hooksDir: string;
+      linkedWorktree: boolean;
+      madeExecutable: string[];
+    }
   | { installed: false; hooksDir: string; guidance: string };
 
 export function installGitHooks(
@@ -193,16 +220,22 @@ export function installGitHooks(
     };
   }
   const hooksDir = resolved.hooksDir;
+  const madeExecutable: string[] = [];
   mkdirSync(hooksDir, { recursive: true });
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
     const existed = existsSync(hookPath);
     const prev = existed ? readFileSync(hookPath, "utf8") : "";
-    const mode = existed ? statSync(hookPath).mode & 0o777 : 0o755;
+    const originalMode = existed ? statSync(hookPath).mode & 0o777 : 0o755;
+    const mode =
+      existed && (originalMode & 0o111) === 0
+        ? originalMode | ((originalMode & 0o444) >> 2)
+        : originalMode;
     const next = upsertHookBlock(prev);
     writeFileSync(hookPath, next, "utf8");
     try {
       chmodSync(hookPath, mode);
+      if (existed && mode !== originalMode) madeExecutable.push(hookPath);
     } catch {
       // Windows / sandbox may reject chmod; hook content still written.
     }
@@ -211,6 +244,7 @@ export function installGitHooks(
     installed: true,
     hooksDir,
     linkedWorktree: resolved.linkedWorktree,
+    madeExecutable,
   };
 }
 

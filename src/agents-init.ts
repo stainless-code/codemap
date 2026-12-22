@@ -682,6 +682,9 @@ function applyGitHooksInstall(
   console.log(
     `  Installed git hooks (post-commit, post-merge, post-checkout) in ${result.hooksDir}${scope}`,
   );
+  for (const hookPath of result.madeExecutable) {
+    console.log(`  Made ${hookPath} executable so Git runs it`);
+  }
   return true;
 }
 
