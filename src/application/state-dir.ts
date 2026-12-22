@@ -62,6 +62,7 @@ index.db-wal
 index.lock
 errors.log
 audit-cache/
+agents-init-state.json
 `;
 
 export interface EnsureStateGitignoreResult {

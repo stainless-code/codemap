@@ -243,6 +243,11 @@ export function parseAgentsInitRest(
       "codemap: --write cannot be combined with --interactive (the prompt asks about MCP config).",
     );
   }
+  if (interactive && mcp === true && !write) {
+    return combo(
+      "codemap: --mcp cannot be combined with --interactive (the prompt asks about MCP config).",
+    );
+  }
 
   let targets: AgentsInitTarget[] | undefined;
   if (targetsRaw.length > 0) {
@@ -340,6 +345,7 @@ export interface RunAgentsInitCmdOptions {
   uninstall?: boolean;
   json?: boolean;
   linkMode?: AgentsInitLinkMode;
+  stateDir?: string;
 }
 
 export async function runAgentsInitCmd(
@@ -383,6 +389,7 @@ export async function runAgentsInitCmd(
       uninstall: opts.uninstall,
       json: opts.json,
       linkMode: opts.linkMode,
+      stateDir: opts.stateDir,
     });
   } catch (err) {
     return reportAgentsInitError(err);

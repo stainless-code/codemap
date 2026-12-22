@@ -95,7 +95,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   --dir <path>   Initialize exactly this directory instead of the project root
   --all          Every integration and MCP target (including user-global Windsurf)
   --detect       Only hosts that already have a non-empty setup
-  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets is set); writes nothing
+  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets is set); writes no MCP files, still sets up .agents/
   --write        With --mcp, write the MCP config (alone it implies --mcp --write)
   --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
   --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
@@ -132,6 +132,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       uninstall: parsed.uninstall,
       json: parsed.json,
       linkMode: parsed.linkMode,
+      stateDir,
     });
     if (!ok) process.exit(1);
     return;

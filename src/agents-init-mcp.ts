@@ -1,13 +1,15 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import {
   DEFAULT_AGENTS_INIT_MCP_TARGETS,
@@ -93,7 +95,7 @@ export function normalizeExistingMcpServersFile(
 ): { existing: McpServersFile } {
   if (!isPlainObject(parsed)) {
     throw new Error(
-      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp --write.`,
     );
   }
   const file = parsed as McpServersFile & Record<string, unknown>;
@@ -103,7 +105,7 @@ export function normalizeExistingMcpServersFile(
     (ms === null || typeof ms !== "object" || Array.isArray(ms))
   ) {
     throw new Error(
-      `Codemap: ${opts.label} mcpServers must be a JSON object — fix manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} mcpServers must be a JSON object — fix manually, then re-run init --mcp --write.`,
     );
   }
   return { existing: file };
@@ -116,7 +118,7 @@ export function normalizeExistingVsCodeMcpFile(
 ): { existing: VsCodeMcpFile } {
   if (!isPlainObject(parsed)) {
     throw new Error(
-      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp --write.`,
     );
   }
   const file = parsed as VsCodeMcpFile & Record<string, unknown>;
@@ -126,7 +128,7 @@ export function normalizeExistingVsCodeMcpFile(
     (servers === null || typeof servers !== "object" || Array.isArray(servers))
   ) {
     throw new Error(
-      `Codemap: ${opts.label} servers must be a JSON object — fix manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} servers must be a JSON object — fix manually, then re-run init --mcp --write.`,
     );
   }
   return { existing: file };
@@ -306,7 +308,7 @@ export function upsertMcpServersFile(opts: {
         throw err;
       }
       throw new Error(
-        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp (${String(err)})`,
+        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
         { cause: err },
       );
     }
@@ -340,7 +342,7 @@ export function upsertVsCodeMcpFile(opts: {
         throw err;
       }
       throw new Error(
-        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp (${String(err)})`,
+        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
         { cause: err },
       );
     }
@@ -382,6 +384,10 @@ export function upsertClaudeSettingsPermissions(opts: {
 }): void {
   const path = join(opts.projectRoot, ".claude", "settings.json");
   const label = ".claude/settings.json (Codemap MCP permissions)";
+  if (foreignSymlinkOnPath(opts.projectRoot, path) !== null) {
+    console.log(`  Kept ${label} — symlink on the path; skipping`);
+    return;
+  }
   mkdirSync(dirname(path), { recursive: true });
   let existing: ClaudeSettingsFile = {};
   if (existsSync(path)) {
@@ -417,7 +423,7 @@ export function upsertClaudeSettingsPermissions(opts: {
         }
       } else {
         throw new Error(
-          "Codemap: .claude/settings.json is not a JSON object — fix JSON manually, then re-run init --mcp.",
+          "Codemap: .claude/settings.json is not a JSON object — fix JSON manually, then re-run init --mcp --write.",
         );
       }
     } catch (err) {
@@ -425,13 +431,45 @@ export function upsertClaudeSettingsPermissions(opts: {
         throw err;
       }
       throw new Error(
-        `Codemap: could not parse .claude/settings.json — fix JSON manually, then re-run init --mcp (${String(err)})`,
+        `Codemap: could not parse .claude/settings.json — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
         { cause: err },
       );
     }
   }
   writeJsonIfChanged(path, mergeClaudeCodemapPermissions(existing), label);
   verifyClaudeCodemapPermissions({ path, label });
+}
+
+export function foreignSymlinkOnPath(
+  root: string,
+  absPath: string,
+  allowMirrorLink = false,
+): string | null {
+  const rel = relative(root, absPath);
+  if (rel === "" || rel.startsWith("..")) return null;
+  let cur = root;
+  for (const seg of rel.split("/")) {
+    cur = join(cur, seg);
+    let isLink = false;
+    try {
+      isLink = lstatSync(cur).isSymbolicLink();
+    } catch {
+      return null;
+    }
+    if (!isLink) continue;
+    if (allowMirrorLink && cur === absPath) {
+      try {
+        const resolved = resolve(dirname(cur), readlinkSync(cur));
+        const rulesDir = join(root, ".agents", "rules");
+        const back = relative(rulesDir, resolved);
+        if (back !== "" && !back.startsWith("..")) continue;
+      } catch {
+        return cur;
+      }
+    }
+    return cur;
+  }
+  return null;
 }
 
 export function directoryHasEntries(path: string): boolean {
@@ -459,7 +497,7 @@ export function detectMcpTarget(
     try {
       parsed = readJsonFile(path);
     } catch {
-      return { detected: false, reason: "config exists but is unparseable" };
+      return { detected: false, reason: "config exists but cannot be parsed" };
     }
     if (isPlainObject(parsed)) {
       const map =
@@ -470,12 +508,7 @@ export function detectMcpTarget(
         return { detected: true, reason: "existing MCP config" };
       }
     }
-    return directoryHasEntries(hostDir)
-      ? { detected: true, reason: "host directory is non-empty" }
-      : {
-          detected: false,
-          reason: "config has no MCP servers and host directory is empty",
-        };
+    return { detected: false, reason: "config has no MCP servers" };
   }
   return directoryHasEntries(hostDir)
     ? { detected: true, reason: "host directory is non-empty" }
@@ -519,6 +552,17 @@ export type RemoveCodemapMcpResult =
   | { status: "removed" | "deleted" | "absent"; detail: string }
   | { status: "kept"; detail: string };
 
+function isCodemapEntryCommand(entry: unknown): boolean {
+  if (!isPlainObject(entry)) return false;
+  const command = entry.command;
+  if (typeof command === "string" && command.includes("codemap")) return true;
+  const args = entry.args;
+  return (
+    Array.isArray(args) &&
+    args.some((a) => typeof a === "string" && a.includes("codemap"))
+  );
+}
+
 function removeKeyFromMcpFile(opts: {
   path: string;
   label: string;
@@ -556,6 +600,12 @@ function removeKeyFromMcpFile(opts: {
       detail: `${opts.label} ${mapKey} is not a JSON object — kept unchanged`,
     };
   }
+  if (!isCodemapEntryCommand(map[CODEMAP_MCP_SERVER_KEY])) {
+    return {
+      status: "kept",
+      detail: `${opts.label} codemap entry runs a different command — kept unchanged`,
+    };
+  }
   const nextMap = { ...map };
   delete nextMap[CODEMAP_MCP_SERVER_KEY];
   const next: Record<string, unknown> = { ...parsed };
@@ -585,12 +635,19 @@ export function removeCodemapMcpEntry(opts: {
     projectRoot: opts.projectRoot,
     homeDir: opts.homeDir ?? homedir(),
   };
+  const configPath = resolveMcpConfigPath(def, roots);
+  const base = def.scope === "user-global" ? roots.homeDir : roots.projectRoot;
   const results = [
-    removeKeyFromMcpFile({
-      path: resolveMcpConfigPath(def, roots),
-      label: def.label,
-      format: def.format,
-    }),
+    foreignSymlinkOnPath(base, configPath) !== null
+      ? {
+          status: "kept" as const,
+          detail: `${def.label} is behind a symlink — kept unchanged`,
+        }
+      : removeKeyFromMcpFile({
+          path: configPath,
+          label: def.label,
+          format: def.format,
+        }),
   ];
   if (opts.target === "claude-code") {
     results.push(removeClaudeCodemapPermission(opts.projectRoot));
@@ -603,6 +660,12 @@ export function removeClaudeCodemapPermission(
 ): RemoveCodemapMcpResult {
   const path = join(projectRoot, ".claude", "settings.json");
   const label = ".claude/settings.json (Codemap MCP permissions)";
+  if (foreignSymlinkOnPath(projectRoot, path) !== null) {
+    return {
+      status: "kept",
+      detail: `${label} is behind a symlink — kept unchanged`,
+    };
+  }
   if (!existsSync(path)) {
     return { status: "absent", detail: "no Claude settings file" };
   }
@@ -738,6 +801,12 @@ export async function applyAgentsInitMcp(
     const def = getAgentsInitMcpTargetDef(id);
     const entry = buildMcpServerEntryForDef(def, invocation);
     const path = resolveMcpConfigPath(def, roots);
+    const base =
+      def.scope === "user-global" ? roots.homeDir : roots.projectRoot;
+    if (foreignSymlinkOnPath(base, path) !== null) {
+      console.log(`  Kept ${def.label} — symlink on the path; skipping`);
+      continue;
+    }
 
     if (def.format === "vscode-servers") {
       upsertVsCodeMcpFile({

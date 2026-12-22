@@ -72,7 +72,6 @@ Long-running MCP / HTTP sessions dominate agent workflows; one-shot CLI keeps th
 - [ ] **MCP shared daemon per project** — one watcher + one SQLite writer per indexed root; Unix socket / named pipe so concurrent agent sessions share a live index instead of each spawning watchers and contending on WAL. Complements perf item **6.1** (read pool) but is a separate write-side + lifecycle concern. Effort: L.
 - [x] **Codebase map in bootstrap responses** — `context` ships `map_id` + `codebase_map` (hub paths, codemap CLI/MCP routing hints); MCP initialize `instructions` append `map_id` + top hubs. Opt-out: `--no-codebase-map` / `include_codebase_map: false`; omitted when `compact`. See [architecture.md § Context wiring](./architecture.md#context-wiring).
 - [ ] **`--mcp-invocation global|auto` flag** — explicit override to force global `codemap` on PATH vs PM-aware auto-resolve. Effort: S.
-- [ ] **`agents init` uninstall (teardown)** — symmetric inverse of init for failed pilots, template mistakes, or leaving a repo: remove codemap-managed MCP entries, pointer sections, and IDE symlinks only (same scoped paths as init; never delete user-authored `.agents/` siblings). `--target` filter, `--yes` non-interactive. Not the happy-path docs story — adoption stays `init --mcp --git-hooks` + committed `.agents/`. Effort: S.
 
 ### Recipe & audit enrichment
 

@@ -1,11 +1,12 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 /** Shell-comment markers — hook files are executable scripts, not Markdown. */
 export const CODEMAP_HOOK_BEGIN = "# CODEMAP_HOOK_BEGIN";
@@ -59,6 +60,21 @@ export function isCodemapHookInstalled(hookPath: string): boolean {
   return readFileSync(hookPath, "utf8").includes(CODEMAP_HOOK_BEGIN);
 }
 
+function hookPathBehindSymlink(projectRoot: string, hookPath: string): boolean {
+  const rel = relative(projectRoot, hookPath);
+  if (rel.startsWith("..")) return false;
+  let cur = projectRoot;
+  for (const seg of rel.split("/")) {
+    cur = join(cur, seg);
+    try {
+      if (lstatSync(cur).isSymbolicLink()) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function resolveGitHooksDir(projectRoot: string): string {
   const gitDir = join(projectRoot, ".git");
   if (!existsSync(gitDir)) {
@@ -78,6 +94,10 @@ export function installGitHooks(
   const hooksDir = resolveGitHooksDir(projectRoot);
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
+    if (hookPathBehindSymlink(projectRoot, hookPath)) {
+      console.log(`  Kept ${hookPath} — symlink on the path; skipping`);
+      continue;
+    }
     const prev = existsSync(hookPath) ? readFileSync(hookPath, "utf8") : "";
     const next = upsertHookBlock(prev);
     writeFileSync(hookPath, next, "utf8");
@@ -96,6 +116,10 @@ export function uninstallGitHooks(
   const hooksDir = resolveGitHooksDir(projectRoot);
   for (const name of hooks) {
     const hookPath = join(hooksDir, name);
+    if (hookPathBehindSymlink(projectRoot, hookPath)) {
+      console.log(`  Kept ${hookPath} — symlink on the path; skipping`);
+      continue;
+    }
     if (!existsSync(hookPath)) continue;
     const prev = readFileSync(hookPath, "utf8");
     const next = stripHookBlock(prev);

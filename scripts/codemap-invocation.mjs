@@ -88,7 +88,9 @@ export function codemapActuallyInstalled(workingDir) {
         ),
       ) ||
       existsSync(join(dir, "node_modules", "codemap", "package.json")) ||
-      existsSync(join(dir, "node_modules", ".bin", "codemap"))
+      existsSync(join(dir, "node_modules", ".bin", "codemap")) ||
+      existsSync(join(dir, ".pnp.cjs")) ||
+      existsSync(join(dir, ".pnp.loader.mjs"))
     ) {
       return true;
     }

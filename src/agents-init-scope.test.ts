@@ -23,12 +23,18 @@ interface CliResult {
   stderr: string;
 }
 
-function runCli(cwd: string, home: string, args: string[]): CliResult {
+function runCli(
+  cwd: string,
+  home: string,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+): CliResult {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && !k.startsWith("CODEMAP_")) env[k] = v;
   }
   env.HOME = home;
+  Object.assign(env, extraEnv);
   const r = spawnSync("bun", [CLI, "agents", "init", ...args], {
     cwd,
     env,
@@ -387,6 +393,296 @@ describe("agents init scope (real CLI)", () => {
       const installed = runCli(dir, home, ["--force", "--mcp"]);
       expect(installed.status).toBe(0);
       expect(installed.stdout).toContain("(project-installed)");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+});
+
+describe("agents init fix round (real CLI)", () => {
+  it("item1: --check passes after init despite foreign and commented MCP files", () => {
+    const { dir, home } = makeProject();
+    try {
+      seedForeignCursor(dir);
+      writeFileSync(
+        join(dir, ".cursor", "mcp.json"),
+        `${JSON.stringify({ mcpServers: { foreign: { command: "node", args: [] } } }, null, 2)}\n`,
+        "utf-8",
+      );
+      mkdirSync(join(dir, ".vscode"), { recursive: true });
+      writeFileSync(
+        join(dir, ".vscode", "mcp.json"),
+        '{\n  // user comment\n  "servers": { "foreign": { "type": "stdio", "command": "node", "args": [] } }\n}\n',
+        "utf-8",
+      );
+      expect(runCli(dir, home, ["--force"]).status).toBe(0);
+      expect(runCli(dir, home, ["--check"]).status).toBe(0);
+      expect(runCli(dir, home, ["--agent", "cursor"]).status).toBe(0);
+      expect(runCli(dir, home, ["--check", "--agent", "cursor"]).status).toBe(
+        0,
+      );
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item2: --uninstall does not tombstone hosts codemap never wrote to", () => {
+    const { dir, home } = makeProject();
+    try {
+      seedForeignCursor(dir);
+      expect(
+        runCli(dir, home, ["--uninstall", "--agent", "cursor"]).status,
+      ).toBe(0);
+      const r = runCli(dir, home, ["--force", "--detect", "--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
+      expect(existsSync(join(dir, ".cursor", "rules", "codemap.mdc"))).toBe(
+        true,
+      );
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item3: symlinked CLAUDE.md is never written or stripped through the link", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeFileSync(join(dir, "AGENTS.md"), "MY AGENTS\n", "utf-8");
+      symlinkSync(join(dir, "AGENTS.md"), join(dir, "CLAUDE.md"));
+      const init = runCli(dir, home, ["--force", "--targets", "claude-md"]);
+      expect(init.status).toBe(0);
+      expect(readFileSync(join(dir, "AGENTS.md"), "utf-8")).toBe("MY AGENTS\n");
+      const un = runCli(dir, home, ["--uninstall", "--agent", "claude-md"]);
+      expect(un.status).toBe(0);
+      expect(readFileSync(join(dir, "AGENTS.md"), "utf-8")).toBe("MY AGENTS\n");
+      expect(lstatSync(join(dir, "CLAUDE.md")).isSymbolicLink()).toBe(true);
+      expect(un.stdout + un.stderr).toContain("Kept");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item3: a .windsurf/rules directory link is not followed for an edited rule", () => {
+    const { dir, home } = makeProject();
+    try {
+      expect(runCli(dir, home, ["--force"]).status).toBe(0);
+      const rulePath = join(dir, ".agents", "rules", "codemap.md");
+      const edited = `${readFileSync(rulePath, "utf-8")}\nUSER EDIT\n`;
+      writeFileSync(rulePath, edited, "utf-8");
+      mkdirSync(join(dir, ".windsurf"), { recursive: true });
+      symlinkSync(
+        join(dir, ".agents", "rules"),
+        join(dir, ".windsurf", "rules"),
+        "dir",
+      );
+      const init = runCli(dir, home, [
+        "--targets",
+        "windsurf",
+        "--link-mode",
+        "copy",
+      ]);
+      expect(init.status).toBe(0);
+      expect(readFileSync(rulePath, "utf-8")).toBe(edited);
+      expect(init.stdout).toContain("Kept");
+      const un = runCli(dir, home, ["--uninstall", "--agent", "windsurf"]);
+      expect(un.status).toBe(0);
+      expect(readFileSync(rulePath, "utf-8")).toBe(edited);
+      expect(lstatSync(join(dir, ".windsurf", "rules")).isSymbolicLink()).toBe(
+        true,
+      );
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item4: --uninstall then --uninstall --agent cursor keeps .agents/ removed", () => {
+    const { dir, home } = makeProject();
+    try {
+      expect(runCli(dir, home, ["--force"]).status).toBe(0);
+      expect(runCli(dir, home, ["--uninstall"]).status).toBe(0);
+      expect(existsSync(join(dir, ".agents"))).toBe(false);
+      expect(
+        runCli(dir, home, ["--uninstall", "--agent", "cursor"]).status,
+      ).toBe(0);
+      expect(runCli(dir, home, []).status).toBe(0);
+      expect(existsSync(join(dir, ".agents"))).toBe(false);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item5: --detect ignores zero-byte files, {} configs and empty folders; .clinerules file does not crash", () => {
+    const { dir, home } = makeProject();
+    try {
+      mkdirSync(join(dir, ".gemini"), { recursive: true });
+      writeFileSync(join(dir, ".gemini", "settings.json"), "", "utf-8");
+      mkdirSync(join(dir, ".cline"), { recursive: true });
+      writeFileSync(join(dir, ".cline", "mcp.json"), "{}\n", "utf-8");
+      mkdirSync(join(dir, ".continue"), { recursive: true });
+      writeFileSync(join(dir, ".clinerules"), "my rules\n", "utf-8");
+      const r = runCli(dir, home, ["--force", "--detect", "--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      expect(readFileSync(join(dir, ".gemini", "settings.json"), "utf-8")).toBe(
+        "",
+      );
+      expect(readFileSync(join(dir, ".cline", "mcp.json"), "utf-8")).toBe(
+        "{}\n",
+      );
+      expect(
+        existsSync(join(dir, ".continue", "mcpServers", "codemap-mcp.json")),
+      ).toBe(false);
+      expect(r.stdout).toContain(".clinerules");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item6: --detect names the unparseable host it skips and writes none of its files", () => {
+    const { dir, home } = makeProject();
+    try {
+      seedForeignCursor(dir);
+      mkdirSync(join(dir, ".vscode"), { recursive: true });
+      const jsonc =
+        '{\n  // comment\n  "servers": { "foreign": { "type": "stdio", "command": "node", "args": [] } }\n}\n';
+      writeFileSync(join(dir, ".vscode", "mcp.json"), jsonc, "utf-8");
+      const r = runCli(dir, home, ["--force", "--detect", "--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(".vscode/mcp.json");
+      expect(readFileSync(join(dir, ".vscode", "mcp.json"), "utf-8")).toBe(
+        jsonc,
+      );
+      expect(existsSync(join(dir, ".github", "copilot-instructions.md"))).toBe(
+        false,
+      );
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item7: --interactive --mcp is refused instead of writing without asking", () => {
+    const { dir, home } = makeProject();
+    try {
+      const r = runCli(dir, home, ["--interactive", "--mcp"]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("cannot be combined");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item8: a Yarn PnP project declaring codemap counts as installed", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          devDependencies: { "@stainless-code/codemap": "^1.0.0" },
+        }),
+        "utf-8",
+      );
+      writeFileSync(join(dir, "yarn.lock"), "", "utf-8");
+      writeFileSync(join(dir, ".pnp.cjs"), "", "utf-8");
+      const r = runCli(dir, home, ["--force", "--mcp"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("(project-installed)");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item9: CLAUDE.md returns byte for byte after init and uninstall", () => {
+    const { dir, home } = makeProject();
+    try {
+      const original = "# Mine\n\n\nPara one.\n\nPara two.\n\n";
+      writeFileSync(join(dir, "CLAUDE.md"), original, "utf-8");
+      expect(
+        runCli(dir, home, ["--force", "--targets", "claude-md"]).status,
+      ).toBe(0);
+      expect(readFileSync(join(dir, "CLAUDE.md"), "utf-8")).not.toBe(original);
+      expect(
+        runCli(dir, home, ["--uninstall", "--agent", "claude-md"]).status,
+      ).toBe(0);
+      expect(readFileSync(join(dir, "CLAUDE.md"), "utf-8")).toBe(original);
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item10: state file follows CODEMAP_STATE_DIR and is gitignored there", () => {
+    const { dir, home } = makeProject();
+    try {
+      const env = { CODEMAP_STATE_DIR: "custom-state" };
+      expect(
+        runCli(dir, home, ["--force", "--mcp", "--write"], env).status,
+      ).toBe(0);
+      expect(
+        runCli(dir, home, ["--uninstall", "--agent", "cursor"], env).status,
+      ).toBe(0);
+      expect(
+        existsSync(join(dir, "custom-state", "agents-init-state.json")),
+      ).toBe(true);
+      expect(existsSync(join(dir, ".codemap", "agents-init-state.json"))).toBe(
+        false,
+      );
+      expect(
+        readFileSync(join(dir, "custom-state", ".gitignore"), "utf-8"),
+      ).toContain("agents-init-state.json");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("item11: help says --mcp still sets up .agents/, and write errors name --mcp --write", () => {
+    const { dir, home } = makeProject();
+    try {
+      const help = spawnSync("bun", [CLI, "agents", "init", "--help"], {
+        cwd: dir,
+        env: { ...process.env, HOME: home },
+        encoding: "utf-8",
+        timeout: 60_000,
+      });
+      expect(help.stdout).toContain("writes no MCP files");
+      mkdirSync(join(dir, ".cursor"), { recursive: true });
+      writeFileSync(join(dir, ".cursor", "mcp.json"), "{ not json", "utf-8");
+      const r = runCli(dir, home, [
+        "--force",
+        "--agent",
+        "cursor",
+        "--mcp",
+        "--write",
+      ]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("--mcp --write");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("decided: uninstall removes a codemap entry the user extended, keeps a foreign command", () => {
+    const { dir, home } = makeProject();
+    try {
+      mkdirSync(join(dir, ".cursor"), { recursive: true });
+      const cursorPath = join(dir, ".cursor", "mcp.json");
+      writeFileSync(
+        cursorPath,
+        `${JSON.stringify({ mcpServers: { codemap: { command: "npx", args: ["codemap", "mcp", "--watch", "--root", "."], env: { FOO: "1" } } } }, null, 2)}\n`,
+        "utf-8",
+      );
+      expect(
+        runCli(dir, home, ["--uninstall", "--agent", "cursor"]).status,
+      ).toBe(0);
+      expect(existsSync(cursorPath)).toBe(false);
+      writeFileSync(
+        cursorPath,
+        `${JSON.stringify({ mcpServers: { codemap: { command: "node", args: ["server.js"] } } }, null, 2)}\n`,
+        "utf-8",
+      );
+      const before = readFileSync(cursorPath, "utf-8");
+      const r = runCli(dir, home, ["--uninstall", "--agent", "cursor"]);
+      expect(r.status).toBe(0);
+      expect(readFileSync(cursorPath, "utf-8")).toBe(before);
+      expect(r.stdout).toContain("Kept");
     } finally {
       cleanup(dir, home);
     }
