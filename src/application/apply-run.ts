@@ -450,12 +450,12 @@ export async function runApplyUntilEmpty(opts: {
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
-type GitResult = {
+interface GitResult {
   status: number | null;
   stdout: string;
   stderr: string;
   error?: Error;
-};
+}
 
 function runGit(cwd: string, args: string[], input?: string): GitResult {
   const out = spawnSync("git", args, {
