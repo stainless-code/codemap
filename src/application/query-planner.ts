@@ -127,6 +127,12 @@ export interface QueryPlan {
    * exactly `{anchor, mode, files}`.
    */
   fullReason?: PlanFullReason | undefined;
+  /**
+   * Own-package imports the disk scan could not follow to source, as
+   * `specifier (importer)` entries. Carried on the scope so the run's
+   * summary can say `unresolved` without widening this plan to full.
+   */
+  ownPackageGaps?: string[] | undefined;
   /** Anchor values that were supplied but could not be planned. */
   notes: PlanNote[];
   /** What the planner found at the configured database path. */
@@ -248,38 +254,48 @@ interface FileAnchorSelection {
 }
 
 /**
- * `true` when a seed lies in one of the project's own packages and some
- * file imports that package by name without an edge to its source
- * (unresolved, or resolved to build output). A scoped index built from
- * resolver edges would silently drop those importers, so the plan widens
- * to full and the run's own scan names the package instead.
+ * Imports of the project's own packages that do not reach their source,
+ * as `specifier (importer)` entries, sorted. A relevant file is a seed or
+ * a file the plan reached; an import the gone matcher already credits
+ * (it expands to a deleted file) is not a gap.
  */
-function hasOwnPackageGap(
+function ownPackageGapEntries(
   root: string,
-  seeds: readonly string[],
+  relevantFiles: readonly string[],
   specifierIndex: ReadonlyMap<string, readonly string[]>,
-): boolean {
-  const packages = ownPackagesOnDisk(root);
-  if (packages.size === 0) return false;
+  includedFiles: readonly string[],
+  matcher?: GonePathMatcher,
+): string[] {
+  const packages = ownPackagesOnDisk(root, includedFiles);
+  if (packages.size === 0) return [];
   const inside = (directory: string, file: string): boolean =>
     directory === "." || file === directory || file.startsWith(`${directory}/`);
   const relevant = new Map(
     [...packages].filter(([, pkg]) =>
-      seeds.some((seed) => inside(pkg.directory, seed)),
+      relevantFiles.some((file) => inside(pkg.directory, file)),
     ),
   );
-  if (relevant.size === 0) return false;
+  if (relevant.size === 0) return [];
   const resolver = getRuntimeModuleResolver();
   const resolved = new ResolutionCache();
+  const entries = new Set<string>();
   for (const [file, specs] of specifierIndex) {
     for (const specifier of specs) {
       const pkg = relevant.get(packageNameOfSpecifier(specifier));
       if (pkg === undefined) continue;
+      if (
+        matcher !== undefined &&
+        matcher.matchingAnchor(file, specifier) !== null
+      ) {
+        continue;
+      }
       const rel = resolved.resolve(resolver, resolve(root, file), specifier);
-      if (ownImportLacksSourceEdge(pkg, specifier, rel)) return true;
+      if (ownImportLacksSourceEdge(pkg, specifier, rel)) {
+        entries.add(`${specifier} (${file})`);
+      }
     }
   }
-  return false;
+  return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function buildFilePlan(
@@ -344,12 +360,12 @@ function buildFilePlan(
       // importers (and the run's own scan would never see them).
       const goneMatcher =
         goneSet.size > 0 ? createGonePathMatcher(root, goneSet) : undefined;
+      let includedMemo: string[] | undefined;
+      const includedFiles = (): string[] =>
+        (includedMemo ??= collectFiles(runtimeIndexContext()));
       let diskSpecifiers: ReadonlyMap<string, readonly string[]> | undefined;
       const specifiers = (): ReadonlyMap<string, readonly string[]> =>
-        (diskSpecifiers ??= scanImportSpecifiers(
-          root,
-          collectFiles(runtimeIndexContext()),
-        ));
+        (diskSpecifiers ??= scanImportSpecifiers(root, includedFiles()));
       const scope = plan?.scope ?? "neighbours";
       if (scope !== "neighbours") {
         if (db !== undefined) {
@@ -405,10 +421,7 @@ function buildFilePlan(
             goneMatcher.matchingAnchor(file, specifier);
         }
       }
-      if (
-        (goneMatcher !== undefined && goneMatcher.unmappable.length > 0) ||
-        hasOwnPackageGap(root, walkSeeds, specifiers())
-      ) {
+      if (goneMatcher !== undefined && goneMatcher.unmappable.length > 0) {
         return fullPlan(
           "file",
           "unresolved-imports",
@@ -416,6 +429,16 @@ function buildFilePlan(
           probe.status,
         );
       }
+      // Own-package imports that miss their source do not widen the plan: a
+      // full index cannot follow them either. They ride along on the plan
+      // so the summary says `unresolved` with the same words either way.
+      const ownPackageGaps = ownPackageGapEntries(
+        root,
+        [...walkSeeds, ...files],
+        specifiers(),
+        includedFiles(),
+        goneMatcher,
+      );
       if (rejected && files.size === 0) {
         // Every supplied value is a deleted path and nothing in the tree names
         // one: there is no file set to scope, so the run needs the whole repo.
@@ -432,6 +455,7 @@ function buildFilePlan(
         files: [...files].sort(),
         notes: anchors.notes,
         index: probe.status,
+        ...(ownPackageGaps.length > 0 ? { ownPackageGaps } : {}),
       };
     });
   } finally {

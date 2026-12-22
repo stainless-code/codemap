@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { resolveModuleSpecifier } from "../resolver";
@@ -49,51 +49,28 @@ export function ownPackages(
 
 /**
  * The same own-package map from disk, for callers planning before any index
- * exists. Walks the tree (skipping `node_modules`/`.git`);
- * package.json files are strict JSON, so no JSONC handling is needed.
+ * exists. `files` is the include list that the caller already collected.
  */
 export function ownPackagesOnDisk(
   projectRoot: string,
+  files: readonly string[],
 ): Map<string, OwnPackage> {
   const packages = new Map<string, OwnPackage>();
-  const stack: Array<{ abs: string; rel: string }> = [
-    { abs: projectRoot, rel: "." },
-  ];
-  while (stack.length > 0) {
-    const { abs, rel } = stack.pop() as { abs: string; rel: string };
-    let entries: Array<{ name: string; isDirectory(): boolean }>;
+  for (const file of files) {
+    if (posix.basename(file) !== "package.json") continue;
     try {
-      entries = readdirSync(abs, { withFileTypes: true });
+      const manifest: unknown = JSON.parse(
+        readFileSync(join(projectRoot, file), "utf8"),
+      );
+      if (typeof manifest !== "object" || manifest === null) continue;
+      const name: unknown = Reflect.get(manifest, "name");
+      if (typeof name !== "string") continue;
+      packages.set(name, {
+        directory: posix.dirname(file),
+        exports: Reflect.get(manifest, "exports"),
+      });
     } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      const childRel = rel === "." ? entry.name : `${rel}/${entry.name}`;
-      if (entry.name === "package.json" && !entry.isDirectory()) {
-        try {
-          const manifest: unknown = JSON.parse(
-            readFileSync(join(abs, entry.name), "utf8"),
-          );
-          if (
-            typeof manifest === "object" &&
-            manifest !== null &&
-            typeof Reflect.get(manifest, "name") === "string"
-          ) {
-            packages.set(Reflect.get(manifest, "name") as string, {
-              directory: rel,
-              exports: Reflect.get(manifest, "exports"),
-            });
-          }
-        } catch {
-          // An unreadable manifest is not a package anyone can import.
-        }
-      } else if (
-        entry.isDirectory() &&
-        entry.name !== "node_modules" &&
-        entry.name !== ".git"
-      ) {
-        stack.push({ abs: resolve(abs, entry.name), rel: childRel });
-      }
+      // An unreadable manifest is not a package anyone can import.
     }
   }
   return packages;
@@ -108,13 +85,14 @@ const BUILD_OUTPUT_SEGMENTS: ReadonlySet<string> = new Set([
 
 /**
  * `true` when `subpath` (`"."`, `"./v4"`, …) is a real entry of the package:
- * named by `exports` (exact, pattern, or top-level conditions), or the
- * package root of a `main`-only package. A specifier naming no entry is a
- * broken import, not a build-output gap.
+ * named by `exports` (exact, pattern, or top-level conditions), or any file
+ * of a package without `exports`. A specifier naming no entry is a broken
+ * import, not a build-output gap.
  */
 function ownPackageHasEntry(pkg: OwnPackage, subpath: string): boolean {
   const exp = pkg.exports;
-  if (exp === undefined || exp === null) return subpath === ".";
+  // Without a map every file of the package can be imported.
+  if (exp === undefined || exp === null) return true;
   if (typeof exp === "string" || Array.isArray(exp)) return subpath === ".";
   if (typeof exp !== "object") return false;
   const record = exp as Record<string, unknown>;

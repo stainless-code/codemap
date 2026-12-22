@@ -1,4 +1,5 @@
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
+import type { Stats } from "node:fs";
 import { join } from "node:path";
 
 /** Project-relative path as the disk spells it; the path itself when unknown. */
@@ -17,14 +18,25 @@ function readNames(folder: string): string[] {
   }
 }
 
+/** The entry itself: a link can lead nowhere, or to itself. */
+function entryAt(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
 function ignoresCase(root: string, names: readonly string[]): boolean {
+  const entries = new Set(names);
   for (const name of names) {
     const upper = name.toUpperCase();
     const other = name === upper ? name.toLowerCase() : upper;
-    if (other === name) continue;
-    const stat = statSync(join(root, name), { throwIfNoEntry: false });
+    // Two entries can be hard links to one file.
+    if (other === name || entries.has(other)) continue;
+    const stat = entryAt(join(root, name));
     if (stat === undefined) continue;
-    const otherStat = statSync(join(root, other), { throwIfNoEntry: false });
+    const otherStat = entryAt(join(root, other));
     return stat.ino === otherStat?.ino && stat.dev === otherStat.dev;
   }
   return false;

@@ -1536,6 +1536,48 @@ describe("codemap affected — own-package name imports", () => {
     expect(deleted.err).toContain("@me/lib");
   }, 180_000);
 
+  it("stays scoped and agrees with the full run, also on a second call", async () => {
+    const root = ownRoot(DIST_LIB, true);
+    const args = [
+      "affected",
+      "packages/lib/src/index.ts",
+      "--json",
+      "--with-summary",
+    ];
+    const first = await runCli(args, { env: { CODEMAP_ROOT: root } });
+    expect(first.exitCode).toBe(0);
+    const firstParsed = JSON.parse(first.out) as {
+      matches: unknown[];
+      summary: { terminated_by: string; coverage: { coverage: string } };
+    };
+    expect(firstParsed.summary.coverage.coverage).toBe("partial");
+    expect(firstParsed.summary.terminated_by).toBe("unresolved");
+    expect(firstParsed.matches).toEqual([]);
+
+    const second = await runCli(args, { env: { CODEMAP_ROOT: root } });
+    expect(second.exitCode).toBe(0);
+    const secondParsed = JSON.parse(second.out) as typeof firstParsed;
+    expect(secondParsed.summary.terminated_by).toBe("unresolved");
+    expect(secondParsed.matches).toEqual(firstParsed.matches);
+    const warningOf = (err: string): string =>
+      err
+        .split("\n")
+        .filter((line) => line.includes("may be incomplete"))
+        .join("\n");
+    expect(warningOf(second.err)).toBe(warningOf(first.err));
+    expect(warningOf(first.err)).toContain("@me/lib");
+
+    // The full-index answer matches the scoped one on tests and wording.
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    const full = await runCli(args, { env: { CODEMAP_ROOT: root } });
+    expect(full.exitCode).toBe(0);
+    const fullParsed = JSON.parse(full.out) as typeof firstParsed;
+    expect(fullParsed.summary.terminated_by).toBe("unresolved");
+    expect(fullParsed.matches).toEqual(firstParsed.matches);
+    expect(warningOf(full.err)).toBe(warningOf(first.err));
+  }, 180_000);
+
   it("says unresolved when a custom condition hides the source entry", async () => {
     const root = ownRoot(
       JSON.stringify({

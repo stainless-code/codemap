@@ -235,7 +235,11 @@ function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
       mentionsOnly: scope.mentionsOnly,
       autoIndex: false,
     });
-    return plan.mode === "scoped" ? plan.files : undefined;
+    if (plan.mode !== "scoped") return undefined;
+    if (plan.ownPackageGaps !== undefined) {
+      scope.ownPackageGaps = plan.ownPackageGaps;
+    }
+    return plan.files;
   } catch {
     return undefined;
   }
