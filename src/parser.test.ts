@@ -732,27 +732,16 @@ export default (xs: number[]) => xs.map((x) => helper(x));
       expect(fromModule[0]?.caller_name).toBe("<module>");
     });
 
-    it("attributes calls in a named function expression to its name when a symbol carries it", () => {
+    it("attributes calls in a function only a call receives at module scope to <module>", () => {
       const src = `declare function memo(f: unknown): unknown;
 function helper() { return 1; }
 export const Card = memo(function Card() { return helper(); });
 `;
       const d = extractFileData("/proj/x.tsx", src, "x.tsx");
-      const fromCard = d.calls.filter((c) => c.callee_name === "helper");
-      expect(fromCard).toHaveLength(1);
-      expect(fromCard[0]?.caller_name).toBe("Card");
-      expect(fromCard[0]?.caller_scope).toBe("Card");
-    });
-
-    it("attributes forwardRef function expressions to the declarator name", () => {
-      const src = `declare function forwardRef(f: unknown): unknown;
-function helper() { return 1; }
-export const Button = forwardRef(function Button() { return helper(); });
-`;
-      const d = extractFileData("/proj/x.tsx", src, "x.tsx");
-      const fromButton = d.calls.filter((c) => c.callee_name === "helper");
-      expect(fromButton).toHaveLength(1);
-      expect(fromButton[0]?.caller_name).toBe("Button");
+      const fromModule = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromModule).toHaveLength(1);
+      expect(fromModule[0]?.caller_name).toBe("<module>");
+      expect(fromModule[0]?.caller_scope).toMatch(/^\$anon_\d+$/);
     });
 
     it("attributes a named callback with no symbol to the enclosing named owner", () => {
@@ -764,17 +753,6 @@ export function Comp() { useEffect(function syncTitle() { helper(); }); }
       const fromComp = d.calls.filter((c) => c.callee_name === "helper");
       expect(fromComp).toHaveLength(1);
       expect(fromComp[0]?.caller_name).toBe("Comp");
-    });
-
-    it("ignores a parameter sharing the function expression's name", () => {
-      const src = `declare function watch(f: unknown): void;
-function helper() { return 1; }
-export function subscribe(onStart: unknown) { watch(function onStart() { helper(); }); }
-`;
-      const d = extractFileData("/proj/x.ts", src, "x.ts");
-      const fromSubscribe = d.calls.filter((c) => c.callee_name === "helper");
-      expect(fromSubscribe).toHaveLength(1);
-      expect(fromSubscribe[0]?.caller_name).toBe("subscribe");
     });
 
     it("records calls in a named IIFE at module scope", () => {
@@ -805,7 +783,11 @@ export class C extends mixin(Base) {
         d.calls.map((c) => [c.callee_name, c.caller_name]),
       );
       expect(byCallee.mixin).toBe("C");
-      expect(byCallee.dec).toBeDefined();
+      const decs = d.calls
+        .filter((c) => c.callee_name === "dec")
+        .map((c) => c.caller_name)
+        .sort();
+      expect(decs).toEqual(["C", "method"]);
       const computes = d.calls.filter((c) => c.callee_name === "compute");
       expect(computes.map((c) => c.caller_name).sort()).toEqual([
         "C",

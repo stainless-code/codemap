@@ -98,22 +98,6 @@ export const callsExtractor: TierExtractor = {
     const seenCalls = new Set<string>();
     const anonymousExpressions = new WeakSet<object>();
     const jsDocComments = buildJsDocIndex(ctx.comments);
-    const knownSymbolNames = new Set<string>();
-    let knownSymbolCount = 0;
-    const refreshKnownSymbolNames = (): void => {
-      for (; knownSymbolCount < ctx.symbols.length; knownSymbolCount++) {
-        const symbol = ctx.symbols[knownSymbolCount]!;
-        if (
-          symbol.kind === "function" ||
-          symbol.kind === "const" ||
-          symbol.kind === "let" ||
-          symbol.kind === "var" ||
-          symbol.kind === "class"
-        ) {
-          knownSymbolNames.add(symbol.name);
-        }
-      }
-    };
 
     const recordCall = (
       node: CallExpression | NewExpression,
@@ -159,10 +143,8 @@ export const callsExtractor: TierExtractor = {
         )
           return;
         anonymousExpressions.add(node);
-        refreshKnownSymbolNames();
-        const feName = node.id?.name;
         scopes.push(
-          feName && knownSymbolNames.has(feName) ? feName : "",
+          "",
           "function",
           offsetToLine(lineMap, node.start),
           offsetToLine(lineMap, node.end),
