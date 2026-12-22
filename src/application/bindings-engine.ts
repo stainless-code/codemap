@@ -383,6 +383,7 @@ type IndexedSymbol = SymbolEntry &
      * apart — a file-local `namespace X` must win over it.
      */
     globalAugmentation?: boolean;
+    moduleSignature?: boolean;
   };
 
 type NamespaceScope = Pick<
@@ -833,19 +834,29 @@ export function resolveNamespaceValueMember(
   );
 }
 
-function isModuleSignature(symbol: IndexedSymbol): boolean {
-  return (
-    symbol.kind === "function" &&
-    symbol.body_line_count == null &&
-    symbol.scope_local_id === 0
-  );
+function declarationInSpace(
+  declarations: readonly IndexedSymbol[],
+  first: IndexedSymbol,
+  kind: ReferenceRow["kind"],
+): IndexedSymbol {
+  if (first.scope_local_id !== 0) return first;
+  if (kind === "type") {
+    if (!first.moduleSignature) return first;
+    return (
+      declarations.find(
+        (entry) => entry.scope_local_id === 0 && !entry.moduleSignature,
+      ) ?? first
+    );
+  }
+  if (!["interface", "type", "namespace"].includes(first.kind)) return first;
+  return declarations.find((entry) => entry.moduleSignature) ?? first;
 }
 
 export function mergedNamespaceOfSignature(
   ctx: BindingIndexContext,
   symbol: IndexedSymbol,
 ): IndexedSymbol | undefined {
-  if (!isModuleSignature(symbol)) return undefined;
+  if (!symbol.moduleSignature) return undefined;
   return ctx
     .symbolsInFile(symbol.file_path)
     ?.get(symbol.name)
@@ -1010,7 +1021,9 @@ export function loadBindingIndexContext(
       db,
       `SELECT id, file_path, name, line_start, scope_local_id, is_exported, kind,
               body_line_count,
-              CASE WHEN kind = 'namespace' THEN signature END AS signature
+              CASE WHEN kind = 'namespace' OR (
+                kind = 'function' AND body_line_count IS NULL AND scope_local_id = 0
+              ) THEN signature END AS signature
        FROM symbols WHERE 1`,
       paths,
       "file_path",
@@ -1029,6 +1042,10 @@ export function loadBindingIndexContext(
         body_line_count: s.body_line_count,
         globalAugmentation:
           s.kind === "namespace" && isGlobalAugmentation(s.signature),
+        moduleSignature:
+          s.kind === "function" &&
+          s.signature !== null &&
+          !isGlobalAugmentation(s.signature),
       };
       symbolsById.set(symbol.id, symbol);
       let byName = symbolsByFile.get(s.file_path);
@@ -1498,6 +1515,7 @@ function resolveOne(
         candidate = findMergedSpaceMember(candidates, scope, groups, ref.kind);
       }
       if (candidate) {
+        candidate = declarationInSpace(candidates, candidate, ref.kind);
         if (
           candidate.kind === "function" &&
           candidate.body_line_count == null
@@ -1612,11 +1630,7 @@ export function resolveExportedSymbol(
   );
   const first = declarations?.find((entry) => entry.scope_local_id === 0);
   const symbol =
-    kind === "type" && first && isModuleSignature(first)
-      ? (declarations?.find(
-          (entry) => entry.scope_local_id === 0 && !isModuleSignature(entry),
-        ) ?? first)
-      : first;
+    declarations && first && declarationInSpace(declarations, first, kind);
   return { symbol, reExported: resolved !== null };
 }
 

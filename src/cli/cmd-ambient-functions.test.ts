@@ -170,9 +170,10 @@ export declare namespace api { function json(): void }
 export declare function Shape(): Shape;
 export interface Shape { a: number }
 `,
-      "local.ts": `declare function local(): void;
-declare namespace local { function member(): void }
+      "local.ts": `declare namespace local { function member(): void }
+declare function local(): void;
 local.member();
+local();
 `,
       "use.ts": `import { api, Shape } from "./lib.d.ts";
 api();
@@ -183,7 +184,8 @@ export let shape: Shape;
     codemap("--full");
 
     expect(callTargets()).toEqual([
-      ["local.member", "function", "src/local.ts", 2],
+      ["local.member", "function", "src/local.ts", 1],
+      ["local", "function", "src/local.ts", 2],
       ["api", "function", "src/lib.d.ts", 1],
       ["api.json", "function", "src/lib.d.ts", 2],
     ]);
@@ -196,6 +198,67 @@ export let shape: Shape;
       ["src/lib.d.ts", "interface"],
       ["src/use.ts", "interface"],
     ]);
+  });
+
+  for (const type of [
+    "interface Shape { a: number }",
+    "type Shape = { a: number };",
+  ]) {
+    const kind = type.split(" ")[0]!;
+    const signature = "function Shape(): void;";
+    for (const [order, lines] of [
+      ["function first", [signature, type]],
+      [`${kind} first`, [type, signature]],
+    ] as const) {
+      it(`separates a function from a merged ${kind}, ${order}`, () => {
+        const uses = `Shape();
+export const value = Shape;
+export let typed: Shape;
+`;
+        write({
+          "lib.d.ts": lines.map((line) => `export declare ${line}\n`).join(""),
+          "local.ts": lines.map((line) => `declare ${line}\n`).join("") + uses,
+          "use.ts": `import { Shape } from "./lib.d.ts";\n\n${uses}`,
+        });
+        codemap("--full");
+
+        expect(
+          callTargets().map(([callee, target]) => [callee, target]),
+        ).toEqual([
+          ["Shape", "function"],
+          ["Shape", "function"],
+        ]);
+        expect(
+          query(`SELECT r.file_path, r.line_start, s.kind FROM "references" r
+                 JOIN bindings b ON b.reference_id = r.id
+                 JOIN symbols s ON s.id = b.resolved_symbol_id
+                 WHERE r.name = 'Shape' AND r.line_start > 2
+                 ORDER BY r.file_path, r.line_start`),
+        ).toEqual(
+          ["src/local.ts", "src/use.ts"].flatMap((file) => [
+            [file, 3, "function"],
+            [file, 4, "function"],
+            [file, 5, kind],
+          ]),
+        );
+      });
+    }
+  }
+
+  it("keeps a declare global function apart from a file-local namespace", () => {
+    write({
+      "a.ts": `export {};
+declare global { function f(): void }
+namespace f { export function m() {} }
+f.m();
+`,
+    });
+    codemap("--full");
+
+    expect(callTargets()).toEqual([["f.m", null, null, null]]);
+    expect(
+      query("SELECT signature FROM symbols WHERE name = 'f' ORDER BY id"),
+    ).toEqual([["global f(): void"], ["namespace f"]]);
   });
 
   it("stays out of recipes about dead, untested and risky code", () => {

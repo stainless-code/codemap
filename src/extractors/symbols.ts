@@ -182,6 +182,8 @@ function registerSymbolHandlers(
     if (!name) return;
     const lineStart = offsetToLine(lineMap, node.start);
     const lineEnd = offsetToLine(lineMap, node.end);
+    const globalPrefix =
+      !node.body && moduleContexts.at(-1)?.globalAugmentation ? "global " : "";
 
     const symbolIndex = symbols.length;
     symbols.push({
@@ -190,7 +192,7 @@ function registerSymbolHandlers(
       kind: "function",
       line_start: lineStart,
       line_end: lineEnd,
-      signature: buildFunctionSignature(name, node),
+      signature: `${globalPrefix}${buildFunctionSignature(name, node)}`,
       ...exportFlags(node, name),
       members: null,
       doc_comment: findJsDoc(jsDocComments, node.start, source),
