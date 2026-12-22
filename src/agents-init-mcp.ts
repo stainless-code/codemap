@@ -4,11 +4,10 @@ import {
   mkdirSync,
   readFileSync,
   readlinkSync,
-  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import {
   appendToStringArray,
@@ -30,6 +29,7 @@ import {
   resolveCodemapCliInvocation,
 } from "./codemap-invocation";
 import type { ResolvedCodemapInvocation } from "./codemap-invocation";
+import { canonicalFsPath, isWithinProjectRoot } from "./path-containment";
 
 /** MCP server key in Cursor / Claude / Windsurf `mcpServers` maps and VS Code `servers`. */
 export const CODEMAP_MCP_SERVER_KEY = "codemap";
@@ -109,35 +109,38 @@ function valuesEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Refuse to write through a symlink whose target lies outside `boundaryRoot`
- * (the project, or the home directory for user-global configs). Links that
- * stay inside keep working.
+ * Refuse when the real target of `path` lies outside `boundaryRoot` (the
+ * project, or the home directory for user-global configs). Real paths are
+ * compared on both sides (`canonicalFsPath` resolves linked parent folders
+ * and, for a file that does not exist yet, its nearest existing parent), so
+ * linked folders, link chains and a boundary reached through a link are all
+ * judged by where the write would really land. Links that stay inside keep
+ * working.
  */
 export function assertNoOutsideSymlink(
   path: string,
   boundaryRoot: string,
   label: string,
 ): void {
-  let stat;
-  try {
-    stat = lstatSync(path);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return;
-    throw err;
+  let target = resolve(path);
+  // Follow a link chain hop by hop first: canonicalFsPath alone stops at a
+  // broken final link, whose target may still be outside.
+  for (let hop = 0; hop < 10; hop++) {
+    let stat;
+    try {
+      stat = lstatSync(target);
+    } catch {
+      break;
+    }
+    if (!stat.isSymbolicLink()) break;
+    target = resolve(dirname(target), readlinkSync(target));
   }
-  if (!stat.isSymbolicLink()) return;
-  const target = resolve(dirname(path), readlinkSync(path));
-  let boundary: string;
-  try {
-    boundary = realpathSync(boundaryRoot);
-  } catch {
-    boundary = resolve(boundaryRoot);
+  const targetReal = canonicalFsPath(target);
+  if (isWithinProjectRoot(canonicalFsPath(boundaryRoot), targetReal)) {
+    return;
   }
-  const rel = relative(boundary, target);
-  if (rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`))) return;
   throw new Error(
-    `Codemap: ${label} (${path}) is a link to ${target}, which is outside ${boundaryRoot} — replace the link with a real file inside it, then re-run. Nothing was written through the link.`,
+    `Codemap: ${label} (${path}) resolves to ${targetReal}, which is outside ${boundaryRoot} — replace the link with a real file inside it, then re-run. Nothing was written through it.`,
   );
 }
 
@@ -150,16 +153,26 @@ const CODEMAP_WRITTEN_ENTRY_KEYS = new Set([
   "timeout",
 ]);
 
-/** Written spec suffixes: a dist-tag or pinned version, or a declared semver range. */
+/**
+ * Spec suffixes codemap writes: `@latest`, or a full semver (a pinned or
+ * declared version, optionally with `^`/`~`). Other tags (`@next`, `@1`)
+ * are never written.
+ */
 const CODEMAP_SPEC_VERSION_RE =
-  /^(?:[A-Za-z0-9][A-Za-z0-9._+^-]*|[~^](0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?)$/;
+  /^(?:latest|[~^]?(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?)$/;
 
 function isCodemapPackageSpec(spec: string): boolean {
-  const prefix = "@stainless-code/codemap";
-  if (spec === prefix) return true;
-  if (!spec.startsWith(`${prefix}@`)) return false;
-  return CODEMAP_SPEC_VERSION_RE.test(spec.slice(prefix.length + 1));
+  const prefix = "@stainless-code/codemap@";
+  if (!spec.startsWith(prefix)) return false;
+  return CODEMAP_SPEC_VERSION_RE.test(spec.slice(prefix.length));
 }
+
+/** Extra keys codemap writes only for Amazon Q IDE, with these values. */
+const CODEMAP_AMAZON_Q_EXTRAS: Record<string, unknown> = {
+  transportType: "stdio",
+  disabled: false,
+  timeout: 60,
+};
 
 /** The only tail codemap writes after its runner form (`buildCodemapMcpSpawn`). */
 function hasCodemapWrittenTail(args: readonly string[]): boolean {
@@ -180,30 +193,32 @@ function hasCodemapWrittenTail(args: readonly string[]): boolean {
  * with a codemap package spec.
  */
 function codemapRunnerPrefix(command: string, args: readonly string[]): number {
-  const base = (command.split(/[\\/]/).pop() ?? "").replace(
-    /\.(cmd|exe|ps1|bat)$/i,
-    "",
-  );
-  if (base === "codemap") {
-    if (command.replace(/\.(cmd|exe|ps1|bat)$/i, "") === "codemap") return 0;
+  const bare = command.replace(/\.(cmd|exe|ps1|bat)$/i, "");
+  const hasSeparator = command.includes("/") || command.includes("\\");
+  if (bare === "codemap") {
+    if (!hasSeparator) return 0;
+    // The local install form: `<project>/node_modules/.bin/codemap`.
     return /(^|[\\/])node_modules[\\/]\.bin[\\/]codemap(\.(cmd|exe|bat|ps1))?$/i.test(
       command,
     )
       ? 0
       : -1;
   }
-  if (base === "npx" || base === "bunx") {
+  // Runners are written bare only (`npx`, `pnpm`, …): a runner given by
+  // path (`/Users/me/.nvm/…/npx`, `./npx`) is the user's own pinning.
+  if (hasSeparator || command !== bare) return -1;
+  if (bare === "npx" || bare === "bunx") {
     const first = args[0] ?? "";
     return first === "codemap" || isCodemapPackageSpec(first) ? 1 : -1;
   }
-  if (base === "bun") {
+  if (bare === "bun") {
     const second = args[1] ?? "";
     return args[0] === "x" &&
       (second === "codemap" || isCodemapPackageSpec(second))
       ? 2
       : -1;
   }
-  if (base === "pnpm" || base === "yarn") {
+  if (bare === "pnpm" || bare === "yarn") {
     if (args[0] === "exec") return args[1] === "codemap" ? 2 : -1;
     if (args[0] === "dlx") {
       return isCodemapPackageSpec(args[1] ?? "") ? 2 : -1;
@@ -219,12 +234,25 @@ function codemapRunnerPrefix(command: string, args: readonly string[]): number {
  * Anything else — a `node` script, the user's own path, extra flags — is
  * the user's entry and must be kept without `--force`.
  */
-export function entryIsCodemapWritten(existing: unknown): boolean {
+export function entryIsCodemapWritten(
+  existing: unknown,
+  opts?: { amazonQExtras?: boolean | undefined },
+): boolean {
   if (!isPlainObject(existing)) return false;
   if ("env" in existing) return false;
   if ("type" in existing && existing.type !== "stdio") return false;
   if (!Object.keys(existing).every((k) => CODEMAP_WRITTEN_ENTRY_KEYS.has(k))) {
     return false;
+  }
+  // `disabled`/`timeout`/`transportType` count as ours only with codemap's
+  // values and only for Amazon Q IDE, the one tool codemap writes them for.
+  // A user's `"disabled": true` must never be switched back on silently.
+  for (const key of Object.keys(CODEMAP_AMAZON_Q_EXTRAS)) {
+    if (!(key in existing)) continue;
+    if (opts?.amazonQExtras !== true) return false;
+    if (!valuesEqual(existing[key], CODEMAP_AMAZON_Q_EXTRAS[key])) {
+      return false;
+    }
   }
   const command = existing.command;
   const args = existing.args;
@@ -320,6 +348,18 @@ function stableJson(value: unknown): string {
 /** Tolerant read for verification: comments/trailing commas/BOM are allowed. */
 function readJsonFile(path: string): unknown {
   return parseJsonc(readFileSync(path, "utf-8"));
+}
+
+/**
+ * Strict UTF-8 read for editing: invalid bytes (a Latin-1 comment, say)
+ * refuse the file instead of being silently replaced when written back.
+ * A byte-order mark is kept as U+FEFF, like `readFileSync(…, "utf-8")`.
+ */
+function readUtf8Strict(path: string): string {
+  const buf = readFileSync(path);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  const hasBom = buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+  return hasBom && !text.startsWith("\uFEFF") ? `\uFEFF${text}` : text;
 }
 
 function writeJsonIfChanged(path: string, value: unknown, label: string): void {
@@ -447,6 +487,8 @@ interface UpsertServersFileOpts {
   force?: boolean | undefined;
   /** Symlink boundary (project root, or home for user-global configs). */
   boundaryRoot?: string | undefined;
+  /** Amazon Q IDE target: `disabled`/`timeout`/`transportType` may be ours. */
+  amazonQExtras?: boolean | undefined;
   validate: (parsed: unknown) => void;
   createFresh: () => unknown;
   verify: () => void;
@@ -470,7 +512,7 @@ function upsertServersFile(opts: UpsertServersFileOpts): UpsertMcpResult {
   let parsed: unknown;
   let text: string;
   try {
-    text = readFileSync(opts.path, "utf-8");
+    text = readUtf8Strict(opts.path);
     parsed = parseJsonc(text);
   } catch (err) {
     throw new Error(
@@ -483,10 +525,18 @@ function upsertServersFile(opts: UpsertServersFileOpts): UpsertMcpResult {
   const existingEntry = isPlainObject(map)
     ? map[CODEMAP_MCP_SERVER_KEY]
     : undefined;
+  if (existingEntry !== undefined && valuesEqual(existingEntry, opts.desired)) {
+    // Already ours, byte for byte: leave the stored form (comments, key
+    // order, compactness) exactly as it is.
+    console.log(`  ${opts.label} already up to date`);
+    opts.verify();
+    return "unchanged";
+  }
   if (
     existingEntry !== undefined &&
-    !valuesEqual(existingEntry, opts.desired) &&
-    !entryIsCodemapWritten(existingEntry) &&
+    !entryIsCodemapWritten(existingEntry, {
+      amazonQExtras: opts.amazonQExtras === true,
+    }) &&
     opts.force !== true
   ) {
     return "kept-foreign";
@@ -521,6 +571,8 @@ export interface UpsertMcpServersFileOpts {
   force?: boolean | undefined;
   /** Symlink boundary (project root, or home for user-global configs). */
   boundaryRoot?: string | undefined;
+  /** Amazon Q IDE target: `disabled`/`timeout`/`transportType` may be ours. */
+  amazonQExtras?: boolean | undefined;
 }
 
 /**
@@ -537,6 +589,7 @@ export function upsertMcpServersFile(
     desired: opts.entry,
     force: opts.force,
     boundaryRoot: opts.boundaryRoot,
+    amazonQExtras: opts.amazonQExtras,
     validate: (parsed) => {
       normalizeExistingMcpServersFile(parsed, { label: opts.label });
     },
@@ -611,7 +664,7 @@ export function upsertClaudeSettingsPermissions(opts: {
   let parsed: unknown;
   let text: string;
   try {
-    text = readFileSync(path, "utf-8");
+    text = readUtf8Strict(path);
     parsed = parseJsonc(text);
   } catch (err) {
     throw new Error(
@@ -632,7 +685,16 @@ export function upsertClaudeSettingsPermissions(opts: {
       { cause: err },
     );
   let next: string;
-  if (
+  if (candidate.permissions === null) {
+    // `"permissions": null` gets a real permissions object, as before.
+    try {
+      next = setObjectMember(text, ["permissions"], {
+        allow: [CODEMAP_MCP_PERMISSION_ALLOW],
+      });
+    } catch (err) {
+      throw parseError(err);
+    }
+  } else if (
     allow !== undefined &&
     (!Array.isArray(allow) || allow.some((x) => typeof x !== "string"))
   ) {
@@ -761,6 +823,7 @@ export async function applyAgentsInitMcp(
   const failures: string[] = [];
   const keptForeign: string[] = [];
   const written: string[] = [];
+  const upToDate: string[] = [];
   for (const id of targets) {
     const def = getAgentsInitMcpTargetDef(id);
     const entry = buildMcpServerEntryForDef(def, invocation);
@@ -769,6 +832,7 @@ export async function applyAgentsInitMcp(
       def.scope === "user-global" ? roots.homeDir : roots.projectRoot;
 
     let entryWritten = false;
+    let claudeEntryOurs = id !== "claude-code";
     try {
       const result =
         def.format === "vscode-servers"
@@ -785,8 +849,10 @@ export async function applyAgentsInitMcp(
               entry,
               force,
               boundaryRoot,
+              amazonQExtras: def.format === "amazon-q-ide",
             });
       if (result === "kept-foreign") {
+        claudeEntryOurs = false;
         keptForeign.push(def.label);
         console.log(
           `  Keeping your existing codemap entry in ${def.label} — it was not written by codemap, so it stays as it is. Codemap would write:`,
@@ -795,11 +861,16 @@ export async function applyAgentsInitMcp(
         console.log(
           `  Re-run with --force to replace your entry with the one above.`,
         );
-      } else {
+      } else if (result === "wrote") {
         entryWritten = true;
+        claudeEntryOurs = true;
         written.push(def.label);
+      } else {
+        claudeEntryOurs = true;
+        upToDate.push(def.label);
       }
     } catch (err) {
+      claudeEntryOurs = false;
       failures.push(def.label);
       console.log(
         `  Could not write ${def.label} (${path}): ${err instanceof Error ? err.message : String(err)}`,
@@ -808,14 +879,22 @@ export async function applyAgentsInitMcp(
       printHandEntrySnippet(def, entry);
     }
 
-    if (id === "claude-code") {
+    if (id === "claude-code" && !claudeEntryOurs) {
+      console.log(
+        `  Skipped the ${CODEMAP_MCP_PERMISSION_ALLOW} permission in .claude/settings.json — the codemap entry in .mcp.json is not codemap's own, so the permission must not pre-approve it.`,
+      );
+    } else if (id === "claude-code") {
       const settingsLabel = ".claude/settings.json (Codemap MCP permissions)";
       try {
-        upsertClaudeSettingsPermissions({
+        const settingsResult = upsertClaudeSettingsPermissions({
           projectRoot: opts.projectRoot,
           force,
         });
-        written.push(settingsLabel);
+        if (settingsResult === "wrote") {
+          written.push(settingsLabel);
+        } else {
+          upToDate.push(settingsLabel);
+        }
       } catch (err) {
         failures.push(settingsLabel);
         console.log(
@@ -836,6 +915,9 @@ export async function applyAgentsInitMcp(
     const summary = [
       `  MCP config written for: ${written.length > 0 ? written.join(", ") : "nothing yet"}.`,
     ];
+    if (upToDate.length > 0) {
+      summary.push(`already up to date: ${upToDate.join(", ")}.`);
+    }
     if (keptForeign.length > 0) {
       summary.push(`kept: ${keptForeign.join(", ")}.`);
     }

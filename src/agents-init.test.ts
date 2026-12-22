@@ -619,14 +619,28 @@ describe("runAgentsInit", () => {
         "# My team codemap override\n",
         "utf-8",
       );
-      await expect(
-        runAgentsInit({
+      // A refused target is named as failed and the run reports false
+      // (CLI exit 1) instead of throwing past the remaining targets.
+      const lines: string[] = [];
+      const originalLog = console.log;
+      console.log = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      let ok: boolean;
+      try {
+        ok = await runAgentsInit({
           projectRoot: dir,
           force: true,
           targets: ["cursor"],
           linkMode: "copy",
-        }),
-      ).rejects.toThrow(/not codemap-managed/);
+        });
+      } finally {
+        console.log = originalLog;
+      }
+      expect(ok).toBe(false);
+      expect(lines.join("\n")).toMatch(
+        /Failed \.cursor\/rules: .*not codemap-managed/,
+      );
       expect(
         readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
       ).toBe("# My team codemap override\n");
@@ -721,14 +735,29 @@ describe("runAgentsInit", () => {
         "# My team codemap override\n",
         "utf-8",
       );
-      await expect(
-        runAgentsInit({
+      const lines: string[] = [];
+      const originalLog = console.log;
+      console.log = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      let ok: boolean;
+      try {
+        ok = await runAgentsInit({
           projectRoot: dir,
           force: true,
           targets: ["cursor"],
           linkMode: "symlink",
-        }),
-      ).rejects.toThrow(/not codemap-managed/);
+        });
+      } finally {
+        console.log = originalLog;
+      }
+      expect(ok).toBe(false);
+      expect(lines.join("\n")).toMatch(
+        /Failed \.cursor\/rules: .*not codemap-managed/,
+      );
+      expect(
+        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
+      ).toBe("# My team codemap override\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
