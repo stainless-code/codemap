@@ -36,12 +36,15 @@ import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
 import { getCodemapConfig, getProjectRoot, isEphemeralMode } from "../runtime";
 import {
+  affectedMaxDepth,
   executeAffectedTests,
+  joinChangedPaths,
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "./affected-engine";
 import type { AffectedSummary } from "./affected-engine";
 import type { ApplyJsonPayload } from "./apply-engine";
+import { applyRowSchema, applyRowsArraySchema } from "./apply-row-schema";
 import {
   ApplyRunError,
   gitCommitAfterApplyIfEligible,
@@ -80,7 +83,7 @@ import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit, runtimeIndexContext } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
 import { computeIndexFreshness } from "./index-freshness";
-import { withCompleteIndex } from "./index-guard";
+import { assertReadableIndex, withCompleteIndex } from "./index-guard";
 import { inspectIndex } from "./index-inspection";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
@@ -103,6 +106,7 @@ import {
 import { executeQuery } from "./query-engine";
 import { assertSchemaIsCurrent, readPreparedQuery } from "./query-freshness";
 import {
+  buildRecipeScope,
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
   getQueryRecipeParams,
@@ -116,7 +120,10 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
-import { runCodemapIndex, runExclusiveIndexOperation } from "./run-index";
+import {
+  runCodemapIndexIfNeeded,
+  runExclusiveIndexOperation,
+} from "./run-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
@@ -1058,12 +1065,10 @@ export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
     // the partial case by itself — a scoped index has no commit stamp, so the
     // incremental diff falls back to a full rebuild and clears the marker.
     if (shouldRunPrelude) {
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, { mode: "incremental", quiet: true });
-      } finally {
-        closeDb(db);
-      }
+      await runCodemapIndexIfNeeded(
+        () => "incremental",
+        () => undefined,
+      );
     }
     // With no prelude — `--no-index`, or a watcher that owns the refresh —
     // nothing may be written, so a partial index is refused rather than
@@ -1423,34 +1428,57 @@ export async function handleAffected(
   root: string,
 ): Promise<ToolResult> {
   try {
-    return await withCompleteIndex("codemap affected", () => {
-      const pathsResult = resolveAffectedChangedPaths({
-        root,
-        paths: args.paths,
-        changedSince: args.changed_since,
-        errorStyle: "agent",
-      });
-      if (!pathsResult.ok) return err(pathsResult.error);
+    assertReadableIndex("codemap affected");
+    const pathsResult = resolveAffectedChangedPaths({
+      root,
+      paths: args.paths,
+      changedSince: args.changed_since,
+      errorStyle: "agent",
+    });
+    if (!pathsResult.ok) return err(pathsResult.error);
+    const changedPaths = pathsResult.paths;
 
+    const run = (): ToolResult => {
       const result = executeAffectedTests({
         root,
-        changedPaths: pathsResult.paths,
+        changedPaths,
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
       });
       if (!result.ok) {
         return err(result.error, result.kind === "internal" ? 500 : undefined);
       }
-      if (pathsResult.paths.length > 0) {
+      if (changedPaths.length > 0) {
         tryRecordRecipeRun("affected-tests");
       }
       const summary = summarizeAffected({
-        changedPaths: pathsResult.paths,
+        changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
       });
       return ok(result.rows, result.warning, summary);
+    };
+
+    if (changedPaths.length === 0) return run();
+
+    const { autoIndex, databasePath } = getCodemapConfig();
+    if (
+      !autoIndex &&
+      databasePath !== ":memory:" &&
+      !existsSync(databasePath)
+    ) {
+      return err(
+        `codemap affected: no index to read at ${databasePath}, and automatic indexing (autoIndex) is off, so this run cannot build one. Run \`codemap --full\` to build the index, then retry.`,
+        400,
+      );
+    }
+
+    const scope = buildRecipeScope("affected-tests", {
+      changed_files: joinChangedPaths(changedPaths),
+      ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
+      max_depth: affectedMaxDepth(args.max_depth) + 1,
     });
+    return await withPreparedQuery(run, scope);
   } catch (e) {
     return err(
       e instanceof Error ? e.message : String(e),
@@ -1672,38 +1700,7 @@ export async function handleNode(
 
 // === apply ==================================================================
 
-/**
- * One apply row. Unknown keys pass through: a flattened decision-surface row
- * carries its extra recipe columns (`name`, …) at the top level, and those
- * are part of its evidence hash (`checkEvidence` recomputes over them). A
- * non-passthrough schema would strip them on the MCP/HTTP transports and a
- * sound row would be refused `evidence stale` — a false refusal the CLI,
- * which reads `--rows` JSON directly, never sees.
- */
-export const applyRowSchema = z
-  .object({
-    file_path: z.string().min(1),
-    line_start: z.number().int().positive(),
-    before_pattern: z.string().min(1),
-    after_pattern: z.string(),
-    if_hash: z
-      .string()
-      .optional()
-      .describe("SHA-256 hex of the file contents when the row was computed"),
-    signal_id: z
-      .string()
-      .optional()
-      .describe(
-        "`signal_id` of the decision-surface row this edit came from (reporting only)",
-      ),
-    evidence_hash: z
-      .string()
-      .optional()
-      .describe(
-        "`evidence_hash` of the decision-surface row; when present the row is refused if its evidence no longer matches the index",
-      ),
-  })
-  .passthrough();
+export { applyRowSchema };
 
 export const applyArgsSchema = {
   recipe: z.string().min(1, "recipe must be a non-empty string"),
@@ -1745,7 +1742,7 @@ export interface ApplyDiffInputArgs {
 }
 
 export const applyRowsArgsSchema = {
-  rows: z.array(applyRowSchema).min(1),
+  rows: applyRowsArraySchema,
   dry_run: z.boolean().optional(),
   yes: z.boolean().optional(),
 };

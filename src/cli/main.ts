@@ -91,7 +91,7 @@ export async function main(): Promise<void> {
       console.log(`Usage: codemap agents init [options]
 
 Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
-  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/)
+  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/); with --mcp --write it also replaces your own codemap MCP entry
   --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
   --agent <ids>  Exact scope: comma-separated or repeated agent ids (cursor, copilot, vscode, claude-code, gemini, …)
   --targets <ids> Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
@@ -100,6 +100,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   --detect       Only hosts that already have a setup in the project; cannot combine with --agent/--targets/--all/--interactive
   --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets/--detect is set); writes no MCP files, still sets up .agents/
   --write        With --mcp, write the MCP config (alone it implies --mcp --write)
+  --mcp-invocation <global|auto>  MCP config calls a global codemap on PATH (global) or package-manager detection (auto, default); only prints unless --write is given (global: npm install -g @stainless-code/codemap or brew install stainless-code/tap/codemap)
   --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
   --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
   --no-git-hooks Remove codemap blocks from git hooks
@@ -128,6 +129,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       all: parsed.all,
       detect: parsed.detect,
       linkMode: parsed.linkMode,
+      mcpInvocation: parsed.mcpInvocation,
     });
     if (!ok) process.exit(1);
     return;

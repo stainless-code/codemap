@@ -1,9 +1,6 @@
 import { extname } from "node:path";
 
-import {
-  LegacyChurnRefusalError,
-  VALID_EXTENSIONS,
-} from "../application/index-engine";
+import { VALID_EXTENSIONS } from "../application/index-engine";
 import { IndexLockHeldError } from "../application/index-lock";
 import { runCodemapIndex } from "../application/run-index";
 import { closeDb, openDb } from "../db";
@@ -34,8 +31,7 @@ export async function runIndexCmd(opts: {
         }
       }
       // `--files` upgrades to a full rebuild whenever the schema or the
-      // fingerprint says so, which is exactly where the legacy refusal fires —
-      // so the opt-out has to reach that route too.
+      // fingerprint says so, so the churn opt-out has to reach that route too.
       await runCodemapIndex(db, {
         mode: "files",
         files: targetFiles,
@@ -53,11 +49,6 @@ export async function runIndexCmd(opts: {
   } catch (err) {
     if (err instanceof IndexLockHeldError) {
       console.error(err.message);
-      process.exit(1);
-    }
-    // Nothing was dropped: print the recovery message, not a stack trace.
-    if (err instanceof LegacyChurnRefusalError) {
-      console.error(`codemap: ${err.message}`);
       process.exit(1);
     }
     throw err;

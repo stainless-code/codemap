@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, normalize, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 
 import {
   createSchema,
@@ -23,6 +23,7 @@ const META_CLONES_SETTINGS_KEY = "clones_settings";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import {
+  META_COVERAGE_STATE,
   beginPartialCoverage,
   markFullCoverage,
   markPartialCoverage,
@@ -33,6 +34,8 @@ import {
   getChangedFiles,
   getCurrentCommit,
   indexFiles,
+  isIndexableProjectPath,
+  normalizeProjectPath,
   runtimeIndexContext,
   targetedReindex,
 } from "./index-engine";
@@ -319,7 +322,8 @@ export interface RunIndexOptions {
   mode?: IndexMode;
   /**
    * Paths relative to the project root; used only when `mode === "files"`.
-   * All paths are forwarded as-is; non-standard extensions are indexed as text.
+   * Normalized to project-relative POSIX form before comparison or storage;
+   * non-standard extensions are indexed as text.
    */
   files?: string[];
   /**
@@ -339,8 +343,8 @@ export interface RunIndexOptions {
   commit?: string;
   /**
    * `--discard-legacy-churn`: on the first rebuild of a pre-#380 index whose
-   * churn rows Git cannot recompute, drop them instead of stopping with a
-   * recovery message. Nothing is adopted. See `adoptLegacyIngestedChurn`.
+   * churn rows the refresh cannot rewrite, drop them instead of keeping them.
+   * See `adoptLegacyIngestedChurn`.
    */
   discardLegacyChurn?: boolean;
 }
@@ -376,10 +380,71 @@ export async function runCodemapIndex(
 ): Promise<IndexResult> {
   return enqueueIndexRun(async () => {
     const indexContext = context ?? runtimeIndexContext();
-    return withIndexLock(indexContext, () =>
-      runCodemapIndexBody(db, options, indexContext),
-    );
+    const normalizedOptions =
+      options.mode === "files"
+        ? {
+            ...options,
+            files: [
+              ...new Set(
+                (options.files ?? [])
+                  .map(normalizeProjectPath)
+                  .filter((path): path is string => path !== null),
+              ),
+            ],
+          }
+        : options;
+    return withIndexLock(indexContext, async () => {
+      const targeted = normalizedOptions.mode === "files";
+      const prior = targeted ? targetedPriorCoverage(db) : undefined;
+      let includeSetFiles = 0;
+      if (targeted && prior !== "full" && !schemaNeedsRebuild(db)) {
+        createSchema(db);
+        includeSetFiles = collectFiles(indexContext).length;
+        if (prior === "none") {
+          beginPartialCoverage(db, { anchors: [], includeSetFiles });
+        }
+      }
+      const result = await runCodemapIndexBody(
+        db,
+        normalizedOptions,
+        indexContext,
+      );
+      if (
+        targeted &&
+        prior !== undefined &&
+        prior !== "full" &&
+        result.mode === "files"
+      ) {
+        markPartialCoverage(db, {
+          anchors: [],
+          files: normalizedOptions.files ?? [],
+          includeSetFiles,
+        });
+        deleteMeta(db, "last_indexed_commit");
+      }
+      return result;
+    });
   });
+}
+
+type TargetedPriorCoverage = "full" | "partial" | "none";
+
+function targetedPriorCoverage(db: CodemapDatabase): TargetedPriorCoverage {
+  const metaTable = db
+    .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'")
+    .get();
+  if (!metaTable) return "none";
+  const stored = getMeta(db, META_COVERAGE_STATE);
+  if (stored === "partial") return "partial";
+  if (stored === "full") return "full";
+  const filesTable = db
+    .query(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'files'",
+    )
+    .get();
+  if (!filesTable) return "none";
+  const row = db.query<{ n: number }>("SELECT count(*) AS n FROM files").get();
+  return (row?.n ?? 0) > 0 ? "full" : "none";
 }
 
 function enqueueIndexRun<T>(operation: () => Promise<T>): Promise<T> {
@@ -497,11 +562,18 @@ export async function runScopedIndexFilesLocked(options: {
       anchors: options.anchors,
       includeSetFiles: options.includeSetFiles,
     });
+    const files = [
+      ...new Set(
+        options.files
+          .map(normalizeProjectPath)
+          .filter((path): path is string => path !== null),
+      ),
+    ];
     const result = await runCodemapIndexBody(
       db,
       {
         mode: "files",
-        files: [...options.files],
+        files,
         quiet: options.quiet ?? true,
       },
       context,
@@ -518,7 +590,7 @@ export async function runScopedIndexFilesLocked(options: {
       // What the run actually wrote, not what it was asked to write: an
       // unreadable file — or one whose parse failed — has no `files` row, so
       // claiming it would let a later run answer from nothing.
-      files: options.files,
+      files,
       includeSetFiles: options.includeSetFiles,
     });
     // A targeted write stamps `last_indexed_commit` with HEAD, which would
@@ -642,14 +714,11 @@ async function runCodemapIndexBody(
       const files = collectFiles(context);
       if (options.mode === "files") {
         const discovered = new Set(files);
-        for (const target of options.files ?? []) {
-          if (isAbsolute(target)) continue;
-          const path = normalize(target).split(sep).join("/");
+        for (const path of options.files ?? []) {
           if (
-            path === ".." ||
-            path.startsWith("../") ||
             discovered.has(path) ||
-            !existsSync(resolve(config.root, path))
+            !existsSync(resolve(config.root, path)) ||
+            !isIndexableProjectPath(config.root, path)
           ) {
             continue;
           }

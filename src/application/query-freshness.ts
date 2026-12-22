@@ -56,7 +56,10 @@ export async function readPreparedQuery<T>(
     // refuses with the `codemap --full` hint. `allowUpgrade: false` closes the
     // race where the index turned partial between this probe and the guard:
     // the flag promises no writes, not a rebuild.
-    const allowPartial = planIsCovered(opts.scope);
+    const allowPartial = planIsCovered(
+      opts.scope,
+      opts.noAutoIndex === true ? "flag" : "config",
+    );
     return await withCompleteIndex<T>(
       opts.label ?? "This query",
       () => {
@@ -147,7 +150,10 @@ export async function readPreparedQuery<T>(
  * anything else refuses here — with the uncovered files named, which only this
  * caller can work out.
  */
-function planIsCovered(scope: PreparedQueryScope | undefined): boolean {
+function planIsCovered(
+  scope: PreparedQueryScope | undefined,
+  remedy: "flag" | "config",
+): boolean {
   const databasePath = getDatabasePath();
   if (!existsSync(databasePath)) return false;
   let coverage: IndexCoverage;
@@ -172,7 +178,7 @@ function planIsCovered(scope: PreparedQueryScope | undefined): boolean {
       ? []
       : planFiles.filter((file) => !coveredSet.has(file));
   if (planFiles !== undefined && uncovered.length === 0) return true;
-  throw uncoveredPlanRefusal(coverage, uncovered);
+  throw uncoveredPlanRefusal(coverage, uncovered, remedy);
 }
 
 /** Refuse an index older than this build before any run reads it. */
