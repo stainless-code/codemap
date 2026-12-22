@@ -1274,10 +1274,11 @@ export async function indexFiles(
 }
 
 /**
- * These queries bind one parameter per file, and SQLite allows 32,766. With
- * more files than this, resolving all calls gives the same rows.
+ * These queries bind one parameter per file, and SQLite allows 32,766. The
+ * heuristic edges add the files of connected emitters, so stay well below.
+ * With more files than this, resolving all calls gives the same rows.
  */
-const MAX_CALL_SCOPE_FILES = 30_000;
+const MAX_CALL_SCOPE_FILES = 10_000;
 
 /** Purge stale heuristics, resolve AST `calls`, optionally re-synthesize. */
 export function runCallResolveAndSynthesis(
