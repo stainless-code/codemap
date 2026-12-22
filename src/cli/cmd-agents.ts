@@ -1,7 +1,10 @@
+import { resolve } from "node:path";
+
 import type { AgentsInitLinkMode } from "../agents-init";
 import { runAgentsInit } from "../agents-init";
 import type { AgentsInitTarget } from "../agents-init-targets";
 import {
+  parseAgentsInitAgents,
   parseAgentsInitTargets,
   targetsNeedLinkMode,
 } from "../agents-init-targets";
@@ -26,7 +29,11 @@ export type ParseAgentsInitRestResult =
       interactive: boolean;
       gitHooks?: "install" | "uninstall";
       mcp?: boolean;
+      write: boolean;
       targets?: AgentsInitTarget[];
+      agents?: AgentsInitTarget[];
+      dir?: string;
+      all: boolean;
       linkMode?: AgentsInitLinkMode;
     }
   | { kind: "error"; message: string };
@@ -36,6 +43,8 @@ const INIT_FLAGS_NO_VALUE = new Set([
   "--interactive",
   "-i",
   "--mcp",
+  "--write",
+  "--all",
   "--git-hooks",
   "--no-git-hooks",
   "--help",
@@ -62,32 +71,51 @@ export function parseAgentsInitRest(
   initRest: string[],
 ): ParseAgentsInitRestResult {
   const targetsRaw: string[] = [];
+  const agentsRaw: string[] = [];
   let linkMode: AgentsInitLinkMode | undefined;
+  let dir: string | undefined;
   let force = false;
   let interactive = false;
   let mcp: boolean | undefined;
+  let write = false;
+  let all = false;
   let gitHooks: "install" | "uninstall" | undefined;
 
   for (let i = 0; i < initRest.length; i++) {
     const a = initRest[i];
-    if (a === "--targets") {
-      const value = consumeInitFlagValue(initRest, i, "--targets");
+    if (a === "--targets" || a === "--agent" || a === "--dir") {
+      const value = consumeInitFlagValue(initRest, i, a);
       if (typeof value === "object" && "error" in value) {
         return { kind: "error", message: value.error };
       }
-      targetsRaw.push(value);
+      if (a === "--targets") targetsRaw.push(value);
+      else if (a === "--agent") agentsRaw.push(value);
+      else if (value.trim() === "") {
+        return { kind: "error", message: "codemap: --dir requires a value" };
+      } else dir = value;
       i++;
       continue;
     }
-    if (a.startsWith("--targets=")) {
-      const value = a.slice("--targets=".length).trim();
+    if (
+      a.startsWith("--targets=") ||
+      a.startsWith("--agent=") ||
+      a.startsWith("--dir=")
+    ) {
+      const eq = a.indexOf("=");
+      const name = a.slice(0, eq);
+      const value = a.slice(eq + 1).trim();
       if (value.length === 0) {
         return {
           kind: "error",
-          message: "codemap: --targets requires at least one integration id",
+          message:
+            name === "--dir"
+              ? "codemap: --dir requires a value"
+              : `codemap: ${name} requires at least one ${name === "--agent" ? "agent" : "integration"} id`,
         };
       }
-      targetsRaw.push(value);
+      if (name === "--targets") targetsRaw.push(value);
+      else if (name === "--agent") agentsRaw.push(value);
+      else dir = a.slice(eq + 1);
       continue;
     }
     if (a === "--link-mode") {
@@ -109,6 +137,8 @@ export function parseAgentsInitRest(
       if (a === "--force") force = true;
       else if (a === "--interactive" || a === "-i") interactive = true;
       else if (a === "--mcp") mcp = true;
+      else if (a === "--write") write = true;
+      else if (a === "--all") all = true;
       else if (a === "--git-hooks") gitHooks = "install";
       else if (a === "--no-git-hooks") gitHooks = "uninstall";
       continue;
@@ -119,12 +149,36 @@ export function parseAgentsInitRest(
     return { kind: "error", message: `codemap: unexpected argument "${a}"` };
   }
 
+  const combo = (message: string): ParseAgentsInitRestResult => ({
+    kind: "error",
+    message,
+  });
+
+  if (interactive && write) {
+    return combo(
+      "codemap: --write cannot be combined with --interactive (the prompt asks about MCP config).",
+    );
+  }
+  if (write) mcp = true;
+
   if (gitHooks !== undefined && interactive) {
-    return {
-      kind: "error",
-      message:
-        "codemap: --git-hooks / --no-git-hooks cannot be combined with --interactive.",
-    };
+    return combo(
+      "codemap: --git-hooks / --no-git-hooks cannot be combined with --interactive.",
+    );
+  }
+  if (all && targetsRaw.length > 0) {
+    return combo("codemap: --all cannot be combined with --targets.");
+  }
+  if (all && agentsRaw.length > 0) {
+    return combo("codemap: --all cannot be combined with --agent.");
+  }
+  if (interactive && all) {
+    return combo("codemap: --all cannot be combined with --interactive.");
+  }
+  if (interactive && mcp === true) {
+    return combo(
+      "codemap: --mcp cannot be combined with --interactive (the prompt asks about MCP config).",
+    );
   }
 
   let targets: AgentsInitTarget[] | undefined;
@@ -141,27 +195,46 @@ export function parseAgentsInitRest(
       return { kind: "error", message };
     }
   }
+  let agents: AgentsInitTarget[] | undefined;
+  if (agentsRaw.length > 0) {
+    try {
+      agents = parseAgentsInitAgents(agentsRaw);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : String(err);
+      return { kind: "error", message };
+    }
+  }
 
   if (interactive && targets !== undefined && targets.length > 0) {
-    return {
-      kind: "error",
-      message:
-        "codemap: --targets cannot be combined with --interactive. Use one selection mechanism per run.",
-    };
+    return combo(
+      "codemap: --targets cannot be combined with --interactive. Use one selection mechanism per run.",
+    );
+  }
+  if (interactive && agents !== undefined && agents.length > 0) {
+    return combo(
+      "codemap: --agent cannot be combined with --interactive. Use one selection mechanism per run.",
+    );
   }
 
   if (linkMode !== undefined) {
-    const needLink = targets !== undefined && targetsNeedLinkMode(targets);
+    const explicitAll = [...(targets ?? []), ...(agents ?? [])];
+    const needLink = targetsNeedLinkMode(explicitAll) || all;
     if (!needLink) {
       const mirrorIds = "cursor, windsurf, continue, cline, amazon-q";
+      const flagNames = [
+        ...(targets !== undefined ? ["--targets"] : []),
+        ...(agents !== undefined ? ["--agent"] : []),
+      ].join("/");
       const hint =
-        targets === undefined || targets.length === 0
-          ? `pass --targets with a rule-mirror integration (${mirrorIds})`
-          : `--targets (${targets.join(", ")}) has no rule-mirror integrations; use ${mirrorIds} with --link-mode`;
-      return {
-        kind: "error",
-        message: `codemap: --link-mode is only valid when ${hint}`,
-      };
+        explicitAll.length === 0
+          ? `pass ${flagNames || "--targets/--agent"} with a rule-mirror integration (${mirrorIds}) or --all`
+          : `${flagNames} (${explicitAll.join(", ")}) has no rule-mirror integrations; use ${mirrorIds} with --link-mode`;
+      return combo(`codemap: --link-mode is only valid when ${hint}`);
     }
   }
 
@@ -171,20 +244,32 @@ export function parseAgentsInitRest(
     interactive,
     gitHooks,
     mcp,
+    write,
     targets,
+    agents,
+    dir,
+    all,
     linkMode,
   };
 }
 
-export async function runAgentsInitCmd(opts: {
+export interface RunAgentsInitCmdOptions {
   projectRoot: string;
   force: boolean;
   interactive: boolean;
   gitHooks?: "install" | "uninstall";
   mcp?: boolean;
+  write?: boolean;
   targets?: AgentsInitTarget[];
+  agents?: AgentsInitTarget[];
+  dir?: string;
+  all?: boolean;
   linkMode?: AgentsInitLinkMode;
-}): Promise<boolean> {
+}
+
+export async function runAgentsInitCmd(
+  opts: RunAgentsInitCmdOptions,
+): Promise<boolean> {
   try {
     if (opts.interactive) {
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -195,14 +280,27 @@ export async function runAgentsInitCmd(opts: {
       }
       const { runAgentsInitInteractive } =
         await import("../agents-init-interactive.js");
-      return await runAgentsInitInteractive(opts);
+      return await runAgentsInitInteractive({
+        projectRoot:
+          opts.dir !== undefined && opts.dir !== ""
+            ? resolve(process.cwd(), opts.dir)
+            : opts.projectRoot,
+        force: opts.force,
+        gitHooks: opts.gitHooks,
+        mcp: opts.mcp,
+      });
     }
+    const mcpRequested = opts.mcp === true || opts.write === true;
     return await runAgentsInit({
       projectRoot: opts.projectRoot,
       force: opts.force,
       gitHooks: opts.gitHooks,
-      mcp: opts.mcp,
+      mcp: mcpRequested ? true : undefined,
+      mcpWrite: mcpRequested ? opts.write === true : undefined,
       targets: opts.targets,
+      agents: opts.agents,
+      dir: opts.dir,
+      all: opts.all,
       linkMode: opts.linkMode,
     });
   } catch (err) {

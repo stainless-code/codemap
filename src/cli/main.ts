@@ -85,14 +85,18 @@ export async function main(): Promise<void> {
 
   if (rest[0] === "agents" && rest[1] === "init") {
     if (rest.includes("--help") || rest.includes("-h")) {
-      console.log(`Usage: codemap agents init [--force] [--interactive|-i] [--mcp] [--targets <ids>] [--link-mode symlink|copy] [--git-hooks] [--no-git-hooks]
+      console.log(`Usage: codemap agents init [options]
 
-Copies bundled agent templates into .agents/ under the project root.
+Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
   --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/)
   --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
-  --mcp          Write PM-aware MCP config (all defaults, or subset when --targets is set)
-  --targets      Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
-  --link-mode    symlink | copy — when --targets includes rule mirrors (default: symlink)
+  --agent <ids>  Exact scope: comma-separated or repeated agent ids (cursor, copilot, vscode, claude-code, gemini, …)
+  --targets <ids> Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
+  --dir <path>   Initialize exactly this directory instead of the project root
+  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf)
+  --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets is set); writes no MCP files, still sets up .agents/
+  --write        With --mcp, write the MCP config (alone it implies --mcp --write)
+  --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
   --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
   --no-git-hooks Remove codemap blocks from git hooks
 `);
@@ -113,7 +117,11 @@ Copies bundled agent templates into .agents/ under the project root.
       interactive: parsed.interactive,
       gitHooks: parsed.gitHooks,
       mcp: parsed.mcp,
+      write: parsed.write,
       targets: parsed.targets,
+      agents: parsed.agents,
+      dir: parsed.dir,
+      all: parsed.all,
       linkMode: parsed.linkMode,
     });
     if (!ok) process.exit(1);
