@@ -8,6 +8,7 @@ import {
   parseAgentsInitTargets,
   targetsNeedLinkMode,
 } from "../agents-init-targets";
+import type { CodemapInvocationMode } from "../codemap-invocation";
 
 function reportAgentsInitError(err: unknown): boolean {
   const message =
@@ -36,6 +37,7 @@ export type ParseAgentsInitRestResult =
       all: boolean;
       detect: boolean;
       linkMode?: AgentsInitLinkMode;
+      mcpInvocation?: CodemapInvocationMode;
     }
   | { kind: "error"; message: string };
 
@@ -82,6 +84,7 @@ export function parseAgentsInitRest(
   let write = false;
   let all = false;
   let detect = false;
+  let mcpInvocation: CodemapInvocationMode | undefined;
   let gitHooks: "install" | "uninstall" | undefined;
 
   for (let i = 0; i < initRest.length; i++) {
@@ -119,6 +122,24 @@ export function parseAgentsInitRest(
       if (name === "--targets") targetsRaw.push(value);
       else if (name === "--agent") agentsRaw.push(value);
       else dir = a.slice(eq + 1);
+      continue;
+    }
+    if (a === "--mcp-invocation" || a.startsWith("--mcp-invocation=")) {
+      const value =
+        a === "--mcp-invocation"
+          ? consumeInitFlagValue(initRest, i, "--mcp-invocation")
+          : a.slice("--mcp-invocation=".length);
+      if (typeof value === "object" && "error" in value) {
+        return { kind: "error", message: value.error };
+      }
+      if (value !== "global" && value !== "auto") {
+        return {
+          kind: "error",
+          message: `codemap: --mcp-invocation must be global or auto (got ${JSON.stringify(value)})`,
+        };
+      }
+      mcpInvocation = value;
+      if (a === "--mcp-invocation") i++;
       continue;
     }
     if (a === "--link-mode") {
@@ -164,6 +185,7 @@ export function parseAgentsInitRest(
     );
   }
   if (write) mcp = true;
+  if (mcpInvocation !== undefined && !interactive) mcp = true;
 
   if (gitHooks !== undefined && interactive) {
     return combo(
@@ -267,6 +289,7 @@ export function parseAgentsInitRest(
     all,
     detect,
     linkMode,
+    mcpInvocation,
   };
 }
 
@@ -283,6 +306,7 @@ export interface RunAgentsInitCmdOptions {
   all?: boolean;
   detect?: boolean;
   linkMode?: AgentsInitLinkMode;
+  mcpInvocation?: CodemapInvocationMode;
 }
 
 export async function runAgentsInitCmd(
@@ -306,6 +330,7 @@ export async function runAgentsInitCmd(
         force: opts.force,
         gitHooks: opts.gitHooks,
         mcp: opts.mcp,
+        mcpInvocation: opts.mcpInvocation,
       });
     }
     const mcpRequested = opts.mcp === true || opts.write === true;
@@ -321,6 +346,7 @@ export async function runAgentsInitCmd(
       all: opts.all,
       detect: opts.detect,
       linkMode: opts.linkMode,
+      mcpInvocation: opts.mcpInvocation,
     });
   } catch (err) {
     return reportAgentsInitError(err);
