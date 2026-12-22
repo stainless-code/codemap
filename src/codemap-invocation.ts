@@ -25,7 +25,17 @@ const VALID_AGENTS = new Set(["npm", "pnpm", "yarn", "yarn@berry", "bun"]);
 export const SAFE_CODEMAP_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+^-]*$/;
 
 const DECLARED_VERSION_RE =
-  /^[~^]?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+  /^[~^]?(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?$/;
+
+const PNP_FILES = [".pnp.cjs", ".pnp.js"];
+const LOCKFILES = [
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+];
 
 /** MCP JSON executables use `bunx`, not `bun` + `x`. */
 export function normalizeSpawnCommand(
@@ -53,7 +63,7 @@ function declaredCodemapSpec(dir: string): string | undefined {
       manifest.optionalDependencies,
     ]) {
       const spec = bucket?.[CODEMAP_PUBLISHED_NAME];
-      if (typeof spec === "string") return spec;
+      if (spec !== undefined) return typeof spec === "string" ? spec : "";
     }
   } catch {
     return undefined;
@@ -72,6 +82,10 @@ function findUp(
     if (parent === dir) return undefined;
     dir = parent;
   }
+}
+
+function hasAny(dir: string, names: readonly string[]): boolean {
+  return names.some((name) => existsSync(join(dir, name)));
 }
 
 function inspectProjectCodemap(workingDir: string): {
@@ -93,14 +107,14 @@ function inspectProjectCodemap(workingDir: string): {
       declaredVersion: undefined,
     };
   }
-  const pnpRoot = findUp(
-    declaringDir,
-    (dir) =>
-      existsSync(join(dir, ".pnp.cjs")) || existsSync(join(dir, ".pnp.js")),
+  // The nearest lockfile marks the project that a package belongs to.
+  const projectRoot = findUp(declaringDir, (dir) =>
+    hasAny(dir, [...PNP_FILES, ...LOCKFILES]),
   );
+  const usesPnp = projectRoot !== undefined && hasAny(projectRoot, PNP_FILES);
   const spec = declaredCodemapSpec(declaringDir)?.trim() ?? "";
   return {
-    installed: inNodeModules !== undefined || pnpRoot !== undefined,
+    installed: inNodeModules !== undefined || usesPnp,
     declaredVersion: DECLARED_VERSION_RE.test(spec) ? spec : undefined,
   };
 }

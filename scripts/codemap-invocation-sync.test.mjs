@@ -195,6 +195,25 @@ CASES.push(
   ),
   berry("pnp declared", { ...declares("0.11.5"), ".pnp.cjs": "" }, PNP),
   berry("pnp legacy file", { ...declares("0.11.5"), ".pnp.js": "" }, PNP),
+  npm(
+    "own lockfile inside a pnp repository",
+    {
+      ".pnp.cjs": "",
+      "tools/package.json": manifest({ [NAME]: "0.11.5" }),
+      "tools/package-lock.json": "{}",
+    },
+    `dlx-pinned: npx ${NAME}@0.11.5`,
+    "tools",
+  ),
+  npm(
+    "unreadable nearest declaration",
+    {
+      ...declares("0.11.5"),
+      "apps/web/package.json": manifest({ [NAME]: 7 }),
+    },
+    LATEST,
+    "apps/web",
+  ),
   berry("pnp bare codemap", { ...bare, ".pnp.cjs": "" }, BERRY_LATEST),
   berry(
     "pnp undeclared",
@@ -257,6 +276,9 @@ CASES.push(
     "1.2.3\nid",
     "1.2.3 --registry=https://example.com",
     "--registry=https://example.com",
+    "1.2.3-.",
+    "1.2.3-a..b",
+    "01.2.3",
     7,
   ].map((spec, i) => npm(`ignores declared ${i}`, declares(spec), LATEST)),
 );

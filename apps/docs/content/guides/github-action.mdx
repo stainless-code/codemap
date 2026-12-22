@@ -97,7 +97,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `token`             | SARIF upload + PR comment; empty → `github.token`                      |
 | `command`           | Raw CLI args, whitespace-split (overrides mode / recipe / …)           |
 
-With no `version`, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z`, optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
+With no `version`, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z` (pre-releases included), optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
 
 ## Outputs
 

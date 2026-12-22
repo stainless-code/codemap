@@ -16,7 +16,7 @@ inputs:
     required: false
     default: ""
   version:
-    description: "Pin codemap CLI version (e.g. 1.2.3). Empty = the installed @stainless-code/codemap; if it is not installed, the version in package.json (x.y.z, optionally with ^ or ~), else @latest."
+    description: "Pin codemap CLI version (e.g. 1.2.3). Empty = the installed @stainless-code/codemap; if it is not installed, the version in package.json (x.y.z or a pre-release, optionally with ^ or ~), else @latest."
     required: false
     default: ""
   state-dir:
