@@ -28,9 +28,10 @@ unless codemap computes a value for the same file itself: from
 \`churn.file\` if that is configured, otherwise from Git history.
 \`file_path\` values are normalized to project-relative POSIX keys (an
 absolute path under the root, a \`./\` prefix, or Windows separators all
-work); paths resolving outside the root are dropped. A payload whose rows
-all miss a non-empty index is refused with the ingested set untouched —
-check the paths are project-relative.
+work); paths resolving outside the root are dropped. A payload that
+names no indexed file (with a partial index: no file of the project) is
+refused with the ingested set untouched — check the paths are
+project-relative.
 JSON must be an array of objects with \`file_path\`, \`commit_count\`,
 \`weighted_commits\`, optional \`lines_added\` / \`lines_removed\` (default
 0), \`last_commit_at\` / \`churn_trend\` (\`accelerating\` | \`stable\` |

@@ -13,8 +13,16 @@ import {
 import type { FileChurnRow } from "../db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { gitSpawnEnv } from "./audit-worktree";
+import { readIndexCoverage } from "./index-coverage";
+import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 import { toProjectRelative } from "./validate-engine";
+
+/** A partial index holds few files; what counts is what a full one would hold. */
+function namesIncludedFile(rows: readonly { file_path: string }[]): boolean {
+  const included = new Set(collectFiles(runtimeIndexContext()));
+  return rows.some((row) => included.has(row.file_path));
+}
 
 export interface IngestChurnRunOk {
   ok: true;
@@ -295,7 +303,11 @@ export function ingestChurnFromJsonFile(
         error: `churn JSON has no usable file_path: all ${rows.length} row${rows.length === 1 ? "" : "s"} point outside the project root (${options.projectRoot}). Nothing was replaced — check the paths are project-relative.`,
       };
     }
-    if (indexed.size > 0 && unindexed === normalized.length) {
+    const namesProjectFile =
+      unindexed < normalized.length ||
+      (readIndexCoverage(db).coverage === "partial" &&
+        namesIncludedFile(normalized));
+    if (indexed.size > 0 && !namesProjectFile) {
       return {
         ok: false,
         cause: "no-indexed-rows",

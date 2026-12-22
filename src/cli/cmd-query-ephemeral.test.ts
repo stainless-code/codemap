@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   cpSync,
   existsSync,
@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCodemap } from "../api";
+import * as churnIngest from "../application/churn-ingest";
+import * as indexCoverage from "../application/index-coverage";
 import { queryRows } from "../application/index-engine";
 import {
   getQueryRecipeParams,
@@ -338,6 +340,70 @@ describe("codemap query --ephemeral (CLI)", () => {
     expect(existsSync(join(root, ".codemap/index.lock"))).toBe(false);
     rmSync(root, { recursive: true, force: true });
   }, 180_000);
+
+  test("does not leave a partial in-memory index for the next query", async () => {
+    const root = fixtureCopy();
+    const churn = spyOn(churnIngest, "refreshFileChurn");
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await runQueryCmd({
+        root,
+        configFile: undefined,
+        sql: getQueryRecipeSql("find-symbol-definitions")!,
+        recipeId: "find-symbol-definitions",
+        recipeParams: { name: "ProductCard" },
+        json: true,
+        ephemeral: true,
+      });
+      expect(String(log.mock.calls[0]?.[0])).toContain("ProductCard");
+      expect(error.mock.calls.join("\n")).toContain("Index coverage: partial");
+      expect(churn).not.toHaveBeenCalled();
+    } finally {
+      churn.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+    }
+    expect(peekEphemeralDatabase()).toBeNull();
+    const cm = await createCodemap({ root, ephemeral: true });
+    const { rows } = await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
+    expect(rows).toEqual([{ n: 59 }]);
+    cm.close();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+
+  test("writes nothing when indexing stops halfway", async () => {
+    const root = fixtureCopy();
+    const before = snapshotTree(root);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    const mark = spyOn(indexCoverage, "markPartialCoverage").mockImplementation(
+      () => {
+        throw new Error("stopped halfway");
+      },
+    );
+    const exitCode = process.exitCode;
+    try {
+      await runQueryCmd({
+        root,
+        configFile: undefined,
+        sql: getQueryRecipeSql("find-symbol-definitions")!,
+        recipeId: "find-symbol-definitions",
+        recipeParams: { name: "ProductCard" },
+        json: true,
+        ephemeral: true,
+      });
+      expect(log.mock.calls).toEqual([['{"error":"stopped halfway"}']]);
+    } finally {
+      process.exitCode = exitCode ?? 0;
+      mark.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+    }
+    expect(peekEphemeralDatabase()).toBeNull();
+    expect(snapshotTree(root)).toEqual(before);
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
 
   test("still builds its in-memory index when user config sets autoIndex: false", async () => {
     const root = fixtureCopy();

@@ -27,6 +27,7 @@ import {
   initCodemap,
 } from "../runtime";
 import { executeAffectedTests } from "./affected-engine";
+import * as churnIngest from "./churn-ingest";
 import {
   META_COVERAGE_FILES,
   META_COVERAGE_STATE,
@@ -278,6 +279,25 @@ describe("scoped indexing — file-anchored recipes", () => {
     );
     expect(freshnesses[0]?.auto_indexed?.mode).toBe("full");
     expect(freshnesses[0]?.coverage.coverage).toBe("full");
+    expect(freshnesses[0]?.auto_indexed?.files).toBe(
+      freshnesses[0]?.coverage.indexed_files,
+    );
+  }, 120_000);
+
+  it("reads the Git history once, in the run that completes the index", async () => {
+    const churn = spyOn(churnIngest, "refreshFileChurn");
+    try {
+      await affectedScoped(["src/lib/complexity-fixture.ts"]);
+      await affectedScoped(["src/api/client.ts"]);
+      expect(churn).not.toHaveBeenCalled();
+      // The fts5 toggle promotes a scoped run to a full rebuild.
+      initCodemap(resolveCodemapConfig(root, { fts5: true }));
+      await affectedScoped(["src/lib/complexity-fixture.ts"]);
+      expect(withDb((db) => readIndexCoverage(db)).coverage).toBe("full");
+      expect(churn).toHaveBeenCalledTimes(1);
+    } finally {
+      churn.mockRestore();
+    }
   }, 120_000);
 
   it("reports the covered-set size, not the row count, for a partial index", async () => {
