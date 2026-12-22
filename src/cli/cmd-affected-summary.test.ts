@@ -38,7 +38,7 @@ interface Summary {
     coverage: string;
     indexed_files: number;
     include_set_files: number;
-    anchors: string[];
+    anchor_count: number;
   };
 }
 
@@ -156,7 +156,7 @@ describe("affected --with-summary on 10 layers of 6 files", () => {
         coverage: "full",
         indexed_files: 62,
         include_set_files: 62,
-        anchors: [],
+        anchor_count: 0,
       },
     });
   });
@@ -229,7 +229,7 @@ describe("affected --with-summary on a scoped index", () => {
       ]);
       expect(summary).toMatchObject({
         terminated_by: "exhausted",
-        coverage: { coverage: "partial", anchors: ["src/a.ts"] },
+        coverage: { coverage: "partial", anchor_count: 1 },
       });
       expect(summary.coverage.indexed_files).toBeLessThan(
         summary.coverage.include_set_files,
@@ -298,7 +298,7 @@ describe("affected --with-summary usage", () => {
           coverage: "full",
           indexed_files: 0,
           include_set_files: 0,
-          anchors: [],
+          anchor_count: 0,
         },
       },
     });
