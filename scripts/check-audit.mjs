@@ -12,7 +12,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 const ALLOWLIST_PATH = join(ROOT, ".github", "audit-allowlist.json");
@@ -32,8 +32,11 @@ export function isValidDateString(s) {
   return d.toISOString().slice(0, 10) === s;
 }
 
-const COMPARATOR_RE =
-  /^(>=|<=|>|<|==|=)?\d{1,9}(\.\d{1,9}){0,2}(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+const CORE_ID = String.raw`(0|[1-9]\d{0,8})`;
+const PRERELEASE_ID = String.raw`(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const COMPARATOR_RE = new RegExp(
+  String.raw`^(>=|<=|>|<|==|=)?${CORE_ID}(\.${CORE_ID}){0,2}(-${PRERELEASE_ID}(\.${PRERELEASE_ID})*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`,
+);
 
 /**
  * @param {unknown} value
@@ -41,6 +44,30 @@ const COMPARATOR_RE =
  */
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * `>= 1.0.0` and `>=1.0.0` mean the same.
+ * @param {string} range
+ * @returns {string}
+ */
+function normalizeRange(range) {
+  return range.trim().replace(/([<>=])\s+(?=\d)/g, "$1");
+}
+
+/**
+ * @param {string} range
+ * @returns {boolean}
+ */
+function isReadableRange(range) {
+  return normalizeRange(range)
+    .split("||")
+    .every((branch) => {
+      const tokens = branch.trim().split(/\s+/);
+      return (
+        branch.trim() === "*" || tokens.every((tok) => COMPARATOR_RE.test(tok))
+      );
+    });
 }
 
 /**
@@ -55,17 +82,12 @@ function isPlainObject(value) {
 export function satisfies(version, range) {
   if (typeof version !== "string" || typeof range !== "string") return true;
   const v = version.trim();
-  const r = range.trim();
-  if (v === "" || r === "") return true;
+  const r = normalizeRange(range);
+  if (v === "" || !isReadableRange(r)) return true;
   if (v.includes("-") || v.includes("+")) return true;
   if (!/^\d{1,9}(\.\d{1,9}){2}$/.test(v)) return true;
   if (r.includes("||")) {
     return r.split("||").some((branch) => satisfies(v, branch));
-  }
-  const tokens = r.split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return true;
-  for (const tok of tokens) {
-    if (!COMPARATOR_RE.test(tok)) return true;
   }
   try {
     return Bun.semver.satisfies(v, r);
@@ -504,14 +526,15 @@ export function checkAudit(auditObj, allowlist, runtime, today) {
         continue;
       }
       if (allowEntry) {
+        matched.add(ghsa.toLowerCase());
         if (allowEntry.package !== pkg) {
           failures.push(
             `high/critical ${sev} ${ghsa} for ${pkg} not allowlisted for this package (allowlist covers ${allowEntry.package})`,
           );
-          matched.add(ghsa.toLowerCase());
-        } else {
-          matched.add(ghsa.toLowerCase());
-          continue;
+        } else if (!isReadableRange(vuln)) {
+          failures.push(
+            `high/critical ${sev} ${ghsa} for ${pkg} has a missing or unreadable version range "${vuln}", so the allowlist cannot accept it`,
+          );
         }
       } else {
         failures.push(
@@ -605,6 +628,15 @@ function runBunAudit() {
 }
 
 /**
+ * @param {string} message
+ * @returns {never}
+ */
+function exitWithError(message) {
+  console.error(`::error::${message}`);
+  process.exit(1);
+}
+
+/**
  * @param {string[]} argv
  * @returns {{ today: string; allowlistPath: string; lockPath: string; auditJsonPath?: string }}
  */
@@ -619,16 +651,22 @@ function parseArgs(argv) {
       today = argv[++i];
     } else if (a === "--allowlist" && argv[i + 1]) {
       allowlistPath = argv[++i];
-    } else if (a === "--lock" && argv[i + 1]) {
-      lockPath = argv[++i];
-    } else if (a === "--audit-json" && argv[i + 1]) {
-      auditJsonPath = argv[++i];
+    } else if (a === "--lock" || a === "--audit-json") {
+      const value = argv[++i];
+      if (!value || value.startsWith("--")) exitWithError(`${a} needs a value`);
+      if (a === "--lock") lockPath = value;
+      else auditJsonPath = value;
     } else if (a === "--help" || a === "-h") {
       console.log(
         "Usage: bun scripts/check-audit.mjs [--today YYYY-MM-DD] [--allowlist <path>] [--lock <path>] [--audit-json <path>]",
       );
       process.exit(0);
     }
+  }
+  if (auditJsonPath === undefined && resolve(lockPath) !== LOCK_PATH) {
+    exitWithError(
+      "--lock needs --audit-json for another file: the live audit reads this project's bun.lock",
+    );
   }
   return { today, allowlistPath, lockPath, auditJsonPath };
 }
