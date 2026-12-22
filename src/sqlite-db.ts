@@ -117,25 +117,66 @@ function readonlyNeedsImmutable(path: string): boolean {
   }
 }
 
+/**
+ * The SQLite of macOS, which Bun uses there, can't open a WAL-mode index
+ * read-only without its `-wal`/`-shm` sidecars, and Node removes them on
+ * close. A short writable connection creates them, and they stay while the
+ * read-only one is open.
+ */
+function withWalSidecars<T>(
+  path: string,
+  openWritable: () => { query(sql: string): { get(): unknown }; close(): void },
+  openReadonly: () => T & {
+    query(sql: string): { get(): unknown };
+    close(): void;
+  },
+): T {
+  if (process.platform !== "darwin" || existsSync(`${path}-wal`)) {
+    return openReadonly();
+  }
+  const touch = "SELECT 1 FROM sqlite_master LIMIT 1";
+  let writer;
+  try {
+    writer = openWritable();
+    writer.query(touch).get();
+    const reader = openReadonly();
+    try {
+      reader.query(touch).get();
+      return reader;
+    } catch (err) {
+      reader.close();
+      throw err;
+    }
+  } catch {
+    return openReadonly();
+  } finally {
+    writer?.close();
+  }
+}
+
 function openRaw(path: string, readonly: boolean): SqliteInner {
   if (typeof Bun !== "undefined") {
     const { Database, constants: sqlite } = require("bun:sqlite") as {
       Database: new (
         path: string,
-        opts?: { create?: boolean; readonly?: boolean } | number,
-      ) => unknown;
+        opts?:
+          | { create?: boolean; readonly?: boolean; readwrite?: boolean }
+          | number,
+      ) => SqliteInner & { query(sql: string): { get(): unknown } };
       constants: { SQLITE_OPEN_READONLY: number; SQLITE_OPEN_URI: number };
     };
     if (readonly && readonlyNeedsImmutable(path)) {
       return new Database(
         `${pathToFileURL(path).href}?immutable=1`,
         sqlite.SQLITE_OPEN_READONLY | sqlite.SQLITE_OPEN_URI,
-      ) as SqliteInner;
+      );
     }
-    return new Database(
+    if (!readonly) return new Database(path, { create: true });
+    return withWalSidecars(
       path,
-      readonly ? { readonly: true } : { create: true },
-    ) as SqliteInner;
+      () => new Database(path, { readwrite: true, create: false }),
+      () => new Database(path, { readonly: true }),
+    );
   }
 
   assertSupportedNode();
