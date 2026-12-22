@@ -541,6 +541,44 @@ it("without a receipt: refuses foreign files, removes PATH line, handles deletio
   ok(runInstaller({ home, args: ["--uninstall"] }));
 });
 
+it("does not replace a codemap that it did not install", () => {
+  publish("1.3.0");
+  const home = makeHome();
+  const install = join(home, "bin");
+  mkdirSync(install);
+  const mine = join(install, "codemap");
+  for (const put of [
+    () => writeFileSync(mine, "mine"),
+    () => symlinkSync("/elsewhere/codemap", mine),
+  ]) {
+    rmSync(mine, { force: true });
+    put();
+    const { result } = runV(home, "1.3.0", { install });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("was not installed by this script");
+    expect(readdirSync(install)).toEqual(["codemap"]);
+  }
+});
+
+it("installs again when an install died before its receipt", () => {
+  publish("1.3.0");
+  const home = makeHome();
+  const install = join(home, ".codemap-cli");
+  ok(runV(home, "1.3.0"));
+  rmSync(join(install, ".codemap-installer"));
+  ok(runV(home, "1.3.0"));
+  expect(versionOf(install)).toBe("1.3.0");
+});
+
+it("tells fish users what to run and edits no profile", () => {
+  publish("1.3.0");
+  const home = makeHome();
+  const run = runV(home, "1.3.0", { env: { SHELL: "/usr/bin/fish" } });
+  ok(run);
+  expect(run.result.stdout).toContain("fish_add_path");
+  expect(existsSync(join(home, ".profile"))).toBe(false);
+});
+
 it("keeps the last line, the mode, and a symlinked profile a link", () => {
   publish("1.3.0");
   const home = makeHome();

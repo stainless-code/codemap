@@ -288,18 +288,17 @@ while IFS= read -r member || [ -n "$member" ]; do
     *) SEEN="$SEEN $top" ;;
   esac
 done < "$TMP/members"
-rest="$MEMBERS"
-while [ -n "$rest" ]; do
-  case "$rest" in
-    *" "*) required="${rest%% *}"; rest="${rest#* }" ;;
-    *) required="$rest"; rest='' ;;
-  esac
+for required in $MEMBERS; do
   case " $SEEN " in
     *" $required "*) ;;
     *) die "archive does not contain $required" ;;
   esac
 done
 
+existing="$(readlink "$INSTALL/$BINARY" 2>/dev/null || true)"
+if [ -e "$INSTALL/$BINARY" ] || [ -n "$existing" ]; then
+  case "$existing" in versions/*/"$BINARY") ;; *) die "$INSTALL/$BINARY exists and was not installed by this script; remove it or set CODEMAP_INSTALL to another folder" ;; esac
+fi
 mkdir -p "$INSTALL/versions" || die "cannot create $INSTALL/versions; old version kept"
 [ -w "$INSTALL/versions" ] || die "$INSTALL/versions is not writable (set CODEMAP_INSTALL; no root needed); old version kept"
 for stale in "$INSTALL"/versions/.stage.* "$INSTALL"/versions/.old.*; do
@@ -340,6 +339,10 @@ update_profile() {
   case ":$PATH:" in
     *":$INSTALL:"*) PROFILE_MSG="install: $INSTALL is already on PATH"; return ;;
   esac
+  if [ "$(basename "${SHELL:-sh}")" = fish ]; then
+    PROFILE_MSG="install: PATH not modified for fish. Run: fish_add_path \"$INSTALL\""
+    return
+  fi
   profile_path
   if [ -f "$PROFILE" ] && grep -Fxq "$(path_line)" "$PROFILE"; then
     PROFILE_MSG="install: $PROFILE already adds $INSTALL to PATH"
