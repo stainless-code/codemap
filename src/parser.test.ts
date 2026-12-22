@@ -28,6 +28,34 @@ describe("extractFileData", () => {
       expect(d.symbols.some((s) => s.name === "answer")).toBe(true);
     });
 
+    it("parses JSX in .js files (symbols, components, JSX rows)", () => {
+      const src = `export function Button({ label }) {\n  return <button className="b" onClick={() => {}}>{label}</button>;\n}\n`;
+      const d = extractFileData("/proj/x.js", src, "x.js");
+      expect(d.parseErrors).toEqual([]);
+      expect(d.symbols.some((s) => s.name === "Button")).toBe(true);
+      expect(d.components.some((c) => c.name === "Button")).toBe(true);
+      expect(d.jsxElements.length).toBeGreaterThan(0);
+      expect(d.jsxAttributes.some((a) => a.name === "className")).toBe(true);
+    });
+
+    it("parses JSX in .mjs and .cjs files", () => {
+      const src = `export const View = () => <div><span>hi</span></div>;\n`;
+      for (const ext of [".mjs", ".cjs"]) {
+        const d = extractFileData(`/proj/x${ext}`, src, `x${ext}`);
+        expect(d.parseErrors).toEqual([]);
+        expect(d.symbols.some((s) => s.name === "View")).toBe(true);
+        expect(d.jsxElements.length).toBeGreaterThan(0);
+      }
+    });
+
+    it("still parses plain .js comparisons as JavaScript", () => {
+      const src = `export const ok = (a, b) => a < b && a > -1;\nexport const label = ok(1, 2) ? "y" : "n";\n`;
+      const d = extractFileData("/proj/plain.js", src, "plain.js");
+      expect(d.parseErrors).toEqual([]);
+      expect(d.symbols.some((s) => s.name === "ok")).toBe(true);
+      expect(d.symbols.some((s) => s.name === "label")).toBe(true);
+    });
+
     it("does not treat .mts as JSX for component detection", () => {
       const src = `export function NotAComponent() { return null; }\n`;
       const d = extractFileData("/proj/x.mts", src, "x.mts");

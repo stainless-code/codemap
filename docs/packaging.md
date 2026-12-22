@@ -17,7 +17,7 @@ The `templates/` directory ships three subtrees — two parallel agent trees plu
 
 Published tarballs match **`package.json` `files`**: **`CHANGELOG.md`**, **`dist/`**, **`templates/`** (no `src/`). **`bun run pack`**, then point the consumer at **`file:…/stainless-code-codemap-*.tgz`**, or use **`file:/path/to/repo`** after build, or **`bun link`**. If **`better-sqlite3`** fails in the consumer, **`npm rebuild better-sqlite3`** (native addon must match that Node).
 
-**Engines** (`package.json`): **Node** `>=22.12.0` (matches **`better-sqlite3` 13** `engines.node` `>=22` and **`oxc-parser`**'s 22.12 floor). **Bun** `>=1.0.31`. **Native bindings:** `better-sqlite3`, `lightningcss`, `oxc-parser`, `oxc-resolver` (NAPI); **`tinyglobby`** and **`zod`** are JS-only. **`zod`** validates `<state-dir>/config.{ts,js,json}` at runtime (**`codemapUserConfigSchema`** in **`src/config.ts`**); see [architecture.md § User config](./architecture.md#user-config).
+**Engines** (`package.json`): **Node** `>=22.14.0` (**`better-sqlite3` 13** segfaults on Node 22.12/22.13, so codemap needs 22.14+ even though **`oxc-parser`**'s floor is 22.12). **Bun** `>=1.0.31`. **Native bindings:** `better-sqlite3`, `lightningcss`, `oxc-parser`, `oxc-resolver` (NAPI); **`tinyglobby`** and **`zod`** are JS-only. **`zod`** validates `<state-dir>/config.{ts,js,json}` at runtime (**`codemapUserConfigSchema`** in **`src/config.ts`**); see [architecture.md § User config](./architecture.md#user-config).
 
 ## Node vs Bun
 

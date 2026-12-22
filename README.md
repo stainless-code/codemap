@@ -30,7 +30,7 @@ bun add @stainless-code/codemap
 # or: npm install @stainless-code/codemap
 ```
 
-**Engines:** Node **`>=22.12.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
+**Engines:** Node **`>=22.14.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
 
 ---
 

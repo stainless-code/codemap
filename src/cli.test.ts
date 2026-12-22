@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -14,6 +15,7 @@ import { join, resolve } from "node:path";
 
 import { isCodemapHookInstalled } from "./application/git-hooks";
 import { parseBootstrapArgs, validateIndexModeArgs } from "./cli";
+import { unsupportedNodeMessage } from "./cli/main";
 import { installCleanGitEnv } from "./test/clean-git-env";
 import { CODEMAP_VERSION } from "./version";
 
@@ -757,4 +759,115 @@ describe("CLI unknown / invalid args", () => {
     expect(exitCode).toBe(1);
     expect(err).toContain("--files must be the first index option");
   });
+});
+
+describe("unsupported Node versions (better-sqlite3 segfaults on 22.12/22.13)", () => {
+  test("flags Node below 22.14.0 with one line, spares newer and Bun", () => {
+    expect(unsupportedNodeMessage("22.12.0", false)).toContain("22.14.0");
+    expect(unsupportedNodeMessage("22.13.1", false)).toContain("22.13.1");
+    expect(unsupportedNodeMessage("20.19.0", false)).not.toBeNull();
+    expect(unsupportedNodeMessage("22.14.0", false)).toBeNull();
+    expect(unsupportedNodeMessage("22.24.0", false)).toBeNull();
+    expect(unsupportedNodeMessage("24.22.3", false)).toBeNull();
+    expect(unsupportedNodeMessage("22.12.0", true)).toBeNull();
+  });
+});
+
+function runCliInProject(
+  dir: string,
+  home: string,
+  args: string[],
+): { status: number; stdout: string; stderr: string } {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !k.startsWith("CODEMAP_")) env[k] = v;
+  }
+  env.HOME = home;
+  env.USERPROFILE = home;
+  const indexTs = join(import.meta.dir, "index.ts");
+  const r = spawnSync("bun", [indexTs, ...args], {
+    cwd: dir,
+    env,
+    encoding: "utf-8",
+    timeout: 120_000,
+  });
+  return {
+    status: r.status ?? 1,
+    stdout: r.stdout ?? "",
+    stderr: r.stderr ?? "",
+  };
+}
+
+describe("JSX in .js files and unreadable files (real CLI)", () => {
+  test("a .js file with JSX indexes its symbols and JSX rows", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-jsx-js-"));
+    const home = mkdtempSync(join(tmpdir(), "codemap-jsx-js-home-"));
+    try {
+      initGitRepo(dir);
+      writeFileSync(
+        join(dir, "app.js"),
+        'export function Button({ label }) {\n  return <button className="b">{label}</button>;\n}\n',
+      );
+      const full = runCliInProject(dir, home, ["--full"]);
+      expect(full.status, full.stderr).toBe(0);
+      const syms = runCliInProject(dir, home, [
+        "query",
+        "SELECT name FROM symbols WHERE file_path = 'app.js'",
+      ]);
+      expect(syms.stdout).toContain("Button");
+      const jsx = runCliInProject(dir, home, [
+        "query",
+        "SELECT COUNT(*) AS n FROM jsx_elements WHERE file_path = 'app.js'",
+      ]);
+      expect(jsx.stdout).toContain("1");
+      const errs = runCliInProject(dir, home, [
+        "query",
+        "SELECT COUNT(*) AS n FROM parse_errors WHERE file_path = 'app.js'",
+      ]);
+      expect(errs.stdout).toContain("0");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "an unreadable file is reported with its reason, then heals",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "codemap-unreadable-"));
+      const home = mkdtempSync(join(tmpdir(), "codemap-unreadable-home-"));
+      const locked = join(dir, "locked.js");
+      try {
+        initGitRepo(dir);
+        writeFileSync(join(dir, "good.js"), "export const good = 1;\n");
+        writeFileSync(locked, "export const secret = 1;\n");
+        chmodSync(locked, 0o000);
+        const full = runCliInProject(dir, home, ["--full"]);
+        expect(full.status, full.stderr).toBe(0);
+        expect(full.stderr).toContain("locked.js");
+        const errs = runCliInProject(dir, home, [
+          "query",
+          "SELECT message FROM parse_errors WHERE file_path = 'locked.js'",
+        ]);
+        expect(errs.stdout.toLowerCase()).toContain("permission denied");
+        chmodSync(locked, 0o644);
+        const heal = runCliInProject(dir, home, ["--full"]);
+        expect(heal.status, heal.stderr).toBe(0);
+        const after = runCliInProject(dir, home, [
+          "query",
+          "SELECT COUNT(*) AS n FROM parse_errors WHERE file_path = 'locked.js'",
+        ]);
+        expect(after.stdout).toContain("0");
+        const syms = runCliInProject(dir, home, [
+          "query",
+          "SELECT name FROM symbols WHERE file_path = 'locked.js'",
+        ]);
+        expect(syms.stdout).toContain("secret");
+      } finally {
+        chmodSync(locked, 0o644);
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -75,3 +75,63 @@ it("persists syntax errors, warns, and clears errors after an incremental fix", 
     closeDb(db);
   }
 });
+
+it("a file that vanished before reading is not a parse error", async () => {
+  root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
+  initCodemap(resolveCodemapConfig(root, undefined));
+  const db = openDb();
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await indexFiles(db, ["gone.js"], true, undefined, {
+      quiet: true,
+      commit: "test",
+    });
+    expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+    expect(stderr.mock.calls.flat().join("\n")).not.toContain(
+      "Parse error in gone.js",
+    );
+  } finally {
+    stderr.mockRestore();
+  }
+});
+
+it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "an unreadable file lands in parse_errors with the reason and heals",
+  async () => {
+    root = mkdtempSync(join(tmpdir(), "codemap-parse-errors-"));
+    initCodemap(resolveCodemapConfig(root, undefined));
+    const locked = join(root, "locked.js");
+    writeFileSync(locked, "export const secret = 1;\n");
+    chmodSync(locked, 0o000);
+    const db = openDb();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await indexFiles(db, ["locked.js"], true, undefined, {
+        quiet: true,
+        commit: "test",
+      });
+      const rows = db
+        .query("SELECT file_path, message FROM parse_errors")
+        .all() as { file_path: string; message: string }[];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.file_path).toBe("locked.js");
+      expect(rows[0]?.message.toLowerCase()).toContain("permission denied");
+      expect(stderr.mock.calls.flat().join("\n")).toContain(
+        "1 file(s) with parse errors: locked.js",
+      );
+      chmodSync(locked, 0o644);
+      await indexFiles(db, ["locked.js"], true, undefined, {
+        quiet: true,
+        commit: "test",
+      });
+      expect(db.query("SELECT file_path FROM parse_errors").all()).toEqual([]);
+      const syms = db
+        .query("SELECT name FROM symbols WHERE file_path = 'locked.js'")
+        .all() as { name: string }[];
+      expect(syms.some((s) => s.name === "secret")).toBe(true);
+    } finally {
+      chmodSync(locked, 0o644);
+      stderr.mockRestore();
+    }
+  },
+);

@@ -436,8 +436,16 @@ export function getChangedFiles(
       let source: string;
       try {
         source = readFileSync(absPath, "utf-8");
-      } catch {
-        deleted.add(f);
+      } catch (err) {
+        // Vanished files are deletions; unreadable ones retry through the
+        // worker so they surface as parse errors instead of vanishing.
+        if (
+          isVanishedReadError(err instanceof Error ? err.message : String(err))
+        ) {
+          deleted.add(f);
+        } else {
+          changed.push(f);
+        }
         continue;
       }
       const hash = hashContent(source);
@@ -488,9 +496,20 @@ function reportParseError(
   }
 }
 
+function isVanishedReadError(reason: string): boolean {
+  return /^(ENOENT|ENOTDIR)\b/.test(reason);
+}
+
 function countParseFailures(results: readonly ParsedFile[]): number {
   let failures = 0;
   for (const parsed of results) {
+    if (
+      parsed.error &&
+      parsed.readError !== undefined &&
+      isVanishedReadError(parsed.readError)
+    ) {
+      continue;
+    }
     if (parsed.error || parsed.parseError || parsed.parseErrors?.length)
       failures++;
   }
@@ -631,7 +650,25 @@ function insertParsedResults(
   const transaction = db.transaction(() => {
     for (const parsed of results) {
       if (parsed.error) {
-        reportParseError(stateDir, parsed.relPath, "file read failed");
+        const reason = parsed.readError ?? "file read failed";
+        // A file that vanished mid-run is not an error; anything else
+        // (permission denied, ...) lands in parse_errors like a syntax error.
+        if (!isVanishedReadError(reason)) {
+          reportParseError(
+            stateDir,
+            parsed.relPath,
+            "could not read file: " + reason,
+          );
+          insertFile(db, parsed.fileRow);
+          insertParseErrors(db, [
+            {
+              file_path: parsed.relPath,
+              line: 0,
+              column: 0,
+              message: "could not read file: " + reason,
+            },
+          ]);
+        }
         continue;
       }
 
@@ -957,6 +994,10 @@ export async function indexFiles(
           hash = hashContent(readFileSync(absPath, "utf-8"));
         } catch {
           readFailed.push(relPath);
+          // The worker fails the same read and reports it as a parse
+          // error with the reason; without this the deletion below would
+          // silently drop the file (and any earlier parse-error row).
+          toParse.push(relPath);
           continue;
         }
       }

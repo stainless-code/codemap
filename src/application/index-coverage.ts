@@ -190,7 +190,10 @@ export function filesWithRows(
     const placeholders = batch.map(() => "?").join(",");
     for (const row of db
       .query<{ path: string }>(
-        `SELECT path FROM files WHERE path IN (${placeholders})`,
+        // Empty content_hash marks a placeholder row for a file that could
+        // not be read (its parse_errors row needs a parent); such a file
+        // has no indexed content and must not count as covered.
+        `SELECT path FROM files WHERE path IN (${placeholders}) AND content_hash <> ''`,
       )
       .all(...batch)) {
       present.add(row.path);

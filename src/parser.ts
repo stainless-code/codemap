@@ -178,9 +178,22 @@ export function extractFileData(
           ? "ts"
           : "js";
 
-  const isTsx = ext === ".tsx" || ext === ".jsx";
+  // Plain-JS extensions often carry JSX (React/React Native codebases):
+  // the "js" grammar rejects it, so retry as JSX and keep whichever parses.
+  let result = parseSync(filePath, source, { lang, preserveParens: false });
+  let usedJsx = lang === "jsx" || lang === "tsx";
+  if (lang === "js" && result.errors.length > 0) {
+    const jsxResult = parseSync(filePath, source, {
+      lang: "jsx",
+      preserveParens: false,
+    });
+    if (jsxResult.errors.length === 0) {
+      result = jsxResult;
+      usedJsx = true;
+    }
+  }
 
-  const result = parseSync(filePath, source, { lang, preserveParens: false });
+  const isTsx = usedJsx;
   const lineMap = buildLineMap(source);
   const mod = result.module;
 

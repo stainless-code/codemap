@@ -27,6 +27,19 @@ export interface WorkerOutput {
   results: ParsedFile[];
 }
 
+/** Placeholder row so the file's parse-error row has a parent (FK) until it can be read. */
+function unreadableFileRow(relPath: string): FileRow {
+  return {
+    path: relPath,
+    content_hash: "",
+    size: 0,
+    line_count: 0,
+    language: LANG_MAP[extname(relPath).toLowerCase()] ?? "text",
+    last_modified: 0,
+    indexed_at: Date.now(),
+  };
+}
+
 function parseAsTextFallback(
   source: string,
   relPath: string,
@@ -47,11 +60,12 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
     let source: string;
     try {
       source = readFileSync(absPath, "utf-8");
-    } catch {
+    } catch (err) {
       results.push({
         relPath,
         error: true,
-        fileRow: {} as FileRow,
+        readError: err instanceof Error ? err.message : String(err),
+        fileRow: unreadableFileRow(relPath),
         category: "text",
       });
       continue;
@@ -61,11 +75,12 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
     let stat: ReturnType<typeof statSync>;
     try {
       stat = statSync(absPath);
-    } catch {
+    } catch (err) {
       results.push({
         relPath,
         error: true,
-        fileRow: {} as FileRow,
+        readError: err instanceof Error ? err.message : String(err),
+        fileRow: unreadableFileRow(relPath),
         category: "text",
       });
       continue;
