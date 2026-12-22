@@ -154,6 +154,17 @@ describe("runAgentsInit", () => {
     }
   });
 
+  it("runAgentsInit({ mcp: true }) library call still writes MCP config", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
+    try {
+      expect(await runAgentsInit({ projectRoot: dir, mcp: true })).toBe(true);
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("runAgentsInit --mcp on existing .agents/ without --force writes MCP only", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {

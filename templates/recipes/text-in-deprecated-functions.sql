@@ -19,6 +19,7 @@ LEFT JOIN coverage c ON c.file_path = s.file_path
 WHERE source_fts MATCH 'TODO OR FIXME OR HACK'
   AND s.doc_comment LIKE '%@deprecated%'
   AND s.kind = 'function'
+  AND s.body_line_count IS NOT NULL
   AND COALESCE(c.coverage_pct, 0) < 50
 ORDER BY s.file_path, s.line_start
 LIMIT 50

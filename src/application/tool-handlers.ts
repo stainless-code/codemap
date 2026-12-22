@@ -16,6 +16,8 @@
  *   - HTTP wrapper uses them to validate request bodies before dispatch.
  */
 
+import { existsSync } from "node:fs";
+
 import { z } from "zod";
 
 import {
@@ -68,7 +70,7 @@ import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
-import { withCompleteIndex } from "./index-guard";
+import { assertReadableIndex, withCompleteIndex } from "./index-guard";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { BadgeStyle } from "./output-formatters";
@@ -1173,6 +1175,7 @@ export async function handleAffected(
   root: string,
 ): Promise<ToolResult> {
   try {
+    assertReadableIndex("codemap affected");
     const pathsResult = resolveAffectedChangedPaths({
       root,
       paths: args.paths,
@@ -1205,6 +1208,18 @@ export async function handleAffected(
     };
 
     if (changedPaths.length === 0) return run();
+
+    const { autoIndex, databasePath } = getCodemapConfig();
+    if (
+      !autoIndex &&
+      databasePath !== ":memory:" &&
+      !existsSync(databasePath)
+    ) {
+      return err(
+        `codemap affected: no index to read at ${databasePath}, and automatic indexing (autoIndex) is off, so this run cannot build one. Run \`codemap --full\` to build the index, then retry.`,
+        400,
+      );
+    }
 
     const scope = buildRecipeScope("affected-tests", {
       changed_files: joinChangedPaths(changedPaths),

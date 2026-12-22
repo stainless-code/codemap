@@ -17,7 +17,7 @@ Three correctness fixes baked into the formula:
 
 1. **Files with zero callers (`fan_in = 0`)** score on coverage alone via the `+1`. Untested zero-fan-in files = high risk for surprising remote callers we don't track (hidden imports, dynamic loads). Tested zero-fan-in files rank low — candidates for deletion review, not refactor.
 2. **NULL `coverage_pct`** (no coverage measurement) treated as `0%` via `COALESCE(coverage_pct, 0)` per-row. Without this, `100 - NULL = NULL` would silently drop rows from `ORDER BY` — files without measured coverage would vanish from the ranking. Treat unmeasured as untested = high risk.
-3. **Files with no exports excluded** (`WHERE exported_count > 0`) — they have no public-API surface to refactor externally; the recipe is about cross-file refactor cost.
+3. **Files with no exports excluded** (`WHERE exported_count > 0`) — they have no public-API surface to refactor externally; the recipe is about cross-file refactor cost. `exported_count` leaves out functions without a body, such as `declare function`.
 
 The output columns `exported_count`, `fan_in`, `avg_coverage_pct`, `measured_symbols`, `risk_score` give agents enough context to triage without re-running queries: count of exports + how many files import this one + average coverage of measured symbols + how many symbols had measurements.
 
