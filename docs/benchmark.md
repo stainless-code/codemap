@@ -233,7 +233,7 @@ Independent of the consumer-facing scenarios above, the repo carries a **per-pha
 2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` as well dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only). A run with nothing to index writes zeros for every phase except `churn_ms`.
 3. [`scripts/check-perf-baseline.ts`](../scripts/check-perf-baseline.ts) (alias `bun run check:perf-baseline`) checks out the commit named in `fixtures/benchmark/perf-baseline.json` into a temporary git worktree and installs its dependencies (through `sfw` when it is on `PATH`). It then indexes that one tree with the base code and with your working copy, `CODEMAP_PERF_RUNS`× each, alternating which goes first. Last, it runs the current code the same number of times with nothing changed, and with clones off and on in fresh state directories. Your own `.codemap/` index is not touched.
 4. It takes the **fastest** run of each side for `collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `churn_ms` and `total_ms`. A phase fails when it is more than 25% **and** more than 10ms slower than the base. `total_ms` also covers work that has no row of its own, such as call resolution.
-5. The clone rows compare **ratios**, not absolute times: `clones_time_ratio` is the median clones-on `total_ms` divided by the median clones-off `total_ms`, and `clones_db_ratio` is the median clones-on database size divided by the median clones-off database size. Each fails above its limit: 1.4× (40% slower or 40% larger), with `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` / `CODEMAP_PERF_CLONES_DB_RATIO_MAX` to override.
+5. The clone rows compare **ratios**, not absolute times: `clones_time_ratio` is the median clones-on `total_ms` divided by the median clones-off `total_ms`, and `clones_db_ratio` is the median clones-on database size divided by the median clones-off database size. Each fails above its limit: 1.4× (40% slower or 40% larger), with `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` / `CODEMAP_PERF_CLONES_DB_RATIO_MAX` to override. It also fails when any clones-on run has `clones_ms` 0 (the pass did not run). The ratio uses medians so one stalled run cannot fail it; the absolute phase rows still use the fastest run.
 6. The idle runs (`churn_idle_ms`) have a fixed limit instead: they fail when the fastest one spends more than 50ms in `churn_ms`, which means the idle path reads the git log again.
 7. **Local / scheduled only.** Run it before perf-sensitive PRs; [`.github/workflows/perf-baseline.yml`](../.github/workflows/perf-baseline.yml) runs weekly and on `workflow_dispatch`. It needs the full git history. **Not** on the PR CI path.
 
@@ -248,15 +248,15 @@ The perf-baseline targets _this_ repo because (a) the bindings/cycles tail is on
 
 ### Tuning knobs
 
-| Env var                              | Default            | Effect                                       |
-| ------------------------------------ | ------------------ | -------------------------------------------- |
-| `CODEMAP_PERF_BASE`                  | the committed base | Any commit, tag or branch to compare against |
-| `CODEMAP_PERF_RUNS`                  | 5                  | Runs per side, and idle runs                 |
-| `CODEMAP_PERF_REGRESSION_PCT`        | 25                 | Percent over the base that fails the check   |
-| `CODEMAP_PERF_NOISE_FLOOR_MS`        | 10                 | Slowdowns no larger than this are ignored    |
-| `CODEMAP_PERF_IDLE_CHURN_MAX_MS`     | 50                 | Most `churn_ms` an idle run may spend        |
-| `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` | 1.4                | Most clones-on/off full-index time ratio     |
-| `CODEMAP_PERF_CLONES_DB_RATIO_MAX`   | 1.4                | Most clones-on/off database size ratio       |
+| Env var                              | Default            | Effect                                                 |
+| ------------------------------------ | ------------------ | ------------------------------------------------------ |
+| `CODEMAP_PERF_BASE`                  | the committed base | Any commit, tag or branch to compare against           |
+| `CODEMAP_PERF_RUNS`                  | 5                  | Runs per side; 5 makes 20 full indexes and 5 idle runs |
+| `CODEMAP_PERF_REGRESSION_PCT`        | 25                 | Percent over the base that fails the check             |
+| `CODEMAP_PERF_NOISE_FLOOR_MS`        | 10                 | Slowdowns no larger than this are ignored              |
+| `CODEMAP_PERF_IDLE_CHURN_MAX_MS`     | 50                 | Most `churn_ms` an idle run may spend                  |
+| `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` | 1.4                | Most clones-on/off full-index time ratio               |
+| `CODEMAP_PERF_CLONES_DB_RATIO_MAX`   | 1.4                | Most clones-on/off database size ratio                 |
 
 ### Moving the base
 
@@ -284,9 +284,43 @@ Measured on 2026-12-22 on an Apple M4 Max (arm64), macOS 27.2.1 (26B131), Bun 1.
 | `stainless-code/codemap` |           1.194 |         1.268 |                 18.533 |                          10.8% / 94.6% |
 | `nestjs/nest`            |           1.128 |         1.170 |                  1.496 |                           6.0% / 32.7% |
 
-The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine; the weekly perf baseline fails above either. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run, because the clone pass always runs over the whole token cache, so its share grows with the project.
+The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine; the weekly perf baseline fails above either. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run: the clone pass always runs over the whole token cache, so its time grows with the project.
 
-How to repeat: run each CLI command against a fresh state directory (`--state-dir "$state" --full --performance --with-clones` for clones on, omit `--with-clones` for off) with `CODEMAP_PERFORMANCE_JSON="$report"`; read `total_ms` / `clones_ms` from the JSON and `wc -c < "$state/index.db"` after exit. Alternate off and on, run seven times, take medians. For incremental, initialize separate off/on state directories with a full index, then append a comment to one file before each run without `--full`. For `nestjs/nest`, `git clone --depth 1 https://github.com/nestjs/nest.git` into a temporary directory; no install or project scripts are needed. Delete the clone and state directories afterwards.
+How to repeat: check out the recorded commit of each repository, then run the loop below from this repository (on macOS; `/usr/bin/time -l` is used for peak RSS). Alternate off/on order by run number; the state directory is fresh for each full run, and its size is the sum of `index.db`, `index.db-wal`, and `index.db-shm`. For peak RSS, run one full index per mode under `/usr/bin/time -l` with a fresh state directory and read `maximum resident set size` (bytes) from stderr. For incremental, first build one off state directory and one on state directory with a full index, then append a comment to one file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) before each run without `--full`.
+
+```bash
+git worktree add --detach "$TMPDIR/codemap-e02e7787" e02e7787
+git init -q "$TMPDIR/nest"
+git -C "$TMPDIR/nest" remote add origin https://github.com/nestjs/nest.git
+git -C "$TMPDIR/nest" fetch -q --depth 1 origin 4e115d6fcd8bf742a38488be06172f7efd478c3f
+git -C "$TMPDIR/nest" checkout -q FETCH_HEAD
+
+for repo in "$TMPDIR/codemap-e02e7787" "$TMPDIR/nest"; do
+  name=$(basename "$repo")
+  for i in 1 2 3 4 5 6 7; do
+    order=$([ $((i % 2)) -eq 1 ] && echo "off on" || echo "on off")
+    for mode in $order; do
+      state="$TMPDIR/state-$name-$mode-$i"
+      report="$TMPDIR/report-$name-$mode-$i.json"
+      rm -rf "$state"
+      CODEMAP_PERFORMANCE_JSON="$report" bun src/index.ts \
+        --root "$repo" --state-dir "$state" --full --performance \
+        $([ "$mode" = on ] && echo --with-clones)
+      grep -E '"(total_ms|clones_ms)"' "$report"
+      cat "$state/index.db" "$state/index.db-wal" "$state/index.db-shm" 2>/dev/null | wc -c
+      rm -rf "$state"
+    done
+  done
+  for mode in off on; do
+    state="$TMPDIR/state-$name-mem-$mode"
+    rm -rf "$state"
+    /usr/bin/time -l bun src/index.ts --root "$repo" --state-dir "$state" --full \
+      $([ "$mode" = on ] && echo --with-clones) 2> "$TMPDIR/time-$name-$mode.txt"
+    grep 'maximum resident set size' "$TMPDIR/time-$name-$mode.txt"
+    rm -rf "$state"
+  done
+done
+```
 
 ### Why one machine
 

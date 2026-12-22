@@ -29,13 +29,18 @@ function run(overrides = {}) {
 }
 
 const steady = [run(), run(), run()];
+const steadyOn = [
+  run({ clones_ms: 100 }),
+  run({ clones_ms: 100 }),
+  run({ clones_ms: 100 }),
+];
 
 function evaluate({
   base,
   current,
   idleChurnMs = [1, 2, 1],
   clonesOff = steady,
-  clonesOn = steady,
+  clonesOn = steadyOn,
   clonesOffDbBytes = [100, 100, 100],
   clonesOnDbBytes = [100, 100, 100],
 }) {
@@ -138,9 +143,21 @@ describe("evaluatePerf", () => {
       evaluate({
         base: steady,
         current: steady,
-        clonesOn: [slow, run(), run()],
+        clonesOn: [slow, run({ clones_ms: 100 }), run({ clones_ms: 100 })],
       }),
     ).toEqual({ passed: true, slow: [] });
+  });
+
+  it("fails when a clones-on run did not run the clone pass", () => {
+    const skipped = run({ total_ms: 2900, clones_ms: 0 });
+
+    expect(
+      evaluate({
+        base: steady,
+        current: steady,
+        clonesOn: [skipped, skipped, skipped],
+      }),
+    ).toEqual({ passed: false, slow: ["clones_time_ratio"] });
   });
 
   it("fails when clones on makes the database more than 40% bigger", () => {

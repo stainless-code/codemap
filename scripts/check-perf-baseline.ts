@@ -173,6 +173,8 @@ function measureOnBaseTree(baseCommit: string): PerfSamples {
           clones: mode === "on",
         });
         const bytes = databaseBytes(stateDir);
+        rmSync(stateDir, { recursive: true, force: true });
+        rmSync(`${stateDir}.json`, { force: true });
         if (mode === "on") {
           samples.clonesOn.push(report);
           samples.clonesOnDbBytes.push(bytes);
@@ -211,6 +213,18 @@ function printRows(rows: PerfRow[]): void {
     );
   }
   console.log("└───────────────────┴────────┴─────────┴─────────┴─────────┘");
+}
+
+function printRatioRows(rows: PerfRow[]): void {
+  for (const row of rows) {
+    const limit =
+      row.phase === "clones_time_ratio"
+        ? LIMITS.clonesTimeRatioMax
+        : LIMITS.clonesDbRatioMax;
+    console.log(
+      `  ${row.phase.padEnd(17)} ${String(row.current).padStart(5)}×  (limit ${limit}×)  ${row.verdict}`,
+    );
+  }
 }
 
 function updateBaseline(): void {
@@ -252,18 +266,33 @@ function main(): void {
   );
   const { rows, passed } = evaluatePerf(measureOnBaseTree(baseCommit), LIMITS);
 
+  const phaseRows = rows.filter(
+    (row) =>
+      row.phase !== "clones_time_ratio" && row.phase !== "clones_db_ratio",
+  );
+  const ratioRows = rows.filter(
+    (row) =>
+      row.phase === "clones_time_ratio" || row.phase === "clones_db_ratio",
+  );
   console.log(`\nFastest run per phase (ms), base ${baseCommit.slice(0, 8)}:`);
-  printRows(rows);
+  printRows(phaseRows);
+  console.log("\nClone cost ratios (median, clones on / clones off):");
+  printRatioRows(ratioRows);
   console.log(
     `Fails when a phase is more than ${LIMITS.regressionPct}% and more than ${LIMITS.noiseFloorMs}ms slower than the base, or an idle run spends more than ${LIMITS.idleChurnMaxMs}ms on git churn.`,
   );
   console.log(
-    `Clones ratio rows compare clones on against clones off (1 = same); limits are ${LIMITS.clonesTimeRatioMax}× full index time and ${LIMITS.clonesDbRatioMax}× database size.`,
+    `Clones ratio limits are ${LIMITS.clonesTimeRatioMax}× full index time and ${LIMITS.clonesDbRatioMax}× database size.`,
   );
 
   if (!passed) {
+    const ratioFailed = ratioRows.some((row) => row.verdict === "REGRESS");
     console.error(
-      "\nRegression detected. Fail.\nIf the slowdown is intentional, merge it, then run `bun run check:perf-baseline:update` on main.",
+      `\nRegression detected. Fail.\n${
+        ratioFailed
+          ? "For the clones ratio rows, moving the base does not help: make the clone pass cheaper, or change the limit in scripts/check-perf-baseline.ts and docs/benchmark.md."
+          : "If the slowdown is intentional, merge it, then run `bun run check:perf-baseline:update` on main."
+      }`,
     );
     process.exit(1);
   }

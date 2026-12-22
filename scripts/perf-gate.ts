@@ -85,13 +85,20 @@ export function evaluatePerf(
     current: idle,
     verdict: idle > limits.idleChurnMaxMs ? "REGRESS" : "ok",
   });
+  const clonesTimeRow = ratioRow(
+    "clones_time_ratio",
+    samples.clonesOn.map((report) => report.total_ms),
+    samples.clonesOff.map((report) => report.total_ms),
+    limits.clonesTimeRatioMax,
+  );
+  if (
+    samples.clonesOn.length === 0 ||
+    samples.clonesOn.some((report) => report.clones_ms <= 0)
+  ) {
+    clonesTimeRow.verdict = "REGRESS";
+  }
   rows.push(
-    ratioRow(
-      "clones_time_ratio",
-      samples.clonesOn.map((report) => report.total_ms),
-      samples.clonesOff.map((report) => report.total_ms),
-      limits.clonesTimeRatioMax,
-    ),
+    clonesTimeRow,
     ratioRow(
       "clones_db_ratio",
       samples.clonesOnDbBytes,

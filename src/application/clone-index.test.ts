@@ -275,11 +275,16 @@ describe("clone detection is opt-in", () => {
     try {
       await runCodemapIndex(fullDb, { mode: "full", quiet: true });
       const sync = async (label: string) => {
-        await runCodemapIndex(incremental.db, {
+        const incrementalResult = await runCodemapIndex(incremental.db, {
           mode: "incremental",
           quiet: true,
         });
-        await runCodemapIndex(fullDb, { mode: "full", quiet: true });
+        expect(incrementalResult.mode, label).toBe("incremental");
+        const fullResult = await runCodemapIndex(fullDb, {
+          mode: "full",
+          quiet: true,
+        });
+        expect(fullResult.mode, label).toBe("full");
         expect(cloneSnapshot(incremental.db), label).toEqual(
           cloneSnapshot(fullDb),
         );
@@ -302,8 +307,11 @@ describe("clone detection is opt-in", () => {
       writeFileSync(join(root, "a.ts"), c);
       writeFileSync(join(root, "c.ts"), a);
       await sync("swap");
+      expect(
+        cloneRecipeRows(incremental.db).map((row) => row.file_path),
+      ).toContain("c.ts");
 
-      rmSync(join(root, "a.ts"));
+      rmSync(join(root, "c.ts"));
       await sync("delete");
     } finally {
       incremental.close();

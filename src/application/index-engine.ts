@@ -1242,7 +1242,7 @@ export async function indexFiles(
         `    clones:         ${perf.clones_ms}  (persistCloneDetection)`,
       );
       console.log(
-        `    index_run:      ${perf.total_ms}  (parse + insert + index_create + DDL + bindings + cycles + re_exports)`,
+        `    index_run:      ${perf.total_ms}  (parse + insert + index_create + DDL + bindings + cycles + re_exports + heritage + clones)`,
       );
       if (perf.slowest_files.length > 0) {
         console.log(
