@@ -11,6 +11,7 @@ import { getAllFileHashes, getMeta, SCHEMA_VERSION } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { hashContent } from "../hash";
 import type { CodemapDatabase } from "../sqlite-db";
+import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import type { QueryBindValue } from "./query-engine";
 import { recipeParamValuesFromResolved } from "./recipe-params";
@@ -512,6 +513,8 @@ export function buildDecisionSurfaceForQuery(opts: {
   declaredParams?: RecipeParam[] | undefined;
   resolvedParams?: ResolvedRecipeParamValue[] | undefined;
   identity?: readonly string[] | undefined;
+  /** Project root for recipe edit-row hydration; defaults to the active runtime root. */
+  root?: string | undefined;
   /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
 }): BuildDecisionSurfaceResult {
@@ -533,14 +536,18 @@ export function buildDecisionSurfaceForQuery(opts: {
               string,
               unknown
             >[]);
-      surfaceRows = filtered;
+      const hydrated = hydrateEditRows(filtered, db, {
+        recipeId: opts.recipeId,
+        root: opts.root,
+      });
+      surfaceRows = hydrated;
       return buildDecisionSurface({
         recipeId: opts.recipeId,
         sql: opts.sql,
         identity: opts.identity,
         params,
         param_order,
-        rows: filtered,
+        rows: hydrated,
         fileHashes: getAllFileHashes(db),
         index: readIndexRevision(db, opts.commit),
       });
@@ -584,6 +591,7 @@ export function writeDecisionSurfaceForQuery(opts: {
   declaredParams?: RecipeParam[] | undefined;
   resolvedParams?: ResolvedRecipeParamValue[] | undefined;
   identity?: readonly string[] | undefined;
+  root?: string | undefined;
   /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
 }): WriteDecisionSurfaceResult {

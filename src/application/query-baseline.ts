@@ -43,6 +43,8 @@ export function compareQueryBaseline(opts: {
   changedFiles?: Set<string>;
   summary?: boolean;
   recipeActions?: ReadonlyArray<unknown>;
+  recipeId?: string | null;
+  root?: string;
 }):
   | QueryBaselineDiffPayload
   | QueryBaselineDiffSummaryPayload
@@ -80,10 +82,9 @@ export function compareQueryBaseline(opts: {
 
     let currentRows: unknown[];
     try {
-      currentRows = hydrateEditRows(
-        db.query(opts.sql).all(...(opts.bindValues ?? [])) as unknown[],
-        db,
-      );
+      currentRows = db
+        .query(opts.sql)
+        .all(...(opts.bindValues ?? [])) as unknown[];
     } catch (err) {
       return {
         error: err instanceof Error ? err.message : String(err),
@@ -95,10 +96,14 @@ export function compareQueryBaseline(opts: {
     }
 
     const { added, removed } = diffRows(baselineRows, currentRows);
+    const hydratedAdded = hydrateEditRows(added, db, {
+      recipeId: opts.recipeId,
+      root: opts.root,
+    });
     const enrichedAdded =
       opts.recipeActions !== undefined && opts.recipeActions.length > 0
-        ? added.map((row) => attachActions(row, opts.recipeActions!))
-        : added;
+        ? hydratedAdded.map((row) => attachActions(row, opts.recipeActions!))
+        : hydratedAdded;
 
     const meta: QueryBaselineMeta = {
       name: baselineRow.name,

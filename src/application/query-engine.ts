@@ -47,6 +47,8 @@ export interface ExecuteQueryOpts {
   changedFiles?: Set<string> | undefined;
   groupBy?: GroupByMode | undefined;
   recipeActions?: ReadonlyArray<unknown> | undefined;
+  /** Present only for recipe runs; ties edit-row hydration to the recipe that ran. */
+  recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
   root: string;
 }
@@ -119,7 +121,10 @@ function executeQueryOnDb(
     if (opts.changedFiles !== undefined) {
       rows = filterRowsByChangedFiles(rows, opts.changedFiles);
     }
-    rows = hydrateEditRows(rows, db, { root: opts.root });
+    rows = hydrateEditRows(rows, db, {
+      recipeId: opts.recipeId,
+      root: opts.root,
+    });
 
     if (opts.groupBy !== undefined) {
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);

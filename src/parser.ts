@@ -309,11 +309,6 @@ export function extractFileData(
   }
 
   if (options.captureEditPositions === true) {
-    for (const imp of imports) {
-      if (imp.line_end === undefined || imp.line_end === null) {
-        imp.line_end = imp.line_number;
-      }
-    }
     for (const row of importSpecifiers) {
       if (row.line !== (row.imported_line ?? row.line)) continue;
       let start =

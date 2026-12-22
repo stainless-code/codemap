@@ -6,13 +6,16 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { parseSync } from "oxc-parser";
 
+import { handleRequest } from "../application/http-server";
 import { createMcpServer } from "../application/mcp-server";
 import { resolveCodemapConfig } from "../config";
 import { initCodemap } from "../runtime";
@@ -52,6 +55,45 @@ function write(root: string, rel: string, text: string): void {
 
 function read(root: string, rel: string): string {
   return readFileSync(join(root, rel), "utf8");
+}
+
+function git(root: string, args: string[]): string {
+  const result = Bun.spawnSync(["git", ...args], {
+    cwd: root,
+    env: fixtureGitEnv(),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`,
+    );
+  }
+  return result.stdout.toString().trim();
+}
+
+function initRepo(root: string): void {
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "user.email", "t@example.com"]);
+  git(root, ["config", "user.name", "T"]);
+  git(root, ["config", "commit.gpgsign", "false"]);
+  git(root, ["config", "init.defaultBranch", "main"]);
+}
+
+function commitAll(root: string, message: string): string {
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-q", "-m", message]);
+  return git(root, ["rev-parse", "HEAD"]);
+}
+
+function writeStateConfig(root: string, config: Record<string, unknown>): void {
+  const stateDir = join(root, ".codemap");
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(
+    join(stateDir, "config.json"),
+    `${JSON.stringify(config, null, 2)}\n`,
+    "utf8",
+  );
 }
 
 async function runCli(
@@ -482,5 +524,577 @@ describe("recipe edit rows match source text", () => {
     ]);
     expect(missing.exitCode).toBe(0);
     expect(parseJson(missing)).toEqual([]);
+  }, 120_000);
+
+  it("stale-imports removes every unused name in one row and keeps unsafe lines", async () => {
+    const root = project("stale-edges");
+    write(
+      root,
+      "src/lib.ts",
+      [
+        "export default function def() { return 0; }",
+        "export const used = 1;",
+        "export const keep = 2;",
+        "export const unused = 3;",
+        "export const a = 4;",
+        "export const b = 5;",
+        "export const café = 6;",
+        "export interface UsedType { value: string }",
+        "export interface UnusedType { value: string }",
+        "",
+      ].join("\n"),
+    );
+    write(
+      root,
+      "src/multi.ts",
+      'import { used, a, b } from "./lib";\nexport const multi = used;\n',
+    );
+    write(
+      root,
+      "src/type-braces.ts",
+      'import { type UnusedType, used } from "./lib";\nexport const typed = String(used);\n',
+    );
+    write(
+      root,
+      "src/default-multi.ts",
+      'import def, { keep, a, b } from "./lib";\nexport const dm = def() + keep;\n',
+    );
+    write(
+      root,
+      "src/alias.ts",
+      'import { used as localUsed, a as localA, b as localB } from "./lib";\nexport const aliased = localUsed;\n',
+    );
+    write(
+      root,
+      "src/type-multi.ts",
+      'import type { UsedType, UnusedType } from "./lib";\nexport const typedMulti: UsedType = { value: "x" };\n',
+    );
+    write(
+      root,
+      "src/crlf.ts",
+      'import { used, unused } from "./lib";\r\nexport const crlf = used;\r\n',
+    );
+    write(
+      root,
+      "src/unicode.ts",
+      'import { café, unused } from "./lib";\nexport const unicodeValue = café;\n',
+    );
+    const sameLine =
+      'import { used, unused } from "./lib"; init();\nfunction init() {}\n';
+    const twoImports =
+      'import { used, unused } from "./lib"; import { keep, unused as unused2 } from "./lib";\nexport const two = used + keep;\n';
+    const commentLine = 'import { unused } from "./lib"; // keep comment\n';
+    const sideImport =
+      'import { unused } from "./lib"; init();\nfunction init() {}\n';
+    write(root, "src/same-line.ts", sameLine);
+    write(root, "src/two-imports.ts", twoImports);
+    write(root, "src/comment.ts", commentLine);
+    write(root, "src/side-import.ts", sideImport);
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const rows = await recipeRows(
+      root,
+      "stale-imports",
+      "in_file=src/,include_type_only=1",
+    );
+    const byFile = new Map<string, Array<Record<string, any>>>();
+    for (const row of rows) {
+      const list = byFile.get(row.file_path) ?? [];
+      list.push(row);
+      byFile.set(row.file_path, list);
+    }
+    expect(byFile.get("src/multi.ts")?.[0]?.after_pattern).toBe(
+      'import { used } from "./lib";',
+    );
+    expect(byFile.get("src/type-braces.ts")?.[0]?.after_pattern).toBe(
+      'import { used } from "./lib";',
+    );
+    expect(byFile.get("src/default-multi.ts")?.[0]?.after_pattern).toBe(
+      'import def, { keep } from "./lib";',
+    );
+    expect(byFile.get("src/alias.ts")?.[0]?.after_pattern).toBe(
+      'import { used as localUsed } from "./lib";',
+    );
+    expect(byFile.get("src/type-multi.ts")?.[0]?.after_pattern).toBe(
+      'import type { UsedType } from "./lib";',
+    );
+    expect(byFile.get("src/crlf.ts")?.[0]?.after_pattern).toBe(
+      'import { used } from "./lib";',
+    );
+    expect(byFile.get("src/unicode.ts")?.[0]?.after_pattern).toBe(
+      'import { café } from "./lib";',
+    );
+    expect(byFile.get("src/same-line.ts")).toBeUndefined();
+    expect(byFile.get("src/two-imports.ts")).toBeUndefined();
+    expect(byFile.get("src/comment.ts")).toBeUndefined();
+    expect(byFile.get("src/side-import.ts")).toBeUndefined();
+    expect(byFile.get("src/two-imports.ts")?.length ?? 0).toBe(0);
+
+    const applied = await runCli(root, [
+      "apply",
+      "stale-imports",
+      "--params",
+      "in_file=src/,include_type_only=1",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(applied.exitCode).toBe(0);
+    expect(
+      parseJson<{ conflicts: unknown[]; applied: boolean }>(applied).conflicts,
+    ).toEqual([]);
+    expect(read(root, "src/multi.ts")).toContain(
+      'import { used } from "./lib";',
+    );
+    expect(read(root, "src/type-braces.ts")).toContain(
+      'import { used } from "./lib";',
+    );
+    expect(read(root, "src/alias.ts")).toContain(
+      'import { used as localUsed } from "./lib";',
+    );
+    expect(read(root, "src/type-multi.ts")).toContain(
+      'import type { UsedType } from "./lib";',
+    );
+    expect(read(root, "src/default-multi.ts")).toContain(
+      'import def, { keep } from "./lib";',
+    );
+    const crlf = read(root, "src/crlf.ts");
+    expect(crlf).toContain('import { used } from "./lib";\r\n');
+    expect(crlf.replaceAll("\r\n", "")).not.toContain("\n");
+    expect(read(root, "src/unicode.ts")).toContain(
+      'import { café } from "./lib";',
+    );
+    expect(read(root, "src/same-line.ts")).toBe(sameLine);
+    expect(read(root, "src/two-imports.ts")).toBe(twoImports);
+    expect(read(root, "src/comment.ts")).toBe(commentLine);
+    expect(read(root, "src/side-import.ts")).toBe(sideImport);
+    for (const rel of [
+      "src/multi.ts",
+      "src/type-braces.ts",
+      "src/alias.ts",
+      "src/type-multi.ts",
+      "src/default-multi.ts",
+      "src/crlf.ts",
+      "src/unicode.ts",
+      "src/same-line.ts",
+      "src/two-imports.ts",
+      "src/comment.ts",
+      "src/side-import.ts",
+    ]) {
+      assertParses(rel, read(root, rel));
+    }
+  }, 120_000);
+
+  it("add-jsdoc-deprecated handles generators, BOM, CRLF, tabs, and combined lines", async () => {
+    const root = project("jsdoc-edges");
+    const generators = [
+      "function *genA() { return 1; }",
+      "export async function * genB() { return 2; }",
+      "export const x = 1; function hidden() {}",
+      "",
+    ].join("\n");
+    write(root, "src/generators.ts", generators);
+    write(root, "src/bom.ts", "\uFEFFexport function first() { return 1; }\n");
+    const crlfSource =
+      "export function crlfFn() { return 1; }\r\nexport const y = crlfFn;\r\n";
+    write(root, "src/crlf.ts", crlfSource);
+    write(
+      root,
+      "src/tabs.ts",
+      "\texport function tabbed() { return 1; }\n\texport const tabbedValue = tabbed;\n",
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    for (const name of ["genA", "genB"]) {
+      const rows = await recipeRows(
+        root,
+        "add-jsdoc-deprecated",
+        `name=${name},replacement=next`,
+      );
+      expect(rows).toHaveLength(1);
+      const applied = await runCli(root, [
+        "apply",
+        "add-jsdoc-deprecated",
+        "--params",
+        `name=${name},replacement=next`,
+        "--force",
+        "--yes",
+        "--json",
+      ]);
+      expect(applied.exitCode).toBe(0);
+    }
+    expect(
+      parseJson<{ conflicts: unknown[] }>(
+        await runCli(root, [
+          "apply",
+          "add-jsdoc-deprecated",
+          "--params",
+          "name=hidden,replacement=next",
+          "--force",
+          "--yes",
+          "--json",
+        ]),
+      ).conflicts,
+    ).toEqual([]);
+    expect(read(root, "src/generators.ts")).toContain(
+      "/** @deprecated Use next */\nfunction *genA()",
+    );
+    expect(read(root, "src/generators.ts")).toContain(
+      "/** @deprecated Use next */\nexport async function * genB()",
+    );
+    expect(read(root, "src/generators.ts")).toContain(
+      "export const x = 1; function hidden() {}",
+    );
+
+    expect(
+      (
+        await runCli(root, [
+          "apply",
+          "add-jsdoc-deprecated",
+          "--params",
+          "name=first,replacement=next",
+          "--force",
+          "--yes",
+          "--json",
+        ])
+      ).exitCode,
+    ).toBe(0);
+    const bom = read(root, "src/bom.ts");
+    expect(bom.startsWith("\uFEFF/** @deprecated Use next */\n")).toBe(true);
+    expect(bom).toContain("\nexport function first()");
+    expect(bom.match(/\uFEFF/g)?.length).toBe(1);
+
+    expect(
+      (
+        await runCli(root, [
+          "apply",
+          "add-jsdoc-deprecated",
+          "--params",
+          "name=crlfFn,replacement=next",
+          "--force",
+          "--yes",
+          "--json",
+        ])
+      ).exitCode,
+    ).toBe(0);
+    const crlf = read(root, "src/crlf.ts");
+    expect(crlf).toContain(
+      "/** @deprecated Use next */\r\nexport function crlfFn()",
+    );
+    expect(crlf.replaceAll("\r\n", "")).not.toContain("\n");
+
+    expect(
+      (
+        await runCli(root, [
+          "apply",
+          "add-jsdoc-deprecated",
+          "--params",
+          "name=tabbed,replacement=next",
+          "--force",
+          "--yes",
+          "--json",
+        ])
+      ).exitCode,
+    ).toBe(0);
+    expect(read(root, "src/tabs.ts")).toContain(
+      "\t/** @deprecated Use next */\n\texport function tabbed()",
+    );
+
+    for (const rel of [
+      "src/generators.ts",
+      "src/bom.ts",
+      "src/crlf.ts",
+      "src/tabs.ts",
+    ]) {
+      assertParses(rel, read(root, rel));
+    }
+  }, 120_000);
+
+  it("query omits stale rows while apply reports missing and changed files", async () => {
+    const root = project("edit-stale-apply");
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const gone = 2;\nexport const changed = 3;\n",
+    );
+    write(
+      root,
+      "src/clean.ts",
+      'import { used, unused } from "./lib";\nexport const clean = used;\n',
+    );
+    write(
+      root,
+      "src/gone.ts",
+      'import { gone, unused } from "./lib";\nexport const goneValue = gone;\n',
+    );
+    write(
+      root,
+      "src/changed.ts",
+      'import { changed, unused } from "./lib";\nexport const changedValue = changed;\n',
+    );
+    write(
+      root,
+      "src/jsdoc-target.ts",
+      "export function targetFn() { return 1; }\n",
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    write(root, ".codemap/config.json", JSON.stringify({ autoIndex: false }));
+
+    rmSync(join(root, "src", "gone.ts"));
+    write(root, "src/changed.ts", `// moved\n${read(root, "src/changed.ts")}`);
+    write(
+      root,
+      "src/jsdoc-target.ts",
+      `// moved\n${read(root, "src/jsdoc-target.ts")}`,
+    );
+
+    const query = await runCli(root, [
+      "query",
+      "--no-auto-index",
+      "--json",
+      "--recipe",
+      "stale-imports",
+      "--params",
+      "in_file=src/",
+    ]);
+    expect(query.exitCode).toBe(0);
+    expect(
+      parseJson<Array<{ file_path: string }>>(query).map((r) => r.file_path),
+    ).toEqual(["src/clean.ts"]);
+
+    const apply = await runCli(root, [
+      "apply",
+      "stale-imports",
+      "--params",
+      "in_file=src/",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(apply.exitCode).toBe(1);
+    const applyPayload = parseJson<{
+      conflicts: Array<{ file_path: string; reason: string }>;
+    }>(apply);
+    expect(applyPayload.conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          file_path: "src/gone.ts",
+          reason: "file missing",
+        }),
+        expect.objectContaining({
+          file_path: "src/changed.ts",
+          reason: "file content changed since rows were computed",
+        }),
+      ]),
+    );
+    expect(read(root, "src/clean.ts")).toContain("unused");
+
+    const jsdocApply = await runCli(root, [
+      "apply",
+      "add-jsdoc-deprecated",
+      "--params",
+      "name=targetFn,replacement=next",
+      "--force",
+      "--yes",
+      "--json",
+    ]);
+    expect(jsdocApply.exitCode).toBe(1);
+    expect(
+      parseJson<{ conflicts: Array<{ reason: string }> }>(jsdocApply).conflicts,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: "file content changed since rows were computed",
+        }),
+      ]),
+    );
+    expect(read(root, "src/jsdoc-target.ts")).toContain(
+      "// moved\nexport function targetFn",
+    );
+  }, 120_000);
+
+  it("ad-hoc and overridden recipes never hydrate or read outside the project", async () => {
+    const root = project("edit-security");
+    const outside = project("edit-security-out");
+    const secret = join(outside, "secret.ts");
+    writeFileSync(
+      secret,
+      "export const TOP_SECRET_VALUE = 'DO_NOT_READ_ME';\n",
+      "utf8",
+    );
+    write(root, ".env", "ENV_SECRET=DO_NOT_READ_ENV\n");
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const unused = 2;\n",
+    );
+    write(
+      root,
+      "src/mod.ts",
+      'import { used, unused } from "./lib";\nexport const x = used;\n',
+    );
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+
+    const outsideRel = relative(root, secret);
+    const sq = (value: string) => value.replaceAll("'", "''");
+    const sql = `SELECT '${sq(outsideRel)}' AS file_path, 1 AS line_start, 'line' AS edit_kind, 'kept' AS extra`;
+    const cliAdHoc = await runCli(root, ["query", "--json", sql]);
+    expect(cliAdHoc.exitCode).toBe(0);
+    expect(parseJson(cliAdHoc)).toEqual([
+      {
+        file_path: outsideRel,
+        line_start: 1,
+        edit_kind: "line",
+        extra: "kept",
+      },
+    ]);
+    expect(cliAdHoc.out).not.toContain("DO_NOT_READ_ME");
+    expect(cliAdHoc.out).not.toContain("TOP_SECRET_VALUE");
+
+    const bare = await runCli(root, [
+      "query",
+      "--json",
+      "SELECT 'x' AS edit_kind",
+    ]);
+    expect(bare.exitCode).toBe(0);
+    expect(parseJson(bare)).toEqual([{ edit_kind: "x" }]);
+
+    write(
+      root,
+      ".codemap/recipes/stale-imports.sql",
+      `SELECT '${sq(outsideRel)}' AS file_path, 1 AS line_start, 'line' AS edit_kind`,
+    );
+    const overridden = await runCli(root, [
+      "query",
+      "--json",
+      "--recipe",
+      "stale-imports",
+    ]);
+    expect(overridden.exitCode).toBe(0);
+    expect(parseJson(overridden)).toEqual([
+      { file_path: outsideRel, line_start: 1, edit_kind: "line" },
+    ]);
+    expect(overridden.out).not.toContain("DO_NOT_READ_ME");
+    rmSync(join(root, ".codemap", "recipes"), { recursive: true, force: true });
+
+    initCodemap(resolveCodemapConfig(root, { autoIndex: false }));
+    const server = createMcpServer({ version: "0.0.0-test", root });
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    const mcpJson = (result: unknown): unknown => {
+      const content = (result as { content?: Array<{ text?: string }> })
+        .content;
+      return JSON.parse(content?.[0]?.text ?? "null");
+    };
+    try {
+      const mcp = mcpJson(
+        await client.callTool({
+          name: "query",
+          arguments: { sql: "SELECT 'x' AS edit_kind" },
+        }),
+      );
+      expect(mcp).toEqual([{ edit_kind: "x" }]);
+      const mcpOutside = mcpJson(
+        await client.callTool({ name: "query", arguments: { sql } }),
+      );
+      expect(mcpOutside).toEqual([
+        {
+          file_path: outsideRel,
+          line_start: 1,
+          edit_kind: "line",
+          extra: "kept",
+        },
+      ]);
+
+      const httpServer: Server = createServer((req, res) => {
+        void handleRequest(req, res, {
+          version: "0.0.0-test",
+          root,
+          host: "127.0.0.1",
+          port: 0,
+          token: undefined,
+        }).catch((err: unknown) => {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: String(err) }));
+        });
+      });
+      await new Promise<void>((resolve) =>
+        httpServer.listen(0, "127.0.0.1", resolve),
+      );
+      const addr = httpServer.address();
+      if (typeof addr !== "object" || addr === null) {
+        throw new Error("expected AddressInfo");
+      }
+      try {
+        const response = await fetch(
+          `http://127.0.0.1:${addr.port}/tool/query`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sql: "SELECT 'x' AS edit_kind" }),
+          },
+        );
+        const body = await response.text();
+        expect(response.status).toBe(200);
+        expect(JSON.parse(body)).toEqual([{ edit_kind: "x" }]);
+        expect(body).not.toContain("DO_NOT_READ");
+      } finally {
+        await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      }
+    } finally {
+      await server.close();
+    }
+  }, 120_000);
+
+  it("introduced gates compare raw rows on both sides", async () => {
+    const root = project("edit-gate");
+    initRepo(root);
+    write(
+      root,
+      "src/lib.ts",
+      "export const used = 1;\nexport const oldUnused = 2;\nexport const newUnused = 3;\n",
+    );
+    write(
+      root,
+      "src/base.ts",
+      'import { used, oldUnused } from "./lib";\nexport const base = used;\n',
+    );
+    const base = commitAll(root, "base");
+    write(
+      root,
+      "src/new.ts",
+      'import { used, newUnused } from "./lib";\nexport const added = used;\n',
+    );
+    commitAll(root, "head");
+    writeStateConfig(root, {
+      gates: [
+        {
+          name: "stale imports",
+          recipe: "stale-imports",
+          scope: "introduced",
+          level: "error",
+          max: 0,
+        },
+      ],
+    });
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    const gate = await runCli(root, ["gate", "--base", base, "--json"]);
+    expect(gate.exitCode).toBe(1);
+    const payload = parseJson<{
+      gates: Array<{ count: number; rows: Array<Record<string, unknown>> }>;
+    }>(gate);
+    expect(payload.gates[0]?.count).toBe(1);
+    expect(payload.gates[0]?.rows).toEqual([
+      expect.objectContaining({
+        file_path: "src/new.ts",
+        before_pattern: 'import { used, newUnused } from "./lib";',
+        after_pattern: 'import { used } from "./lib";',
+      }),
+    ]);
   }, 120_000);
 });

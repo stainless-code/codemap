@@ -1191,9 +1191,11 @@ export async function runQueryCmd(opts: {
             : getQueryRecipeIdentity(opts.recipeId);
         let keyedRows: readonly unknown[];
         if (rows === undefined) {
-          keyedRows = queryRows(opts.sql, bindValues.values);
-          if (changedFiles !== undefined)
-            keyedRows = filterRowsByChangedFiles([...keyedRows], changedFiles);
+          keyedRows = queryRows(opts.sql, bindValues.values, {
+            recipeId: opts.recipeId,
+            root: getProjectRoot(),
+            changedFiles,
+          });
         } else {
           keyedRows = rows;
         }
@@ -1237,6 +1239,8 @@ export async function runQueryCmd(opts: {
         changedFiles,
         recipeActions,
         bindValues: bindValues.values,
+        recipeId: opts.recipeId,
+        root: getProjectRoot(),
         rows,
       });
       if (code === 0) recipeQuerySucceeded = true;
@@ -1266,6 +1270,7 @@ export async function runQueryCmd(opts: {
             opts.recipeId === undefined
               ? undefined
               : getQueryRecipeIdentity(opts.recipeId),
+          root: getProjectRoot(),
           commit: tryGetGitRef() ?? "",
         });
         if (!written.ok) {
@@ -1316,6 +1321,7 @@ export async function runQueryCmd(opts: {
             opts.baseline === true ? (opts.recipeId as string) : opts.baseline,
           changedFiles,
           recipeActions,
+          recipeId: opts.recipeId,
           bindValues: bindValues.values,
         });
         if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
@@ -1331,6 +1337,7 @@ export async function runQueryCmd(opts: {
           groupBy: opts.groupBy,
           changedFiles,
           recipeActions,
+          recipeId: opts.recipeId,
           bindValues: bindValues.values,
           root: getProjectRoot(),
         });
@@ -1505,13 +1512,11 @@ function printFormattedQuery(
     if (opts.rows !== undefined) {
       rows = [...(opts.rows as Record<string, unknown>[])];
     } else {
-      rows = queryRows(sql, opts.bindValues) as Record<string, unknown>[];
-      if (opts.changedFiles !== undefined) {
-        rows = filterRowsByChangedFiles(rows, opts.changedFiles) as Record<
-          string,
-          unknown
-        >[];
-      }
+      rows = queryRows(sql, opts.bindValues, {
+        recipeId: opts.recipeId,
+        root: getProjectRoot(),
+        changedFiles: opts.changedFiles,
+      }) as Record<string, unknown>[];
     }
 
     const locWarning = noLocatableFindingsWarning(opts.format, rows, {
@@ -1602,6 +1607,7 @@ function runGroupedQuery(opts: {
   groupBy: GroupByMode;
   changedFiles: Set<string> | undefined;
   recipeActions: ReadonlyArray<unknown> | undefined;
+  recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   root: string;
 }) {
@@ -1625,17 +1631,17 @@ function runGroupedQuery(opts: {
 
   let rows: unknown[];
   try {
-    rows = queryRows(opts.sql, opts.bindValues);
+    rows = queryRows(opts.sql, opts.bindValues, {
+      recipeId: opts.recipeId,
+      root: opts.root,
+      changedFiles: opts.changedFiles,
+    });
   } catch (err) {
     emitErrorMaybeJson(
       err instanceof Error ? err.message : String(err),
       opts.json,
     );
     return;
-  }
-
-  if (opts.changedFiles !== undefined) {
-    rows = filterRowsByChangedFiles(rows, opts.changedFiles);
   }
 
   const enriched =
@@ -1755,6 +1761,7 @@ function runBaselineDiff(opts: {
   baselineName: string;
   changedFiles: Set<string> | undefined;
   recipeActions: ReadonlyArray<unknown> | undefined;
+  recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
 }) {
   const result = compareQueryBaseline({
@@ -1764,6 +1771,8 @@ function runBaselineDiff(opts: {
     changedFiles: opts.changedFiles,
     summary: opts.summary,
     recipeActions: opts.recipeActions,
+    recipeId: opts.recipeId,
+    root: getProjectRoot(),
   });
 
   if ("error" in result) {

@@ -89,7 +89,6 @@ import {
 } from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
 import { hydrateEditRows } from "./edit-rows";
-import type { HydrateEditRowsOpts } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
 import {
@@ -1370,6 +1369,8 @@ export function printQueryResult(
     changedFiles?: Set<string> | undefined;
     recipeActions?: ReadonlyArray<unknown> | undefined;
     bindValues?: QueryBindValue[] | undefined;
+    recipeId?: string | null | undefined;
+    root?: string | undefined;
     /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
     rows?: readonly unknown[] | undefined;
   },
@@ -1393,7 +1394,10 @@ export function printQueryResult(
       if (changedFiles !== undefined) {
         rows = filterRowsByChangedFiles([...rows], changedFiles);
       }
-      rows = hydrateEditRows([...rows], db);
+      rows = hydrateEditRows([...rows], db, {
+        recipeId: opts?.recipeId,
+        root: opts?.root,
+      });
     }
     if (summary) {
       if (json) {
@@ -1452,10 +1456,22 @@ function attachRecipeActions(
 export function queryRows(
   sql: string,
   bindValues?: QueryBindValue[] | undefined,
+  opts?: {
+    recipeId?: string | null | undefined;
+    root?: string | undefined;
+    changedFiles?: Set<string> | undefined;
+  },
 ): unknown[] {
-  return withReadonlyQuery(sql, (db) =>
-    hydrateEditRows(db.query(sql).all(...(bindValues ?? [])), db),
-  );
+  return withReadonlyQuery(sql, (db) => {
+    let rows: unknown[] = db.query(sql).all(...(bindValues ?? []));
+    if (opts?.changedFiles !== undefined) {
+      rows = filterRowsByChangedFiles(rows, opts.changedFiles);
+    }
+    return hydrateEditRows(rows, db, {
+      recipeId: opts?.recipeId,
+      root: opts?.root,
+    });
+  });
 }
 
 /** Consume query results and their associated index metadata from one snapshot. */
@@ -1463,16 +1479,11 @@ export function withQueryRows<T>(
   sql: string,
   bindValues: QueryBindValue[] | undefined,
   consume: (rows: Record<string, unknown>[], db: CodemapDatabase) => T,
-  hydrate?: HydrateEditRowsOpts,
 ): T {
   return withReadonlyQuery(sql, (db) => {
     const read = () =>
       consume(
-        hydrateEditRows(
-          db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
-          db,
-          hydrate,
-        ),
+        db.query<Record<string, unknown>>(sql).all(...(bindValues ?? [])),
         db,
       );
     // The in-memory index is one handle used synchronously, so nothing can

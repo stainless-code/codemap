@@ -3119,9 +3119,9 @@ export interface ImportSpecifierRow {
   is_type_only: number;
   /** Index into the parallel `imports[]` array for this file; resolved to `import_id` at insert. */
   import_index: number;
-  /** 0-based byte column where this specifier starts (including `type`). */
+  /** 0-based UTF-16 string offset where this specifier starts (including `type`). */
   specifier_column_start?: number | null;
-  /** 0-based byte column one past this specifier's local token. */
+  /** 0-based UTF-16 string offset one past this specifier's local token. */
   specifier_column_end?: number | null;
 }
 

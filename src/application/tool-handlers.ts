@@ -324,6 +324,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        root,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       return ok(payload);
@@ -427,6 +428,8 @@ export function handleQueryRecipe(
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
         recipeActions,
+        recipeId: args.recipe,
+        root,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       tryRecordRecipeRun(args.recipe);
@@ -455,6 +458,7 @@ export function handleQueryRecipe(
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       recipeActions,
+      recipeId: args.recipe,
       bindValues: resolvedParams.values,
       root,
     });
@@ -629,6 +633,7 @@ export function handleDecisionSurface(
       declaredParams,
       resolvedParams,
       identity,
+      root,
       commit: tryGetGitRefSafe() ?? "",
     });
     if (!built.ok) return err(built.error);
@@ -1783,6 +1788,7 @@ function runFormattedQuery(args: {
     sql: args.sql,
     changedFiles: args.changedFiles,
     recipeActions: args.recipeActions,
+    recipeId: args.recipeId,
     bindValues: args.bindValues,
     root: args.root,
   });

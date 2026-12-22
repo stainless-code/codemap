@@ -13,6 +13,7 @@ import type {
   SkippedUseRow,
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
+import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
 import {
@@ -85,22 +86,26 @@ export async function runApplyFromRecipe(
 
   return readPreparedQuery(
     () =>
-      withQueryRows(
-        sql,
-        resolved.values,
-        (rows, db) => {
-          const skippedUses = isBundledRename
-            ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
-            : [];
-          const result = applyWithIndex(
-            { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
-            db,
-          );
-          if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
-          return result;
-        },
-        { preserveChanged: true },
-      ),
+      withQueryRows(sql, resolved.values, (rows, db) => {
+        const hydrated = hydrateEditRows(rows, db, {
+          recipeId: opts.recipeId,
+          mode: "apply",
+          root: opts.projectRoot,
+        });
+        const skippedUses = isBundledRename
+          ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
+          : [];
+        const result = applyWithIndex(
+          {
+            rows: hydrated,
+            projectRoot: opts.projectRoot,
+            dryRun: opts.dryRun,
+          },
+          db,
+        );
+        if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
+        return result;
+      }),
     { label: "This apply" },
   );
 }
