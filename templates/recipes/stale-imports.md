@@ -31,6 +31,8 @@ codemap apply stale-imports --params in_file=src/bench --dry-run --force
 codemap apply stale-imports --params in_file=src/bench,include_type_only=true --dry-run --force
 ```
 
+`codemap apply` exits 1 and writes nothing when a row's evidence no longer matches the file (for example a line that moved, or single-quoted specifiers); re-run the query for fresh rows.
+
 ## Apply scope
 
 - **Sole specifier per `import_id`** — deletes the whole import line via constructed `import { … } from "…"` pattern + empty `after_pattern`.

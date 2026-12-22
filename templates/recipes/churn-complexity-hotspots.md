@@ -39,6 +39,7 @@ codemap query --recipe churn-complexity-hotspots
 codemap query --recipe churn-complexity-hotspots --params min_complexity=10,row_limit=10
 codemap query --recipe churn-complexity-hotspots --params by_symbol=true
 codemap query --recipe churn-complexity-hotspots --params path_prefix=src/lib/
+printf '[{"file_path":"src/lib/cache.ts","commit_count":9,"weighted_commits":4.2,"lines_added":95,"lines_removed":40,"last_commit_at":"2026-05-15T09:00:00Z","churn_trend":"stable","computed_at":"2026-05-15T09:00:00Z"}]\n' > churn-metrics.json
 codemap ingest-churn churn-metrics.json
 ```
 

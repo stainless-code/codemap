@@ -678,24 +678,15 @@ function registerResources(server: McpServer): void {
 
   server.registerResource(
     "symbol",
-    new ResourceTemplate("codemap://symbols/{name}{?in}", { list: undefined }),
+    new ResourceTemplate("codemap://symbols/{+name}", { list: undefined }),
     {
       description:
         "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
       mimeType: "application/json",
     },
-    async (uri, variables) => {
-      const name =
-        typeof variables.name === "string"
-          ? variables.name
-          : String(variables.name);
-      const inRaw = variables.in;
-      const inPath =
-        inRaw === undefined
-          ? undefined
-          : typeof inRaw === "string"
-            ? inRaw
-            : String(inRaw);
+    async (uri) => {
+      const name = decodeURIComponent(uri.pathname.replace(/^\//, ""));
+      const inPath = uri.searchParams.get("in") ?? undefined;
       const resourceUri =
         inPath !== undefined && inPath.length > 0
           ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`

@@ -1394,7 +1394,7 @@ describe("MCP server — resources", () => {
         (t) => t.uriTemplate,
       );
       expect(templateUris).toContain("codemap://files/{+path}");
-      expect(templateUris).toContain("codemap://symbols/{name}{?in}");
+      expect(templateUris).toContain("codemap://symbols/{+name}");
     } finally {
       await server.close();
     }
@@ -1546,6 +1546,31 @@ describe("MCP server — resources", () => {
         line_count: 1,
       });
       expect(Array.isArray(parsed.symbols)).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("codemap://symbols/{name} plain address answers without ?in", async () => {
+    const db = openDb();
+    try {
+      db.run(
+        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
+         VALUES ('src/a.ts', 'create', 'function', 1, 1, 'create', 1, 0),
+                ('src/b.ts', 'create', 'function', 1, 1, 'create', 1, 0)`,
+      );
+    } finally {
+      closeDb(db);
+    }
+    const { client, server } = await makeClient();
+    try {
+      const r = await client.readResource({ uri: "codemap://symbols/create" });
+      const parsed = JSON.parse(readResourceText(r));
+      expect(
+        (parsed.matches as Array<{ file_path: string }>).map(
+          (m) => m.file_path,
+        ),
+      ).toEqual(["src/a.ts", "src/b.ts"]);
     } finally {
       await server.close();
     }

@@ -7,7 +7,9 @@ actions:
     description: "Export with no detectable importer. Review the reason and evidence before deleting."
 ---
 
-Exports without a detectable importer, with evidence for reviewing candidates.
+Exports without a detectable importer, with evidence for reviewing candidates. For reports, save a `--surface` surface and cite its signal ids.
+
+For a report, save the surface with `codemap query --surface surface.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 
 Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member.
 
