@@ -1,3 +1,8 @@
+---
+topic: query-patterns
+when: Copy example SQL for lookups, dependencies, components, CSS, and aggregates.
+---
+
 ## Query patterns
 
 ### Basic lookups

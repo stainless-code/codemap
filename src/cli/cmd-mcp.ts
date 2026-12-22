@@ -118,7 +118,9 @@ Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
 Resources:
   Lazy-cached (constant for the server-process lifetime):
     codemap://schema             DDL of every table (cached after first read).
-    codemap://skill              Assembled skill markdown.
+    codemap://skill              Skill topic index (same as \`codemap skill\`).
+    codemap://skill/full         Full skill markdown (\`codemap skill --full\`).
+    codemap://skill/{topic}      One skill topic (\`codemap skill <topic>\`).
     codemap://rule               Assembled codemap rule markdown.
     codemap://mcp-instructions   MCP initialize tool-selection playbook.
   Live read-per-call (no caching — see latest indexed state every read):
@@ -136,7 +138,9 @@ Output shape matches each tool's CLI JSON payload (always JSON for
 query batch, trace, explore, node, file, schema, symbols, context, ingest_coverage, ingest_churn;
 optional \`--json\` on query/show/snippet/impact/affected/validate). MCP wraps payloads
 in \`{content: [{type: "text", text: …}]}\`; HTTP returns raw JSON. Run
-\`codemap skill\` or fetch \`codemap://skill\` for query examples.
+\`codemap skill\` for the skill topic index, or fetch \`codemap://skill\`
+(per topic: \`codemap://skill/<topic>\`; full: \`codemap://skill/full\`)
+for query examples.
 
 Flags:
   --watch              [default ON] Boot an in-process file watcher so

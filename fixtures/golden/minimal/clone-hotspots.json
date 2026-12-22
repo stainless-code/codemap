@@ -1,0 +1,18 @@
+[
+  {
+    "file_path": "src/bench/clone-block-a.ts",
+    "duplicated_tokens": 55,
+    "total_tokens": 90,
+    "clone_count": 1,
+    "group_count": 1,
+    "shared_with_files": 1
+  },
+  {
+    "file_path": "src/bench/clone-block-b.ts",
+    "duplicated_tokens": 55,
+    "total_tokens": 95,
+    "clone_count": 1,
+    "group_count": 1,
+    "shared_with_files": 1
+  }
+]

@@ -90,6 +90,8 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 `clones` returns one row per **instance** of a token-level clone group: **`group_id`**, **`mode`**, **`token_length`**, **`instance_count`** (in-scope group size after `path_prefix`), **`file_path`**, **`line_start`**, **`line_end`**. Substrate tables **`clone_groups`** / **`clone_instances`** are populated only when **`clones.enabled`** is on (`--with-clones` at index time; `fixtures/minimal` opts in via `.codemap/config.json`) — off by default, empty otherwise. Every instance is a run of at least **`clones.minTokens`** code tokens (default 40) found by a suffix array over the cached token streams, so **spans under the threshold never appear** and the recipe's `min_tokens` param can only narrow further. Goldens: `clones` (includes the `src/bench/clone-block-{a,b}.ts` pair, where `b.ts` holds the same block inside a larger function — a span `duplicates` cannot see — plus `src/bench/clone-under-threshold.ts`, whose short repeats must not surface). Recipe caps at **50 rows** (no truncation marker).
 
+`clone-hotspots` ranks files by the same spans, one row per file: **`file_path`**, **`duplicated_tokens`** (distinct code tokens in the union of the file's instance code spans — overlapping spans count once, and for index data detection produces never exceed **`total_tokens`**, the file's total code tokens), **`total_tokens`**, **`clone_count`**, **`group_count`**, **`shared_with_files`**. Goldens: `clone-hotspots` (both `clone-block` files share the same duplicated tokens). Recipe keeps **20 files** (`row_limit`).
+
 ---
 
 ## Status
