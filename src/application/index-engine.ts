@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -62,6 +62,7 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
+import { rejectUnsafeProjectRelativePath } from "../path-containment";
 import { getRuntimeModuleResolver } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
@@ -116,6 +117,27 @@ export function runtimeIndexContext(): IndexContext {
 }
 
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
+
+/**
+ * Whether a project-relative path can be read as index input: it stays inside
+ * the project root and traverses no symbolic link, matching full-index
+ * discovery (`globSync` with `followSymbolicLinks: false`).
+ */
+export function isIndexableProjectPath(root: string, relPath: string): boolean {
+  if (rejectUnsafeProjectRelativePath(root, relPath) !== undefined)
+    return false;
+  let current = resolve(root);
+  for (const part of relPath.split(/[\\/]/)) {
+    if (part === "" || part === ".") continue;
+    current = join(current, part);
+    try {
+      if (lstatSync(current).isSymbolicLink()) return false;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+  }
+  return true;
+}
 
 /**
  * `imports` rows for a CSS {@link ParsedFile}.
@@ -420,7 +442,8 @@ export function getChangedFiles(
       if (
         (snapshotPaths !== undefined && !snapshotPaths.has(path)) ||
         ignored.has(path) ||
-        isPathExcluded(path, excludeDirNames)
+        isPathExcluded(path, excludeDirNames) ||
+        !isIndexableProjectPath(root, path)
       ) {
         deleted.add(path);
         continue;
@@ -441,6 +464,10 @@ export function getChangedFiles(
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
+      if (!isIndexableProjectPath(root, f)) {
+        deleted.add(f);
+        continue;
+      }
       const absPath = join(root, f);
       let source: string;
       try {
@@ -930,7 +957,13 @@ export async function indexFiles(
   }
   const fts5WasEmpty = fullRebuild && fts5 && !quiet && countFts5Rows(db) === 0;
 
-  const indexedPaths = knownIndexedPaths ?? new Set(filePaths);
+  const safeFilePaths: string[] = [];
+  const rejectedFilePaths: string[] = [];
+  for (const path of filePaths) {
+    if (isIndexableProjectPath(root, path)) safeFilePaths.push(path);
+    else rejectedFilePaths.push(path);
+  }
+  const indexedPaths = knownIndexedPaths ?? new Set(safeFilePaths);
 
   let indexed = 0;
   let skipped = 0;
@@ -940,7 +973,7 @@ export async function indexFiles(
 
   if (fullRebuild) {
     const parseStart = performance.now();
-    const results = await parseFilesParallel(filePaths, config);
+    const results = await parseFilesParallel(safeFilePaths, config);
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(results);
     // relPath is always POSIX-normalized ASCII (toRelativePosix upstream); byte order suffices
@@ -965,7 +998,11 @@ export async function indexFiles(
     const toParse: string[] = [];
     const readFailed: string[] = [];
 
-    for (const relPath of filePaths) {
+    const rejectedIndexedPaths = rejectedFilePaths.filter((path) =>
+      existingHashes.has(path),
+    );
+
+    for (const relPath of safeFilePaths) {
       const absPath = join(root, relPath);
       let hash: string;
       const cached = sourceCache?.get(relPath);
@@ -1001,6 +1038,7 @@ export async function indexFiles(
       ...new Set([
         ...readFailed,
         ...(options?.deletedPaths ?? []),
+        ...rejectedIndexedPaths,
         ...parsedResults
           .filter((parsed) => parsed.error)
           .map((parsed) => parsed.relPath),
@@ -1019,13 +1057,16 @@ export async function indexFiles(
       ...toParse,
       ...readFailed,
       ...(options?.deletedPaths ?? []),
+      ...rejectedIndexedPaths,
     ];
     const bindingScope = changedBindingPaths.length
       ? createBindingResolveScope(db)
       : undefined;
     const oldBindingPaths = bindingScope?.expand(changedBindingPaths) ?? [];
     const transaction = db.transaction(() => {
-      const deleted = options?.deletedPaths ?? [];
+      const deleted = [
+        ...new Set([...(options?.deletedPaths ?? []), ...rejectedIndexedPaths]),
+      ];
       if (deleted.length > 0) {
         deleteFilesFromIndex(db, deleted, quiet);
       }
@@ -1062,7 +1103,8 @@ export async function indexFiles(
     ];
     heritageScopePaths = [
       ...new Set([
-        ...filePaths,
+        ...safeFilePaths,
+        ...rejectedIndexedPaths,
         ...refreshedModulePaths,
         ...parsedResults.map((p) => p.relPath),
         ...(options?.deletedPaths ?? []),

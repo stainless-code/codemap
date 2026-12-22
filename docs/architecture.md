@@ -284,7 +284,7 @@ Spec: [#324](https://github.com/stainless-code/codemap/issues/324). Engine: **`s
 
 ### `--files` (targeted reindex)
 
-When specific file paths are passed via `--files`, the indexer skips git diff, git status, and the full filesystem glob scan. It reads the set of already-indexed paths from the database (for import resolution), then only processes the listed files. Files with non-standard extensions (e.g. custom `include` globs) are accepted and indexed as text; a warning is printed but they are not skipped. Files that no longer exist on disk are automatically removed from the index via `ON DELETE CASCADE`.
+When specific file paths are passed via `--files`, the indexer skips git diff, git status, and the full filesystem glob scan. It reads the set of already-indexed paths from the database (for import resolution), then only processes the listed files. Files with non-standard extensions (e.g. custom `include` globs) are accepted and indexed as text; a warning is printed but they are not skipped. Files that no longer exist on disk are automatically removed from the index via `ON DELETE CASCADE`. Every index input path — incremental, targeted, watcher, scoped, or full — is checked with `path-containment.ts`'s project-relative containment rule and skipped when it resolves outside the project root or traverses a symbolic link (matching full discovery's `followSymbolicLinks: false`); a previously indexed path that becomes such a link loses its rows on the next pass. `--files` on an index with no coverage marker and no rows (or an existing partial index) records partial coverage and drops the commit stamp like a scoped run; a full index stays full.
 
 ## Programmatic usage
 
@@ -1101,7 +1101,10 @@ Coverage is recorded, never implied:
   lost its rows in that write and is never left claimed as covered. It also
   re-indexes the files the index still records as importing the plan but the
   disk plan left out, so an importer that dropped the import does not keep its
-  stale edge. The recorded files are the ones the increment actually wrote.
+  stale edge. The recorded files are the ones the increment actually wrote. A
+  plain `codemap --files` run applies the same partial bookkeeping when it
+  starts from no index or extends a partial one; on an existing full index it
+  stays full.
 - **Results.** `index_freshness.coverage` carries
   `{coverage: "full" | "partial", indexed_files, include_set_files, anchors}` on
   every transport, including a run with automatic indexing off that the partial

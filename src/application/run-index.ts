@@ -23,9 +23,11 @@ const META_CLONES_SETTINGS_KEY = "clones_settings";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import {
+  META_COVERAGE_STATE,
   beginPartialCoverage,
   markFullCoverage,
   markPartialCoverage,
+  readIndexCoverage,
 } from "./index-coverage";
 import {
   collectFiles,
@@ -33,6 +35,7 @@ import {
   getChangedFiles,
   getCurrentCommit,
   indexFiles,
+  isIndexableProjectPath,
   runtimeIndexContext,
   targetedReindex,
 } from "./index-engine";
@@ -376,10 +379,58 @@ export async function runCodemapIndex(
 ): Promise<IndexResult> {
   return enqueueIndexRun(async () => {
     const indexContext = context ?? runtimeIndexContext();
-    return withIndexLock(indexContext, () =>
-      runCodemapIndexBody(db, options, indexContext),
-    );
+    return withIndexLock(indexContext, async () => {
+      const targeted = options.mode === "files";
+      const prior = targeted ? targetedPriorCoverage(db) : undefined;
+      let includeSetFiles = 0;
+      if (targeted && prior !== "full" && !schemaNeedsRebuild(db)) {
+        createSchema(db);
+        if (prior === "none") {
+          includeSetFiles = collectFiles(indexContext).length;
+          beginPartialCoverage(db, { anchors: [], includeSetFiles });
+        } else {
+          includeSetFiles = readIndexCoverage(db).include_set_files;
+        }
+      }
+      const result = await runCodemapIndexBody(db, options, indexContext);
+      if (
+        targeted &&
+        prior !== undefined &&
+        prior !== "full" &&
+        result.mode === "files"
+      ) {
+        markPartialCoverage(db, {
+          anchors: [],
+          files: (options.files ?? []).map((path) =>
+            normalize(path).split(sep).join("/"),
+          ),
+          includeSetFiles,
+        });
+        deleteMeta(db, "last_indexed_commit");
+      }
+      return result;
+    });
   });
+}
+
+type TargetedPriorCoverage = "full" | "partial" | "none";
+
+function targetedPriorCoverage(db: CodemapDatabase): TargetedPriorCoverage {
+  const metaTable = db
+    .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'meta'")
+    .get();
+  if (!metaTable) return "none";
+  const stored = getMeta(db, META_COVERAGE_STATE);
+  if (stored === "partial") return "partial";
+  if (stored === "full") return "full";
+  const filesTable = db
+    .query(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'files'",
+    )
+    .get();
+  if (!filesTable) return "none";
+  const row = db.query<{ n: number }>("SELECT count(*) AS n FROM files").get();
+  return (row?.n ?? 0) > 0 ? "full" : "none";
 }
 
 function enqueueIndexRun<T>(operation: () => Promise<T>): Promise<T> {
@@ -648,7 +699,8 @@ async function runCodemapIndexBody(
             path === ".." ||
             path.startsWith("../") ||
             discovered.has(path) ||
-            !existsSync(resolve(config.root, path))
+            !existsSync(resolve(config.root, path)) ||
+            !isIndexableProjectPath(config.root, path)
           ) {
             continue;
           }

@@ -39,7 +39,7 @@ export interface PrintPlanOpts {
  */
 export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
   try {
-    await bootstrapCodemap(opts);
+    await bootstrapCodemap({ ...opts, readOnly: true });
     const entry = getQueryRecipeCatalogEntry(opts.recipeId);
     if (entry === undefined) {
       fail(unknownQueryRecipeMessage(opts.recipeId), opts.json);
