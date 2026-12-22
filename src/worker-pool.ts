@@ -11,6 +11,7 @@ import {
 } from "./application/parse-timeout";
 import { CODEMAP_BUILD_OUTPUT_DIR } from "./build-output";
 import type { ResolvedCodemapConfig } from "./config";
+import { isStylesheet, parseStylesheets } from "./css-process";
 import type { ParsedFile, WorkerInput, WorkerOutput } from "./parse-worker";
 import { parseWorkerInput } from "./parse-worker-core";
 import { getCodemapConfig } from "./runtime";
@@ -82,7 +83,7 @@ function resolveWorkerCount(): number {
 
 const WORKER_COUNT = resolveWorkerCount();
 const IS_BUN = typeof Bun !== "undefined";
-const NODE_WORKER_PATH = IS_BUN ? "" : fileURLToPath(WORKER_URL_NODE);
+const NODE_WORKER_PATH = fileURLToPath(WORKER_URL_NODE);
 
 interface ParseWorkerSession {
   parse(input: WorkerInput, timeoutMs: number): Promise<WorkerOutput>;
@@ -401,6 +402,22 @@ export function parseFilesParallel(
     console.error(
       `[worker-pool] ignoring invalid CODEMAP_PARSE_TIMEOUT_MS=${JSON.stringify(timeoutEnv)} (expected positive integer)`,
     );
+  }
+
+  const stylesheets = filePaths.filter(isStylesheet);
+  if (stylesheets.length > 0) {
+    const others = filePaths.filter((path) => !isStylesheet(path));
+    return Promise.all([
+      parseStylesheets(
+        { files: stylesheets, projectRoot, fts5Enabled, clonesEnabled },
+        {
+          workerPath: NODE_WORKER_PATH,
+          maxProcesses: WORKER_COUNT,
+          batchSize: parseWorkerRecycleEvery(),
+        },
+      ),
+      parseFilesParallel(others, config),
+    ]).then((parts) => parts.flat());
   }
 
   if (filePaths.length <= INLINE_PARSE_MAX) {
