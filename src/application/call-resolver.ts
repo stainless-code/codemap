@@ -68,14 +68,16 @@ function isCallResolved(
   );
 }
 
+// Unary `+` keeps SQLite off `idx_references_kind`: a full index has no
+// statistics yet, and that index reads every reference of the kind in the file.
+export const CALL_SCOPE_SQL = `SELECT scope_local_id FROM "references"
+  WHERE file_path = ? AND line_start = ? AND column_start = ?
+    AND +kind = ? AND is_write = 0`;
+
 function callScopeLocalId(db: CodemapDatabase, call: CallRowDb): number {
   // The token's reference disambiguates scopes sharing a source line.
   const ref = db
-    .query<{ scope_local_id: number }>(
-      `SELECT scope_local_id FROM "references"
-     WHERE file_path = ? AND line_start = ? AND column_start = ?
-       AND kind = ? AND is_write = 0`,
-    )
+    .query<{ scope_local_id: number }>(CALL_SCOPE_SQL)
     .get(
       call.file_path,
       call.line_start,

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from "bun:test";
+import { afterAll, beforeAll, expect, it as anyIt } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -11,11 +11,13 @@ import { join } from "node:path";
 
 import contract from "../release/contract.json" with { type: "json" };
 
+const isWindows = process.platform === "win32";
+const it = isWindows ? anyIt.skip : anyIt;
 const INSTALL_SH = join(import.meta.dirname, "install.sh");
 const SYSTEM_PATH = "/usr/bin:/bin";
 const NPM_HINT = "npm install -g @stainless-code/codemap";
 const shOut = (c) => spawnSync("/bin/sh", ["-c", c]).stdout.toString();
-const REAL_MV = shOut("command -v mv").trim();
+const REAL_MV = isWindows ? "" : shOut("command -v mv").trim();
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const F = (name, arg) => ({ kind: "file", name, arg });
 const S = (name, arg) => ({ kind: "symlink", name, arg });
@@ -134,6 +136,7 @@ function publish(version, opts = {}) {
 }
 
 beforeAll(async () => {
+  if (isWindows) return;
   serveRoot = mkdtempSync(join(tmpdir(), "codemap-fake-serve-"));
   fakeBin = join(serveRoot, "fakebin");
   fakeTool(
