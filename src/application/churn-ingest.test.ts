@@ -61,7 +61,7 @@ function git(args: string[], env?: NodeJS.ProcessEnv): void {
 
 function commitAll(message: string, env?: NodeJS.ProcessEnv): void {
   git(["add", "."], env);
-  git(["commit", "-m", message, "--no-gpg-sign"], env);
+  git(["commit", "-qm", message, "--no-gpg-sign"], env);
 }
 
 describe("computeChurnTrend", () => {
@@ -433,6 +433,194 @@ describe("refreshFileChurn", () => {
     } finally {
       closeDb(db);
     }
+  });
+
+  // 300 of these paths are too long for a command on Windows. More than 500
+  // read the whole history.
+  it.each([300, 600])(
+    "incremental scope of %i files with long names",
+    (count) => {
+      const folder = `src/${"f".repeat(60)}`;
+      const paths = Array.from(
+        { length: count },
+        (_, i) => `${folder}/${"n".repeat(60)}${i}.ts`,
+      );
+      mkdirSync(join(projectRoot, folder), { recursive: true });
+      const write = (content: string) => {
+        for (const path of paths) {
+          writeFileSync(join(projectRoot, path), content);
+        }
+      };
+      write("export const a = 1;\n");
+      writeFileSync(join(projectRoot, "src/other.ts"), "1;\n");
+      commitAll("one");
+      write("export const a = 2;\n");
+      writeFileSync(join(projectRoot, "src/other.ts"), "2;\n");
+      commitAll("two");
+
+      const db = openCodemapDatabase(":memory:");
+      try {
+        createSchema(db);
+        for (const path of [...paths, "src/other.ts"]) {
+          insertFile(db, {
+            path,
+            content_hash: path,
+            size: 10,
+            line_count: 1,
+            language: "typescript",
+            last_modified: 1,
+            indexed_at: 1,
+          });
+        }
+        const result = ingestFileChurnFromGit(db, {
+          projectRoot,
+          scopePaths: paths,
+          quiet: true,
+        });
+        expect(result).toMatchObject({ ok: true, rowCount: count });
+        expect(
+          db
+            .query(
+              "SELECT commit_count, COUNT(*) AS files FROM file_churn GROUP BY 1",
+            )
+            .all(),
+        ).toEqual([{ commit_count: 2, files: count }]);
+      } finally {
+        closeDb(db);
+      }
+    },
+    60_000,
+  );
+
+  describe("after new commits", () => {
+    const paths = ["src/a.ts", "src/b.ts", "src/new.ts", "src/[id]/c.ts"];
+    const write = (path: string, content: string) => {
+      mkdirSync(join(projectRoot, path, ".."), { recursive: true });
+      writeFileSync(join(projectRoot, path), content);
+    };
+    const openIndex = () => {
+      const db = openCodemapDatabase(":memory:");
+      createSchema(db);
+      for (const path of paths) {
+        insertFile(db, {
+          path,
+          content_hash: path,
+          size: 10,
+          line_count: 1,
+          language: "typescript",
+          last_modified: 1,
+          indexed_at: 1,
+        });
+      }
+      return db;
+    };
+    const refresh = (
+      db: ReturnType<typeof openIndex>,
+      changedPaths?: string[],
+    ) => {
+      const result = refreshFileChurn(db, {
+        projectRoot,
+        churnFile: null,
+        halfLifeDays: 90,
+        since: null,
+        quiet: true,
+        mode: "full",
+        changedPaths,
+      });
+      expect(result.ok).toBe(true);
+    };
+    const counts = (db: ReturnType<typeof openIndex>) =>
+      db
+        .query(
+          `SELECT file_path, commit_count, lines_added, lines_removed, last_commit_at, churn_trend
+           FROM file_churn ORDER BY 1`,
+        )
+        .all();
+
+    it("a refresh gives what a full one gives", () => {
+      write("src/a.ts", "1;\n");
+      write("src/b.ts", "1;\n");
+      write("src/[id]/c.ts", "1;\n");
+      commitAll("start");
+      const db = openIndex();
+      try {
+        refresh(db);
+        const steps: Record<string, () => void> = {
+          "a commit": () => {
+            write("src/a.ts", "2;\n");
+            commitAll("a");
+          },
+          "a folder in brackets": () => {
+            write("src/[id]/c.ts", "2;\n");
+            commitAll("c");
+          },
+          "an amended commit": () => {
+            git(["reset", "-q", "--soft", "HEAD~1"]);
+            write("src/b.ts", "2;\n");
+            commitAll("b and c");
+          },
+          "a renamed file": () => {
+            git(["mv", "src/b.ts", "src/new.ts"]);
+            commitAll("rename");
+          },
+          "another branch": () => {
+            git(["checkout", "-q", "-b", "other", "HEAD~2"]);
+            write("src/b.ts", "3;\n");
+            commitAll("other");
+          },
+          "a merge": () => {
+            git(["merge", "-q", "-s", "ours", "-m", "merge", "@{-1}"]);
+          },
+          "a dropped commit": () => git(["reset", "-q", "--hard", "HEAD~1"]),
+          "no commit": () => {},
+        };
+        for (const [step, run] of Object.entries(steps)) {
+          run();
+          refresh(db, []);
+          const full = openIndex();
+          try {
+            refresh(full);
+            expect({ step, rows: counts(db) }).toEqual({
+              step,
+              rows: counts(full),
+            });
+          } finally {
+            closeDb(full);
+          }
+        }
+      } finally {
+        closeDb(db);
+      }
+    }, 60_000);
+
+    it("a refresh leaves out what no new commit touched", () => {
+      write("src/a.ts", "1;\n");
+      write("src/b.ts", "1;\n");
+      commitAll("start");
+      const db = openIndex();
+      const commitsOf = (path: string) =>
+        db
+          .query<{ commit_count: number }>(
+            "SELECT commit_count FROM file_churn WHERE file_path = ?",
+          )
+          .get(path)?.commit_count;
+      try {
+        refresh(db);
+        db.run("UPDATE file_churn SET commit_count = 99");
+        write("src/a.ts", "2;\n");
+        commitAll("a");
+        refresh(db, []);
+        expect(commitsOf("src/a.ts")).toBeLessThan(99);
+        expect(commitsOf("src/b.ts")).toBe(99);
+
+        // The weights of all files are a week old.
+        db.run("UPDATE file_churn SET computed_at = '2020-01-01T00:00:00Z'");
+        refresh(db, []);
+        expect(commitsOf("src/b.ts")).toBe(1);
+      } finally {
+        closeDb(db);
+      }
+    }, 60_000);
   });
 
   it("incremental scope falls back to full refresh when config fingerprint drifts", () => {
