@@ -31,6 +31,7 @@ import { canCreateSymlinks } from "../test/symlink-capable";
 import { assembleMcpInstructions } from "./agent-content";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import { computeEvidenceHash } from "./decision-surface";
+import { markFullCoverage } from "./index-coverage";
 import {
   createMcpServer,
   resolveMcpInitializeInstructions,
@@ -50,6 +51,7 @@ beforeEach(() => {
   const db = openDb();
   try {
     createTables(db);
+    markFullCoverage(db);
     db.run(
       "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/a.ts', 'h1', 10, 1, 'typescript', 1, 1), ('src/b.ts', 'h2', 10, 1, 'typescript', 1, 1), ('docs/c.md', 'h3', 5, 1, 'markdown', 1, 1)",
     );

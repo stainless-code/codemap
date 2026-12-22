@@ -207,7 +207,7 @@ export function markFullCoverage(db: CodemapDatabase): void {
   deleteMeta(db, META_COVERAGE_INCLUDE_SET);
 }
 
-function readMeta(db: CodemapDatabase, key: string): string | undefined {
+export function readMeta(db: CodemapDatabase, key: string): string | undefined {
   // A database with no `meta` table is not a scoped index — but every other
   // failed read (a lock, a damaged file) must propagate: callers may never
   // degrade an unreadable index to `full`.

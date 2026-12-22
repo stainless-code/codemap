@@ -4,8 +4,14 @@ import chokidar from "chokidar";
 import type { FSWatcher } from "chokidar";
 
 import { closeDb, openDb } from "../db";
-import { getProjectRoot, getStateDir } from "../runtime";
-import { runCodemapIndex } from "./run-index";
+import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
+import { hasUsableIndex } from "./index-guard";
+import {
+  rebuildOutdatedIndex,
+  refreshStaleIndex,
+  runCodemapIndex,
+} from "./run-index";
+import { isServerIndexing, serverStopSignal } from "./server-indexing";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
 /**
@@ -245,6 +251,18 @@ export function _markWatchActiveForTests(): void {
 }
 
 /**
+ * With automatic indexing off, a server keeps a usable index up to date but
+ * never builds one: its readers refuse and name `codemap --full`.
+ */
+function serverMayNotBuild(coverage: "full" | "any"): boolean {
+  return (
+    isServerIndexing() &&
+    !getCodemapConfig().autoIndex &&
+    !hasUsableIndex(coverage)
+  );
+}
+
+/**
  * Standard `onPrime` callback for embedders that want `handleAudit` to
  * skip its incremental-index prelude. Runs an incremental reindex
  * against the current HEAD before the watcher is marked active, so
@@ -258,13 +276,9 @@ export function createPrimeIndex(opts: {
 }): () => Promise<void> {
   const prefix = opts.label ?? "codemap watch";
   return async () => {
+    if (serverMayNotBuild("full")) return;
     const t0 = performance.now();
-    const db = openDb();
-    try {
-      await runCodemapIndex(db, { mode: "incremental", quiet: true });
-    } finally {
-      closeDb(db);
-    }
+    await refreshStaleIndex();
     if (!opts.quiet) {
       const ms = Math.round(performance.now() - t0);
       // eslint-disable-next-line no-console -- intentional prime-status log
@@ -287,17 +301,22 @@ export function createReindexOnChange(opts: {
 }): (paths: ReadonlySet<string>) => Promise<void> {
   const prefix = opts.label ?? "codemap watch";
   return async (paths) => {
+    if (serverMayNotBuild("any")) return;
     const t0 = performance.now();
     try {
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, {
-          mode: "files",
-          files: [...paths],
-          quiet: true,
-        });
-      } finally {
-        closeDb(db);
+      // Only a server has to: its targeted run would turn into a full rebuild
+      // and block every request.
+      if (!(isServerIndexing() && (await rebuildOutdatedIndex()))) {
+        const db = openDb();
+        try {
+          await runCodemapIndex(db, {
+            mode: "files",
+            files: [...paths],
+            quiet: true,
+          });
+        } finally {
+          closeDb(db);
+        }
       }
       if (!opts.quiet) {
         const ms = Math.round(performance.now() - t0);
@@ -475,7 +494,9 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       // Drain in-flight onChange (the just-fired batch + any prior
       // ones still re-indexing).
       await inFlight;
-      await backend.stop();
+      // chokidar closes one watcher per file, 40 s for 6,000 files. A server
+      // that is about to exit leaves that to the operating system.
+      if (serverStopSignal()?.aborted !== true) await backend.stop();
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
       watchReindexInFlight = false;

@@ -201,9 +201,7 @@ Flags:
   --help, -h      Show this help.
 
 With --watch, chokidar starts on the first authenticated non-/health
-request and stops 5s after the last request completes. That release
-grace stops the watcher between stateless requests — not an idle shutdown
-of the HTTP listener itself.
+request and stays open until the server stops.
 
 Routes (every MCP tool maps to POST /tool/<name>; HTTP returns each
 tool's native JSON payload directly — NOT the MCP {content: [...]}
@@ -294,4 +292,6 @@ export async function runServeCmd(opts: {
     watch,
     debounceMs: opts.debounceMs,
   });
+  // The file watchers are still open and would keep the process alive.
+  process.exit();
 }

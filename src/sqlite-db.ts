@@ -227,6 +227,28 @@ function openRaw(path: string, readonly: boolean): SqliteInner {
   };
 }
 
+const inJoinedTransaction = new WeakSet<CodemapDatabase>();
+
+/**
+ * Start a transaction that every {@link CodemapDatabase.transaction} joins
+ * until {@link endJoinedTransaction}. A savepoint for each would make SQLite
+ * walk its whole in-memory savepoint journal after every statement, which
+ * turned a 45 s rebuild over an existing index into several minutes. An inner
+ * failure therefore undoes nothing by itself: the caller must roll back.
+ */
+export function beginJoinedTransaction(db: CodemapDatabase): void {
+  db.run("BEGIN IMMEDIATE");
+  inJoinedTransaction.add(db);
+}
+
+export function endJoinedTransaction(
+  db: CodemapDatabase,
+  outcome: "COMMIT" | "ROLLBACK",
+): void {
+  if (!inJoinedTransaction.delete(db)) return;
+  db.run(outcome);
+}
+
 function wrap(inner: SqliteInner, readonly: boolean): CodemapDatabase {
   function read<T>(operation: () => T): T {
     return readonly && !inner.inTransaction
@@ -234,7 +256,7 @@ function wrap(inner: SqliteInner, readonly: boolean): CodemapDatabase {
       : operation();
   }
 
-  return {
+  const db: CodemapDatabase = {
     run(sql: string, params?: BindValues) {
       runSql(inner, sql, params);
     },
@@ -258,6 +280,7 @@ function wrap(inner: SqliteInner, readonly: boolean): CodemapDatabase {
         return fn();
       });
       return () => {
+        if (inJoinedTransaction.has(db)) return fn();
         if (inner.inTransaction) return transaction();
         entered = false;
         return retrySqliteBusy("BEGIN IMMEDIATE", transaction.immediate, {
@@ -269,6 +292,7 @@ function wrap(inner: SqliteInner, readonly: boolean): CodemapDatabase {
       inner.close();
     },
   };
+  return db;
 }
 
 export function openCodemapDatabase(

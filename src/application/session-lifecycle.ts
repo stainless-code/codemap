@@ -3,9 +3,6 @@ import { runWatchLoop } from "./watcher";
 
 /** Session lifecycle for long-running `mcp` / `serve` — see docs/architecture.md § Session lifecycle wiring. */
 
-/** Watcher stop grace between HTTP requests — not MCP idle shutdown. */
-export const HTTP_WATCH_RELEASE_GRACE_MS = 5000;
-
 export const STDIO_PARENT_POLL_MS = 2000;
 
 export function isProcessAlive(pid: number): boolean {
@@ -92,14 +89,11 @@ export interface ManagedWatchSessionOpts {
   debounceMs: number;
   onPrime?: () => Promise<void>;
   onChange: (paths: ReadonlySet<string>) => void | Promise<void>;
-  /** MCP passes 0; HTTP uses `HTTP_WATCH_RELEASE_GRACE_MS`. */
-  releaseGraceMs?: number;
   backend?: WatchBackend;
 }
 
 export interface ManagedWatchSession {
   acquireClient(): Promise<void>;
-  releaseClient(): Promise<void>;
   forceStop(): Promise<void>;
   clientCount(): number;
   isWatching(): boolean;
@@ -112,15 +106,6 @@ export function createManagedWatchSession(
   let handle: { stop: () => Promise<void>; ready: Promise<void> } | undefined;
   let starting: Promise<void> | undefined;
   let stopInFlight: Promise<void> | undefined;
-  let stopTimer: ReturnType<typeof setTimeout> | undefined;
-  const releaseGraceMs = opts.releaseGraceMs ?? 0;
-
-  const cancelScheduledStop = (): void => {
-    if (stopTimer !== undefined) {
-      clearTimeout(stopTimer);
-      stopTimer = undefined;
-    }
-  };
 
   const ensureStarted = async (): Promise<void> => {
     if (handle !== undefined) {
@@ -152,7 +137,6 @@ export function createManagedWatchSession(
   };
 
   const stopWatcher = async (): Promise<void> => {
-    cancelScheduledStop();
     if (starting !== undefined) {
       await starting;
     }
@@ -168,7 +152,6 @@ export function createManagedWatchSession(
 
   return {
     async acquireClient() {
-      cancelScheduledStop();
       if (stopInFlight !== undefined) {
         await stopInFlight;
       }
@@ -179,27 +162,6 @@ export function createManagedWatchSession(
         clients--;
         throw err;
       }
-    },
-    async releaseClient() {
-      if (clients <= 0) return;
-      clients--;
-      if (clients > 0) return;
-      if (releaseGraceMs <= 0) {
-        await stopWatcher();
-        return;
-      }
-      cancelScheduledStop();
-      stopTimer = setTimeout(() => {
-        stopTimer = undefined;
-        if (clients === 0) {
-          void stopWatcher().catch((err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            // eslint-disable-next-line no-console -- grace stop failure should be visible
-            console.error(`codemap watch: grace stop failed — ${msg}`);
-          });
-        }
-      }, releaseGraceMs);
-      stopTimer.unref?.();
     },
     async forceStop() {
       clients = 0;
@@ -212,22 +174,4 @@ export function createManagedWatchSession(
       return handle !== undefined;
     },
   };
-}
-
-export function bindWatchClientRelease(
-  res: { once(event: "finish" | "close", listener: () => void): void },
-  session: ManagedWatchSession,
-): void {
-  let released = false;
-  const release = (): void => {
-    if (released) return;
-    released = true;
-    void session.releaseClient().catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      // eslint-disable-next-line no-console -- release failure should be visible
-      console.error(`codemap watch: client release failed — ${msg}`);
-    });
-  };
-  res.once("finish", release);
-  res.once("close", release);
 }

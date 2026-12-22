@@ -148,7 +148,12 @@ export function parseSchemaRest(
 export async function runSchemaCmd(opts: ResourceCmdOpts): Promise<void> {
   try {
     await bootstrapCodemap(opts);
-    emitJsonPayload(buildSchemaCatalog(), { pretty: !opts.compact });
+    const schema = await withCompleteIndex(
+      "codemap schema",
+      buildSchemaCatalog,
+      { anyCoverage: true },
+    );
+    emitJsonPayload(schema, { pretty: !opts.compact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitJsonError(msg);
