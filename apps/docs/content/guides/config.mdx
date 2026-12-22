@@ -64,6 +64,7 @@ Import resolution depends on the configured `tsconfigPath`, every file it inheri
 | `boundaries`       | Architecture rules → `boundary_rules` / `boundary-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |
+| `testReads`        | Declared reads: `{test, globs}` entries so `affected` selects a test when a matching non-imported file changes |
 | `churn`            | Half-life / `since` / optional precomputed `file`                    |
 | `apply`            | `autoApplyRecipes` allowlist for `codemap apply`                     |
 

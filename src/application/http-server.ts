@@ -487,6 +487,20 @@ function writeToolResult(
   if (
     result.ok &&
     result.format === "json" &&
+    result.generalWarning !== undefined
+  ) {
+    const existing = res.getHeader("X-Codemap-Warning");
+    const general = asciiHeaderValue(result.generalWarning);
+    res.setHeader(
+      "X-Codemap-Warning",
+      typeof existing === "string" && existing.length > 0
+        ? `${existing}; ${general}`
+        : general,
+    );
+  }
+  if (
+    result.ok &&
+    result.format === "json" &&
     result.affectedSummary !== undefined
   ) {
     res.setHeader(

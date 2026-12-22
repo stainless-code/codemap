@@ -12,6 +12,7 @@ import {
   STATE_DB_NAME,
 } from "./application/state-dir";
 import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
+import { compileSqliteGlob } from "./glob-match";
 import { canonicalFsPath } from "./path-containment";
 
 async function readJsonFile(filePath: string): Promise<unknown> {
@@ -56,6 +57,29 @@ export const DEFAULT_EXCLUDE_DIR_NAMES = [
   ".parcel-cache",
   "vendor",
 ] as const;
+
+/**
+ * Why a `testReads` path value is refused, or `null` when it is a usable
+ * project-relative path: blank, absolute, escaping (`..`), or a bare `./`
+ * are configuration errors, not entries that silently do nothing.
+ */
+function testReadsPathIssue(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return "must not be blank";
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("\\") ||
+    /^[a-zA-Z]:[\\/]/.test(trimmed)
+  ) {
+    return "must be a project-relative path, not absolute";
+  }
+  const stripped = trimmed.replace(/^(\.\/)+/, "");
+  if (stripped.length === 0) return "must name a file, not just `./`";
+  if (stripped.split(/[\\/]/u).includes("..")) {
+    return "must not contain `..`";
+  }
+  return null;
+}
 
 const gateConfigSchema = z
   .strictObject({
@@ -177,6 +201,45 @@ export const codemapUserConfigSchema = z
       .optional()
       .describe(
         "Track per-recipe `last_run_at` + `run_count` in the `recipe_recency` table; surfaces inline on `--recipes-json` for agent-host ranking. Default `true` (opt-out). Set `false` to short-circuit every write — no rows ever land. Local-only — no upload primitive. See `docs/architecture.md` § `recipe_recency`.",
+      ),
+    testReads: z
+      .array(
+        z
+          .object({
+            test: z.string().min(1),
+            globs: z.array(z.string().min(1)).min(1),
+          })
+          .strict()
+          .superRefine((entry, ctx) => {
+            const testIssue = testReadsPathIssue(entry.test);
+            if (testIssue !== null) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["test"],
+                message: `testReads test ${testIssue}`,
+              });
+            }
+            entry.globs.forEach((glob, index) => {
+              const issue = testReadsPathIssue(glob);
+              if (issue !== null) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["globs", index],
+                  message: `testReads glob ${issue}`,
+                });
+              } else if (compileSqliteGlob(glob.trim()) === null) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["globs", index],
+                  message: "testReads glob is not a valid SQLite GLOB pattern.",
+                });
+              }
+            });
+          }),
+      )
+      .optional()
+      .describe(
+        "Declare files a test reads at run time instead of importing, so `codemap affected` selects it when a matching file changes. `test` is a project-relative test path; `globs` are SQLite GLOB patterns (`*` matches `/` too). Used by `affected` only — no `dependencies` rows are written. Default none.",
       ),
     churn: z
       .object({
@@ -471,6 +534,14 @@ export interface ResolvedCodemapConfig {
    */
   readonly recipeRecency: boolean;
   /**
+   * Declared links from a test to files it reads at run time, for
+   * `codemap affected` only. See the `testReads` user-config key.
+   */
+  readonly testReads: ReadonlyArray<{
+    readonly test: string;
+    readonly globs: readonly string[];
+  }>;
+  /**
    * Reconciled into the `boundary_rules` table on every index pass. The
    * bundled `boundary-violations` recipe joins this against `dependencies`
    * via SQLite GLOB.
@@ -702,6 +773,7 @@ export function resolveCodemapConfig(
     autoIndex: parsed?.autoIndex !== false,
     watchSyncTimeoutMs: parsed?.watchSyncTimeoutMs ?? 30_000,
     recipeRecency,
+    testReads: parsed?.testReads ?? [],
     churn: {
       halfLifeDays: churnHalfLifeDays,
       since: churnSince,

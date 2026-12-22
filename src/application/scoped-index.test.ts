@@ -378,8 +378,13 @@ describe("scoped indexing — file-anchored recipes", () => {
   it("scopes a deleted anchor's importers in and still answers", async () => {
     writeTwoChains();
     rmSync(join(root, CHAIN_A));
-    const rows = await affectedScoped([CHAIN_A]);
-    expect(rows).toEqual([]);
+    const rows = (await affectedScoped([CHAIN_A])) as Array<{
+      test_path: string;
+      impact_depth: number;
+    }>;
+    expect(
+      rows.map(({ test_path, impact_depth }) => ({ test_path, impact_depth })),
+    ).toEqual([{ test_path: "src/__tests__/uses.test.ts", impact_depth: 2 }]);
     const covered = withDb((db) => readCoveredFiles(db));
     expect(covered).toEqual(
       expect.arrayContaining(["src/app/uses.ts", "src/__tests__/uses.test.ts"]),

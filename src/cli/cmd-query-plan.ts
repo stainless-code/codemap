@@ -161,6 +161,9 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
     case "anchors-rejected": {
       return "mode: full — every anchor value supplied for this run was dropped (see the notes above), so the recipe reads the whole repo and needs a complete index.";
     }
+    case "unresolved-imports": {
+      return "mode: full — an importer of a deleted file uses a specifier no project mapping expands, so a scoped index could miss it; this run needs a complete index.";
+    }
     case "transitive-needs-index": {
       return "mode: full — this recipe walks a graph past the anchor's one hop, which the planner can only read from an existing index; index the repo first to plan this run.";
     }
