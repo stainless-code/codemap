@@ -435,6 +435,8 @@ describe("codemap affected — --no-auto-index", () => {
     const payload = JSON.parse(r.out) as { error: string };
     expect(payload.error).toMatch(/partial/i);
     expect(payload.error).toContain("codemap --full");
+    expect(payload.error).toContain("drop `--no-auto-index`");
+    expect(payload.error).not.toContain("turn on `autoIndex`");
     expect(metaOf(root, "index_coverage_files")).toBe(coveredBefore);
   }, 180_000);
 

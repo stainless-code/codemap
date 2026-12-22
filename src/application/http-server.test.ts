@@ -689,6 +689,9 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(summary.coverage.coverage).toBe("partial");
     expect(summary.coverage.anchor_count).toBe(500);
     expect(summary.coverage.anchors).toBeUndefined();
+    for (const [name, value] of r.headers.entries()) {
+      expect(value.length, `header ${name}`).toBeLessThan(2048);
+    }
   }, 180_000);
 
   it("affected selects a declared testReads test over HTTP", async () => {
@@ -740,6 +743,39 @@ describe("http-server — POST /tool/{other tools}", () => {
       "testReads",
     );
   }, 180_000);
+
+  it("affected headers stay small after many scoped calls accumulate anchors", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(join(benchDir, "src", "lib.ts"), "export const lib = 1;\n");
+    mkdirSync(join(benchDir, "src", "__tests__"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "src", "__tests__", "lib.test.ts"),
+      'import { lib } from "../lib";\nexpect(lib).toBe(1);\n',
+    );
+    serverHandle = await startServer();
+    for (let call = 0; call < 20; call++) {
+      const paths = [
+        "src/lib.ts",
+        ...Array.from(
+          { length: 49 },
+          (_, i) => `src/accumulated/module-${call}-${i}-with-a-long-name.ts`,
+        ),
+      ];
+      const r = await postTool(serverHandle.port, "affected", { paths });
+      expect(r.status).toBe(200);
+    }
+    const r = await postTool(serverHandle.port, "affected", {
+      paths: ["src/lib.ts"],
+    });
+    expect(r.status).toBe(200);
+    for (const [name, value] of r.headers.entries()) {
+      expect(value.length, `header ${name}`).toBeLessThan(2048);
+    }
+    const warning = r.headers.get("x-codemap-warning") ?? "";
+    expect(warning).toMatch(/and \d+ more/);
+  }, 300_000);
 
   it("affected with non-integer max_depth → 400 (Zod rejects)", async () => {
     serverHandle = await startServer();

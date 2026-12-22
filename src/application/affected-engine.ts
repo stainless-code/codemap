@@ -43,9 +43,14 @@ export interface AffectedSummary {
   max_depth_reached: number;
   /** `depth` only when a file past `max_depth` was left unvisited. */
   terminated_by: Extract<ImpactTermination, "depth" | "exhausted">;
-  coverage: IndexCoverage;
+  coverage: Omit<IndexCoverage, "anchors"> & { anchor_count: number };
   /** `testReads` entries that matched no test file or no file. */
   warnings?: string[];
+}
+
+function summaryCoverage(coverage: IndexCoverage): AffectedSummary["coverage"] {
+  const { anchors, ...rest } = coverage;
+  return { ...rest, anchor_count: anchors.length };
 }
 
 export type AffectedTestsFailureKind = "param" | "query" | "internal";
@@ -444,7 +449,7 @@ export function summarizeAffected(opts: {
       tests: opts.tests,
       max_depth_reached: 0,
       terminated_by: "exhausted",
-      coverage: readCoverageAt(databasePath),
+      coverage: summaryCoverage(readCoverageAt(databasePath)),
       ...(readWarnings.length > 0 ? { warnings: readWarnings } : {}),
     };
   }
@@ -477,7 +482,7 @@ export function summarizeAffected(opts: {
       tests: opts.tests,
       max_depth_reached: Math.min(deepest, maxDepth),
       terminated_by: deepest > maxDepth ? "depth" : "exhausted",
-      coverage: readIndexCoverage(db),
+      coverage: summaryCoverage(readIndexCoverage(db)),
       ...(readWarnings.length > 0 ? { warnings: readWarnings } : {}),
     };
   } finally {
