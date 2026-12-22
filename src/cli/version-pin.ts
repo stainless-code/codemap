@@ -21,11 +21,14 @@ import {
 } from "../application/session-lifecycle";
 import { resolveStateDir } from "../application/state-dir";
 import { CODEMAP_VERSION } from "../version";
-const PIN_ENV = "CODEMAP_PIN_DEPTH";
+
+const PIN_ENV = "CODEMAP_PIN_RESOLVED";
+
 function fail(message: string): never {
   console.error(`codemap: ${message}`);
   process.exit(1);
 }
+
 function runsFromProjectNodeModules(root: string): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
@@ -48,6 +51,7 @@ function runsFromProjectNodeModules(root: string): boolean {
   }
   return false;
 }
+
 function versionsDir(): string {
   const absolute = (name: string) => {
     const v = process.env[name];
@@ -59,6 +63,7 @@ function versionsDir(): string {
       : (absolute("XDG_CACHE_HOME") ?? join(homedir(), ".cache"));
   return join(resolve(base), "codemap", "versions");
 }
+
 function launchPaths(versionDir: string) {
   const runtime = process.platform === "win32" ? "node.exe" : "node";
   return {
@@ -66,11 +71,14 @@ function launchPaths(versionDir: string) {
     entry: join(versionDir, "lib", "dist", "index.mjs"),
   };
 }
+
 type Launch = ReturnType<typeof launchPaths>;
+
 function launchIn(versionDir: string) {
   const paths = launchPaths(versionDir);
   return existsSync(paths.node) && existsSync(paths.entry) ? paths : null;
 }
+
 function platformArchive(version: string) {
   const goos =
     process.platform === "win32"
@@ -91,6 +99,7 @@ function platformArchive(version: string) {
     binary: "codemap",
   };
 }
+
 function failureHint(
   err: unknown,
   runtime: boolean,
@@ -106,10 +115,12 @@ function failureHint(
       : "";
   return `${musl}add @stainless-code/codemap@${v} to this project (npm i -D @stainless-code/codemap@${v}), or change the pin in ${pin}`;
 }
+
 const tarBin =
   process.platform === "win32"
     ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
     : "tar";
+
 async function fetchBytes(url: string): Promise<Buffer> {
   const timeoutMs = Number(process.env.CODEMAP_DOWNLOAD_TIMEOUT_MS) || 300000;
   try {
@@ -132,7 +143,9 @@ async function fetchBytes(url: string): Promise<Buffer> {
     );
   }
 }
+
 type WrappedErr = Error & { code?: string; runtimeStart?: boolean };
+
 function execOut(
   file: string,
   args: string[],
@@ -166,6 +179,136 @@ function execOut(
     throw wrapped;
   }
 }
+
+function cleanStaleDownloads(versions: string): void {
+  if (!existsSync(versions)) return;
+  const cutoff = Date.now() - 86_400_000;
+  for (const name of readdirSync(versions)) {
+    if (!name.startsWith(".stage-") && !name.startsWith(".download-")) continue;
+    const path = join(versions, name);
+    try {
+      if (lstatSync(path).mtimeMs < cutoff)
+        rmSync(path, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+async function downloadVerifiedArchive(
+  prefix: string,
+  file: string,
+  tmpRoot: string,
+): Promise<string> {
+  mkdirSync(tmpRoot, { recursive: true });
+  const archivePath = join(tmpRoot, file);
+  writeFileSync(archivePath, await fetchBytes(`${prefix}/${file}`));
+  let expected: string | null = null;
+  for (const line of (await fetchBytes(`${prefix}/checksums.txt`))
+    .toString("utf8")
+    .split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/).filter(Boolean);
+    const name = parts[1]?.startsWith("*") ? parts[1].slice(1) : parts[1];
+    if (
+      parts.length >= 2 &&
+      name === file &&
+      /^[0-9a-f]{64}$/i.test(parts[0])
+    ) {
+      expected = parts[0].toLowerCase();
+      break;
+    }
+  }
+  if (!expected) throw new Error(`checksums.txt has no entry for ${file}`);
+  const actual = createHash("sha256")
+    .update(readFileSync(archivePath))
+    .digest("hex");
+  if (actual !== expected)
+    throw new Error(
+      `checksum mismatch for ${file} (expected ${expected}, got ${actual})`,
+    );
+  return archivePath;
+}
+
+function checkArchiveMembers(
+  archivePath: string,
+  platform: { binary: string },
+): void {
+  const members = execOut(tarBin, ["-tf", archivePath], {
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split(/\r?\n/)
+    .filter((m) => m.length > 0);
+  const allowed = new Set([platform.binary, "LICENSE", "README.md", "lib"]);
+  const seen = new Set<string>();
+  for (const member of members) {
+    const top = member.split("/")[0].replace(/^\.\//, "");
+    const unsafe =
+      isAbsolute(member) ||
+      member.includes("\\") ||
+      /^[A-Za-z]:/.test(member) ||
+      member.split("/").includes("..") ||
+      !allowed.has(top);
+    if (unsafe) throw new Error(`archive has unexpected member: ${member}`);
+    seen.add(top);
+  }
+  for (const required of [platform.binary, "lib"]) {
+    if (!seen.has(required))
+      throw new Error(`archive does not contain ${required}`);
+  }
+}
+
+function unpackArchive(archivePath: string, stage: string): Launch {
+  mkdirSync(stage, { recursive: true });
+  execOut(tarBin, ["-xf", archivePath, "-C", stage]);
+  const pending = [stage];
+  while (pending.length > 0) {
+    const dir = pending.pop() as string;
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      const stat = lstatSync(path);
+      if (stat.isDirectory()) pending.push(path);
+      else if (!stat.isFile())
+        throw new Error(`archive contains a link or special file: ${name}`);
+      else if (stat.nlink > 1)
+        throw new Error(`archive contains a file with hard links: ${name}`);
+    }
+  }
+  const staged = launchPaths(stage);
+  if (!existsSync(staged.node))
+    throw new Error("archive does not contain lib/runtime/node");
+  if (!existsSync(staged.entry))
+    throw new Error("archive does not contain lib/dist/index.mjs");
+  if (process.platform !== "win32") chmodSync(staged.node, 0o755);
+  return staged;
+}
+
+function tryStagedVersion(staged: Launch, version: string): void {
+  const reported = execOut(staged.node, [staged.entry, "--version"], {
+    timeout: 15000,
+    env: { ...process.env, [PIN_ENV]: "1" },
+    runtimeStart: true,
+  }).trim();
+  if (reported !== version)
+    throw new Error(
+      `downloaded codemap reports version ${reported || "(empty)"}, expected ${version}`,
+    );
+}
+
+function moveIntoCache(
+  stage: string,
+  versions: string,
+  version: string,
+): Launch {
+  const targetDir = join(versions, version);
+  try {
+    renameSync(stage, targetDir);
+  } catch {
+    if (!launchIn(targetDir)) {
+      rmSync(targetDir, { recursive: true, force: true });
+      renameSync(stage, targetDir);
+    }
+  }
+  return launchPaths(targetDir);
+}
+
 async function fetchPinnedVersion(version: string, pinPath: string) {
   const platform = platformArchive(version);
   if (!platform)
@@ -178,109 +321,22 @@ async function fetchPinnedVersion(version: string, pinPath: string) {
   ).replace(/\/+$/, "");
   const prefix = `${base}/@stainless-code/codemap@${version}`;
   console.error(`codemap: this project pins ${version}; downloading it once…`);
-  const versions = versionsDir(),
-    cutoff = Date.now() - 86_400_000;
-  for (const name of existsSync(versions) ? readdirSync(versions) : []) {
-    if (!name.startsWith(".stage-") && !name.startsWith(".download-")) continue;
-    const path = join(versions, name);
-    try {
-      if (lstatSync(path).mtimeMs < cutoff)
-        rmSync(path, { recursive: true, force: true });
-    } catch {}
-  }
+  const versions = versionsDir();
+  cleanStaleDownloads(versions);
   const tmpRoot = join(versions, `.stage-${process.pid}`);
   const stage = join(tmpRoot, "app");
-  let failure: unknown = null,
-    result: Launch | null = null;
+  let failure: unknown = null;
+  let result: Launch | null = null;
   try {
-    mkdirSync(tmpRoot, { recursive: true });
-    const archivePath = join(tmpRoot, platform.file);
-    writeFileSync(archivePath, await fetchBytes(`${prefix}/${platform.file}`));
-    let expected: string | null = null;
-    for (const line of (await fetchBytes(`${prefix}/checksums.txt`))
-      .toString("utf8")
-      .split(/\r?\n/)) {
-      const parts = line.trim().split(/\s+/).filter(Boolean);
-      const name = parts[1]?.startsWith("*") ? parts[1].slice(1) : parts[1];
-      if (
-        parts.length >= 2 &&
-        name === platform.file &&
-        /^[0-9a-f]{64}$/i.test(parts[0])
-      ) {
-        expected = parts[0].toLowerCase();
-        break;
-      }
-    }
-    if (!expected)
-      throw new Error(`checksums.txt has no entry for ${platform.file}`);
-    const actual = createHash("sha256")
-      .update(readFileSync(archivePath))
-      .digest("hex");
-    if (actual !== expected)
-      throw new Error(
-        `checksum mismatch for ${platform.file} (expected ${expected}, got ${actual})`,
-      );
-    const members = execOut(tarBin, ["-tf", archivePath], {
-      maxBuffer: 64 * 1024 * 1024,
-    })
-      .split(/\r?\n/)
-      .filter((m) => m.length > 0);
-    const allowed = new Set([platform.binary, "LICENSE", "README.md", "lib"]);
-    const seen = new Set<string>();
-    for (const member of members) {
-      const top = member.split("/")[0].replace(/^\.\//, "");
-      const unsafe =
-        isAbsolute(member) ||
-        member.includes("\\") ||
-        /^[A-Za-z]:/.test(member) ||
-        member.split("/").includes("..") ||
-        !allowed.has(top);
-      if (unsafe) throw new Error(`archive has unexpected member: ${member}`);
-      seen.add(top);
-    }
-    for (const required of [platform.binary, "lib"])
-      if (!seen.has(required))
-        throw new Error(`archive does not contain ${required}`);
-    mkdirSync(stage, { recursive: true });
-    execOut(tarBin, ["-xf", archivePath, "-C", stage]);
-    const pending = [stage];
-    while (pending.length > 0) {
-      const dir = pending.pop() as string;
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name);
-        const stat = lstatSync(path);
-        if (stat.isDirectory()) pending.push(path);
-        else if (!stat.isFile())
-          throw new Error(`archive contains a link or special file: ${name}`);
-        else if (stat.nlink > 1)
-          throw new Error(`archive contains a file with hard links: ${name}`);
-      }
-    }
-    const staged = launchPaths(stage);
-    if (!existsSync(staged.node))
-      throw new Error("archive does not contain lib/runtime/node");
-    if (!existsSync(staged.entry))
-      throw new Error("archive does not contain lib/dist/index.mjs");
-    if (process.platform !== "win32") chmodSync(staged.node, 0o755);
-    const reported = execOut(staged.node, [staged.entry, "--version"], {
-      timeout: 15000,
-      env: { ...process.env, [PIN_ENV]: "1" },
-      runtimeStart: true,
-    }).trim();
-    if (reported !== version)
-      throw new Error(
-        `downloaded codemap reports version ${reported || "(empty)"}, expected ${version}`,
-      );
-    const targetDir = join(versions, version);
-    try {
-      renameSync(stage, targetDir);
-    } catch {
-      if (!launchIn(targetDir)) {
-        rmSync(targetDir, { recursive: true, force: true });
-        renameSync(stage, targetDir);
-      }
-    }
-    result = launchPaths(targetDir);
+    const archivePath = await downloadVerifiedArchive(
+      prefix,
+      platform.file,
+      tmpRoot,
+    );
+    checkArchiveMembers(archivePath, platform);
+    const staged = unpackArchive(archivePath, stage);
+    tryStagedVersion(staged, version);
+    result = moveIntoCache(stage, versions, version);
   } catch (err) {
     failure = err;
   }
@@ -289,8 +345,9 @@ async function fetchPinnedVersion(version: string, pinPath: string) {
     fail(
       `this project pins ${version}, but downloading it failed (${failure instanceof Error ? failure.message : String(failure)}); ${failureHint(failure, (failure as { runtimeStart?: boolean }).runtimeStart === true, version, pinPath)}`,
     );
-  return result as ReturnType<typeof launchPaths>;
+  return result as Launch;
 }
+
 function delegateToPinned(
   launch: Launch,
   version: string,
@@ -338,6 +395,7 @@ function delegateToPinned(
     });
   });
 }
+
 export async function runVersionPin(opts: {
   root: string;
   stateDir: string | undefined;

@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
@@ -75,8 +76,8 @@ function platformFile(version: string) {
 const fakeEntry = `
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-const guarded = process.env.CODEMAP_PIN_DEPTH !== undefined;
-if (guarded) delete process.env.CODEMAP_PIN_DEPTH;
+const guarded = process.env.CODEMAP_PIN_RESOLVED !== undefined;
+if (guarded) delete process.env.CODEMAP_PIN_RESOLVED;
 const v = "${pinVersion}";
 const a = process.argv.slice(2);
 if (a[0] === "--version" || a[0] === "-V" || a[0] === "version") {
@@ -242,12 +243,23 @@ async function startServer(releaseDir: string, delayMs = 0) {
   };
 }
 
+function cacheEnv(dir: string): Record<string, string> {
+  return process.platform === "win32"
+    ? { LOCALAPPDATA: dir }
+    : { XDG_CACHE_HOME: dir };
+}
 function cliEnv(overrides: Record<string, string>): Record<string, string> {
   const drop = new Set(["XDG_CACHE_HOME", "LOCALAPPDATA"]);
   const entries = Object.entries(process.env).filter(
     ([k, v]) => v !== undefined && !k.startsWith("CODEMAP_") && !drop.has(k),
   );
-  return { ...Object.fromEntries(entries), MARKER: "pin-env", ...overrides };
+  const fallback = cacheEnv(tmp("codemap-pin-default-cache-"));
+  return {
+    ...Object.fromEntries(entries),
+    MARKER: "pin-env",
+    ...fallback,
+    ...overrides,
+  };
 }
 
 async function runCli(
@@ -359,7 +371,7 @@ function writeShim(entryDir: string): string {
   const mainTs = join(repoRoot, "src", "cli", "main.ts");
   writeFileSync(
     entry,
-    `import { main } from "file://${mainTs}";\nawait main();\n`,
+    `import { main } from "${pathToFileURL(mainTs).href}";\nawait main();\n`,
   );
   return entry;
 }
@@ -369,19 +381,19 @@ const posixIt = process.platform === "win32" ? it.skip : it;
 describe("codemap version pin", () => {
   it("no pin and same-version pin run this version", async () => {
     const cache = tmp("codemap-pin-cache-");
-    const env = cliEnv({ XDG_CACHE_HOME: cache });
+    const env = cliEnv({ ...cacheEnv(cache) });
     for (const pin of [null, `  v${realVersion}\n`]) {
       const res = await runCli(["--version"], {
         cwd: makeProject(pin),
         env,
       });
-      expect(res.exitCode).toBe(0);
+      expect(res.exitCode, res.err).toBe(0);
       expect(res.out.trim()).toBe(realVersion);
     }
   }, 30000);
 
   it("bad pin files exit 1 and name the file", async () => {
-    const env = cliEnv({ XDG_CACHE_HOME: tmp("codemap-pin-cache-") });
+    const env = cliEnv(cacheEnv(tmp("codemap-pin-cache-")));
     for (const content of [
       "^1.2.3",
       "latest",
@@ -392,7 +404,7 @@ describe("codemap version pin", () => {
     ]) {
       const project = makeProject(content);
       const res = await runCli(["--version"], { cwd: project, env });
-      expect(res.exitCode).toBe(1);
+      expect(res.exitCode, res.err).toBe(1);
       expect(res.err).toContain(join(project, ".codemap", "version"));
       expect(res.out).toBe("");
     }
@@ -403,14 +415,14 @@ describe("codemap version pin", () => {
     const cache = tmp("codemap-pin-cache-");
     seedCache(cache, pinVersion);
     const env = cliEnv({
-      XDG_CACHE_HOME: cache,
+      ...cacheEnv(cache),
       CODEMAP_DOWNLOAD_URL: "http://127.0.0.1:1",
     });
     const version = await runCli(["--version"], { cwd: project, env });
-    expect(version.exitCode).toBe(0);
+    expect(version.exitCode, version.err).toBe(0);
     expect(version.out.trim()).toBe(pinVersion);
     const exit = await runCli(["__exit", "7"], { cwd: project, env });
-    expect(exit.exitCode).toBe(7);
+    expect(exit.exitCode, exit.err).toBe(7);
     expect(exit.out).toContain("fake-9.9.9");
     expect(exit.out).toContain("env:pin-env");
     const special = ["%auth%", "^x$", "a&b", "with space", '"quoted"'];
@@ -418,14 +430,14 @@ describe("codemap version pin", () => {
       cwd: project,
       env,
     });
-    expect(specialRun.exitCode).toBe(3);
+    expect(specialRun.exitCode, specialRun.err).toBe(3);
     for (const arg of special) expect(specialRun.out).toContain(arg);
     const cat = await runCli(["__cat"], {
       cwd: project,
       env,
       stdin: "hello-pin\n",
     });
-    expect(cat.exitCode).toBe(0);
+    expect(cat.exitCode, cat.err).toBe(0);
     expect(cat.out).toContain("hello-pin");
   }, 60000);
 
@@ -438,18 +450,18 @@ describe("codemap version pin", () => {
     writeFileSync(join(stateDir, "version"), pinVersion);
     const byFlag = await runCli(["--state-dir", stateDir, "--version"], {
       cwd: project,
-      env: cliEnv({ XDG_CACHE_HOME: cache }),
+      env: cliEnv({ ...cacheEnv(cache) }),
     });
-    expect(byFlag.exitCode).toBe(0);
+    expect(byFlag.exitCode, byFlag.err).toBe(0);
     expect(byFlag.out).toContain(`fake-${pinVersion}`);
 
     mkdirSync(join(project, ".codemap"), { recursive: true });
     writeFileSync(join(project, ".codemap", "version"), pinVersion);
     const byRoot = await runCli(["--version"], {
       cwd: tmp("codemap-pin-elsewhere-"),
-      env: cliEnv({ XDG_CACHE_HOME: cache, CODEMAP_ROOT: project }),
+      env: cliEnv({ ...cacheEnv(cache), CODEMAP_ROOT: project }),
     });
-    expect(byRoot.exitCode).toBe(0);
+    expect(byRoot.exitCode, byRoot.err).toBe(0);
     expect(byRoot.out.trim()).toBe(pinVersion);
   }, 60000);
 
@@ -462,10 +474,10 @@ describe("codemap version pin", () => {
     );
     const res = await runCli(["--version"], {
       cwd: project,
-      env: cliEnv({ XDG_CACHE_HOME: cache }),
+      env: cliEnv({ ...cacheEnv(cache) }),
       entry,
     });
-    expect(res.exitCode).toBe(0);
+    expect(res.exitCode, res.err).toBe(0);
     expect(res.out.trim()).toBe(realVersion);
   }, 30000);
 
@@ -476,7 +488,7 @@ describe("codemap version pin", () => {
     writeFileSync(join(pkg, ".codemap", "version"), pinVersion);
     const cache = tmp("codemap-pin-cache-");
     seedCache(cache, pinVersion);
-    const env = cliEnv({ XDG_CACHE_HOME: cache });
+    const env = cliEnv({ ...cacheEnv(cache) });
     const hoisted = writeShim(
       join(mono, "node_modules", "@stainless-code", "codemap", "dist"),
     );
@@ -485,7 +497,7 @@ describe("codemap version pin", () => {
       env,
       entry: hoisted,
     });
-    expect(hoistedRun.exitCode).toBe(0);
+    expect(hoistedRun.exitCode, hoistedRun.err).toBe(0);
     expect(hoistedRun.out.trim()).toBe(realVersion);
 
     const globalDir = tmp("codemap-pin-global-");
@@ -504,7 +516,7 @@ describe("codemap version pin", () => {
       env,
       entry: globalEntry,
     });
-    expect(globalRun.exitCode).toBe(0);
+    expect(globalRun.exitCode, globalRun.err).toBe(0);
     expect(globalRun.out.trim()).toBe(pinVersion);
   }, 60000);
 
@@ -518,11 +530,11 @@ describe("codemap version pin", () => {
     mkdirSync(join(seededVersions, ".stage-fresh"), { recursive: true });
     const server = await startServer(makeReleaseDir());
     const env = cliEnv({
-      XDG_CACHE_HOME: cache,
+      ...cacheEnv(cache),
       CODEMAP_DOWNLOAD_URL: server.url,
     });
     const first = await runCli(["--version"], { cwd: project, env });
-    expect(first.exitCode).toBe(0);
+    expect(first.exitCode, first.err).toBe(0);
     expect(first.out.trim()).toBe(pinVersion);
     expect(first.err).toContain(
       `codemap: this project pins ${pinVersion}; downloading it once…`,
@@ -533,7 +545,7 @@ describe("codemap version pin", () => {
     expect(cacheLeftovers(cache)).toEqual([".stage-fresh"]);
     server.stop();
     const second = await runCli(["--version"], { cwd: project, env });
-    expect(second.exitCode).toBe(0);
+    expect(second.exitCode, second.err).toBe(0);
     expect(second.out.trim()).toBe(pinVersion);
     expect(second.err).not.toContain("downloading");
   }, 60000);
@@ -543,7 +555,7 @@ describe("codemap version pin", () => {
     const cache = tmp("codemap-pin-cache-");
     const server = await startServer(makeReleaseDir(), 400);
     const env = cliEnv({
-      XDG_CACHE_HOME: cache,
+      ...cacheEnv(cache),
       CODEMAP_DOWNLOAD_URL: server.url,
     });
     const [a, b] = await Promise.all([
@@ -552,7 +564,7 @@ describe("codemap version pin", () => {
     ]);
     server.stop();
     for (const res of [a, b]) {
-      expect(res.exitCode).toBe(0);
+      expect(res.exitCode, res.err).toBe(0);
       expect(res.out.trim()).toBe(pinVersion);
     }
     expect(existsSync(cacheEntryPath(cache, pinVersion))).toBe(true);
@@ -564,12 +576,12 @@ describe("codemap version pin", () => {
     const bad = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: badCache,
+        ...cacheEnv(badCache),
         CODEMAP_DOWNLOAD_URL: badServer.url,
       }),
     });
     badServer.stop();
-    expect(bad.exitCode).toBe(1);
+    expect(bad.exitCode, bad.err).toBe(1);
     expect(bad.err).toContain("checksum");
     expect(bad.out).toBe("");
     expect(existsSync(cacheEntryPath(badCache, pinVersion))).toBe(false);
@@ -580,12 +592,12 @@ describe("codemap version pin", () => {
     const missing = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: emptyCache,
+        ...cacheEnv(emptyCache),
         CODEMAP_DOWNLOAD_URL: emptyServer.url,
       }),
     });
     emptyServer.stop();
-    expect(missing.exitCode).toBe(1);
+    expect(missing.exitCode, missing.err).toBe(1);
     expect(missing.err).toContain(`pins ${pinVersion}`);
     expect(missing.err).toContain(
       `npm i -D @stainless-code/codemap@${pinVersion}`,
@@ -600,12 +612,12 @@ describe("codemap version pin", () => {
     const member = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: memberCache,
+        ...cacheEnv(memberCache),
         CODEMAP_DOWNLOAD_URL: memberServer.url,
       }),
     });
     memberServer.stop();
-    expect(member.exitCode).toBe(1);
+    expect(member.exitCode, member.err).toBe(1);
     expect(member.err).toContain("unexpected");
     expect(existsSync(cacheEntryPath(memberCache, pinVersion))).toBe(false);
     expect(cacheLeftovers(memberCache)).toEqual([]);
@@ -615,13 +627,13 @@ describe("codemap version pin", () => {
     const slow = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: slowCache,
+        ...cacheEnv(slowCache),
         CODEMAP_DOWNLOAD_URL: slowServer.url,
         CODEMAP_DOWNLOAD_TIMEOUT_MS: "300",
       }),
     });
     slowServer.stop();
-    expect(slow.exitCode).toBe(1);
+    expect(slow.exitCode, slow.err).toBe(1);
     expect(slow.err).toContain("timed out");
     expect(slow.err).toContain("CODEMAP_DOWNLOAD_TIMEOUT_MS");
     expect(slow.out).toBe("");
@@ -635,12 +647,12 @@ describe("codemap version pin", () => {
       const musl = await runCli(["--version"], {
         cwd: makeProject(pinVersion),
         env: cliEnv({
-          XDG_CACHE_HOME: muslCache,
+          ...cacheEnv(muslCache),
           CODEMAP_DOWNLOAD_URL: muslServer.url,
         }),
       });
       muslServer.stop();
-      expect(musl.exitCode).toBe(1);
+      expect(musl.exitCode, musl.err).toBe(1);
       if (process.platform === "linux") {
         expect(musl.err).toContain("glibc");
       }
@@ -656,12 +668,12 @@ describe("codemap version pin", () => {
     const corrupt = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: corruptCache,
+        ...cacheEnv(corruptCache),
         CODEMAP_DOWNLOAD_URL: corruptServer.url,
       }),
     });
     corruptServer.stop();
-    expect(corrupt.exitCode).toBe(1);
+    expect(corrupt.exitCode, corrupt.err).toBe(1);
     expect(failureLines(corrupt.err)).toHaveLength(1);
     expect(cacheLeftovers(corruptCache)).toEqual([]);
 
@@ -672,12 +684,12 @@ describe("codemap version pin", () => {
     const noisy = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: noisyCache,
+        ...cacheEnv(noisyCache),
         CODEMAP_DOWNLOAD_URL: noisyServer.url,
       }),
     });
     noisyServer.stop();
-    expect(noisy.exitCode).toBe(1);
+    expect(noisy.exitCode, noisy.err).toBe(1);
     expect(noisy.err).toContain("line one");
     expect(failureLines(noisy.err)).toHaveLength(1);
     expect(cacheLeftovers(noisyCache)).toEqual([]);
@@ -690,12 +702,12 @@ describe("codemap version pin", () => {
       const slash = await runCli(["--version"], {
         cwd: makeProject(pinVersion),
         env: cliEnv({
-          XDG_CACHE_HOME: slashCache,
+          ...cacheEnv(slashCache),
           CODEMAP_DOWNLOAD_URL: slashServer.url,
         }),
       });
       slashServer.stop();
-      expect(slash.exitCode).toBe(1);
+      expect(slash.exitCode, slash.err).toBe(1);
       expect(slash.err).toContain("unexpected");
       expect(cacheLeftovers(slashCache)).toEqual([]);
 
@@ -704,13 +716,13 @@ describe("codemap version pin", () => {
       const noTar = await runCli(["--version"], {
         cwd: makeProject(pinVersion),
         env: cliEnv({
-          XDG_CACHE_HOME: noTarCache,
+          ...cacheEnv(noTarCache),
           CODEMAP_DOWNLOAD_URL: noTarServer.url,
           PATH: "/nonexistent-pin-test",
         }),
       });
       noTarServer.stop();
-      expect(noTar.exitCode).toBe(1);
+      expect(noTar.exitCode, noTar.err).toBe(1);
       expect(noTar.err).not.toContain("glibc");
       expect(noTar.err).toContain("npm i -D");
       expect(failureLines(noTar.err)).toHaveLength(1);
@@ -726,13 +738,13 @@ describe("codemap version pin", () => {
     const res = await runCli(["--root", rootProject, "--version"], {
       cwd: cwdProject,
       env: cliEnv({
-        XDG_CACHE_HOME: cache,
+        ...cacheEnv(cache),
         CODEMAP_DOWNLOAD_URL: server.url,
         FAKE_READ_PIN: "1",
       }),
     });
     server.stop();
-    expect(res.exitCode).toBe(0);
+    expect(res.exitCode, res.err).toBe(0);
     expect(res.out).toContain(`fake-${pinVersion}`);
   }, 60000);
 
@@ -742,12 +754,12 @@ describe("codemap version pin", () => {
     const res = await runCli(["__grandchild"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: cache,
+        ...cacheEnv(cache),
         FAKE_GRANDCHILD_BUN: bunBin,
         FAKE_GRANDCHILD_ENTRY: indexTs,
       }),
     });
-    expect(res.exitCode).toBe(0);
+    expect(res.exitCode, res.err).toBe(0);
     expect(res.out).toContain(`grandchild:${pinVersion}`);
   }, 60000);
 
@@ -762,7 +774,7 @@ describe("codemap version pin", () => {
           cwd: project,
           env: cliEnv({ HOME: home, XDG_CACHE_HOME: xdg }),
         });
-        expect(res.exitCode).toBe(0);
+        expect(res.exitCode, res.err).toBe(0);
         expect(res.out.trim()).toBe(pinVersion);
       }
       expect(
@@ -788,12 +800,12 @@ describe("codemap version pin", () => {
     const res = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
       env: cliEnv({
-        XDG_CACHE_HOME: cache,
+        ...cacheEnv(cache),
         CODEMAP_DOWNLOAD_URL: server.url,
       }),
     });
     server.stop();
-    expect(res.exitCode).toBe(0);
+    expect(res.exitCode, res.err).toBe(0);
     expect(res.out.trim()).toBe(pinVersion);
     expect(cacheLeftovers(cache)).toEqual([]);
   }, 60000);
@@ -820,7 +832,7 @@ describe("codemap version pin", () => {
         stderr: "pipe",
         stdin: "ignore",
         env: cliEnv({
-          XDG_CACHE_HOME: cache,
+          ...cacheEnv(cache),
           FAKE_BUN: bunBin,
           FAKE_ENTRY: indexTs,
           FAKE_MARKER_FILE: marker,
@@ -861,9 +873,9 @@ describe("codemap version pin", () => {
       seedCache(cache, pinVersion);
       const mcp = await startMcp({
         cwd: makeProject(pinVersion),
-        env: cliEnv({ XDG_CACHE_HOME: cache }),
+        env: cliEnv({ ...cacheEnv(cache) }),
       });
-      expect(await mcp.kill("SIGINT")).toBe(42);
+      expect(await mcp.kill("SIGINT"), mcp.output()).toBe(42);
       expect(mcp.output()).toContain("ints:1");
     },
     60000,
@@ -882,7 +894,7 @@ describe("codemap version pin", () => {
       writeFileSync(intFile, "");
       const child = spawn("script", scriptArgs, {
         cwd: makeProject(pinVersion),
-        env: cliEnv({ XDG_CACHE_HOME: cache, FAKE_INT_FILE: intFile }),
+        env: cliEnv({ ...cacheEnv(cache), FAKE_INT_FILE: intFile }),
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -942,12 +954,12 @@ describe("codemap version pin", () => {
       const mcp = await startMcp({
         cwd: makeProject(pinVersion),
         env: cliEnv({
-          XDG_CACHE_HOME: cache,
+          ...cacheEnv(cache),
           CODEMAP_DOWNLOAD_URL: server.url,
         }),
       });
       expect(mcp.ready.startsWith("fake-9.9.9 mcp-ready")).toBe(true);
-      expect(await mcp.kill()).toBe(42);
+      expect(await mcp.kill(), mcp.output()).toBe(42);
       expect(await mcp.stderr()).toContain("downloading it once");
       server.stop();
     },
@@ -966,9 +978,9 @@ it.skipIf(process.platform !== "win32")(
     writeFileSync(join(seed, "lib", "dist", "index.mjs"), fakeEntry);
     const res = await runCli(["--version"], {
       cwd: makeProject(pinVersion),
-      env: cliEnv({ LOCALAPPDATA: cache }),
+      env: cliEnv({ ...cacheEnv(cache) }),
     });
-    expect(res.exitCode).toBe(0);
+    expect(res.exitCode, res.err).toBe(0);
     expect(res.out.trim()).toBe(pinVersion);
   },
   30000,
