@@ -13,6 +13,14 @@ import {
   readIndexFingerprint,
 } from "./index-fingerprint";
 
+/** Whether a refresh can only be a full rebuild, whatever changed on disk. */
+export function needsFullRebuild(
+  db: CodemapDatabase,
+  context: IndexContext,
+): boolean {
+  return inspectInputs(db, context) === undefined;
+}
+
 export function inspectIndex(
   db: CodemapDatabase,
   context: IndexContext,
@@ -20,10 +28,8 @@ export function inspectIndex(
   return inspectChanges(db, context).mode;
 }
 
-function inspectChanges(
-  db: CodemapDatabase,
-  { config }: IndexContext,
-): { mode?: "full" | "incremental"; filesChanged?: boolean } {
+/** `undefined` when only a full rebuild can bring the index up to date. */
+function inspectInputs(db: CodemapDatabase, { config }: IndexContext) {
   if (
     schemaNeedsRebuild(db) ||
     !db
@@ -34,7 +40,7 @@ function inspectChanges(
     getMeta(db, "schema_version") === undefined ||
     getMeta(db, "last_indexed_commit") === undefined
   ) {
-    return { mode: "full" };
+    return undefined;
   }
 
   const previous = readIndexFingerprint(db);
@@ -50,9 +56,19 @@ function inspectChanges(
   // re-syncs the module resolver from that same snapshot before resolving
   // imports, so the `resolved_path` values match the fingerprint that is
   // persisted.
-  if (previous?.extraction !== current.extraction) return { mode: "full" };
+  if (previous?.extraction !== current.extraction) return undefined;
+  return { previous, current, tree };
+}
 
-  const diff = getChangedFiles(db, config, tree);
+function inspectChanges(
+  db: CodemapDatabase,
+  context: IndexContext,
+): { mode?: "full" | "incremental"; filesChanged?: boolean } {
+  const inputs = inspectInputs(db, context);
+  if (inputs === undefined) return { mode: "full" };
+  const { previous, current, tree } = inputs;
+
+  const diff = getChangedFiles(db, context.config, tree);
   if (diff === null) return { mode: "full" };
   const filesChanged = diff.changed.length > 0 || diff.deleted.length > 0;
   if (

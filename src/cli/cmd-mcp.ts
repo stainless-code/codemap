@@ -167,7 +167,10 @@ The server stays running until the MCP client disconnects (stdin EOF,
 stdout broken pipe, parent process exit, or SIGINT/SIGTERM). There is
 no idle timeout — silence without tool calls does not exit the process
 (the IDE host would not reliably respawn it mid-session). With --watch,
-the file watcher starts before connect and is drained before exit.
+the file watcher is drained before exit.
+
+The server answers at once and indexes in the background. A call that needs
+the index waits up to 20 seconds for it, then says that it is being built.
 `);
 }
 
@@ -198,4 +201,6 @@ export async function runMcpCmd(opts: {
     watch,
     debounceMs: opts.debounceMs,
   });
+  // The file watchers are still open and would keep the process alive.
+  process.exit();
 }

@@ -7,6 +7,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { markFullCoverage } from "./index-coverage";
 import { enrichQueryError } from "./query-errors";
 import { handleQuery, handleQueryRecipe } from "./tool-handlers";
 
@@ -85,6 +86,7 @@ for (const c of cases) {
     if (c.built) {
       const db = openDb();
       createTables(db);
+      markFullCoverage(db);
       closeDb(db);
     }
     const args = c.recipe ? ["--recipe", c.recipe] : [c.sql!];
@@ -123,6 +125,7 @@ for (const c of cases) {
 it("sends an index built before rule packs to `codemap` instead of `codemap schema`", async () => {
   const db = openDb();
   createTables(db);
+  markFullCoverage(db);
   // Same SCHEMA_VERSION, no rule-pack tables: `schemaNeedsRebuild` says the
   // index is current, so `--no-auto-index` reads it as-is.
   db.run("DROP TABLE banned_import_rules");

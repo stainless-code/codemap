@@ -64,9 +64,25 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 
 MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/recipes/affected-tests#pick-tests-in-ci).
 
-The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` then warns when the refresh check says the index is stale (including uncommitted edits) and refuses a missing index with the `codemap --full` / config way out. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
+The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. The other tools rebuild an index that is missing, unfinished or from another codemap version before they answer. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` then warns when the refresh check says the index is stale (including uncommitted edits) and refuses a missing index with the `codemap --full` / config way out. Every tool refuses an unusable index with a hint to run `codemap --full`. The watcher then keeps a usable index up to date but never builds one. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
 
 When the query indexes files, `index_freshness.auto_indexed` includes the `mode`, number of files indexed (`files`), and `elapsed_ms`. For MCP, array and formatted responses carry this metadata in the `@codemap/index_freshness` content block when there is something to report (`gate` omits it on a current index). HTTP returns array results directly and includes `index_freshness` in object results such as query summaries and gate envelopes when that metadata applies; on a current `gate` envelope there is no extra key, so it still matches `codemap gate --json`. When indexing runs, HTTP sets `X-Codemap-Auto-Indexed` to the JSON-encoded indexing report on array, object, and formatted responses.
+
+### While the index is being built
+
+`codemap mcp` and `codemap serve` answer at once: `initialize`, the tool list, resources that need no index, and HTTP `/health`, `/tools` and `/resources` don't wait for indexing. The first index run goes on in the background.
+
+A call that needs the index waits for it, up to 20 seconds. If the index isn't ready by then, the call returns an error like this one:
+
+```text
+The index is being built: 3500 of 6105 files after 21 s. Repeat the same call in a few seconds.
+```
+
+Over HTTP the status is `503` with a `Retry-After` header. A call that returned this error changed nothing. If the index can't be built, the error says why.
+
+One case still blocks the server: `audit` and `gate` with a `base` index that commit inside the server process the first time, and other requests wait until this is done.
+
+No call reads a half-built index, also not when you run `codemap --full` in a terminal while a server is running. It reads the previous index or waits for the new one.
 
 Baselines workflow: [Audit & baselines](/guides/audit-baselines). Apply: [Apply](/guides/apply). Coverage: [Coverage & churn](/guides/coverage-churn).
 

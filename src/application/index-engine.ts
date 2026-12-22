@@ -74,7 +74,7 @@ import {
   isEphemeralMode,
   isPathExcluded,
 } from "../runtime";
-import { parseFilesParallel } from "../worker-pool";
+import { ParseWorkers, parseFilesParallel } from "../worker-pool";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
   createBindingResolveScope,
@@ -104,6 +104,7 @@ import {
   resolveTypeHeritage,
   expandHeritageResolveScope,
 } from "./heritage-resolver";
+import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -719,6 +720,24 @@ function resolveIndexedReExport(
   return target && indexedPaths.has(target) ? target : null;
 }
 
+const PROGRESS_EVERY_FILES = 250;
+
+/** Files a full rebuild parses and inserts before it frees them. */
+const REBUILD_BATCH_FILES = 1000;
+
+/**
+ * Edges are written before every file has been read, so an importer can point at
+ * a file that turns out to be unreadable and has no row.
+ */
+function dropEdgesToMissingFiles(db: CodemapDatabase): void {
+  db.run(
+    "DELETE FROM dependencies WHERE to_path NOT IN (SELECT path FROM files)",
+  );
+  db.run(
+    "UPDATE exports SET re_export_resolved_path = NULL WHERE re_export_resolved_path NOT IN (SELECT path FROM files)",
+  );
+}
+
 /**
  * The caller opens the transaction. A nested one would be a savepoint, and
  * while that is open SQLite takes milliseconds for each JSX element, because
@@ -729,206 +748,198 @@ function insertParsedResults(
   results: ParsedFile[],
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
+  progress = { done: 0, total: results.length },
 ) {
   let indexed = 0;
   const unreadable: UnreadableFile[] = [];
 
-  const insertAll = () => {
-    for (const parsed of results) {
-      if (parsed.error) {
-        // The file stays out of the index (its old rows were deleted by
-        // the caller) and is retried next run; say so once per run below.
-        // Vanished mid-run files and directories are not reported.
-        const reason = parsed.readError;
-        if (reason !== undefined && isUnreadableReason(reason)) {
-          unreadable.push({ file_path: parsed.relPath, reason });
+  for (const [index, parsed] of results.entries()) {
+    if (index % PROGRESS_EVERY_FILES === 0) {
+      reportIndexProgress(stateDir, {
+        done: progress.done + index,
+        total: progress.total,
+      });
+    }
+    if (parsed.error) {
+      // The file stays out of the index (its old rows were deleted by
+      // the caller) and is retried next run; say so once per run below.
+      // Vanished mid-run files and directories are not reported.
+      const reason = parsed.readError;
+      if (reason !== undefined && isUnreadableReason(reason)) {
+        unreadable.push({ file_path: parsed.relPath, reason });
+      }
+      continue;
+    }
+
+    if (parsed.parseError) {
+      reportParseError(
+        stateDir,
+        parsed.relPath,
+        "parser threw: " + parsed.parseError,
+      );
+    }
+
+    if (parsed.hasSideEffects) {
+      parsed.fileRow.has_side_effects = parsed.hasSideEffects;
+    }
+
+    insertFile(db, parsed.fileRow);
+    const diagnostics = parsed.parseErrors ?? [];
+    if (diagnostics.length > 0) {
+      reportParseError(
+        stateDir,
+        parsed.relPath,
+        "syntax error: " + diagnostics[0].message,
+      );
+      insertParseErrors(db, diagnostics);
+    }
+    if (parsed.parseError) {
+      insertParseErrors(db, [
+        {
+          file_path: parsed.relPath,
+          line: 0,
+          column: 0,
+          message: "parser threw: " + parsed.parseError,
+        },
+      ]);
+    }
+
+    if (parsed.content !== undefined) {
+      // Plain insert: this path has no row yet. A full rebuild starts empty,
+      // and an incremental run called `deleteFileData` first. A delete here
+      // would read the text of every file inserted so far.
+      insertSourceFts(db, parsed.fileRow.path, parsed.content);
+    }
+
+    // Opt-in clone detection: the worker only emits a stream when
+    // `clones.enabled`, so this write is unreachable on a default run.
+    if (clones.enabled && parsed.cloneTokens !== undefined) {
+      cacheCloneTokenStream(
+        db,
+        parsed.fileRow.content_hash,
+        clones.mode,
+        parsed.cloneTokens,
+      );
+    }
+
+    try {
+      if (parsed.category === "text") {
+        if (parsed.markers?.length) insertMarkers(db, parsed.markers);
+      } else if (parsed.category === "css") {
+        if (parsed.cssVariables?.length) {
+          insertCssVariables(db, parsed.cssVariables);
         }
-        continue;
-      }
+        if (parsed.cssClasses?.length) {
+          insertCssClasses(db, parsed.cssClasses);
+        }
+        if (parsed.cssKeyframes?.length) {
+          insertCssKeyframes(db, parsed.cssKeyframes);
+        }
+        if (parsed.markers?.length) insertMarkers(db, parsed.markers);
 
-      if (parsed.parseError) {
-        reportParseError(
-          stateDir,
-          parsed.relPath,
-          "parser threw: " + parsed.parseError,
-        );
-      }
+        {
+          const cssImportRows = cssImportRowsFor(parsed.relPath, parsed);
+          const deps = resolver.resolveImports(
+            join(root, parsed.relPath),
+            cssImportRows,
+            indexedPaths,
+          );
+          if (cssImportRows.length) insertImports(db, cssImportRows);
+          if (deps.length) insertDependencies(db, deps);
+        }
+      } else {
+        const absPath = join(root, parsed.relPath);
+        const symbolIdFloor = maxSymbolId(db);
+        if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
 
-      if (parsed.hasSideEffects) {
-        parsed.fileRow.has_side_effects = parsed.hasSideEffects;
-      }
-
-      insertFile(db, parsed.fileRow);
-      const diagnostics = parsed.parseErrors ?? [];
-      if (diagnostics.length > 0) {
-        reportParseError(
-          stateDir,
-          parsed.relPath,
-          "syntax error: " + diagnostics[0].message,
-        );
-        insertParseErrors(db, diagnostics);
-      }
-      if (parsed.parseError) {
-        insertParseErrors(db, [
-          {
-            file_path: parsed.relPath,
-            line: 0,
-            column: 0,
-            message: "parser threw: " + parsed.parseError,
-          },
-        ]);
-      }
-
-      if (parsed.content !== undefined) {
-        // Plain insert: this path has no row yet. A full rebuild starts empty,
-        // and an incremental run called `deleteFileData` first. A delete here
-        // would read the text of every file inserted so far.
-        insertSourceFts(db, parsed.fileRow.path, parsed.content);
-      }
-
-      // Opt-in clone detection: the worker only emits a stream when
-      // `clones.enabled`, so this write is unreachable on a default run.
-      if (clones.enabled && parsed.cloneTokens !== undefined) {
-        cacheCloneTokenStream(
-          db,
-          parsed.fileRow.content_hash,
-          clones.mode,
-          parsed.cloneTokens,
-        );
-      }
-
-      try {
-        if (parsed.category === "text") {
-          if (parsed.markers?.length) insertMarkers(db, parsed.markers);
-        } else if (parsed.category === "css") {
-          if (parsed.cssVariables?.length) {
-            insertCssVariables(db, parsed.cssVariables);
-          }
-          if (parsed.cssClasses?.length) {
-            insertCssClasses(db, parsed.cssClasses);
-          }
-          if (parsed.cssKeyframes?.length) {
-            insertCssKeyframes(db, parsed.cssKeyframes);
-          }
-          if (parsed.markers?.length) insertMarkers(db, parsed.markers);
-
-          {
-            const cssImportRows = cssImportRowsFor(parsed.relPath, parsed);
-            const deps = resolver.resolveImports(
-              join(root, parsed.relPath),
-              cssImportRows,
-              indexedPaths,
+        const deps: DependencyRow[] = [];
+        if (parsed.imports?.length || parsed.importSpecifiers?.length) {
+          if (parsed.imports?.length) {
+            deps.push(
+              ...resolver.resolveImports(absPath, parsed.imports, indexedPaths),
             );
-            if (cssImportRows.length) insertImports(db, cssImportRows);
-            if (deps.length) insertDependencies(db, deps);
           }
-        } else {
-          const absPath = join(root, parsed.relPath);
-          const symbolIdFloor = maxSymbolId(db);
-          if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
+          insertImportsWithSpecifiers(
+            db,
+            parsed.imports ?? [],
+            parsed.importSpecifiers ?? [],
+          );
+        }
+        if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
+        if (parsed.references?.length) insertReferences(db, parsed.references);
+        if (parsed.fileMetrics) insertFileMetrics(db, [parsed.fileMetrics]);
+        if (parsed.functionParams?.length)
+          insertFunctionParams(db, parsed.functionParams);
+        if (parsed.runtimeMarkers?.length)
+          insertRuntimeMarkers(db, parsed.runtimeMarkers);
+        if (parsed.testSuites?.length) insertTestSuites(db, parsed.testSuites);
 
-          const deps: DependencyRow[] = [];
-          if (parsed.imports?.length || parsed.importSpecifiers?.length) {
-            if (parsed.imports?.length) {
-              deps.push(
-                ...resolver.resolveImports(
-                  absPath,
-                  parsed.imports,
-                  indexedPaths,
-                ),
+        if (parsed.exports?.length) {
+          const targets = new Map<string, string | null>();
+          for (const row of parsed.exports) {
+            const source = row.re_export_source;
+            if (row.is_re_export !== 1 || !source) continue;
+            if (!targets.has(source)) {
+              targets.set(
+                source,
+                resolveIndexedReExport(absPath, source, indexedPaths, resolver),
               );
             }
-            insertImportsWithSpecifiers(
-              db,
-              parsed.imports ?? [],
-              parsed.importSpecifiers ?? [],
-            );
+            row.re_export_resolved_path = targets.get(source) ?? null;
           }
-          if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
-          if (parsed.references?.length)
-            insertReferences(db, parsed.references);
-          if (parsed.fileMetrics) insertFileMetrics(db, [parsed.fileMetrics]);
-          if (parsed.functionParams?.length)
-            insertFunctionParams(db, parsed.functionParams);
-          if (parsed.runtimeMarkers?.length)
-            insertRuntimeMarkers(db, parsed.runtimeMarkers);
-          if (parsed.testSuites?.length)
-            insertTestSuites(db, parsed.testSuites);
-
-          if (parsed.exports?.length) {
-            const targets = new Map<string, string | null>();
-            for (const row of parsed.exports) {
-              const source = row.re_export_source;
-              if (row.is_re_export !== 1 || !source) continue;
-              if (!targets.has(source)) {
-                targets.set(
-                  source,
-                  resolveIndexedReExport(
-                    absPath,
-                    source,
-                    indexedPaths,
-                    resolver,
-                  ),
-                );
-              }
-              row.re_export_resolved_path = targets.get(source) ?? null;
+          for (const target of targets.values()) {
+            if (target && target !== parsed.relPath) {
+              deps.push({ from_path: parsed.relPath, to_path: target });
             }
-            for (const target of targets.values()) {
-              if (target && target !== parsed.relPath) {
-                deps.push({ from_path: parsed.relPath, to_path: target });
-              }
-            }
-            insertExports(db, parsed.exports);
           }
-          if (deps.length) insertDependencies(db, deps);
-          if (parsed.components?.length) {
-            insertComponents(db, parsed.components);
-          }
-          if (parsed.markers?.length) insertMarkers(db, parsed.markers);
-          if (parsed.typeMembers?.length) {
-            insertTypeMembers(db, parsed.typeMembers);
-          }
-          if (parsed.typeHeritage?.length) {
-            insertTypeHeritage(db, parsed.typeHeritage);
-          }
-          if (parsed.calls?.length) insertCalls(db, parsed.calls);
-          const dynamicRows = persistDynamicImports(
-            db,
-            absPath,
-            parsed.dynamicImports,
-            resolver,
-          );
-          const dynamicDeps: DependencyRow[] = [];
-          for (const row of dynamicRows) {
-            if (row.source_kind !== "literal" || !row.resolved_path) continue;
-            if (row.resolved_path === parsed.relPath) continue;
-            if (!indexedPaths.has(row.resolved_path)) continue;
-            dynamicDeps.push({
-              from_path: parsed.relPath,
-              to_path: row.resolved_path,
-              kind: "dynamic",
-            });
-          }
-          if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
-          persistTierSubstrate(db, parsed.relPath, parsed, symbolIdFloor);
+          insertExports(db, parsed.exports);
         }
-        if (parsed.suppressions?.length)
-          insertSuppressions(db, parsed.suppressions);
-      } catch (err) {
-        reportParseError(
-          stateDir,
-          parsed.relPath,
-          err instanceof Error ? err.message : String(err),
+        if (deps.length) insertDependencies(db, deps);
+        if (parsed.components?.length) {
+          insertComponents(db, parsed.components);
+        }
+        if (parsed.markers?.length) insertMarkers(db, parsed.markers);
+        if (parsed.typeMembers?.length) {
+          insertTypeMembers(db, parsed.typeMembers);
+        }
+        if (parsed.typeHeritage?.length) {
+          insertTypeHeritage(db, parsed.typeHeritage);
+        }
+        if (parsed.calls?.length) insertCalls(db, parsed.calls);
+        const dynamicRows = persistDynamicImports(
+          db,
+          absPath,
+          parsed.dynamicImports,
+          resolver,
         );
+        const dynamicDeps: DependencyRow[] = [];
+        for (const row of dynamicRows) {
+          if (row.source_kind !== "literal" || !row.resolved_path) continue;
+          if (row.resolved_path === parsed.relPath) continue;
+          if (!indexedPaths.has(row.resolved_path)) continue;
+          dynamicDeps.push({
+            from_path: parsed.relPath,
+            to_path: row.resolved_path,
+            kind: "dynamic",
+          });
+        }
+        if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
+        persistTierSubstrate(db, parsed.relPath, parsed, symbolIdFloor);
       }
-
-      indexed++;
+      if (parsed.suppressions?.length)
+        insertSuppressions(db, parsed.suppressions);
+    } catch (err) {
+      reportParseError(
+        stateDir,
+        parsed.relPath,
+        err instanceof Error ? err.message : String(err),
+      );
     }
-  };
 
-  insertAll();
-  warnUnreadableFiles(unreadable);
-  return indexed;
+    indexed++;
+  }
+
+  return { indexed, unreadable };
 }
 
 export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
@@ -984,6 +995,8 @@ export async function indexFiles(
     deletedPaths?: string[];
     /** `--discard-legacy-churn`: drop pre-#380 churn rows the refresh cannot rewrite. */
     discardLegacyChurn?: boolean;
+    /** Test hook for the batch size of a full rebuild. */
+    batchFiles?: number;
   },
   context = runtimeIndexContext(),
 ): Promise<IndexRunStats> {
@@ -1014,11 +1027,6 @@ export async function indexFiles(
     });
     dropAll(db);
     createTables(db);
-    db.run("PRAGMA synchronous = OFF");
-    db.run("PRAGMA foreign_keys = OFF");
-    // WAL is pure overhead during full rebuild — recovery is "rerun --full"
-    // (rebuild starts with another dropAll). Restored post-bindings phase.
-    db.run("PRAGMA journal_mode = OFF");
     // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
     // next run's toggle-change detection has a reference point.
     setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
@@ -1048,30 +1056,62 @@ export async function indexFiles(
   let bindingScopePaths: string[] | undefined;
 
   if (fullRebuild) {
-    const parseStart = performance.now();
-    const results = await parseFilesParallel(safeFilePaths, config);
-    parseMs = performance.now() - parseStart;
-    parseFailures = countParseFailures(results);
-    // relPath is always POSIX-normalized ASCII (toRelativePosix upstream); byte order suffices
-    // for architecture.md § Sorted inserts' B-tree locality and skips the Intl-collator tax.
-    results.sort((a, b) =>
-      a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
-    );
-    if (wantPerformance) {
-      slowest = results
-        .filter((r) => typeof r.parseMs === "number")
-        .map((r) => ({ path: r.relPath, parse_ms: Math.round(r.parseMs!) }))
-        .sort((a, b) => b.parse_ms - a.parse_ms)
-        .slice(0, 10);
+    // Inserting in path order keeps B-tree pages local (architecture.md §
+    // Sorted inserts). Paths are POSIX-normalized, so byte order suffices.
+    const paths = [...safeFilePaths].sort();
+    const total = paths.length;
+    const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
+    const workers = new ParseWorkers();
+    const parseBatch = (start: number) => {
+      const batch = parseFilesParallel(
+        paths.slice(start, start + batchFiles),
+        config,
+        workers,
+      );
+      // An insert that throws leaves this promise without a reader.
+      batch.catch(() => {});
+      return batch;
+    };
+    const unreadable: UnreadableFile[] = [];
+    reportIndexProgress(config.stateDir, { done: 0, total });
+    try {
+      // The workers parse the next batch while this one is inserted, so at most
+      // two batches are in memory.
+      let parsing = parseBatch(0);
+      for (let start = 0; start < total; start += batchFiles) {
+        const parseStart = performance.now();
+        const results = await parsing;
+        parseMs += performance.now() - parseStart;
+        if (start + batchFiles < total) {
+          parsing = parseBatch(start + batchFiles);
+        }
+        results.sort((a, b) =>
+          a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
+        );
+        parseFailures += countParseFailures(results);
+        if (wantPerformance) {
+          for (const { relPath, parseMs } of results) {
+            if (parseMs === undefined) continue;
+            slowest.push({ path: relPath, parse_ms: Math.round(parseMs) });
+          }
+        }
+        const insertStart = performance.now();
+        const inserted = db.transaction(() =>
+          insertParsedResults(db, results, indexedPaths, context, {
+            done: start,
+            total,
+          }),
+        )();
+        indexed += inserted.indexed;
+        unreadable.push(...inserted.unreadable);
+        insertMs += performance.now() - insertStart;
+      }
+    } finally {
+      workers.dispose();
     }
-    for (const parsed of results) {
-      if (parsed.error) indexedPaths.delete(parsed.relPath);
-    }
-    const insertStart = performance.now();
-    indexed = db.transaction(() =>
-      insertParsedResults(db, results, indexedPaths, context),
-    )();
-    insertMs = performance.now() - insertStart;
+    if (indexed < total) dropEdgesToMissingFiles(db);
+    warnUnreadableFiles(unreadable);
+    slowest = slowest.sort((a, b) => b.parse_ms - a.parse_ms).slice(0, 10);
     heritageScopePaths = undefined;
   } else {
     const existingHashes = options?.existingHashes ?? getAllFileHashes(db);
@@ -1109,8 +1149,6 @@ export async function indexFiles(
         toParse.push(relPath);
       }
     }
-
-    warnUnreadableFiles(unreadable);
 
     const parseStart = performance.now();
     const parsedResults = await parseFilesParallel(toParse, config);
@@ -1164,7 +1202,14 @@ export async function indexFiles(
       for (const parsed of parsedResults) {
         deleteFileData(db, parsed.relPath);
       }
-      indexed += insertParsedResults(db, parsedResults, indexedPaths, context);
+      const inserted = insertParsedResults(
+        db,
+        parsedResults,
+        indexedPaths,
+        context,
+      );
+      indexed += inserted.indexed;
+      unreadable.push(...inserted.unreadable);
       return fileSetChanged
         ? refreshUnchangedModuleEdges(
             db,
@@ -1178,6 +1223,7 @@ export async function indexFiles(
     });
 
     const refreshedModulePaths = transaction();
+    warnUnreadableFiles(unreadable);
     const changedModulePaths = [
       ...changedBindingPaths,
       ...refreshedModulePaths,
@@ -1204,10 +1250,10 @@ export async function indexFiles(
     const idxStart = performance.now();
     createIndexes(db);
     indexCreateMs = performance.now() - idxStart;
-    // PRAGMAs stay OFF through the bindings / cycles / re-exports phase
-    // below — those steps insert another N rows per ref (~243k on a 2k-file
-    // tree) and FK validation + fsync per row dominated bindings_ms by ~83%
-    // pre-2026-05. Restored after the phase ends.
+    // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
+    // phase below — those steps insert another N rows per ref (~243k on a
+    // 2k-file tree) and FK validation + fsync per row dominated bindings_ms by
+    // ~83% pre-2026-05. Restored after the rebuild commits.
     stampSchemaVersion(db);
   }
 
@@ -1249,10 +1295,6 @@ export async function indexFiles(
     const heritageRows = resolveTypeHeritage(db);
     persistTypeHeritageResolution(db, heritageRows);
     heritageMs = performance.now() - heritageStart;
-
-    db.run("PRAGMA synchronous = NORMAL");
-    db.run("PRAGMA foreign_keys = ON");
-    db.run("PRAGMA journal_mode = WAL");
   } else if (heritageScopePaths && heritageScopePaths.length > 0) {
     const heritageStart = performance.now();
     const scope = expandHeritageResolveScope(db, heritageScopePaths);

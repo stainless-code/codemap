@@ -1581,6 +1581,15 @@ function batchSizeForTuple(one: string): number {
   return n;
 }
 
+/**
+ * Rows of the next statement for `rows` remaining ones: exact up to 64, above
+ * that a power of two. Prepared statements stay cached for the whole run, and
+ * one per row count took gigabytes on a large repository.
+ */
+function statementRows(rows: number): number {
+  return rows <= 64 ? rows : 2 ** Math.floor(Math.log2(rows));
+}
+
 function batchInsert<T>(
   db: CodemapDatabase,
   items: T[],
@@ -1594,9 +1603,10 @@ function batchInsert<T>(
   // are much higher than the pre-2026-05 fixed 500 → fewer round-trips
   // through the bun:sqlite / better-sqlite3 binding boundary.
   const batchSize = batchSizeForTuple(one);
-  for (let i = 0; i < items.length; i += batchSize) {
-    const end = Math.min(i + batchSize, items.length);
-    const batchLen = end - i;
+  let batchLen = 0;
+  for (let i = 0; i < items.length; i += batchLen) {
+    batchLen = Math.min(batchSize, statementRows(items.length - i));
+    const end = i + batchLen;
     const placeholders = getPlaceholders(one, batchLen);
     const values: BindValues = [];
     for (let j = i; j < end; j++) {
