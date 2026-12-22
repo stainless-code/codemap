@@ -294,4 +294,6 @@ export async function runServeCmd(opts: {
     watch,
     debounceMs: opts.debounceMs,
   });
+  // The file watchers are still open and would keep the process alive.
+  process.exit();
 }

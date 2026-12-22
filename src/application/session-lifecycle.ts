@@ -216,7 +216,7 @@ export function createManagedWatchSession(
 
 export function bindWatchClientRelease(
   res: { once(event: "finish" | "close", listener: () => void): void },
-  session: ManagedWatchSession,
+  session: Pick<ManagedWatchSession, "releaseClient">,
 ): void {
   let released = false;
   const release = (): void => {

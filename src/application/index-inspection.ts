@@ -11,10 +11,12 @@ import {
   readIndexFingerprint,
 } from "./index-fingerprint";
 
-export function inspectIndex(
+/** Whether a refresh can only be a full rebuild, whatever changed on disk. */
+export function needsFullRebuild(
   db: CodemapDatabase,
   { config }: IndexContext,
-): "full" | "incremental" | undefined {
+  current = computeIndexFingerprint(config, ""),
+): boolean {
   if (
     schemaNeedsRebuild(db) ||
     !db
@@ -25,21 +27,28 @@ export function inspectIndex(
     getMeta(db, "schema_version") === undefined ||
     getMeta(db, "last_indexed_commit") === undefined
   ) {
-    return "full";
+    return true;
   }
-
-  const previous = readIndexFingerprint(db);
-  const current = computeIndexFingerprint(
-    config,
-    getCurrentCommit(config.root),
-  );
   // Resolver inputs — the configured tsconfig, every file it `extends`, and
   // every in-root and ancestor package.json — live in `extraction`. Any refresh
   // re-syncs the module resolver from that same snapshot before resolving
   // imports, so the `resolved_path` values match the fingerprint that is
   // persisted.
-  if (previous?.extraction !== current.extraction) return "full";
+  return readIndexFingerprint(db)?.extraction !== current.extraction;
+}
 
+export function inspectIndex(
+  db: CodemapDatabase,
+  context: IndexContext,
+): "full" | "incremental" | undefined {
+  const { config } = context;
+  const current = computeIndexFingerprint(
+    config,
+    getCurrentCommit(config.root),
+  );
+  if (needsFullRebuild(db, context, current)) return "full";
+
+  const previous = readIndexFingerprint(db)!;
   const diff = getChangedFiles(db, config);
   if (diff === null) return "full";
   if (

@@ -137,6 +137,8 @@ Long-running **`codemap mcp`** stays up for the whole IDE session while the stdi
 
 **Exit triggers (MCP):** client disconnect only — stdin EOF, stdout broken pipe (`EPIPE`), boot parent process gone, or SIGINT/SIGTERM. Implementation: `src/application/session-lifecycle.ts` (`createStdioDisconnectMonitor`).
 
+**First index run:** both servers answer at once — `initialize`, the tool list, resources that need no index, `/health`, `/tools` and `/resources` — while the index is built or refreshed in the background. A call that needs the index waits up to 20 seconds. After that it returns an error that says the index is being built and how many files are done; over HTTP that is status 503 with `Retry-After`. The same call works once the index is ready.
+
 **Not idle timeout:** HTTP **`serve --watch`** uses a 5s **watch release grace** after the last non-`/health` request — that stops chokidar between stateless requests, not the MCP/HTTP process. **`GET /health`** never acquires a watch client.
 
 See [architecture.md § Session lifecycle wiring](./architecture.md#session-lifecycle-wiring).

@@ -207,7 +207,7 @@ export function markFullCoverage(db: CodemapDatabase): void {
   deleteMeta(db, META_COVERAGE_INCLUDE_SET);
 }
 
-function readMeta(db: CodemapDatabase, key: string): string | undefined {
+export function readMeta(db: CodemapDatabase, key: string): string | undefined {
   // A database with no `meta` table is not a scoped index — but every other
   // failed read (a lock, a damaged file) must propagate: callers may never
   // degrade an unreadable index to `full`.
@@ -218,7 +218,7 @@ function readMeta(db: CodemapDatabase, key: string): string | undefined {
 /** Tables whose presence makes the file a codemap index rather than an empty one. */
 const INDEX_TABLES: readonly string[] = ["files", "meta", "symbols"];
 
-function hasIndexTables(db: CodemapDatabase): boolean {
+export function hasIndexTables(db: CodemapDatabase): boolean {
   const placeholders = INDEX_TABLES.map(() => "?").join(", ");
   // `get()` returns `null` for no row (bun) or `undefined` (better-sqlite3).
   return Boolean(

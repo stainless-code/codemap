@@ -14,9 +14,14 @@ export const INDEX_LOCK_NAME = "index.lock";
 /** Default max lock age before auto-steal when the holder PID is still alive. */
 export const DEFAULT_LOCK_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 
+/** How long runs that nobody waits for in a terminal let another run finish. */
+export const PATIENT_LOCK_WAIT_MS = 10 * 60 * 1000;
+
 export interface IndexLockPayload {
   pid: number;
   started_at: string;
+  /** Files written so far, for messages while the run is going on. */
+  files?: { done: number; total: number };
 }
 
 export class IndexLockHeldError extends Error {
@@ -115,10 +120,22 @@ export function acquireIndexLock(stateDir: string): () => void {
   return () => releaseIndexLock(lockPath, payload.pid);
 }
 
+/** Record how far this process's index run is; a no-op without its lock. */
+export function reportIndexProgress(
+  stateDir: string,
+  files: { done: number; total: number },
+): void {
+  const lockPath = indexLockPath(stateDir);
+  const current = readIndexLock(lockPath);
+  if (current?.pid !== process.pid) return;
+  writeFileSync(lockPath, `${JSON.stringify({ ...current, files })}\n`);
+}
+
 /** Wait for live index work without blocking the event loop. */
 export async function waitForIndexLock(
   stateDir: string,
   timeoutMs = 30_000,
+  signal?: AbortSignal,
 ): Promise<() => void> {
   const deadline = performance.now() + timeoutMs;
   let backoffMs = 20;
@@ -133,7 +150,7 @@ export async function waitForIndexLock(
           `Timed out waiting for the index lock after ${timeoutMs} ms. Retry after the other index run finishes.`,
         );
       }
-      await delay(Math.min(remaining, backoffMs));
+      await delay(Math.min(remaining, backoffMs), undefined, { signal });
       backoffMs = Math.min(backoffMs * 2, 250);
     }
   }

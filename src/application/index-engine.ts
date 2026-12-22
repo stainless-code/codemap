@@ -94,6 +94,7 @@ import {
   resolveTypeHeritage,
   expandHeritageResolveScope,
 } from "./heritage-resolver";
+import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -629,6 +630,8 @@ function resolveIndexedReExport(
   return target && indexedPaths.has(target) ? target : null;
 }
 
+const PROGRESS_EVERY_FILES = 250;
+
 function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
@@ -638,7 +641,10 @@ function insertParsedResults(
   let indexed = 0;
 
   const transaction = db.transaction(() => {
-    for (const parsed of results) {
+    for (const [done, parsed] of results.entries()) {
+      if (done % PROGRESS_EVERY_FILES === 0) {
+        reportIndexProgress(stateDir, { done, total: results.length });
+      }
       if (parsed.error) {
         reportParseError(stateDir, parsed.relPath, "file read failed");
         continue;
@@ -915,11 +921,6 @@ export async function indexFiles(
     if (!adoption.ok) throw new LegacyChurnRefusalError(adoption.error);
     dropAll(db);
     createTables(db);
-    db.run("PRAGMA synchronous = OFF");
-    db.run("PRAGMA foreign_keys = OFF");
-    // WAL is pure overhead during full rebuild — recovery is "rerun --full"
-    // (rebuild starts with another dropAll). Restored post-bindings phase.
-    db.run("PRAGMA journal_mode = OFF");
     // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
     // next run's toggle-change detection has a reference point.
     setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
@@ -1074,10 +1075,10 @@ export async function indexFiles(
     const idxStart = performance.now();
     createIndexes(db);
     indexCreateMs = performance.now() - idxStart;
-    // PRAGMAs stay OFF through the bindings / cycles / re-exports phase
-    // below — those steps insert another N rows per ref (~243k on a 2k-file
-    // tree) and FK validation + fsync per row dominated bindings_ms by ~83%
-    // pre-2026-05. Restored after the phase ends.
+    // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
+    // phase below — those steps insert another N rows per ref (~243k on a
+    // 2k-file tree) and FK validation + fsync per row dominated bindings_ms by
+    // ~83% pre-2026-05. Restored after the rebuild commits.
     setMeta(db, "schema_version", String(SCHEMA_VERSION));
   }
 
@@ -1113,10 +1114,6 @@ export async function indexFiles(
     const heritageRows = resolveTypeHeritage(db);
     persistTypeHeritageResolution(db, heritageRows);
     heritageMs = performance.now() - heritageStart;
-
-    db.run("PRAGMA synchronous = NORMAL");
-    db.run("PRAGMA foreign_keys = ON");
-    db.run("PRAGMA journal_mode = WAL");
   } else if (heritageScopePaths && heritageScopePaths.length > 0) {
     const heritageStart = performance.now();
     const scope = expandHeritageResolveScope(db, heritageScopePaths);

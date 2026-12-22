@@ -67,6 +67,7 @@ import { PartialIndexError } from "./index-coverage";
 import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
 import { withCompleteIndex } from "./index-guard";
+import { IndexLockHeldError } from "./index-lock";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
 import type { BadgeStyle } from "./output-formatters";
@@ -101,8 +102,9 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
-import { runCodemapIndex } from "./run-index";
+import { refreshStaleIndex } from "./run-index";
 import type { PreparedQueryScope } from "./scoped-index";
+import { IndexBuildingError, withinIndexWait } from "./server-indexing";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
 import {
@@ -149,7 +151,9 @@ export type ToolResult =
   | { ok: true; format: "diff-json"; payload: string }
   | { ok: true; format: "codeclimate"; payload: string }
   | { ok: true; format: "badge"; payload: string; badgeStyle: BadgeStyle }
-  | { ok: false; error: string; status?: 400 | 404 | 500 };
+  | { ok: false; error: string; status?: ErrorStatus };
+
+type ErrorStatus = 400 | 404 | 500 | 503;
 
 export type PreparedToolResult = ToolResult & {
   queryFreshness?: IndexFreshness;
@@ -170,11 +174,7 @@ export async function withPreparedQuery(
       { scope },
     );
   } catch (error) {
-    return err(
-      error instanceof Error ? error.message : String(error),
-      // A partial-index refusal is the caller's to fix with `codemap --full`.
-      error instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(error);
   }
 }
 
@@ -189,11 +189,41 @@ const ok = (
   ...(warning !== undefined ? { warning } : {}),
   ...(affectedSummary !== undefined ? { affectedSummary } : {}),
 });
-const err = (error: string, status: 400 | 404 | 500 = 400): ToolResult => ({
-  ok: false,
+const err = (error: string, status: ErrorStatus = 400) => ({
+  ok: false as const,
   error,
   status,
 });
+
+/** HTTP status for a read the index could not answer. */
+export function indexErrorStatus(error: unknown): ErrorStatus {
+  if (error instanceof IndexBuildingError) return 503;
+  if (error instanceof IndexLockHeldError) return 503;
+  // A partial-index refusal is the caller's to fix with `codemap --full`.
+  return error instanceof PartialIndexError ? 400 : 500;
+}
+
+function indexReadErr(error: unknown) {
+  return err(
+    error instanceof Error ? error.message : String(error),
+    indexErrorStatus(error),
+  );
+}
+
+/**
+ * For tools that work on whatever index exists (ingest, baselines): wait for
+ * the first index run, which creates it, and nothing else.
+ */
+export async function afterFirstIndexRun(
+  run: () => ToolResult | Promise<ToolResult>,
+): Promise<ToolResult> {
+  try {
+    await withinIndexWait(() => Promise.resolve());
+  } catch (error) {
+    return indexReadErr(error);
+  }
+  return run();
+}
 
 function baselineCompareErr(error: string): ToolResult {
   return err(error, error.includes("no baseline named") ? 404 : 400);
@@ -733,7 +763,7 @@ type GateToolResult =
   | (Extract<ToolResult, { format: GateFormat }> & {
       status: GateEnvelope["status"];
     })
-  | { ok: false; error: string };
+  | { ok: false; error: string; status?: ErrorStatus };
 
 export async function handleGate(args: GateArgs): Promise<GateToolResult> {
   try {
@@ -752,10 +782,10 @@ export async function handleGate(args: GateArgs): Promise<GateToolResult> {
       status: envelope.status,
     };
   } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    };
+    const failure = indexReadErr(error);
+    return failure.status === 503
+      ? failure
+      : { ok: false, error: failure.error };
   }
 }
 
@@ -803,12 +833,7 @@ export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
     // the partial case by itself — a scoped index has no commit stamp, so the
     // incremental diff falls back to a full rebuild and clears the marker.
     if (shouldRunPrelude) {
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, { mode: "incremental", quiet: true });
-      } finally {
-        closeDb(db);
-      }
+      await withinIndexWait(refreshStaleIndex);
     }
     // With no prelude — `--no-index`, or a watcher that owns the refresh —
     // nothing may be written, so a partial index is refused rather than
@@ -857,10 +882,7 @@ export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
       { allowUpgrade: false },
     );
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -899,10 +921,7 @@ export async function handleContext(args: ContextArgs): Promise<ToolResult> {
     });
     return ok(envelope);
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -930,10 +949,7 @@ export async function handleValidate(args: ValidateArgs): Promise<ToolResult> {
     });
     return ok(rows);
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1140,10 +1156,7 @@ async function handleShowLike<T>(
       }
     });
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1197,10 +1210,7 @@ export async function handleAffected(
       return ok(result.rows, result.warning, summary);
     });
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1255,10 +1265,7 @@ export async function handleImpact(args: ImpactArgs): Promise<ToolResult> {
     });
     return ok(payload);
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1311,10 +1318,7 @@ export async function handleTrace(
       return ok(payload);
     });
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1357,10 +1361,7 @@ export async function handleExplore(
       return ok(composed.result);
     });
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1408,10 +1409,7 @@ export async function handleNode(
       return ok(composed.result);
     });
   } catch (e) {
-    return err(
-      e instanceof Error ? e.message : String(e),
-      e instanceof PartialIndexError ? 400 : 500,
-    );
+    return indexReadErr(e);
   }
 }
 
@@ -1581,8 +1579,7 @@ export async function handleApply(
     return ok(loopResult.payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
-    if (e instanceof PartialIndexError) return err(e.message, 400);
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return indexReadErr(e);
   }
 }
 
@@ -1606,8 +1603,7 @@ export async function handleApplyDiffInput(
     return ok(payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
-    if (e instanceof PartialIndexError) return err(e.message, 400);
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return indexReadErr(e);
   }
 }
 
@@ -1629,8 +1625,7 @@ export async function handleApplyRows(
     return ok(payload);
   } catch (e) {
     if (e instanceof ApplyRunError) return err(e.message, 400);
-    if (e instanceof PartialIndexError) return err(e.message, 400);
-    return err(e instanceof Error ? e.message : String(e), 500);
+    return indexReadErr(e);
   }
 }
 

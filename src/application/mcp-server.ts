@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import {
   McpServer,
   ResourceTemplate,
@@ -22,6 +24,7 @@ import {
   resolveTransportIndexFreshness,
   warnIndexFreshnessToStderr,
 } from "./index-freshness";
+import { hasCompleteIndex } from "./index-guard";
 import {
   isMcpToolEnabled,
   logMcpToolAllowlist,
@@ -34,12 +37,19 @@ import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
 import { readResource, readResourceGuarded } from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import {
+  startServerIndexing,
+  serverStopSignal,
+  setFirstIndexRun,
+  stopServerIndexing,
+} from "./server-indexing";
+import {
   createManagedWatchSession,
   createStdioDisconnectMonitor,
 } from "./session-lifecycle";
 import type { ManagedWatchSession } from "./session-lifecycle";
 import {
   affectedArgsSchema,
+  afterFirstIndexRun,
   applyArgsSchema,
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
@@ -387,7 +397,10 @@ function registerSaveBaselineTool(server: McpServer, opts: ServerOpts): void {
         "Snapshot the rows of a SQL or recipe under `name` in query_baselines. Polymorphic input: pass exactly one of `sql` (ad-hoc SELECT) or `recipe` (catalog recipe id). Mirrors `codemap query --save-baseline=<name>`'s single-verb shape; the runtime check that exactly one is set keeps the agent from accidentally saving an unintended source.",
       inputSchema: saveBaselineArgsSchema,
     }),
-    (args) => wrapToolResult(handleSaveBaseline(args, opts.root)),
+    async (args) =>
+      wrapToolResult(
+        await withPreparedQuery(() => handleSaveBaseline(args, opts.root)),
+      ),
   );
 }
 
@@ -399,7 +412,7 @@ function registerListBaselinesTool(server: McpServer): void {
         "List all saved baselines (no rows_json payload — use the audit tool with a baseline_prefix to compare against current). Returns the same array `codemap query --baselines --json` prints.",
       inputSchema: listBaselinesArgsSchema,
     }),
-    () => wrapToolResult(handleListBaselines()),
+    async () => wrapToolResult(await afterFirstIndexRun(handleListBaselines)),
   );
 }
 
@@ -411,7 +424,10 @@ function registerIngestCoverageTool(server: McpServer, opts: ServerOpts): void {
         "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`worst-covered-exports`, `files-by-coverage`, `untested-and-dead`, `coverage-confirmed-dead`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
       inputSchema: ingestCoverageArgsSchema,
     }),
-    async (args) => wrapToolResult(await handleIngestCoverage(args, opts.root)),
+    async (args) =>
+      wrapToolResult(
+        await afterFirstIndexRun(() => handleIngestCoverage(args, opts.root)),
+      ),
   );
 }
 
@@ -423,7 +439,10 @@ function registerIngestChurnTool(server: McpServer, opts: ServerOpts): void {
         "Import precomputed git churn metrics into `file_churn` for non-git repos or CI fixtures. Same JSON envelope as `codemap ingest-churn` (no `--json` flag on MCP — payload is always JSON). Requires a prior index. Rows are preserved as manual churn and fill only paths no derived source covers (a Git/config row is never overridden); re-ingesting updates manual values immediately, and `shadowed` reports preserved rows a derived row currently covers. Rows for paths the index does not list are kept and apply once the path is indexed, and `dropped_paths` reports payload rows path normalization discarded. Enables `churn-complexity-hotspots`. Args: `path` (required, must resolve inside the project root).",
       inputSchema: ingestChurnArgsSchema,
     }),
-    (args) => wrapToolResult(handleIngestChurn(args, opts.root)),
+    async (args) =>
+      wrapToolResult(
+        await afterFirstIndexRun(() => handleIngestChurn(args, opts.root)),
+      ),
   );
 }
 
@@ -435,7 +454,8 @@ function registerDropBaselineTool(server: McpServer): void {
         "Delete the named baseline. Returns {dropped: <name>} on success or {error} if the name doesn't exist.",
       inputSchema: dropBaselineArgsSchema,
     }),
-    (args) => wrapToolResult(handleDropBaseline(args)),
+    async (args) =>
+      wrapToolResult(await afterFirstIndexRun(() => handleDropBaseline(args))),
   );
 }
 
@@ -734,8 +754,8 @@ function registerStaticResource(
   uri: string,
   description: string,
 ): void {
-  server.registerResource(name, uri, { description }, () => {
-    const payload = readResource(uri);
+  server.registerResource(name, uri, { description }, async () => {
+    const payload = await readResourceGuarded(uri);
     if (payload === undefined) {
       throw new Error(`codemap: internal — resource "${uri}" not registered.`);
     }
@@ -760,11 +780,14 @@ async function bootstrapForMcp(opts: ServerOpts): Promise<void> {
   configureResolver(getProjectRoot(), getTsconfigPath());
 }
 
+const FIRST_RUN_DELAY_MS = 100;
+
 /** Initialize `instructions` for `runMcpServer` — honors `opts.instructions` when set. */
 export async function resolveMcpInitializeInstructions(
   opts: Pick<ServerOpts, "instructions">,
 ): Promise<string> {
   if (opts.instructions !== undefined) return opts.instructions;
+  if (!hasCompleteIndex()) return assembleMcpInstructions();
   try {
     const { openDb, closeDb } = await import("../db");
     const db = openDb();
@@ -809,12 +832,6 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
         label: "codemap mcp",
       }),
     });
-  } else {
-    warnIndexFreshnessToStderr("codemap mcp");
-  }
-
-  if (watchSession !== undefined) {
-    await watchSession.acquireClient();
   }
 
   const instructions = await resolveMcpInitializeInstructions(opts);
@@ -822,7 +839,18 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
   const server = createMcpServer({ ...opts, instructions });
   const transport = new StdioServerTransport();
 
+  startServerIndexing();
   await server.connect(transport);
+  // The client gets its first answers before index work takes the event loop.
+  setFirstIndexRun(
+    (async () => {
+      await delay(FIRST_RUN_DELAY_MS, undefined, {
+        signal: serverStopSignal(),
+      });
+      if (watchSession === undefined) warnIndexFreshnessToStderr("codemap mcp");
+      else await watchSession.acquireClient();
+    })(),
+  );
 
   let shuttingDown = false;
   await new Promise<void>((resolve) => {
@@ -840,6 +868,7 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
           // eslint-disable-next-line no-console -- intentional shutdown-error log
           console.error(`codemap mcp: server close failed — ${msg}`);
         }
+        await stopServerIndexing();
         if (watchSession !== undefined) {
           try {
             await watchSession.forceStop();

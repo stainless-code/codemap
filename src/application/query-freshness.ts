@@ -6,12 +6,17 @@ import type { IndexCoverage } from "./index-coverage";
 import { readCoveredFiles, readIndexCoverage } from "./index-coverage";
 import { readCheapIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import { uncoveredPlanRefusal, withCompleteIndex } from "./index-guard";
+import {
+  OLD_INDEX_MESSAGE,
+  uncoveredPlanRefusal,
+  withCompleteIndex,
+} from "./index-guard";
 import { inspectIndex } from "./index-inspection";
 import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
 import { runScopedIndexQuery } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
+import { withinIndexWait } from "./server-indexing";
 import type { IndexResult } from "./types";
 import { drainWatchSync, getWatchSyncState } from "./watcher";
 
@@ -41,13 +46,29 @@ function watcherHasWork(): boolean {
  * index: exactly the files the planner names are indexed as one increment of
  * the persistent index, and the result carries partial coverage. An existing
  * full index keeps the ordinary incremental refresh.
+ *
+ * In a server the wait has a limit. A run that nobody waits for any more still
+ * refreshes the index, but it never calls `read`.
  */
-export async function readPreparedQuery<T>(
+export function readPreparedQuery<T>(
   read: (freshness: IndexFreshness | null) => T,
   options: boolean | PreparedQueryOptions = {},
 ): Promise<T> {
-  const opts: PreparedQueryOptions =
-    typeof options === "boolean" ? { noAutoIndex: options } : options;
+  return withinIndexWait((expired) =>
+    refreshAndRead(
+      (freshness) => {
+        if (expired()) throw new Error("The caller stopped waiting.");
+        return read(freshness);
+      },
+      typeof options === "boolean" ? { noAutoIndex: options } : options,
+    ),
+  );
+}
+
+async function refreshAndRead<T>(
+  read: (freshness: IndexFreshness | null) => T,
+  opts: PreparedQueryOptions,
+): Promise<T> {
   const config = getCodemapConfig();
   if (config.databasePath === ":memory:") return read(null);
   if (opts.noAutoIndex === true || !config.autoIndex) {
@@ -181,9 +202,7 @@ function assertSchemaIsCurrent(databasePath: string): void {
   const db = openReadonlyDb();
   try {
     if (schemaNeedsRebuild(db)) {
-      throw new Error(
-        "The index is from an older build. Run `codemap --full`.",
-      );
+      throw new Error(OLD_INDEX_MESSAGE);
     }
   } finally {
     closeDb(db, { readonly: true });

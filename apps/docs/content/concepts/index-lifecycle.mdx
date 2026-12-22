@@ -16,7 +16,11 @@ codemap --files src/a.ts …      # targeted paths after edits
 codemap validate --json         # per-file stale / missing / unindexed / rejected
 ```
 
-Use `--full` after a schema-breaking package upgrade (forces `.codemap/index.db` rebuild), after toggling `fts5` / `--with-fts`, or when the index is clearly wrong.
+A full rebuild replaces the index in one step. Until it is complete, commands and servers read the previous index or wait, and an interrupted rebuild leaves the previous index as it was. It needs free disk space of about the size of `.codemap/index.db`.
+
+After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
+
+Use `--full` after toggling `fts5` / `--with-fts`, or when the index is clearly wrong.
 
 ## Watcher
 

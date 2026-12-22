@@ -3,7 +3,12 @@ import { defineConfig } from "tsdown";
 const outDir = "dist";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/parse-worker-node.ts", "src/parse-worker.ts"],
+  entry: [
+    "src/index.ts",
+    "src/index-child.ts",
+    "src/parse-worker-node.ts",
+    "src/parse-worker.ts",
+  ],
   outDir,
   format: "esm",
   platform: "node",

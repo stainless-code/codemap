@@ -12,7 +12,6 @@ import {
   getTsconfigPath,
   initCodemap,
 } from "../runtime";
-import { PartialIndexError } from "./index-coverage";
 import {
   readCheapIndexFreshness,
   resolveTransportIndexFreshness,
@@ -30,6 +29,12 @@ import {
   normalizeServeBindHost,
 } from "./serve-bind-policy";
 import {
+  INDEX_RETRY_AFTER_SECONDS,
+  setFirstIndexRun,
+  startServerIndexing,
+  stopServerIndexing,
+} from "./server-indexing";
+import {
   bindWatchClientRelease,
   createManagedWatchSession,
   HTTP_WATCH_RELEASE_GRACE_MS,
@@ -37,6 +42,8 @@ import {
 import type { ManagedWatchSession } from "./session-lifecycle";
 import {
   affectedArgsSchema,
+  afterFirstIndexRun,
+  indexErrorStatus,
   applyArgsSchema,
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
@@ -137,6 +144,7 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
   const bindHost = normalizeServeBindHost(opts.host);
   assertServeBindRequiresToken(bindHost, opts.token);
   await bootstrapForServe(opts);
+  startServerIndexing();
 
   let managedWatchSession: ManagedWatchSession | undefined;
   if (opts.watch === true) {
@@ -158,8 +166,6 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
         label: "codemap serve",
       }),
     });
-  } else {
-    warnIndexFreshnessToStderr("codemap serve");
   }
 
   const serveOpts: HttpServerOpts = {
@@ -188,6 +194,10 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
     });
   });
 
+  if (managedWatchSession === undefined) {
+    warnIndexFreshnessToStderr("codemap serve");
+  }
+
   await new Promise<void>((resolve) => {
     const shutdown = (signal: string) => {
       // eslint-disable-next-line no-console -- intentional shutdown log on stderr
@@ -196,8 +206,8 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
         server.close(() => resolve());
       };
       if (managedWatchSession !== undefined) {
-        managedWatchSession
-          .forceStop()
+        void stopServerIndexing()
+          .then(() => managedWatchSession.forceStop())
           .catch((err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err);
             // eslint-disable-next-line no-console -- intentional shutdown-error log
@@ -205,7 +215,7 @@ export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
           })
           .finally(closeServer);
       } else {
-        closeServer();
+        void stopServerIndexing().finally(closeServer);
       }
     };
     process.once("SIGINT", () => shutdown("SIGINT"));
@@ -301,9 +311,16 @@ export async function handleRequest(
     }
   }
 
-  if (opts.managedWatchSession !== undefined) {
-    await opts.managedWatchSession.acquireClient();
-    bindWatchClientRelease(res, opts.managedWatchSession);
+  const session = opts.managedWatchSession;
+  if (session !== undefined) {
+    const acquired = session.acquireClient();
+    setFirstIndexRun(acquired);
+    bindWatchClientRelease(res, {
+      releaseClient: async () => {
+        await acquired;
+        await session.releaseClient();
+      },
+    });
   }
 
   if (method === "GET" && path === "/tools") {
@@ -339,10 +356,14 @@ export async function handleRequest(
     try {
       payload = await readResourceGuarded(uri);
     } catch (error) {
-      if (error instanceof PartialIndexError) {
-        return writeJson(res, 400, { error: error.message }, opts.version);
-      }
-      throw error;
+      const status = indexErrorStatus(error);
+      if (status === 500) throw error;
+      return writeJson(
+        res,
+        status,
+        { error: (error as Error).message },
+        opts.version,
+      );
     }
     if (payload === undefined) {
       return writeJson(
@@ -678,31 +699,37 @@ async function dispatchTool(
     case "save_baseline": {
       const r = validate(saveBaselineArgsSchema, args, "save_baseline");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleSaveBaseline(r.value, opts.root);
+      result = await withPreparedQuery(() =>
+        handleSaveBaseline(r.value, opts.root),
+      );
       break;
     }
     case "list_baselines": {
       const r = validate(listBaselinesArgsSchema, args, "list_baselines");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleListBaselines();
+      result = await afterFirstIndexRun(handleListBaselines);
       break;
     }
     case "drop_baseline": {
       const r = validate(dropBaselineArgsSchema, args, "drop_baseline");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleDropBaseline(r.value);
+      result = await afterFirstIndexRun(() => handleDropBaseline(r.value));
       break;
     }
     case "ingest_coverage": {
       const r = validate(ingestCoverageArgsSchema, args, "ingest_coverage");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await handleIngestCoverage(r.value, opts.root);
+      result = await afterFirstIndexRun(() =>
+        handleIngestCoverage(r.value, opts.root),
+      );
       break;
     }
     case "ingest_churn": {
       const r = validate(ingestChurnArgsSchema, args, "ingest_churn");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleIngestChurn(r.value, opts.root);
+      result = await afterFirstIndexRun(() =>
+        handleIngestChurn(r.value, opts.root),
+      );
       break;
     }
     default: {
@@ -828,5 +855,6 @@ function writeJson(
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("X-Codemap-Version", version);
+  if (status === 503) res.setHeader("Retry-After", INDEX_RETRY_AFTER_SECONDS);
   res.end(JSON.stringify(body));
 }

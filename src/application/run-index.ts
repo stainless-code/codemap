@@ -17,6 +17,7 @@ import {
 } from "../db";
 import type { CodemapDatabase } from "../db";
 import { CLONE_TOKEN_VERSION } from "../extractors/clone-tokens";
+import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
 
 /** `meta` key recording the clone settings the derived pass was built with. */
 const META_CLONES_SETTINGS_KEY = "clones_settings";
@@ -44,12 +45,22 @@ import {
   persistIndexFingerprint,
   readIndexFingerprint,
 } from "./index-fingerprint";
-import { acquireIndexLock, waitForIndexLock } from "./index-lock";
+import { inspectIndex, needsFullRebuild } from "./index-inspection";
+import {
+  acquireIndexLock,
+  PATIENT_LOCK_WAIT_MS,
+  waitForIndexLock,
+} from "./index-lock";
 import {
   computeResolutionCoverage,
   persistResolutionCoverage,
 } from "./resolution-coverage";
 import type { ResolutionCoverage } from "./resolution-coverage";
+import {
+  isServerIndexing,
+  refreshIndexInChild,
+  serverStopSignal,
+} from "./server-indexing";
 import type {
   IndexPerformanceReport,
   IndexResult,
@@ -422,7 +433,14 @@ async function withIndexLock<T>(
   // another process to corrupt, and taking the lock would create
   // `<state-dir>/index.lock` — exactly what an ephemeral run must not do.
   if (context.config.ephemeral === true) return operation();
-  const release = acquireIndexLock(context.config.stateDir);
+  // A server that skipped a batch here would miss those edits for good.
+  const release = isServerIndexing()
+    ? await waitForIndexLock(
+        context.config.stateDir,
+        PATIENT_LOCK_WAIT_MS,
+        serverStopSignal(),
+      )
+    : acquireIndexLock(context.config.stateDir);
   try {
     return await operation();
   } finally {
@@ -492,11 +510,13 @@ export async function runScopedIndexFilesLocked(options: {
     // promoted run clears it through `markFullCoverage`. The schema comes
     // first because a scoped run is exactly the one that can start from an
     // empty file — the marker needs a `meta` table to live in.
-    createSchema(db);
-    beginPartialCoverage(db, {
-      anchors: options.anchors,
-      includeSetFiles: options.includeSetFiles,
-    });
+    db.transaction(() => {
+      createSchema(db);
+      beginPartialCoverage(db, {
+        anchors: options.anchors,
+        includeSetFiles: options.includeSetFiles,
+      });
+    })();
     const result = await runCodemapIndexBody(
       db,
       {
@@ -532,13 +552,40 @@ export async function runScopedIndexFilesLocked(options: {
   }
 }
 
-/** Inspect, refresh and read while holding the same queue slot and process lock. */
+/** Bring the index up to date, or do nothing when it already is. */
+export function refreshStaleIndex(): Promise<IndexResult | null> {
+  return runCodemapIndexIfNeeded(
+    (db, context) => {
+      const mode = inspectIndex(db, context);
+      if (mode === "full") return mode;
+      return detectClonesSettingsChange(db, context.config) ? "full" : mode;
+    },
+    (result) => result,
+    PATIENT_LOCK_WAIT_MS,
+  );
+}
+
+/** Rebuild an index that a targeted run could only promote to a full one. */
+export async function rebuildOutdatedIndex(): Promise<boolean> {
+  return runCodemapIndexIfNeeded(
+    (db, context) => (needsFullRebuild(db, context) ? "full" : undefined),
+    (result) => result !== null,
+    PATIENT_LOCK_WAIT_MS,
+  );
+}
+
+/**
+ * Inspect, refresh and read while holding the same queue slot and process lock.
+ * A server hands a full rebuild to a child process, which takes the lock itself,
+ * and then inspects again.
+ */
 export function runCodemapIndexIfNeeded<T>(
   selectMode: (
     db: CodemapDatabase,
     context: IndexContext,
   ) => "full" | "incremental" | undefined,
   read: (result: IndexResult | null) => T,
+  lockWaitMs?: number,
 ): Promise<T> {
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
@@ -550,30 +597,86 @@ export function runCodemapIndexIfNeeded<T>(
       // instead of reading or indexing a database this seam does not own.
       throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
     }
-    const release = await waitForIndexLock(context.config.stateDir);
-    try {
-      const db = openDb();
-      let result = null;
+    let result: IndexResult | null = null;
+    let useChild = isServerIndexing();
+    for (;;) {
+      const release = await waitForIndexLock(
+        context.config.stateDir,
+        lockWaitMs,
+        serverStopSignal(),
+      );
       try {
-        const mode = selectMode(db, context);
-        if (mode !== undefined) {
-          result = await runCodemapIndexBody(
-            db,
-            { mode, quiet: true },
-            context,
-          );
+        const db = openDb();
+        let mode: "full" | "incremental" | undefined;
+        try {
+          mode = selectMode(db, context);
+          if (mode !== undefined && !(mode === "full" && useChild)) {
+            result = await runCodemapIndexBody(
+              db,
+              { mode, quiet: true },
+              context,
+            );
+            mode = undefined;
+          }
+        } finally {
+          closeDb(db);
         }
+        if (mode === undefined) return read(result);
       } finally {
-        closeDb(db);
+        release();
       }
-      return read(result);
-    } finally {
-      release();
+      result = await refreshIndexInChild();
+      useChild = false;
     }
   });
 }
 
+/**
+ * Replace every index table in one transaction, so other connections read the
+ * previous complete index until {@link endIndexRebuild}, and an interrupted
+ * rebuild leaves it as it was.
+ *
+ * The in-memory index has no other connection and no journal to roll back.
+ */
+function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
+  // SQLite ignores both of these inside a transaction.
+  db.run("PRAGMA synchronous = OFF");
+  db.run("PRAGMA foreign_keys = OFF");
+  // The whole index stays uncommitted until the end; with the default cache it
+  // spills to the WAL and is read back, about 20% more CPU on 6,000 files.
+  db.run("PRAGMA cache_size = -65536");
+  if (ephemeral) db.run("PRAGMA journal_mode = OFF");
+  else beginJoinedTransaction(db);
+}
+
+/** Publish the rebuilt index to every reader, or go back to the previous one. */
+function endIndexRebuild(
+  db: CodemapDatabase,
+  outcome: "COMMIT" | "ROLLBACK",
+): void {
+  endJoinedTransaction(db, outcome);
+  db.run("PRAGMA synchronous = NORMAL");
+  db.run("PRAGMA foreign_keys = ON");
+}
+
 async function runCodemapIndexBody(
+  db: CodemapDatabase,
+  options: RunIndexOptions,
+  context: IndexContext,
+): Promise<IndexResult> {
+  try {
+    return await refreshIndexTables(db, options, context);
+  } catch (error) {
+    try {
+      endIndexRebuild(db, "ROLLBACK");
+    } catch {
+      // SQLite already rolled back, for example because the disk is full.
+    }
+    throw error;
+  }
+}
+
+async function refreshIndexTables(
   db: CodemapDatabase,
   options: RunIndexOptions,
   context: IndexContext,
@@ -602,9 +705,12 @@ async function runCodemapIndexBody(
     if (!quiet) console.error("  Index schema changed, rebuilding...");
   } else if (mode !== "full") {
     // These metadata keys may not exist on a fresh database.
-    createSchema(db);
+    // Readers take tables without the FTS5 setting for ones no run has touched.
+    db.transaction(() => {
+      createSchema(db);
+      if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
+    })();
     previous = readIndexFingerprint(db);
-    if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
     if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
     // Only whole-tree incremental runs: a scoped (`files`) run declares partial
     // coverage and re-derives the clone pass anyway, so it must not promote.
@@ -657,6 +763,7 @@ async function runCodemapIndexBody(
         }
       }
       const collectMs = performance.now() - collectStart;
+      beginIndexRebuild(db, config.ephemeral);
       const run = await indexFiles(
         db,
         files,
@@ -770,6 +877,7 @@ async function runCodemapIndexBody(
         const fallbackCollectStart = performance.now();
         const files = collectFiles(context);
         const fallbackCollectMs = performance.now() - fallbackCollectStart;
+        beginIndexRebuild(db, config.ephemeral);
         const run = await indexFiles(
           db,
           files,
@@ -870,6 +978,7 @@ async function runCodemapIndexBody(
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") markFullCoverage(db);
   })();
+  if (result.mode === "full") endIndexRebuild(db, "COMMIT");
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);
   }

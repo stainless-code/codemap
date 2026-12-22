@@ -1,15 +1,30 @@
 import { existsSync } from "node:fs";
 
-import { closeDb, openReadonlyDb } from "../db";
+import {
+  closeDb,
+  META_FTS5_ENABLED_KEY,
+  openReadonlyDb,
+  schemaNeedsRebuild,
+} from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig } from "../runtime";
 import {
+  META_COVERAGE_STATE,
   PartialIndexError,
   UnreadableIndexError,
   readIndexCoverage,
+  hasIndexTables,
+  readMeta,
 } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
 import { runCodemapIndexIfNeeded } from "./run-index";
+import { withinIndexWait } from "./server-indexing";
+
+export const OLD_INDEX_MESSAGE =
+  "The index is from an older build. Run `codemap --full`.";
+const UNFINISHED_INDEX_MESSAGE =
+  "The index is not complete, because its first run did not finish. Run `codemap --full`.";
+const ABSENT_INDEX_MESSAGE = "There is no index. Run `codemap --full`.";
 
 /** Options for {@link withCompleteIndex}. */
 export interface CompleteIndexOptions {
@@ -26,6 +41,8 @@ export interface CompleteIndexOptions {
    * upgraded.
    */
   allowUpgrade?: boolean | undefined;
+  /** The read describes the schema, not the files, so partial coverage is enough. */
+  anyCoverage?: boolean | undefined;
 }
 
 /**
@@ -37,8 +54,11 @@ export interface CompleteIndexOptions {
  * know partial indexes exist — they call this wrapper and get one of three
  * outcomes:
  *
- * - the index is full (or absent, which the caller's own path already handles):
- *   `answer` runs unchanged;
+ * - the index is full: `answer` runs unchanged;
+ * - there is no index, one whose first run is not finished, or one another
+ *   codemap version wrote: with automatic indexing on it is built first, like a
+ *   partial one. Otherwise it is refused, except that an absent index is left to
+ *   the caller's own path;
  * - the index exists but its coverage cannot be read (locked or damaged):
  *   {@link UnreadableIndexError}, because a failed read is not evidence of
  *   completeness;
@@ -54,6 +74,9 @@ export interface CompleteIndexOptions {
  * `answer` runs after the rebuild has released the queue slot and the lock, so
  * a reader with its own index prelude (`audit`, `gate --base`) still works —
  * those keep their own serialization and never come through the upgrade here.
+ *
+ * In a server the first index run comes first, and the wait has a limit
+ * (`withinIndexWait`). `answer` runs outside that limit, because it may write.
  */
 export async function withCompleteIndex<T>(
   read: string,
@@ -61,11 +84,26 @@ export async function withCompleteIndex<T>(
   options: CompleteIndexOptions = {},
 ): Promise<T> {
   if (options.allowPartial === true) return answer();
-  const coverage = probeCoverage(read);
-  if (coverage === undefined || coverage.coverage !== "partial")
-    return answer();
+  await withinIndexWait(() => ensureCompleteIndex(read, options));
+  return answer();
+}
+
+async function ensureCompleteIndex(
+  read: string,
+  options: CompleteIndexOptions,
+): Promise<void> {
+  const index = probeIndex(read);
+  if (index === undefined) return;
+  const partial =
+    typeof index === "object" &&
+    index.coverage === "partial" &&
+    options.anyCoverage !== true;
+  if (typeof index === "object" && !partial) return;
   if (options.allowUpgrade === false || !getCodemapConfig().autoIndex) {
-    throw partialIndexRefusal(read, coverage);
+    if (index === ABSENT_INDEX_MESSAGE) return;
+    throw typeof index === "string"
+      ? new PartialIndexError(index)
+      : partialIndexRefusal(read, index);
   }
   // The rebuild holds the queue slot and the lock; the answer does not. Unlike
   // the scoped path — whose read depends on the narrow write it just made —
@@ -74,10 +112,36 @@ export async function withCompleteIndex<T>(
   // so. Not holding them is also what lets a reader that indexes internally
   // (`gate --base`'s worktree snapshot) enqueue without deadlocking.
   await runCodemapIndexIfNeeded(
-    () => "full",
+    (db) => {
+      const state = readIndexState(db);
+      return typeof state === "object" && state.coverage === "full"
+        ? undefined
+        : "full";
+    },
     () => undefined,
   );
-  return answer();
+}
+
+/** Whether a complete index of this schema version exists right now. */
+export function hasCompleteIndex(): boolean {
+  try {
+    const index = probeIndex("");
+    return typeof index === "object" && index.coverage === "full";
+  } catch {
+    return false;
+  }
+}
+
+/** The coverage of a usable index, or the message that says why it is not. */
+function readIndexState(db: CodemapDatabase): IndexCoverage | string {
+  if (schemaNeedsRebuild(db)) return OLD_INDEX_MESSAGE;
+  const coverage = readIndexCoverage(db);
+  // Every run records the FTS5 setting first. A full run records its coverage
+  // last; a scoped run records it before any row, as partial.
+  const started = readMeta(db, META_FTS5_ENABLED_KEY) !== undefined;
+  const finished = readMeta(db, META_COVERAGE_STATE) !== undefined;
+  if (started && !finished) return UNFINISHED_INDEX_MESSAGE;
+  return hasIndexTables(db) ? coverage : ABSENT_INDEX_MESSAGE;
 }
 
 /**
@@ -123,16 +187,16 @@ export function uncoveredPlanRefusal(
 }
 
 /**
- * The index's coverage, or `undefined` when there is nothing to read: no
- * database file, or an in-memory run. An index file that exists but whose
- * coverage cannot be read throws {@link UnreadableIndexError} — failing closed,
- * because an unreadable index is not a complete one.
+ * The index's coverage, or why there is none to read. `undefined` means an
+ * in-memory run. An index file that exists but whose coverage cannot be read
+ * throws {@link UnreadableIndexError} — failing closed, because an unreadable
+ * index is not a complete one.
  */
-function probeCoverage(read: string): IndexCoverage | undefined {
+function probeIndex(read: string): IndexCoverage | string | undefined {
   const databasePath = getCodemapConfig().databasePath;
+  if (databasePath === ":memory:") return undefined;
   // `openReadonlyDb` creates a missing database file; a read must not.
-  if (databasePath === ":memory:" || !existsSync(databasePath))
-    return undefined;
+  if (!existsSync(databasePath)) return ABSENT_INDEX_MESSAGE;
   let db: CodemapDatabase;
   try {
     db = openReadonlyDb();
@@ -140,7 +204,7 @@ function probeCoverage(read: string): IndexCoverage | undefined {
     throw unreadableIndexError(read, databasePath, error);
   }
   try {
-    return readIndexCoverage(db);
+    return readIndexState(db);
   } catch (error) {
     // The read-only handle retries SQLITE_BUSY before giving up, so what is
     // left here is a lock that outlived the retries, or a damaged file.

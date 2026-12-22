@@ -104,8 +104,9 @@ export function readResource(uri: string): ResourcePayload | undefined {
 /**
  * {@link readResource} for the transports. `codemap://files/{path}` and
  * `codemap://symbols/{name}` answer from index rows, so they go through the
- * partial-index guard like every other whole-index reader; the static
- * resources (recipes, schema, skill, rule, instructions) do not read the index.
+ * partial-index guard like every other whole-index reader. `codemap://schema`
+ * needs an index of this version, but not a complete one. The other resources
+ * (recipes, skill, rule, instructions) answer without one.
  */
 export async function readResourceGuarded(
   uri: string,
@@ -115,6 +116,11 @@ export async function readResourceGuarded(
   }
   if (uri.startsWith("codemap://symbols/")) {
     return withCompleteIndex("codemap://symbols", () => readResource(uri));
+  }
+  if (uri === "codemap://schema") {
+    return withCompleteIndex("codemap://schema", () => readResource(uri), {
+      anyCoverage: true,
+    });
   }
   return readResource(uri);
 }
