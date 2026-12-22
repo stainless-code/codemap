@@ -1558,6 +1558,7 @@ export async function handleApply(
             force: args.force === true,
             yes: args.yes === true,
             maxPasses: args.max_passes ?? 10,
+            commitMessage: args.commit_message,
           })
         : await runApplyFromRecipe({
             projectRoot: root,
@@ -1566,6 +1567,7 @@ export async function handleApply(
             dryRun,
             force: args.force === true,
             yes: args.yes === true,
+            commitMessage: args.commit_message,
           });
 
     const gitErr = maybeGitCommitAfterApply(
@@ -1596,6 +1598,7 @@ export async function handleApplyDiffInput(
       projectRoot: root,
       diffText: args.diff_text,
       dryRun,
+      commitMessage: args.commit_message,
     });
     const gitErr = maybeGitCommitAfterApply(payload, args.commit_message, root);
     if (gitErr !== undefined) return err(gitErr, 400);
