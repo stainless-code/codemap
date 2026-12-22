@@ -2,6 +2,9 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -70,6 +73,16 @@ export function isStaleLock(
   return (opts?.now ?? Date.now()) - started > maxAge;
 }
 
+const UNREADABLE_LOCK_MAX_AGE_MS = 5_000;
+
+/** A holder that was killed while it created the lock left it empty. */
+function isAbandonedLock(lockPath: string): boolean {
+  const written = statSync(lockPath, { throwIfNoEntry: false })?.mtimeMs;
+  return (
+    written !== undefined && Date.now() - written > UNREADABLE_LOCK_MAX_AGE_MS
+  );
+}
+
 function releaseIndexLock(lockPath: string, pid: number): void {
   try {
     const current = readIndexLock(lockPath);
@@ -102,10 +115,10 @@ export function acquireIndexLock(stateDir: string): () => void {
     const code = (err as NodeJS.ErrnoException).code;
     if (code !== "EEXIST") throw err;
     const existing = readIndexLock(lockPath);
-    if (existing && isStaleLock(existing)) {
+    if (existing ? isStaleLock(existing) : isAbandonedLock(lockPath)) {
       // eslint-disable-next-line no-console -- intentional ops warning on stderr
       console.error(
-        `[codemap] removing stale index lock (pid ${existing.pid})`,
+        `[codemap] removing stale index lock (pid ${existing?.pid ?? "unknown"})`,
       );
       unlinkSync(lockPath);
       tryWrite();
@@ -128,7 +141,14 @@ export function reportIndexProgress(
   const lockPath = indexLockPath(stateDir);
   const current = readIndexLock(lockPath);
   if (current?.pid !== process.pid) return;
-  writeFileSync(lockPath, `${JSON.stringify({ ...current, files })}\n`);
+  const next = `${lockPath}.next`;
+  try {
+    writeFileSync(next, `${JSON.stringify({ ...current, files })}\n`);
+    renameSync(next, lockPath);
+  } catch {
+    // Windows refuses to replace a file that another process is reading.
+    rmSync(next, { force: true });
+  }
 }
 
 /** Wait for live index work without blocking the event loop. */

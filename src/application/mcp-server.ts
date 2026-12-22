@@ -24,7 +24,7 @@ import {
   resolveTransportIndexFreshness,
   warnIndexFreshnessToStderr,
 } from "./index-freshness";
-import { hasCompleteIndex } from "./index-guard";
+import { hasUsableIndex } from "./index-guard";
 import {
   isMcpToolEnabled,
   logMcpToolAllowlist,
@@ -53,7 +53,7 @@ import {
 import type { ManagedWatchSession } from "./session-lifecycle";
 import {
   affectedArgsSchema,
-  afterFirstIndexRun,
+  withAnyIndex,
   applyArgsSchema,
   applyDiffInputArgsSchema,
   applyRowsArgsSchema,
@@ -417,7 +417,8 @@ function registerListBaselinesTool(server: McpServer): void {
         "List all saved baselines (no rows_json payload — use the audit tool with a baseline_prefix to compare against current). Returns the same array `codemap query --baselines --json` prints.",
       inputSchema: listBaselinesArgsSchema,
     }),
-    async () => wrapToolResult(await afterFirstIndexRun(handleListBaselines)),
+    async () =>
+      wrapToolResult(await withAnyIndex("list_baselines", handleListBaselines)),
   );
 }
 
@@ -431,7 +432,9 @@ function registerIngestCoverageTool(server: McpServer, opts: ServerOpts): void {
     }),
     async (args) =>
       wrapToolResult(
-        await afterFirstIndexRun(() => handleIngestCoverage(args, opts.root)),
+        await withAnyIndex("ingest_coverage", () =>
+          handleIngestCoverage(args, opts.root),
+        ),
       ),
   );
 }
@@ -446,7 +449,9 @@ function registerIngestChurnTool(server: McpServer, opts: ServerOpts): void {
     }),
     async (args) =>
       wrapToolResult(
-        await afterFirstIndexRun(() => handleIngestChurn(args, opts.root)),
+        await withAnyIndex("ingest_churn", () =>
+          handleIngestChurn(args, opts.root),
+        ),
       ),
   );
 }
@@ -460,7 +465,9 @@ function registerDropBaselineTool(server: McpServer): void {
       inputSchema: dropBaselineArgsSchema,
     }),
     async (args) =>
-      wrapToolResult(await afterFirstIndexRun(() => handleDropBaseline(args))),
+      wrapToolResult(
+        await withAnyIndex("drop_baseline", () => handleDropBaseline(args)),
+      ),
   );
 }
 
@@ -806,7 +813,7 @@ export async function resolveMcpInitializeInstructions(
   opts: Pick<ServerOpts, "instructions">,
 ): Promise<string> {
   if (opts.instructions !== undefined) return opts.instructions;
-  if (!hasCompleteIndex()) return assembleMcpInstructions();
+  if (!hasUsableIndex("full")) return assembleMcpInstructions();
   try {
     const { openDb, closeDb } = await import("../db");
     const db = openDb();

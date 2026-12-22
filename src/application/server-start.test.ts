@@ -1,10 +1,14 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -33,6 +37,7 @@ import {
   getProjectRoot,
   getTsconfigPath,
   initCodemap,
+  resetCodemapForTest,
 } from "../runtime";
 import { handleRequest } from "./http-server";
 import {
@@ -40,11 +45,13 @@ import {
   indexLockPath,
   isPidAlive,
   readIndexLock,
+  reportIndexProgress,
 } from "./index-lock";
 import { resolveMcpInitializeInstructions } from "./mcp-server";
 import * as resolutionCoverage from "./resolution-coverage";
 import { readResourceGuarded } from "./resource-handlers";
-import { runCodemapIndex } from "./run-index";
+import { runCodemapIndex, runExclusiveIndexOperation } from "./run-index";
+import * as serverIndexing from "./server-indexing";
 import {
   _resetServerIndexingForTests,
   setFirstIndexRun,
@@ -52,20 +59,27 @@ import {
   stopServerIndexing,
 } from "./server-indexing";
 import {
+  withAnyIndex,
   handleAffected,
   handleAudit,
   handleContext,
+  handleDropBaseline,
   handleExplore,
   handleGate,
   handleImpact,
+  handleIngestChurn,
+  handleIngestCoverage,
+  handleListBaselines,
   handleNode,
   handleSaveBaseline,
   handleShow,
   handleSnippet,
   handleTrace,
   handleValidate,
+  withPreparedGate,
   withPreparedQuery,
 } from "./tool-handlers";
+import { createPrimeIndex, createReindexOnChange } from "./watcher";
 
 const CLI = join(import.meta.dir, "../index.ts");
 
@@ -521,4 +535,207 @@ it("keeps the state directory free of a lock after a normal run", async () => {
   expect(readFileSync(getCodemapConfig().databasePath).length).toBeGreaterThan(
     0,
   );
+});
+
+describe("limits and edge cases of a server", () => {
+  const churnFile = () => {
+    writeFileSync(
+      join(root, "churn.json"),
+      JSON.stringify([{ file_path: "src/a.ts", commit_count: 2 }]),
+    );
+    return { path: "churn.json" };
+  };
+
+  it("affected with an empty change set rebuilds or refuses an old index", async () => {
+    init();
+    await writeOldIndex();
+    expect((await handleAffected({ paths: [] }, root)).ok).toBe(true);
+    expect(schemaVersion()).not.toBe("40");
+    resetCodemapForTest();
+    init({ autoIndex: false });
+    await writeOldIndex();
+    expect(await handleAffected({ paths: [] }, root)).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringContaining("codemap --full"),
+    });
+  });
+
+  it("affected with an empty change set needs no index", async () => {
+    init();
+    expect((await handleAffected({ paths: [] }, root)).ok).toBe(true);
+    expect(existsSync(getCodemapConfig().databasePath)).toBe(false);
+  });
+
+  it("a server with automatic indexing off never rebuilds an old index", async () => {
+    init({ autoIndex: false });
+    await writeOldIndex();
+    startServerIndexing();
+    await createPrimeIndex({ quiet: true })();
+    expect(schemaVersion()).toBe("40");
+    await createReindexOnChange({ quiet: true })(new Set(["src/a.ts"]));
+    expect(schemaVersion()).toBe("40");
+  }, 30_000);
+
+  it("an abandoned scoped call never writes its partial index", async () => {
+    init();
+    startServerIndexing(50);
+    const release = holdIndexLock();
+    expect(await handleAffected({ paths: ["src/a.ts"] }, root)).toMatchObject({
+      ok: false,
+      status: 503,
+    });
+    release();
+    await runExclusiveIndexOperation(() => undefined);
+    expect(existsSync(getCodemapConfig().databasePath)).toBe(false);
+  });
+
+  it("tables that no run has filled count as unfinished", async () => {
+    init();
+    expect(
+      (
+        await withAnyIndex("ingest_churn", () =>
+          handleIngestChurn(churnFile(), root),
+        )
+      ).ok,
+    ).toBe(false);
+    expect(await handleShow({ name: "greet" }, root)).toMatchObject({
+      ok: true,
+      payload: { matches: [{ file_path: "src/a.ts" }] },
+    });
+  });
+
+  it("changed clone settings rebuild in the child process", async () => {
+    init();
+    await fullIndex();
+    initCodemap(resolveCodemapConfig(root, { clones: { enabled: true } }));
+    startServerIndexing();
+    const child = spyOn(serverIndexing, "refreshIndexInChild");
+    try {
+      await createReindexOnChange({ quiet: true })(new Set(["src/a.ts"]));
+      expect(child).toHaveBeenCalledTimes(1);
+    } finally {
+      child.mockRestore();
+    }
+  }, 30_000);
+
+  it.each([
+    ["list_baselines", () => handleListBaselines()],
+    ["drop_baseline", () => handleDropBaseline({ name: "keep" })],
+    ["ingest_churn", () => handleIngestChurn(churnFile(), root)],
+    [
+      "ingest_coverage",
+      () => handleIngestCoverage({ path: "missing.json" }, root),
+    ],
+  ] as const)("%s rebuilds or refuses an old index", async (name, run) => {
+    init();
+    await fullIndex();
+    handleSaveBaseline({ name: "keep", sql: "SELECT 1 AS n" }, root);
+    await writeOldIndex();
+    const reply = await withAnyIndex(name, run);
+    expect(schemaVersion()).not.toBe("40");
+    expect(reply.ok).toBe(name !== "ingest_coverage");
+    resetCodemapForTest();
+    init({ autoIndex: false });
+    await writeOldIndex();
+    expect(await withAnyIndex(name, run)).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringContaining("codemap --full"),
+    });
+  });
+
+  it.each([
+    ["affected", () => handleAffected({ paths: ["src/a.ts"] }, root)],
+    ["audit", () => handleAudit({ baseline_prefix: "x" })],
+  ] as const)("%s waits for one limit, not for two", async (_, read) => {
+    init();
+    await fullIndex();
+    startServerIndexing(600);
+    holdIndexLock();
+    setFirstIndexRun(Bun.sleep(450));
+    const started = performance.now();
+    expect(await read()).toMatchObject({ ok: false, status: 503 });
+    expect(performance.now() - started).toBeLessThan(850);
+    await stopServerIndexing();
+  });
+
+  it("gate does not block the first run it waits for", async () => {
+    initCodemap(
+      resolveCodemapConfig(root, {
+        autoIndex: false,
+        gates: [
+          { name: "g", sql: "SELECT path FROM files", max: 9, level: "error" },
+        ],
+      }),
+    );
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    startServerIndexing(2000);
+    await fullIndex();
+    setFirstIndexRun(Bun.sleep(50).then(fullIndex));
+    expect((await withPreparedGate({})).ok).toBe(true);
+  });
+
+  it("takes over an unreadable lock, but not one that was just created", () => {
+    mkdirSync(stateDir, { recursive: true });
+    const lock = indexLockPath(stateDir);
+    writeFileSync(lock, "");
+    expect(() => acquireIndexLock(stateDir)).toThrow("lock held");
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    acquireIndexLock(stateDir)();
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("replaces the lock file as a whole when it records progress", () => {
+    const release = holdIndexLock();
+    const lock = indexLockPath(stateDir);
+    const before = statSync(lock).ino;
+    reportIndexProgress(stateDir, { done: 1, total: 2 });
+    expect(statSync(lock).ino).not.toBe(before);
+    expect(readIndexLock(lock)?.files).toEqual({ done: 1, total: 2 });
+    release();
+    expect(readdirSync(stateDir)).toEqual([]);
+  });
+
+  it("knows the number of files while they are parsed", async () => {
+    init();
+    for (let i = 0; i < 20; i++) {
+      writeFileSync(join(root, `src/p${i}.ts`), "export const p = 1;\n");
+    }
+    const run = fullIndex();
+    await Bun.sleep(1);
+    const progress = readIndexLock(indexLockPath(stateDir))?.files;
+    await run;
+    expect(progress).toEqual({ done: 0, total: 22 });
+  });
+
+  it("the rebuild ends when the server is killed with kill -9", async () => {
+    for (let i = 0; i < 4000; i++) {
+      writeFileSync(
+        join(root, `src/f${i}.ts`),
+        `import { greet } from "./a";\nexport const v${i} = () => greet();\n`.repeat(
+          8,
+        ),
+      );
+    }
+    const { pid } = await startMcp();
+    const holder = () => readIndexLock(indexLockPath(stateDir))?.pid ?? pid;
+    await waitUntil(() => holder() !== pid);
+    const child = holder();
+    process.kill(pid, "SIGKILL");
+    const killed = performance.now();
+    await waitUntil(() => !isPidAlive(child));
+    console.error(
+      `child outlived the server by ${Math.round(performance.now() - killed)} ms`,
+    );
+    acquireIndexLock(stateDir)();
+    expect(existsSync(join(stateDir, "index.db"))).toBe(true);
+    const db = new Database(join(stateDir, "index.db"));
+    const files = db
+      .query("SELECT name FROM sqlite_schema WHERE name = 'files'")
+      .get();
+    db.close();
+    expect(files).toBeNull();
+  }, 60_000);
 });

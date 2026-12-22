@@ -6,4 +6,4 @@
 
 A full rebuild no longer exposes a half-built index. Until the new one is complete, commands and servers read the previous index or wait, and an interrupted rebuild leaves the previous index as it was. A rebuild now needs free disk space of about the size of `.codemap/index.db`.
 
-`show`, `snippet`, `node`, `trace`, `explore`, `impact`, `affected`, `context`, `validate`, `gate`, `file`, `symbols` and `schema` no longer answer from an index that another codemap version wrote or that was never finished. They build the index first, as `query` does. With automatic indexing off, they ask you to run `codemap --full`.
+`show`, `snippet`, `node`, `trace`, `explore`, `impact`, `affected`, `context`, `validate`, `gate`, `file`, `symbols` and `schema` no longer answer from an index that another codemap version wrote or that was never finished. They build the index first, as `query` does. With automatic indexing off, they ask you to run `codemap --full`, and a server no longer builds the index by itself.

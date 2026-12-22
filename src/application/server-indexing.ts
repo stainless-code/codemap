@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { unlinkSync } from "node:fs";
@@ -40,6 +41,7 @@ interface ServerIndexing {
 
 let server: ServerIndexing | undefined;
 let firstRun: Promise<void> | undefined;
+const callDeadline = new AsyncLocalStorage<number>();
 
 /**
  * Switch this process to server behaviour: full rebuilds run in a child
@@ -89,37 +91,69 @@ export async function stopServerIndexing(): Promise<void> {
   if (readIndexLock(lockPath)?.pid === child.pid) unlinkSync(lockPath);
 }
 
+/** What `work` in {@link withinIndexWait} knows about its caller. */
+export interface IndexWait {
+  /** Throws when the caller already got {@link IndexBuildingError}. */
+  assertWaiting(): void;
+  /** The same, and the limit no longer applies: the answer starts now. */
+  startAnswer(): void;
+}
+
 /**
  * Wait for the first index run, then for `work`. In a server, reject with
- * {@link IndexBuildingError} once the limit is reached; `work` goes on, and
- * `expired()` tells it that nobody is waiting for its answer any more.
+ * {@link IndexBuildingError} once the limit is reached. A refresh that already
+ * runs goes on, but `work` must not start to write or answer after that.
  */
 export async function withinIndexWait<T>(
-  work: (expired: () => boolean) => Promise<T>,
+  work: (wait: IndexWait) => Promise<T>,
 ): Promise<T> {
-  const waitMs = server?.waitMs;
-  if (waitMs === undefined) {
-    if (firstRun !== undefined) await firstRun;
-    return work(() => false);
-  }
   let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait: IndexWait = {
+    assertWaiting() {
+      if (expired) throw new Error("The caller stopped waiting.");
+    },
+    startAnswer() {
+      wait.assertWaiting();
+      clearTimeout(timer);
+    },
+  };
+  if (server === undefined) {
+    if (firstRun !== undefined) await firstRun;
+    return work(wait);
+  }
+  const deadline = callDeadline.getStore() ?? performance.now() + server.waitMs;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      expired = true;
-      reject(new IndexBuildingError(describeProgress()));
-    }, waitMs);
+    timer = setTimeout(
+      () => {
+        expired = true;
+        reject(new IndexBuildingError(describeProgress()));
+      },
+      Math.max(0, deadline - performance.now()),
+    );
     timer.unref?.();
   });
   const waiting = (async () => {
     await firstRun;
-    return expired ? limit : work(() => expired);
+    return expired ? limit : work(wait);
   })();
   try {
     return await Promise.race([waiting, limit]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Run a call that waits for the index more than once under one limit. The first
+ * index run comes before it, so the call holds nothing that run needs.
+ */
+export function withOneIndexWait<T>(call: () => Promise<T>): Promise<T> {
+  const deadline = performance.now() + (server?.waitMs ?? 0);
+  return callDeadline.run(deadline, async () => {
+    await withinIndexWait(async () => {});
+    return call();
+  });
 }
 
 function describeProgress(): string {
@@ -147,11 +181,13 @@ export function refreshIndexInChild(): Promise<IndexResult | null> {
     return Promise.reject(new Error("The server is shutting down."));
   }
   return new Promise((resolve, reject) => {
-    const child = fork(CHILD_PATH, {
+    const child = fork(CHILD_PATH, [String(process.pid)], {
       execArgv: [],
       serialization: "advanced",
       // stdout belongs to the MCP protocol.
       stdio: ["ignore", "ignore", "inherit", "ipc"],
+      // Without it, Windows opens a console for the child.
+      windowsHide: true,
     });
     current.child = child;
     let reply: IndexChildReply | undefined;

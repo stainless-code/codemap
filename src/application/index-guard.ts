@@ -1,11 +1,6 @@
 import { existsSync } from "node:fs";
 
-import {
-  closeDb,
-  META_FTS5_ENABLED_KEY,
-  openReadonlyDb,
-  schemaNeedsRebuild,
-} from "../db";
+import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig } from "../runtime";
 import {
@@ -19,6 +14,7 @@ import {
 import type { IndexCoverage } from "./index-coverage";
 import { runCodemapIndexIfNeeded } from "./run-index";
 import { withinIndexWait } from "./server-indexing";
+import type { IndexWait } from "./server-indexing";
 
 export const OLD_INDEX_MESSAGE =
   "The index is from an older build. Run `codemap --full`.";
@@ -43,7 +39,7 @@ export interface CompleteIndexOptions {
   allowUpgrade?: boolean | undefined;
   /** The read describes the schema, not the files, so partial coverage is enough. */
   anyCoverage?: boolean | undefined;
-  /** The answer needs no index, so don't build one just for it. */
+  /** The caller has its own answer without an index, so none is built for it. */
   mayBeAbsent?: boolean | undefined;
 }
 
@@ -86,13 +82,14 @@ export async function withCompleteIndex<T>(
   options: CompleteIndexOptions = {},
 ): Promise<T> {
   if (options.allowPartial === true) return answer();
-  await withinIndexWait(() => ensureCompleteIndex(read, options));
+  await withinIndexWait((wait) => ensureCompleteIndex(read, options, wait));
   return answer();
 }
 
 async function ensureCompleteIndex(
   read: string,
   options: CompleteIndexOptions,
+  wait: IndexWait,
 ): Promise<void> {
   const index = probeIndex(read);
   if (index === undefined) return;
@@ -116,6 +113,7 @@ async function ensureCompleteIndex(
   // (`gate --base`'s worktree snapshot) enqueue without deadlocking.
   await runCodemapIndexIfNeeded(
     (db) => {
+      wait.assertWaiting();
       const state = readIndexState(db);
       return typeof state === "object" && state.coverage === "full"
         ? undefined
@@ -125,11 +123,12 @@ async function ensureCompleteIndex(
   );
 }
 
-/** Whether a complete index of this schema version exists right now. */
-export function hasCompleteIndex(): boolean {
+/** Whether a finished index of this schema version exists right now. */
+export function hasUsableIndex(coverage: "full" | "any"): boolean {
   try {
     const index = probeIndex("");
-    return typeof index === "object" && index.coverage === "full";
+    if (typeof index !== "object") return false;
+    return coverage === "any" || index.coverage === "full";
   } catch {
     return false;
   }
@@ -139,12 +138,9 @@ export function hasCompleteIndex(): boolean {
 function readIndexState(db: CodemapDatabase): IndexCoverage | string {
   if (schemaNeedsRebuild(db)) return OLD_INDEX_MESSAGE;
   const coverage = readIndexCoverage(db);
-  // Every run records the FTS5 setting first. A full run records its coverage
-  // last; a scoped run records it before any row, as partial.
-  const started = readMeta(db, META_FTS5_ENABLED_KEY) !== undefined;
-  const finished = readMeta(db, META_COVERAGE_STATE) !== undefined;
-  if (started && !finished) return UNFINISHED_INDEX_MESSAGE;
-  return hasIndexTables(db) ? coverage : ABSENT_INDEX_MESSAGE;
+  // A full run records its coverage last, a scoped run before any row.
+  if (readMeta(db, META_COVERAGE_STATE) !== undefined) return coverage;
+  return hasIndexTables(db) ? UNFINISHED_INDEX_MESSAGE : ABSENT_INDEX_MESSAGE;
 }
 
 /**

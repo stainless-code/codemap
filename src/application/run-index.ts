@@ -409,13 +409,11 @@ export async function runCodemapIndex(
       const prior = targeted ? targetedPriorCoverage(db) : undefined;
       let includeSetFiles = 0;
       if (targeted && prior !== "full" && !schemaNeedsRebuild(db)) {
+        createSchema(db);
         includeSetFiles = collectFiles(indexContext).length;
-        db.transaction(() => {
-          createSchema(db);
-          if (prior === "none") {
-            beginPartialCoverage(db, { anchors: [], includeSetFiles });
-          }
-        })();
+        if (prior === "none") {
+          beginPartialCoverage(db, { anchors: [], includeSetFiles });
+        }
       }
       const result = await runCodemapIndexBody(
         db,
@@ -483,7 +481,11 @@ export function runExclusiveIndexOperation<T>(
 ): Promise<T> {
   return enqueueIndexRun(async () => {
     const context = runtimeIndexContext();
-    const release = await waitForIndexLock(context.config.stateDir);
+    const release = await waitForIndexLock(
+      context.config.stateDir,
+      undefined,
+      serverStopSignal(),
+    );
     try {
       return await operation();
     } finally {
@@ -577,13 +579,11 @@ export async function runScopedIndexFilesLocked(options: {
     // promoted run clears it through `markFullCoverage`. The schema comes
     // first because a scoped run is exactly the one that can start from an
     // empty file — the marker needs a `meta` table to live in.
-    db.transaction(() => {
-      createSchema(db);
-      beginPartialCoverage(db, {
-        anchors: options.anchors,
-        includeSetFiles: options.includeSetFiles,
-      });
-    })();
+    createSchema(db);
+    beginPartialCoverage(db, {
+      anchors: options.anchors,
+      includeSetFiles: options.includeSetFiles,
+    });
     const files = [
       ...new Set(
         options.files
@@ -644,7 +644,11 @@ export function refreshStaleIndex(): Promise<IndexResult | null> {
 /** Rebuild an index that a targeted run could only promote to a full one. */
 export async function rebuildOutdatedIndex(): Promise<boolean> {
   return runCodemapIndexIfNeeded(
-    (db, context) => (needsFullRebuild(db, context) ? "full" : undefined),
+    (db, context) =>
+      needsFullRebuild(db, context) ||
+      detectClonesSettingsChange(db, context.config)
+        ? "full"
+        : undefined,
     (result) => result !== null,
     PATIENT_LOCK_WAIT_MS,
   );
@@ -686,6 +690,14 @@ export function runCodemapIndexIfNeeded<T>(
         let mode: "full" | "incremental" | undefined;
         try {
           mode = selectMode(db, context);
+          // The run itself would turn into a full rebuild, in this process.
+          if (
+            useChild &&
+            mode === "incremental" &&
+            detectClonesSettingsChange(db, context.config)
+          ) {
+            mode = "full";
+          }
           if (mode !== undefined && !(mode === "full" && useChild)) {
             result = await runCodemapIndexBody(
               db,
@@ -779,12 +791,9 @@ async function refreshIndexTables(
     if (!quiet) console.error("  Index schema changed, rebuilding...");
   } else if (mode !== "full") {
     // These metadata keys may not exist on a fresh database.
-    // Readers take tables without the FTS5 setting for ones no run has touched.
-    db.transaction(() => {
-      createSchema(db);
-      if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
-    })();
+    createSchema(db);
     previous = readIndexFingerprint(db);
+    if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
     if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
     // Only whole-tree incremental runs: a scoped (`files`) run declares partial
     // coverage and re-derives the clone pass anyway, so it must not promote.

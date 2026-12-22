@@ -35,6 +35,7 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { canCreateSymlinks } from "../test/symlink-capable";
 import { computeEvidenceHash } from "./decision-surface";
 import { handleRequest } from "./http-server";
+import { markFullCoverage } from "./index-coverage";
 import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { MCP_TOOL_ANNOTATIONS } from "./mcp-tool-annotations";
@@ -54,6 +55,7 @@ beforeEach(() => {
   const db = openDb();
   try {
     createTables(db);
+    markFullCoverage(db);
     db.run(
       "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/a.ts', ?, 10, 1, 'typescript', 1, 1), ('src/b.ts', 'h2', 10, 1, 'typescript', 1, 1)",
       [hashContent("export const A = 1;\n")],

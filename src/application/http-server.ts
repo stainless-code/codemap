@@ -38,7 +38,7 @@ import { createManagedWatchSession } from "./session-lifecycle";
 import type { ManagedWatchSession } from "./session-lifecycle";
 import {
   affectedArgsSchema,
-  afterFirstIndexRun,
+  withAnyIndex,
   indexErrorStatus,
   applyArgsSchema,
   applyDiffInputArgsSchema,
@@ -698,19 +698,21 @@ async function dispatchTool(
     case "list_baselines": {
       const r = validate(listBaselinesArgsSchema, args, "list_baselines");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await afterFirstIndexRun(handleListBaselines);
+      result = await withAnyIndex("list_baselines", handleListBaselines);
       break;
     }
     case "drop_baseline": {
       const r = validate(dropBaselineArgsSchema, args, "drop_baseline");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await afterFirstIndexRun(() => handleDropBaseline(r.value));
+      result = await withAnyIndex("drop_baseline", () =>
+        handleDropBaseline(r.value),
+      );
       break;
     }
     case "ingest_coverage": {
       const r = validate(ingestCoverageArgsSchema, args, "ingest_coverage");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await afterFirstIndexRun(() =>
+      result = await withAnyIndex("ingest_coverage", () =>
         handleIngestCoverage(r.value, opts.root),
       );
       break;
@@ -718,7 +720,7 @@ async function dispatchTool(
     case "ingest_churn": {
       const r = validate(ingestChurnArgsSchema, args, "ingest_churn");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await afterFirstIndexRun(() =>
+      result = await withAnyIndex("ingest_churn", () =>
         handleIngestChurn(r.value, opts.root),
       );
       break;

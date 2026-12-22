@@ -17,6 +17,7 @@ import { runCodemapIndexIfNeeded } from "./run-index";
 import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { withinIndexWait } from "./server-indexing";
+import type { IndexWait } from "./server-indexing";
 import type { IndexResult } from "./types";
 import { drainWatchSync, getWatchSyncState } from "./watcher";
 
@@ -47,20 +48,21 @@ function watcherHasWork(): boolean {
  * the persistent index, and the result carries partial coverage. An existing
  * full index keeps the ordinary incremental refresh.
  *
- * In a server the wait has a limit. A run that nobody waits for any more still
- * refreshes the index, but it never calls `read`.
+ * In a server the wait has a limit. A refresh that already runs then goes on,
+ * but a call nobody waits for any more starts no write and never calls `read`.
  */
 export function readPreparedQuery<T>(
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
   options: boolean | PreparedQueryOptions = {},
 ): Promise<T> {
-  return withinIndexWait((expired) =>
+  return withinIndexWait((wait) =>
     refreshAndRead(
       (freshness) => {
-        if (expired()) throw new Error("The caller stopped waiting.");
+        wait.startAnswer();
         return read(freshness);
       },
       typeof options === "boolean" ? { noAutoIndex: options } : options,
+      wait,
     ),
   );
 }
@@ -68,6 +70,7 @@ export function readPreparedQuery<T>(
 async function refreshAndRead<T>(
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
   opts: PreparedQueryOptions,
+  wait: IndexWait,
 ): Promise<T> {
   const config = getCodemapConfig();
   if (config.databasePath === ":memory:") return await read(null);
@@ -94,18 +97,22 @@ async function refreshAndRead<T>(
   }
 
   if (opts.scope !== undefined && !watcherHasWork()) {
-    const scoped = await runScopedIndexQuery(opts.scope, (run) => {
-      const freshness = readCheapIndexFreshness();
-      if (freshness === null) return read(null);
-      return read({
-        ...freshness,
-        auto_indexed: {
-          mode: run.mode,
-          files: run.files,
-          elapsed_ms: run.elapsed_ms,
-        },
-      });
-    });
+    const scoped = await runScopedIndexQuery(
+      opts.scope,
+      (run) => {
+        const freshness = readCheapIndexFreshness();
+        if (freshness === null) return read(null);
+        return read({
+          ...freshness,
+          auto_indexed: {
+            mode: run.mode,
+            files: run.files,
+            elapsed_ms: run.elapsed_ms,
+          },
+        });
+      },
+      wait.assertWaiting,
+    );
     if (scoped !== undefined) return await scoped.read;
   }
 
@@ -127,6 +134,7 @@ async function refreshAndRead<T>(
     let watcherPending = false;
     const result = await runCodemapIndexIfNeeded(
       (db, context) => {
+        wait.assertWaiting();
         watcherPending = watcherHasWork();
         if (watcherPending) return undefined;
         // A partial index must never answer a run the scoped path declined

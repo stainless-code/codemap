@@ -80,8 +80,10 @@ export interface ScopedIndexRun {
 export function runScopedIndexQuery<T>(
   scope: PreparedQueryScope,
   read: (run: ScopedIndexRun) => T | Promise<T>,
+  assertWaiting: () => void = () => {},
 ): Promise<{ read: T } | undefined> {
   return runExclusiveIndexOperation(async () => {
+    assertWaiting();
     const run = await applyScopedIndex(scope);
     if (run === undefined) return undefined;
     // Awaited, not just wrapped: an async read keeps the queue slot and the

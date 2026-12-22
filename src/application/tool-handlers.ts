@@ -88,6 +88,7 @@ import { inspectIndex } from "./index-inspection";
 import { IndexLockHeldError } from "./index-lock";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
+import type { McpToolName } from "./mcp-tool-allowlist";
 import type { BadgeStyle } from "./output-formatters";
 import {
   formatAnnotations,
@@ -124,7 +125,11 @@ import { tryRecordRecipeRun } from "./recipe-recency";
 import { refreshStaleIndex, runExclusiveIndexOperation } from "./run-index";
 import { hasIndexAt } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import { IndexBuildingError, withinIndexWait } from "./server-indexing";
+import {
+  IndexBuildingError,
+  withinIndexWait,
+  withOneIndexWait,
+} from "./server-indexing";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
 import {
@@ -205,7 +210,9 @@ export async function withPreparedGate(
   args: GateArgs,
 ): Promise<PreparedToolResult> {
   try {
-    const { envelope, freshness } = await runPreparedGate(args);
+    const { envelope, freshness } = await withOneIndexWait(() =>
+      runPreparedGate(args),
+    );
     const result = gateToolResultFromEnvelope(args.format, envelope);
     return {
       ...result,
@@ -256,18 +263,32 @@ function indexReadErr(error: unknown) {
 }
 
 /**
- * For tools that work on whatever index exists (ingest, baselines): wait for
- * the first index run, which creates it, and nothing else.
+ * For tools that need no complete index (ingest, baselines). Without any index
+ * they give their own answer.
  */
-export async function afterFirstIndexRun(
+export async function withAnyIndex(
+  tool: McpToolName,
   run: () => ToolResult | Promise<ToolResult>,
 ): Promise<ToolResult> {
   try {
-    await withinIndexWait(() => Promise.resolve());
+    return await withCompleteIndex(tool, run, {
+      anyCoverage: true,
+      mayBeAbsent: true,
+    });
   } catch (error) {
     return indexReadErr(error);
   }
-  return run();
+}
+
+/** For calls that wait for the index more than once. */
+async function withOneWait(
+  call: () => Promise<ToolResult>,
+): Promise<ToolResult> {
+  try {
+    return await withOneIndexWait(call);
+  } catch (error) {
+    return indexReadErr(error);
+  }
 }
 
 function baselineCompareErr(error: string): ToolResult {
@@ -1080,7 +1101,11 @@ export interface AuditArgs {
   no_index?: boolean;
 }
 
-export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
+export function handleAudit(args: AuditArgs): Promise<ToolResult> {
+  return withOneWait(() => answerAudit(args));
+}
+
+async function answerAudit(args: AuditArgs): Promise<ToolResult> {
   if (args.base !== undefined && args.baseline_prefix !== undefined) {
     return err(
       "codemap audit: `base` and `baseline_prefix` are mutually exclusive. Use `base` for ad-hoc git-ref comparison; `baseline_prefix` for saved snapshots. Per-delta `baselines.<key>` overrides compose with either.",
@@ -1442,12 +1467,18 @@ export interface AffectedArgs {
   max_depth?: number;
 }
 
-export async function handleAffected(
+export function handleAffected(
+  args: AffectedArgs,
+  root: string,
+): Promise<ToolResult> {
+  return withOneWait(() => answerAffected(args, root));
+}
+
+async function answerAffected(
   args: AffectedArgs,
   root: string,
 ): Promise<ToolResult> {
   try {
-    await withinIndexWait(() => Promise.resolve());
     assertReadableIndex("codemap affected");
     const pathsResult = resolveAffectedChangedPaths({
       root,
@@ -1479,7 +1510,7 @@ export async function handleAffected(
       return ok(result.rows, result.warning, summary);
     };
 
-    if (changedPaths.length === 0) return run();
+    if (changedPaths.length === 0) return await withAnyIndex("affected", run);
 
     const { autoIndex, databasePath } = getCodemapConfig();
     if (

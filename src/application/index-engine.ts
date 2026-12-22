@@ -1059,6 +1059,7 @@ export async function indexFiles(
   let bindingScopePaths: string[] | undefined;
 
   if (fullRebuild) {
+    reportIndexProgress(config.stateDir, { done: 0, total: filePaths.length });
     const parseStart = performance.now();
     const results = await parseFilesParallel(safeFilePaths, config);
     parseMs = performance.now() - parseStart;
