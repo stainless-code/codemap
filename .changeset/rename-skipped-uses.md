@@ -2,4 +2,4 @@
 "@stainless-code/codemap": minor
 ---
 
-`codemap rename` and `codemap apply rename-preview` now rename every optional member use of a namespace import — repeated `L?.fn()` calls in one function and non-call `L?.fn` access included. Namespace-member uses codemap knows but does not rename (for example `L!.fn`, `L .fn`, `wrap(L).fn`) are now listed by file and line in the apply output (`skipped_uses` with `--json`, also over MCP and HTTP) so they can be updated by hand; the exit code is unchanged. Existing indexes rebuild once on upgrade.
+`codemap rename` and `codemap apply rename-preview` now rename every optional member use of a namespace import, including repeated `L?.fn()` calls in one function and `L?.fn` without a call. Possible uses they leave alone (`L!.fn`, `L .fn`, `wrap(L).fn`) are listed by file and line, as `skipped_uses` with `--json`, MCP and HTTP. The exit code does not change. An existing index rebuilds once.

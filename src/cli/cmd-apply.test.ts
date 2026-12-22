@@ -1350,7 +1350,7 @@ export function staleOne(): number { return 2; }
       );
       expect(r.exitCode).toBe(0);
       expect(r.out).toContain("src/occ/use.ts:2");
-      expect(r.out).toContain("1 use");
+      expect(r.out).toContain("1 possible use");
       expect(readFile("src/occ/use.ts")).toContain("L!.fn()");
       expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
     });

@@ -637,7 +637,7 @@ function skippedUseLines(result: ApplyJsonPayload): string[] {
   if (skipped.length === 0) return [];
   const noun = skipped.length === 1 ? "use" : "uses";
   return [
-    `apply: ${skipped.length} ${noun} of the renamed symbol not renamed — update by hand:`,
+    `apply: ${skipped.length} possible ${noun} not renamed — check by hand:`,
     ...skipped.map((use) => `  - ${use.file_path}:${use.line_start}`),
   ];
 }
