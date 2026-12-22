@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, normalize, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 
 import {
   createSchema,
@@ -27,7 +27,6 @@ import {
   beginPartialCoverage,
   markFullCoverage,
   markPartialCoverage,
-  readIndexCoverage,
 } from "./index-coverage";
 import {
   collectFiles,
@@ -36,6 +35,7 @@ import {
   getCurrentCommit,
   indexFiles,
   isIndexableProjectPath,
+  normalizeProjectPath,
   runtimeIndexContext,
   targetedReindex,
 } from "./index-engine";
@@ -322,7 +322,8 @@ export interface RunIndexOptions {
   mode?: IndexMode;
   /**
    * Paths relative to the project root; used only when `mode === "files"`.
-   * All paths are forwarded as-is; non-standard extensions are indexed as text.
+   * Normalized to project-relative POSIX form before comparison or storage;
+   * non-standard extensions are indexed as text.
    */
   files?: string[];
   /**
@@ -379,20 +380,35 @@ export async function runCodemapIndex(
 ): Promise<IndexResult> {
   return enqueueIndexRun(async () => {
     const indexContext = context ?? runtimeIndexContext();
+    const normalizedOptions =
+      options.mode === "files"
+        ? {
+            ...options,
+            files: [
+              ...new Set(
+                (options.files ?? [])
+                  .map(normalizeProjectPath)
+                  .filter((path): path is string => path !== null),
+              ),
+            ],
+          }
+        : options;
     return withIndexLock(indexContext, async () => {
-      const targeted = options.mode === "files";
+      const targeted = normalizedOptions.mode === "files";
       const prior = targeted ? targetedPriorCoverage(db) : undefined;
       let includeSetFiles = 0;
       if (targeted && prior !== "full" && !schemaNeedsRebuild(db)) {
         createSchema(db);
+        includeSetFiles = collectFiles(indexContext).length;
         if (prior === "none") {
-          includeSetFiles = collectFiles(indexContext).length;
           beginPartialCoverage(db, { anchors: [], includeSetFiles });
-        } else {
-          includeSetFiles = readIndexCoverage(db).include_set_files;
         }
       }
-      const result = await runCodemapIndexBody(db, options, indexContext);
+      const result = await runCodemapIndexBody(
+        db,
+        normalizedOptions,
+        indexContext,
+      );
       if (
         targeted &&
         prior !== undefined &&
@@ -401,9 +417,7 @@ export async function runCodemapIndex(
       ) {
         markPartialCoverage(db, {
           anchors: [],
-          files: (options.files ?? []).map((path) =>
-            normalize(path).split(sep).join("/"),
-          ),
+          files: normalizedOptions.files ?? [],
           includeSetFiles,
         });
         deleteMeta(db, "last_indexed_commit");
@@ -548,11 +562,18 @@ export async function runScopedIndexFilesLocked(options: {
       anchors: options.anchors,
       includeSetFiles: options.includeSetFiles,
     });
+    const files = [
+      ...new Set(
+        options.files
+          .map(normalizeProjectPath)
+          .filter((path): path is string => path !== null),
+      ),
+    ];
     const result = await runCodemapIndexBody(
       db,
       {
         mode: "files",
-        files: [...options.files],
+        files,
         quiet: options.quiet ?? true,
       },
       context,
@@ -569,7 +590,7 @@ export async function runScopedIndexFilesLocked(options: {
       // What the run actually wrote, not what it was asked to write: an
       // unreadable file — or one whose parse failed — has no `files` row, so
       // claiming it would let a later run answer from nothing.
-      files: options.files,
+      files,
       includeSetFiles: options.includeSetFiles,
     });
     // A targeted write stamps `last_indexed_commit` with HEAD, which would
@@ -692,12 +713,8 @@ async function runCodemapIndexBody(
       const files = collectFiles(context);
       if (options.mode === "files") {
         const discovered = new Set(files);
-        for (const target of options.files ?? []) {
-          if (isAbsolute(target)) continue;
-          const path = normalize(target).split(sep).join("/");
+        for (const path of options.files ?? []) {
           if (
-            path === ".." ||
-            path.startsWith("../") ||
             discovered.has(path) ||
             !existsSync(resolve(config.root, path)) ||
             !isIndexableProjectPath(config.root, path)

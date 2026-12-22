@@ -151,13 +151,17 @@ function indexedPaths(root: string): string[] {
 }
 
 function coverageState(root: string): string | undefined {
+  return metaValue(root, "index_coverage");
+}
+
+function metaValue(root: string, key: string): string | undefined {
   const db = new Database(join(root, ".codemap", "index.db"), {
     readonly: true,
   });
   try {
-    const row = db
-      .query("SELECT value FROM meta WHERE key = 'index_coverage'")
-      .get() as { value: string } | null;
+    const row = db.query("SELECT value FROM meta WHERE key = ?").get(key) as {
+      value: string;
+    } | null;
     return row?.value;
   } finally {
     db.close();
@@ -345,6 +349,7 @@ describe("index bounds — symlinks out of the project root", () => {
         "--files",
         "inlink.js",
         "folder-link/inside.js",
+        "missing/../inlink.js",
       ]);
       expect(viaLink.exitCode).toBe(0);
       expect(indexedPaths(second)).toEqual(full);
@@ -396,15 +401,110 @@ describe("index bounds — symlinks out of the project root", () => {
         'export function SECRET_OUTSIDE() { return "TOPSECRET"; }\n',
       );
       symlinkSync(join(outside, "secret.js"), join(root, "link-secret.js"));
+      write(root, "inside.js", "export function renewed() { return 2; }\n");
 
       initCodemap(resolveCodemapConfig(root, undefined));
       configureResolver(root, null);
       const onChange = createReindexOnChange({ quiet: true });
-      await onChange(new Set(["link-secret.js"]));
+      await onChange(new Set(["link-secret.js", "inside.js"]));
 
       const show = await runCli(root, ["show", "SECRET_OUTSIDE", "--json"]);
       expect(show.out).not.toContain("TOPSECRET");
+      const renewed = await runCli(root, ["show", "renewed", "--json"]);
+      expect(renewed.exitCode).toBe(0);
+      expect(renewed.out).toContain("renewed");
       expect(indexedPaths(root)).toEqual(["inside.js"]);
+    },
+    120_000,
+  );
+
+  it.skipIf(!symlinkCapable)(
+    "a tracked folder replaced by a link removes rows without a full rebuild",
+    async () => {
+      const root = project("bounds-folder-link");
+      initRepo(root);
+      write(root, "keep.js", "export const keep = 1;\n");
+      write(
+        root,
+        "folder/tracked.js",
+        "export function TRACKED() { return 1; }\n",
+      );
+      commitAll(root, "init");
+      expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+      expect(indexedPaths(root)).toEqual(["folder/tracked.js", "keep.js"]);
+
+      const outside = project("bounds-folder-link-out");
+      write(
+        outside,
+        "folder/secret.js",
+        "export function SECRET_OUTSIDE() { return 2; }\n",
+      );
+      rmSync(join(root, "folder"), { recursive: true, force: true });
+      symlinkSync(join(outside, "folder"), join(root, "folder"));
+
+      const first = await runCli(root, []);
+      expect(first.exitCode).toBe(0);
+      expect(first.out).not.toContain("doing full rebuild");
+      expect(first.out).not.toContain("Full rebuild requested");
+      expect(indexedPaths(root)).toEqual(["keep.js"]);
+
+      const second = await runCli(root, []);
+      expect(second.exitCode).toBe(0);
+      expect(second.out).toContain("Index is up to date");
+      expect(second.out).not.toContain("doing full rebuild");
+      expect(indexedPaths(root)).toEqual(["keep.js"]);
+    },
+    120_000,
+  );
+
+  it.skipIf(!symlinkCapable)(
+    "a backslash in a POSIX filename is not treated as a path separator",
+    async () => {
+      if (process.platform === "win32") return;
+      const root = project("bounds-backslash");
+      initRepo(root);
+      write(root, "real.js", "export const real = 1;\n");
+      commitAll(root, "init");
+      expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+      const outside = project("bounds-backslash-out");
+      write(
+        outside,
+        "secret.js",
+        "export function SECRET_OUTSIDE() { return 1; }\n",
+      );
+      symlinkSync(join(outside, "secret.js"), join(root, "a\\b.js"));
+
+      const targeted = await runCli(root, ["--files", "a\\b.js"]);
+      expect(targeted.exitCode).toBe(0);
+      expect(indexedPaths(root)).toEqual(["real.js"]);
+    },
+    120_000,
+  );
+
+  it.skipIf(!symlinkCapable)(
+    "indexes and refreshes a project whose root path contains a symlink",
+    async () => {
+      const actual = project("bounds-linked-root-real");
+      initRepo(actual);
+      write(actual, "lib.js", "export function lib() { return 1; }\n");
+      commitAll(actual, "init");
+      const parent = project("bounds-linked-root-parent");
+      const linkedRoot = join(parent, "project");
+      symlinkSync(actual, linkedRoot);
+
+      expect((await runCli(linkedRoot, ["--full"])).exitCode).toBe(0);
+      expect(indexedPaths(linkedRoot)).toEqual(["lib.js"]);
+
+      write(actual, "lib.js", "export function lib() { return 2; }\n");
+      expect((await runCli(linkedRoot, [])).exitCode).toBe(0);
+      const query = await runCli(linkedRoot, [
+        "query",
+        "--no-auto-index",
+        "--json",
+        "SELECT name FROM symbols WHERE name = 'lib'",
+      ]);
+      expect(query.exitCode).toBe(0);
+      expect(JSON.parse(query.out)).toEqual([{ name: "lib" }]);
     },
     120_000,
   );
@@ -594,6 +694,72 @@ describe("index bounds — --files coverage", () => {
     } finally {
       db.close();
     }
+  }, 120_000);
+
+  it("normalizes --files paths before comparing or storing them", async () => {
+    const root = await filesRepo("files-normalize");
+    const built = await runCli(root, ["--files", "./lib.js", "sub/../lib.js"]);
+    expect(built.exitCode).toBe(0);
+    expect(indexedPaths(root)).toEqual(["lib.js"]);
+    expect(JSON.parse(metaValue(root, "index_coverage_files") ?? "[]")).toEqual(
+      ["lib.js"],
+    );
+    expect(metaValue(root, "index_coverage_include_set")).toBe("2");
+  }, 120_000);
+
+  it("normalizes a rejected --files spelling before removing its old row", async () => {
+    if (!symlinkCapable) return;
+    const root = await filesRepo("files-normalize-link");
+    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+    const outside = project("files-normalize-link-out");
+    write(
+      outside,
+      "secret.js",
+      "export function SECRET_OUTSIDE() { return 1; }\n",
+    );
+    unlinkSync(join(root, "lib.js"));
+    symlinkSync(join(outside, "secret.js"), join(root, "lib.js"));
+    const built = await runCli(root, ["--files", "./lib.js"]);
+    expect(built.exitCode).toBe(0);
+    expect(indexedPaths(root)).toEqual(["index.js"]);
+  }, 120_000);
+
+  it("recounts the include set when a partial index grows", async () => {
+    const root = await filesRepo("files-recount");
+    expect((await runCli(root, ["--files", "lib.js"])).exitCode).toBe(0);
+    write(root, "extra.js", "export const extra = 1;\n");
+    expect((await runCli(root, ["--files", "extra.js"])).exitCode).toBe(0);
+    expect(coverageState(root)).toBe("partial");
+    expect(metaValue(root, "index_coverage_include_set")).toBe("3");
+    expect(
+      JSON.parse(metaValue(root, "index_coverage_files") ?? "[]").sort(),
+    ).toEqual(["extra.js", "lib.js"]);
+
+    write(root, "watched.js", "export const watched = 1;\n");
+    initCodemap(resolveCodemapConfig(root, undefined));
+    configureResolver(root, null);
+    const onChange = createReindexOnChange({ quiet: true });
+    await onChange(new Set(["watched.js"]));
+    expect(coverageState(root)).toBe("partial");
+    expect(metaValue(root, "index_coverage_include_set")).toBe("4");
+    expect(
+      JSON.parse(metaValue(root, "index_coverage_files") ?? "[]").sort(),
+    ).toEqual(["extra.js", "lib.js", "watched.js"]);
+  }, 120_000);
+
+  it("a plain run completes a partial --files index", async () => {
+    const root = await filesRepo("files-plain-completes");
+    expect((await runCli(root, ["--files", "lib.js"])).exitCode).toBe(0);
+    expect(coverageState(root)).toBe("partial");
+    expect(indexedPaths(root)).toEqual(["lib.js"]);
+
+    const plain = await runCli(root, []);
+    expect(plain.exitCode).toBe(0);
+    expect(coverageState(root)).toBe("full");
+    expect(indexedPaths(root)).toEqual(["index.js", "lib.js"]);
+    const show = await runCli(root, ["show", "helper", "--json"]);
+    expect(show.exitCode).toBe(0);
+    expect(show.out).toContain("helper");
   }, 120_000);
 });
 

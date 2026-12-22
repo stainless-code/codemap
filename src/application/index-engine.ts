@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import type { Stats } from "node:fs";
+import { extname, isAbsolute, join, normalize, sep } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -62,7 +63,6 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
-import { rejectUnsafeProjectRelativePath } from "../path-containment";
 import { getRuntimeModuleResolver } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
@@ -118,25 +118,71 @@ export function runtimeIndexContext(): IndexContext {
 
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
 
-/**
- * Whether a project-relative path can be read as index input: it stays inside
- * the project root and traverses no symbolic link, matching full-index
- * discovery (`globSync` with `followSymbolicLinks: false`).
- */
-export function isIndexableProjectPath(root: string, relPath: string): boolean {
-  if (rejectUnsafeProjectRelativePath(root, relPath) !== undefined)
-    return false;
-  let current = resolve(root);
-  for (const part of relPath.split(/[\\/]/)) {
-    if (part === "" || part === ".") continue;
-    current = join(current, part);
-    try {
-      if (lstatSync(current).isSymbolicLink()) return false;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "ENOENT";
-    }
+/** Normalize a targeted path to the stored POSIX project-relative form, or null when it escapes. */
+export function normalizeProjectPath(path: string): string | null {
+  if (isAbsolute(path)) return null;
+  const normalized = normalize(path).split(sep).join("/");
+  if (
+    normalized === "" ||
+    normalized === "." ||
+    normalized === ".." ||
+    normalized.startsWith("../")
+  ) {
+    return null;
   }
-  return true;
+  return normalized;
+}
+
+function indexablePathStat(
+  root: string,
+  relPath: string,
+  safeDirs: Set<string>,
+): Stats | null {
+  if (relPath === "" || isAbsolute(relPath) || relPath.startsWith("/")) {
+    return null;
+  }
+  const parts = relPath.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    return null;
+  }
+  let current = "";
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    const rel = current === "" ? part : `${current}/${part}`;
+    const last = i === parts.length - 1;
+    if (!last && safeDirs.has(rel)) {
+      current = rel;
+      continue;
+    }
+    let stat: Stats;
+    try {
+      stat = lstatSync(join(root, rel)) as Stats;
+    } catch {
+      return null;
+    }
+    if (stat.isSymbolicLink()) return null;
+    if (!last) {
+      if (!stat.isDirectory()) return null;
+      safeDirs.add(rel);
+    } else {
+      return stat;
+    }
+    current = rel;
+  }
+  return null;
+}
+
+/**
+ * Whether a normalized project-relative path can be read as index input: no
+ * component is a symbolic link, matching full-index discovery. `safeDirs`
+ * remembers link-free directories for the length of one run.
+ */
+export function isIndexableProjectPath(
+  root: string,
+  relPath: string,
+  safeDirs: Set<string> = new Set(),
+): boolean {
+  return indexablePathStat(root, relPath, safeDirs) !== null;
 }
 
 /**
@@ -420,20 +466,40 @@ export function getChangedFiles(
         }),
       );
 
+    const globSafeCandidates = new Set<string>();
     if (snapshotPaths === undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
       for (const path of collectFiles({ config: resolved })) {
-        if (!existingHashes.has(path)) candidates.add(path);
+        if (!existingHashes.has(path)) {
+          candidates.add(path);
+          globSafeCandidates.add(path);
+        }
       }
     }
-    const ignored =
-      snapshotPaths !== undefined
-        ? new Set<string>()
-        : getGitIgnoredPaths(
-            root,
-            new Set([...existingHashes.keys(), ...candidates]),
-          );
+    const safeDirs = new Set<string>();
+    const statCache = new Map<string, Stats | null>();
+    const statSafe = (path: string): Stats | null => {
+      if (!statCache.has(path)) {
+        statCache.set(path, indexablePathStat(root, path, safeDirs));
+      }
+      return statCache.get(path) ?? null;
+    };
+    let ignored: Set<string>;
+    if (snapshotPaths !== undefined) {
+      ignored = new Set();
+    } else {
+      const ignoreInput = new Set<string>();
+      for (const path of existingHashes.keys()) {
+        if (statSafe(path) !== null) ignoreInput.add(path);
+      }
+      for (const path of candidates) {
+        if (globSafeCandidates.has(path) || statSafe(path) !== null) {
+          ignoreInput.add(path);
+        }
+      }
+      ignored = getGitIgnoredPaths(root, ignoreInput);
+    }
     const changed: string[] = [];
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
@@ -442,15 +508,18 @@ export function getChangedFiles(
       if (
         (snapshotPaths !== undefined && !snapshotPaths.has(path)) ||
         ignored.has(path) ||
-        isPathExcluded(path, excludeDirNames) ||
-        !isIndexableProjectPath(root, path)
+        isPathExcluded(path, excludeDirNames)
       ) {
         deleted.add(path);
         continue;
       }
 
-      const stat = statSync(join(root, path), { throwIfNoEntry: false });
-      if (!stat?.isFile()) {
+      const stat = (
+        snapshotPaths?.has(path) === true
+          ? statSync(join(root, path), { throwIfNoEntry: false })
+          : statSafe(path)
+      ) as Stats | null | undefined;
+      if (!stat || !stat.isFile()) {
         deleted.add(path);
         continue;
       }
@@ -464,7 +533,11 @@ export function getChangedFiles(
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
-      if (!isIndexableProjectPath(root, f)) {
+      if (
+        snapshotPaths === undefined &&
+        !globSafeCandidates.has(f) &&
+        statSafe(f) === null
+      ) {
         deleted.add(f);
         continue;
       }
@@ -957,11 +1030,15 @@ export async function indexFiles(
   }
   const fts5WasEmpty = fullRebuild && fts5 && !quiet && countFts5Rows(db) === 0;
 
-  const safeFilePaths: string[] = [];
-  const rejectedFilePaths: string[] = [];
-  for (const path of filePaths) {
-    if (isIndexableProjectPath(root, path)) safeFilePaths.push(path);
-    else rejectedFilePaths.push(path);
+  const safeFilePaths = fullRebuild ? filePaths : [];
+  const rejectedFilePaths: string[] = fullRebuild ? [] : [];
+  if (!fullRebuild) {
+    const safeDirs = new Set<string>();
+    for (const path of filePaths) {
+      if (isIndexableProjectPath(root, path, safeDirs))
+        safeFilePaths.push(path);
+      else rejectedFilePaths.push(path);
+    }
   }
   const indexedPaths = knownIndexedPaths ?? new Set(safeFilePaths);
 
