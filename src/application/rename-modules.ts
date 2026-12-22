@@ -5,10 +5,10 @@ import type { CodemapDatabase } from "../db";
 import { resolveModuleSpecifier } from "../resolver";
 import type { SourceReader } from "./rename-source";
 
-/** A module object: its indexed file, or null when it is ours but unresolved. */
+/** A module object: its indexed file, or null when it is ours but unknown. */
 export interface ModuleValue {
   file: string | null;
-  /** Folder of the own package it belongs to, when only the package is known. */
+  /** Folder of its own package, when the import does not lead to the source. */
   packageDirectory?: string;
 }
 
@@ -47,18 +47,14 @@ export function ownPackages(
   return packages;
 }
 
-const ownPackagesOnDiskCache = new Map<string, Map<string, OwnPackage>>();
-
 /**
  * The same own-package map from disk, for callers planning before any index
- * exists. Walks the tree once per root (skipping `node_modules`/`.git`);
+ * exists. Walks the tree (skipping `node_modules`/`.git`);
  * package.json files are strict JSON, so no JSONC handling is needed.
  */
 export function ownPackagesOnDisk(
   projectRoot: string,
 ): Map<string, OwnPackage> {
-  const cached = ownPackagesOnDiskCache.get(projectRoot);
-  if (cached !== undefined) return cached;
   const packages = new Map<string, OwnPackage>();
   const stack: Array<{ abs: string; rel: string }> = [
     { abs: projectRoot, rel: "." },
@@ -100,7 +96,6 @@ export function ownPackagesOnDisk(
       }
     }
   }
-  ownPackagesOnDiskCache.set(projectRoot, packages);
   return packages;
 }
 
@@ -181,16 +176,16 @@ export function createModuleLookup(
 ) {
   const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
   let packages: Map<string, OwnPackage> | undefined;
-
-  /** A module of the project whose specifier the resolver can't follow. */
-  const unresolved = (source: string): ModuleValue | undefined => {
-    if (/^(\.|#|~|\/|@\/)/.test(source)) return { file: null };
-    const name = source.split("/", source.startsWith("@") ? 2 : 1).join("/");
+  let directories: Set<string> | undefined;
+  const ownPackageOf = (source: string): OwnPackage | undefined => {
     packages ??= ownPackages(db, reader);
-    const ownPackage = packages.get(name);
-    if (!ownPackage) return undefined;
+    return packages.get(packageNameOfSpecifier(source));
+  };
+
+  /** The source behind an own package, when its `exports` names just one. */
+  const sourceOf = (ownPackage: OwnPackage, source: string): ModuleValue => {
     const { directory, exports } = ownPackage;
-    const subpath = `.${source.slice(name.length)}`;
+    const subpath = `.${source.slice(packageNameOfSpecifier(source).length)}`;
     const entry =
       typeof exports === "object" && exports !== null
         ? Reflect.get(exports, subpath)
@@ -198,7 +193,11 @@ export function createModuleLookup(
     const targets = new Set(
       exportedFiles(entry ?? (subpath === "." ? exports : null))
         .map((path) => posix.join(directory, path))
-        .filter((path) => indexed.get(path)),
+        .filter(
+          (path) =>
+            indexed.get(path) &&
+            !ownImportLacksSourceEdge(ownPackage, source, path),
+        ),
     );
     const [target] = targets;
     return target !== undefined && targets.size === 1
@@ -209,7 +208,7 @@ export function createModuleLookup(
   /** Folder of the named package a file belongs to. */
   const packageOf = (file: string): string | undefined => {
     packages ??= ownPackages(db, reader);
-    const directories = new Set(
+    directories ??= new Set(
       [...packages.values()].map(({ directory }) => directory),
     );
     for (let at = posix.dirname(file); ; at = posix.dirname(at)) {
@@ -218,17 +217,44 @@ export function createModuleLookup(
     }
   };
 
+  /**
+   * The module behind a specifier, given the path it resolves to. A build or a
+   * copy in `node_modules` stands for the source of our own package.
+   */
+  const follow = (
+    source: string,
+    path: string | null,
+  ): ModuleValue | undefined => {
+    const isRelative = /^\.\.?(\/|$)/.test(source);
+    const ownPackage = isRelative ? undefined : ownPackageOf(source);
+    if (path !== null && indexed.get(path)) {
+      const directory = ownPackage?.directory;
+      const isBuild =
+        ownPackage !== undefined &&
+        (directory === "." || path.startsWith(`${directory}/`)) &&
+        ownImportLacksSourceEdge(ownPackage, source, path);
+      return isBuild
+        ? { file: path, packageDirectory: directory }
+        : { file: path };
+    }
+    if (ownPackage) return sourceOf(ownPackage, source);
+    if (path === null) {
+      return /^(\.|#|~|\/|@\/)/.test(source) ? { file: null } : undefined;
+    }
+    return path.split("/").includes("node_modules")
+      ? undefined
+      : { file: null, packageDirectory: packageOf(path) };
+  };
+
   const resolve = (
     from: string,
     source: string | undefined,
-  ): ModuleValue | undefined => {
-    if (source === undefined) return undefined;
-    const file = resolveModuleSpecifier(join(projectRoot, from), source);
-    if (file !== null && indexed.get(file)) return { file };
-    return file?.includes("node_modules/") ? undefined : unresolved(source);
-  };
+  ): ModuleValue | undefined =>
+    source === undefined
+      ? undefined
+      : follow(source, resolveModuleSpecifier(join(projectRoot, from), source));
 
-  return { resolve, unresolved, packageOf };
+  return { resolve, follow, packageOf };
 }
 
 /** Names under which some file exports a whole module, like `export * as core`. */
@@ -277,16 +303,16 @@ function filesThatExpose(
        WHERE e.is_re_export = 0`,
     )
     .all()) {
-    const value = moduleOf(load);
-    const target =
-      value?.file ??
-      (value?.packageDirectory === undefined
-        ? undefined
-        : packageKey(value.packageDirectory));
-    if (target === undefined) continue;
-    const files = barrels.get(target);
-    if (files) files.push(file_path);
-    else barrels.set(target, [file_path]);
+    const { file, packageDirectory } = moduleOf(load) ?? {};
+    const targets = [
+      ...(file ? [file] : []),
+      ...(packageDirectory === undefined ? [] : [packageKey(packageDirectory)]),
+    ];
+    for (const target of targets) {
+      const files = barrels.get(target);
+      if (files) files.push(file_path);
+      else barrels.set(target, [file_path]);
+    }
   }
   const files = new Set(definitionFiles);
   const packages = new Set<string>();
@@ -304,9 +330,9 @@ function filesThatExpose(
   return {
     files,
     leadsTo: ({ file, packageDirectory }) =>
-      file === null
-        ? packageDirectory === undefined || packages.has(packageDirectory)
-        : files.has(file),
+      packageDirectory === undefined
+        ? file === null || files.has(file)
+        : packages.has(packageDirectory) || (file !== null && files.has(file)),
   };
 }
 
@@ -328,9 +354,7 @@ export function moduleObjectFiles(
   lookup: ModuleLookup,
 ): Map<string, boolean> {
   const moduleOf = ({ source, resolved_path }: Omit<Load, "file_path">) =>
-    resolved_path === null
-      ? lookup.unresolved(source)
-      : { file: resolved_path };
+    lookup.follow(source, resolved_path);
   const exposed = filesThatExpose(db, definitionFiles, lookup, moduleOf);
   const files = new Map<string, boolean>();
   const addLoads = (loads: Load[]) => {
@@ -338,7 +362,10 @@ export function moduleObjectFiles(
       if (files.get(file_path)) continue;
       const value = moduleOf(load);
       if (value && exposed.leadsTo(value)) {
-        files.set(file_path, value.file !== null);
+        files.set(
+          file_path,
+          value.file !== null || value.packageDirectory !== undefined,
+        );
       }
     }
   };

@@ -130,11 +130,10 @@ function moduleUses(
   };
 
   const member = (of: ModuleValue, name: string): ModuleValue | undefined => {
-    if (of.file === null) {
-      return namespaceNames.has(name) ? of : undefined;
-    }
-    const target = exports.namespaceTarget(of.file, name);
-    return target === null ? undefined : { file: target };
+    const target = of.file && exports.namespaceTarget(of.file, name);
+    if (target) return { file: target };
+    const isUnknown = of.file === null || of.packageDirectory !== undefined;
+    return isUnknown && namespaceNames.has(name) ? of : undefined;
   };
   const report = (of: ModuleValue | undefined, at: AstNode | undefined) => {
     if (of && at && exports.offers(of)) {
@@ -223,7 +222,7 @@ function moduleUses(
       if (!isLoader) return;
     }
     const of = evaluate(at);
-    if (of?.file && exports.holds(of.file)) {
+    if (of && exports.leads(of)) {
       found.set(at.start, { start: at.start, isKey: false });
     }
   }
@@ -333,7 +332,8 @@ function moduleUses(
           !RECEIVER_PARENTS.has(parent.type) &&
           !(parent.type === "Property" && parent.key === at);
         const of = isRead ? evaluate(at) : undefined;
-        if (of?.file && exports.publishes(of.file)) hasEscaped = true;
+        const isKnown = of?.file || of?.packageDirectory !== undefined;
+        if (of && isKnown && exports.offers(of)) hasEscaped = true;
         break;
       }
       case "CallExpression": {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { createRenameProject } from "../test-helpers/rename-project";
@@ -721,6 +721,95 @@ describe("codemap rename lists what it leaves alone", () => {
           "packages/common/src/own.ts"
         ],
       ).toBe('import { go } from "./size";\ngo();\n');
+    });
+  }
+
+  for (const [layout, setUp] of [
+    ["linked in node_modules, with a build that Git ignores", ["dist"]],
+    ["linked in node_modules, with a build that is indexed", []],
+    ["copied to node_modules", ["dist", "copy"]],
+  ] as const) {
+    it(`uses of an own package that is ${layout}`, async () => {
+      const ignored = setUp.filter((name) => name === "dist");
+      const root = project.root;
+      const app = "packages/app/src";
+      const built = {
+        "packages/lib/dist/index.js": "const fn = () => 1;\nexport { fn };\n",
+        "packages/other/dist/index.js": "export const fn = 1;\n",
+      };
+      const files = {
+        ".gitignore": ["node_modules", ...ignored, ""].join("\n"),
+        ...(ignored.length === 0
+          ? { ".codemap/config.json": '{ "excludeDirNames": [".git"] }\n' }
+          : {}),
+        "package.json": '{ "private": true, "workspaces": ["packages/*"] }\n',
+        "packages/lib/package.json":
+          '{ "name": "@me/lib", "main": "./dist/index.js" }\n',
+        "packages/lib/src/index.ts": fnLib,
+        "packages/other/package.json":
+          '{ "name": "@me/other", "main": "./dist/index.js" }\n',
+        "packages/other/src/index.ts": "export const other = 1;\n",
+        ...built,
+        [`${app}/a.test.ts`]:
+          'import { fn } from "@me/lib";\ntest("x", () => fn);\n',
+        [`${app}/barrel.ts`]: 'export * from "@me/lib";\n',
+        [`${app}/dynamic.ts`]:
+          'export const x = async () => (await import("@me/lib")).fn();\n',
+        [`${app}/mock.test.ts`]:
+          'vi.mock("@me/lib", () => ({\n  fn: 1,\n}));\n',
+        [`${app}/named.ts`]: 'export { fn } from "@me/lib";\n',
+        [`${app}/namespace.ts`]:
+          'import * as L from "@me/lib";\nL.fn();\nexport const api = { L };\n',
+        [`${app}/other.ts`]:
+          'import { fn } from "@me/other";\nimport * as O from "@me/other";\nfn; O.fn;\nexport const o = { O };\n',
+        [`${app}/required.cjs`]: 'const lib = require("@me/lib");\nlib.fn();\n',
+        [`${app}/through.ts`]: 'import { fn } from "./barrel";\nfn();\n',
+      };
+      Bun.spawnSync(["git", "init", "-q"], { cwd: root });
+      mkdirSync(join(root, "node_modules/@me"), { recursive: true });
+      for (const name of ["lib", "other"]) {
+        const link = join(root, "node_modules/@me", name);
+        if (setUp.some((part) => part === "copy")) {
+          mkdirSync(join(link, "dist"), { recursive: true });
+          writeFileSync(
+            join(link, "package.json"),
+            `{ "name": "@me/${name}", "main": "./dist/index.js" }\n`,
+          );
+          writeFileSync(join(link, "dist/index.js"), "export const fn = 1;\n");
+        } else {
+          symlinkSync(join("../../packages", name), link, "junction");
+        }
+      }
+      expect(
+        await renameAndList(files, [
+          "fn",
+          "go",
+          "--define-in",
+          "packages/lib/src/index.ts",
+        ]),
+      ).toEqual(
+        [
+          "a.test.ts:1",
+          "a.test.ts:2",
+          "dynamic.ts:1",
+          "mock.test.ts:2",
+          "named.ts:1",
+          "namespace.ts:2",
+          "namespace.ts:3",
+          "required.cjs:2",
+          "through.ts:1",
+          "through.ts:2",
+        ].map((place) => `${app}/${place}`),
+      );
+      const indexed = await project.run([
+        "query",
+        "--json",
+        "SELECT count(*) AS n FROM files WHERE path LIKE '%/dist/%'",
+      ]);
+      expect(JSON.parse(indexed.out)).toEqual([
+        { n: ignored.length === 0 ? 2 : 0 },
+      ]);
+      expect(project.read(Object.keys(built))).toEqual(built);
     });
   }
 
