@@ -102,6 +102,7 @@ it("a file that vanished before reading is not a parse error", async () => {
     );
   } finally {
     stderr.mockRestore();
+    closeDb(db);
   }
 });
 
@@ -146,6 +147,7 @@ it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     } finally {
       chmodSync(locked, 0o644);
       stderr.mockRestore();
+      closeDb(db);
     }
   },
 );
@@ -168,5 +170,6 @@ it("a directory given for indexing is not reported as unreadable", async () => {
     );
   } finally {
     stderr.mockRestore();
+    closeDb(db);
   }
 });
