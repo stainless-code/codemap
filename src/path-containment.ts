@@ -38,8 +38,8 @@ export function isWithinProjectRoot(
 }
 
 /**
- * Canonical project-relative form. Caller must have verified
- * {@link isWithinProjectRoot} first.
+ * Canonical project-relative form with `/`, as `files.path` stores it on every
+ * platform. Caller must have verified {@link isWithinProjectRoot} first.
  */
 export function canonicalizeProjectFilePath(
   resolvedRoot: string,
@@ -48,7 +48,7 @@ export function canonicalizeProjectFilePath(
   const absolute = resolve(resolvedRoot, candidate);
   if (absolute === resolvedRoot) return "";
   const prefix = resolvedRoot.endsWith(sep) ? resolvedRoot : resolvedRoot + sep;
-  return absolute.slice(prefix.length);
+  return absolute.slice(prefix.length).split(sep).join("/");
 }
 
 /** Reject absolute paths and `..` traversal relative to `projectRoot`. */
