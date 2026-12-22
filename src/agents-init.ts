@@ -128,31 +128,6 @@ function fileHasCodemapInitMarker(path: string): boolean {
   }
 }
 
-/** One-time upgrade for copy-mode mirrors written before {@link CODMAP_INIT_MANAGED} shipped. */
-function looksLikeLegacyCodemapMirror(content: string): boolean {
-  const t = content.trim();
-  if (t.length < 80) {
-    return false;
-  }
-  return (
-    t.includes("codemap query") &&
-    (t.includes("codemap-pointer-version") ||
-      t.includes("codemap://rule") ||
-      t.includes("stainless-code/codemap"))
-  );
-}
-
-function mirrorMayForceOverwrite(path: string): boolean {
-  if (fileHasCodemapInitMarker(path)) {
-    return true;
-  }
-  try {
-    return looksLikeLegacyCodemapMirror(readFileSync(path, "utf-8"));
-  } catch {
-    return false;
-  }
-}
-
 function refuseOverwriteNonManagedMirror(path: string): void {
   throw new Error(
     `Codemap: ${path} exists but is not codemap-managed (missing ${CODMAP_INIT_MANAGED}) — remove or edit manually; init will not overwrite.`,
@@ -192,7 +167,7 @@ function copyFilesGranular(
           `Codemap: ${to} already exists — use --force to replace codemap-managed mirror files only.`,
         );
       }
-      if (!mirrorMayForceOverwrite(to)) {
+      if (!fileHasCodemapInitMarker(to)) {
         refuseOverwriteNonManagedMirror(to);
       }
       removeManagedFileIfExists(to, to);
@@ -225,7 +200,7 @@ function symlinkFilesGranular(
           `Codemap: ${destFile} already exists — use --force to replace codemap-managed mirror files only.`,
         );
       }
-      if (!mirrorMayForceOverwrite(destFile)) {
+      if (!fileHasCodemapInitMarker(destFile)) {
         refuseOverwriteNonManagedMirror(destFile);
       }
       removeManagedFileIfExists(destFile, destFile);
@@ -295,34 +270,23 @@ function escapeRegexChars(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function codemapPointerBlockRegex(flags = "m"): RegExp {
+/** One whole block. A begin marker that lost its end must not swallow the text up to a later block. */
+function codemapPointerBlockRegex(): RegExp {
+  const begin = escapeRegexChars(CODMAP_POINTER_BEGIN);
   return new RegExp(
-    `${escapeRegexChars(CODMAP_POINTER_BEGIN)}\\s*[\\s\\S]*?${escapeRegexChars(CODMAP_POINTER_END)}`,
-    flags,
-  );
-}
-
-/** Heuristic: file looks like a prior Codemap pointer file before we added markers (upgrade → single managed block). */
-function looksLikeLegacyCodemapPointer(content: string): boolean {
-  const t = content.trim();
-  if (t.length < 80) {
-    return false;
-  }
-  return (
-    t.includes("stainless-code/codemap") &&
-    t.includes(".agents/skills/codemap") &&
-    t.includes("codemap query")
+    `${begin}(?:(?!${begin})[\\s\\S])*?${escapeRegexChars(CODMAP_POINTER_END)}`,
+    "g",
   );
 }
 
 /**
  * Create or merge a Codemap pointer file. Idempotent: managed section is between
- * {@link CODMAP_POINTER_BEGIN} / {@link CODMAP_POINTER_END}; re-runs replace that section only.
+ * {@link CODMAP_POINTER_BEGIN} / {@link CODMAP_POINTER_END}. The file belongs to the user:
+ * everything outside the section stays byte for byte, also with `force`.
  * - **No file:** write managed block.
- * - **Existing + markers:** replace inner section (updates stale template text).
- * - **Existing, no markers, legacy Codemap content:** replace whole file with managed block.
- * - **Existing, other content:** append managed block once.
- * - **`force`:** refresh the managed section only (never drops non-pointer content).
+ * - **Existing + markers:** replace the section where it stands (updates stale template text).
+ * - **Existing, no markers:** append managed block once, whatever the text says about codemap.
+ * - **Not UTF-8:** leave the file alone, because writing it back would damage it.
  */
 export function upsertCodemapPointerFile(
   path: string,
@@ -342,16 +306,25 @@ export function upsertCodemapPointerFile(
     return;
   }
 
-  const content = readFileSync(path, "utf-8");
+  const bytes = readFileSync(path);
+  const content = bytes.toString("utf-8");
+  if (!Buffer.from(content, "utf-8").equals(bytes)) {
+    console.warn(
+      `  Skipped ${label}: it is not UTF-8. Save it as UTF-8 and run this again to add the Codemap section`,
+    );
+    return;
+  }
+  const section = content.includes("\r\n")
+    ? wrapped.replaceAll("\n", "\r\n")
+    : wrapped;
 
-  if (content.match(codemapPointerBlockRegex())) {
-    const stripped = content
-      .replace(codemapPointerBlockRegex("gm"), "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trimEnd();
-    const sep = stripped.length === 0 || stripped.endsWith("\n") ? "" : "\n\n";
-    const next =
-      stripped.length === 0 ? wrapped : `${stripped}${sep}${wrapped}`;
+  if (codemapPointerBlockRegex().test(content)) {
+    let placed = false;
+    const next = content.replace(codemapPointerBlockRegex(), () => {
+      if (placed) return "";
+      placed = true;
+      return section.trimEnd();
+    });
     if (next === content) {
       console.log(`  Codemap section in ${label} already up to date`);
       return;
@@ -365,14 +338,9 @@ export function upsertCodemapPointerFile(
     return;
   }
 
-  if (looksLikeLegacyCodemapPointer(content)) {
-    writeFileSync(path, wrapped, "utf-8");
-    console.log(`  Migrated ${label} to managed Codemap section`);
-    return;
-  }
-
-  const sep = content.endsWith("\n") ? "\n" : "\n\n";
-  writeFileSync(path, content + sep + wrapped, "utf-8");
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const sep = content === "" ? "" : content.endsWith("\n") ? eol : eol + eol;
+  writeFileSync(path, content + sep + section, "utf-8");
   console.log(`  Appended Codemap section to ${label}`);
 }
 
@@ -452,8 +420,8 @@ function pointerFileHasForeignContent(path: string): boolean {
   } catch {
     return false;
   }
-  const own = content.replace(codemapPointerBlockRegex("gm"), "").trim();
-  return own !== "" && !looksLikeLegacyCodemapPointer(own);
+  const own = content.replace(codemapPointerBlockRegex(), "").trim();
+  return own !== "";
 }
 
 function folderEvidence(

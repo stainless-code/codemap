@@ -249,7 +249,7 @@ function sarifSignalSuffix(r: SarifResult): string {
 
 function formatSarifLine(r: SarifResult): string {
   const loc = r.locations?.[0]?.physicalLocation;
-  const uri = loc?.artifactLocation?.uri;
+  const uri = sarifPath(loc?.artifactLocation?.uri);
   const startLine = loc?.region?.startLine;
   const where =
     uri === undefined
@@ -285,4 +285,14 @@ export function renderGateComment(
       lines.push(`- … and ${gate.rows.length - 50} more`);
   }
   return lines.join("\n");
+}
+
+/** The path behind a SARIF `uri`. Other tools may write a plain path with a lone `%`. */
+function sarifPath(uri: string | undefined): string | undefined {
+  if (uri === undefined) return undefined;
+  try {
+    return decodeURIComponent(uri);
+  } catch {
+    return uri;
+  }
 }
