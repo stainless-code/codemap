@@ -43,7 +43,7 @@ export interface IndexPerformanceReport {
   /** Time to glob the project root and collect candidate paths. */
   collect_ms: number;
   /**
-   * Time the main thread waited for parsed files. A full rebuild parses the next
+   * Time the main thread parsed or waited for parsed files. A full rebuild parses the next
    * batch while it inserts the previous one, and that time counts as insert.
    */
   parse_ms: number;

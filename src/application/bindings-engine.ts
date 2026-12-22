@@ -1224,6 +1224,8 @@ export function resolveNameAtSite(
       line_start: 0,
       column_start: 0,
       is_write: 0,
+      unindexed_scope_local_id: null,
+      is_qualifier: 0,
     },
     ctx,
   );
@@ -1320,11 +1322,13 @@ interface ReferenceSite {
   line_start: number;
   column_start: number;
   is_write: number;
+  unindexed_scope_local_id: number | null;
+  is_qualifier: number;
 }
 
 // Skip kind='member' refs — property access RHS isn't a binding.
 // Consumers querying for member usage filter `kind='member'` directly.
-const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
+const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write, unindexed_scope_local_id, is_qualifier FROM "references" WHERE kind != 'member'`;
 
 export function resolveBindings(
   db: CodemapDatabase,
@@ -1405,6 +1409,13 @@ function matchesReferenceSpace(
     case "type-param": {
       return kind === "type";
     }
+    // A class member is reached through its object, never by its bare name.
+    case "method":
+    case "property":
+    case "getter":
+    case "setter": {
+      return false;
+    }
     // Class, enum, and namespace declarations occupy both spaces.
     case "class":
     case "enum":
@@ -1475,6 +1486,26 @@ function findTypeSpaceMember(
   );
 }
 
+function findNamespaceInScope(
+  ref: Pick<ReferenceRow, "file_path" | "scope_local_id">,
+  { scopeParents }: BindingIndexContext,
+  candidates: readonly IndexedSymbol[],
+): IndexedSymbol | undefined {
+  const parents = scopeParents.get(ref.file_path);
+  let scope: number | null = ref.scope_local_id;
+  while (scope !== null) {
+    const namespace = candidates.find(
+      (candidate) =>
+        candidate.kind === "namespace" &&
+        candidate.scope_local_id === scope &&
+        !candidate.globalAugmentation,
+    );
+    if (namespace || scope === 0) return namespace;
+    scope = parents?.get(scope) ?? null;
+  }
+  return undefined;
+}
+
 function resolveOne(
   ref: {
     id: number;
@@ -1485,6 +1516,8 @@ function resolveOne(
     line_start: number;
     column_start: number;
     is_write: number;
+    unindexed_scope_local_id: number | null;
+    is_qualifier: number;
   },
   ctx: BindingIndexContext,
 ): BindingRow {
@@ -1501,6 +1534,7 @@ function resolveOne(
     const groups = ctx.namespaceGroups.get(ref.file_path);
     let scope: number | null = ref.scope_local_id;
     while (scope !== null && scope !== undefined) {
+      if (scope === ref.unindexed_scope_local_id) break;
       // A `declare global` body resets to module scope, so its declarations
       // share the scope row with the file's own: the file-local declaration
       // wins whatever order the two appear in.
@@ -1543,6 +1577,25 @@ function resolveOne(
       if (scope === 0) break;
       scope = parents?.get(scope) ?? null;
     }
+  }
+  if (ref.is_qualifier === 1 && ref.unindexed_scope_local_id === null) {
+    const namespace = findNamespaceInScope(ref, ctx, candidates ?? []);
+    if (namespace) {
+      return {
+        reference_id: ref.id,
+        resolved_symbol_id: namespace.id,
+        resolution_kind: "same-file",
+        is_external: 0,
+      };
+    }
+  }
+  if (ref.unindexed_scope_local_id !== null) {
+    return {
+      reference_id: ref.id,
+      resolved_symbol_id: null,
+      resolution_kind: "unresolved",
+      is_external: 0,
+    };
   }
 
   const fileImports = importsByFile.get(ref.file_path);

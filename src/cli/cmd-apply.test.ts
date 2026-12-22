@@ -272,7 +272,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(readFile("src/entry.ts")).toContain("import { worker }");
     });
 
-    it("renaming an already-applied symbol is a no-op after reindex (Q7 (a))", async () => {
+    it("renaming an already-applied symbol names the missing symbol after reindex (Q7 (a))", async () => {
       const first = await runCli(
         [
           "apply",
@@ -301,10 +301,11 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
         ],
         { CODEMAP_ROOT: projectRoot },
       );
-      expect(second.exitCode).toBe(0);
-      const env = JSON.parse(second.out);
-      expect(env.summary.rows).toBe(0);
-      expect(env.summary.rows_applied).toBe(0);
+      expect(second.exitCode).toBe(1);
+      expect(JSON.parse(second.out).error).toContain(
+        'no symbol named "helper"',
+      );
+      expect(readFile("src/helper.ts")).toContain("function worker(");
     });
   });
 

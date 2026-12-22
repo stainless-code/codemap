@@ -245,8 +245,12 @@ export function endJoinedTransaction(
   db: CodemapDatabase,
   outcome: "COMMIT" | "ROLLBACK",
 ): void {
-  if (!inJoinedTransaction.delete(db)) return;
+  if (!inJoinedTransaction.has(db)) return;
+  // A COMMIT that fails, for example on a full disk, leaves the transaction
+  // open: keep the mark, so that the caller can still roll back.
+  if (outcome === "ROLLBACK") inJoinedTransaction.delete(db);
   db.run(outcome);
+  inJoinedTransaction.delete(db);
 }
 
 function wrap(inner: SqliteInner, readonly: boolean): CodemapDatabase {

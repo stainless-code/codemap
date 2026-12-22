@@ -757,6 +757,27 @@ describe("handleApply", () => {
     }
   });
 
+  it("refuses a rename to a name in use over MCP and HTTP", async () => {
+    const realRoot = realpathSync(projectRoot);
+    const source = "export function fn() {}\nexport function other() {}\n";
+    writeFileSync(join(realRoot, "src", "lib.ts"), source, "utf8");
+    configureResolver(realRoot, null);
+    const result = await handleApply(
+      {
+        recipe: "rename-preview",
+        params: { old: "fn", new: "other", define_in: "./src/lib.ts" },
+        yes: true,
+      },
+      realRoot,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringContaining('"other" is already used at src/lib.ts:2'),
+    });
+    expect(readFileSync(join(realRoot, "src", "lib.ts"), "utf8")).toBe(source);
+  });
+
   it("rejects yes without force when recipe is not auto_fixable", async () => {
     const result = await handleApply(
       {
