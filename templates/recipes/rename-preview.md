@@ -68,28 +68,31 @@ Several rows may land on one line (`fn(fn(x))`; an import specifier can share a 
 
 ## What `codemap rename` refuses
 
-These stop the run with an error and change nothing. The same holds for `codemap apply rename-preview`, MCP and HTTP. `codemap query --recipe rename-preview` only returns rows and does not check.
+These stop the run with an error and change nothing. The same holds for `codemap apply rename-preview`, MCP and HTTP. `codemap query --recipe rename-preview` only returns rows and does not check. `codemap apply --rows`, `--diff-input` and their MCP and HTTP twins write exactly the rows they get, without these checks.
 
-- A new name that is not valid, is a reserved word, or already means something else in the same scope, in an edited file or in a barrel that exports the symbol.
-- An old name, `define_in` file or `kind` that does not exist.
-- Class members, constructor parameters that are also properties, members of a TypeScript namespace, global declarations and declarations inside `declare module`. Codemap can't find all their uses.
+- A new name that is not valid, is a reserved word, or already means something else in the same scope, in an edited file, in a barrel that exports the symbol, or in another TypeScript file without imports and exports. A type and a value may share a name.
+- An old name, `define_in` file or `kind` that does not exist, and a path outside the project.
+- Class members, constructor parameters that are also properties, exported members of a TypeScript namespace, and global declarations. Codemap can't find all their uses. A name that a namespace does not export is renamed.
+- A declaration inside `declare module "x"`, unless the renamed symbol comes from `x`.
 - A symbol whose own file has a syntax error.
 
 ## What `codemap rename` lists
 
 `skipped_uses` (also in the terminal, over MCP and HTTP) names file and line of possible uses that were left alone. The exit code does not change.
 
-- Dynamic imports, `require` and mocks: `(await import("./lib")).fn()`, `const { fn } = require("./lib")`, `vi.mock("./lib", () => ({ fn }))`, `typeof import("./lib").fn`.
+- Dynamic imports, `require` and mocks: `(await import("./lib")).fn()`, `const { fn } = require("./lib")`, `vi.mock("./lib", () => ({ fn }))`, `typeof import("./lib").fn`. After `const { fn } = await import("./lib")` the later uses of `fn` are listed too. They stay right if you write `{ newName: fn }`.
 - Members behind a nested namespace (`export * as core from "./lib"`, then `z.core.fn`), and other spellings of a namespace member (`L!.fn`, `L .fn`, `wrap(L).fn`).
 - Imports of the project's own packages that do not resolve.
 - `declare module "./lib" { interface T {} }` when `T` is renamed.
 - Uses of a name that a file without imports and exports declares for the whole project (`interface Env` in a `.d.ts` file).
 - Types and parameter names in JSDoc comments (`@param {T} name`) of edited files.
 - Places that `in_file`, `include_tests` or `include_re_exports` left out.
-- Lines with the name in a file that has a syntax error.
+- Lines with the name in a file that has a syntax error or can't be read.
 
 ## What v1 does not cover
 
+- Dynamic imports with a computed path (``import(`./${name}`)``).
+- In plain JavaScript files without imports and exports, a clash with a global of another such file.
 - String literals, comments (except types in JSDoc), dynamic dispatch (`obj[name]`), template-literal property access.
 - JSX attribute renames (use `migrate-jsx-prop`).
 - The name a file gives to a default import.

@@ -41,7 +41,7 @@ Shorthand keeps its key: `{ size }` becomes `{ size: count }`, and `const { size
 
 Some uses are not renamed: dynamic imports, `require`, test mocks, members behind a nested namespace (`z.core.fn`), `L!.fn()`, `declare module` blocks and types in JSDoc. The output lists them by file and line (`skipped_uses` with `--json`), so you can check them by hand. Strings, other comments and `obj[name]` are not checked.
 
-The rename stops with an error and changes nothing when the new name is not valid or already used there, when the old name or file is unknown, when the definition file has a syntax error, and for class members, because codemap can't find every `obj.method()` call.
+The rename stops with an error and changes nothing when the new name is not valid or already used there, when the old name or file is unknown, when the definition file has a syntax error, and for class members, because codemap can't find every `obj.method()` call. `codemap apply --rows` and `--diff-input` write exactly the rows they get, without these checks.
 
 ```bash
 codemap rename usePermissions useAccess --kind function --dry-run

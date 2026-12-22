@@ -19,17 +19,15 @@ matched_symbols AS (
 -- `kind` picks a declaration. Others with the same name in the same scope
 -- (`const T` + `interface T`, overloads) go with it: one import names them all.
 -- Class members are left out: nothing links `new A().run()` to its definition.
-target_symbols AS (
+target_symbols AS MATERIALIZED (
   SELECT s.*
   FROM symbols s
   JOIN params p ON s.name = p.old_name
   WHERE s.kind NOT IN ('method', 'property', 'getter', 'setter')
-    AND EXISTS (
-      SELECT 1
+    AND (s.file_path, s.scope_local_id) IN (
+      SELECT m.file_path, m.scope_local_id
       FROM matched_symbols m
-      WHERE m.file_path = s.file_path
-        AND m.scope_local_id = s.scope_local_id
-        AND m.kind NOT IN ('method', 'property', 'getter', 'setter')
+      WHERE m.kind NOT IN ('method', 'property', 'getter', 'setter')
     )
 ),
 -- Files that export the target as `old_name` and will export it as `new_name`.
