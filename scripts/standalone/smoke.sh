@@ -75,6 +75,6 @@ recipe_rows=$(codemap query --recipe files-hashes --json | grep -o '"path":' | w
 [ "$recipe_rows" -eq 16 ] || fail "files-hashes returned $recipe_rows rows, expected 16"
 
 codemap skill >"$work/skill.md"
-grep -q '^name: codemap$' "$work/skill.md" || fail "codemap skill did not print the skill"
+grep -q '^# Codemap' "$work/skill.md" || fail "codemap skill did not print the skill"
 
 echo "smoke: $archive passed"

@@ -181,6 +181,27 @@ jobs:
       - name: Run pack validation
         run: bun run check:pack
 
+  standalone:
+    name: 🗜 Standalone archive (linux-x64)
+    needs: skip-ci
+    if: needs['skip-ci'].outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build the archive
+        run: bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
+
+      - name: Smoke test the archive
+        run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
+
   benchmark:
     name: 📊 Benchmark (fixture)
     needs: skip-ci
@@ -333,6 +354,7 @@ jobs:
         test,
         build,
         check-pack,
+        standalone,
         docs,
         audit,
         dedupe,
@@ -351,6 +373,7 @@ jobs:
             needs.test.result != 'success' ||
             needs.build.result != 'success' ||
             needs['check-pack'].result != 'success' ||
+            needs.standalone.result != 'success' ||
             needs.docs.result != 'success' ||
             needs.audit.result != 'success' ||
             needs.dedupe.result != 'success' ||
