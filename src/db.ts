@@ -887,7 +887,16 @@ export function upsertSourceFts(
   filePath: string,
   content: string,
 ) {
-  db.run("DELETE FROM source_fts WHERE file_path = ?", [filePath]);
+  deleteSourceFts(db, filePath);
+  insertSourceFts(db, filePath, content);
+}
+
+/** Insert only: the caller knows `filePath` has no `source_fts` row. */
+export function insertSourceFts(
+  db: CodemapDatabase,
+  filePath: string,
+  content: string,
+) {
   db.run("INSERT INTO source_fts (file_path, content) VALUES (?, ?)", [
     filePath,
     content,
@@ -1579,6 +1588,13 @@ function batchInsert<T>(
     }
     db.run(`${sqlPrefix} VALUES ${placeholders}`, values);
   }
+}
+
+/** Highest `symbols.id`, 0 when empty. Rows inserted later have higher ids. */
+export function maxSymbolId(db: CodemapDatabase): number {
+  return db
+    .query<{ m: number }>("SELECT COALESCE(MAX(id), 0) AS m FROM symbols")
+    .get()!.m;
 }
 
 export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
