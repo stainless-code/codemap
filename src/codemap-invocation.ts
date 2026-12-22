@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { delimiter, dirname, join, resolve, sep } from "node:path";
 
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
@@ -22,7 +22,6 @@ export interface ResolvedCodemapInvocation {
   installMethod: CodemapInstallMethod;
   agent: string;
   globalFound?: boolean;
-  globalVersion?: string;
 }
 
 const VALID_AGENTS = new Set(["npm", "pnpm", "yarn", "yarn@berry", "bun"]);
@@ -147,7 +146,19 @@ function normalizeDetectedAgent(
   return agent;
 }
 
-function findGlobalCodemapCommand(): { command: string; found: boolean } {
+function isInsideNodeModulesBin(absDir: string): boolean {
+  const segments = absDir.split(sep);
+  const segEq = (a: string, b: string): boolean =>
+    process.platform === "win32" ? a.toLowerCase() === b : a === b;
+  for (let i = 0; i + 1 < segments.length; i++) {
+    if (segEq(segments[i], "node_modules") && segEq(segments[i + 1], ".bin")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasGlobalCodemapOnPath(): boolean {
   const names =
     process.platform === "win32"
       ? ["codemap.exe", "codemap.cmd", "codemap.bat", "codemap"]
@@ -155,40 +166,17 @@ function findGlobalCodemapCommand(): { command: string; found: boolean } {
   for (const rawDir of (process.env.PATH ?? "").split(delimiter)) {
     const dir = rawDir.replace(/^"|"$/g, "");
     if (dir === "") continue;
+    const absDir = resolve(dir);
+    if (isInsideNodeModulesBin(absDir)) continue;
     for (const name of names) {
-      if (existsSync(join(dir, name))) return { command: name, found: true };
+      try {
+        if (statSync(join(absDir, name)).isFile()) return true;
+      } catch {
+        continue;
+      }
     }
   }
-  return { command: "codemap", found: false };
-}
-
-function projectCodemapVersion(projectRoot: string): string | undefined {
-  const { declaredVersion } = inspectProjectCodemap(projectRoot);
-  if (declaredVersion !== undefined) return declaredVersion;
-  const installedDir = findUp(projectRoot, (dir) =>
-    existsSync(
-      join(dir, "node_modules", CODEMAP_PUBLISHED_NAME, "package.json"),
-    ),
-  );
-  if (installedDir === undefined) return undefined;
-  try {
-    const pkg = JSON.parse(
-      readFileSync(
-        join(
-          installedDir,
-          "node_modules",
-          CODEMAP_PUBLISHED_NAME,
-          "package.json",
-        ),
-        "utf8",
-      ),
-    ) as { version?: unknown };
-    return typeof pkg.version === "string" && pkg.version !== ""
-      ? pkg.version
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return false;
 }
 
 export async function resolveCodemapCliInvocation(opts: {
@@ -207,16 +195,12 @@ export async function resolveCodemapCliInvocation(opts: {
     );
   }
   if (opts.invocation === "global") {
-    const found = findGlobalCodemapCommand();
     return {
-      command: found.command,
+      command: "codemap",
       args: [],
       installMethod: "global",
       agent: "global",
-      globalFound: found.found,
-      globalVersion: found.found
-        ? undefined
-        : projectCodemapVersion(opts.projectRoot),
+      globalFound: hasGlobalCodemapOnPath(),
     };
   }
   if (agent === "") {

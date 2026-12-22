@@ -448,11 +448,7 @@ function logInvocationSummary(invocation: ResolvedCodemapInvocation): void {
       console.log("  MCP invocation: global (codemap found on PATH)");
     } else {
       console.log(
-        `  Warning: codemap not found on PATH — writing the global MCP config anyway${
-          invocation.globalVersion !== undefined
-            ? ` (project declares @stainless-code/codemap ${invocation.globalVersion})`
-            : ""
-        }. Install codemap globally where these configs run.`,
+        "  Warning: codemap not found on PATH — writing the global MCP config anyway. Install codemap globally (Homebrew or npm) where these configs run.",
       );
     }
   }
