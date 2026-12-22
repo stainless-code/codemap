@@ -10,9 +10,9 @@
 
 ## Progress
 
-- **Archive build: done** (#308). `bun scripts/build-standalone.ts <out-dir>` makes the archive for the platform it runs on, plus `checksums.txt`. `scripts/standalone/smoke.sh <archive>` checks it on a machine without Node or Bun.
-- **Release upload: done** (#308). The release workflow attaches the linux-x64 archive and `checksums.txt`. No release has them until the first one after this change, so user docs do not offer a download yet.
-- **Installers: open** (#309). **Other platforms: open** (#310).
+- **Archive build: done** (#308, #310). `bun scripts/build-standalone.ts <out-dir>` makes the archive for the platform it runs on, plus `checksums.txt`. `scripts/standalone/smoke.sh <archive>` (`smoke.ps1` on Windows) checks it without Node or Bun on `PATH`.
+- **Release upload: done** for every platform in the [target matrix](#target-matrix-v1) (#308, #310). No release has the archives until the first one after these changes, so user docs do not offer a download yet.
+- **Installers: open.** `install.sh` (#309), `install.ps1` (#310).
 
 [`release/contract.json`](../../release/contract.json) is the source of truth for archive names, members, tag prefix and URLs. The release tag is `@stainless-code/codemap@<version>`, not `v<version>`.
 
@@ -49,7 +49,7 @@ consumer
 
 ### Tracer bullet (slice 1)
 
-Linux x64 archive, attached by the release workflow, + `install.sh`. macOS arm64 + Windows in slice 2. PowerShell installer in slice 3.
+Linux x64 archive, attached by the release workflow, + `install.sh`. The other platforms in slice 2. PowerShell installer in slice 3.
 
 ### Out of scope (v1)
 
@@ -59,14 +59,14 @@ Linux x64 archive, attached by the release workflow, + `install.sh`. macOS arm64
 
 ## Pre-locked decisions
 
-| #   | Decision                                                                                                                                                                                                   | Source                                                               |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Z.1 | **Complement npm** — installer is an alternate distribution channel; `@stainless-code/codemap` remains canonical for JS projects.                                                                          | [packaging.md](../packaging.md)                                      |
-| Z.2 | **No telemetry** — install script does not phone home; checksum verify only.                                                                                                                               | [Floor "No telemetry upload"](../roadmap.md#floors-v1-product-shape) |
-| Z.3 | **GitHub Releases host assets** — same repo as source; version aligned with npm semver from Changesets (or explicit `CODEMAP_VERSION` pin in script).                                                      | Existing release workflow                                            |
-| Z.4 | **Checksum gate** — `install.sh` refuses install without matching SHA256 from `checksums.txt`.                                                                                                             | Supply-chain hygiene                                                 |
-| Z.5 | **Node inside the archive** — a `/bin/sh` launcher starts the bundled official Node with the npm build and its production `node_modules`. The Node version and its SHA-256 are pinned in the build script. | #308 comparison below                                                |
-| Z.6 | **Templates ship with binary** — `templates/` (recipes + agent-content paths the CLI expects) included in release archive; parity with npm `files` surface.                                                | `package.json` `files`                                               |
+| #   | Decision                                                                                                                                                                                                                                  | Source                                                               |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Z.1 | **Complement npm** — installer is an alternate distribution channel; `@stainless-code/codemap` remains canonical for JS projects.                                                                                                         | [packaging.md](../packaging.md)                                      |
+| Z.2 | **No telemetry** — install script does not phone home; checksum verify only.                                                                                                                                                              | [Floor "No telemetry upload"](../roadmap.md#floors-v1-product-shape) |
+| Z.3 | **GitHub Releases host assets** — same repo as source; version aligned with npm semver from Changesets (or explicit `CODEMAP_VERSION` pin in script).                                                                                     | Existing release workflow                                            |
+| Z.4 | **Checksum gate** — `install.sh` refuses install without matching SHA256 from `checksums.txt`.                                                                                                                                            | Supply-chain hygiene                                                 |
+| Z.5 | **Node inside the archive** — a launcher (`/bin/sh`, or `codemap.cmd` on Windows) starts the bundled official Node with the npm build and its production `node_modules`. The Node version and its SHA-256 are pinned in the build script. | #308 comparison below                                                |
+| Z.6 | **Templates ship with binary** — `templates/` (recipes + agent-content paths the CLI expects) included in release archive; parity with npm `files` surface.                                                                               | `package.json` `files`                                               |
 
 ### Why Node and not `bun build --compile`
 
@@ -82,19 +82,29 @@ Measured on darwin-arm64 with codemap 0.11.7. Both routes gave the same row coun
 
 ### Archive layout
 
-`codemap` (launcher), `LICENSE`, `README.md` and `lib/`. The launcher finds `lib/` next to its real path, so an installer must keep them together and may symlink `codemap` onto `PATH`. The archive has no symlinks.
+`codemap` (launcher), `LICENSE`, `README.md` and `lib/`. The launcher finds `lib/` next to its real path, so an installer must keep them together and may symlink `codemap` onto `PATH`. The archive has no symlinks. On Windows the launcher is `codemap.cmd`, which does not follow symlinks: put its folder on `PATH`.
+
+The build leaves out native modules for other platforms and the C sources of `better-sqlite3`. Packed size with codemap 0.11.7, before and after that:
+
+| Archive       | Before  | After   |
+| ------------- | ------- | ------- |
+| darwin_arm64  | 60.7 MB | 50.4 MB |
+| darwin_amd64  | 62.7 MB | 52.5 MB |
+| linux_amd64   | 72.2 MB | 56.7 MB |
+| linux_arm64   | 71.1 MB | 55.9 MB |
+| windows_amd64 | —       | 48.6 MB |
 
 ---
 
 ## Target matrix (v1)
 
-| OS      | Arch  | Artifact name (sketch)                                                             |
-| ------- | ----- | ---------------------------------------------------------------------------------- |
-| linux   | x64   | `codemap_<version>_linux_amd64.tar.gz`                                             |
-| linux   | arm64 | slice 2                                                                            |
-| darwin  | arm64 | `codemap_<version>_darwin_arm64.tar.gz`; builds locally, release upload is slice 2 |
-| darwin  | x64   | defer unless demand                                                                |
-| windows | x64   | `codemap_<version>_windows_amd64.zip` + `install.ps1`                              |
+| OS      | Arch  | Archive                                 |
+| ------- | ----- | --------------------------------------- |
+| darwin  | arm64 | `codemap_<version>_darwin_arm64.tar.gz` |
+| darwin  | x64   | `codemap_<version>_darwin_amd64.tar.gz` |
+| linux   | x64   | `codemap_<version>_linux_amd64.tar.gz`  |
+| linux   | arm64 | `codemap_<version>_linux_arm64.tar.gz`  |
+| windows | x64   | `codemap_<version>_windows_amd64.zip`   |
 
 ---
 
@@ -103,7 +113,7 @@ Measured on darwin-arm64 with codemap 0.11.7. Both routes gave the same row coun
 1. ~~**Archive build**~~ — done, see Progress.
 2. **`scripts/install.sh`** — `OS`/`ARCH` detect, `curl -fsSL`, checksum, `install -m 755`, `PATH` hint.
 3. **`scripts/install.ps1`** — Windows equivalent.
-4. ~~**Release workflow, linux-x64**~~ — done: after a publish, `release.yml` builds, smoke-tests and attaches the archive. A build matrix follows with the other platforms (#310).
+4. ~~**Release workflow**~~ — done: after a publish, `release.yml` builds, smoke-tests and attaches every archive.
 5. **Root `README.md`** — curl one-liner (consumer surface; no implementation paths).
 6. **Smoke test** — fresh container runs `curl | sh` then `codemap --version` + `codemap query --recipe files-hashes --json` on a tiny fixture.
 7. **Docs** — `packaging.md` § Shell installer; `architecture.md` one line under Distribution if warranted.
