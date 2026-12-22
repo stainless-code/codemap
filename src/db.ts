@@ -483,7 +483,8 @@ export function createTables(db: CodemapDatabase) {
       column_end INTEGER NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('value','type','jsx','member')),
       scope_local_id INTEGER NOT NULL DEFAULT 0,
-      is_write INTEGER NOT NULL DEFAULT 0
+      is_write INTEGER NOT NULL DEFAULT 0,
+      is_optional_member INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     -- Per R.12. resolved_symbol_id NULL when is_external/global/unresolved.
@@ -1171,6 +1172,16 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
     db
       .query(
         "SELECT name FROM pragma_table_info('calls') WHERE name = 'is_optional_member'",
+      )
+      .all().length !== 1,
+  // Earlier v41 builds lack the per-occurrence optional-member proof.
+  // SCHEMA_VERSION stays 41 because v41 is unreleased; an index built before
+  // `references.is_optional_member` existed rebuilds once here instead of on
+  // a bump.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
 ];
@@ -2352,14 +2363,16 @@ export interface ReferenceRow {
   /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
+  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
+  is_optional_member?: number;
 }
 
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
   batchInsert(
     db,
     rows,
-    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write)',
-    "(?,?,?,?,?,?,?,?)",
+    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member)',
+    "(?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2370,6 +2383,7 @@ export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
         r.kind,
         r.scope_local_id,
         r.is_write,
+        r.is_optional_member ?? 0,
       ),
   );
 }

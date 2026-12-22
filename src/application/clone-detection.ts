@@ -283,6 +283,8 @@ interface Candidate {
   positions: number[];
   /** Offset from the trimmed start to the last code token (inclusive). */
   lastCodeOffset: number;
+  /** Whether every occurrence shares the token after the last code token. */
+  sharesNextToken: boolean;
 }
 
 function instanceKey(owner: number, offset: number): string {
@@ -396,6 +398,7 @@ export function detectClones(
       tokenLength: codeLength,
       positions,
       lastCodeOffset: last - first,
+      sharesNextToken: last + 1 < interval.depth,
     });
   }
 
@@ -438,10 +441,13 @@ export function detectClones(
         tokenStart + candidate.lastCodeOffset,
         stream.lines.length - 1,
       );
+      // A close directly after a token carries the line where that token ends.
+      const endsWithClose =
+        candidate.sharesNextToken && stream.tokens[lastToken + 1] === "/";
       return {
         filePath: stream.filePath,
         lineStart: stream.lines[tokenStart]!,
-        lineEnd: stream.lines[lastToken]!,
+        lineEnd: stream.lines[endsWithClose ? lastToken + 1 : lastToken]!,
         tokenStart,
         tokenLength: candidate.tokenLength,
       };

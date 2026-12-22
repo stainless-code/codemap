@@ -33,7 +33,7 @@ jobs:
         run: |
           targets='.archives[] | select(.goos == "linux" and .goarch == "amd64")'
           if [ "$RELEASE" = true ] || ! git diff --quiet HEAD^1 -- \
-            release scripts/build-standalone.ts scripts/standalone bun.lock .github/workflows/standalone.yml; then
+            release scripts/build-standalone.ts scripts/standalone scripts/install.sh bun.lock .github/workflows/standalone.yml; then
             targets='.archives[]'
           fi
           echo "archives=$(jq -c "[$targets]" release/contract.json)" | tee -a "$GITHUB_OUTPUT"
@@ -70,6 +70,18 @@ jobs:
       - name: Smoke test the archive
         if: runner.os != 'Windows'
         run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*
+
+      - name: Install with install.sh, then uninstall
+        if: runner.os != 'Windows'
+        run: |
+          home="$RUNNER_TEMP/installer-home"
+          mkdir -p "$home"
+          printf '# user rc\n' > "$home/.bashrc"
+          HOME="$home" SHELL=/bin/bash sh scripts/install.sh "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
+          "$home/.codemap-cli/codemap" --version
+          HOME="$home" SHELL=/bin/bash sh scripts/install.sh --uninstall
+          test ! -e "$home/.codemap-cli/codemap"
+          ! grep -q '# codemap installer' "$home/.bashrc"
 
       - name: Smoke test the archive (Windows)
         if: runner.os == 'Windows'

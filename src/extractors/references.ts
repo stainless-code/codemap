@@ -98,6 +98,7 @@ export const referencesExtractor: TierExtractor = {
       end: number,
       kind: "value" | "type" | "jsx" | "member",
       isWrite: number,
+      isOptionalMember = 0,
     ) {
       const seen = isWrite ? emittedWrite : emittedRead;
       if (seen.has(start)) return;
@@ -113,6 +114,7 @@ export const referencesExtractor: TierExtractor = {
         kind,
         scope_local_id: scopes.currentLexicalId(),
         is_write: isWrite,
+        is_optional_member: isOptionalMember,
       });
     }
 
@@ -340,7 +342,7 @@ export const referencesExtractor: TierExtractor = {
         if (node.computed || node.property?.type !== "Identifier") return;
         const p = node.property;
         suppressedReads.add(p.start);
-        pushRef(p.name, p.start, p.end, "member", 0);
+        pushRef(p.name, p.start, p.end, "member", 0, node.optional ? 1 : 0);
       },
       // Object-literal property keys (`{ foo: 1 }`). Skip shorthand
       // (`{ foo }`) — there the key IS the binding ref. Also skip

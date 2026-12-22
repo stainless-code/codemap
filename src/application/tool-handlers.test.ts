@@ -17,6 +17,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb, setMeta } from "../db";
 import { upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
+import { configureResolver } from "../resolver";
 import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
@@ -728,6 +729,31 @@ describe("handleApply", () => {
       expect(readFileSync(join(realRoot, "src", "query.ts"), "utf8")).toBe(
         "export function runQry() {}\n",
       );
+    }
+  });
+
+  it("names skipped namespace-member uses in the apply payload MCP and HTTP share", async () => {
+    const realRoot = realpathSync(projectRoot);
+    const libSource = "export function fn(): number {\n  return 1;\n}\n";
+    const useSource =
+      'import * as L from "./lib";\nexport const b = L!.fn();\n';
+    writeFileSync(join(realRoot, "src", "lib.ts"), libSource, "utf8");
+    writeFileSync(join(realRoot, "src", "use.ts"), useSource, "utf8");
+    configureResolver(realRoot, null);
+    const result = await handleApply(
+      {
+        recipe: "rename-preview",
+        params: { old: "fn", new: "renamed", define_in: "src/lib.ts" },
+        dry_run: true,
+      },
+      realRoot,
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const payload = result.payload as Record<string, unknown>;
+      expect(payload.skipped_uses).toEqual([
+        { file_path: "src/use.ts", line_start: 2 },
+      ]);
     }
   });
 
