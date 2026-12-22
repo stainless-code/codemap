@@ -281,7 +281,7 @@ else
   CHECKSUMS_PATH="$TMP/$CHECKSUMS"
   echo "install: downloading codemap $VERSION ($os/$arch)" >&2
   fetch_file "$base/$TAG_PREFIX$VERSION/$archive_name" "$archive_path" \
-    || die "download failed: $base/$TAG_PREFIX$VERSION/$archive_name (is $os/$arch published?)"
+    || die "no standalone archive for codemap $VERSION ($os/$arch) yet; install with npm: npm install -g @stainless-code/codemap"
   fetch_file "$base/$TAG_PREFIX$VERSION/$CHECKSUMS" "$CHECKSUMS_PATH" \
     || die "download failed: $base/$TAG_PREFIX$VERSION/$CHECKSUMS"
 fi

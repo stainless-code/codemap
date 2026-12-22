@@ -102,12 +102,26 @@ jobs:
       - name: Check the archives and write one checksums file
         run: scripts/standalone/collect.sh "$RUNNER_TEMP/standalone" "$RUNNER_TEMP/assets"
 
+      - name: Add the installers
+        run: cp scripts/install.sh scripts/install.ps1 "$RUNNER_TEMP/assets/"
+
       - name: Upload to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$(jq -r .tagPrefix release/contract.json)$(jq -r .version package.json)"
-          gh release upload "$tag" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          for attempt in 1 2 3 4; do
+            if gh release upload "$tag" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            case $attempt in
+              1) sleep 2 ;;
+              2) sleep 5 ;;
+              3) sleep 15 ;;
+            esac
+          done
+          echo "gh release upload failed after 4 tries" >&2
+          exit 1
 
   # Separate job so a tap failure can never fail or repeat the npm publish
   # above. Only the TAP_GITHUB_TOKEN secret (write access to

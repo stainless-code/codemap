@@ -1,6 +1,7 @@
 import {
   afterAll,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -146,6 +147,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 const root = process.env.SERVE_ROOT;
 const server = createServer((req, res) => {
+  try {
   const send = (code, body, head) => { res.writeHead(code, head || {}); res.end(body); };
   const path = new URL(req.url, 'http://127.0.0.1').pathname;
   if (path.endsWith('/latest')) {
@@ -156,19 +158,37 @@ const server = createServer((req, res) => {
   if (!path.startsWith('/releases/download/')) return send(404, 'not found');
   const rel = decodeURIComponent(path.slice('/releases/download/'.length));
   try { return send(200, readFileSync(join(root, rel))); } catch { return send(404, 'not found'); }
+  } catch { try { res.writeHead(500); res.end('server error'); } catch {} }
 });
 server.listen(0, '127.0.0.1', () => console.log(server.address().port));
 `,
   );
-  serverProcess = spawn(process.execPath, [serverScript], {
+  serverScriptPath = serverScript;
+  await startServer();
+});
+
+let serverScriptPath;
+async function startServer() {
+  serverProcess = spawn(process.execPath, [serverScriptPath], {
     env: { ...process.env, SERVE_ROOT: serveRoot },
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const port = await new Promise((res) =>
-    serverProcess.stdout.once("data", (c) => res(c.toString().trim())),
-  );
+  const port = await new Promise((res, rej) => {
+    serverProcess.stdout.once("data", (c) => res(c.toString().trim()));
+    serverProcess.once("error", rej);
+    serverProcess.once("exit", (code) =>
+      rej(new Error(`helper server exited with ${code}`)),
+    );
+  });
   downloadBase = `http://127.0.0.1:${port}/releases/download`;
+}
+
+beforeEach(async () => {
+  if (serverProcess && serverProcess.exitCode === null && !serverProcess.killed)
+    return;
+  await startServer();
 });
+
 afterAll(() => serverProcess?.kill());
 
 function baseEnv() {
@@ -530,6 +550,13 @@ describePwsh("install.ps1", () => {
     });
     expect(dotDot.out).toContain("must not contain ..");
     expect(existsSync(ctx.install)).toBe(false);
+    const semicolon = runInstaller({
+      ctx,
+      env: { CODEMAP_INSTALL: `${ctx.root}\\my;tools` },
+    });
+    expect(semicolon.status, semicolon.out).toBe(1);
+    expect(semicolon.out).toContain("must not contain ';'");
+    expect(existsSync(join(ctx.root, "my;tools"))).toBe(false);
     for (const badPath of ["C:codemap", "\\codemap"]) {
       const badRoot = runInstaller({ ctx, env: { CODEMAP_INSTALL: badPath } });
       expect(badRoot.status, badRoot.out).toBe(1);

@@ -96,6 +96,70 @@ export function assertSha256(
   }
 }
 
+/** Waits between download attempts: 4 tries in all. */
+export const DOWNLOAD_RETRY_DELAYS_MS = [2000, 5000, 15000] as const;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Download `url`, retrying network errors and 5xx responses with growing
+ * waits. A 4xx (including 404) fails at once — retrying cannot publish what
+ * a release does not contain.
+ */
+export async function fetchBytesWithRetry(
+  url: string,
+  fetcher: typeof fetch = fetch,
+  delaysMs: readonly number[] = DOWNLOAD_RETRY_DELAYS_MS,
+): Promise<Uint8Array> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = delaysMs[attempt];
+    try {
+      const response = await fetcher(url);
+      if (!response.ok) {
+        if (response.status >= 500 && wait !== undefined) {
+          await sleep(wait);
+          continue;
+        }
+        throw new Error(`Download failed: ${url} (HTTP ${response.status}).`);
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith("Download failed:")
+      )
+        throw error;
+      if (wait === undefined)
+        throw new Error(
+          `Download failed: ${url} (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      await sleep(wait);
+    }
+  }
+}
+
+/** Retry a command that downloads (package install) with the same waits. */
+export async function withDownloadRetry<T>(
+  label: string,
+  run: () => Promise<T>,
+  delaysMs: readonly number[] = DOWNLOAD_RETRY_DELAYS_MS,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      const wait = delaysMs[attempt];
+      if (wait === undefined)
+        throw new Error(
+          `${label} failed after ${attempt + 1} tries: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      await sleep(wait);
+    }
+  }
+}
+
 async function addNodeRuntime(
   { nodeTarget, nodeSha256 }: { nodeTarget: string; nodeSha256: string },
   workDir: string,
@@ -105,11 +169,7 @@ async function addNodeRuntime(
   const nodeBinary = isWindows ? "node.exe" : "bin/node";
   const nodeName = `node-v${NODE_VERSION}-${nodeTarget}`;
   const url = `https://nodejs.org/dist/v${NODE_VERSION}/${nodeName}.${isWindows ? "zip" : "tar.gz"}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Download failed: ${url} (HTTP ${response.status}).`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await fetchBytesWithRetry(url);
   assertSha256(url, bytes, nodeSha256);
 
   const archive = join(workDir, basename(url));
@@ -137,9 +197,11 @@ async function addProductionDependencies(
   }
   const firewall = Bun.which("sfw");
   const bun = firewall ? [firewall, "bun"] : ["bun"];
-  await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted --filter ${packageJson.name}`.cwd(
-    installDir,
-  );
+  await withDownloadRetry("bun install", async () => {
+    await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted --filter ${packageJson.name}`.cwd(
+      installDir,
+    );
+  });
   cpSync(join(installDir, "node_modules"), join(libDir, "node_modules"), {
     recursive: true,
     filter: (source) =>

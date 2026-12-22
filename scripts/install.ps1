@@ -246,6 +246,7 @@ function Invoke-CodemapInstaller {
     if ($Install -match '^[A-Za-z]:[\\/]?$' -or $Install -eq '\' -or $Install -eq '/') { throw 'refusing to install into a volume root' }
     if (-not ($Install -match '^[A-Za-z]:[\\/]' -or $Install -match '^\\\\' -or $Install -match '^//')) { throw "CODEMAP_INSTALL must be an absolute path (got $Install)" }
     if (@($Install -split '[\\/]') -contains '..') { throw "CODEMAP_INSTALL must not contain .. (got $Install)" }
+    if ($Install.Contains(';')) { throw "CODEMAP_INSTALL must not contain ';' (got $Install); PATH entries are separated by ';'" }
     $Install = $Install.Replace('/', '\')
     $Install = $Install.TrimEnd('\', '/')
     $ReceiptPath = Join-Path $Install '.codemap-installer'
@@ -354,7 +355,7 @@ function Invoke-CodemapInstaller {
       $ChecksumsPath = Join-Path $Tmp $Checksums
       $ReleaseUrl = "$DownloadUrl/$TagPrefix$Version"
       Write-Host "install: downloading codemap $Version (windows/amd64)"
-      try { Save-Url "$ReleaseUrl/$ArchiveName" $ArchivePath } catch { throw "download failed: $ReleaseUrl/$ArchiveName (is windows/amd64 published?)" }
+      try { Save-Url "$ReleaseUrl/$ArchiveName" $ArchivePath } catch { throw "no standalone archive for codemap $Version (windows/amd64) yet; install with $NpmHint" }
       try { Save-Url "$ReleaseUrl/$Checksums" $ChecksumsPath } catch { throw "download failed: $ReleaseUrl/$Checksums" }
     }
     if (-not (Test-Path -LiteralPath $ChecksumsPath -PathType Leaf)) { throw "missing $Checksums beside the archive; nothing installed" }
