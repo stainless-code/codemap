@@ -1266,7 +1266,8 @@ function filesMentioning(
     try {
       bytes = readFileSync(resolve(root, relPath));
     } catch {
-      return false;
+      // Whether it matters is unknown, so the index run has to look at it.
+      return true;
     }
     const escaped = bytes.includes("\\u") || bytes.includes("\\x");
     if (!escaped && !names.some((name) => bytes.includes(name))) return false;
