@@ -13,6 +13,7 @@ import {
 import type { FileChurnRow } from "../db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { gitSpawnEnv } from "./audit-worktree";
+import { readIndexCoverage } from "./index-coverage";
 import { resolveConfinedPayloadPath } from "./ingest-payload-path";
 import { toProjectRelative } from "./validate-engine";
 
@@ -295,7 +296,13 @@ export function ingestChurnFromJsonFile(
         error: `churn JSON has no usable file_path: all ${rows.length} row${rows.length === 1 ? "" : "s"} point outside the project root (${options.projectRoot}). Nothing was replaced — check the paths are project-relative.`,
       };
     }
-    if (indexed.size > 0 && unindexed === normalized.length) {
+    const namesProjectFile =
+      unindexed < normalized.length ||
+      (readIndexCoverage(db).coverage === "partial" &&
+        normalized.some((row) =>
+          existsSync(resolve(options.projectRoot, row.file_path)),
+        ));
+    if (indexed.size > 0 && !namesProjectFile) {
       return {
         ok: false,
         cause: "no-indexed-rows",

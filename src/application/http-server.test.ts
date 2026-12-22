@@ -2135,6 +2135,42 @@ it("reports partial coverage for a symbol recipe over HTTP and MCP", async () =>
   }
 });
 
+it("builds the full index for a churn recipe after a scoped lookup", async () => {
+  rmSync(getDatabasePath());
+  writeFileSync(join(benchDir, "src", "b.ts"), "export const B = 1;\n");
+  writeFileSync(
+    join(benchDir, "churn.json"),
+    JSON.stringify([
+      { file_path: "src/b.ts", commit_count: 7, weighted_commits: 7 },
+    ]),
+  );
+  await createCodemap({ root: benchDir });
+  serverHandle = await startServer();
+  const { port } = serverHandle;
+  const lookup = await postTool(port, "query_recipe", {
+    recipe: "find-symbol-definitions",
+    params: { name: "A" },
+  });
+  expect(lookup.headers.get("X-Codemap-Auto-Indexed")).toContain(
+    '"mode":"scoped","files":1',
+  );
+  const imported = await postTool(port, "ingest_churn", { path: "churn.json" });
+  expect(imported.status).toBe(200);
+
+  const sql = "SELECT file_path, commit_count FROM file_churn";
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: false }));
+  const refused = await postTool(port, "query", { sql });
+  expect(refused.status).toBe(400);
+  expect(refused.json.error).toContain("codemap --full");
+
+  initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+  const churn = await postTool(port, "query", { sql });
+  expect(churn.json).toEqual([{ file_path: "src/b.ts", commit_count: 7 }]);
+  expect(churn.headers.get("X-Codemap-Auto-Indexed")).toContain(
+    '"mode":"full"',
+  );
+});
+
 describe("http-server — ingest payload confinement (#397)", () => {
   it.skipIf(!canCreateSymlinks())(
     "ingest_churn refuses payload paths that escape the project root",

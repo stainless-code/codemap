@@ -41,9 +41,19 @@ export interface PreparedQueryScope {
   mentionsOnly?: boolean | undefined;
 }
 
-/** Whether a partial index can answer this run without a full index. */
+/**
+ * Whether a partial index can answer this run without a full index. A partial
+ * index never holds churn, so a recipe that reads it needs the full one.
+ */
 export function scopeCanBePartial(scope: PreparedQueryScope): boolean {
-  return scope.anchor === "file" || scope.mentionsOnly === true;
+  return (
+    (scope.anchor === "file" || scope.mentionsOnly === true) &&
+    !readsChurn(scope)
+  );
+}
+
+function readsChurn(scope: PreparedQueryScope): boolean {
+  return scope.sql === undefined || /file_churn/i.test(scope.sql);
 }
 
 /** One scoped run: the plan it applied, what it wrote, and the new coverage. */
@@ -165,7 +175,6 @@ export async function applyScopedIndex(
     anchors,
     includeSetFiles: includedFiles.length,
     quiet: true,
-    skipChurn: isEphemeralMode() && !readsChurn(scope),
   });
   return {
     plan,
@@ -176,10 +185,6 @@ export async function applyScopedIndex(
       : readCoverageAt(databasePath),
     mode: result.mode === "full" ? "full" : "scoped",
   };
-}
-
-function readsChurn(scope: PreparedQueryScope): boolean {
-  return scope.sql === undefined || /file_churn/i.test(scope.sql);
 }
 
 /**

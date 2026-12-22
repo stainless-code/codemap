@@ -85,6 +85,39 @@ function run(recipe: string, params: string, ...flags: string[]) {
   };
 }
 
+function writeFileRecipe(id: string, sql: string): void {
+  write(`.codemap/recipes/${id}.sql`, `${sql}\n`);
+  write(
+    `.codemap/recipes/${id}.md`,
+    "---\nanchor: file\nparams:\n  - name: file_path\n    type: string\n    required: true\n---\n\nTeam recipe.\n",
+  );
+}
+
+function commitAll(): void {
+  for (const args of [
+    ["init", "-q"],
+    ["add", "-A"],
+    ["-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-qm", "a"],
+  ]) {
+    expect(spawn("git", "-C", root, ...args).exitCode).toBe(0);
+  }
+}
+
+function cli(...args: string[]) {
+  const proc = spawn(
+    process.execPath,
+    join(REPO_ROOT, "src/index.ts"),
+    "--root",
+    root,
+    ...args,
+  );
+  return {
+    exitCode: proc.exitCode,
+    out: proc.stdout.toString(),
+    err: proc.stderr.toString(),
+  };
+}
+
 function paths(rows: Record<string, unknown>[]): unknown[] {
   return rows.map((row) => row["file_path"]);
 }
@@ -337,14 +370,6 @@ describe("--ephemeral on a project without an index", () => {
     expect(result.err).not.toContain("needs the full index");
   });
 
-  function writeFileRecipe(id: string, sql: string): void {
-    write(`.codemap/recipes/${id}.sql`, `${sql}\n`);
-    write(
-      `.codemap/recipes/${id}.md`,
-      "---\nanchor: file\nparams:\n  - name: file_path\n    type: string\n    required: true\n---\n\nTeam recipe.\n",
-    );
-  }
-
   it("writes nothing when the query fails after indexing", () => {
     write("src/a.ts", "export const target = 1;\n");
     writeFileRecipe("team-broken", "SELECT nope FROM files WHERE path = ?");
@@ -356,23 +381,129 @@ describe("--ephemeral on a project without an index", () => {
     expect(snapshotTree(root)).toEqual(before);
   });
 
-  it("still reads Git history for a project recipe that uses it", () => {
+  it("indexes fully for a project recipe that reads churn", () => {
     write("src/a.ts", "export const target = 1;\n");
-    writeFileRecipe(
-      "team-churn",
-      "SELECT file_path, commit_count FROM file_churn WHERE file_path = ?",
-    );
-    for (const args of [
-      ["init", "-q"],
-      ["add", "-A"],
-      ["-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-qm", "a"],
-    ]) {
-      expect(spawn("git", "-C", root, ...args).exitCode).toBe(0);
-    }
+    write("src/b.ts", "export const other = 1;\n");
+    writeFileRecipe("team-churn", CHURN_SQL);
+    commitAll();
     const result = run("team-churn", "file_path=src/a.ts", "--ephemeral");
     expect(withoutActions(result.out)).toEqual([
       { file_path: "src/a.ts", commit_count: 1 },
     ]);
-    expect(result.coverage?.indexed).toBe(1);
+    expect(result.err).toContain("this query needs the full index");
+  });
+});
+
+const CHURN_SQL =
+  "SELECT file_path, commit_count FROM file_churn WHERE file_path = ?";
+const FN = (name: string) =>
+  `export function ${name}(x: number) {\n  return x ? 1 : 2;\n}\n`;
+const AD_HOC =
+  "SELECT file_path, commit_count FROM file_churn WHERE file_path LIKE 'src/%' ORDER BY file_path";
+
+describe("churn after a scoped lookup", () => {
+  beforeEach(() => {
+    write("src/a.ts", FN("target"));
+    write("src/b.ts", FN("other"));
+    write("src/c.ts", FN("third"));
+    writeFileRecipe("team-churn", CHURN_SQL);
+  });
+
+  it.each([
+    ["the bundled recipe", ["--recipe", "churn-complexity-hotspots"], 3],
+    [
+      "a project recipe for the one covered file",
+      ["--recipe", "team-churn", "--params", "file_path=src/a.ts"],
+      1,
+    ],
+    ["ad-hoc SQL", [AD_HOC], 3],
+  ] as const)("%s builds the full index with churn", (_name, args, rows) => {
+    commitAll();
+    expect(run("find-symbol-definitions", "name=target").coverage).toEqual({
+      indexed: 1,
+      total: expect.any(Number),
+    });
+    const result = cli("query", "--json", ...args);
+    expect(result.exitCode).toBe(0);
+    expect(result.err).toContain("Auto-indexed (full)");
+    const counts = (JSON.parse(result.out) as { commit_count: number }[]).map(
+      (row) => row.commit_count,
+    );
+    expect(counts).toEqual(Array(rows).fill(1));
+
+    const again = cli("query", "--json", ...args);
+    expect(again.out).toBe(result.out);
+    expect(again.err).toBe("");
+  });
+
+  it.each([
+    ["the bundled recipe", ["--recipe", "churn-complexity-hotspots"]],
+    [
+      "a project recipe for the one covered file",
+      ["--recipe", "team-churn", "--params", "file_path=src/a.ts"],
+    ],
+    ["ad-hoc SQL", [AD_HOC]],
+  ] as const)("%s is refused when nothing may be indexed", (_name, args) => {
+    commitAll();
+    run("find-symbol-definitions", "name=target");
+    const flag = cli("query", "--json", "--no-auto-index", ...args);
+    expect(flag.exitCode).toBe(1);
+    expect(flag.out).toContain("codemap --full");
+
+    write(".codemap/config.json", JSON.stringify({ autoIndex: false }));
+    const config = cli("query", "--json", ...args);
+    expect(config.exitCode).toBe(1);
+    expect(config.out).toContain("codemap --full");
+  });
+
+  it("a gate on churn builds the full index, or is refused", () => {
+    const gates = [{ name: "churn", sql: AD_HOC, level: "error", max: 0 }];
+    write(".codemap/config.json", JSON.stringify({ gates }));
+    commitAll();
+    run("find-symbol-definitions", "name=target");
+    write(".codemap/config.json", JSON.stringify({ gates, autoIndex: false }));
+    const refused = cli("gate", "--json");
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.out + refused.err).toContain("codemap --full");
+
+    write(".codemap/config.json", JSON.stringify({ gates }));
+    const failed = cli("gate", "--json");
+    expect(JSON.parse(failed.out)).toMatchObject({
+      status: "fail",
+      gates: [{ count: 3 }],
+    });
+  });
+
+  it("keeps imported churn, also for files that are not indexed yet", () => {
+    run("find-symbol-definitions", "name=target");
+    write(
+      "churn.json",
+      JSON.stringify([
+        { file_path: "src/b.ts", commit_count: 7, weighted_commits: 7 },
+      ]),
+    );
+    const imported = cli("ingest-churn", "churn.json", "--json");
+    expect(imported.exitCode).toBe(0);
+    expect(JSON.parse(imported.out)).toMatchObject({ ingested: 1 });
+
+    expect(run("find-symbol-definitions", "name=other").coverage?.indexed).toBe(
+      2,
+    );
+    expect(JSON.parse(cli("query", "--json", AD_HOC).out)).toEqual([
+      { file_path: "src/b.ts", commit_count: 7 },
+    ]);
+  });
+
+  it("still refuses imported churn that names no file of the project", () => {
+    run("find-symbol-definitions", "name=target");
+    write(
+      "churn.json",
+      JSON.stringify([
+        { file_path: "lib/x.ts", commit_count: 7, weighted_commits: 7 },
+      ]),
+    );
+    const imported = cli("ingest-churn", "churn.json", "--json");
+    expect(imported.exitCode).toBe(1);
+    expect(imported.out + imported.err).toContain("Nothing was replaced");
   });
 });
