@@ -136,7 +136,7 @@ codemap apply rename-preview \
   --yes --commit "refactor: rename foo → bar"
 ```
 
-`--until-empty` loops apply → reindex → repeat until no rows (or `--max-passes`). `--commit` runs `git add` on touched files + commit after a clean apply.
+`--until-empty` loops apply → reindex → repeat until no rows (or `--max-passes`). `--commit` runs `git add` on touched files + commit after a clean apply. Before writing, it checks the exact files the engine resolved to write: if one has uncommitted (staged or unstaged) changes, the run is refused with the file names, so your own lines are never swept into the commit — commit or stash them first, or omit `--commit` (MCP/HTTP: leave out `commit_message`). With `--until-empty`, files this run already wrote do not count as yours; if a later pass reaches a dirty file, the run stops without committing and the error names the files earlier passes already wrote. If `git add` or the commit fails (for example a hook), the edits stay on disk and the error lists the files, with git's own message or exit code when git printed nothing.
 
 ## MCP twins
 

@@ -22,6 +22,7 @@ import {
   isGitRepo,
   lookupCacheEntry,
   populateWorktree,
+  resolveMergeBase,
   resolveSha,
 } from "./audit-worktree";
 
@@ -152,6 +153,67 @@ describe("resolveSha", () => {
   it("returns ref-unresolved for bogus refs", () => {
     const r = resolveSha("definitely-not-a-real-ref", projectRoot);
     expect(r).toMatchObject({ code: "ref-unresolved" });
+    if ("error" in r) expect(r.error).not.toContain("shallow");
+  });
+
+  it("names shallow history when the merge base is beyond the shallow boundary", () => {
+    git(["checkout", "-q", "-b", "side", baseSha]);
+    try {
+      commitFiles("side", { "src/side.ts": "export const s = 1;\n" });
+    } finally {
+      git(["checkout", "-q", "main"]);
+    }
+    const shallow = mkdtempSync(join(tmpdir(), "shallow-mb-"));
+    try {
+      const clone = spawnSync(
+        "git",
+        ["clone", "--quiet", "--depth", "1", `file://${projectRoot}`, shallow],
+        { env: fixtureEnv(), encoding: "utf8" },
+      );
+      expect(clone.status).toBe(0);
+      const fetch = spawnSync(
+        "git",
+        ["fetch", "--quiet", "--depth", "1", "origin", "side"],
+        { cwd: shallow, env: fixtureEnv(), encoding: "utf8" },
+      );
+      expect(fetch.status).toBe(0);
+      const r = resolveMergeBase("FETCH_HEAD", shallow);
+      expect(r).toMatchObject({ code: "ref-unresolved" });
+      if ("error" in r) {
+        expect(r.error).toContain("merge base");
+        expect(r.error).toContain("shallow");
+        expect(r.error).toContain("git fetch --unshallow");
+      }
+    } finally {
+      rmSync(shallow, { recursive: true, force: true });
+      git(["branch", "-D", "side"]);
+    }
+  });
+
+  it("omits the shallow hint in a full clone", () => {
+    const r = resolveMergeBase("definitely-not-a-real-ref", projectRoot);
+    expect(r).toMatchObject({ code: "ref-unresolved" });
+    if ("error" in r) expect(r.error).not.toContain("shallow");
+  });
+
+  it("names shallow history and the fetch fix for refs it cannot reach", () => {
+    const shallow = mkdtempSync(join(tmpdir(), "shallow-clone-"));
+    try {
+      const clone = spawnSync(
+        "git",
+        ["clone", "--quiet", "--depth", "1", `file://${projectRoot}`, shallow],
+        { env: fixtureEnv(), encoding: "utf8" },
+      );
+      expect(clone.status).toBe(0);
+      const r = resolveSha("HEAD~1", shallow);
+      expect(r).toMatchObject({ code: "ref-unresolved" });
+      if ("error" in r) {
+        expect(r.error).toContain("shallow");
+        expect(r.error).toContain("git fetch --unshallow");
+      }
+    } finally {
+      rmSync(shallow, { recursive: true, force: true });
+    }
   });
 
   it("returns not-git-repo for non-git dirs", () => {

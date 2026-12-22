@@ -3,6 +3,7 @@ import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
+import { enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 
 export interface QueryBaselineMeta {
@@ -42,6 +43,8 @@ export function compareQueryBaseline(opts: {
   changedFiles?: Set<string>;
   summary?: boolean;
   recipeActions?: ReadonlyArray<unknown>;
+  /** User-supplied ad-hoc SQL: enables the read-only error translation. */
+  adHoc?: boolean;
 }):
   | QueryBaselineDiffPayload
   | QueryBaselineDiffSummaryPayload
@@ -84,7 +87,12 @@ export function compareQueryBaseline(opts: {
         .all(...(opts.bindValues ?? [])) as unknown[];
     } catch (err) {
       return {
-        error: err instanceof Error ? err.message : String(err),
+        error: enrichQueryError(
+          err instanceof Error ? err.message : String(err),
+          db,
+          opts.sql,
+          { adHoc: opts.adHoc === true },
+        ),
       };
     }
 

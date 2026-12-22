@@ -320,7 +320,7 @@ describe("CLI unknown / invalid args", () => {
       mkdirSync(join(dir, ".agents"), { recursive: true });
       mkdirSync(join(dir, ".cursor"), { recursive: true });
       writeFileSync(join(dir, ".cursor", "mcp.json"), "{ not json", "utf-8");
-      const { exitCode, err } = await runCli([
+      const { exitCode, out, err } = await runCli([
         "--root",
         dir,
         "agents",
@@ -329,7 +329,10 @@ describe("CLI unknown / invalid args", () => {
         "--write",
       ]);
       expect(exitCode).toBe(1);
-      expect(err).toMatch(/could not parse|Codemap:/);
+      expect(err).toMatch(
+        /codemap: could not write MCP config for \.cursor\/mcp\.json/,
+      );
+      expect(out).toMatch(/could not parse/);
       expect(err).not.toMatch(/at upsertMcpServersFile/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -97,6 +97,12 @@ export interface ApplyDiffPayloadOpts {
   /** `true` previews; `false` writes (gated on a clean phase 1). */
   dryRun: boolean;
   indexedContentHash?: (filePath: string) => string | undefined;
+  /**
+   * Called with the canonical files this run would write, after planning
+   * and before any write (also on dry runs). Throwing aborts the run with
+   * nothing written. Used by the `--commit` clean-tree guard.
+   */
+  beforeWrite?: (files: string[]) => void;
 }
 
 /**
@@ -473,6 +479,10 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 
   const filesWithConflicts = new Set(conflicts.map((c) => c.file_path)).size;
   const hint = evidenceHint(conflicts);
+
+  if (conflicts.length === 0 && opts.beforeWrite !== undefined) {
+    opts.beforeWrite([...pending.keys()].sort());
+  }
 
   // Q2 (c) — any conflict aborts the run; dry-run never writes. Same Q5 envelope.
   if (dryRun || conflicts.length > 0) {
