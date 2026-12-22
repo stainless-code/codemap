@@ -1812,11 +1812,11 @@ export function createGonePathMatcher(
         ]);
         for (const { target, stem } of goneStems) {
           for (const form of forms) {
-            if (
-              form === stem ||
-              stem.startsWith(`${form}/`) ||
-              form.startsWith(`${stem}/`)
-            ) {
+            // Exact (or index) form, or the gone path is a folder above the
+            // candidate. The reverse — candidate above the gone file — would
+            // claim every importer of a package root for any deleted file
+            // inside the package.
+            if (form === stem || form.startsWith(`${stem}/`)) {
               return target;
             }
           }

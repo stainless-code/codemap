@@ -946,6 +946,58 @@ describe("codemap affected — deleted file still imported", () => {
     ]);
   }, 180_000);
 
+  it("does not claim package-root importers for a deleted internal file", async () => {
+    const root = tempRoot("affected-workspace");
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write(
+      "package.json",
+      JSON.stringify({ name: "ws", workspaces: ["packages/*"] }),
+    );
+    write(
+      "packages/core/package.json",
+      JSON.stringify({
+        name: "@org/core",
+        exports: { ".": "./src/index.ts" },
+      }),
+    );
+    write("packages/core/src/index.ts", "export const core = 1;\n");
+    write("packages/core/src/internal.ts", "export const internal = 1;\n");
+    write(
+      "packages/core/src/other.ts",
+      'import { internal } from "./internal";\nexport const other = internal;\n',
+    );
+    write(
+      "packages/core/src/other.test.ts",
+      'import { other } from "./other";\nvoid other;\n',
+    );
+    write("packages/app/package.json", JSON.stringify({ name: "@org/app" }));
+    write(
+      "packages/app/src/main.ts",
+      'import { core } from "@org/core";\nexport const main = core;\n',
+    );
+    write(
+      "packages/app/src/main.test.ts",
+      'import { main } from "./main";\nvoid main;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "packages/core/src/internal.ts"));
+
+    const r = await runCli(
+      ["affected", "packages/core/src/internal.ts", "--json"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual([
+      "packages/core/src/other.test.ts",
+    ]);
+  }, 180_000);
+
   it("reaches the old importers of a committed rename with --changed-since", async () => {
     const root = tempRoot("affected-rename");
     writeFileSync(join(root, "package.json"), "{}\n");
