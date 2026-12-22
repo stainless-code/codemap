@@ -2012,5 +2012,67 @@ export function staleOne(): number { return 2; }
       });
       expect(staged).toContain("src/helper.ts");
     });
+
+    it("refuses --commit in a monorepo subfolder when a touched file is dirty", async () => {
+      const appRoot = join(projectRoot, "packages", "app");
+      mkdirSync(join(appRoot, "src"), { recursive: true });
+      writeFileSync(
+        join(appRoot, "package.json"),
+        JSON.stringify({ name: "app" }),
+        "utf8",
+      );
+      writeFileSync(
+        join(appRoot, "src", "helper.ts"),
+        "export function helper() { return 1; }\n",
+        "utf8",
+      );
+      writeFileSync(
+        join(appRoot, "src", "entry.ts"),
+        'import { helper } from "./helper";\nexport const x = helper();\n',
+        "utf8",
+      );
+      execSync("git add -A", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+      execSync('git commit -m "app fixture"', {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        stdio: "ignore",
+      });
+
+      const idx = await runCli(["--full"], { CODEMAP_ROOT: appRoot });
+      expect(idx.exitCode).toBe(0);
+      const helperPath = join(appRoot, "src", "helper.ts");
+      writeFileSync(
+        helperPath,
+        `${readFileSync(helperPath, "utf8")}// user edit\n`,
+        "utf8",
+      );
+      const reidx = await runCli(["--full"], { CODEMAP_ROOT: appRoot });
+      expect(reidx.exitCode).toBe(0);
+      const before = readFileSync(helperPath, "utf8");
+      const commitsBefore = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+
+      const r = await runCli(
+        [...renameCommitArgs, "--commit", "codemap: rename helper to worker"],
+        { CODEMAP_ROOT: appRoot },
+      );
+
+      expect(r.exitCode).toBe(1);
+      expect(JSON.parse(r.out).error).toContain("src/helper.ts");
+      expect(readFileSync(helperPath, "utf8")).toBe(before);
+      const commitsAfter = execSync("git log --oneline", {
+        cwd: projectRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf8",
+      }).trim();
+      expect(commitsAfter).toBe(commitsBefore);
+    });
   });
 });

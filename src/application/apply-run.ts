@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { relative, resolve, sep } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
@@ -401,11 +402,32 @@ export async function runApplyUntilEmpty(opts: {
   };
 }
 
+function gitFailure(
+  projectRoot: string,
+  args: string[],
+  what: string,
+): { stdout: string } | undefined {
+  const out = spawnSync("git", args, {
+    cwd: projectRoot,
+    encoding: "utf8",
+    env: gitSpawnEnv(),
+  });
+  if (out.status === 0) return { stdout: out.stdout };
+  const detail = (out.stderr || "").trim();
+  if (detail.includes("not a git repository")) return undefined;
+  throw new ApplyRunError(
+    `codemap apply: --commit needs ${what}, but git failed: ${detail || `git exited with code ${out.status}`}`,
+  );
+}
+
 /**
- * Tracked paths among `filePaths` with uncommitted changes (staged or
- * unstaged). Untracked files do not count: committing a touched new file is
- * the requested operation, and `git add` stages it whole anyway. Empty
- * outside a git repo: the commit step reports that itself.
+ * Tracked paths among `filePaths` (project-relative, as payloads carry them)
+ * with uncommitted changes (staged or unstaged). Porcelain output is
+ * repository-root-relative, so paths are mapped through the repository top
+ * first — a project in a monorepo subfolder must not miss its dirty files.
+ * Untracked files do not count: committing a touched new file is the
+ * requested operation, and `git add` stages it whole anyway. Empty outside a
+ * git repo: the commit step reports that itself.
  */
 export function uncommittedFiles(
   projectRoot: string,
@@ -413,12 +435,31 @@ export function uncommittedFiles(
 ): string[] {
   const wanted = [...new Set(filePaths.filter((f) => f.length > 0))];
   if (wanted.length === 0) return [];
-  const out = spawnSync(
-    "git",
-    ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--", ...wanted],
-    { cwd: projectRoot, encoding: "utf8", env: gitSpawnEnv() },
+  const top = gitFailure(
+    projectRoot,
+    ["rev-parse", "--show-toplevel"],
+    "a clean-tree check via `git rev-parse`",
   );
-  if (out.status !== 0) return [];
+  if (top === undefined) return [];
+  const topLevel = top.stdout.trim();
+  const prefixRel = relative(topLevel, resolve(projectRoot))
+    .split(sep)
+    .join("/");
+  const prefix = prefixRel === "" || prefixRel === "." ? "" : `${prefixRel}/`;
+  const rootPaths = wanted.map((f) => `${prefix}${f}`);
+  const out = gitFailure(
+    topLevel,
+    [
+      "--literal-pathspecs",
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--",
+      ...rootPaths,
+    ],
+    "a clean-tree check via `git status`",
+  );
+  if (out === undefined) return [];
   const dirty = new Set<string>();
   const records = out.stdout.split("\0");
   for (let i = 0; i < records.length; i++) {
@@ -429,7 +470,13 @@ export function uncommittedFiles(
     dirty.add(record.slice(3));
     if (xy.includes("R") || xy.includes("C")) i++;
   }
-  return wanted.filter((f) => dirty.has(f));
+  return wanted.filter((_f, i) => dirty.has(rootPaths[i]!));
+}
+
+function shellQuote(path: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(path)
+    ? path
+    : `'${path.replaceAll("'", "'\\''")}'`;
 }
 
 function assertCommittableClean(
@@ -501,7 +548,10 @@ export function gitCommitAppliedFiles(opts: {
   if (commit.status !== 0) {
     const detail =
       commit.stderr || commit.stdout || `git exited with code ${commit.status}`;
-    const files = opts.filePaths.join(", ");
+    if (opts.filePaths.length > 5) {
+      return `git commit failed: ${detail} The applied edits are still in the working tree and staged (${opts.filePaths.length} files). Run \`git status\` to list them; keep them with a commit after fixing the cause, or undo with \`git restore --staged\` and \`git checkout --\` on them.`;
+    }
+    const files = opts.filePaths.map(shellQuote).join(" ");
     return `git commit failed: ${detail} The applied edits are still in the working tree and staged. Keep them with \`git commit -m "${opts.message}" -- ${files}\` after fixing the cause, or undo with \`git restore --staged -- ${files}\` and \`git checkout -- ${files}\`.`;
   }
   return undefined;
