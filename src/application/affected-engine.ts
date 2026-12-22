@@ -3,11 +3,16 @@
  * `codemap affected` (CLI) and the MCP/HTTP `affected` tool.
  */
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
+import {
+  compileSqliteGlob,
+  globMatches,
+  matchesDefaultTestSuffix,
+} from "../glob-match";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -16,7 +21,6 @@ import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
-import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { executeQuery } from "./query-engine";
 import {
   createGonePathMatcher,
@@ -368,64 +372,105 @@ function testReadLinks(): TestReadLink[] {
   const links: TestReadLink[] = [];
   for (const entry of getCodemapConfig().testReads) {
     const test = normalizeChangedPathList([entry.test])[0];
-    if (test !== undefined) links.push({ test, globs: entry.globs });
+    if (test === undefined) continue;
+    const globs = entry.globs
+      .map((glob) => glob.trim().replace(/^\.\/+/, ""))
+      .filter((glob) => glob.length > 0);
+    if (globs.length > 0) links.push({ test, globs });
   }
   return links;
 }
 
-/** SQLite `GLOB` dialect: `*` matches any run including `/`, `?` one char. */
-function globRegExp(glob: string): RegExp {
-  let out = "^";
-  for (let i = 0; i < glob.length; i++) {
-    const ch = glob[i] as string;
-    if (ch === "*") {
-      out += ".*";
-    } else if (ch === "?") {
-      out += ".";
-    } else if (ch === "[") {
-      let j = i + 1;
-      if (glob[j] === "^") j++;
-      if (glob[j] === "]") j++;
-      while (j < glob.length && glob[j] !== "]") j++;
-      if (j >= glob.length) {
-        out += "\\[";
-      } else {
-        out += `[${glob.slice(i + 1, j).replace(/\\/g, "\\\\")}]`;
-        i = j;
+/**
+ * `true` when some file on disk matches `glob` — any file, indexed or not
+ * (SQL seeds, snapshots, ignored fixtures). Stops at the first match and
+ * skips `.git`/`node_modules`, which no declared read points into.
+ */
+function globMatchesAnyOnDisk(root: string, glob: string): boolean {
+  const compiled = compileSqliteGlob(glob);
+  if (compiled === null) return false;
+  const stack: Array<{ abs: string; rel: string }> = [{ abs: root, rel: "" }];
+  while (stack.length > 0) {
+    const { abs, rel } = stack.pop() as { abs: string; rel: string };
+    let entries: Array<{ name: string; isDirectory(): boolean }>;
+    try {
+      entries = readdirSync(abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const childRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== ".git" && entry.name !== "node_modules") {
+          stack.push({ abs: resolve(abs, entry.name), rel: childRel });
+        }
+      } else if (compiled.test(childRel)) {
+        return true;
       }
-    } else {
-      out += ch.replace(/[.+^${}()|\\]/g, "\\$&");
     }
   }
-  return new RegExp(`${out}$`);
+  return false;
 }
 
-function globMatches(glob: string, path: string): boolean {
-  return globRegExp(glob).test(path);
+interface TestReadAssessment {
+  /** Broken-entry warnings, naming the entry. */
+  warnings: string[];
+  /** Links whose test is returned for this change set. */
+  selected: TestReadLink[];
 }
 
-function testReadWarnings(links: readonly TestReadLink[]): string[] {
-  if (links.length === 0) return [];
-  let files: ReadonlySet<string>;
-  try {
-    files = new Set(collectFiles(runtimeIndexContext()));
-  } catch {
-    return [];
-  }
+/**
+ * Assess `testReads` links against a change set: which declared tests the
+ * run returns, and which entries are broken. A declared test that does not
+ * exist on disk warns and is never returned. A glob warns only when no file
+ * on disk matches it, and the disk walk is skipped for an entry that
+ * already matched a changed file. `testGlob`/`testGlobOnly` filter declared
+ * tests exactly as they filter recipe rows.
+ */
+function assessTestReads(
+  root: string,
+  links: readonly TestReadLink[],
+  changedPaths: readonly string[],
+  filters: {
+    testGlob?: string | undefined;
+    testGlobOnly?: boolean | undefined;
+  },
+): TestReadAssessment {
   const warnings: string[] = [];
+  const selected: TestReadLink[] = [];
   for (const link of links) {
-    if (!files.has(link.test)) {
+    const matchedGlobs = link.globs.filter((glob) =>
+      changedPaths.some((path) => globMatches(glob, path)),
+    );
+    const exists = existsSync(resolve(root, link.test));
+    if (!exists) {
       warnings.push(`testReads entry for ${link.test}: test file not found`);
     }
-    for (const glob of link.globs) {
-      if (![...files].some((file) => globMatches(glob, file))) {
-        warnings.push(
-          `testReads entry for ${link.test}: glob "${glob}" matches no file`,
-        );
+    if (matchedGlobs.length === 0) {
+      for (const glob of link.globs) {
+        if (!globMatchesAnyOnDisk(root, glob)) {
+          warnings.push(
+            `testReads entry for ${link.test}: glob "${glob}" matches no file`,
+          );
+        }
       }
     }
+    if (!exists || matchedGlobs.length === 0) continue;
+    if (filters.testGlobOnly === true) {
+      const kept =
+        filters.testGlob !== undefined
+          ? globMatches(filters.testGlob, link.test)
+          : matchesDefaultTestSuffix(link.test);
+      if (!kept) continue;
+    } else if (
+      filters.testGlob !== undefined &&
+      !globMatches(filters.testGlob, link.test)
+    ) {
+      continue;
+    }
+    selected.push(link);
   }
-  return warnings;
+  return { warnings, selected };
 }
 
 export function executeAffectedTests(opts: {
@@ -435,14 +480,27 @@ export function executeAffectedTests(opts: {
   maxDepth?: number | undefined;
   testGlobOnly?: boolean | undefined;
 }):
-  | { ok: true; rows: unknown[]; warning?: string }
+  | {
+      ok: true;
+      rows: unknown[];
+      /** General warnings: unmappable imports and broken `testReads` entries. */
+      warning?: string;
+      /** The imports-mostly-unresolved warning (graph channel). */
+      graphWarning?: string;
+    }
   | { ok: false; error: string; kind: AffectedTestsFailureKind } {
   const changedPaths = projectRelativeChangedPaths(
     opts.root,
     opts.changedPaths,
   );
+  const assessment = assessTestReads(opts.root, testReadLinks(), changedPaths, {
+    testGlob: opts.testGlob,
+    testGlobOnly: opts.testGlobOnly,
+  });
   if (joinChangedPaths(changedPaths).length === 0) {
-    return { ok: true, rows: [] };
+    return assessment.warnings.length === 0
+      ? { ok: true, rows: [] }
+      : { ok: true, rows: [], warning: assessment.warnings.join("; ") };
   }
 
   const sql = getQueryRecipeSql("affected-tests");
@@ -510,47 +568,41 @@ export function executeAffectedTests(opts: {
     rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  const links = testReadLinks();
-  const readWarnings = testReadWarnings(links);
-  if (links.length > 0 && depth >= 1) {
-    const matched = links.filter((link) =>
-      link.globs.some((glob) =>
-        changedPaths.some((path) => globMatches(glob, path)),
-      ),
+  if (assessment.selected.length > 0 && depth >= 1) {
+    const actions = getQueryRecipeActions("affected-tests");
+    rows = mergeAffectedRows(
+      rows,
+      assessment.selected.map((link) => ({
+        test_path: link.test,
+        impact_depth: 1,
+        ...(actions !== undefined ? { actions } : {}),
+      })),
+      0,
     );
-    if (matched.length > 0) {
-      const actions = getQueryRecipeActions("affected-tests");
-      rows = mergeAffectedRows(
-        rows,
-        matched.map((link) => ({
-          test_path: link.test,
-          impact_depth: 1,
-          ...(actions !== undefined ? { actions } : {}),
-        })),
-        0,
-      );
-    }
   }
 
   const warnings: string[] = [];
   if (scan.unmappable.length > 0) {
     warnings.push(incompleteImportWarning(scan.unmappable));
   }
-  if (readWarnings.length > 0) {
-    warnings.push(readWarnings.join("; "));
+  if (assessment.warnings.length > 0) {
+    warnings.push(assessment.warnings.join("; "));
   }
+  let graphWarning: string | undefined;
   if (rows.length === 0) {
     const db = openDb();
     try {
-      const graphWarning = graphEmptyWarning(readResolutionCoverage(db));
-      if (graphWarning !== null) warnings.push(graphWarning);
+      graphWarning = graphEmptyWarning(readResolutionCoverage(db)) ?? undefined;
     } finally {
       closeDb(db, { readonly: true });
     }
   }
-  return warnings.length === 0
-    ? { ok: true, rows }
-    : { ok: true, rows, warning: warnings.join("\n") };
+  return {
+    ok: true,
+    rows,
+    ...(warnings.length > 0 ? { warning: warnings.join("\n") } : {}),
+    ...(graphWarning !== undefined ? { graphWarning } : {}),
+  };
 }
 
 /** `max_depth` of a run: the caller's value, else the recipe's default. */
@@ -571,7 +623,12 @@ export function summarizeAffected(opts: {
   tests: number;
 }): AffectedSummary {
   const links = testReadLinks();
-  const readWarnings = testReadWarnings(links);
+  const readWarnings = assessTestReads(
+    getProjectRoot(),
+    links,
+    projectRelativeChangedPaths(getProjectRoot(), opts.changedPaths),
+    {},
+  ).warnings;
   const databasePath = getDatabasePath();
   // Only an empty change set gets here without an index, and must not create one.
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
@@ -597,11 +654,10 @@ export function summarizeAffected(opts: {
     );
     let deepest = 0;
     for (const depth of walk.values()) deepest = Math.max(deepest, depth);
-    const changed = normalizeChangedPathList(opts.changedPaths);
     if (
       links.some((link) =>
         link.globs.some((glob) =>
-          changed.some((path) => globMatches(glob, path)),
+          changedPaths.some((path) => globMatches(glob, path)),
         ),
       )
     ) {

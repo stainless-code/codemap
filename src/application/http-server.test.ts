@@ -739,7 +739,12 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(summary.coverage.coverage).toBe("partial");
     expect(summary.warnings).toHaveLength(2);
     expect(summary.warnings[0]).toContain("test/missing.test.ts");
-    expect(r.headers.get("x-codemap-graph-warning") ?? "").toContain(
+    // testReads warnings ride the general warning header, not the graph one.
+    expect(r.headers.get("x-codemap-warning") ?? "").toContain("testReads");
+    expect(r.headers.get("x-codemap-warning") ?? "").toContain(
+      "test/missing.test.ts",
+    );
+    expect(r.headers.get("x-codemap-graph-warning") ?? "").not.toContain(
       "testReads",
     );
   }, 180_000);

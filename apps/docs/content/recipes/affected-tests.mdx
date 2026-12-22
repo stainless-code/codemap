@@ -56,7 +56,7 @@ What `"exhausted"` doesn't cover:
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
 | `coverage`          | How much of the repo is indexed: files indexed, files in total, and `anchor_count`, the number of files a scoped index was built for. Without a usable index, only the changed files and what imports them are indexed, and it reports `"partial"`. An old full index is refreshed first. Both need automatic indexing (`autoIndex`, on by default) |
-| `warnings`          | Present only when a `testReads` entry matched no test file or no file; names each such entry |
+| `warnings`          | Present when part of the answer could not be mapped, or a `testReads` entry is broken; names each broken entry |
 
 Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
 

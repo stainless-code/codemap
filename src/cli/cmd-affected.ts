@@ -353,6 +353,9 @@ function runRecipeAndPrintRows(opts: AffectedOpts): void {
   if (result.warning !== undefined) {
     console.error(result.warning);
   }
+  if (result.graphWarning !== undefined) {
+    console.error(result.graphWarning);
+  }
 
   if (opts.json) {
     const payload =

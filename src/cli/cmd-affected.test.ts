@@ -1233,6 +1233,166 @@ describe("codemap affected — testReads", () => {
     expect(summary.warnings?.[0]).toContain("test/missing.test.ts");
     expect(summary.warnings?.[1]).toContain("nope/**");
   }, 180_000);
+
+  it("does not warn when a glob matches a non-indexed file on disk", async () => {
+    const root = readsRoot([
+      { test: "test/source-scan.test.ts", globs: ["db/**/*.sql"] },
+    ]);
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write("db/new/seed.sql", "INSERT INTO t VALUES (1);\n");
+
+    const bySql = await runCli(["affected", "db/new/seed.sql", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(bySql.exitCode).toBe(0);
+    expect(JSON.parse(bySql.out)).toEqual([SCAN_ROW]);
+    expect(bySql.err).not.toContain("matches no file");
+
+    // The glob matches on disk, so an unrelated change warns about nothing.
+    const unrelated = await runCli(["affected", "src/price.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(unrelated.exitCode).toBe(0);
+    expect(unrelated.err).not.toContain("matches no file");
+    expect(unrelated.err).not.toContain("test file not found");
+  }, 180_000);
+
+  it("does not warn for a glob that matched the changed (deleted) file", async () => {
+    const root = readsRoot([
+      { test: "test/source-scan.test.ts", globs: ["gone-dir/**"] },
+    ]);
+    const r = await runCli(["affected", "gone-dir/x.sql", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out)).toEqual([SCAN_ROW]);
+    expect(r.err).not.toContain("matches no file");
+  }, 180_000);
+
+  it("warns and withholds the row when the declared test does not exist", async () => {
+    const root = readsRoot([{ test: "test/gone.test.ts", globs: ["src/**"] }]);
+    const r = await runCli(["affected", "src/price.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out)).toEqual([]);
+    expect(r.err).toContain("test/gone.test.ts");
+    expect(r.err).toContain("test file not found");
+  }, 180_000);
+
+  it("applies test_glob and test_glob_only to declared tests", async () => {
+    const root = readsRoot(VALID_READS);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const globbed = await runCli(
+      ["affected", "src/price.ts", "--params", "test_glob=*.spec.ts", "--json"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(globbed.exitCode).toBe(0);
+    expect(JSON.parse(globbed.out)).toEqual([]);
+
+    const globOnly = await runCli(
+      ["affected", "src/price.ts", "--test-glob-only", "--json"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(globOnly.exitCode).toBe(0);
+    expect(JSON.parse(globOnly.out)).toEqual([SCAN_ROW]);
+
+    // A declared test without a test suffix drops out under test_glob_only.
+    writeFileSync(
+      join(root, "test", "helper-scan.ts"),
+      'import { readFileSync } from "node:fs";\nvoid readFileSync;\n',
+    );
+    writeFileSync(
+      join(root, ".codemap", "config.json"),
+      `${JSON.stringify({
+        testReads: [{ test: "test/helper-scan.ts", globs: ["src/**"] }],
+      })}\n`,
+    );
+    const helper = await runCli(
+      ["affected", "src/price.ts", "--test-glob-only", "--json"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(helper.exitCode).toBe(0);
+    expect(JSON.parse(helper.out)).toEqual([]);
+  }, 180_000);
+
+  it("reaches a new file in a wholly untracked folder with --changed-since", async () => {
+    const root = readsRoot([
+      { test: "test/source-scan.test.ts", globs: ["db/**/*.sql"] },
+    ]);
+    const git = (args: string[]): void => {
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    };
+    git(["init", "-q"]);
+    git(["config", "user.email", "t@example.com"]);
+    git(["config", "user.name", "T"]);
+    git(["add", "-A"]);
+    git(["commit", "-qm", "one"]);
+    mkdirSync(join(root, "db", "new"), { recursive: true });
+    writeFileSync(join(root, "db", "new", "seed.sql"), "SELECT 1;\n");
+
+    const r = await runCli(["affected", "--changed-since", "HEAD", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out)).toEqual([SCAN_ROW]);
+  }, 180_000);
+
+  it("warns for broken entries with an empty change set", async () => {
+    const root = readsRoot([
+      { test: "test/missing.test.ts", globs: ["nope/**"] },
+    ]);
+    const r = await runCli(
+      ["affected", "--stdin", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root }, stdin: "" },
+    );
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out).matches).toEqual([]);
+    expect(r.err).toContain("testReads");
+    expect(r.err).toContain("test/missing.test.ts");
+    const summary = JSON.parse(r.out).summary as { warnings?: string[] };
+    expect(summary.warnings?.length).toBeGreaterThan(0);
+  }, 180_000);
+
+  it("refuses wrong testReads config with a clear message", async () => {
+    const cases: Array<{ reads: unknown; needle: string }> = [
+      {
+        reads: [{ test: "/abs/x.test.ts", globs: ["src/**"] }],
+        needle: "not absolute",
+      },
+      {
+        reads: [{ test: "test/x.test.ts", globs: ["../outside/**"] }],
+        needle: "..",
+      },
+      {
+        reads: [{ test: "  ", globs: ["src/**"] }],
+        needle: "blank",
+      },
+      {
+        reads: [{ test: "./", globs: ["src/**"] }],
+        needle: "testReads",
+      },
+      {
+        reads: [{ test: "test/x.test.ts", globs: ["src/[z-a]*"] }],
+        needle: "GLOB",
+      },
+    ];
+    for (const { reads, needle } of cases) {
+      const root = readsRoot(reads);
+      const r = await runCli(["affected", "src/price.ts", "--json"], {
+        env: { CODEMAP_ROOT: root },
+      });
+      expect(r.exitCode).not.toBe(0);
+      expect(`${r.out}${r.err}`).toContain(needle);
+      expect(`${r.out}${r.err}`).toContain("testReads");
+    }
+  }, 240_000);
 });
 
 describe("codemap query --recipe — partial index coverage", () => {

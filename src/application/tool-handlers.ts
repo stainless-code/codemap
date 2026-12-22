@@ -144,7 +144,10 @@ export type ToolResult =
       ok: true;
       format: "json";
       payload: unknown;
+      /** Graph-channel warning (imports mostly unresolved). */
       warning?: string;
+      /** General warning that is not about the import graph. */
+      generalWarning?: string;
       affectedSummary?: AffectedSummary;
     }
   | { ok: true; format: "sarif"; payload: string }
@@ -188,12 +191,14 @@ const ok = (
   payload: unknown,
   warning?: string,
   affectedSummary?: AffectedSummary,
+  generalWarning?: string,
 ): ToolResult => ({
   ok: true,
   format: "json",
   payload,
   ...(warning !== undefined ? { warning } : {}),
   ...(affectedSummary !== undefined ? { affectedSummary } : {}),
+  ...(generalWarning !== undefined ? { generalWarning } : {}),
 });
 const err = (error: string, status: 400 | 404 | 500 = 400): ToolResult => ({
   ok: false,
@@ -1205,7 +1210,7 @@ export async function handleAffected(
         maxDepth: args.max_depth,
         tests: result.rows.length,
       });
-      return ok(result.rows, result.warning, summary);
+      return ok(result.rows, result.graphWarning, summary, result.warning);
     };
 
     if (changedPaths.length === 0) return run();

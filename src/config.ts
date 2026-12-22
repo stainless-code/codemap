@@ -12,6 +12,7 @@ import {
   STATE_DB_NAME,
 } from "./application/state-dir";
 import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
+import { compileSqliteGlob } from "./glob-match";
 import { canonicalFsPath } from "./path-containment";
 
 async function readJsonFile(filePath: string): Promise<unknown> {
@@ -56,6 +57,29 @@ export const DEFAULT_EXCLUDE_DIR_NAMES = [
   ".parcel-cache",
   "vendor",
 ] as const;
+
+/**
+ * Why a `testReads` path value is refused, or `null` when it is a usable
+ * project-relative path: blank, absolute, escaping (`..`), or a bare `./`
+ * are configuration errors, not entries that silently do nothing.
+ */
+function testReadsPathIssue(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return "must not be blank";
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("\\") ||
+    /^[a-zA-Z]:[\\/]/.test(trimmed)
+  ) {
+    return "must be a project-relative path, not absolute";
+  }
+  const stripped = trimmed.replace(/^(\.\/)+/, "");
+  if (stripped.length === 0) return "must name a file, not just `./`";
+  if (stripped.split("/").includes("..")) {
+    return "must not contain `..`";
+  }
+  return null;
+}
 
 const gateConfigSchema = z
   .strictObject({
@@ -185,7 +209,33 @@ export const codemapUserConfigSchema = z
             test: z.string().min(1),
             globs: z.array(z.string().min(1)).min(1),
           })
-          .strict(),
+          .strict()
+          .superRefine((entry, ctx) => {
+            const testIssue = testReadsPathIssue(entry.test);
+            if (testIssue !== null) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["test"],
+                message: `testReads test ${testIssue}`,
+              });
+            }
+            entry.globs.forEach((glob, index) => {
+              const issue = testReadsPathIssue(glob);
+              if (issue !== null) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["globs", index],
+                  message: `testReads glob ${issue}`,
+                });
+              } else if (compileSqliteGlob(glob.trim()) === null) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["globs", index],
+                  message: "testReads glob is not a valid SQLite GLOB pattern.",
+                });
+              }
+            });
+          }),
       )
       .optional()
       .describe(

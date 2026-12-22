@@ -785,12 +785,35 @@ describe("MCP transports", () => {
     expect(summary?.coverage?.coverage).toBe("partial");
     expect(summary?.warnings).toHaveLength(2);
     expect(summary?.warnings?.[0]).toContain("test/missing.test.ts");
+    // testReads warnings ride the general warning block, not graph_warning.
     expect(
       result.blocks.some(
         (text) =>
-          text.includes("testReads") && text.includes("test/missing.test.ts"),
+          text.startsWith("@codemap/warning\n") &&
+          text.includes("testReads") &&
+          text.includes("test/missing.test.ts"),
       ),
     ).toBe(true);
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.startsWith("@codemap/graph_warning\n") &&
+          text.includes("testReads"),
+      ),
+    ).toBe(false);
+
+    // The same warnings arrive with an empty change set.
+    const empty = await callTool("affected", { paths: [] });
+    expect(empty.isError).toBe(false);
+    expect(empty.payload).toEqual([]);
+    expect(
+      empty.blocks.some(
+        (text) =>
+          text.startsWith("@codemap/warning\n") &&
+          text.includes("test/missing.test.ts"),
+      ),
+    ).toBe(true);
+    expect(affectedSummary(empty.blocks)?.warnings?.length).toBeGreaterThan(0);
   }, 120_000);
 
   it("answers MCP affected for a path that does not exist", async () => {
