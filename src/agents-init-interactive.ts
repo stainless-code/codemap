@@ -15,12 +15,14 @@ import type { AgentsInitLinkMode } from "./agents-init";
 import { runAgentsInit, targetsNeedLinkMode } from "./agents-init";
 import type { AgentsInitTarget } from "./agents-init-targets";
 import { watchDisabledReason } from "./application/watch-policy";
+import type { CodemapInvocationMode } from "./codemap-invocation";
 
 export interface RunAgentsInitInteractiveOptions {
   projectRoot: string;
   force: boolean;
   gitHooks?: "install" | "uninstall";
   mcp?: boolean;
+  mcpInvocation?: CodemapInvocationMode;
 }
 
 const INTEGRATION_OPTIONS: {
@@ -196,6 +198,7 @@ export async function runAgentsInitInteractive(
     linkMode,
     gitHooks,
     mcp,
+    mcpInvocation: opts.mcpInvocation,
   });
 
   if (success) {

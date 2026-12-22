@@ -205,7 +205,7 @@ A gate passes when its row count is at most `max`, which defaults to `0`. The ov
 ## Agents & transports
 
 ```bash
-codemap agents init [--force] [--interactive] [--agent …] [--targets …] [--dir <path>] [--all] [--mcp] [--write] [--git-hooks]
+codemap agents init [--force] [--interactive] [--agent …] [--targets …] [--dir <path>] [--all] [--mcp] [--write] [--mcp-invocation <global|auto>] [--git-hooks]
 codemap skill [<topic> | --full]
 codemap rule
 codemap mcp [--no-watch]
@@ -216,5 +216,7 @@ codemap validate [--json]
 ```
 
 `codemap skill` prints the topic index; `codemap skill <topic>` prints one topic; `codemap skill --full` prints the complete skill. `codemap rule` prints the full rule.
+
+`codemap agents init --mcp-invocation global` (with `--mcp`/`--write`) writes MCP configs calling a global `codemap` on PATH instead of package-manager resolution; `auto` (default) keeps today's detection.
 
 Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Audit & baselines](/guides/audit-baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).

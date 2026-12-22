@@ -25,6 +25,7 @@ import type { AgentsInitTarget } from "./agents-init-targets";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
 import { installGitHooks, uninstallGitHooks } from "./application/git-hooks";
 import { ensureStateGitignore, resolveStateDir } from "./application/state-dir";
+import type { CodemapInvocationMode } from "./codemap-invocation";
 
 export { resolveAgentsTemplateDir } from "./agents-template-path";
 
@@ -389,6 +390,8 @@ export interface AgentsInitOptions {
   all?: boolean;
   /** Write MCP config. When false, print it instead. Library default is true; the CLI passes false unless `--write` is given. */
   mcpWrite?: boolean;
+  /** `global` writes configs calling a global `codemap`; `auto` (default) keeps package-manager detection. */
+  mcpInvocation?: CodemapInvocationMode;
   /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
   homeDir?: string;
 }
@@ -640,6 +643,7 @@ async function maybeApplyAgentsInitMcp(
     targets: scope.mcpTargets,
     homeDir: options.homeDir,
     write: options.mcpWrite ?? true,
+    invocation: options.mcpInvocation,
   });
 }
 

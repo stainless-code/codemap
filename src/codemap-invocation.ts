@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
@@ -11,13 +11,18 @@ export const CODEMAP_PUBLISHED_NAME = "@stainless-code/codemap";
 export type CodemapInstallMethod =
   | "project-installed"
   | "dlx-pinned"
-  | "dlx-latest";
+  | "dlx-latest"
+  | "global";
+
+export type CodemapInvocationMode = "auto" | "global";
 
 export interface ResolvedCodemapInvocation {
   command: string;
   args: string[];
   installMethod: CodemapInstallMethod;
   agent: string;
+  globalFound?: boolean;
+  globalVersion?: string;
 }
 
 const VALID_AGENTS = new Set(["npm", "pnpm", "yarn", "yarn@berry", "bun"]);
@@ -142,10 +147,55 @@ function normalizeDetectedAgent(
   return agent;
 }
 
+function findGlobalCodemapCommand(): { command: string; found: boolean } {
+  const names =
+    process.platform === "win32"
+      ? ["codemap.exe", "codemap.cmd", "codemap.bat", "codemap"]
+      : ["codemap"];
+  for (const rawDir of (process.env.PATH ?? "").split(delimiter)) {
+    const dir = rawDir.replace(/^"|"$/g, "");
+    if (dir === "") continue;
+    for (const name of names) {
+      if (existsSync(join(dir, name))) return { command: name, found: true };
+    }
+  }
+  return { command: "codemap", found: false };
+}
+
+function projectCodemapVersion(projectRoot: string): string | undefined {
+  const { declaredVersion } = inspectProjectCodemap(projectRoot);
+  if (declaredVersion !== undefined) return declaredVersion;
+  const installedDir = findUp(projectRoot, (dir) =>
+    existsSync(
+      join(dir, "node_modules", CODEMAP_PUBLISHED_NAME, "package.json"),
+    ),
+  );
+  if (installedDir === undefined) return undefined;
+  try {
+    const pkg = JSON.parse(
+      readFileSync(
+        join(
+          installedDir,
+          "node_modules",
+          CODEMAP_PUBLISHED_NAME,
+          "package.json",
+        ),
+        "utf8",
+      ),
+    ) as { version?: unknown };
+    return typeof pkg.version === "string" && pkg.version !== ""
+      ? pkg.version
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function resolveCodemapCliInvocation(opts: {
   projectRoot: string;
   packageManager?: string | undefined;
   version?: string | undefined;
+  invocation?: CodemapInvocationMode | undefined;
 }): Promise<ResolvedCodemapInvocation> {
   const versionInput = (opts.version ?? "").trim();
   validateCodemapVersionInput(versionInput);
@@ -155,6 +205,19 @@ export async function resolveCodemapCliInvocation(opts: {
     throw new Error(
       `package-manager "${agent}" not recognised. Expected one of: ${[...VALID_AGENTS].join(", ")}.`,
     );
+  }
+  if (opts.invocation === "global") {
+    const found = findGlobalCodemapCommand();
+    return {
+      command: found.command,
+      args: [],
+      installMethod: "global",
+      agent: "global",
+      globalFound: found.found,
+      globalVersion: found.found
+        ? undefined
+        : projectCodemapVersion(opts.projectRoot),
+    };
   }
   if (agent === "") {
     const detected = await detect({ cwd: opts.projectRoot });

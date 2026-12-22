@@ -96,6 +96,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf)
   --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets is set); writes no MCP files, still sets up .agents/
   --write        With --mcp, write the MCP config (alone it implies --mcp --write)
+  --mcp-invocation <global|auto>  MCP config calls a global codemap on PATH (global) or package-manager detection (auto, default)
   --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
   --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
   --no-git-hooks Remove codemap blocks from git hooks
@@ -123,6 +124,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       dir: parsed.dir,
       all: parsed.all,
       linkMode: parsed.linkMode,
+      mcpInvocation: parsed.mcpInvocation,
     });
     if (!ok) process.exit(1);
     return;
