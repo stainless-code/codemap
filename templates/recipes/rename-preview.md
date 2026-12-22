@@ -51,31 +51,32 @@ codemap query --recipe rename-preview \
 
 ## What v1 covers
 
-- Definition lines from `symbols`.
+- Definition lines from `symbols`. `kind` picks a declaration, and every declaration with the same name in the same scope goes with it (`const T` and `interface T`), because one import names them all. Nothing matches, nothing is edited.
 - Named import specifiers from `import_specifiers` when `imports.resolved_path` points at the target symbol file — including aliased ones (`import { fn as g }`): the `imported_column` token is renamed, so `fn` → `newName` and every `g` use stays byte-identical.
-- AST call sites from `calls` where `callee_name` matches (`provenance` ast-only).
-- Single-hop barrel re-export lines via `re_export_chains` when `include_re_exports` is true (default).
+- Call sites and other uses that resolve to the renamed symbol. A call to a package function with the same name stays as it is.
+- Re-exports (`export { fn } from "./lib"`, `export { fn as g } from "./lib"`) when `include_re_exports` is true (default), at the exact name on the line.
+- Shorthand keeps its key: `{ size }` becomes `{ size: count }`, and `const { size = 1 } = o` becomes `const { size: count = 1 } = o`.
 - Barrel **consumer** import specifiers (`barrel_import_rows`) from `import_specifiers` when `resolved_path` is the barrel file and `re_export_chains` links the specifier to the target symbol. The original named token is renamed, so aliased and multi-line statements work as for direct imports.
 - Namespace-member usages (`namespace_member_rows`): `import * as L from "./lib"; L.fn()` renames to `L.newName`, and `L?.fn()` to `L?.newName`. One row per member token, emitted only when the receiver resolves to the namespace import. The pattern is receiver-qualified (`L.fn`, or `L?.fn` for a two-column gap) and addressed at the receiver, so a homonym reached through a different receiver on the same line keeps its name. It resolves through `re_export_chains` too, so `import * as L from "./barrel"; L.fn()` (star barrel) works. A two-column row is emitted only with a per-occurrence proof that the separator is `?.` (that member occurrence's own `is_optional_member = 1` reference fact; an optional call like `L.fn?.()` does not count) — see the limits below.
-- Binding-resolved identifier sites (`reference_rows`) from `bindings` × `references`, including recursive uses inside the definition. Only the definition's name token, call-site tokens already in `call_rows`, and import-specifier tokens are excluded; other uses on those lines keep their rows.
-- JSX opening tags from `jsx_elements` (`jsx_element_rows`) when no `references.kind='jsx'` row exists on that line (member/namespaced tags like `UI.Panel`).
-- JSX closing tags on `line_end` (`jsx_closing_rows`) when no binding-resolved `jsx` reference exists on that line.
+- Uses of an import follow only when that import is renamed. With `import List from "./List"` (a default import) the name belongs to the importing file, so it stays.
+- JSX tags, opening and closing, also behind a namespace import (`<UI.Panel>`). `<Menu.Panel>` on an object that is not a namespace import stays.
+- Class members, enum members, type parameters and other names that only look the same stay as they are.
 
-Rows are column-addressed: each carries `column_start` (0-based) when the source table knows the token — `symbols.name_column_start` for definitions, `calls.column_start` for call sites, `references.column_start` for binding references and for the receiver of namespace members, `import_specifiers.imported_column` / `column_start` for import specifiers (direct and barrel) — and `NULL` for the pattern-shaped rows (`re_export`, JSX), where `apply` takes the leftmost occurrence no other row on that line already owns. A `column_start` addresses only that exact occurrence: if the line no longer holds the pattern at that column, `apply` reports `line content drifted` and writes nothing — it never falls back to another occurrence on the line (a second call, a string literal), which would silently edit the wrong one.
+There is one row per name in the source, and each carries its `column_start` (0-based); for a namespace member it is the column of the receiver. A `column_start` addresses only that exact occurrence: if the line no longer holds the pattern at that column, `apply` reports `line content drifted` and writes nothing — it never falls back to another occurrence on the line (a second call, a string literal), which would silently edit the wrong one.
 
-Several rows may land on one line (`fn(fn(x))` emits a call row and a reference row; an import specifier can share a line with a call). `apply` rewrites the line right-to-left across the claimed columns, so every addressed occurrence changes — see **Apply wiring** in [`architecture.md` § CLI usage](../../docs/architecture.md#cli-usage).
+Several rows may land on one line (`fn(fn(x))`; an import specifier can share a line with a call). `apply` rewrites the line right-to-left across the claimed columns, so every addressed occurrence changes — see **Apply wiring** in [`architecture.md` § CLI usage](../../docs/architecture.md#cli-usage).
 
 ## What v1 does not cover
 
 - String literals, comments, dynamic dispatch (`obj[name]`), template-literal property access.
 - JSX attribute renames (use `migrate-jsx-prop`).
-- Default-import binding shapes beyond direct named specifiers.
+- The name a file gives to a default import.
 - Multi-hop barrel chains beyond `re_export_chains` materialisation.
 - Namespace re-export names (`export * as ns from "./lib"`): `ns` is a local name in the barrel, and `ns.fn()` consumers are not reached — rename the member at the definition instead.
 - A namespace receiver more than two columns from its member (`L ?. fn`, or `L` on one line and `.fn()` on the next) — the site is skipped rather than edited.
 - A two-column gap without a per-occurrence `?.` proof — `String(L?.fn)` cannot be told apart from `wrap(L).fn`, and an unrelated `L.fn()` on the same line must not lend the proof — so it is skipped.
 - A two-column gap other than `?.` (`L .fn`, `L. fn`, `L!.fn`, `wrap(a, L).fn`, `[L].fn`, `L .fn?.()`, `L!.fn?.()`) gets no row. It stays byte-identical; the rest of the rename still applies. `codemap rename` / `codemap apply rename-preview` list these skipped namespace-member uses by file and line (`skipped_uses` in `--json`, also over MCP and HTTP) so you can check them by hand (`wrap(L).fn` may be a different `fn`) — the exit code is unchanged. Uses the index cannot know (strings, comments, dynamic dispatch) are not listed.
-- `before_pattern` occurrences beyond the rows on the line: one row edits one occurrence. Two rows that resolve to the same span abort the run with `duplicate edit on same line`.
+- `before_pattern` occurrences beyond the rows on the line: one row edits one occurrence.
 
 Use `rg oldName` for literals/comments. Pair with `find-symbol-references` for audit-only views of binding sites.
 

@@ -1,0 +1,13 @@
+---
+"@stainless-code/codemap": minor
+---
+
+`codemap rename` no longer writes these wrong edits:
+
+- `{ size }` becomes `{ size: count }`, and `const { size } = o` becomes `const { size: count } = o`. The key was lost before.
+- On a barrel line only the whole name is replaced. `export { fnCore, fn }` no longer turns into `export { goCore, fn }`.
+- A default import keeps the name the importing file gave it.
+- Enum members, class members, type parameters and calls to a package function with the same name stay as they are.
+- `--kind` that matches nothing changes nothing.
+
+Loop variables, and a name that one file imports and exports, can now be renamed. `find-references` and similar queries no longer count such look-alike names as uses of an outer symbol. An existing index rebuilds once.

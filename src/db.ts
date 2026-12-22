@@ -492,7 +492,9 @@ export function createTables(db: CodemapDatabase) {
       kind TEXT NOT NULL CHECK (kind IN ('value','type','jsx','member')),
       scope_local_id INTEGER NOT NULL DEFAULT 0,
       is_write INTEGER NOT NULL DEFAULT 0,
-      is_optional_member INTEGER NOT NULL DEFAULT 0
+      is_optional_member INTEGER NOT NULL DEFAULT 0,
+      is_shorthand INTEGER NOT NULL DEFAULT 0,
+      unindexed_scope_local_id INTEGER
     ) STRICT;
 
     -- Per R.12. resolved_symbol_id NULL when is_external/global/unresolved.
@@ -1207,6 +1209,14 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
   // writes decides: absent or stale means rebuild once. SCHEMA_VERSION
   // stays 41 because v41 is unreleased.
   (db) => getMeta(db, META_CALL_ATTRIBUTION_KEY) !== CALL_ATTRIBUTION_VALUE,
+  // Earlier v41 builds lack the shorthand and unindexed-scope facts and the
+  // source-side position of re-exported names.
+  (db) =>
+    !db
+      .query(
+        "SELECT name FROM pragma_table_info('references') WHERE name = 'unindexed_scope_local_id'",
+      )
+      .get(),
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -1693,9 +1703,9 @@ export interface ExportRow {
   column_start: number;
   /** 0-based byte column one past the exported name token end. */
   column_end: number;
-  /** 1-based line of the local export identifier. */
+  /** 1-based line of the source-side name: the local identifier, or the imported name of a re-export. */
   local_line?: number | null;
-  /** 0-based byte column of the local export identifier. */
+  /** 0-based byte column of the source-side name. */
   local_column?: number | null;
   /** 1 when the export is `export … from 'mod'` (has `re_export_source`). */
   is_re_export: number;
@@ -2402,14 +2412,18 @@ export interface ReferenceRow {
   is_write: number;
   /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
   is_optional_member?: number;
+  /** 1 when the token is both key and value: `{ size }`, `const { size } = o`. */
+  is_shorthand?: number;
+  /** Scope that declares this name without a `symbols` row, so a scope walk stops there. */
+  unindexed_scope_local_id?: number | null;
 }
 
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
   batchInsert(
     db,
     rows,
-    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member)',
-    "(?,?,?,?,?,?,?,?,?)",
+    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id)',
+    "(?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2421,6 +2435,8 @@ export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
         r.scope_local_id,
         r.is_write,
         r.is_optional_member ?? 0,
+        r.is_shorthand ?? 0,
+        r.unindexed_scope_local_id ?? null,
       ),
   );
 }

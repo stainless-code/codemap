@@ -47,7 +47,7 @@ function hasOptionalMarker(pattern: Pattern): boolean {
   return "optional" in pattern && Reflect.get(pattern, "optional") === true;
 }
 
-function* walkPattern(
+export function* walkPattern(
   p: Pattern | null | undefined,
 ): Generator<PatternBinding> {
   if (!p) return;

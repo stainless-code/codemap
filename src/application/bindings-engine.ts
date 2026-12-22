@@ -1224,6 +1224,7 @@ export function resolveNameAtSite(
       line_start: 0,
       column_start: 0,
       is_write: 0,
+      unindexed_scope_local_id: null,
     },
     ctx,
   );
@@ -1320,11 +1321,12 @@ interface ReferenceSite {
   line_start: number;
   column_start: number;
   is_write: number;
+  unindexed_scope_local_id: number | null;
 }
 
 // Skip kind='member' refs — property access RHS isn't a binding.
 // Consumers querying for member usage filter `kind='member'` directly.
-const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
+const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write, unindexed_scope_local_id FROM "references" WHERE kind != 'member'`;
 
 export function resolveBindings(
   db: CodemapDatabase,
@@ -1485,6 +1487,7 @@ function resolveOne(
     line_start: number;
     column_start: number;
     is_write: number;
+    unindexed_scope_local_id: number | null;
   },
   ctx: BindingIndexContext,
 ): BindingRow {
@@ -1501,6 +1504,7 @@ function resolveOne(
     const groups = ctx.namespaceGroups.get(ref.file_path);
     let scope: number | null = ref.scope_local_id;
     while (scope !== null && scope !== undefined) {
+      if (scope === ref.unindexed_scope_local_id) break;
       // A `declare global` body resets to module scope, so its declarations
       // share the scope row with the file's own: the file-local declaration
       // wins whatever order the two appear in.
@@ -1543,6 +1547,14 @@ function resolveOne(
       if (scope === 0) break;
       scope = parents?.get(scope) ?? null;
     }
+  }
+  if (ref.unindexed_scope_local_id !== null) {
+    return {
+      reference_id: ref.id,
+      resolved_symbol_id: null,
+      resolution_kind: "unresolved",
+      is_external: 0,
+    };
   }
 
   const fileImports = importsByFile.get(ref.file_path);

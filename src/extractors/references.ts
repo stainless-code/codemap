@@ -12,6 +12,7 @@ import type {
   BindingPattern,
   BindingRestElement,
   Expression,
+  PropertyKey,
   VisitorObject,
   TSGlobalDeclaration,
   TSModuleDeclaration,
@@ -20,6 +21,7 @@ import type {
 
 import { offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
+import { trackUnindexedNames } from "./unindexed-names";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
@@ -32,6 +34,9 @@ export const referencesExtractor: TierExtractor = {
     const writePositions = new Set<number>();
     const suppressedReads = new Set<number>();
     const lookupSpaces = new Map<number, "type" | "value">();
+    const shorthandStarts = new Set<number>();
+    const otherModuleNames = new Set<number>();
+    const unindexed = trackUnindexedNames(ctx);
 
     // Oxc represents the entity name of extends/implements as an expression.
     function markTypeHeritage(expression: Expression) {
@@ -115,10 +120,23 @@ export const referencesExtractor: TierExtractor = {
         scope_local_id: scopes.currentLexicalId(),
         is_write: isWrite,
         is_optional_member: isOptionalMember,
+        is_shorthand: shorthandStarts.has(start) ? 1 : 0,
+        unindexed_scope_local_id: otherModuleNames.has(start)
+          ? scopes.currentLexicalId()
+          : unindexed.scopeOf(name),
       });
     }
 
-    Object.assign(visitor, {
+    function suppressKey(node: { computed: boolean; key: PropertyKey }) {
+      if (node.computed || node.key.type !== "Identifier") return;
+      suppressedReads.add(node.key.start);
+    }
+
+    function suppressLabel(node: { label: { start: number } | null }) {
+      if (node.label) suppressedReads.add(node.label.start);
+    }
+
+    Object.assign(visitor, unindexed.handlers, {
       // oxc walks parents before children — pre-marks land before the
       // Identifier handler fires on the same node.
       AssignmentExpression(node: VisitorNode<"AssignmentExpression">) {
@@ -196,6 +214,7 @@ export const referencesExtractor: TierExtractor = {
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
       TSEnumDeclaration(node: VisitorNode<"TSEnumDeclaration">) {
+        unindexed.handlers.TSEnumDeclaration?.(node);
         if (node.id?.type === "Identifier") suppressedReads.add(node.id.start);
       },
       TSModuleDeclaration(node: TSModuleDeclaration | TSGlobalDeclaration) {
@@ -207,6 +226,7 @@ export const referencesExtractor: TierExtractor = {
         if (id.type === "Identifier") suppressedReads.add(id.start);
       },
       TSDeclareFunction(node: VisitorNode<"TSDeclareFunction">) {
+        unindexed.handlers.TSDeclareFunction?.(node);
         if (ctx.claimedScopeNodes.has(node) && node.id) {
           suppressedReads.add(node.id.start);
         }
@@ -267,7 +287,9 @@ export const referencesExtractor: TierExtractor = {
       JSXMemberExpression(node: VisitorNode<"JSXMemberExpression">) {
         // `<Foo.Bar />` — Bar is a member access, not a binding.
         if (node.property?.type === "JSXIdentifier") {
-          suppressedJsx.add(node.property.start);
+          const { name, start, end } = node.property;
+          suppressedJsx.add(start);
+          pushRef(name, start, end, "member", 0);
         }
       },
       TSInterfaceHeritage(node: VisitorNode<"TSInterfaceHeritage">) {
@@ -298,6 +320,9 @@ export const referencesExtractor: TierExtractor = {
             lookupSpaces.set(node.qualifier.start, "type");
           }
         }
+        let root = node.qualifier;
+        while (root?.type === "TSQualifiedName") root = root.left;
+        if (root) otherModuleNames.add(root.start);
       },
       TSTypeReference(node: VisitorNode<"TSTypeReference">) {
         const tn = node.typeName;
@@ -348,6 +373,7 @@ export const referencesExtractor: TierExtractor = {
       // (`{ foo }`) — there the key IS the binding ref. Also skip
       // computed (`{ [expr]: 1 }`) — `expr` is a real value ref.
       Property(node: VisitorNode<"Property">) {
+        if (node.shorthand) shorthandStarts.add(node.key.start);
         if (node.shorthand || node.computed) return;
         if (node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
@@ -367,8 +393,50 @@ export const referencesExtractor: TierExtractor = {
         suppressedReads.add(node.key.start);
       },
       TSMethodSignature(node: VisitorNode<"TSMethodSignature">) {
+        unindexed.handlers.TSMethodSignature?.(node);
         if (node.computed || node.key?.type !== "Identifier") return;
         suppressedReads.add(node.key.start);
+      },
+      TSAbstractMethodDefinition: suppressKey,
+      TSAbstractPropertyDefinition: suppressKey,
+      AccessorProperty: suppressKey,
+      TSAbstractAccessorProperty: suppressKey,
+      LabeledStatement: suppressLabel,
+      BreakStatement: suppressLabel,
+      ContinueStatement: suppressLabel,
+      TSNamedTupleMember: suppressLabel,
+      MetaProperty(node: VisitorNode<"MetaProperty">) {
+        suppressedReads.add(node.meta.start);
+        suppressedReads.add(node.property.start);
+      },
+      ImportAttribute(node: VisitorNode<"ImportAttribute">) {
+        suppressedReads.add(node.key.start);
+      },
+      // Names of another module: `x` in `export { a as x }`, both names in
+      // `export { a as x } from "m"` and `a` in `import { a as x } from "m"`.
+      ExportNamedDeclaration(node: VisitorNode<"ExportNamedDeclaration">) {
+        for (const { local, exported } of node.specifiers) {
+          if (node.source) otherModuleNames.add(local.start);
+          if (node.source || exported.start !== local.start) {
+            otherModuleNames.add(exported.start);
+          }
+        }
+      },
+      ImportSpecifier(node: VisitorNode<"ImportSpecifier">) {
+        if (node.imported.start !== node.local.start) {
+          otherModuleNames.add(node.imported.start);
+        }
+      },
+      ExportAllDeclaration(node: VisitorNode<"ExportAllDeclaration">) {
+        if (node.exported) otherModuleNames.add(node.exported.start);
+      },
+      TSNamespaceExportDeclaration(
+        node: VisitorNode<"TSNamespaceExportDeclaration">,
+      ) {
+        suppressedReads.add(node.id.start);
+      },
+      TSTypeParameter(node: VisitorNode<"TSTypeParameter">) {
+        suppressedReads.add(node.name.start);
       },
     });
   },

@@ -557,7 +557,9 @@ function exportEntryToRow(
   const lineStart = offsetToLine(lineMap, nameStart);
   const lineStartOffset = lineMap[lineStart - 1]!;
   const localName = entry.localName;
-  const localStart = entry.moduleRequest ? null : localName.start;
+  const localStart = entry.moduleRequest
+    ? entry.importName.start
+    : localName.start;
   const localLine =
     localStart === null ? null : offsetToLine(lineMap, localStart);
   return {
