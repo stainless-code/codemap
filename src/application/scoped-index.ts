@@ -1,7 +1,8 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { getCodemapConfig, getDatabasePath } from "../runtime";
+import { getEphemeralDatabase } from "../db";
+import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
 import { hasIndexTables, readIndexCoverage } from "./index-coverage";
@@ -40,15 +41,25 @@ export interface PreparedQueryScope {
   mentionsOnly?: boolean | undefined;
 }
 
-/** Whether a partial index can answer this run without a full index. */
+/**
+ * Whether a partial index can answer this run without a full index. A partial
+ * index never holds churn, so a recipe that reads it needs the full one.
+ */
 export function scopeCanBePartial(scope: PreparedQueryScope): boolean {
-  return scope.anchor === "file" || scope.mentionsOnly === true;
+  return (
+    (scope.anchor === "file" || scope.mentionsOnly === true) &&
+    !readsChurn(scope)
+  );
+}
+
+function readsChurn(scope: PreparedQueryScope): boolean {
+  return scope.sql === undefined || /file_churn/i.test(scope.sql);
 }
 
 /** One scoped run: the plan it applied, what it wrote, and the new coverage. */
 export interface ScopedIndexRun {
   plan: QueryPlan;
-  /** Files the plan needed (the targeted index ran over exactly these). */
+  /** Files the targeted run covered, or all indexed files after a promotion. */
   files: number;
   elapsed_ms: number;
   coverage: IndexCoverage;
@@ -96,8 +107,11 @@ export function runScopedIndexQuery<T>(
   });
 }
 
-/** The scoped plan, applied. Callers hold the queue slot and the index lock. */
-async function applyScopedIndex(
+/**
+ * The scoped plan, applied. Callers hold the queue slot and the index lock; an
+ * in-memory run holds the ephemeral operation queue instead.
+ */
+export async function applyScopedIndex(
   scope: PreparedQueryScope,
 ): Promise<ScopedIndexRun | undefined> {
   if (!scopeCanBePartial(scope)) return undefined;
@@ -119,7 +133,15 @@ async function applyScopedIndex(
     autoIndex: config.autoIndex,
   });
   if (plan.mode !== "scoped") return undefined;
-  if (plan.files.length === 0 && scope.anchor === "file") return undefined;
+  // A deleted file under the prefix can leave rows in an index on disk, which
+  // an empty write would keep; a new in-memory index has none.
+  if (
+    plan.files.length === 0 &&
+    scope.anchor === "file" &&
+    !isEphemeralMode()
+  ) {
+    return undefined;
+  }
   // The pre-check opened the index; a probe that still cannot read it is not a
   // writable target (a race with another process, or a broken file).
   if (plan.index === "unreadable-index") return undefined;
@@ -156,9 +178,11 @@ async function applyScopedIndex(
   });
   return {
     plan,
-    files: files.length,
+    files: result.mode === "full" ? result.indexed : files.length,
     elapsed_ms: Math.round(performance.now() - started),
-    coverage: readCoverageAt(databasePath),
+    coverage: isEphemeralMode()
+      ? readIndexCoverage(getEphemeralDatabase())
+      : readCoverageAt(databasePath),
     mode: result.mode === "full" ? "full" : "scoped",
   };
 }

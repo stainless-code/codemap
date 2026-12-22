@@ -1189,9 +1189,20 @@ Coverage is recorded, never implied:
   same serialization the ordinary path uses — so a queued rebuild cannot
   interleave with the read. An async read is awaited inside that hold, so the
   slot and the lock outlive it.
-- **In-memory / ephemeral indexes (#305)** do not exist yet. Scoped indexing
-  always writes the persistent index; the in-memory path will need its own
-  coverage bookkeeping.
+- **Churn.** A scoped run never fills `file_churn`, because that walks the whole
+  Git history. A partial index therefore counts as having no churn: a recipe
+  whose SQL names the table is never scoped, so it builds the full index, or is
+  refused when nothing may be indexed. Every other churn reader is a
+  whole-index reader and goes through the guard above. The run that completes
+  the index fills the table once, imported rows from `file_churn_ingest`
+  included. `codemap ingest-churn` on a partial index accepts rows for project
+  files that are not indexed yet.
+- **Ephemeral runs.** `query --ephemeral` applies the same plan to the in-memory
+  database (`runScopedEphemeralInOperation` in `src/application/ephemeral.ts`).
+  The handle is opened, read, and closed inside one queued operation, so a
+  partial in-memory index never serves another query. A run the planner cannot
+  scope, or one that finds a handle already open, uses the full in-memory index,
+  and the CLI says so before it builds one.
 
 ## File Artifacts
 
