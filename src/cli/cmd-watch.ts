@@ -6,7 +6,11 @@ import {
   resolveRecipesWatchPrefix,
   runWatchLoop,
 } from "../application/watcher";
-import { getExcludeDirNames, getProjectRoot } from "../runtime";
+import {
+  getCodemapConfig,
+  getExcludeDirNames,
+  getProjectRoot,
+} from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
 interface WatchOpts {
@@ -105,10 +109,10 @@ Examples:
   codemap watch --debounce 500
   codemap watch --quiet                  # for IDE-launched background use
 
-What gets watched: same files the indexer cares about (TS / TSX / JS /
-JSX / CSS + project-local recipes under \`<state-dir>/recipes/\`, default
+What gets watched: the files \`include\` in your config matches, and
+project-local recipes under \`<state-dir>/recipes/\` (default
 \`.codemap/recipes/\`). node_modules / .git / dist / build (and the
-configured excludeDirNames) are skipped.
+configured excludeDirNames) are skipped, and so are files Git ignores.
 
 The process runs until SIGINT/SIGTERM (drains pending edits + closes the
 file watcher). When a watcher is active on \`codemap mcp\` / \`codemap serve\`,
@@ -146,6 +150,7 @@ export async function runWatchCmd(opts: WatchOpts): Promise<void> {
     const handle = runWatchLoop({
       root,
       excludeDirNames: getExcludeDirNames(),
+      include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(root),
       debounceMs: opts.debounceMs,
       onPrime: createPrimeIndex({ quiet: opts.quiet }),

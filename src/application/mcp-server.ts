@@ -13,6 +13,7 @@ import {
   getProjectRoot,
   getTsconfigPath,
   initCodemap,
+  getCodemapConfig,
 } from "../runtime";
 import { AFFECTED_SUMMARY_MCP_PREFIX } from "./affected-engine";
 import { assembleMcpInstructions, listSkillTopics } from "./agent-content";
@@ -852,6 +853,7 @@ export async function runMcpServer(opts: ServerOpts): Promise<void> {
     watchSession = createManagedWatchSession({
       root: getProjectRoot(),
       excludeDirNames: getExcludeDirNames(),
+      include: getCodemapConfig().include,
       recipesWatchPrefix: resolveRecipesWatchPrefix(getProjectRoot()),
       debounceMs: opts.debounceMs ?? DEFAULT_DEBOUNCE_MS,
       onPrime: async () => {

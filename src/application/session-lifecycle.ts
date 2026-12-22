@@ -85,6 +85,7 @@ export function createStdioDisconnectMonitor(
 export interface ManagedWatchSessionOpts {
   root: string;
   excludeDirNames: ReadonlySet<string>;
+  include?: readonly string[];
   recipesWatchPrefix: string;
   debounceMs: number;
   onPrime?: () => Promise<void>;
@@ -120,6 +121,7 @@ export function createManagedWatchSession(
       const loop = runWatchLoop({
         root: opts.root,
         excludeDirNames: opts.excludeDirNames,
+        include: opts.include,
         recipesWatchPrefix: opts.recipesWatchPrefix,
         debounceMs: opts.debounceMs,
         onPrime: opts.onPrime,

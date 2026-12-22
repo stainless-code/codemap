@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { join, posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, posix, resolve } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
 import { createDiskSpelling } from "../disk-spelling";
@@ -111,6 +112,31 @@ export function readGitTree(
 }
 
 /**
+ * The files with ignore rules that a watch of `root` does not report:
+ * `info/exclude`, and the `.gitignore` of every folder above a project that is
+ * a subfolder of its repository. None of them have to exist.
+ */
+export function findOuterIgnoreFiles(root: string): string[] {
+  const result = git(root, ["rev-parse", "--show-cdup", "--git-dir"]);
+  if (result === undefined) return [];
+  const [cdup = "", gitDir = ""] = result.stdout.split("\n");
+  let commonDir = resolve(root, gitDir);
+  try {
+    // A linked work tree shares `info/exclude` with the main one.
+    commonDir = resolve(
+      commonDir,
+      readFileSync(join(commonDir, "commondir"), "utf8").trim(),
+    );
+  } catch {}
+  const files = [join(commonDir, "info", "exclude")];
+  const depth = cdup.split("/").length - 1;
+  for (let level = 1; level <= depth; level++) {
+    files.push(resolve(root, "../".repeat(level), ".gitignore"));
+  }
+  return files;
+}
+
+/**
  * The same answer with options every Git version knows, and without the ignored
  * files: for an older Git, and for one that could not read everything.
  */
@@ -185,6 +211,18 @@ function findManifests(
     return undefined;
   }
   return manifests;
+}
+
+/**
+ * False only for a path that no include pattern can match, by its extension.
+ */
+export function includeExtensionMatcher(
+  include: readonly string[],
+): (path: string) => boolean {
+  const anyFolder = include.map((pattern) =>
+    pattern.replace(/^.*\*(?=\.(?:\w+|\{[\w,]+\})$)/, "**/*"),
+  );
+  return extensionMatcher(anyFolder) ?? (() => true);
 }
 
 /**

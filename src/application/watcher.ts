@@ -1,13 +1,17 @@
-import { lstatSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { lstatSync, unwatchFile, watchFile } from "node:fs";
+import type { Stats } from "node:fs";
+import { extname, join, posix, relative, resolve, sep } from "node:path";
 
 import chokidar from "chokidar";
 import type { FSWatcher } from "chokidar";
 
+import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
+import { findOuterIgnoreFiles, includeExtensionMatcher } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
+import { keepIncludedFiles } from "./index-engine";
 import { hasUsableIndex } from "./index-guard";
 import { createNativeBackend } from "./native-watch-backend";
 import {
@@ -32,18 +36,7 @@ import { STATE_DIR_DEFAULT } from "./state-dir";
  * embeds wrap.
  */
 
-/** Same TS / TSX / JS / JSX / CSS extensions the indexer cares about. */
-const INDEXED_EXTENSIONS = new Set([
-  ".ts",
-  ".tsx",
-  ".mts",
-  ".cts",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".css",
-]);
+const matchesDefaultInclude = includeExtensionMatcher(DEFAULT_INCLUDE_PATTERNS);
 
 /** Default project-recipes prefix when runtime is not initialised. */
 export const DEFAULT_RECIPES_WATCH_PREFIX = `${STATE_DIR_DEFAULT}/recipes/`;
@@ -68,9 +61,9 @@ export function resolveRecipesWatchPrefix(projectRoot: string): string {
 }
 
 /**
- * True if `relPath` (project-root-relative, POSIX-separated) is something
- * the indexer cares about: matches an indexed extension AND no path
- * segment is in the exclude set (`node_modules`, `.git`, `dist`, etc.).
+ * True if `relPath` (project-root-relative, POSIX-separated) may be something
+ * the indexer cares about: has an extension that `include` can match AND no
+ * path segment is in the exclude set (`node_modules`, `.git`, `dist`, etc.).
  *
  * Pure — same predicate the watcher applies to every chokidar event
  * before queueing a reindex. Recipe paths under
@@ -82,12 +75,13 @@ export function shouldIndexPath(
   relPath: string,
   excludeDirNames: ReadonlySet<string>,
   recipesPrefix: string = DEFAULT_RECIPES_WATCH_PREFIX,
+  mayBeIncluded: (path: string) => boolean = matchesDefaultInclude,
 ): boolean {
   if (relPath === "" || relPath === ".") return false;
   if (hasExcludedSegment(relPath, excludeDirNames)) return false;
   // Check extension last (cheaper bail above).
+  if (mayBeIncluded(relPath)) return true;
   const ext = extname(relPath);
-  if (INDEXED_EXTENSIONS.has(ext)) return true;
   // Project-local recipes under `<state-dir>/recipes/`.
   if ((ext === ".sql" || ext === ".md") && relPath.startsWith(recipesPrefix)) {
     return true;
@@ -315,28 +309,43 @@ export function createPrimeIndex(opts: {
   };
 }
 
+const IGNORE_FILE_POLL_MS = 500;
+
 /** For more files, check the whole project: a server does that in its child process. */
 const WHOLE_PROJECT_FILES = 500;
 
-/** The files among `paths`, and the indexed ones at or below every other path. */
+/**
+ * The indexed files at or below `paths`, and the new files among them that a
+ * full index would take.
+ */
 function resolveChangedFiles(paths: ReadonlySet<string>): string[] {
   const root = getProjectRoot();
   const files = new Set<string>();
-  const trees: string[] = [];
-  for (const path of paths) {
-    if (isExistingFile(join(root, path))) files.add(path);
-    else trees.push(path);
-  }
-  if (trees.length === 0) return [...files];
+  const newFiles: string[] = [];
   const db = openDb();
   try {
-    if (hasIndexTables(db)) {
-      for (const path of trees) {
+    const hasIndex = hasIndexTables(db);
+    for (const path of paths) {
+      if (hasIndex) {
         for (const file of indexedFilesAt(db, path)) files.add(file);
+      }
+      if (!files.has(path) && isExistingFile(join(root, path))) {
+        newFiles.push(path);
       }
     }
   } finally {
     closeDb(db);
+  }
+  if (newFiles.length > 0) {
+    try {
+      for (const file of keepIncludedFiles(getCodemapConfig(), newFiles)) {
+        files.add(file);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // eslint-disable-next-line no-console -- intentional error log on stderr
+      console.error(`codemap watch: new files are not indexed yet: ${msg}`);
+    }
   }
   return [...files];
 }
@@ -416,6 +425,8 @@ export interface WatchLoopOpts {
   root: string;
   /** `getExcludeDirNames()` — passed in so the engine doesn't reach into runtime state. */
   excludeDirNames: ReadonlySet<string>;
+  /** `include` of the config; the default patterns when omitted. */
+  include?: readonly string[];
   /**
    * Coalesced reindex callback. Path set is project-relative POSIX. For a path
    * that is a folder, or is gone, anything at or below it may have changed;
@@ -481,6 +492,9 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const recipesPrefix = opts.recipesWatchPrefix ?? DEFAULT_RECIPES_WATCH_PREFIX;
   const isIgnored = createWatchIgnore(opts.excludeDirNames, recipesPrefix);
+  const mayBeIncluded = includeExtensionMatcher(
+    opts.include ?? DEFAULT_INCLUDE_PATTERNS,
+  );
 
   // Track in-flight onChange so stop() can drain. Serialise rather than
   // overlap — concurrent reindexes against the same DB are pointless and
@@ -514,6 +528,19 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       : createChokidarBackend;
   const backend: WatchBackend = opts.backend ?? createBackend(isIgnored);
 
+  const outerIgnoreFiles = findOuterIgnoreFiles(opts.root);
+  const onIgnoreFileChange = (now: Stats, before: Stats): void => {
+    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
+      debouncer.trigger("");
+    }
+  };
+  for (const file of outerIgnoreFiles) {
+    watchFile(file, { interval: IGNORE_FILE_POLL_MS }, onIgnoreFileChange);
+  }
+  const stopPolling = (): void => {
+    for (const file of outerIgnoreFiles) unwatchFile(file, onIgnoreFileChange);
+  };
+
   let failed = false;
   const fail = (err: Error): void => {
     // Backend dying mid-flight = we're no longer keeping the index
@@ -521,6 +548,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     // until the embedder restarts the watcher (or process exits).
     // CodeRabbit caught this on PR #47.
     watchActive = false;
+    stopPolling();
     if (failed) return;
     failed = true;
     // eslint-disable-next-line no-console -- intentional: watcher errors must surface
@@ -540,10 +568,19 @@ export function runWatchLoop(opts: WatchLoopOpts): {
           "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
         );
       }
+      if (posix.basename(rel) === ".gitignore" && !isIgnored(rel)) {
+        debouncer.trigger("");
+        return;
+      }
       const isRelevant =
         kind === "tree"
           ? !isIgnored(rel)
-          : shouldIndexPath(rel, opts.excludeDirNames, recipesPrefix);
+          : shouldIndexPath(
+              rel,
+              opts.excludeDirNames,
+              recipesPrefix,
+              mayBeIncluded,
+            );
       if (isRelevant) debouncer.trigger(rel);
     },
     onError: fail,
@@ -593,6 +630,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       // signal which is the correct conservative behavior).
       stopped = true;
       watchActive = false;
+      stopPolling();
       // Wait for the priming pass to finish (if still running) so we
       // don't tear down its DB connection out from under it.
       await primingDone;
