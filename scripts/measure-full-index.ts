@@ -555,8 +555,11 @@ async function main(): Promise<void> {
         repositoryRuns.push(run);
         result.runs.push(run);
         writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`);
+        const cost = everyday
+          ? ""
+          : ` ${seconds([run.total_ms])}, ${gigabytes([run.peak_memory_bytes])},`;
         console.error(
-          `${repository.name} ${i + 1}/${runs} ${build.name}: ${run.failure?.reason ?? "ok"}, ${seconds([run.total_ms])}, ${gigabytes([run.peak_memory_bytes])}, load ${run.load_average}`,
+          `${repository.name} ${i + 1}/${runs} ${build.name}: ${run.failure?.reason ?? "ok"},${cost} load ${run.load_average}`,
         );
       }
     }
