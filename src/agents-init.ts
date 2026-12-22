@@ -675,18 +675,22 @@ function applyGitHooksInstall(
   if (!result.installed) {
     if (result.guidance !== undefined) console.error(result.guidance);
     for (const warning of result.warnings) console.error(warning);
-    return false;
   }
   const scope = result.linkedWorktree
     ? "; they run for all worktrees of the repository"
     : " for background codemap sync";
-  console.log(
-    `  Installed git hooks (post-commit, post-merge, post-checkout) in ${result.hooksDir}${scope}`,
-  );
+  if (result.written.length > 0) {
+    const verb = result.installed
+      ? "Installed git hooks"
+      : "Wrote codemap blocks to git hooks";
+    console.log(
+      `  ${verb} (${result.written.join(", ")}) in ${result.hooksDir}${scope}`,
+    );
+  }
   for (const hookPath of result.madeExecutable) {
     console.log(`  Made ${hookPath} executable so Git runs it`);
   }
-  return true;
+  return result.installed;
 }
 
 /**
@@ -703,18 +707,24 @@ export async function runAgentsInit(
   if (options.gitHooks === "uninstall") {
     const result = uninstallGitHooks(root);
     for (const warning of result.broken) console.error(warning);
+    if (result.cleaned.length > 0) {
+      const verb = result.manualCleanup.length > 0 ? "Cleaned" : "Removed";
+      console.log(`  ${verb} codemap blocks from ${result.cleaned.join(", ")}`);
+      if (result.sharedHooksDir !== undefined) {
+        console.log(
+          `  Shared hooks folder ${result.sharedHooksDir}; this applies to all worktrees of the repository`,
+        );
+      }
+    } else if (
+      result.manualCleanup.length === 0 &&
+      result.broken.length === 0
+    ) {
+      console.log("  There was nothing to remove from git hooks");
+    }
     if (result.manualCleanup.length > 0) {
       console.log(
         `  Codemap blocks are still in ${result.manualCleanup.join(", ")}; clean them by hand`,
       );
-    } else if (result.broken.length === 0) {
-      if (result.sharedHooksDir !== undefined) {
-        console.log(
-          `  Removed codemap blocks from git hooks in ${result.sharedHooksDir}; this applies to all worktrees of the repository`,
-        );
-      } else {
-        console.log("  Removed codemap blocks from git hooks");
-      }
     }
     for (const skipped of result.skippedOutside) {
       console.log(

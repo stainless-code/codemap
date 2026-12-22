@@ -106,6 +106,10 @@ function runInit(env: NodeJS.ProcessEnv, root: string, ...args: string[]) {
 
 const text = (file: string): string => readFileSync(file, "utf8");
 const fileMode = (file: string): number => statSync(file).mode & 0o777;
+const nativePath = (path: string): string => {
+  const resolved = realpathSync.native(path);
+  return isWindows ? resolved.toLowerCase() : resolved;
+};
 
 describe("agents init git hooks where Git looks", () => {
   it("installs and removes hooks, preserving a user hook byte-for-byte and its mode", () => {
@@ -189,20 +193,67 @@ describe("agents init git hooks where Git looks", () => {
     for (const entry of cases) {
       const repo = join(f.root, entry.name);
       initRepo(repo, f.env);
-      const hook = join(repo, ".git", "hooks", "post-commit");
+      const hooksDir = join(repo, ".git", "hooks");
+      const hook = join(hooksDir, "post-commit");
+      const postMerge = join(hooksDir, "post-merge");
+      const userHook = "#!/bin/sh\necho keep\n";
       writeFileSync(hook, entry.content, "utf8");
-      for (const args of [
+      writeFileSync(postMerge, userHook, "utf8");
+      if (!isWindows) chmodSync(postMerge, 0o644);
+      for (const [index, args] of [
         ["--git-hooks"],
         ["--git-hooks"],
         ["--no-git-hooks"],
-      ]) {
+      ].entries()) {
         const result = runInit(f.env, repo, ...args);
         expect(result.exitCode).toBe(1);
         expect(result.err).toContain(hook);
         expect(result.err).toContain(entry.reason);
         expect(text(hook)).toBe(entry.content);
+        expect(result.out).toContain("post-merge");
+        expect(result.out).toContain("post-checkout");
+        expect(result.out).toContain(hooksDir);
+        if (args[0] === "--git-hooks" && index === 0 && !isWindows) {
+          expect(result.out).toContain("executable");
+          expect(result.out).toContain(postMerge);
+        }
+        if (args[0] === "--no-git-hooks") {
+          expect(text(postMerge)).toBe(userHook);
+          expect(existsSync(join(hooksDir, "post-checkout"))).toBe(false);
+        }
       }
     }
+  });
+
+  it("reports written and cleaned hooks beside a broken one in a linked worktree", () => {
+    const f = makeFixture();
+    const main = join(f.root, "main");
+    initRepo(main, f.env);
+    const wt = join(f.root, "wt");
+    git(main, f.env, ["worktree", "add", "-q", "-b", "feature", wt]);
+    const shared = resolve(
+      git(wt, f.env, ["rev-parse", "--git-path", "hooks"]),
+    );
+    const hook = join(shared, "post-commit");
+    const content = "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\necho keep\n";
+    writeFileSync(hook, content, "utf8");
+
+    const installed = runInit(f.env, wt, "--git-hooks");
+    expect(installed.exitCode).toBe(1);
+    expect(installed.err).toContain(hook);
+    expect(installed.out).toContain(shared);
+    expect(installed.out).toContain("all worktrees");
+    expect(installed.out).toContain("post-merge");
+    expect(installed.out).toContain("post-checkout");
+
+    const removed = runInit(f.env, wt, "--no-git-hooks");
+    expect(removed.exitCode).toBe(1);
+    expect(removed.err).toContain(hook);
+    expect(removed.out).toContain(shared);
+    expect(removed.out).toContain("all worktrees");
+    expect(removed.out).toContain("post-merge");
+    expect(removed.out).toContain("post-checkout");
+    expect(text(hook)).toBe(content);
   });
 
   it("keeps blank and shebang-only hooks, and deletes a hook file that was empty", () => {
@@ -259,6 +310,60 @@ describe("agents init git hooks where Git looks", () => {
     expect(removed.out).toContain(".husky/post-checkout");
     expect(removed.out).toContain("by hand");
     expect(removed.out).not.toContain("Removed codemap blocks");
+  });
+
+  it("names broken Husky hook files and exits 1 without changing them", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    mkdirSync(join(repo, ".husky", "_"), { recursive: true });
+    git(repo, f.env, ["config", "core.hooksPath", ".husky/_"]);
+    const hook = join(repo, ".husky", "post-commit");
+    const content = "#!/bin/sh\n# CODEMAP_HOOK_BEGIN\necho keep\n";
+    writeFileSync(hook, content, "utf8");
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(1);
+    expect(removed.err).toContain(hook);
+    expect(removed.err).toContain("begin marker without end");
+    expect(text(hook)).toBe(content);
+  });
+
+  it("leaves core.hooksPath=.husky files alone and names them by hand", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    mkdirSync(join(repo, ".husky"));
+    git(repo, f.env, ["config", "core.hooksPath", ".husky"]);
+    const commit = join(repo, ".husky", "post-commit");
+    const checkout = join(repo, ".husky", "post-checkout");
+    const withBlock = `#!/bin/sh\necho keep\n${buildHookBlock()}`;
+    writeFileSync(commit, withBlock, "utf8");
+    writeFileSync(checkout, buildHookBlock(), "utf8");
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    expect(removed.out).toContain(".husky/post-commit");
+    expect(removed.out).toContain(".husky/post-checkout");
+    expect(removed.out).toContain("by hand");
+    expect(removed.out).not.toContain("Removed codemap blocks");
+    expect(text(commit)).toBe(withBlock);
+    expect(text(checkout)).toBe(buildHookBlock());
+  });
+
+  it("says there was nothing to remove when no codemap blocks exist", () => {
+    const f = makeFixture();
+    const repo = join(f.root, "repo");
+    initRepo(repo, f.env);
+    const userHook = join(repo, ".git", "hooks", "post-commit");
+    const content = "#!/bin/sh\necho keep\n";
+    writeFileSync(userHook, content, "utf8");
+
+    const removed = runInit(f.env, repo, "--no-git-hooks");
+    expect(removed.exitCode).toBe(0);
+    expect(removed.out).toContain("nothing to remove");
+    expect(removed.out).not.toContain("Removed codemap blocks");
+    expect(text(userHook)).toBe(content);
   });
 
   it("reads core.hooksPath from GIT_CONFIG_GLOBAL and leaves an outside folder alone", () => {
@@ -321,10 +426,10 @@ describe("agents init git hooks where Git looks", () => {
     const script = join(bin, "codemap");
     writeFileSync(
       script,
-      `#!/bin/sh\nprintf '%s\\n' "$PWD" > ${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`,
+      `#!/bin/sh\nfolder=$(pwd -W 2>/dev/null || pwd)\nprintf '%s\\n' "$folder" > ${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`,
       "utf8",
     );
-    chmodSync(script, 0o755);
+    if (!isWindows) chmodSync(script, 0o755);
     const currentPath = f.env[pathKeyOf(f.env)] ?? "";
     const commitEnv = withPath(f.env, `${bin}${delimiter}${currentPath}`);
     writeFileSync(join(wt, "a.txt"), "two\n");
@@ -336,7 +441,7 @@ describe("agents init git hooks where Git looks", () => {
       if (existsSync(log) && existsSync(worktreeDb)) break;
       await Bun.sleep(50);
     }
-    expect(realpathSync(text(log).trim())).toBe(realpathSync(wt));
+    expect(nativePath(text(log).trim())).toBe(nativePath(wt));
     expect(existsSync(worktreeDb)).toBe(true);
     expect(existsSync(join(main, ".codemap", "index.db"))).toBe(false);
 
@@ -353,7 +458,7 @@ describe("agents init git hooks where Git looks", () => {
     initRepo(repo, f.env);
     const sub = join(repo, "packages", "app");
     mkdirSync(sub, { recursive: true });
-    const top = realpathSync(repo);
+    const top = realpathSync.native(repo);
     const sentence = `git hooks run in ${top}, so this command must be run there.`;
 
     const installed = runInit(f.env, sub, "--git-hooks");
@@ -456,6 +561,35 @@ describe("agents init git hooks where Git looks", () => {
       expect(removed.exitCode).toBe(0);
       expect(removed.out).not.toContain("outside the project");
       expect(existsSync(legacy)).toBe(false);
+    },
+  );
+
+  it.skipIf(!isWindows)(
+    "accepts a project reached through a Windows short path",
+    () => {
+      const f = makeFixture();
+      const repo = join(
+        f.root,
+        "really-long-repository-name-for-short-path-test",
+      );
+      initRepo(repo, f.env);
+      const cmd = join(f.root, "short-path.cmd");
+      writeFileSync(
+        cmd,
+        `@echo off\r\nfor %%I in ("${repo}") do @echo %%~sI\r\n`,
+        "utf8",
+      );
+      const result = spawnSync("cmd.exe", ["/d", "/c", cmd], {
+        encoding: "utf8",
+      });
+      const short = result.stdout.trim();
+      if (short.length === 0 || short === repo) return;
+
+      const installed = runInit(f.env, short, "--git-hooks");
+      expect(installed.exitCode).toBe(0);
+      expect(existsSync(join(repo, ".git", "hooks", "post-commit"))).toBe(true);
+      const removed = runInit(f.env, short, "--no-git-hooks");
+      expect(removed.exitCode).toBe(0);
     },
   );
 });

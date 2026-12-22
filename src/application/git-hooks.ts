@@ -182,7 +182,7 @@ function canonicalPath(path: string): string {
   let current = absolute;
   for (;;) {
     try {
-      return join(realpathSync(current), ...tail);
+      return join(realpathSync.native(current), ...tail);
     } catch {
       const parent = dirname(current);
       if (parent === current) return absolute;
@@ -285,6 +285,11 @@ function isHuskyHooksDir(hooksDir: string): boolean {
   return normalized.endsWith("/.husky/_");
 }
 
+function isLegacyHuskyHooksDir(hooksDir: string): boolean {
+  const normalized = hooksDir.replace(/\\/g, "/").replace(/\/+$/, "");
+  return normalized.endsWith("/.husky");
+}
+
 function displayProjectPath(projectRoot: string, path: string): string {
   const rel = relative(projectRoot, path);
   if (
@@ -346,11 +351,15 @@ export type GitHookInstallResult =
       installed: true;
       hooksDir: string;
       linkedWorktree: boolean;
+      written: GitHookName[];
       madeExecutable: string[];
     }
   | {
       installed: false;
       hooksDir: string;
+      linkedWorktree: boolean;
+      written: GitHookName[];
+      madeExecutable: string[];
       guidance?: string;
       warnings: string[];
     };
@@ -365,11 +374,15 @@ export function installGitHooks(
     return {
       installed: false,
       hooksDir: resolved.hooksDir,
+      linkedWorktree: resolved.linkedWorktree,
+      written: [],
+      madeExecutable: [],
       guidance: hooksPathGuidance(projectRoot, resolved.hooksDir, hooks),
       warnings: [],
     };
   }
   const hooksDir = resolved.hooksDir;
+  const written: GitHookName[] = [];
   const madeExecutable: string[] = [];
   const problems: string[] = [];
   const canHaveExecBits = process.platform !== "win32";
@@ -392,6 +405,7 @@ export function installGitHooks(
         : originalMode;
     const next = upsertHookBlock(prev);
     writeFileSync(hookPath, next, "utf8");
+    written.push(name);
     let chmodFailed = false;
     try {
       chmodSync(hookPath, mode);
@@ -414,12 +428,20 @@ export function installGitHooks(
     }
   }
   if (problems.length > 0) {
-    return { installed: false, hooksDir, warnings: problems };
+    return {
+      installed: false,
+      hooksDir,
+      linkedWorktree: resolved.linkedWorktree,
+      written,
+      madeExecutable,
+      warnings: problems,
+    };
   }
   return {
     installed: true,
     hooksDir,
     linkedWorktree: resolved.linkedWorktree,
+    written,
     madeExecutable,
   };
 }
@@ -443,6 +465,7 @@ function isPathInside(parent: string, child: string): boolean {
 function removeCodemapBlocks(
   hooksDir: string,
   hooks: readonly GitHookName[],
+  cleaned: string[],
 ): string[] {
   const problems: string[] = [];
   for (const name of hooks) {
@@ -467,6 +490,7 @@ function removeCodemapBlocks(
     if (next === prev) continue;
     if (inspection.spans[0].start === 0 && next.trim().length === 0) {
       rmSync(hookPath, { force: true });
+      cleaned.push(hookPath);
       continue;
     }
     const mode = statSync(hookPath).mode & 0o777;
@@ -476,6 +500,7 @@ function removeCodemapBlocks(
     } catch {
       // Windows / sandbox may reject chmod; hook content still written.
     }
+    cleaned.push(hookPath);
   }
   return problems;
 }
@@ -485,6 +510,7 @@ export interface GitHooksUninstallResult {
   skippedOutside: string[];
   sharedHooksDir?: string;
   manualCleanup: string[];
+  cleaned: string[];
   broken: string[];
 }
 
@@ -508,33 +534,44 @@ export function uninstallGitHooks(
     if (isDirectory(legacyHooksDir)) addDir(legacyHooksDir);
   } else {
     if (isDirectory(legacyHooksDir)) addDir(legacyHooksDir);
-    if (isPathInside(projectRoot, gitHooksDir)) {
+    if (isLegacyHuskyHooksDir(gitHooksDir)) {
+      if (!isPathInside(projectRoot, gitHooksDir)) {
+        skippedOutside.push(gitHooksDir);
+      }
+    } else if (isPathInside(projectRoot, gitHooksDir)) {
       if (isDirectory(gitHooksDir)) addDir(gitHooksDir);
     } else {
       skippedOutside.push(gitHooksDir);
     }
   }
+  const broken: string[] = [];
   const manualCleanup: string[] = [];
-  if (isHuskyHooksDir(gitHooksDir)) {
-    const parent = dirname(gitHooksDir);
-    for (const name of hooks) {
-      const hookPath = join(parent, name);
-      if (!existsSync(hookPath)) continue;
-      const inspection = inspectHookBlock(readFileSync(hookPath, "utf8"));
-      if (inspection.kind === "blocks") {
-        manualCleanup.push(displayProjectPath(projectRoot, hookPath));
-      }
+  const manualHooks = isHuskyHooksDir(gitHooksDir)
+    ? hooks.map((hook) => join(dirname(gitHooksDir), hook))
+    : isLegacyHuskyHooksDir(gitHooksDir)
+      ? hooks.map((hook) => join(gitHooksDir, hook))
+      : [];
+  for (const hookPath of manualHooks) {
+    if (!existsSync(hookPath)) continue;
+    const inspection = inspectHookBlock(readFileSync(hookPath, "utf8"));
+    if (inspection.kind === "blocks") {
+      manualCleanup.push(displayProjectPath(projectRoot, hookPath));
+    } else if (inspection.kind === "broken") {
+      broken.push(
+        `Codemap: ${hookPath} is broken (${inspection.reason}); left unchanged.`,
+      );
     }
   }
-  const broken: string[] = [];
+  const cleaned: string[] = [];
   for (const dir of dirs) {
-    broken.push(...removeCodemapBlocks(dir, hooks));
+    broken.push(...removeCodemapBlocks(dir, hooks, cleaned));
   }
   return {
     hooksDirs: dirs,
     skippedOutside,
     sharedHooksDir: linkedWorktree ? gitHooksDir : undefined,
     manualCleanup,
+    cleaned,
     broken,
   };
 }
