@@ -669,7 +669,7 @@ SCCs of size ≥ 2 from `dependencies`, plus size-1 SCCs with a self-edge. Compu
 
 ### `jsx_elements` / `jsx_attributes` — JSX substrate (`STRICT`)
 
-Every JSX element and attribute in `.tsx`/`.jsx` files. `parent_element_id` is filled in a post-insert pass within the file. Fragments use `is_fragment = 1` and empty `component_name`.
+Every JSX element and attribute in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX (parsed with JSX enabled, see the parser section). `parent_element_id` is filled in a post-insert pass within the file. Fragments use `is_fragment = 1` and empty `component_name`.
 
 | Column (elements) | Type       | Description                            |
 | ----------------- | ---------- | -------------------------------------- |
@@ -999,7 +999,7 @@ Uses the Rust-based `oxc-parser` via NAPI bindings to parse TypeScript/TSX/JS/JS
 - **Symbol nesting**: `parent_name` column tracks scope (nested functions → parent function, class members → class name)
 - **Imports**: All `import` statements with specifiers, source paths, and type-only flags
 - **Exports**: Named exports, default exports, re-exports
-- **Components**: React components detected via PascalCase name + (JSX return **or** hook usage). A PascalCase function in `.tsx`/`.jsx` that neither returns JSX nor calls hooks is indexed only as a symbol, not a component. Extracts props type and hooks used
+- **Components**: React components detected via PascalCase name + (JSX return **or** hook usage). A PascalCase function in a JSX-parsed file (`.tsx`/`.jsx`, or `.js`/`.mjs`/`.cjs` using JSX) that neither returns JSX nor calls hooks is indexed only as a symbol, not a component. Extracts props type and hooks used
 - **Markers**: `TODO`, `FIXME`, `HACK`, `NOTE` comments with line numbers
 - **Clone tokens** (opt-in): a second `Visitor` pass over the same AST emits the normalised token stream for clone detection — see [`clone_token_streams`](#clone_token_streams--normalised-token-streams-opt-in-strict-without-rowid) and **`src/extractors/clone-tokens.ts`**
 

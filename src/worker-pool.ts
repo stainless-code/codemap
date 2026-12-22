@@ -277,10 +277,11 @@ function timeoutParsedFile(
       },
       category: "text",
     };
-  } catch {
+  } catch (err) {
     return {
       relPath,
       error: true,
+      readError: err instanceof Error ? err.message : String(err),
       fileRow: {} as ParsedFile["fileRow"],
       category: "text",
     };

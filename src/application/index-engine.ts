@@ -384,6 +384,7 @@ export function getChangedFiles(
   sourceCache: ChangedSourceCache;
   /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call. */
   existingHashes: Map<string, string>;
+  unreadable?: UnreadableFile[];
 } | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
   if (lastCommit === undefined) return null;
@@ -512,6 +513,7 @@ export function getChangedFiles(
       ignored = getGitIgnoredPaths(root, ignoreInput);
     }
     const changed: string[] = [];
+    const unreadable: UnreadableFile[] = [];
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
       snapshotPaths === undefined && getMeta(db, "indexed_at") !== undefined;
@@ -556,8 +558,12 @@ export function getChangedFiles(
       let source: string;
       try {
         source = readFileSync(absPath, "utf-8");
-      } catch {
+      } catch (err) {
         deleted.add(f);
+        const reason = err instanceof Error ? err.message : String(err);
+        if (isUnreadableReason(reason)) {
+          unreadable.push({ file_path: f, reason });
+        }
         continue;
       }
       const hash = hashContent(source);
@@ -582,6 +588,7 @@ export function getChangedFiles(
       existingPaths,
       sourceCache,
       existingHashes,
+      unreadable,
     };
   } catch {
     return null;
@@ -608,9 +615,39 @@ function reportParseError(
   }
 }
 
+function isVanishedReadError(reason: string): boolean {
+  return /^(ENOENT|ENOTDIR)\b/.test(reason);
+}
+
+/** Worth one warning line: not vanished mid-run, not a directory. */
+function isUnreadableReason(reason: string): boolean {
+  return !isVanishedReadError(reason) && !/^EISDIR\b/.test(reason);
+}
+
+/** "EACCES: permission denied, open '/abs/path'" -> "permission denied". */
+function shortReadReason(reason: string): string {
+  const noPath = reason.split(", open '")[0] ?? reason;
+  return noPath.replace(/^[A-Z]+:\s*/, "");
+}
+
+export interface UnreadableFile {
+  file_path: string;
+  reason: string;
+}
+
+/** One warning line for every file the run could not read. */
+export function warnUnreadableFiles(failures: readonly UnreadableFile[]): void {
+  if (failures.length === 0) return;
+  const paths = failures.slice(0, 5).map((f) => f.file_path);
+  console.error(
+    `Warning: ${failures.length} file(s) could not be read (${shortReadReason(failures[0].reason)}): ${paths.join(", ")}${failures.length > paths.length ? ", ..." : ""}`,
+  );
+}
+
 function countParseFailures(results: readonly ParsedFile[]): number {
   let failures = 0;
   for (const parsed of results) {
+    if (parsed.readError !== undefined) continue;
     if (parsed.error || parsed.parseError || parsed.parseErrors?.length)
       failures++;
   }
@@ -749,11 +786,18 @@ function insertParsedResults(
   { config: { root, stateDir, clones }, resolver }: IndexContext,
 ) {
   let indexed = 0;
+  const unreadable: UnreadableFile[] = [];
 
   const transaction = db.transaction(() => {
     for (const parsed of results) {
       if (parsed.error) {
-        reportParseError(stateDir, parsed.relPath, "file read failed");
+        // The file stays out of the index (its old rows were deleted by
+        // the caller) and is retried next run; say so once per run below.
+        // Vanished mid-run files and directories are not reported.
+        const reason = parsed.readError;
+        if (reason !== undefined && isUnreadableReason(reason)) {
+          unreadable.push({ file_path: parsed.relPath, reason });
+        }
         continue;
       }
 
@@ -938,6 +982,7 @@ function insertParsedResults(
   });
 
   transaction();
+  warnUnreadableFiles(unreadable);
   return indexed;
 }
 
@@ -1074,6 +1119,9 @@ export async function indexFiles(
         .sort((a, b) => b.parse_ms - a.parse_ms)
         .slice(0, 10);
     }
+    for (const parsed of results) {
+      if (parsed.error) indexedPaths.delete(parsed.relPath);
+    }
     const insertStart = performance.now();
     indexed = insertParsedResults(db, results, indexedPaths, context);
     insertMs = performance.now() - insertStart;
@@ -1083,6 +1131,7 @@ export async function indexFiles(
     const sourceCache = options?.sourceCache;
     const toParse: string[] = [];
     const readFailed: string[] = [];
+    const unreadable: UnreadableFile[] = [];
 
     const rejectedIndexedPaths = rejectedFilePaths.filter((path) =>
       existingHashes.has(path),
@@ -1097,8 +1146,12 @@ export async function indexFiles(
       } else {
         try {
           hash = hashContent(readFileSync(absPath, "utf-8"));
-        } catch {
+        } catch (err) {
           readFailed.push(relPath);
+          const reason = err instanceof Error ? err.message : String(err);
+          if (isUnreadableReason(reason)) {
+            unreadable.push({ file_path: relPath, reason });
+          }
           continue;
         }
       }
@@ -1109,6 +1162,8 @@ export async function indexFiles(
         toParse.push(relPath);
       }
     }
+
+    warnUnreadableFiles(unreadable);
 
     const parseStart = performance.now();
     const parsedResults = await parseFilesParallel(toParse, config);

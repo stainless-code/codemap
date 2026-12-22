@@ -17,7 +17,7 @@ Structural questions in **one SQL round-trip** instead of 3–5 file reads — s
 
 ## Install
 
-With npm or Bun — the installed `codemap` command runs on Node **`>=22.12.0`**. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
+With npm or Bun — the installed `codemap` command runs on Node **`>=22.14.0`**. With only Bun (**`>=1.0.31`**), run `bunx @stainless-code/codemap` instead:
 
 ```bash
 npm install -g @stainless-code/codemap
@@ -47,6 +47,8 @@ irm https://stainless-code.com/codemap/install.ps1 | iex
 Pin a version with `CODEMAP_VERSION=0.12.0` on `sh`, after the pipe (`curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_VERSION=0.12.0 sh`; in PowerShell: `$env:CODEMAP_VERSION = '0.12.0'` first). Choose the install folder with `CODEMAP_INSTALL` (default `~/.codemap-cli`, or `%LOCALAPPDATA%\codemap-cli` on Windows). Uninstall with `curl -fsSL https://stainless-code.com/codemap/install.sh | sh -s -- --uninstall`; for a custom folder, name it again: `curl -fsSL https://stainless-code.com/codemap/install.sh | CODEMAP_INSTALL=/your/folder sh -s -- --uninstall`. In PowerShell, uninstall with the script's `-Uninstall` switch, which leaves nothing set in your session: `& ([scriptblock]::Create((irm https://stainless-code.com/codemap/install.ps1))) -Uninstall`. If the docs site is down, both installers are also release assets: `https://github.com/stainless-code/codemap/releases/latest/download/install.sh` and `install.ps1`.
 
 The npm package `codemap` and the Homebrew formula `codemap` without the `stainless-code` prefix are other projects.
+
+**Engines:** Node **`>=22.14.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
 
 ---
 

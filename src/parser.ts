@@ -178,9 +178,32 @@ export function extractFileData(
           ? "ts"
           : "js";
 
-  const isTsx = ext === ".tsx" || ext === ".jsx";
+  // Plain-JS extensions often carry JSX (React/React Native codebases):
+  // the "js" grammar rejects it, so retry as JSX. When both parses fail,
+  // keep the one that gets further (later first error, then fewer errors),
+  // so the diagnostic points at the real error, not the JSX tag.
+  let result = parseSync(filePath, source, { lang, preserveParens: false });
+  let usedJsx = lang === "jsx" || lang === "tsx";
+  if (lang === "js" && result.errors.length > 0) {
+    const jsxResult = parseSync(filePath, source, {
+      lang: "jsx",
+      preserveParens: false,
+    });
+    const firstErrorAt = (r: typeof result): number =>
+      r.errors[0]?.labels?.[0]?.start ?? -1;
+    const jsAt = firstErrorAt(result);
+    const jsxAt = firstErrorAt(jsxResult);
+    const keepJsx =
+      jsxResult.errors.length === 0 ||
+      jsxAt > jsAt ||
+      (jsxAt === jsAt && jsxResult.errors.length < result.errors.length);
+    if (keepJsx) {
+      result = jsxResult;
+      usedJsx = true;
+    }
+  }
 
-  const result = parseSync(filePath, source, { lang, preserveParens: false });
+  const isTsx = usedJsx;
   const lineMap = buildLineMap(source);
   const mod = result.module;
 

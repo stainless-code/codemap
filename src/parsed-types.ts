@@ -31,6 +31,8 @@ export interface ParsedFile {
   relPath: string;
   /** `true` when the file couldn't be read from disk (distinct from `parseError`). */
   error?: boolean;
+  /** Read failure reason (`EACCES: permission denied, ...`) when `error` is set. */
+  readError?: string;
   /** Parser threw but the file was read; the `files` row is still inserted. */
   parseError?: string;
   parseErrors?: import("./db").ParseErrorRow[];
