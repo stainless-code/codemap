@@ -1241,7 +1241,40 @@ describe("http-server — GET /resources", () => {
     expect(uris).toContain("codemap://recipes");
     expect(uris).toContain("codemap://schema");
     expect(uris).toContain("codemap://skill");
+    expect(uris).toContain("codemap://skill/full");
+    expect(uris).toContain("codemap://skill/overview");
+    expect(uris).toContain("codemap://skill/query-patterns");
     expect(uris).toContain("codemap://rule");
+  });
+
+  it("GET /resources/{encoded uri} serves the skill index, a topic, and the full skill", async () => {
+    serverHandle = await startServer();
+    const getResource = (uri: string) =>
+      fetch(
+        `http://127.0.0.1:${serverHandle!.port}/resources/${encodeURIComponent(uri)}`,
+      );
+
+    const indexRes = await getResource("codemap://skill");
+    expect(indexRes.status).toBe(200);
+    expect(indexRes.headers.get("content-type")).toContain("text/markdown");
+    const index = await indexRes.text();
+    expect(index).toContain("codemap skill <topic>");
+    expect(index).toContain("codemap skill --full");
+
+    const topicRes = await getResource("codemap://skill/query-patterns");
+    expect(topicRes.status).toBe(200);
+    const topic = await topicRes.text();
+    expect(topic).toContain("## Query patterns");
+    expect(topic).not.toContain("## Troubleshooting");
+
+    const fullRes = await getResource("codemap://skill/full");
+    expect(fullRes.status).toBe(200);
+    const full = await fullRes.text();
+    expect(full).toContain("## Query patterns");
+    expect(full).toContain("## Troubleshooting");
+
+    const unknown = await getResource("codemap://skill/not-a-topic");
+    expect(unknown.status).toBe(404);
   });
 
   it("GET /resources/{encoded uri} returns the recipes catalog", async () => {

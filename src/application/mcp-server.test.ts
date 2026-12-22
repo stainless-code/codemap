@@ -96,6 +96,9 @@ describe("MCP server — initialize instructions", () => {
       expect(instructions!.length).toBeGreaterThan(500);
       expect(instructions).toContain("Session start");
       expect(instructions).toContain("codemap://rule");
+      expect(instructions).toContain("codemap://skill");
+      expect(instructions).toContain("topic index");
+      expect(instructions).toContain("codemap://skill/full");
       expect(instructions).toContain("index_freshness");
       expect(instructions).toContain("start_here");
       expect(instructions).toContain("pending_sync");
@@ -1345,6 +1348,27 @@ function readResourceText(r: { contents: unknown[] }): string {
   return first.text;
 }
 
+function runSkillCli(
+  root: string,
+  ...args: string[]
+): {
+  exitCode: number;
+  out: string;
+  err: string;
+} {
+  const { stdout, stderr, exitCode } = Bun.spawnSync(
+    [
+      process.execPath,
+      join(import.meta.dir, "../index.ts"),
+      "--root",
+      root,
+      ...args,
+    ],
+    { cwd: join(import.meta.dir, "../..") },
+  );
+  return { exitCode, out: stdout.toString(), err: stderr.toString() };
+}
+
 describe("MCP server — resources", () => {
   it("lists all static resources via resources/list (one as template)", async () => {
     const { client, server } = await makeClient();
@@ -1355,6 +1379,9 @@ describe("MCP server — resources", () => {
       expect(uris).toContain("codemap://recipes");
       expect(uris).toContain("codemap://schema");
       expect(uris).toContain("codemap://skill");
+      expect(uris).toContain("codemap://skill/full");
+      expect(uris).toContain("codemap://skill/overview");
+      expect(uris).toContain("codemap://skill/query-patterns");
       expect(uris).toContain("codemap://rule");
       expect(uris).toContain("codemap://mcp-instructions");
       // The recipe-by-id resource is a template — surfaced via list-template
@@ -1429,19 +1456,54 @@ describe("MCP server — resources", () => {
     }
   });
 
-  it("codemap://skill returns the bundled SKILL.md text", async () => {
+  it("codemap://skill returns the topic index and codemap://skill/full returns the full skill", async () => {
     const { client, server } = await makeClient();
     try {
-      const r = await client.readResource({ uri: "codemap://skill" });
-      const first = r.contents[0] as { mimeType?: string };
-      expect(first.mimeType).toBe("text/markdown");
-      const text = readResourceText(r);
-      // SKILL.md begins with the YAML frontmatter convention.
-      expect(text.startsWith("---")).toBe(true);
+      const indexRes = await client.readResource({ uri: "codemap://skill" });
+      const indexFirst = indexRes.contents[0] as { mimeType?: string };
+      expect(indexFirst.mimeType).toBe("text/markdown");
+      const index = readResourceText(indexRes);
+      expect(index).toContain("codemap skill <topic>");
+      expect(index).toContain("codemap skill --full");
+      expect(index).toBe(runSkillCli(benchDir, "skill").out);
+
+      const fullRes = await client.readResource({
+        uri: "codemap://skill/full",
+      });
+      const full = readResourceText(fullRes);
+      expect(full.startsWith("---")).toBe(true);
+      expect(full).toContain("## Troubleshooting");
+      expect(full).toBe(runSkillCli(benchDir, "skill", "--full").out);
     } finally {
       await server.close();
     }
   });
+
+  it("serves one MCP resource per skill topic with the same text as the CLI", async () => {
+    const { client, server } = await makeClient();
+    try {
+      const list = await client.listResources();
+      const topicUris = list.resources
+        .map((r) => r.uri)
+        .filter(
+          (uri) =>
+            uri.startsWith("codemap://skill/") &&
+            uri !== "codemap://skill/full",
+        );
+      expect(topicUris).toContain("codemap://skill/overview");
+      expect(topicUris).toContain("codemap://skill/query-patterns");
+      expect(topicUris.length).toBeGreaterThanOrEqual(7);
+      for (const uri of topicUris) {
+        const topic = uri.slice("codemap://skill/".length);
+        const r = await client.readResource({ uri });
+        const cli = runSkillCli(benchDir, "skill", topic);
+        expect(cli.exitCode).toBe(0);
+        expect(readResourceText(r)).toBe(cli.out);
+      }
+    } finally {
+      await server.close();
+    }
+  }, 30_000);
 
   it("codemap://rule returns the bundled rule markdown", async () => {
     const { client, server } = await makeClient();

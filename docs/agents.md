@@ -6,10 +6,10 @@
 
 The published package ships two parallel directories under `templates/`:
 
-| Directory                      | Role                                                                                                                 | Lifecycle                                                                    |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **`templates/agents/`**        | Consumer-disk targets — what **`codemap agents init`** copies into **`<project>/.agents/`**                          | Stable across releases; only changes when the pointer protocol shape changes |
-| **`templates/agent-content/`** | Server-side source served by **`codemap skill`** / **`codemap rule`** / **`codemap://skill`** / **`codemap://rule`** | Updates every release as recipes / schema / narrative evolve                 |
+| Directory                      | Role                                                                                                                                             | Lifecycle                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| **`templates/agents/`**        | Consumer-disk targets — what **`codemap agents init`** copies into **`<project>/.agents/`**                                                      | Stable across releases; only changes when the pointer protocol shape changes |
+| **`templates/agent-content/`** | Server-side source served by **`codemap skill`** (index, topic, `--full`) / **`codemap rule`** / **`codemap://skill...`** / **`codemap://rule`** | Updates every release as recipes / schema / narrative evolve                 |
 
 The split exists so consumers can `bun update @stainless-code/codemap` and pick up today's reference content automatically — **the file on their disk is a thin pointer that always fetches live**. No `agents init --force` needed unless the pointer shape itself changes.
 
@@ -18,7 +18,7 @@ This repo also has [`.agents/`](../.agents/) for Codemap development (CLI from s
 **Maintenance discipline (post-pointer-protocol):**
 
 - **Code, schema, recipe changes** → auto-flow into the served skill via `*.gen.md` renderers in `src/application/agent-content.ts`. No template edit required.
-- **Hand-written narrative changes** (overview, recipes context, query patterns, maintenance, troubleshooting) → edit `templates/agent-content/skill/*.md` directly. Single source of truth.
+- **Hand-written narrative changes** → edit the relevant topic section under `templates/agent-content/skill/*.md` directly. Each section file's frontmatter declares its `topic` id and one-line `when` index text; adding a topic needs only a new section file declaring both. Single source of truth.
 - **Pointer template shape changes** (frontmatter schema, fetch instructions, marker comments) → edit `templates/agents/{rules/codemap,skills/codemap/SKILL}.md` AND bump `EXPECTED_POINTER_VERSION` in `src/application/agent-content.ts` so consumers see the staleness nag and re-run `agents init --force`.
 
 **Query examples** in the bundled **codemap** rule and skill lead with **`codemap query --json`** (agents and automation). Omit **`--json`** when you want **`console.table`** in a terminal — see [README.md § CLI](../README.md#cli).
@@ -99,19 +99,21 @@ Cursor no longer writes **`.cursor/skills/`**. Leftover Codemap-managed skill mi
 
 ## Live fetch surface (CLI + MCP + HTTP)
 
-Once `agents init` has written the pointer templates, the consumer's disk holds ~18-line SKILL + ~25-line rule. The actual content is served live:
+Once `agents init` has written the pointer templates, the consumer's disk holds ~18-line SKILL + ~25-line rule. The skill is served in layers: a topic index by default, one topic on request, and the full document on request. The rule is served as one document:
 
-| Surface                | Skill                                                    | Rule                                                    |
-| ---------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
-| CLI                    | `codemap skill`                                          | `codemap rule`                                          |
-| MCP                    | resource `codemap://skill`                               | resource `codemap://rule`                               |
-| HTTP (`codemap serve`) | `GET /resources/{encoded uri}` against `codemap://skill` | `GET /resources/{encoded uri}` against `codemap://rule` |
+| Surface                | Skill                                                                                | Rule                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| CLI                    | `codemap skill` (topic index) · `codemap skill <topic>` · `codemap skill --full`     | `codemap rule`                                          |
+| MCP                    | `codemap://skill` (topic index) · `codemap://skill/<topic>` · `codemap://skill/full` | `codemap://rule`                                        |
+| HTTP (`codemap serve`) | `GET /resources/{encoded uri}` against the same URIs                                 | `GET /resources/{encoded uri}` against `codemap://rule` |
 
-All three transports resolve to the same `assembleAgentContent(kind)` function in `src/application/agent-content.ts` — there is no MCP-only or HTTP-only path for skill/rule content. The MCP and HTTP paths share a lazy per-process cache via `readResource()` in `src/application/resource-handlers.ts` for schema/skill/rule/mcp-instructions; recipes, files, and symbols read live every call. The CLI re-assembles every call (cheap — markdown read + concat).
+All three transports resolve to the same `assembleSkillIndex`, `assembleSkillTopic`, `assembleAgentContent("skill")` (full), and `assembleAgentContent("rule")` functions in `src/application/agent-content.ts` — there is no MCP-only or HTTP-only path for skill/rule content. `codemap://skill` matches the `codemap skill` default (index); every topic is its own listed resource (`codemap://skill/<topic>`) derived from `listSkillTopics()`; `codemap://skill/full` is the complete document. The MCP and HTTP paths share a lazy per-process cache via `readResource()` in `src/application/resource-handlers.ts` for schema/skill/rule/mcp-instructions; recipes, files, and symbols read live every call. The CLI re-assembles every call (cheap — markdown read + concat).
+
+Old consumer pointer files that only say `codemap skill` now receive the index; its first lines tell the agent how to fetch `<topic>` and `--full`.
 
 ## MCP server instructions
 
-`codemap mcp` passes a tool-selection playbook in the MCP **`initialize`** response **`instructions`** field. MCP clients (Cursor, Claude Code, etc.) inject this into the agent system prompt — operational guidance only (which tool when, common chains, anti-patterns). Full schema and recipe catalog stay on **`codemap://skill`** / **`codemap://rule`**.
+`codemap mcp` passes a tool-selection playbook in the MCP **`initialize`** response **`instructions`** field. MCP clients (Cursor, Claude Code, etc.) inject this into the agent system prompt — operational guidance only (which tool when, common chains, anti-patterns). The playbook points at the skill topic index **`codemap://skill`** (topics at **`codemap://skill/<topic>`**, full document **`codemap://skill/full`**) and the rule at **`codemap://rule`**.
 
 | Surface             | URI / field                                                                                                    |
 | ------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -170,31 +172,36 @@ Merge is idempotent: foreign MCP servers and existing settings keys are preserve
 
 `*.gen.md` files have special semantics: if a renderer is registered for the path `<kind>/<filename>` in the `RENDERERS` map (in `agent-content.ts`), the renderer's output replaces the on-disk file body at assembly time. The on-disk file still controls section ordering and carries a hand-written fallback for environments where the renderer's data source is unreachable (today: none).
 
-Current skill section layout:
+Current skill section layout (each file is one topic; `topic` and `when` are stripped from full-document output):
 
-| File                    | Source                                    | Updates when                                                            |
-| ----------------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
-| `00-overview.md`        | Hand-written                              | Rare (intro / CLI usage / output contract)                              |
-| `10-recipes-context.md` | Hand-written                              | Rare (flags, MCP/HTTP/Apply, tools, resources)                          |
-| `20-recipes.gen.md`     | Generated from `listQueryRecipeCatalog()` | Every recipe added under `templates/recipes/` or `<state-dir>/recipes/` |
-| `30-schema.gen.md`      | Generated from `createTables()` DDL       | Every column / table added in `src/db.ts`                               |
-| `40-query-patterns.md`  | Hand-written                              | Rare (basic / dep / component / CSS / agg examples)                     |
-| `50-maintenance.md`     | Hand-written                              | Rare (re-indexing guidance)                                             |
-| `90-troubleshooting.md` | Hand-written                              | Rare (FAQ)                                                              |
+| File                    | Topic id          | Source                                    | Updates when                                                            |
+| ----------------------- | ----------------- | ----------------------------------------- | ----------------------------------------------------------------------- |
+| `00-overview.md`        | `overview`        | Hand-written                              | Rare (intro / CLI usage / output contract)                              |
+| `10-recipes.md`         | `recipes`         | Hand-written                              | Rare (recipe aliases / suppressions / output flags)                     |
+| `12-audit.md`           | `audit`           | Hand-written                              | Rare (`codemap audit` / baselines / attribution)                        |
+| `14-servers.md`         | `servers`         | Hand-written                              | Rare (MCP / HTTP / watch commands)                                      |
+| `16-tools.md`           | `tools`           | Hand-written                              | Rare (MCP/HTTP tool catalog)                                            |
+| `18-apply.md`           | `apply`           | Hand-written                              | Rare (apply workflow / renames / affected tests)                        |
+| `19-resources.md`       | `resources`       | Hand-written                              | Rare (resource URIs / launching / determinism / examples)               |
+| `20-recipes.gen.md`     | `recipe-catalog`  | Generated from `listQueryRecipeCatalog()` | Every recipe added under `templates/recipes/` or `<state-dir>/recipes/` |
+| `30-schema.gen.md`      | `schema`          | Generated from `createTables()` DDL       | Every column / table added in `src/db.ts`                               |
+| `40-query-patterns.md`  | `query-patterns`  | Hand-written                              | Rare (basic / dep / component / CSS / agg examples)                     |
+| `50-maintenance.md`     | `maintenance`     | Hand-written                              | Rare (re-indexing guidance)                                             |
+| `90-troubleshooting.md` | `troubleshooting` | Hand-written                              | Rare (FAQ)                                                              |
 
-Adding a new generated section: write a renderer, register it in `RENDERERS`, drop a placeholder `XX-name.gen.md` in the kind directory (the placeholder body is the offline-fallback prose). No assembler change.
+Every skill section file declares YAML frontmatter `topic:` (lowercase id; `full` reserved) and `when:` (one-line index text saying when to reach for it). `codemap skill` / `codemap://skill` renders the index from those declarations; `codemap skill <topic>` / `codemap://skill/<topic>` renders one file's body; `--full` / `codemap://skill/full` concatenates all bodies in lexical order. Adding a topic needs one new section file declaring both fields — no code change. Adding a new generated section: write a renderer, register it in `RENDERERS`, drop a placeholder `XX-name.gen.md` declaring `topic` and `when` in the kind directory (the placeholder body is the offline-fallback prose). No assembler change.
 
 ## Pointer protocol and staleness detection
 
 Every consumer-disk template carries an HTML-comment stamp:
 
 ```markdown
-<!-- codemap-pointer-version: 1 -->
+<!-- codemap-pointer-version: 2 -->
 ```
 
 On every codemap invocation the runtime scans `<root>/.agents/{skills/codemap/SKILL,rules/codemap}.md` once and prints a single stderr nag when:
 
-- Stamp present and `< EXPECTED_POINTER_VERSION` → "v0, expected v1".
+- Stamp present and `< EXPECTED_POINTER_VERSION` → "v<got>, expected v<current>".
 - Stamp absent and file is "fat" (>50 lines) → treated as pre-pointer legacy.
 - Stamp absent and file is short → silent (assumed user-managed override).
 
@@ -204,19 +211,19 @@ Warning goes to stderr only so `codemap skill > file.md` stays clean.
 
 ## Implementation (for contributors)
 
-| Source                                     | Role                                                                                                                                                                                                                                                                             |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`src/agents-template-path.ts`**          | **`resolveAgentsTemplateDir()`** — leaf bundled `templates/agents/` resolver; shared by init and `application/*` live-fetch without import cycles.                                                                                                                               |
-| **`src/agents-init-targets.ts`**           | **`AgentsInitTarget`** + symlink-style integration ids — shared by init and MCP registry without import cycles.                                                                                                                                                                  |
-| **`src/agents-init.ts`**                   | **`runAgentsInit`**, **`upsertCodemapPointerFile`**, **`listRegularFilesRecursive`**, **`applyAgentsInitTargets`** (per-file **`copyFileSync`** / **`symlinkFilesGranular`**), **`ensureGitignoreCodemapPattern`** (writes `<state-dir>/.gitignore`), **`targetsNeedLinkMode`**. |
-| **`src/agents-init-mcp-registry.ts`**      | **`AGENTS_INIT_MCP_REGISTRY`** — paths, formats, defaults, docs URLs (source of truth for the MCP table below).                                                                                                                                                                  |
-| **`src/codemap-invocation.ts`**            | PM-aware codemap CLI spawn resolution (`resolveCodemapCliInvocation`, `buildCodemapMcpSpawn`); shared with `scripts/codemap-invocation.mjs`.                                                                                                                                     |
-| **`src/agents-init-mcp.ts`**               | **`applyAgentsInitMcp`**, JSON merge + post-write verify; **`--mcp`** side effect.                                                                                                                                                                                               |
-| **`src/agents-init-interactive.ts`**       | **`@clack/prompts`** flow; calls **`runAgentsInit`**.                                                                                                                                                                                                                            |
-| **`src/cli/cmd-agents.ts`**                | Lazy-loaded from **`src/cli/main.ts`**.                                                                                                                                                                                                                                          |
-| **`src/cli/cmd-skill.ts`**                 | `codemap skill` / `codemap rule` verbs; thin wrapper over `assembleAgentContent(kind)`.                                                                                                                                                                                          |
-| **`src/application/agent-content.ts`**     | `assembleAgentContent`, `RENDERERS` map, `renderRecipesSection`, `renderSchemaSection`, `checkConsumerPointers`, `maybeWarnStalePointers`, `EXPECTED_POINTER_VERSION`.                                                                                                           |
-| **`src/application/resource-handlers.ts`** | `readSkill` / `readRule` (MCP + HTTP resource handlers; both delegate to `assembleAgentContent`).                                                                                                                                                                                |
+| Source                                     | Role                                                                                                                                                                                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`src/agents-template-path.ts`**          | **`resolveAgentsTemplateDir()`** — leaf bundled `templates/agents/` resolver; shared by init and `application/*` live-fetch without import cycles.                                                                                                                                    |
+| **`src/agents-init-targets.ts`**           | **`AgentsInitTarget`** + symlink-style integration ids — shared by init and MCP registry without import cycles.                                                                                                                                                                       |
+| **`src/agents-init.ts`**                   | **`runAgentsInit`**, **`upsertCodemapPointerFile`**, **`listRegularFilesRecursive`**, **`applyAgentsInitTargets`** (per-file **`copyFileSync`** / **`symlinkFilesGranular`**), **`ensureGitignoreCodemapPattern`** (writes `<state-dir>/.gitignore`), **`targetsNeedLinkMode`**.      |
+| **`src/agents-init-mcp-registry.ts`**      | **`AGENTS_INIT_MCP_REGISTRY`** — paths, formats, defaults, docs URLs (source of truth for the MCP table below).                                                                                                                                                                       |
+| **`src/codemap-invocation.ts`**            | PM-aware codemap CLI spawn resolution (`resolveCodemapCliInvocation`, `buildCodemapMcpSpawn`); shared with `scripts/codemap-invocation.mjs`.                                                                                                                                          |
+| **`src/agents-init-mcp.ts`**               | **`applyAgentsInitMcp`**, JSON merge + post-write verify; **`--mcp`** side effect.                                                                                                                                                                                                    |
+| **`src/agents-init-interactive.ts`**       | **`@clack/prompts`** flow; calls **`runAgentsInit`**.                                                                                                                                                                                                                                 |
+| **`src/cli/cmd-agents.ts`**                | Lazy-loaded from **`src/cli/main.ts`**.                                                                                                                                                                                                                                               |
+| **`src/cli/cmd-skill.ts`**                 | `codemap skill` / `codemap rule` verbs — `skill` prints the topic index by default, one topic for `<topic>`, or the full document for `--full`; `rule` prints the full rule.                                                                                                          |
+| **`src/application/agent-content.ts`**     | `assembleAgentContent`, `assembleSkillIndex`, `assembleSkillTopic`, `listSkillTopics` (section frontmatter declares `topic` + `when`), `RENDERERS` map, `renderRecipesSection`, `renderSchemaSection`, `checkConsumerPointers`, `maybeWarnStalePointers`, `EXPECTED_POINTER_VERSION`. |
+| **`src/application/resource-handlers.ts`** | `readSkill` (index) / `readSkillFull` / `readSkillTopic` / `readRule` (MCP + HTTP resource handlers; delegate to `agent-content.ts`).                                                                                                                                                 |
 
 Do **not** duplicate long IDE matrices, **`--force`** / pointer behavior, **`codemap-pointer`** details, section assembler shape, or pointer-version semantics in **README.md** or **packaging.md** — link **here** instead.
 
