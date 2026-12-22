@@ -43,6 +43,8 @@ export interface CompleteIndexOptions {
   allowUpgrade?: boolean | undefined;
   /** The read describes the schema, not the files, so partial coverage is enough. */
   anyCoverage?: boolean | undefined;
+  /** The answer needs no index, so don't build one just for it. */
+  mayBeAbsent?: boolean | undefined;
 }
 
 /**
@@ -99,6 +101,7 @@ async function ensureCompleteIndex(
     index.coverage === "partial" &&
     options.anyCoverage !== true;
   if (typeof index === "object" && !partial) return;
+  if (index === ABSENT_INDEX_MESSAGE && options.mayBeAbsent) return;
   if (options.allowUpgrade === false || !getCodemapConfig().autoIndex) {
     if (index === ABSENT_INDEX_MESSAGE) return;
     throw typeof index === "string"

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { SCHEMA_VERSION } from "../db";
 import { isEphemeralMode } from "../runtime";
 
 /**
@@ -38,11 +39,11 @@ export function gitSpawnEnv(): NodeJS.ProcessEnv {
 
 /**
  * Sha-keyed source cache for `audit --base <ref>`. Each entry is a plain
- * extracted tree at `<projectRoot>/.codemap/audit-cache/<sha>/` (no `.git`
+ * extracted tree at `<projectRoot>/.codemap/audit-cache/v<schema>-<sha>/` (no `.git`
  * artifact — `git archive | tar -x`, NOT `git worktree add`) with its own
  * `.codemap/index.db`. Cache-hit detection: that DB exists.
  *
- * **Concurrency.** Per-pid temp dir + POSIX `rename` to the final `<sha>/`
+ * **Concurrency.** Per-pid temp dir + POSIX `rename` to the final
  * slot — losers fall through to cache-hit; no lock files.
  *
  * **Eviction.** LRU after 5 entries OR 500 MiB (D2); plain `rm -rf`.
@@ -54,6 +55,14 @@ const MAX_CACHE_BYTES = 500 * 1024 * 1024;
 
 export interface WorktreeCacheOpts {
   projectRoot: string;
+}
+
+/**
+ * The name carries the schema version, so that a snapshot indexed by another
+ * codemap version is a miss. The LRU sweep removes the old ones.
+ */
+function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
+  return join(opts.projectRoot, CACHE_DIR_NAME, `v${SCHEMA_VERSION}-${sha}`);
 }
 
 export interface PopulatedCacheEntry {
@@ -74,6 +83,17 @@ export type WorktreeError =
   | { error: string; code: "reindex-failed" }
   /** Mode refusal: this run cannot materialise a base snapshot at all. */
   | { error: string; code: "ephemeral-refused" };
+
+function shallowHistoryHint(projectRoot: string): string {
+  const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    env: gitSpawnEnv(),
+  });
+  return shallow.status === 0 && shallow.stdout.trim() === "true"
+    ? " This clone has shallow history, so older refs may be missing; fetch the rest with `git fetch --unshallow`, then retry."
+    : "";
+}
 
 /**
  * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
@@ -99,11 +119,12 @@ export function resolveSha(
   );
   if (out.status !== 0) {
     const stderr = out.stderr.toString().trim();
+    const shallowHint = shallowHistoryHint(projectRoot);
     return {
       code: "ref-unresolved",
       error: `codemap audit: --base: cannot resolve "${ref}" to a commit${
         stderr ? ` (${stderr})` : ""
-      }.`,
+      }.${shallowHint}`,
     };
   }
   return { sha: out.stdout.toString().trim() };
@@ -122,7 +143,7 @@ export function resolveMergeBase(
   if (result.status !== 0) {
     return {
       code: "ref-unresolved",
-      error: `--base: cannot find a merge base for "${ref}" and HEAD.`,
+      error: `--base: cannot find a merge base for "${ref}" and HEAD.${shallowHistoryHint(projectRoot)}`,
     };
   }
   return { sha: result.stdout.toString().trim() };
@@ -141,14 +162,14 @@ export function worktreeDatabasePath(worktreePath: string): string {
 }
 
 /**
- * Cache-hit fast path. Returns the entry when `<sha>/.codemap/index.db`
+ * Cache-hit fast path. Returns the entry when its `.codemap/index.db`
  * exists. Caller falls back to {@link populateWorktree} on a miss.
  */
 export function lookupCacheEntry(
   sha: string,
   opts: WorktreeCacheOpts,
 ): PopulatedCacheEntry | undefined {
-  const worktreePath = join(opts.projectRoot, CACHE_DIR_NAME, sha);
+  const worktreePath = cacheEntryPath(sha, opts);
   const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
   return {
@@ -204,7 +225,7 @@ export function populateWorktree(
 /**
  * Populate a cache entry atomically (D11): per-pid temp dir → `git archive |
  * tar -x` → caller's `reindex` builds the DB → POSIX `rename` to the final
- * `<sha>/` slot. Lost-race losers fall through to `lookupCacheEntry`. Temp
+ * slot. Lost-race losers fall through to `lookupCacheEntry`. Temp
  * dirs are removed in `finally` so `.codemap/audit-cache/.tmp.*` never
  * accumulates.
  */
@@ -225,7 +246,7 @@ async function populateWorktreeAndUse<T>(
   // already serialises in-process; this catches the multi-process case.
   const tmpName = `.tmp.${opts.sha}.${process.pid}.${Date.now()}.${randomUUID()}`;
   const tmpPath = join(cacheRoot, tmpName);
-  const finalPath = join(cacheRoot, opts.sha);
+  const finalPath = cacheEntryPath(opts.sha, opts);
 
   let cleanup = true;
   try {

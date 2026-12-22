@@ -10,11 +10,7 @@ import {
   runExclusive,
 } from "./application/ephemeral";
 import type { GateEnvelope, GateFormat } from "./application/gate-engine";
-import {
-  assertBaseSnapshotGateAllowed,
-  findScopedGate,
-  requireGateBase,
-} from "./application/gate-engine";
+import { formatGateResult } from "./application/gate-engine";
 import { queryRows } from "./application/index-engine";
 import { readCheapIndexFreshness } from "./application/index-freshness";
 import type { IndexFreshness } from "./application/index-freshness";
@@ -23,7 +19,7 @@ import { readPreparedQuery } from "./application/query-freshness";
 import { assertAdHocSqlAllowed } from "./application/recipes-loader";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
-import { gateArgsSchema, handleGate } from "./application/tool-handlers";
+import { gateArgsSchema, runPreparedGate } from "./application/tool-handlers";
 import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
@@ -31,7 +27,6 @@ import type { CodemapUserConfig } from "./config";
 import { closeDb, EPHEMERAL_NO_AUTO_INDEX_MESSAGE, openDb } from "./db";
 import { configureResolver } from "./resolver";
 import {
-  getCodemapConfig,
   getDatabasePath,
   getProjectRoot,
   getTsconfigPath,
@@ -237,34 +232,41 @@ export class Codemap {
    * Evaluate configured gates. JSON returns the same verdict as `codemap gate --json`.
    * A failed gate is part of the verdict. Invalid inputs or queries throw.
    *
+   * In persistent mode this builds or refreshes the index like
+   * {@link queryAsync} before evaluating, unless config `autoIndex: false` or
+   * `{ noAutoIndex: true }` is set. In that case the existing index is read and
+   * the returned JSON envelope carries `index_freshness` when the index was
+   * refreshed or a staleness warning applies. A missing index is refused.
+   *
    * In ephemeral mode this runs as one queued operation, so a gate never reads
    * an index a run is rewriting — and, like {@link queryAsync}, it builds the
    * in-memory index when the handle holds none.
    */
-  gate(options?: GateArgs & { format?: "json" }): Promise<GateEnvelope>;
-  gate(options: GateArgs & { format: GateFormat }): Promise<string>;
-  gate(options: GateArgs): Promise<GateEnvelope | string>;
-  async gate(options: GateArgs = {}): Promise<GateEnvelope | string> {
+  gate(
+    options?: GateArgs & { format?: "json"; noAutoIndex?: boolean },
+  ): Promise<GateEnvelope & { index_freshness?: IndexFreshness }>;
+  gate(
+    options: GateArgs & { format: GateFormat; noAutoIndex?: boolean },
+  ): Promise<string>;
+  gate(
+    options: GateArgs & { noAutoIndex?: boolean },
+  ): Promise<GateEnvelope | string>;
+  async gate(
+    options: GateArgs & { noAutoIndex?: boolean } = {},
+  ): Promise<(GateEnvelope & { index_freshness?: IndexFreshness }) | string> {
+    const noAutoIndex = options.noAutoIndex === true;
     const args = z.object(gateArgsSchema).parse(options);
-    const run = async (): Promise<GateEnvelope | string> => {
-      // A queued operation can wait for a build, so a fresh ephemeral handle
-      // answers with a verdict instead of the not-built refusal a synchronous
-      // read gets. Every argument check runs first, before the build: a scoped
-      // gate set without `base`, and a set that would snapshot the base, are
-      // both refused from the config alone, and that refusal is final — the
-      // build it would otherwise pay for is a whole index.
-      if (isEphemeralMode()) {
-        const gates = getCodemapConfig().gates;
-        const scoped = findScopedGate(gates);
-        if (scoped !== undefined) requireGateBase(scoped, args.base);
-        assertBaseSnapshotGateAllowed(gates, args.base);
-        await ensureEphemeralIndexInOperation();
-      }
-      const result = await handleGate(args);
-      if (!result.ok) throw new Error(result.error);
-      return result.payload;
-    };
-    return isEphemeralMode() ? runExclusive(run) : run();
+    const outcome = await runPreparedGate(args, {
+      noAutoIndex,
+      noAutoIndexFlagName: "noAutoIndex",
+    });
+    const { format = "json" } = args;
+    if (format !== "json") {
+      return formatGateResult(outcome.envelope, format);
+    }
+    return outcome.freshness === null
+      ? outcome.envelope
+      : { ...outcome.envelope, index_freshness: outcome.freshness };
   }
 
   /**

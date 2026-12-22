@@ -311,7 +311,7 @@ describe("a call that waits too long", () => {
           method: "POST",
           body: JSON.stringify({ name: "greet" }),
         }),
-        await fetch(`${url}/tool/gate`, { method: "POST", body: "{}" }),
+        await fetch(`${url}/tool/context`, { method: "POST", body: "{}" }),
         await fetch(`${url}/resources/${symbol}`),
       ];
       for (const reply of calls) {

@@ -14,7 +14,7 @@ import {
 import { inspectIndex } from "./index-inspection";
 import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
-import { runScopedIndexQuery } from "./scoped-index";
+import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { withinIndexWait } from "./server-indexing";
 import type { IndexResult } from "./types";
@@ -51,7 +51,7 @@ function watcherHasWork(): boolean {
  * refreshes the index, but it never calls `read`.
  */
 export function readPreparedQuery<T>(
-  read: (freshness: IndexFreshness | null) => T,
+  read: (freshness: IndexFreshness | null) => T | Promise<T>,
   options: boolean | PreparedQueryOptions = {},
 ): Promise<T> {
   return withinIndexWait((expired) =>
@@ -66,11 +66,11 @@ export function readPreparedQuery<T>(
 }
 
 async function refreshAndRead<T>(
-  read: (freshness: IndexFreshness | null) => T,
+  read: (freshness: IndexFreshness | null) => T | Promise<T>,
   opts: PreparedQueryOptions,
 ): Promise<T> {
   const config = getCodemapConfig();
-  if (config.databasePath === ":memory:") return read(null);
+  if (config.databasePath === ":memory:") return await read(null);
   if (opts.noAutoIndex === true || !config.autoIndex) {
     // Nothing may be written, so a partial index answers only a run whose own
     // plan it already covers; every other run goes through the guard, which
@@ -81,7 +81,7 @@ async function refreshAndRead<T>(
       opts.scope,
       opts.noAutoIndex === true ? "flag" : "config",
     );
-    return withCompleteIndex(
+    return await withCompleteIndex<T>(
       opts.label ?? "This query",
       () => {
         assertSchemaIsCurrent(config.databasePath);
@@ -106,7 +106,7 @@ async function refreshAndRead<T>(
         },
       });
     });
-    if (scoped !== undefined) return scoped.read;
+    if (scoped !== undefined) return await scoped.read;
   }
 
   const started = performance.now();
@@ -203,7 +203,7 @@ function planIsCovered(
 }
 
 /** Refuse an index older than this build before any run reads it. */
-function assertSchemaIsCurrent(databasePath: string): void {
+export function assertSchemaIsCurrent(databasePath: string): void {
   if (!existsSync(databasePath)) return;
   const db = openReadonlyDb();
   try {
@@ -217,12 +217,14 @@ function assertSchemaIsCurrent(databasePath: string): void {
 
 /** The files a scoped plan names, or `undefined` when the run is whole-repo. */
 function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
+  if (!scopeCanBePartial(scope)) return undefined;
   try {
     const plan = buildQueryPlan({
       anchor: scope.anchor,
       params: scope.params,
       sql: scope.sql,
       plan: scope.plan,
+      mentionsOnly: scope.mentionsOnly,
       autoIndex: false,
     });
     return plan.mode === "scoped" ? plan.files : undefined;

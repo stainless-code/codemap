@@ -1,7 +1,17 @@
-import { afterAll, beforeAll, expect, it as anyIt } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  it as anyIt,
+  setDefaultTimeout,
+} from "bun:test";
+
+setDefaultTimeout(30000);
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { createServer } from "node:http";
 
 const { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync } = fs;
 const { readFileSync, readdirSync, readlinkSync, rmSync } = fs;
@@ -101,9 +111,28 @@ function fakeTool(dir, name, body) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 }
+let failArmed = false;
 function setLatest(version, style = "mixed") {
+  failArmed = false;
   const body = { latestVersion: version, latestStyle: style };
   writeFileSync(join(serveRoot, "control.json"), JSON.stringify(body));
+}
+function setFailure(status, contains) {
+  const body = {
+    latestVersion: "1.2.3",
+    latestStyle: "mixed",
+    failStatus: status,
+    failContains: contains,
+  };
+  writeFileSync(join(serveRoot, "control.json"), JSON.stringify(body));
+  failArmed = true;
+}
+async function refusedBase() {
+  const probe = createServer();
+  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+  return `http://127.0.0.1:${port}/releases/download`;
 }
 function serveRelease(version, name, bytes, checksums) {
   const dir = join(serveRoot, "@stainless-code", `codemap@${version}`);
@@ -155,30 +184,51 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 const root = process.env.SERVE_ROOT;
 const server = createServer((req, res) => {
+  try {
   const path = new URL(req.url, 'http://127.0.0.1').pathname;
   const send = (code, body, head) => { res.writeHead(code, head); res.end(body); };
+  const c = JSON.parse(readFileSync(join(root, 'control.json'), 'utf8'));
+  if (c.failStatus && path.includes(c.failContains || '')) return send(c.failStatus, 'injected failure');
   if (path.endsWith('/latest')) {
-    const c = JSON.parse(readFileSync(join(root, 'control.json'), 'utf8'));
     const tag = c.latestStyle === 'encoded40' ? '%40stainless-code%2Fcodemap%40' : '@stainless-code%2Fcodemap@';
     return send(302, null, { location: '/releases/tag/' + tag + c.latestVersion });
   }
   if (path.startsWith('/releases/tag/')) return send(200);
   const rel = decodeURIComponent(path.replace('/releases/download/', ''));
   try { send(200, readFileSync(join(root, rel))); } catch { send(404, 'not found'); }
+  } catch { try { send(500, 'server error'); } catch {} }
 });
 server.listen(0, '127.0.0.1', () => console.log(server.address().port));
 `,
   );
   setLatest("1.2.3");
+  serverScriptPath = serverScript;
+  await startServer();
+});
+
+let serverScriptPath;
+async function startServer() {
   const env = { ...process.env, SERVE_ROOT: serveRoot };
-  serverProcess = spawn(process.execPath, [serverScript], {
+  serverProcess = spawn(process.execPath, [serverScriptPath], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const port = await new Promise((res) =>
-    serverProcess.stdout.once("data", (c) => res(c.toString().trim())),
-  );
+  const port = await new Promise((res, rej) => {
+    serverProcess.stdout.once("data", (c) => res(c.toString().trim()));
+    serverProcess.once("error", rej);
+    serverProcess.once("exit", (code) =>
+      rej(new Error(`helper server exited with ${code}`)),
+    );
+  });
   downloadBase = `http://127.0.0.1:${port}/releases/download`;
+}
+
+beforeEach(async () => {
+  if (isWindows) return;
+  if (failArmed) setLatest("1.2.3");
+  if (serverProcess && serverProcess.exitCode === null && !serverProcess.killed)
+    return;
+  await startServer();
 });
 afterAll(() => serverProcess?.kill());
 
@@ -199,6 +249,7 @@ function runInstaller(o = {}) {
     input: o.script,
     encoding: "utf8",
     env,
+    timeout: 30000,
   });
   return { home, result };
 }
@@ -239,6 +290,111 @@ it("matches release/contract.json for the four Unix platforms", () => {
   expect(`${grab("REPO_BASE")}/${contract.tagPrefix}{version}`).toBe(
     contract.urls.releaseBase,
   );
+});
+
+it("explains when no archive exists for the requested version", () => {
+  const { result } = runV(makeHome(), "8.8.8");
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("no standalone archive for codemap 8.8.8");
+  expect(result.stderr).toContain(NPM_HINT);
+});
+
+it("reports a 500 archive download as a failed download, not a missing archive", () => {
+  publish("1.2.3");
+  setFailure(500, ".tar.gz");
+  const { result } = runV(makeHome(), "1.2.3");
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("download failed:");
+  expect(result.stderr).toContain("HTTP 500");
+  expect(result.stderr).not.toContain(
+    "no standalone archive for codemap 1.2.3",
+  );
+  expect(result.stderr).toContain(NPM_HINT);
+});
+
+it("reports a refused archive download with curl's reason", async () => {
+  const { result } = runInstaller({
+    env: {
+      CODEMAP_VERSION: "1.2.3",
+      CODEMAP_DOWNLOAD_URL: await refusedBase(),
+    },
+  });
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("download failed:");
+  expect(result.stderr).toContain("(7)");
+  expect(result.stderr).not.toContain(
+    "no standalone archive for codemap 1.2.3",
+  );
+});
+
+it("reports a 404 checksums download like a missing archive", () => {
+  publish("1.2.3");
+  setFailure(404, "checksums.txt");
+  const { result } = runV(makeHome(), "1.2.3");
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("no standalone archive for codemap 1.2.3");
+  expect(result.stderr).toContain(NPM_HINT);
+});
+
+it("reports a 500 checksums download as a failed download", () => {
+  publish("1.2.3");
+  setFailure(500, "checksums.txt");
+  const { result } = runV(makeHome(), "1.2.3");
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("download failed:");
+  expect(result.stderr).toContain("checksums.txt");
+  expect(result.stderr).toContain("HTTP 500");
+});
+
+it("reports a 500 latest lookup as a failed download", () => {
+  setFailure(500, "/latest");
+  const { result } = runV(makeHome(), "latest");
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("download failed:");
+  expect(result.stderr).toContain("/latest");
+  expect(result.stderr).toContain("HTTP 500");
+  expect(result.stderr).not.toContain("no standalone archive");
+});
+
+it("reports a refused latest lookup with curl's reason", async () => {
+  const { result } = runInstaller({
+    env: {
+      CODEMAP_VERSION: "latest",
+      CODEMAP_DOWNLOAD_URL: await refusedBase(),
+    },
+  });
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain("download failed:");
+  expect(result.stderr).toContain("/latest");
+  expect(result.stderr).toContain("(7)");
+  expect(result.stderr).not.toContain("no standalone archive");
+});
+
+it("reports a 404 latest lookup like a missing archive", () => {
+  setFailure(404, "/latest");
+  const { result } = runV(makeHome(), "latest");
+  expect(result.status, result.stderr).not.toBe(0);
+  expect(result.stderr).toContain(
+    "no standalone archive for codemap (latest release) yet",
+  );
+  expect(result.stderr).toContain(NPM_HINT);
+});
+
+it("installs from a file:// download base (local mirror)", () => {
+  publish("1.2.3");
+  const mirror = join(serveRoot, "mirror");
+  mkdirSync(join(mirror, "@stainless-code"), { recursive: true });
+  symlinkSync(
+    join(serveRoot, "@stainless-code", "codemap@1.2.3"),
+    join(mirror, "@stainless-code", "codemap@1.2.3"),
+  );
+  const home = makeHome();
+  const install = join(home, ".codemap-cli");
+  const { result } = runV(home, "1.2.3", {
+    env: { CODEMAP_DOWNLOAD_URL: `file://${mirror}` },
+  });
+  ok({ result });
+  expect(versionOf(install)).toBe("1.2.3");
 });
 
 it("installs a pinned version with receipt and one PATH line", () => {

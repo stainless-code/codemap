@@ -77,6 +77,10 @@ export interface PlanNote {
  * - `name-predicate-not-exact` — the recipe matches the anchored name with a
  *   pattern (`LIKE`, `IN`, …), so the exact-name lookup the planner performs
  *   would miss files the run returns.
+ * - `name-not-searchable` — the index can store this name for a file whose text
+ *   does not contain it, so a text search cannot find every file.
+ * - `name-too-common` — so many files mention the name that a full index is as
+ *   fast, and answers every later run too.
  * - `calls-without-provenance` — the index's `calls` table predates
  *   `provenance`; the recipe's call walk filters on it, so the planner cannot
  *   reproduce the walk.
@@ -87,6 +91,8 @@ export type PlanFullReason =
   | "anchors-rejected"
   | "transitive-needs-index"
   | "name-predicate-not-exact"
+  | "name-not-searchable"
+  | "name-too-common"
   | "calls-without-provenance";
 
 /**
@@ -127,6 +133,10 @@ export interface BuildQueryPlanOpts {
    * `plan_prefix`). Absent → one hop, exact paths: the pre-hint behaviour.
    */
   plan?: RecipePlanHints | undefined;
+  /** See `PreparedQueryScope.mentionsOnly`: the plan needs no import hop. */
+  mentionsOnly?: boolean | undefined;
+  /** The include set, when the caller has already collected it. */
+  includedFiles?: readonly string[] | undefined;
   /** Test seam: defaults to the runtime config values. */
   root?: string | undefined;
   databasePath?: string | undefined;
@@ -199,6 +209,7 @@ export function buildQueryPlan(opts: BuildQueryPlanOpts): QueryPlan {
     opts.sql,
     opts.plan,
     autoIndex,
+    opts,
   );
 }
 
@@ -556,6 +567,7 @@ function buildSymbolPlan(
   sql: string | undefined,
   plan: RecipePlanHints | undefined,
   autoIndex: boolean,
+  { mentionsOnly, includedFiles }: BuildQueryPlanOpts,
 ): QueryPlan {
   const names = symbolAnchorValues(params);
   if (names.length === 0) {
@@ -594,6 +606,23 @@ function buildSymbolPlan(
         // A by-name recipe is answerable from a text scan; a graph walk is not.
         if (scope !== "neighbours") {
           return fullPlan("symbol", "transitive-needs-index", [], probe.status);
+        }
+        if (mentionsOnly === true) {
+          if (!names.every(isSearchable)) {
+            return fullPlan("symbol", "name-not-searchable", [], probe.status);
+          }
+          const included = includedFiles ?? collectFiles(runtimeIndexContext());
+          const files = filesMentioning(root, included, names);
+          if (isTooCommon(files.length, included.length)) {
+            return fullPlan("symbol", "name-too-common", [], probe.status);
+          }
+          return {
+            anchor: "symbol",
+            mode: "scoped",
+            files,
+            notes: [],
+            index: probe.status,
+          };
         }
         const scan = scanIncludeSet(
           root,
@@ -678,6 +707,17 @@ export function symbolAnchorValues(
     if (!values.includes(segment)) values.push(segment);
   }
   return values;
+}
+
+const IDENTIFIER = /^#?[\p{ID_Start}$_][\p{ID_Continue}$]*$/u;
+
+/**
+ * `true` when a file can hold `name` only if its source spells it out.
+ * `import x from "…"` is stored as an import of `default`, a word the file does
+ * not contain.
+ */
+function isSearchable(name: string): boolean {
+  return IDENTIFIER.test(name) && name !== "default";
 }
 
 /**
@@ -1214,6 +1254,52 @@ function typeHeritageClosureFiles(
   return files;
 }
 
+/** Measured: past a quarter of a larger repo, a full index takes no longer. */
+function isTooCommon(mentions: number, included: number): boolean {
+  return mentions > 200 && mentions > included / 4;
+}
+
+const CHARACTER_ESCAPE =
+  /\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2}))/gi;
+
+/** Included files whose text, read as written or unescaped, has one of `names`. */
+function filesMentioning(
+  root: string,
+  includedFiles: readonly string[],
+  names: readonly string[],
+): string[] {
+  const patterns = names.map(wholeWordPattern);
+  const mentions = (text: string) =>
+    patterns.some((pattern) => pattern.test(text));
+  return includedFiles.filter((relPath) => {
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(resolve(root, relPath));
+    } catch {
+      // Whether it matters is unknown, so the index run has to look at it.
+      return true;
+    }
+    const escaped = bytes.includes("\\u") || bytes.includes("\\x");
+    if (!escaped && !names.some((name) => bytes.includes(name))) return false;
+    const source = bytes.toString("utf8");
+    return mentions(source) || (escaped && mentions(unescape(source)));
+  });
+}
+
+function unescape(source: string): string {
+  return source.replace(
+    CHARACTER_ESCAPE,
+    (match, braced?: string, unicode?: string, hex?: string) => {
+      const code = Number.parseInt(braced ?? unicode ?? hex ?? "", 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    },
+  );
+}
+
+function wholeWordPattern(name: string): RegExp {
+  return new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`, "u");
+}
+
 interface IncludeScan {
   /** Files matching at least one whole-word identifier pattern. */
   matched: Set<string>;
@@ -1231,9 +1317,7 @@ function scanIncludeSet(
   includeFiles: readonly string[],
   names: readonly string[],
 ): IncludeScan {
-  const patterns = names.map(
-    (name) => new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`, "u"),
-  );
+  const patterns = names.map(wholeWordPattern);
   const matched = new Set<string>();
   const specifierIndex = new Map<string, string[]>();
   for (const relPath of includeFiles) {
