@@ -141,6 +141,20 @@ function Invoke-CodemapInstaller {
     }
     return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
   }
+  function Invoke-WithRetry {
+    param([scriptblock]$Action)
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($true) {
+      try {
+        & $Action
+        return
+      } catch {
+        $isRetryable = ($_.Exception -is [System.IO.IOException]) -or ($_.Exception -is [System.UnauthorizedAccessException])
+        if (-not $isRetryable -or [DateTime]::UtcNow -ge $deadline) { throw }
+        Start-Sleep -Milliseconds 250
+      }
+    }
+  }
   function Remove-EmptyDir {
     param([string]$Path)
     try {
@@ -273,31 +287,31 @@ function Invoke-CodemapInstaller {
             $isOurs = ($dir.Name -like '.stage.*' -or $dir.Name -like '.old.*' -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf))
             if (-not $isOurs) { continue }
             $dest = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
-            [System.IO.Directory]::Move($dir.FullName, $dest)
+            Invoke-WithRetry { [System.IO.Directory]::Move($dir.FullName, $dest) }
             $movedFrom += $dir.FullName
             $movedTo += $dest
           }
         }
         if (Test-Path -LiteralPath $ShimPath) {
           $shimMovedTo = Join-Path $Install ('.codemap-shim.' + [guid]::NewGuid().ToString('N'))
-          [System.IO.File]::Move($ShimPath, $shimMovedTo)
+          Invoke-WithRetry { [System.IO.File]::Move($ShimPath, $shimMovedTo) }
         }
         for ($pass = 0; $pass -lt 2; $pass++) {
           for ($i = 0; $i -lt $movedFrom.Count; $i++) {
             $isActive = ($activeVersion -and $movedFrom[$i] -eq (Join-Path $VersionsDir $activeVersion))
             if (($pass -eq 0 -and $isActive) -or ($pass -eq 1 -and -not $isActive)) { continue }
-            Remove-Item -LiteralPath $movedTo[$i] -Recurse -Force -ErrorAction Stop
+            Invoke-WithRetry { Remove-Item -LiteralPath $movedTo[$i] -Recurse -Force -ErrorAction Stop }
           }
         }
-        if ($shimMovedTo) { Remove-Item -LiteralPath $shimMovedTo -Force -ErrorAction Stop }
+        if ($shimMovedTo) { Invoke-WithRetry { Remove-Item -LiteralPath $shimMovedTo -Force -ErrorAction Stop } }
       } catch {
         for ($i = 0; $i -lt $movedFrom.Count; $i++) {
           if ((Test-Path -LiteralPath $movedTo[$i]) -and -not (Test-Path -LiteralPath $movedFrom[$i])) {
-            try { [System.IO.Directory]::Move($movedTo[$i], $movedFrom[$i]) } catch { }
+            try { Invoke-WithRetry { [System.IO.Directory]::Move($movedTo[$i], $movedFrom[$i]) } } catch { }
           }
         }
         if ($shimMovedTo -and (Test-Path -LiteralPath $shimMovedTo) -and -not (Test-Path -LiteralPath $ShimPath)) {
-          try { [System.IO.File]::Move($shimMovedTo, $ShimPath) } catch { }
+          try { Invoke-WithRetry { [System.IO.File]::Move($shimMovedTo, $ShimPath) } } catch { }
         }
         throw 'codemap is still running; close it and try again'
       }
@@ -434,9 +448,9 @@ function Invoke-CodemapInstaller {
         throw ($TargetDir + ' exists and was not installed by this script; remove it or set CODEMAP_INSTALL to another folder')
       }
       $TrashDir = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
-      try { [System.IO.Directory]::Move($TargetDir, $TrashDir) } catch { throw "could not set aside the existing $Version folder; the old version is untouched" }
+      try { Invoke-WithRetry { [System.IO.Directory]::Move($TargetDir, $TrashDir) } } catch { throw "could not set aside the existing $Version folder; the old version is untouched" }
     }
-    try { [System.IO.Directory]::Move($Stage, $TargetDir) } catch { throw 'could not move the staged folder into place; the old version is kept' }
+    try { Invoke-WithRetry { [System.IO.Directory]::Move($Stage, $TargetDir) } } catch { throw 'could not move the staged folder into place; the old version is kept' }
     $StageMoved = $true
     $Stage = ''
     try {

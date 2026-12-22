@@ -802,6 +802,72 @@ describePwsh("install.ps1", () => {
     ok(runPinned(ctx, "2.0.0"));
     expect(shimVersion(ctx.install)).toBe("2.0.0");
   });
+
+  it("uninstall waits out a briefly locked file and fails once a lock lasts", async () => {
+    publish("1.2.3");
+    const ctx = baseEnv();
+    ok(runPinned(ctx, "1.2.3"));
+    const heldFile = join(ctx.install, "versions", "1.2.3", "codemap.cmd");
+    const ready = join(ctx.root, "brief-held.flag");
+    const script = [
+      "$f = [IO.File]::Open($env:HOLD_PATH, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)",
+      "[IO.File]::WriteAllText($env:HOLD_READY, 'held')",
+      "Start-Sleep -Milliseconds 1500",
+      "$f.Close()",
+    ].join("; ");
+    let holderErr = "";
+    const holder = spawn(
+      SHELL,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+      ],
+      {
+        env: { ...process.env, HOLD_PATH: heldFile, HOLD_READY: ready },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    holder.stderr.on("data", (c) => {
+      holderErr += c;
+    });
+    for (let i = 0; i < 200 && !existsSync(ready); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(existsSync(ready), holderErr).toBe(true);
+    const brief = runInstaller({ ctx, args: ["-Uninstall"] });
+    ok(brief);
+    await Promise.race([
+      new Promise((r) => holder.once("exit", r)),
+      new Promise((r) => setTimeout(r, 5000)),
+    ]);
+    expect(readAt(ctx.pathFile)).toBe(SEED_PATH);
+    expect(existsSync(ctx.install)).toBe(false);
+    const ctx2 = baseEnv();
+    ok(runPinned(ctx2, "1.2.3"));
+    const pathBefore2 = readAt(ctx2.pathFile);
+    const release = await holdLock(
+      ctx2,
+      join(ctx2.install, "versions", "1.2.3", "codemap.cmd"),
+      "None",
+    );
+    try {
+      const locked = runInstaller({ ctx: ctx2, args: ["-Uninstall"] });
+      expect(locked.status, locked.out).toBe(1);
+      expect(locked.out).toContain("codemap is still running");
+      expect(readAt(ctx2.pathFile)).toBe(pathBefore2);
+      expect(receiptOf(ctx2.install)).toContain('"version":"1.2.3"');
+      expect(readdirSync(join(ctx2.install, "versions"))).toEqual(["1.2.3"]);
+    } finally {
+      await release();
+    }
+    expect(shimVersion(ctx2.install)).toBe("1.2.3");
+    ok(runInstaller({ ctx: ctx2, args: ["-Uninstall"] }));
+    expect(readAt(ctx2.pathFile)).toBe(SEED_PATH);
+  });
 });
 
 describeNonWindowsPwsh("install.ps1 on non-Windows", () => {
