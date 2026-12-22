@@ -284,7 +284,7 @@ Measured on 2026-12-22 on an Apple M4 Max (arm64), macOS 27.2.1 (26B131), Bun 1.
 | `stainless-code/codemap` |           1.194 |         1.268 |                 18.533 |                          10.8% / 94.6% |
 | `nestjs/nest`            |           1.128 |         1.170 |                  1.496 |                           6.0% / 32.7% |
 
-The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine; the weekly perf baseline fails above either. On these runs the largest observed ratios were 1.194× time and 1.268× database size.
+The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine; the weekly perf baseline fails above either. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run, because the clone pass always runs over the whole token cache, so its share grows with the project.
 
 How to repeat: run each CLI command against a fresh state directory (`--state-dir "$state" --full --performance --with-clones` for clones on, omit `--with-clones` for off) with `CODEMAP_PERFORMANCE_JSON="$report"`; read `total_ms` / `clones_ms` from the JSON and `wc -c < "$state/index.db"` after exit. Alternate off and on, run seven times, take medians. For incremental, initialize separate off/on state directories with a full index, then append a comment to one file before each run without `--full`. For `nestjs/nest`, `git clone --depth 1 https://github.com/nestjs/nest.git` into a temporary directory; no install or project scripts are needed. Delete the clone and state directories afterwards.
 
