@@ -26,6 +26,9 @@ export const META_FTS5_ENABLED_KEY = "fts5_enabled";
  */
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
+/** Set on base snapshots built with token streams only (no clone detection pass). */
+export const META_CLONES_STREAMS_ONLY_KEY = "clones_streams_only";
+
 export type { CodemapDatabase };
 
 /**
@@ -1996,6 +1999,39 @@ export function readCloneTokenStreams(
       tokens: JSON.parse(row.tokens) as string[],
       lines: JSON.parse(row.lines) as number[],
     }));
+}
+
+/**
+ * {@link readCloneTokenStreams} in chunks, so a caller can encode one file at
+ * a time instead of holding every parsed token array at once.
+ */
+export function* iterateCloneTokenStreams(
+  db: CodemapDatabase,
+  mode: string,
+  chunkSize = 200,
+): Generator<CachedCloneTokenStream> {
+  let after: string | null = null;
+  for (;;) {
+    const rows = db
+      .query<{ file_path: string; tokens: string; lines: string }>(
+        `SELECT f.path AS file_path, s.tokens AS tokens, s.lines AS lines
+         FROM clone_token_streams s
+         JOIN files f ON f.content_hash = s.content_hash
+         WHERE s.mode = ? AND (? IS NULL OR f.path > ?)
+         ORDER BY f.path
+         LIMIT ?`,
+      )
+      .all(mode, after, after, chunkSize);
+    for (const row of rows) {
+      after = row.file_path;
+      yield {
+        file_path: row.file_path,
+        tokens: JSON.parse(row.tokens) as string[],
+        lines: JSON.parse(row.lines) as number[],
+      };
+    }
+    if (rows.length < chunkSize) return;
+  }
 }
 
 /** Drop cached streams whose content no file has any more (bounds growth). */

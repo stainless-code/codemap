@@ -277,6 +277,7 @@ export function renderGateComment(
       "",
       `${gate.status} (${gate.level}): ${gate.count}/${gate.max}`,
     );
+    if (gate.error !== undefined) lines.push("", gate.error);
     if (gate.status === "pass") continue;
     lines.push("");
     for (const row of gate.rows.slice(0, 50))

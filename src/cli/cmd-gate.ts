@@ -94,6 +94,8 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         const message = gates[index]?.message;
         if (gate.status === "fail" && message !== undefined)
           console.log(`  ${message}`);
+        if (gate.status === "fail" && gate.error !== undefined)
+          console.log(`  ${gate.error}`);
       }
     }
     if (envelope.status === "fail") process.exitCode = 1;

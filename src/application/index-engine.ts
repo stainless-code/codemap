@@ -47,7 +47,9 @@ import {
   insertTryCatchRows,
   getAllFileHashes,
   upsertSourceFts,
+  deleteMeta,
   META_CLONES_ENABLED_KEY,
+  META_CLONES_STREAMS_ONLY_KEY,
   META_FTS5_ENABLED_KEY,
   SCHEMA_VERSION,
 } from "../db";
@@ -925,6 +927,9 @@ export async function indexFiles(
     // next run's toggle-change detection has a reference point.
     setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
     setMeta(db, META_CLONES_ENABLED_KEY, config.clones.enabled ? "1" : "0");
+    if (config.clones.streamsOnly === true)
+      setMeta(db, META_CLONES_STREAMS_ONLY_KEY, "1");
+    else deleteMeta(db, META_CLONES_STREAMS_ONLY_KEY);
     setMeta(db, "schema_version", String(SCHEMA_VERSION));
   } else {
     createSchema(db);
@@ -1145,7 +1150,7 @@ export async function indexFiles(
   // Derived clone pass — recomputed from the token-stream cache on every run
   // while enabled (full or incremental), so recipes never read a half-updated
   // snapshot. Skipped entirely when off: no tokenisation, no rows.
-  if (config.clones.enabled) {
+  if (config.clones.enabled && config.clones.streamsOnly !== true) {
     const clonesStart = performance.now();
     const cloneStats = persistCloneDetection(db, {
       minTokens: config.clones.minTokens,

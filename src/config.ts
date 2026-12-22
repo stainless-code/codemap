@@ -457,6 +457,8 @@ export interface ResolvedCodemapConfig {
    */
   readonly clones: {
     readonly enabled: boolean;
+    /** Internal: cache token streams without running clone detection (base snapshots for the new-copies gate). */
+    readonly streamsOnly?: boolean;
     readonly minTokens: number;
     readonly mode: "strict";
   };

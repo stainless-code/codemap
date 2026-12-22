@@ -1,0 +1,22 @@
+[
+  {
+    "file_path": "src/bench/clone-block-a.ts",
+    "line_start": 17,
+    "line_end": 26,
+    "another_file_path": "src/bench/clone-block-b.ts",
+    "another_line_start": 13,
+    "another_line_end": 22,
+    "copied_tokens": 55,
+    "block_hash": "1"
+  },
+  {
+    "file_path": "src/bench/clone-block-b.ts",
+    "line_start": 13,
+    "line_end": 22,
+    "another_file_path": "src/bench/clone-block-a.ts",
+    "another_line_start": 17,
+    "another_line_end": 26,
+    "copied_tokens": 55,
+    "block_hash": "1"
+  }
+]

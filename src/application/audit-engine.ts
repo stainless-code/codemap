@@ -411,10 +411,26 @@ export type ReindexFn = (
 /** Build the cached snapshot with its own config and resolver. */
 export function makeWorktreeReindex({
   pinDatabaseToCache = false,
-}: { pinDatabaseToCache?: boolean } = {}): ReindexFn {
+  withClones = false,
+  streamsOnly = false,
+}: {
+  pinDatabaseToCache?: boolean;
+  withClones?: boolean;
+  streamsOnly?: boolean;
+} = {}): ReindexFn {
   return async (worktreePath, commit) => {
     const userConfig = await loadUserConfig(worktreePath, undefined);
-    const config = resolveCodemapConfig(worktreePath, userConfig);
+    const resolved = resolveCodemapConfig(worktreePath, userConfig);
+    const config = withClones
+      ? {
+          ...resolved,
+          clones: {
+            ...resolved.clones,
+            enabled: true,
+            ...(streamsOnly ? { streamsOnly: true } : {}),
+          },
+        }
+      : resolved;
     const db = openCodemapDatabase(
       pinDatabaseToCache
         ? worktreeDatabasePath(worktreePath)

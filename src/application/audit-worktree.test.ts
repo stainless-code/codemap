@@ -187,6 +187,33 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(hit?.dbPath).toBe((populated as { dbPath: string }).dbPath);
   });
 
+  it("replaces a half-deleted entry folder that has no index.db", async () => {
+    const leftover = join(
+      projectRoot,
+      ".codemap",
+      "audit-cache",
+      baseSha,
+      "leftover.txt",
+    );
+    mkdirSync(join(leftover, ".."), { recursive: true });
+    writeFileSync(leftover, "half-deleted\n");
+
+    const populated = await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: async (worktreePath) => {
+        const db = openCodemapDatabase(
+          join(worktreePath, ".codemap", "index.db"),
+        );
+        createTables(db);
+        db.close();
+      },
+    });
+    expect(populated).toMatchObject({ sha: baseSha });
+    expect(existsSync((populated as { dbPath: string }).dbPath)).toBe(true);
+    expect(existsSync(leftover)).toBe(false);
+  });
+
   it("cache entry is a plain tree — no `.git` artifact and no registered worktree", async () => {
     const populated = await populateWorktree({
       projectRoot,
