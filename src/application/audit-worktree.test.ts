@@ -154,6 +154,26 @@ describe("resolveSha", () => {
     expect(r).toMatchObject({ code: "ref-unresolved" });
   });
 
+  it("names shallow history and the fetch fix for refs it cannot reach", () => {
+    const shallow = mkdtempSync(join(tmpdir(), "shallow-clone-"));
+    try {
+      const clone = spawnSync(
+        "git",
+        ["clone", "--quiet", "--depth", "1", `file://${projectRoot}`, shallow],
+        { env: fixtureEnv(), encoding: "utf8" },
+      );
+      expect(clone.status).toBe(0);
+      const r = resolveSha("HEAD~1", shallow);
+      expect(r).toMatchObject({ code: "ref-unresolved" });
+      if ("error" in r) {
+        expect(r.error).toContain("shallow");
+        expect(r.error).toContain("git fetch --unshallow");
+      }
+    } finally {
+      rmSync(shallow, { recursive: true, force: true });
+    }
+  });
+
   it("returns not-git-repo for non-git dirs", () => {
     const plain = mkdtempSync(join(tmpdir(), "non-git-"));
     try {

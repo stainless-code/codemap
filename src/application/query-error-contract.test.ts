@@ -61,6 +61,30 @@ const cases = [
     built: true,
   },
   {
+    name: "CTE that writes",
+    sql: "WITH x AS (SELECT 1) INSERT INTO files SELECT * FROM x",
+    hint: "read-only",
+    built: true,
+  },
+  {
+    name: "writing pragma assignment",
+    sql: "PRAGMA user_version = 9",
+    hint: "read-only",
+    built: true,
+  },
+  {
+    name: "writing pragma journal_mode",
+    sql: "PRAGMA journal_mode = DELETE",
+    hint: "read-only",
+    built: true,
+  },
+  {
+    name: "writing pragma setter form",
+    sql: "PRAGMA journal_mode(DELETE)",
+    hint: "read-only",
+    built: true,
+  },
+  {
     name: "unknown recipe",
     recipe: "untested-and-dea",
     hint: "untested-and-dead",

@@ -99,11 +99,20 @@ export function resolveSha(
   );
   if (out.status !== 0) {
     const stderr = out.stderr.toString().trim();
+    const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], {
+      cwd: projectRoot,
+      encoding: "utf8",
+      env: gitSpawnEnv(),
+    });
+    const shallowHint =
+      shallow.status === 0 && shallow.stdout.trim() === "true"
+        ? " This clone has shallow history, so older refs may be missing; fetch the rest with `git fetch --unshallow`, then retry."
+        : "";
     return {
       code: "ref-unresolved",
       error: `codemap audit: --base: cannot resolve "${ref}" to a commit${
         stderr ? ` (${stderr})` : ""
-      }.`,
+      }.${shallowHint}`,
     };
   }
   return { sha: out.stdout.toString().trim() };

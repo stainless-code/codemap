@@ -356,8 +356,7 @@ const AD_HOC_READ_KEYWORDS = new Set([
   "WITH",
   "VALUES",
   "EXPLAIN",
-  // Writing pragmas (e.g. `PRAGMA journal_mode = DELETE`) still fail: the
-  // connection is read-only and `query_only` is set.
+  // Only read pragmas reach execution; assigning forms are rejected below.
   "PRAGMA",
 ]);
 
@@ -368,6 +367,130 @@ export function assertAdHocSqlAllowed(sql: string): void {
       `${keyword ?? "This statement"} is not allowed in queries (ad-hoc SQL must start with SELECT, WITH, VALUES, EXPLAIN or PRAGMA)`,
     );
   }
+  if (keyword === "WITH") {
+    const main = withMainKeyword(sql);
+    if (
+      main === "INSERT" ||
+      main === "UPDATE" ||
+      main === "DELETE" ||
+      main === "REPLACE"
+    ) {
+      throw new Error(
+        `Ad-hoc SQL is read-only: WITH ... ${main} is not allowed (use WITH ... SELECT)`,
+      );
+    }
+  }
+  if (keyword === "PRAGMA" && pragmaWriteName(sql) !== undefined) {
+    throw new Error(
+      `Ad-hoc SQL is read-only: PRAGMA ${pragmaWriteName(sql)} with a value is not allowed (use a read-only PRAGMA)`,
+    );
+  }
+}
+
+/** Main verb after a WITH clause, or undefined when none is recognisable. */
+function withMainKeyword(sql: string): string | undefined {
+  let depth = 0;
+  let closedParen = false;
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+    } else if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i);
+      i = end === -1 ? sql.length : end + 1;
+    } else if (sql.startsWith("/*", i)) {
+      const end = sql.indexOf("*/", i + 2);
+      i = end === -1 ? sql.length : end + 2;
+    } else if (ch === "'" || ch === '"' || ch === "`") {
+      i = skipQuoted(sql, i, ch);
+    } else if (ch === "[") {
+      const end = sql.indexOf("]", i + 1);
+      i = end === -1 ? sql.length : end + 1;
+    } else if (ch === "(") {
+      depth++;
+      i++;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) closedParen = true;
+      i++;
+    } else if (/[A-Za-z_]/.test(ch)) {
+      const match = sql.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/)!;
+      const word = match[0].toUpperCase();
+      i += match[0].length;
+      if (
+        closedParen &&
+        depth === 0 &&
+        (word === "INSERT" ||
+          word === "UPDATE" ||
+          word === "DELETE" ||
+          word === "REPLACE" ||
+          word === "SELECT" ||
+          word === "VALUES")
+      ) {
+        return word;
+      }
+    } else {
+      i++;
+    }
+  }
+  return undefined;
+}
+
+function skipQuoted(sql: string, start: number, quote: string): number {
+  let i = start + 1;
+  while (i < sql.length) {
+    if (sql[i] === quote) {
+      if (sql[i + 1] === quote) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i++;
+  }
+  return sql.length;
+}
+
+const ASSIGNING_PRAGMAS = new Set([
+  "APPLICATION_ID",
+  "ENCODING",
+  "JOURNAL_MODE",
+  "SCHEMA_VERSION",
+  "USER_VERSION",
+]);
+
+/** Pragma name when the statement assigns a value (`name = v` or a setter form), else undefined. */
+function pragmaWriteName(sql: string): string | undefined {
+  let i = 0;
+  const skipTrivia = (): boolean => {
+    for (;;) {
+      while (i < sql.length && /\s/.test(sql[i]!)) i++;
+      if (sql.startsWith("--", i)) {
+        const end = sql.indexOf("\n", i);
+        i = end === -1 ? sql.length : end + 1;
+      } else if (sql.startsWith("/*", i)) {
+        const end = sql.indexOf("*/", i + 2);
+        i = end === -1 ? sql.length : end + 2;
+      } else {
+        return i < sql.length;
+      }
+    }
+  };
+  if (!skipTrivia()) return undefined;
+  const kw = sql.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+  if (kw === null || kw[0].toUpperCase() !== "PRAGMA") return undefined;
+  i += kw[0].length;
+  if (!skipTrivia()) return undefined;
+  const nameMatch = sql.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/);
+  if (nameMatch === null) return undefined;
+  const name = nameMatch[0];
+  i += name.length;
+  if (!skipTrivia()) return undefined;
+  const next = sql[i]!;
+  if (next === "=") return name;
+  if (next === "(" && ASSIGNING_PRAGMAS.has(name.toUpperCase())) return name;
+  return undefined;
 }
 
 /**
