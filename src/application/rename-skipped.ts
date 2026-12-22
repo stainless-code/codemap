@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { CodemapDatabase } from "../db";
 import type { SkippedUseRow } from "./apply-engine";
 import type { ResolvedRecipeParamValue } from "./recipe-params";
@@ -24,7 +27,12 @@ target_symbols AS (
     )
 ),
 skipped AS (
-  SELECT DISTINCT m.file_path, m.line_start
+  SELECT DISTINCT
+    m.file_path,
+    m.line_start,
+    m.column_start,
+    recv.line_start AS receiver_line,
+    recv.column_end AS receiver_end
   FROM "references" m
   JOIN params p ON m.name = p.old_name
   JOIN "references" recv
@@ -92,18 +100,58 @@ skipped AS (
       OR (m.file_path NOT LIKE '%test.%' AND m.file_path NOT LIKE '%spec.%')
     )
 )
-SELECT file_path, line_start
+SELECT file_path, line_start, column_start, receiver_line, receiver_end
 FROM skipped
-ORDER BY file_path, line_start
+ORDER BY file_path, line_start, column_start
 `;
 
-/** Known-but-not-renamed namespace-member uses for a `rename-preview` run. */
+interface SkippedCandidate extends SkippedUseRow {
+  column_start: number;
+  receiver_line: number;
+  receiver_end: number;
+}
+
+// `use(L); return this.fn()` also has nothing indexed between `L` and `fn`.
+// Only the source tells it apart from `wrap(L).fn`.
+function receiverReachesMember(
+  lines: readonly string[],
+  use: SkippedCandidate,
+): boolean {
+  const between = lines.slice(use.receiver_line - 1, use.line_start);
+  const last = between.length - 1;
+  between[last] = (between[last] ?? "").slice(0, use.column_start);
+  between[0] = (between[0] ?? "").slice(use.receiver_end);
+  const code = between.join("\n").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+  return /^[\s)\]!?.]*$/.test(code);
+}
+
+/** Possible namespace-member uses that a bundled `rename-preview` run leaves alone. Call it before the edits are written. */
 export function findSkippedRenameUses(
   db: CodemapDatabase,
   values: ResolvedRecipeParamValue[],
+  projectRoot: string,
 ): SkippedUseRow[] {
-  return db
-    .query<SkippedUseRow>(SKIPPED_RENAME_USES_SQL)
-    .all(...values)
-    .map((row) => ({ file_path: row.file_path, line_start: row.line_start }));
+  const linesByFile = new Map<string, string[]>();
+  const linesOf = (filePath: string): string[] | undefined => {
+    let lines = linesByFile.get(filePath);
+    if (lines === undefined) {
+      try {
+        lines = readFileSync(join(projectRoot, filePath), "utf8").split("\n");
+      } catch {
+        return undefined;
+      }
+      linesByFile.set(filePath, lines);
+    }
+    return lines;
+  };
+  const places = new Map<string, SkippedUseRow>();
+  for (const use of db
+    .query<SkippedCandidate>(SKIPPED_RENAME_USES_SQL)
+    .all(...values)) {
+    const lines = linesOf(use.file_path);
+    if (lines === undefined || !receiverReachesMember(lines, use)) continue;
+    const { file_path, line_start } = use;
+    places.set(`${file_path}:${line_start}`, { file_path, line_start });
+  }
+  return [...places.values()];
 }

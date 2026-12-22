@@ -1355,6 +1355,74 @@ export function staleOne(): number { return 2; }
       expect(readFile("src/occ/use.ts")).toContain("L.renamed()");
     });
 
+    it("lists only members that belong to the namespace", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": [
+          'import * as L from "./lib";',
+          "declare function wrap(x: unknown): any;",
+          "export class A {",
+          "  fn() {}",
+          "  b() { wrap(L); return this.fn(); }",
+          "  c() {",
+          "    wrap(L);",
+          "    this.fn();",
+          "  }",
+          "}",
+          'export const d = "é" + [L].fn();',
+          "export const e = L // why",
+          "  .fn();",
+          "",
+        ].join("\n"),
+      });
+      const env = JSON.parse((await applyRename()).out);
+      expect(env.skipped_uses).toEqual([
+        { file_path: "src/occ/use.ts", line_start: 11 },
+        { file_path: "src/occ/use.ts", line_start: 13 },
+      ]);
+    });
+
+    it("lists skipped uses in text output when a conflict stops the rename", async () => {
+      await indexFiles({
+        "lib.ts": lib,
+        "use.ts": 'import * as L from "./lib";\nexport const a = L!.fn();\n',
+        "other.ts": 'import { fn } from "./lib";\nexport const b = fn();\n',
+      });
+      writeFileSync(
+        join(projectRoot, ".codemap", "config.json"),
+        JSON.stringify({ autoIndex: false }),
+      );
+      writeFileSync(join(projectRoot, "src/occ/other.ts"), "// changed\n");
+      const r = await runCli(
+        ["rename", "fn", "renamed", "--define-in", "src/occ/lib.ts", "--yes"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode).toBe(1);
+      expect(r.out).toContain("aborted");
+      expect(r.out).toContain("src/occ/use.ts:2");
+      expect(readFile("src/occ/lib.ts")).toBe(lib);
+    });
+
+    it("applies a project recipe with the same id and other parameters", async () => {
+      await indexFiles({ "lib.ts": lib });
+      const recipes = join(projectRoot, ".codemap", "recipes");
+      mkdirSync(recipes, { recursive: true });
+      writeFileSync(
+        join(recipes, "rename-preview.sql"),
+        "SELECT 'src/occ/lib.ts' AS file_path, 1 AS line_start, 'fn' AS before_pattern, ? AS after_pattern\n",
+      );
+      writeFileSync(
+        join(recipes, "rename-preview.md"),
+        "---\nparams:\n  - name: to\n    type: string\n    required: true\n---\n\nOur own rename.\n",
+      );
+      const r = await runCli(
+        ["apply", "rename-preview", "--params", "to=mine", "--yes", "--force"],
+        { CODEMAP_ROOT: projectRoot },
+      );
+      expect(r.exitCode, r.out + r.err).toBe(0);
+      expect(readFile("src/occ/lib.ts")).toContain("function mine(");
+    });
+
     it("keeps skipped uses on the until-empty payload after reindexing", async () => {
       await indexFiles({
         "lib.ts": lib,

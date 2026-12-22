@@ -15,7 +15,11 @@ import type {
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
-import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
+import {
+  getQueryRecipeCatalogEntry,
+  getQueryRecipeParams,
+  getQueryRecipeSql,
+} from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type { RecipeParamValues } from "./recipe-params";
 import { findSkippedRenameUses } from "./rename-skipped";
@@ -75,19 +79,21 @@ export async function runApplyFromRecipe(
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
+  const isBundledRename =
+    opts.recipeId === "rename-preview" &&
+    getQueryRecipeCatalogEntry(opts.recipeId)?.source === "bundled";
+
   return readPreparedQuery(
     () =>
       withQueryRows(sql, resolved.values, (rows, db) => {
+        const skippedUses = isBundledRename
+          ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
+          : [];
         const result = applyWithIndex(
           { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
           db,
         );
-        if (opts.recipeId === "rename-preview") {
-          const skippedUses = findSkippedRenameUses(db, resolved.values);
-          if (skippedUses.length > 0) {
-            result.payload.skipped_uses = skippedUses;
-          }
-        }
+        if (skippedUses.length > 0) result.payload.skipped_uses = skippedUses;
         return result;
       }),
     { label: "This apply" },

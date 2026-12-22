@@ -583,6 +583,15 @@ function renderTerminal(
   recipeId: string,
   dryRun: boolean,
 ): void {
+  renderOutcome(result, recipeId, dryRun);
+  for (const line of skippedUseLines(result)) console.log(line);
+}
+
+function renderOutcome(
+  result: ApplyJsonPayload,
+  recipeId: string,
+  dryRun: boolean,
+): void {
   if (result.conflicts.length > 0) {
     console.log(
       `apply ${recipeId}: aborted (${result.summary.conflicts} conflicts in ${result.summary.files_with_conflicts} files); see --json for details`,
@@ -612,24 +621,20 @@ function renderTerminal(
   if (dryRun) {
     if (result.files.length === 0) {
       console.log(`apply ${recipeId} --dry-run: no rows applicable.`);
-      printSkippedUses(result);
       return;
     }
     console.log(
       `apply ${recipeId} --dry-run: would modify ${result.summary.files} files (${result.summary.rows} rows).`,
     );
-    printSkippedUses(result);
     return;
   }
   if (!result.applied) {
     console.log(`apply ${recipeId}: no rows applicable.`);
-    printSkippedUses(result);
     return;
   }
   console.log(
     `apply ${recipeId}: modified ${result.summary.files_modified} files, applied ${result.summary.rows_applied} rows.`,
   );
-  printSkippedUses(result);
 }
 
 function skippedUseLines(result: ApplyJsonPayload): string[] {
@@ -640,12 +645,6 @@ function skippedUseLines(result: ApplyJsonPayload): string[] {
     `apply: ${skipped.length} possible ${noun} not renamed — check by hand:`,
     ...skipped.map((use) => `  - ${use.file_path}:${use.line_start}`),
   ];
-}
-
-function printSkippedUses(result: ApplyJsonPayload): void {
-  for (const line of skippedUseLines(result)) {
-    console.log(line);
-  }
 }
 
 function printPromptSummary(preview: ApplyJsonPayload, recipeId: string): void {
