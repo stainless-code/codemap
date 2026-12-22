@@ -16,7 +16,10 @@ import {
   formatCodemapExec,
   resolveCodemapCliInvocation,
 } from "./codemap-invocation";
-import type { ResolvedCodemapInvocation } from "./codemap-invocation";
+import type {
+  CodemapInvocationMode,
+  ResolvedCodemapInvocation,
+} from "./codemap-invocation";
 
 /** MCP server key in Cursor / Claude / Windsurf `mcpServers` maps and VS Code `servers`. */
 export const CODEMAP_MCP_SERVER_KEY = "codemap";
@@ -433,11 +436,28 @@ export interface ApplyAgentsInitMcpOptions {
   homeDir?: string | undefined;
   /** When false, print the config instead of writing it. Defaults to true. */
   write?: boolean | undefined;
+  invocation?: CodemapInvocationMode | undefined;
+}
+
+function logInvocationSummary(invocation: ResolvedCodemapInvocation): void {
+  console.log(
+    `  MCP CLI: ${formatCodemapExec(invocation)} (${invocation.installMethod})`,
+  );
+  if (invocation.installMethod === "global") {
+    if (invocation.globalFound === true) {
+      console.log("  MCP invocation: global (codemap found on PATH)");
+    } else {
+      console.log(
+        "  Warning: no codemap on PATH — these configs need one: install it globally (`npm install -g @stainless-code/codemap` or `brew install stainless-code/tap/codemap`) on every machine that uses them.",
+      );
+    }
+  }
 }
 
 export async function printAgentsInitMcp(opts: {
   projectRoot: string;
   targets?: AgentsInitMcpTarget[] | undefined;
+  invocation?: CodemapInvocationMode | undefined;
 }): Promise<void> {
   const targets = opts.targets ?? [...DEFAULT_AGENTS_INIT_MCP_TARGETS];
   if (targets.length === 0) {
@@ -448,10 +468,9 @@ export async function printAgentsInitMcp(opts: {
   }
   const invocation = await resolveCodemapCliInvocation({
     projectRoot: opts.projectRoot,
+    invocation: opts.invocation,
   });
-  console.log(
-    `  MCP CLI: ${formatCodemapExec(invocation)} (${invocation.installMethod})`,
-  );
+  logInvocationSummary(invocation);
   console.log(
     "  MCP config (not written — re-run the same command with --write to write):",
   );
@@ -488,6 +507,7 @@ export async function applyAgentsInitMcp(
     await printAgentsInitMcp({
       projectRoot: opts.projectRoot,
       targets: opts.targets,
+      invocation: opts.invocation,
     });
     return;
   }
@@ -505,10 +525,9 @@ export async function applyAgentsInitMcp(
   };
   const invocation = await resolveCodemapCliInvocation({
     projectRoot: opts.projectRoot,
+    invocation: opts.invocation,
   });
-  console.log(
-    `  MCP CLI: ${formatCodemapExec(invocation)} (${invocation.installMethod})`,
-  );
+  logInvocationSummary(invocation);
 
   for (const id of targets) {
     const def = getAgentsInitMcpTargetDef(id);
