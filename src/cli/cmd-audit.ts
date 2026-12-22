@@ -10,7 +10,7 @@ import type { AuditEnvelope } from "../application/audit-engine";
 import { withCompleteIndex } from "../application/index-guard";
 import { formatAuditSarif } from "../application/output-formatters";
 import type { AuditSarifDelta } from "../application/output-formatters";
-import { runCodemapIndex } from "../application/run-index";
+import { runCodemapIndexIfNeeded } from "../application/run-index";
 import { closeDb, openDb } from "../db";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
@@ -360,12 +360,10 @@ export async function runAuditCmd(opts: {
     // scoped index has no commit stamp, so this prelude already rebuilds fully
     // and clears the partial marker.
     if (!opts.noIndex) {
-      const writeDb = openDb();
-      try {
-        await runCodemapIndex(writeDb, { mode: "incremental", quiet: true });
-      } finally {
-        closeDb(writeDb);
-      }
+      await runCodemapIndexIfNeeded(
+        () => "incremental",
+        () => undefined,
+      );
     }
 
     // With no prelude (`--no-index`), nothing may be written, so the guard

@@ -107,7 +107,7 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
-import { runCodemapIndex } from "./run-index";
+import { runCodemapIndexIfNeeded } from "./run-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
@@ -809,12 +809,10 @@ export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
     // the partial case by itself — a scoped index has no commit stamp, so the
     // incremental diff falls back to a full rebuild and clears the marker.
     if (shouldRunPrelude) {
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, { mode: "incremental", quiet: true });
-      } finally {
-        closeDb(db);
-      }
+      await runCodemapIndexIfNeeded(
+        () => "incremental",
+        () => undefined,
+      );
     }
     // With no prelude — `--no-index`, or a watcher that owns the refresh —
     // nothing may be written, so a partial index is refused rather than
