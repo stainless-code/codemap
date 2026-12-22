@@ -199,7 +199,10 @@ async function main(): Promise<void> {
     }
     const { sql, bindValues } = resolveGoldenQuery(s);
     const t0 = performance.now();
-    const rows = queryRows(sql, bindValues) as unknown[];
+    const rows = queryRows(sql, bindValues, {
+      recipeId: s.recipe,
+      root: fixtureRoot,
+    }) as unknown[];
     const durationMs = performance.now() - t0;
     const match = defaultMatch(s);
 

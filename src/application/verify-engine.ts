@@ -6,6 +6,7 @@ import {
   readIndexRevision,
 } from "./decision-surface";
 import type { DecisionSurfaceDocument } from "./decision-surface";
+import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import type { QueryBindValue } from "./query-engine";
 import { getQueryRecipeParams } from "./query-recipes";
@@ -691,7 +692,9 @@ export function rerunSurfaceRows(opts: {
           identity: opts.surface.recipe.identity ?? undefined,
           params: opts.surface.params,
           param_order: opts.surface.param_order ?? [],
-          rows,
+          rows: hydrateEditRows(rows, db, {
+            recipeId: opts.surface.recipe.id,
+          }),
           fileHashes: getAllFileHashes(db),
           index: readIndexRevision(db, opts.commit),
         }),

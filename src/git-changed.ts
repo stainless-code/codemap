@@ -16,6 +16,7 @@ export function getFilesChangedSince(
   ref: string,
   root: string,
   env?: NodeJS.ProcessEnv,
+  options?: { renamesAsChanges?: boolean },
 ): { ok: true; files: Set<string> } | { ok: false; error: string } {
   if (!ref || ref.trim() === "") {
     return { ok: false, error: "--changed-since requires a non-empty ref" };
@@ -37,9 +38,17 @@ export function getFilesChangedSince(
     };
   }
 
+  // `renamesAsChanges` (the `affected` caller): a rename reads as a delete
+  // plus an add, so the old path's importers stay reachable.
   const diff = spawnSync(
     "git",
-    ["diff", "--name-only", "-z", `${ref}...HEAD`],
+    [
+      "diff",
+      "--name-only",
+      "-z",
+      ...(options?.renamesAsChanges === true ? ["--no-renames"] : []),
+      `${ref}...HEAD`,
+    ],
     {
       cwd: root,
       env,
@@ -55,7 +64,15 @@ export function getFilesChangedSince(
 
   const status = spawnSync(
     "git",
-    ["status", "--porcelain", "-z", "--no-renames"],
+    [
+      "status",
+      "--porcelain",
+      "-z",
+      "--no-renames",
+      // List untracked files individually instead of collapsing a new
+      // directory to one `dir/` entry the caller cannot map to files.
+      ...(options?.renamesAsChanges === true ? ["-uall"] : []),
+    ],
     {
       cwd: root,
       env,

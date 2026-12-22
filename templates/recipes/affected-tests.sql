@@ -1,8 +1,8 @@
 WITH RECURSIVE
-params(changed_raw, test_glob, max_depth) AS (
+params(changed_raw, test_glob, max_depth, test_glob_only) AS (
   -- No shortest path has more hops than there are files. Without this cap, a
   -- large max_depth would keep walking an import cycle.
-  SELECT ?, ?, MIN(COALESCE(?, 50), (SELECT COUNT(*) FROM files))
+  SELECT ?, ?, MIN(COALESCE(?, 50), (SELECT COUNT(*) FROM files)), ?
 ),
 split(value, remainder) AS (
   SELECT
@@ -65,17 +65,23 @@ test_files(path) AS (
   SELECT DISTINCT f.path
   FROM files f
   CROSS JOIN params p
-  WHERE EXISTS (
-      SELECT 1
-      FROM test_suites ts
-      WHERE ts.file_path = f.path
+  WHERE (
+      (p.test_glob_only IS NULL OR p.test_glob_only = 0)
+      AND EXISTS (
+        SELECT 1
+        FROM test_suites ts
+        WHERE ts.file_path = f.path
+      )
     )
     OR (
       p.test_glob IS NOT NULL
       AND f.path GLOB p.test_glob
     )
     OR (
+      -- The newer suffixes count only under test_glob_only, so results with
+      -- the option off are exactly what they were before it existed.
       p.test_glob IS NULL
+      AND (p.test_glob_only IS NULL OR p.test_glob_only = 0)
       AND (
         f.path GLOB '*.test.ts'
         OR f.path GLOB '*.test.tsx'
@@ -85,6 +91,28 @@ test_files(path) AS (
         OR f.path GLOB '*.spec.js'
         OR f.path GLOB '*.test.jsx'
         OR f.path GLOB '*.spec.jsx'
+      )
+    )
+    OR (
+      p.test_glob IS NULL
+      AND p.test_glob_only = 1
+      AND (
+        f.path GLOB '*.test.ts'
+        OR f.path GLOB '*.test.tsx'
+        OR f.path GLOB '*.spec.ts'
+        OR f.path GLOB '*.spec.tsx'
+        OR f.path GLOB '*.test.js'
+        OR f.path GLOB '*.spec.js'
+        OR f.path GLOB '*.test.jsx'
+        OR f.path GLOB '*.spec.jsx'
+        OR f.path GLOB '*.test.mts'
+        OR f.path GLOB '*.spec.mts'
+        OR f.path GLOB '*.test.cts'
+        OR f.path GLOB '*.spec.cts'
+        OR f.path GLOB '*.test.mjs'
+        OR f.path GLOB '*.spec.mjs'
+        OR f.path GLOB '*.test.cjs'
+        OR f.path GLOB '*.spec.cjs'
       )
     )
 )
