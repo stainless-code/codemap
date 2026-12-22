@@ -542,7 +542,7 @@ Per [R.11]. One row per function / arrow / class / method / interface / type-ali
 
 ### `references` — Every identifier USE (`STRICT`)
 
-Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / object-literal long-hand keys / non-computed member accesses are NOT emitted (they're not bindings); the table tracks identifier bindings only. `kind='member'` rows ARE emitted for non-computed property access (`<UI.Panel />` included) so consumers that want member-name positions can filter them in.
+Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / object-literal long-hand keys / non-computed member accesses, labels, `import.meta` / `new.target`, import attribute keys, tuple labels, class and abstract member names and declaration names are NOT emitted (they're not bindings); the table tracks identifier bindings only. `kind='member'` rows ARE emitted for non-computed property access (`<UI.Panel />` included) so consumers that want member-name positions can filter them in.
 
 `kind` is the lookup space TypeScript resolves the identifier in, not the space of the declaration it lands on. The root of an `interface … extends` or a `class … implements` entity name is a `type` operand (`interface X extends API.Base`, `class C implements API.Contract`), so saved queries that filter those heritage references by `kind = 'value'` need `kind = 'type'` instead. A class `extends` root keeps `value` (`class Dog extends Mammal`), as does a `typeof` operand, including `typeof import("pkg").X`.
 
