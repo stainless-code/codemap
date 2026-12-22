@@ -517,12 +517,13 @@ describe("refreshFileChurn", () => {
     const refresh = (
       db: ReturnType<typeof openIndex>,
       changedPaths?: string[],
+      { root = projectRoot, since = null as string | null } = {},
     ) => {
       const result = refreshFileChurn(db, {
-        projectRoot,
+        projectRoot: root,
         churnFile: null,
         halfLifeDays: 90,
-        since: null,
+        since,
         quiet: true,
         mode: "full",
         changedPaths,
@@ -592,6 +593,31 @@ describe("refreshFileChurn", () => {
         closeDb(db);
       }
     }, 60_000);
+
+    it.each([
+      { name: "a project in a folder with brackets", folder: "[app]" },
+      { name: "`since` that moves with HEAD", since: "HEAD~1" },
+    ])("$name", ({ folder = "", since = null }) => {
+      const root = join(projectRoot, folder);
+      write(`${folder}/src/a.ts`, "1;\n");
+      commitAll("start");
+      write(`${folder}/src/b.ts`, "1;\n");
+      commitAll("b");
+      const db = openIndex();
+      const full = openIndex();
+      try {
+        refresh(db, undefined, { root, since });
+        write(`${folder}/src/a.ts`, "3;\n");
+        commitAll("a");
+        refresh(db, [], { root, since });
+        refresh(full, undefined, { root, since });
+        expect(counts(db)).toEqual(counts(full));
+        expect(counts(db)).toHaveLength(since ? 1 : 2);
+      } finally {
+        closeDb(db);
+        closeDb(full);
+      }
+    });
 
     it("a refresh leaves out what no new commit touched", () => {
       write("src/a.ts", "1;\n");

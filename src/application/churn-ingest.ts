@@ -351,7 +351,7 @@ function runGitNumstatLog(
 ): { ok: true; stdout: string } | { ok: false; stderr: string } {
   const pathspecs =
     scopePaths === undefined || scopePaths.length > MAX_SCOPED_LOG_PATHS
-      ? [projectPrefix || "."]
+      ? [projectPathspec(projectPrefix)]
       : scopePaths.flatMap((path) => {
           const gitPath = indexedToGitPath(path, projectPrefix);
           if (!ignoresCase) return [`:(literal)${gitPath}`];
@@ -368,6 +368,10 @@ function runGitNumstatLog(
     "--format=COMMIT %H %ct",
     since ? `${since}..HEAD` : "HEAD",
   ]);
+}
+
+function projectPathspec(projectPrefix: string): string {
+  return projectPrefix === "" ? "." : `:(literal)${projectPrefix}`;
 }
 
 function runGitLog(
@@ -432,7 +436,7 @@ function pathsOfNewCommits(
   );
   const log = runGitLog(
     probe.root,
-    [projectPrefix || "."],
+    [projectPathspec(projectPrefix)],
     ["--name-only", "--format=", `${prevHead}...${head}`],
   );
   if (!log.ok) return undefined;
@@ -728,7 +732,8 @@ export function refreshFileChurn(
     );
   }
 
-  if (options?.changedPaths !== undefined && storedFp === fp) {
+  // `since` can move with HEAD (`HEAD~200`), and then every count changes.
+  if (options?.changedPaths !== undefined && storedFp === fp && !since) {
     const touched = pathsOfNewCommits(db, projectRoot, prevHead, head);
     if (touched !== undefined) {
       const scopePaths = [...new Set([...options.changedPaths, ...touched])];
