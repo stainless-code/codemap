@@ -11,7 +11,7 @@
 ## Progress
 
 - **Archive build: done** (#308). `bun scripts/build-standalone.ts <out-dir>` makes the archive for the platform it runs on, plus `checksums.txt`. `scripts/standalone/smoke.sh <archive>` checks it on a machine without Node or Bun.
-- **Release upload: open** (#308). No release has these files yet, so user docs must not offer a download.
+- **Release upload: done** (#308). The release workflow attaches the linux-x64 archive and `checksums.txt`. No release has them until the first one after this change, so user docs do not offer a download yet.
 - **Installers: open** (#309). **Other platforms: open** (#310).
 
 [`release/contract.json`](../../release/contract.json) is the source of truth for archive names, members, tag prefix and URLs. The release tag is `@stainless-code/codemap@<version>`, not `v<version>`.
