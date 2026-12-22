@@ -4,6 +4,7 @@
  * globals → unresolved order. Re-export chains defer to Tier 6.
  */
 
+import { appendRows } from "../append-rows";
 import type {
   BindingRow,
   CodemapDatabase,
@@ -916,8 +917,9 @@ function bindingRows<T>(
   const rows: T[] = [];
   for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
     const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
-    rows.push(
-      ...db
+    appendRows(
+      rows,
+      db
         .query<T>(
           `${sql} AND ${fileColumn} IN (${chunk.map(() => "?").join(",")})${order}`,
         )
