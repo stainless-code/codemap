@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { enrichQueryError } from "./query-errors";
 import { handleQuery, handleQueryRecipe } from "./tool-handlers";
 
 installCodemapTestTeardown();
@@ -62,7 +63,7 @@ const cases = [
   },
   {
     name: "CTE that writes",
-    sql: "WITH x AS (SELECT 1) INSERT INTO files SELECT * FROM x",
+    sql: "WITH x AS (SELECT 1) INSERT INTO files(path) SELECT * FROM x",
     hint: "read-only",
     built: true,
   },
@@ -237,3 +238,41 @@ for (const [args, json] of [
     }
   });
 }
+
+describe("read-only driver-error translation", () => {
+  it("translates both drivers' write refusals", () => {
+    for (const message of [
+      "This statement does not return data. Use run() instead",
+      "attempt to write a readonly database",
+    ]) {
+      expect(
+        enrichQueryError(
+          message,
+          undefined,
+          "WITH x AS (SELECT 1) DELETE FROM t",
+        ),
+      ).toContain("read-only");
+    }
+  });
+
+  it("translates pragma journal writes by either driver text", () => {
+    for (const message of ["disk I/O error", "unable to open database file"]) {
+      expect(
+        enrichQueryError(message, undefined, "PRAGMA journal_mode = DELETE"),
+      ).toContain("read-only");
+    }
+  });
+
+  it("keeps a real disk I/O error of a SELECT unchanged", () => {
+    expect(
+      enrichQueryError("disk I/O error", undefined, "SELECT * FROM files"),
+    ).toBe("disk I/O error");
+    expect(
+      enrichQueryError(
+        "unable to open database file",
+        undefined,
+        "SELECT * FROM files",
+      ),
+    ).toBe("unable to open database file");
+  });
+});

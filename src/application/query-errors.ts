@@ -101,11 +101,29 @@ function referencedTables(sql: string): string[] {
   return names;
 }
 
+const READ_ONLY_HINT =
+  "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
+
+function startsWithPragma(sql: string): boolean {
+  return /^\s*(--[^\n]*(\n\s*)*|\/\*[\s\S]*?\*\/\s*)*PRAGMA\b/i.test(sql);
+}
+
 export function enrichQueryError(
   message: string,
   db?: CodemapDatabase,
   sql = "",
 ): string {
+  if (
+    /does not return data|attempt to write a readonly database/i.test(message)
+  ) {
+    return READ_ONLY_HINT;
+  }
+  if (
+    startsWithPragma(sql) &&
+    /disk I\/O error|unable to open database file/i.test(message)
+  ) {
+    return READ_ONLY_HINT;
+  }
   if (/more than one statement/i.test(message))
     return `${message}. ${batchHint}`;
   const missing = /^no such (table|column):\s*(.+)$/i.exec(message);
