@@ -327,7 +327,9 @@ describe("CLI unknown / invalid args", () => {
         "--write",
       ]);
       expect(exitCode).toBe(1);
-      expect(err).toMatch(/codemap: could not write MCP config for \.cursor\/mcp\.json/);
+      expect(err).toMatch(
+        /codemap: could not write MCP config for \.cursor\/mcp\.json/,
+      );
       expect(out).toMatch(/could not parse/);
       expect(err).not.toMatch(/at upsertMcpServersFile/);
     } finally {
