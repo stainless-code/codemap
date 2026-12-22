@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
+import { TextDecoder } from "node:util";
 
 import type { ApplyJsonPayload } from "../application/apply-engine";
 import {
@@ -458,6 +459,21 @@ async function runRecipeApply(opts: {
   await finishApply(payload, opts);
 }
 
+function readUtf8ApplyInput(source: string, flag: string): string {
+  const fromStdin = source === "-";
+  const bytes = fromStdin ? readFileSync(0) : readFileSync(source);
+  try {
+    return new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+  } catch {
+    throw new ApplyRunError(
+      `codemap apply: ${flag} ${fromStdin ? "stdin" : source} is not valid UTF-8.`,
+    );
+  }
+}
+
 async function runRowsApply(opts: {
   rowsPath: string;
   dryRun: boolean;
@@ -466,10 +482,7 @@ async function runRowsApply(opts: {
   commitMessage?: string;
   projectRoot: string;
 }): Promise<void> {
-  const text =
-    opts.rowsPath === "-"
-      ? readFileSync(0, "utf8")
-      : readFileSync(opts.rowsPath, "utf8");
+  const text = readUtf8ApplyInput(opts.rowsPath, "--rows");
   let rows: unknown;
   try {
     rows = JSON.parse(text) as unknown;
@@ -514,7 +527,7 @@ async function runDiffApply(opts: {
   commitMessage?: string;
   projectRoot: string;
 }): Promise<void> {
-  const diffText = readFileSync(opts.diffInputPath, "utf8");
+  const diffText = readUtf8ApplyInput(opts.diffInputPath, "--diff-input");
   const canPrompt =
     process.stdin.isTTY === true && process.stderr.isTTY === true;
   if (!canPrompt && !opts.yes && !opts.dryRun) {

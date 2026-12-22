@@ -155,10 +155,13 @@ function buildFreshnessWarning(
   if (f.coverage.coverage === "partial") {
     // A scoped index never claims the tree, so "no indexed commit" would be the
     // wrong explanation. Say what is covered instead.
-    const anchors =
-      f.coverage.anchors.length > 0
-        ? ` scoped to ${f.coverage.anchors.join(", ")};`
+    const shown = f.coverage.anchors.slice(0, 3).join(", ");
+    const more =
+      f.coverage.anchors.length > 3
+        ? ` and ${f.coverage.anchors.length - 3} more`
         : "";
+    const anchors =
+      f.coverage.anchors.length > 0 ? ` scoped to ${shown}${more};` : "";
     return `Index coverage is partial — ${f.coverage.indexed_files} of ${f.coverage.include_set_files} files indexed;${anchors} run \`codemap\` for a full index before trusting a whole-repo answer.`;
   }
   if (f.history_incompatible === true) {
