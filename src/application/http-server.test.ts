@@ -1231,6 +1231,22 @@ describe("http-server — Zod input validation at HTTP boundary", () => {
   });
 });
 
+function skillCliOutput(...args: string[]): string {
+  const { stdout, exitCode } = Bun.spawnSync(
+    [
+      process.execPath,
+      join(import.meta.dir, "../index.ts"),
+      "--root",
+      benchDir,
+      "skill",
+      ...args,
+    ],
+    { cwd: join(import.meta.dir, "../..") },
+  );
+  expect(exitCode).toBe(0);
+  return stdout.toString();
+}
+
 describe("http-server — GET /resources", () => {
   it("GET /resources returns the catalog", async () => {
     serverHandle = await startServer();
@@ -1260,6 +1276,7 @@ describe("http-server — GET /resources", () => {
     const index = await indexRes.text();
     expect(index).toContain("codemap skill <topic>");
     expect(index).toContain("codemap skill --full");
+    expect(index).toBe(skillCliOutput());
 
     const topicRes = await getResource("codemap://skill/query-patterns");
     expect(topicRes.status).toBe(200);
@@ -1267,15 +1284,33 @@ describe("http-server — GET /resources", () => {
     expect(topic).toContain("## Query patterns");
     expect(topic).not.toContain("## Troubleshooting");
 
+    const catalog = (await (
+      await fetch(`http://127.0.0.1:${serverHandle.port}/resources`)
+    ).json()) as { resources: { uri: string }[] };
+    const topicUris = catalog.resources
+      .map((r) => r.uri)
+      .filter(
+        (uri) =>
+          uri.startsWith("codemap://skill/") && uri !== "codemap://skill/full",
+      );
+    expect(topicUris.length).toBeGreaterThanOrEqual(7);
+    for (const uri of topicUris) {
+      const res = await getResource(uri);
+      expect(await res.text()).toBe(
+        skillCliOutput(uri.slice("codemap://skill/".length)),
+      );
+    }
+
     const fullRes = await getResource("codemap://skill/full");
     expect(fullRes.status).toBe(200);
     const full = await fullRes.text();
     expect(full).toContain("## Query patterns");
     expect(full).toContain("## Troubleshooting");
+    expect(full).toBe(skillCliOutput("--full"));
 
     const unknown = await getResource("codemap://skill/not-a-topic");
     expect(unknown.status).toBe(404);
-  });
+  }, 30_000);
 
   it("GET /resources/{encoded uri} returns the recipes catalog", async () => {
     serverHandle = await startServer();
