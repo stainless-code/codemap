@@ -12,6 +12,7 @@ import {
   getTsconfigPath,
   initCodemap,
 } from "../runtime";
+import { AFFECTED_SUMMARY_MCP_PREFIX } from "./affected-engine";
 import { assembleMcpInstructions, listSkillTopics } from "./agent-content";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import {
@@ -168,6 +169,12 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       content.push({
         type: "text",
         text: `${GRAPH_WARNING_MCP_PREFIX}${r.warning}`,
+      });
+    }
+    if (r.affectedSummary !== undefined) {
+      content.push({
+        type: "text",
+        text: `${AFFECTED_SUMMARY_MCP_PREFIX}${JSON.stringify(r.affectedSummary)}`,
       });
     }
     return { content };
@@ -461,7 +468,7 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
     "affected",
     withToolAnnotations("affected", {
       description:
-        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command.",
+        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, actions?} — file paths only; CI composes the runner command. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, else `exhausted`.",
       inputSchema: affectedArgsSchema,
     }),
     async (args) => wrapToolResult(await handleAffected(args, opts.root)),
