@@ -103,8 +103,9 @@ export interface ScopeTracker {
   /** Dot-joined path outermost→innermost, e.g. `"OuterClass.method.foo"`. */
   currentScope(): string;
   /**
-   * Name of the innermost enclosing function / arrow / method scope, or
-   * `<module>` outside functions. Used by `calls` and `evented_calls` rows.
+   * Name of the nearest enclosing named function, arrow, method or class
+   * owner, or `<module>` when there is none. Used by `calls` and
+   * `evented_calls` rows.
    */
   currentCallerName(): string;
   top(): string | undefined;

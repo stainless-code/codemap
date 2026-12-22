@@ -301,7 +301,7 @@ describe("eventedCallsExtractor", () => {
     ]);
   });
 
-  it("records an anonymous caller for registrations inside unnamed callbacks", () => {
+  it("attributes registrations inside unnamed callbacks to the enclosing named function", () => {
     const rows = extract(`
       function onLate() {}
       function wireLate() {
@@ -312,7 +312,7 @@ describe("eventedCallsExtractor", () => {
     `);
 
     expect(rows.map((row) => [row.method, row.caller_name])).toEqual([
-      ["on", "<anonymous>"],
+      ["on", "wireLate"],
     ]);
   });
 });
