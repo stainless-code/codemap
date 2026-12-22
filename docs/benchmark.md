@@ -233,7 +233,7 @@ Independent of the consumer-facing scenarios above, the repo carries a **per-pha
 2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` as well dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only). A run with nothing to index writes zeros for every phase except `churn_ms`.
 3. [`scripts/check-perf-baseline.ts`](../scripts/check-perf-baseline.ts) (alias `bun run check:perf-baseline`) checks out the commit named in `fixtures/benchmark/perf-baseline.json` into a temporary git worktree and installs its dependencies (through `sfw` when it is on `PATH`). It then indexes that one tree with the base code and with your working copy, `CODEMAP_PERF_RUNS`× each, alternating which goes first. Last, it runs the current code the same number of times with nothing changed, and with clones off and on in fresh state directories. Your own `.codemap/` index is not touched.
 4. It takes the **fastest** run of each side for `collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `churn_ms` and `total_ms`. A phase fails when it is more than 25% **and** more than 10ms slower than the base. `total_ms` also covers work that has no row of its own, such as call resolution.
-5. The clone rows compare **ratios**, not absolute times: `clones_time_ratio` is the median clones-on `total_ms` divided by the median clones-off `total_ms`, and `clones_db_ratio` is the median clones-on database size divided by the median clones-off database size. Each fails above its limit: 1.4× (40% slower or 40% larger), with `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` / `CODEMAP_PERF_CLONES_DB_RATIO_MAX` to override. It also fails when any clones-on run has `clones_ms` 0 (the pass did not run). The ratio uses medians so one stalled run cannot fail it; the absolute phase rows still use the fastest run.
+5. The clone rows compare **ratios**, not absolute times: `clones_time_ratio` is the median clones-on `total_ms` divided by the median clones-off `total_ms`, and `clones_db_ratio` is the median clones-on database size divided by the median clones-off database size. Each fails above its limit: 1.4× (40% slower or 40% larger), with `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` / `CODEMAP_PERF_CLONES_DB_RATIO_MAX` to override. It also fails when any clones-on run has `clones_ms` 0 (the pass did not run) or when any clones run has no database file (size 0). The ratio uses medians so one stalled run cannot fail it; the absolute phase rows still use the fastest run.
 6. The idle runs (`churn_idle_ms`) have a fixed limit instead: they fail when the fastest one spends more than 50ms in `churn_ms`, which means the idle path reads the git log again.
 7. **Local / scheduled only.** Run it before perf-sensitive PRs; [`.github/workflows/perf-baseline.yml`](../.github/workflows/perf-baseline.yml) runs weekly and on `workflow_dispatch`. It needs the full git history. **Not** on the PR CI path.
 
@@ -270,7 +270,7 @@ It records `HEAD` as the new base and refuses a commit that is not on `origin/ma
 
 ### Clone detection cost
 
-Measured on 2026-12-22 on an Apple M4 Max (arm64), macOS 27.2.1 (26B131), Bun 1.5.0. Seven full and seven one-file incremental runs per mode, alternating clones off/on order; values are medians. Index time is `total_ms` from `--performance`; database size is `.codemap/index.db` plus WAL/SHM sidecars if present. Each incremental run appended a comment to one TypeScript file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) against a state directory first built with a full index in that mode. `clones_ms` is only `persistCloneDetection`; tokenisation and stream-cache inserts sit in `parse_ms` / `insert_ms`.
+Measured on 2026-12-22 with codemap `0.11.7` (PR #489, commit `e02e778797294dadec9034184a30bad69780f92f`) on an Apple M4 Max (arm64), macOS 27.2.1 (26B131), Bun 1.5.0. Seven full and seven one-file incremental runs per mode, alternating clones off/on order; timing and DB-size values are medians, and peak RSS is from one full run per mode. Index time is `total_ms` from `--performance`; database size is `.codemap/index.db` plus WAL/SHM sidecars if present. Each incremental run appended a comment to one TypeScript file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) against a state directory first built with a full index in that mode. `clones_ms` is only `persistCloneDetection`; tokenisation and stream-cache inserts sit in `parse_ms` / `insert_ms`.
 
 | Repository               | Commit                                     | Indexed files | Mode       | Full ms | Full DB MB | Incremental ms | Incremental DB MB | `clones_ms` (full / incremental) | Peak RSS MB (off / on) |
 | ------------------------ | ------------------------------------------ | ------------- | ---------- | ------: | ---------: | -------------: | ----------------: | -------------------------------- | ---------------------- |
@@ -286,7 +286,7 @@ Measured on 2026-12-22 on an Apple M4 Max (arm64), macOS 27.2.1 (26B131), Bun 1.
 
 The budget is **1.4× full-index time and 1.4× database size** versus clones off on the same machine; the weekly perf baseline fails above either. On these runs the largest observed ratios were 1.194× time and 1.268× database size. The budget does not cover the time of an incremental run: the clone pass always runs over the whole token cache, so its time grows with the project.
 
-How to repeat: check out the recorded commit of each repository, then run the loop below from this repository (on macOS; `/usr/bin/time -l` is used for peak RSS). Alternate off/on order by run number; the state directory is fresh for each full run, and its size is the sum of `index.db`, `index.db-wal`, and `index.db-shm`. For peak RSS, run one full index per mode under `/usr/bin/time -l` with a fresh state directory and read `maximum resident set size` (bytes) from stderr. For incremental, first build one off state directory and one on state directory with a full index, then append a comment to one file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) before each run without `--full`.
+How to repeat: check out the recorded commit of each repository, then run the loop below from this repository (on macOS; `/usr/bin/time -l` is used for peak RSS). Alternate off/on order by run number; the state directory is fresh for each full run, and its size is the sum of `index.db`, `index.db-wal`, and `index.db-shm`. For peak RSS, run one full index per mode under `/usr/bin/time -l` with a fresh state directory and read `maximum resident set size` (bytes) from stderr. For incremental, first build one off state directory and one on state directory with a full index, then append a comment to one file (`src/index.ts` for codemap, `packages/common/index.ts` for nest) before each run without `--full`, passing `--performance` and (for the on state) `--with-clones`; omitting `--with-clones` upgrades the run to a full rebuild.
 
 ```bash
 git fetch origin refs/pull/489/head
@@ -299,8 +299,8 @@ git -C "$TMPDIR/nest" checkout -q FETCH_HEAD
 for repo in "$TMPDIR/codemap-e02e7787" "$TMPDIR/nest"; do
   name=$(basename "$repo")
   for i in 1 2 3 4 5 6 7; do
-    order=$([ $((i % 2)) -eq 1 ] && echo "off on" || echo "on off")
-    for mode in $order; do
+    if [ $((i % 2)) -eq 1 ]; then first=off; second=on; else first=on; second=off; fi
+    for mode in "$first" "$second"; do
       state="$TMPDIR/state-$name-$mode-$i"
       report="$TMPDIR/report-$name-$mode-$i.json"
       rm -rf "$state"
@@ -312,6 +312,27 @@ for repo in "$TMPDIR/codemap-e02e7787" "$TMPDIR/nest"; do
       rm -rf "$state"
     done
   done
+  if [ "$repo" = "$TMPDIR/nest" ]; then target="packages/common/index.ts"; else target="src/index.ts"; fi
+  for mode in off on; do
+    state="$TMPDIR/state-$name-inc-$mode"
+    rm -rf "$state"
+    bun src/index.ts --root "$repo" --state-dir "$state" --full \
+      $([ "$mode" = on ] && echo --with-clones)
+  done
+  for i in 1 2 3 4 5 6 7; do
+    if [ $((i % 2)) -eq 1 ]; then first=off; second=on; else first=on; second=off; fi
+    for mode in "$first" "$second"; do
+      state="$TMPDIR/state-$name-inc-$mode"
+      report="$TMPDIR/report-$name-inc-$mode-$i.json"
+      printf '\n// benchmark %s %s\n' "$i" "$mode" >> "$repo/$target"
+      CODEMAP_PERFORMANCE_JSON="$report" bun src/index.ts \
+        --root "$repo" --state-dir "$state" --performance \
+        $([ "$mode" = on ] && echo --with-clones)
+      grep -E '"(total_ms|clones_ms)"' "$report"
+      cat "$state/index.db" "$state/index.db-wal" "$state/index.db-shm" 2>/dev/null | wc -c
+    done
+  done
+  rm -rf "$TMPDIR/state-$name-inc-off" "$TMPDIR/state-$name-inc-on"
   for mode in off on; do
     state="$TMPDIR/state-$name-mem-$mode"
     rm -rf "$state"
