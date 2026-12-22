@@ -1428,7 +1428,7 @@ describe("synthesizeCallbackCalls (EventEmitter) — exported emitters", () => {
 });
 
 describe("synthesizeCallbackCalls (EventEmitter) — inline handler attribution", () => {
-  it("skips inline handlers registered inside an unnamed callback", () => {
+  it("attributes inline handlers registered inside an unnamed callback to the enclosing named function", () => {
     const db = openCodemapDatabase(":memory:");
     try {
       createSchema(db);
@@ -1439,7 +1439,45 @@ describe("synthesizeCallbackCalls (EventEmitter) — inline handler attribution"
           receiver: "bus",
           event_name: "resize",
           handler_kind: "inline",
-          caller_name: "<anonymous>",
+          caller_name: "wireResize",
+          caller_scope: "wireResize.$anon_1",
+        }),
+        emitRow({
+          file_path: "src/ui.ts",
+          receiver: "bus",
+          event_name: "resize",
+          caller_name: "publishResize",
+        }),
+      ]);
+
+      expect(synthesizeCallbackCalls(db).emitterEdges).toBe(1);
+      const row = db
+        .query<{ caller_name: string; callee_name: string }>(
+          "SELECT caller_name, callee_name FROM calls WHERE provenance = 'heuristic'",
+        )
+        .get() as { caller_name: string; callee_name: string };
+      expect(row).toEqual({
+        caller_name: "publishResize",
+        callee_name: "wireResize",
+      });
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("skips inline handlers registered at module scope", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      seedSourceFile(db, "src/ui.ts");
+      insertEventedCalls(db, [
+        registrationRow({
+          file_path: "src/ui.ts",
+          receiver: "bus",
+          event_name: "resize",
+          handler_kind: "inline",
+          caller_name: "<module>",
+          caller_scope: "<module>",
         }),
         emitRow({
           file_path: "src/ui.ts",

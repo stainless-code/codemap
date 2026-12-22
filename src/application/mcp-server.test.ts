@@ -2751,6 +2751,47 @@ describe("MCP server — apply tools", () => {
     }
   });
 
+  it("apply_diff_input refuses unsupported hunks and non-diff text without writing", async () => {
+    const path = join(benchDir, "src", "diff-target.ts");
+    const source = "a\nb\n";
+    writeFileSync(path, source, "utf8");
+    const { client, server } = await makeClient();
+    try {
+      const insertion = await client.callTool({
+        name: "apply_diff_input",
+        arguments: {
+          yes: true,
+          diff_text: `--- a/src/diff-target.ts
++++ b/src/diff-target.ts
+@@ -1,2 +1,3 @@
+ a
++inserted
+ b
+`,
+        },
+      });
+      expect(insertion.isError).toBe(true);
+      const insertionText =
+        (insertion.content as { text: string }[])[0]?.text ?? "";
+      expect(insertionText).toContain("src/diff-target.ts");
+      expect(insertionText).toContain("hunk");
+      expect(insertionText).toContain("git apply");
+      expect(readFileSync(path, "utf8")).toBe(source);
+
+      const notDiff = await client.callTool({
+        name: "apply_diff_input",
+        arguments: { dry_run: true, diff_text: "this is not a diff\n" },
+      });
+      expect(notDiff.isError).toBe(true);
+      const notDiffText =
+        (notDiff.content as { text: string }[])[0]?.text ?? "";
+      expect(notDiffText).toContain("unified diff");
+      expect(readFileSync(path, "utf8")).toBe(source);
+    } finally {
+      await server.close();
+    }
+  });
+
   it("apply rejects write without yes (Q6)", async () => {
     seedRenameApplyTarget(benchDir);
     const { client, server } = await makeClient();

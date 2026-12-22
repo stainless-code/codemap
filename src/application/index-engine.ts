@@ -21,6 +21,7 @@ import {
   insertParseErrors,
   countParseErrorFiles,
   insertSymbols,
+  maxSymbolId,
   insertImports,
   insertImportsWithSpecifiers,
   insertScopes,
@@ -33,6 +34,7 @@ import {
   insertComponents,
   insertDependencies,
   insertMarkers,
+  insertSourceFts,
   insertSuppressions,
   insertCssVariables,
   insertCssClasses,
@@ -46,10 +48,9 @@ import {
   insertEventedCalls,
   insertTryCatchRows,
   getAllFileHashes,
-  upsertSourceFts,
   META_CLONES_ENABLED_KEY,
   META_FTS5_ENABLED_KEY,
-  SCHEMA_VERSION,
+  stampSchemaVersion,
 } from "../db";
 import type {
   CodemapDatabase,
@@ -82,7 +83,6 @@ import {
 } from "./bindings-engine";
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
-import { previewDerivedFileChurn } from "./churn-ingest";
 import {
   cacheCloneTokenStream,
   persistCloneDetection,
@@ -166,6 +166,7 @@ function persistTierSubstrate(
     | "decorators"
     | "jsdocTags"
   >,
+  symbolIdFloor: number,
 ) {
   if (data.jsxElements?.length || data.jsxAttributes?.length) {
     persistJsxElementsAndAttributes(
@@ -177,21 +178,10 @@ function persistTierSubstrate(
   if (data.asyncCalls?.length) insertAsyncCalls(db, data.asyncCalls);
   if (data.eventedCalls?.length) insertEventedCalls(db, data.eventedCalls);
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
-  if (data.decorators?.length) insertDecorators(db, relPath, data.decorators);
-  if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
-}
-
-/**
- * A full rebuild stopped before `dropAll()` because the legacy `file_churn`
- * rows it found cannot be proven recomputable by Git. The index is untouched,
- * so the message (built by `legacyChurnRefusalMessage`) is the whole recovery
- * path: `--discard-legacy-churn` and re-ingest, or make Git answer again.
- */
-export class LegacyChurnRefusalError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "LegacyChurnRefusalError";
-  }
+  if (data.decorators?.length)
+    insertDecorators(db, relPath, data.decorators, symbolIdFloor);
+  if (data.jsdocTags?.length)
+    insertJsdocTags(db, relPath, data.jsdocTags, symbolIdFloor);
 }
 
 /** Cap for Git plumbing output (a 100k-file tree is ~5 MB of NUL-separated paths). */
@@ -685,7 +675,10 @@ function insertParsedResults(
       }
 
       if (parsed.content !== undefined) {
-        upsertSourceFts(db, parsed.fileRow.path, parsed.content);
+        // Plain insert: this path has no row yet. A full rebuild starts empty,
+        // and an incremental run called `deleteFileData` first. A delete here
+        // would read the text of every file inserted so far.
+        insertSourceFts(db, parsed.fileRow.path, parsed.content);
       }
 
       // Opt-in clone detection: the worker only emits a stream when
@@ -720,6 +713,7 @@ function insertParsedResults(
           }
         } else {
           const absPath = join(root, parsed.relPath);
+          const symbolIdFloor = maxSymbolId(db);
           if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
 
           const deps: DependencyRow[] = [];
@@ -805,7 +799,7 @@ function insertParsedResults(
             });
           }
           if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
-          persistTierSubstrate(db, parsed.relPath, parsed);
+          persistTierSubstrate(db, parsed.relPath, parsed, symbolIdFloor);
         }
         if (parsed.suppressions?.length)
           insertSuppressions(db, parsed.suppressions);
@@ -876,7 +870,7 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
-    /** `--discard-legacy-churn`: drop legacy pre-#380 churn rows instead of stopping. */
+    /** `--discard-legacy-churn`: drop pre-#380 churn rows the refresh cannot rewrite. */
     discardLegacyChurn?: boolean;
   },
   context = runtimeIndexContext(),
@@ -903,30 +897,16 @@ export async function indexFiles(
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.
     resolver.refreshModuleResolution();
-    // A rebuild drops `file_churn`, so decide provenance first, before any
-    // `dropAll()`. A v41 index with `source` is exact (manual rows only). A
-    // legacy index without the column is never classified: the rebuild stops
-    // unless the derived refresh it runs produces a row for every legacy path,
-    // and `--discard-legacy-churn` is the explicit opt-out that drops them.
-    const adoption = adoptLegacyIngestedChurn(db, {
-      derivedPaths: () =>
-        previewDerivedFileChurn(db, {
-          projectRoot: config.root,
-          churnFile: config.churn.file,
-          halfLifeDays: config.churn.halfLifeDays,
-          since: config.churn.since,
-        }),
+    adoptLegacyIngestedChurn(db, {
       discardLegacyChurn: options?.discardLegacyChurn === true,
     });
-    // Nothing has been dropped yet, so refusing here leaves the index intact.
-    if (!adoption.ok) throw new LegacyChurnRefusalError(adoption.error);
     dropAll(db);
     createTables(db);
     // dropAll wiped meta; re-seed `fts5_enabled` + `schema_version` so the
     // next run's toggle-change detection has a reference point.
     setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
     setMeta(db, META_CLONES_ENABLED_KEY, config.clones.enabled ? "1" : "0");
-    setMeta(db, "schema_version", String(SCHEMA_VERSION));
+    stampSchemaVersion(db);
   } else {
     createSchema(db);
   }
@@ -1080,7 +1060,7 @@ export async function indexFiles(
     // phase below — those steps insert another N rows per ref (~243k on a
     // 2k-file tree) and FK validation + fsync per row dominated bindings_ms by
     // ~83% pre-2026-05. Restored after the rebuild commits.
-    setMeta(db, "schema_version", String(SCHEMA_VERSION));
+    stampSchemaVersion(db);
   }
 
   setMeta(db, "last_indexed_commit", options?.commit ?? getCurrentCommit(root));
@@ -1270,12 +1250,22 @@ export async function indexFiles(
   };
 }
 
+/**
+ * These queries bind one parameter per file, and SQLite allows 32,766. The
+ * heuristic edges add the files of connected emitters, so stay well below.
+ * With more files than this, resolving all calls gives the same rows.
+ */
+const MAX_CALL_SCOPE_FILES = 10_000;
+
 /** Purge stale heuristics, resolve AST `calls`, optionally re-synthesize. */
 export function runCallResolveAndSynthesis(
   db: CodemapDatabase,
   filePaths?: string[],
   heuristicCalls = getHeuristicCallsEnabled(),
 ): void {
+  if (filePaths && filePaths.length > MAX_CALL_SCOPE_FILES) {
+    filePaths = undefined;
+  }
   if (heuristicCalls) {
     deleteHeuristicCalls(db, filePaths);
     resolveCalls(db, filePaths ? { filePaths } : undefined);

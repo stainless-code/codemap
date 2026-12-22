@@ -47,6 +47,7 @@ import { readResourceGuarded } from "./resource-handlers";
 import { runCodemapIndex } from "./run-index";
 import {
   _resetServerIndexingForTests,
+  setFirstIndexRun,
   startServerIndexing,
   stopServerIndexing,
 } from "./server-indexing";
@@ -237,6 +238,18 @@ describe("codemap mcp while the first index run is going on", () => {
   }, 120_000);
 });
 
+describe("affected with automatic indexing off", () => {
+  it("waits for the first index run before it says that there is no index", async () => {
+    init({ autoIndex: false });
+    startServerIndexing();
+    setFirstIndexRun(Bun.sleep(100).then(fullIndex));
+    expect(await handleAffected({ paths: ["src/a.ts"] }, root)).toMatchObject({
+      ok: true,
+      payload: [{ test_path: "src/a.test.ts" }],
+    });
+  });
+});
+
 describe("a call that waits too long", () => {
   it("says that the index is being built and how far it is", async () => {
     init();
@@ -315,17 +328,15 @@ describe("a call that waits too long", () => {
     init();
     await fullIndex();
     const db = openDb();
-    db.run(
-      "INSERT OR REPLACE INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at, source) VALUES ('src/a.ts', 3, 1, 1, 1, 1, 'stable', 1, 'manual')",
-    );
-    db.run("ALTER TABLE file_churn DROP COLUMN source");
+    db.run("DROP TABLE jsdoc_tags");
+    db.run("CREATE VIEW jsdoc_tags AS SELECT 1");
     setMeta(db, "schema_version", "40");
     closeDb(db);
     startServerIndexing();
     const result = await handleShow({ name: "greet" }, root);
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toContain(
-      "--discard-legacy-churn",
+      "use DROP VIEW to delete view jsdoc_tags",
     );
     expect(schemaVersion()).toBe("40");
   }, 30_000);

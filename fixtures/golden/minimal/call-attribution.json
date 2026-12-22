@@ -1,6 +1,6 @@
 [
   {
-    "caller_name": "<anonymous>",
+    "caller_name": "<module>",
     "caller_scope": "$anon_1.$anon_2",
     "callee_name": "usedInTestCallback",
     "resolved_name": "usedInTestCallback",
