@@ -21,3 +21,7 @@ fixtures/benchmark/*.local.json
 # Maintainer-local docs working notes (not committed; see docs/README.md § research/scratch)
 docs/research/scratch/**
 !docs/research/scratch/.gitkeep
+
+# Docs installers: copied from scripts/ by the docs build, never committed.
+apps/docs/public/install.sh
+apps/docs/public/install.ps1

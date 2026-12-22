@@ -236,7 +236,38 @@ build_archive_name() {
   printf '%s' "$ARCHIVE_TEMPLATE" \
     | sed -e "s/{version}/$VERSION/g" -e "s/{goos}/$os/g" -e "s/{goarch}/$arch/g"
 }
-fetch_file() { curl -fsSL "$1" -o "$2"; }
+FETCH_HTTP=''
+FETCH_REASON=''
+fetch_file() {
+  FETCH_HTTP=''
+  FETCH_REASON=''
+  fetch_out="$(curl -sSL -o "$2" -w '\n__CM_HTTP__%{http_code}' "$1" 2>&1)" && fetch_ok=1 || fetch_ok=0
+  case "$fetch_out" in
+    *__CM_HTTP__*)
+      FETCH_HTTP="${fetch_out##*__CM_HTTP__}"
+      FETCH_REASON="$(printf '%s' "${fetch_out%__CM_HTTP__*}" | tr '\n' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')"
+      ;;
+    *) FETCH_REASON="$(printf '%s' "$fetch_out" | tr '\n' ' ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')" ;;
+  esac
+  [ "$fetch_ok" = 1 ] || return 1
+  # curl's exit code decides; the status only explains a failure. file://
+  # transfers report 000 although they succeed.
+  case "$FETCH_HTTP" in 2*|000) return 0 ;; *) return 1 ;; esac
+}
+die_download_failed() {
+  # $1 = url that failed, $2 = message for a true 404 response
+  if [ "$FETCH_HTTP" = 404 ]; then
+    die "$2"
+  fi
+  if [ -n "$FETCH_REASON" ]; then
+    detail=" ($FETCH_REASON)"
+  elif [ -n "$FETCH_HTTP" ] && [ "$FETCH_HTTP" != 000 ]; then
+    detail=" (HTTP $FETCH_HTTP)"
+  else
+    detail=''
+  fi
+  die "download failed: $1$detail; install with npm: npm install -g @stainless-code/codemap"
+}
 
 if [ -n "$ARCHIVE" ]; then
   [ -f "$ARCHIVE" ] || die "no such archive: $ARCHIVE"
@@ -257,8 +288,27 @@ else
   VERSION="${CODEMAP_VERSION:-latest}"
   if [ "$VERSION" = latest ]; then
     latest_url="$LATEST_URL"; [ "$base" = "$REPO_BASE" ] || latest_url="$base/latest"
-    effective="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url")" \
-      || die "could not resolve the latest release via $latest_url"
+    FETCH_HTTP=''
+    FETCH_REASON=''
+    ensure_tmp
+    latest_err="$(mktemp "$TMP/codemap-latest.XXXXXX")" || die "could not create a temp file"
+    latest_out="$(curl -sSLI -o /dev/null -w '%{url_effective}\n__CM_HTTP__%{http_code}' "$latest_url" 2>"$latest_err")" && latest_ok=1 || latest_ok=0
+    FETCH_REASON="$(tr '\n' ' ' < "$latest_err" | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//')"
+    rm -f "$latest_err"
+    case "$latest_out" in
+      *__CM_HTTP__*)
+        FETCH_HTTP="${latest_out##*__CM_HTTP__}"
+        effective="$(printf '%s' "${latest_out%__CM_HTTP__*}")"
+        ;;
+      *) effective='' ;;
+    esac
+    if [ "$latest_ok" != 1 ]; then
+      die_download_failed "$latest_url" "no standalone archive for codemap (latest release) yet; install with npm: npm install -g @stainless-code/codemap"
+    fi
+    case "$FETCH_HTTP" in
+      2*|000) ;;
+      *) die_download_failed "$latest_url" "no standalone archive for codemap (latest release) yet; install with npm: npm install -g @stainless-code/codemap" ;;
+    esac
     effective="$(printf '%s' "$effective" | sed 's:/*$::')"
     segment="${effective##*/}"
     segment="$(printf '%s' "$segment" | sed -e 's/%2f/\//g' -e 's/%2F/\//g' -e 's/%40/@/g')"
@@ -281,9 +331,9 @@ else
   CHECKSUMS_PATH="$TMP/$CHECKSUMS"
   echo "install: downloading codemap $VERSION ($os/$arch)" >&2
   fetch_file "$base/$TAG_PREFIX$VERSION/$archive_name" "$archive_path" \
-    || die "download failed: $base/$TAG_PREFIX$VERSION/$archive_name (is $os/$arch published?)"
+    || die_download_failed "$base/$TAG_PREFIX$VERSION/$archive_name" "no standalone archive for codemap $VERSION ($os/$arch) yet; install with npm: npm install -g @stainless-code/codemap"
   fetch_file "$base/$TAG_PREFIX$VERSION/$CHECKSUMS" "$CHECKSUMS_PATH" \
-    || die "download failed: $base/$TAG_PREFIX$VERSION/$CHECKSUMS"
+    || die_download_failed "$base/$TAG_PREFIX$VERSION/$CHECKSUMS" "no standalone archive for codemap $VERSION ($os/$arch) yet; install with npm: npm install -g @stainless-code/codemap"
 fi
 
 [ -f "$CHECKSUMS_PATH" ] || die "missing $CHECKSUMS beside the archive; nothing installed"
