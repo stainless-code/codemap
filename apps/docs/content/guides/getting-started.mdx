@@ -27,7 +27,24 @@ Or run the published binary without adding a dependency — same CLI either way:
 npx @stainless-code/codemap
 ```
 
+Or with Homebrew on macOS or Linux — Node comes with the formula as a dependency:
+
+```bash
+brew install stainless-code/tap/codemap
+```
+
 **Engines:** Node `^20.19.0 || >=22.12.0` and/or Bun `>=1.0.31`.
+
+## Pin a version for the project
+
+Commit one exact version to `.codemap/version`:
+
+```bash
+mkdir -p .codemap
+echo 0.12.0 > .codemap/version
+```
+
+Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache (`~/.cache/codemap/versions`, or `%LOCALAPPDATA%\codemap\versions` on Windows). `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
 
 ## Index once
 

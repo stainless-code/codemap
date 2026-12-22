@@ -31,13 +31,7 @@ import {
 import type { AgentsInitMcpTargetDef } from "./agents-init-mcp-registry";
 import { AGENTS_INIT_TARGET_IDS } from "./agents-init-targets";
 import type { AgentsInitTarget } from "./agents-init-targets";
-import {
-  CODEMAP_HOOK_BEGIN,
-  CODEMAP_HOOK_END,
-  DEFAULT_GIT_HOOKS,
-  existingGitHooksDir,
-  stripHookBlock,
-} from "./application/git-hooks";
+import { uninstallGitHooks } from "./application/git-hooks";
 import { SAFE_CODEMAP_VERSION_RE } from "./codemap-invocation";
 
 export interface AgentsInitUninstallOptions {
@@ -588,71 +582,56 @@ function removeClaudePermission(state: UninstallState, root: string): void {
   );
 }
 
-function markerLineIndex(content: string, marker: string): number {
-  return content.split("\n").findIndex((line) => line.trim() === marker);
-}
-
 function removeGitHookBlocks(
   state: UninstallState,
   root: string,
   includeShared: boolean,
 ): void {
   if (!includeShared) return;
-  const hooksAbs = existingGitHooksDir(root);
-  if (hooksAbs === undefined) return;
-  if (linkedAncestor(state, root, hooksAbs)) return;
-  for (const name of DEFAULT_GIT_HOOKS) {
-    const abs = join(hooksAbs, name);
-    const label = `.git/hooks/${name}`;
-    try {
-      if (!gateRegularFile(abs, label)) continue;
-      const content = readFileSync(abs, "utf-8");
-      const beginLine = markerLineIndex(content, CODEMAP_HOOK_BEGIN);
-      if (beginLine === -1) continue;
-      const endLine = markerLineIndex(content, CODEMAP_HOOK_END);
-      if (endLine !== -1 && endLine < beginLine) {
-        logFailed(
-          state,
-          label,
-          "it has a stray codemap end marker before the block; leaving it alone",
-        );
-        continue;
-      }
-      let next = content;
-      for (let i = 0; i < 16; i++) {
-        const stripped = stripHookBlock(next);
-        if (stripped === next) break;
-        next = stripped;
-        if (markerLineIndex(next, CODEMAP_HOOK_BEGIN) === -1) break;
-      }
-      if (
-        markerLineIndex(next, CODEMAP_HOOK_BEGIN) !== -1 ||
-        next === content
-      ) {
-        logFailed(
-          state,
-          label,
-          "its codemap block markers are broken; leaving it alone",
-        );
-        continue;
-      }
-      if (beginLine === 0 && next.trim() === "") {
-        deleteCounted(state, abs, label);
-        continue;
-      }
-      if (!guardNoLinkedAncestor(state, abs, label)) continue;
-      try {
-        writeFileSync(abs, next, "utf-8");
-        logRemoved(state, `codemap block from ${label}`);
-      } catch (err) {
-        logFailed(
-          state,
-          label,
-          `could not remove its codemap block (${String(err)})`,
-        );
-      }
-    } catch (err) {
-      logFailed(state, label, `could not process it (${String(err)})`);
+  let result: ReturnType<typeof uninstallGitHooks>;
+  try {
+    result = uninstallGitHooks(root);
+  } catch (err) {
+    logFailed(
+      state,
+      ".git/hooks",
+      `could not remove its codemap blocks (${String(err)})`,
+    );
+    return;
+  }
+  for (const cleaned of result.cleaned) {
+    logRemoved(state, `codemap block from ${displayRel(root, cleaned)}`);
+  }
+  if (result.sharedHooksDir !== undefined && result.cleaned.length > 0) {
+    logKept(
+      displayRel(root, result.sharedHooksDir),
+      "shared hooks folder of this repository; the removal above applies to all its worktrees",
+    );
+  }
+  for (const manual of result.manualCleanup) {
+    logKept(
+      displayRel(root, manual),
+      "Husky owns this hook file; remove the codemap block by hand",
+    );
+  }
+  for (const skipped of result.skippedOutside) {
+    logKept(
+      displayRel(root, skipped),
+      "hooks folder outside the project; left untouched",
+    );
+  }
+  for (const broken of result.broken) {
+    const match = /^Codemap: (.+) is broken \((.*)\); left unchanged\.$/.exec(
+      broken,
+    );
+    if (match?.[1] !== undefined) {
+      logFailed(
+        state,
+        displayRel(root, match[1]),
+        `its codemap block markers are broken (${match[2] ?? ""}); leaving it alone`,
+      );
+    } else {
+      logFailed(state, ".git/hooks", broken);
     }
   }
 }

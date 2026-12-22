@@ -18,6 +18,7 @@ Every successful JSON tool response carries index-level freshness metadata (not 
 | **Object payloads** (`show`, `query` summary, …) | `index_freshness` merged inline                                                                                                                                                                             |
 | **Array payloads** (`query` rows)                | second `content` block prefixed `@codemap/index_freshness`                                                                                                                                                  |
 | **Empty `affected`**                             | extra `@codemap/graph_warning` block when imports are mostly unresolved                                                                                                                                     |
+| **`affected`**                                   | last block `@codemap/affected_summary` (HTTP: `X-Codemap-Affected-Summary`); `terminated_by: "depth"` means `max_depth` left files unvisited, so the test list may be incomplete                            |
 | **HTTP**                                         | `X-Codemap-Pending-Sync`, `X-Codemap-Commit-Drift`, `X-Codemap-Warning` headers (JSON body unchanged)                                                                                                       |
 
 Key fields: `pending_sync` (watcher debounce queue or in-flight reindex), `commit_drift` (`HEAD` ≠ `last_indexed_commit`), `warning` (single agent-readable line when anything is off).

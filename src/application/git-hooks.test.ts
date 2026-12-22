@@ -1,4 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 import {
   chmodSync,
   mkdirSync,
@@ -8,10 +10,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { installCleanGitEnv } from "../test/clean-git-env";
 import {
   buildHookBlock,
+  canInstallGitHooks,
   CODEMAP_HOOK_BEGIN,
   CODEMAP_HOOK_END,
   installGitHooks,
@@ -21,11 +26,14 @@ import {
   upsertHookBlock,
 } from "./git-hooks";
 
+installCleanGitEnv();
+
 function makeGitRepo(): string {
-  const scratch = join(process.cwd(), "fixtures", "tmp");
-  mkdirSync(scratch, { recursive: true });
-  const dir = mkdtempSync(join(scratch, "git-hooks-"));
-  mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), "codemap-git-hooks-"));
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  if (init.status !== 0) {
+    throw new Error(init.stderr);
+  }
   return dir;
 }
 
@@ -75,7 +83,7 @@ describe("git-hooks", () => {
     try {
       installGitHooks(dir, ["post-commit"]);
       const hookPath = join(dir, ".git", "hooks", "post-commit");
-      expect(isCodemapHookInstalled(hookPath)).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       const body = readFileSync(hookPath, "utf8");
       expect(body).toContain("( codemap >/dev/null 2>&1 & )");
       try {
@@ -88,6 +96,26 @@ describe("git-hooks", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "does not report installed when chmod fails on a non-executable hook",
+    () => {
+      const dir = makeGitRepo();
+      const chmod = spyOn(fs, "chmodSync").mockImplementation(() => {
+        throw new Error("EPERM");
+      });
+      try {
+        const result = installGitHooks(dir, ["post-commit"]);
+        expect(result.installed).toBe(false);
+        if (!result.installed) {
+          expect(result.warnings.join("\n")).toContain("Git will ignore it");
+        }
+      } finally {
+        chmod.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("uninstallGitHooks removes codemap block but preserves foreign lines", () => {
     const dir = makeGitRepo();
@@ -104,10 +132,27 @@ describe("git-hooks", () => {
     }
   });
 
+  it("canInstallGitHooks is false where Git refuses or core.hooksPath is set", () => {
+    const dir = makeGitRepo();
+    const plain = mkdtempSync(join(tmpdir(), "codemap-no-git-hooks-"));
+    const sub = join(dir, "pkg");
+    mkdirSync(sub);
+    try {
+      expect(canInstallGitHooks(plain)).toBe(false);
+      expect(canInstallGitHooks(dir)).toBe(true);
+      expect(canInstallGitHooks(sub)).toBe(false);
+      spawnSync("git", ["config", "core.hooksPath", ".husky/_"], {
+        cwd: dir,
+      });
+      expect(canInstallGitHooks(dir)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
   it("installGitHooks throws when .git is missing", () => {
-    const scratch = join(process.cwd(), "fixtures", "tmp");
-    mkdirSync(scratch, { recursive: true });
-    const dir = mkdtempSync(join(scratch, "no-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "codemap-no-git-"));
     try {
       expect(() => installGitHooks(dir)).toThrow(/not a git repository/);
     } finally {

@@ -8,6 +8,7 @@ import {
   findMergedNamespaceMember,
   isGlobalAugmentation,
   isNamespaceGroupExported,
+  loadExportGraph,
   loadScopeIndex,
   resolveNamespaceMemberSymbol,
 } from "./bindings-engine";
@@ -17,10 +18,7 @@ interface ImportSpec {
   imported_name: string;
 }
 
-interface ReExportEntry {
-  target: string | null;
-  imported_name: string;
-}
+type ExportGraph = ReturnType<typeof loadExportGraph>;
 
 interface SymbolEntry {
   id: number;
@@ -82,25 +80,54 @@ function hasPersistedQualifier(row: TypeHeritageRow): boolean {
   return qualified != null && qualified !== "(expression)";
 }
 
-function followReExportChain(
+/**
+ * Declaration `file` publishes as `name`; `"*"` names the module itself. A
+ * re-export whose chain breaks publishes nothing: the barrel's own private
+ * declaration of the name is never the answer.
+ */
+function findExport(
+  exportGraph: ExportGraph,
+  file: string,
+  name: string,
+): { file: string; name: string } | null {
+  const chain = exportGraph.resolve(file, name);
+  return chain?.truncated === 0
+    ? { file: chain.to_file, name: chain.to_name }
+    : null;
+}
+
+/**
+ * File an unresolved base still depends on: the end of an explicit re-export
+ * chain, or `startFile` when that chain is broken. Null once `export *` is
+ * involved, because the type recipes match a recorded file by name and could
+ * link a private declaration.
+ */
+function explicitProvider(
+  exportGraph: ExportGraph,
   startFile: string,
   startName: string,
-  reExportsByFile: Map<string, Map<string, ReExportEntry>>,
-): { file: string; name: string } | null {
+): string | null {
+  if (
+    !exportGraph.localNames.get(startFile)?.has(startName) &&
+    !exportGraph.named.get(startFile)?.has(startName)
+  )
+    return null;
   let file = startFile;
   let name = startName;
   const visited = new Set<string>();
   for (let i = 0; i < MAX_REEXPORT_DEPTH; i++) {
     const key = `${file}|${name}`;
-    if (visited.has(key)) return null;
+    if (visited.has(key)) return startFile;
     visited.add(key);
-    const entry = reExportsByFile.get(file)?.get(name);
-    if (!entry) return { file, name };
-    if (!entry.target) return null;
-    file = entry.target;
-    name = entry.imported_name;
+    if (exportGraph.localNames.get(file)?.has(name)) return file;
+    const entry = exportGraph.named.get(file)?.get(name);
+    if (!entry) return exportGraph.starTargets.has(file) ? null : file;
+    if (entry.isModuleNamespace) return null;
+    if (!entry.file) return startFile;
+    file = entry.file;
+    name = entry.name;
   }
-  return null;
+  return startFile;
 }
 
 /**
@@ -158,20 +185,20 @@ function selectDefaultBase(
   return symbol && spaceRank(symbol.kind, space) <= 1 ? symbol : null;
 }
 
-/**
- * Name a file publishes `exportName` under. A local alias (`export { Internal
- * as API }`, `export default Internal`) lives under the declaration name; a
- * plain export lives under its own name. The export list is the only proof
- * that the file publishes the name at all, so a file that stopped exporting it
- * answers null even when the declaration is still there.
- */
-function publishedDeclarationName(
-  exportLocalNamesByFile: Map<string, Map<string, string>>,
-  file: string,
-  exportName: string,
-): string | null {
-  if (!exportsName(exportLocalNamesByFile, file, exportName)) return null;
-  return localExportName(exportLocalNamesByFile, file, exportName);
+/** Base among the module-level declarations of an export's terminal file. */
+function selectExportedBase(
+  { file, name }: { file: string; name: string },
+  space: LookupSpace,
+  symbolsByFile: Map<string, Map<string, SymbolEntry[]>>,
+  defaultExportByFile: Map<string, SymbolEntry>,
+): SymbolEntry | null {
+  if (name === "default")
+    return selectDefaultBase(file, space, defaultExportByFile);
+  const candidates = symbolsByFile.get(file)?.get(name) ?? [];
+  return selectBaseSymbol(
+    candidates.filter((symbol) => symbol.scope_local_id === 0),
+    space,
+  );
 }
 
 /**
@@ -353,28 +380,6 @@ function findNamespaceRoot(
 }
 
 /**
- * The local declaration a module publishes under an exported name:
- * `export { Internal as API }` and `export default Internal` both export the
- * declaration under another name.
- */
-function localExportName(
-  exportLocalNamesByFile: Map<string, Map<string, string>>,
-  file: string,
-  name: string,
-): string {
-  return exportLocalNamesByFile.get(file)?.get(name) ?? name;
-}
-
-/** Whether `file` publishes `name` (its own or a re-export it resolves). */
-function exportsName(
-  exportLocalNamesByFile: Map<string, Map<string, string>>,
-  file: string,
-  name: string,
-): boolean {
-  return exportLocalNamesByFile.get(file)?.has(name) ?? false;
-}
-
-/**
  * Outcome of walking a qualified base. `resolved` carries the definition site;
  * `provider-only` carries the provider file the qualifier's root was found in
  * when the member path broke, or `null` when the root itself is gone.
@@ -404,8 +409,7 @@ function resolveQualifiedBase(
   },
   importsByFile: Map<string, Map<string, ImportSpec>>,
   depsByFile: Map<string, Map<string, string>>,
-  exportLocalNamesByFile: Map<string, Map<string, string>>,
-  reExportsByFile: Map<string, Map<string, ReExportEntry>>,
+  exportGraph: ExportGraph,
 ): QualifiedBaseResolution {
   const qualified = row.base_qualified_name;
   if (!qualified || qualified === "(expression)")
@@ -451,114 +455,75 @@ function resolveQualifiedBase(
     // the qualifier root.
     providerFile = targetFile ?? null;
     if (imp && targetFile) {
-      if (imp.imported_name === "*") {
-        // `import * as api` binds the module namespace: `api.Base` names the
-        // module's export `Base`, not a member of a namespace declaration in
-        // the provider.
-        const [firstMember, ...rest] = members;
-        const declarationName = firstMember
-          ? publishedDeclarationName(
-              exportLocalNamesByFile,
-              targetFile,
-              firstMember,
-            )
+      let exported =
+        imp.imported_name === "*"
+          ? { file: targetFile, name: "*" }
+          : findExport(exportGraph, targetFile, imp.imported_name);
+      if (!exported) {
+        return {
+          status: "provider-only",
+          file:
+            explicitProvider(exportGraph, targetFile, imp.imported_name) ??
+            targetFile,
+        };
+      }
+      // `import * as api` and `export * as api` bind a module: `api.Base` names
+      // that module's export `Base`, not a member of a namespace declaration.
+      while (exported.name === "*") {
+        const moduleFile: string = exported.file;
+        const [exportName, ...rest]: string[] = remaining;
+        exported = exportName
+          ? findExport(exportGraph, moduleFile, exportName)
           : null;
-        // The chain itself decides: a re-export whose target did not resolve
-        // publishes nothing, so the barrel's own same-named declaration is
-        // never the answer.
-        const resolved = declarationName
-          ? followReExportChain(targetFile, firstMember, reExportsByFile)
-          : null;
-        const terminal =
-          resolved &&
-          publishedDeclarationName(
-            exportLocalNamesByFile,
-            resolved.file,
-            resolved.name,
-          );
-        if (!resolved || !terminal)
-          return { status: "provider-only", file: providerFile };
-        providerFile = resolved.file;
-        const candidates = symbolsByFile
-          .get(resolved.file)
-          ?.get(terminal === "default" ? "default" : terminal);
-        if (rest.length === 0) {
-          const symbol =
-            terminal === "default"
-              ? selectDefaultBase(resolved.file, space, defaultExportByFile)
-              : selectBaseSymbol(candidates ?? [], space);
-          return symbol
-            ? {
-                status: "resolved",
-                file: resolved.file,
-                symbol,
-                kind: "imported",
-              }
-            : { status: "provider-only", file: resolved.file };
-        }
-        // The first member has to be a namespace before the rest of the
-        // qualifier can name one of its members.
-        const member = candidates?.find(
-          (candidate) =>
-            candidate.kind === "namespace" && candidate.scope_local_id === 0,
-        );
-        if (!member) return { status: "provider-only", file: resolved.file };
-        namespace = member;
-        file = resolved.file;
-        kind = "imported";
+        if (!exported) return { status: "provider-only", file: moduleFile };
         remaining = rest;
-      } else if (
-        exportsName(exportLocalNamesByFile, targetFile, imp.imported_name)
-      ) {
-        const resolved = followReExportChain(
-          targetFile,
-          imp.imported_name,
-          reExportsByFile,
+      }
+      const { file: exportedFile, name: declarationName } = exported;
+      providerFile = exportedFile;
+      if (remaining.length === 0) {
+        const symbol = selectExportedBase(
+          exported,
+          space,
+          symbolsByFile,
+          defaultExportByFile,
         );
-        // A re-export whose chain breaks publishes nothing: the barrel's own
-        // `API` is not what the consumer imported, so the qualifier has no
-        // root to walk and no target can be bound from it.
-        if (!resolved) return { status: "provider-only", file: providerFile };
-        providerFile = resolved.file;
-        // The chain's terminal file is the one that has to back the qualifier:
-        // a barrel still re-exporting a name its provider stopped exporting may
-        // not keep the consumer resolved.
-        const declarationName = publishedDeclarationName(
-          exportLocalNamesByFile,
-          resolved.file,
-          resolved.name,
-        );
-        // `export { Internal as API }` / `export default Internal` publish the
-        // local declaration under another name: the namespace lives under the
-        // declaration name, not the exported one.
-        const published = declarationName
-          ? findNamespaceRoot(
-              resolved.file,
-              declarationName,
-              undefined,
-              space,
-              symbolsByFile,
-              scopeIndex.scopeParents.get(resolved.file),
-              scopeIndex.namespaceGroups.get(resolved.file),
-            )
-          : null;
-        // An exported alias reaches the declaration, so only a declaration
-        // published under its own name has to be exported, and its merged
-        // group is what carries the modifier.
-        if (
-          published?.status === "found" &&
-          (isNamespaceGroupExported(
-            resolved.file,
+        return symbol
+          ? {
+              status: "resolved",
+              file: exportedFile,
+              symbol,
+              kind: "imported",
+            }
+          : { status: "provider-only", file: exportedFile };
+      }
+      const published = findNamespaceRoot(
+        exportedFile,
+        declarationName,
+        undefined,
+        space,
+        symbolsByFile,
+        scopeIndex.scopeParents.get(exportedFile),
+        scopeIndex.namespaceGroups.get(exportedFile),
+      );
+      // `export { Internal as API }` publishes the declaration under another
+      // name, so only a declaration published under its own name has to be
+      // exported, and its merged group is what carries the modifier.
+      const publishedByAlias =
+        exportGraph.localNames.get(exportedFile)?.get(declarationName) !==
+        declarationName;
+      if (
+        published.status === "found" &&
+        (publishedByAlias ||
+          isNamespaceGroupExported(
+            exportedFile,
             published.symbol,
             (path) => symbolsByFile.get(path),
             scopeIndex.namespaceGroupByDeclaration,
-          ) ||
-            declarationName !== resolved.name)
-        ) {
-          namespace = published.symbol;
-          file = resolved.file;
-          kind = "imported";
-        }
+          ))
+      ) {
+        namespace = published.symbol;
+        file = exportedFile;
+        kind = "imported";
       }
     }
   }
@@ -617,8 +582,7 @@ function resolveHeritageRow(
   },
   importsByFile: Map<string, Map<string, ImportSpec>>,
   depsByFile: Map<string, Map<string, string>>,
-  exportLocalNamesByFile: Map<string, Map<string, string>>,
-  reExportsByFile: Map<string, Map<string, ReExportEntry>>,
+  exportGraph: ExportGraph,
 ): TypeHeritageRow {
   if (row.base_qualified_name === "(expression)") {
     return row;
@@ -634,8 +598,7 @@ function resolveHeritageRow(
       scopeIndex,
       importsByFile,
       depsByFile,
-      exportLocalNamesByFile,
-      reExportsByFile,
+      exportGraph,
     );
     if (qualified.status === "provider-only") {
       // The provider changed under a resolved row (`API` stopped being
@@ -685,56 +648,18 @@ function resolveHeritageRow(
   if (imp && imp.imported_name !== "*") {
     const targetFile = depsByFile.get(row.child_file_path)?.get(imp.source);
     if (targetFile) {
-      const exportName =
-        imp.imported_name === "default" ? "default" : imp.imported_name;
-      if (exportsName(exportLocalNamesByFile, targetFile, exportName)) {
-        const resolved = followReExportChain(
-          targetFile,
-          exportName,
-          reExportsByFile,
-        );
-        // A broken re-export publishes nothing: `export { Base } from
-        // "./provider"` whose provider no longer resolves does not make the
-        // barrel's own private `Base` the export. The barrel stays the
-        // provider file so its next edit re-resolves the row.
-        if (!resolved) {
-          return {
-            ...row,
-            base_file_path: targetFile,
-            base_symbol_id: null,
-            resolution_kind: "imported",
-          };
-        }
-        // The chain's terminal file — not the barrel the consumer imports —
-        // has to still publish the name. Then `export { InternalBase as API }`
-        // exports the declaration under the alias, so the symbol lives under
-        // the declaration name; a default export keeps its `default` name.
-        const declarationName = publishedDeclarationName(
-          exportLocalNamesByFile,
-          resolved.file,
-          resolved.name,
-        );
-        const sym =
-          declarationName === null
-            ? null
-            : declarationName === "default"
-              ? selectDefaultBase(resolved.file, space, defaultExportByFile)
-              : selectBaseSymbol(
-                  symbolsByFile.get(resolved.file)?.get(declarationName) ?? [],
-                  space,
-                );
-        if (sym) {
-          return {
-            ...row,
-            base_file_path: resolved.file,
-            base_symbol_id: sym.id,
-            resolution_kind: "imported",
-          };
-        }
+      const exported = findExport(exportGraph, targetFile, imp.imported_name);
+      const symbol =
+        exported &&
+        selectExportedBase(exported, space, symbolsByFile, defaultExportByFile);
+      const baseFile = symbol
+        ? exported.file
+        : explicitProvider(exportGraph, targetFile, imp.imported_name);
+      if (baseFile) {
         return {
           ...row,
-          base_file_path: resolved.file,
-          base_symbol_id: null,
+          base_file_path: baseFile,
+          base_symbol_id: symbol?.id ?? null,
           resolution_kind: "imported",
         };
       }
@@ -1061,59 +986,10 @@ export function resolveTypeHeritage(
     m.set(r.source, r.resolved_path);
   }
 
-  const exportLocalNamesByFile = new Map<string, Map<string, string>>();
-  const reExportsByFile = new Map<string, Map<string, ReExportEntry>>();
-  const exportRows = fileScope
-    ? selectIn<{
-        file_path: string;
-        name: string;
-        is_re_export: number;
-        re_export_source: string | null;
-        re_export_resolved_path: string | null;
-        re_export_imported_name: string | null;
-      }>(
-        db,
-        "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports WHERE file_path IN",
-        fileScope.exportFiles,
-      )
-    : db
-        .query<{
-          file_path: string;
-          name: string;
-          is_re_export: number;
-          re_export_source: string | null;
-          re_export_resolved_path: string | null;
-          re_export_imported_name: string | null;
-        }>(
-          "SELECT file_path, name, is_re_export, re_export_source, re_export_resolved_path, re_export_imported_name FROM exports",
-        )
-        .all();
-  for (const r of exportRows) {
-    let s = exportLocalNamesByFile.get(r.file_path);
-    if (!s) {
-      s = new Map();
-      exportLocalNamesByFile.set(r.file_path, s);
-    }
-    // A local export alias (`export { Internal as API }`, `export default
-    // Internal`) publishes the declaration under the exported name.
-    s.set(
-      r.name,
-      r.is_re_export === 0 && r.re_export_imported_name
-        ? r.re_export_imported_name
-        : r.name,
-    );
-    if (r.is_re_export === 1 && r.re_export_source) {
-      let re = reExportsByFile.get(r.file_path);
-      if (!re) {
-        re = new Map();
-        reExportsByFile.set(r.file_path, re);
-      }
-      re.set(r.name, {
-        target: r.re_export_resolved_path,
-        imported_name: r.re_export_imported_name ?? r.name,
-      });
-    }
-  }
+  const exportGraph = loadExportGraph(db, false, undefined, undefined, {
+    paths: fileScope?.exportFiles,
+    resolveModuleNamespaces: true,
+  });
 
   return rows.map((row) =>
     resolveHeritageRow(
@@ -1123,8 +999,7 @@ export function resolveTypeHeritage(
       { scopeParents, namespaceGroups, namespaceGroupByDeclaration },
       importsByFile,
       depsByFile,
-      exportLocalNamesByFile,
-      reExportsByFile,
+      exportGraph,
     ),
   );
 }

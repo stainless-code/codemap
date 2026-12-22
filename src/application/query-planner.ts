@@ -278,7 +278,8 @@ function buildFilePlan(
         if (db !== undefined) {
           if (scope === "importers") {
             const depth = planDepth(plan, params);
-            for (const file of reverseDependencyClosure(db, walkSeeds, depth)) {
+            const closure = reverseDependencyClosure(db, walkSeeds, depth);
+            for (const file of closure.keys()) {
               // The walk returns its seeds too; a gone anchor is a read path,
               // not a file a scoped index can write.
               if (goneSet.has(file)) continue;
@@ -1070,15 +1071,15 @@ function addIndexNeighbours(
  * `seeds`, within `depth` hops — the walk `affected-tests` performs. Breadth
  * first in JS (one `IN` query per level) rather than a recursive CTE. It keeps
  * each file once; the recipe's SQL keeps one row per file and depth. Both reach
- * the same files within the depth cap.
+ * the same files within the depth cap. Returns each file's shortest depth.
  */
-function reverseDependencyClosure(
+export function reverseDependencyClosure(
   db: CodemapDatabase,
   seeds: readonly string[],
   depth: number,
-): Set<string> {
-  const seen = new Set(seeds);
-  let frontier = [...seen];
+): Map<string, number> {
+  const seen = new Map(seeds.map((seed) => [seed, 0]));
+  let frontier = [...seen.keys()];
   for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
     const next: string[] = [];
     for (const chunk of chunked(frontier, 500)) {
@@ -1090,7 +1091,7 @@ function reverseDependencyClosure(
         .all(...chunk);
       for (const row of rows) {
         if (seen.has(row.from_path)) continue;
-        seen.add(row.from_path);
+        seen.set(row.from_path, hop + 1);
         next.push(row.from_path);
       }
     }

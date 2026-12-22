@@ -232,7 +232,7 @@ function hasFilePlanTables(db: CodemapDatabase): boolean {
  * "no rows yet" shape; a read that fails throws, because reporting `full` over
  * a database the probe could not read describes neither the write nor the file.
  */
-function readCoverageAt(databasePath: string): IndexCoverage {
+export function readCoverageAt(databasePath: string): IndexCoverage {
   if (!existsSync(databasePath)) {
     return {
       coverage: "full",

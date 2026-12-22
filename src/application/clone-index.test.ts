@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -106,6 +107,21 @@ function cloneRecipeRows(db: CodemapDatabase) {
 
 function countRows(db: CodemapDatabase, table: string): number {
   return db.query<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table}`).get()!.c;
+}
+
+function cloneSnapshot(db: CodemapDatabase) {
+  return {
+    groups: db
+      .query(
+        "SELECT id, mode, token_length, instance_count FROM clone_groups ORDER BY id",
+      )
+      .all(),
+    instances: db
+      .query(
+        "SELECT id, group_id, file_path, line_start, line_end, token_start, token_length FROM clone_instances ORDER BY id",
+      )
+      .all(),
+  };
 }
 
 describe("clone detection is opt-in", () => {
@@ -240,6 +256,66 @@ describe("clone detection is opt-in", () => {
       expect(countRows(db, "clone_groups")).toBe(0);
       expect(countRows(db, "clone_instances")).toBe(0);
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("matches a fresh full index after copying, renaming, swapping and deleting files incrementally", async () => {
+    const config: CodemapUserConfig = {
+      include: ["**/*.ts"],
+      clones: { enabled: true },
+    };
+    const root = makeRoot({
+      "a.ts": FILE_A,
+      "b.ts": FILE_B,
+      "c.ts": "export const c = 1;\n",
+    });
+    const incremental = await indexRoot(root, config);
+    const fullDb = openCodemapDatabase(":memory:");
+    try {
+      await runCodemapIndex(fullDb, { mode: "full", quiet: true });
+      const sync = async (label: string) => {
+        const incrementalResult = await runCodemapIndex(incremental.db, {
+          mode: "incremental",
+          quiet: true,
+        });
+        expect(incrementalResult.mode, label).toBe("incremental");
+        const fullResult = await runCodemapIndex(fullDb, {
+          mode: "full",
+          quiet: true,
+        });
+        expect(fullResult.mode, label).toBe("full");
+        expect(cloneSnapshot(incremental.db), label).toEqual(
+          cloneSnapshot(fullDb),
+        );
+      };
+
+      writeFileSync(join(root, "d.ts"), FILE_A);
+      await sync("copy");
+      expect(
+        cloneRecipeRows(incremental.db).map((row) => row.file_path),
+      ).toContain("d.ts");
+
+      renameSync(join(root, "b.ts"), join(root, "e.ts"));
+      await sync("rename");
+      expect(cloneRecipeRows(incremental.db).map((r) => r.file_path)).toContain(
+        "e.ts",
+      );
+
+      const a = readFileSync(join(root, "a.ts"));
+      const c = readFileSync(join(root, "c.ts"));
+      writeFileSync(join(root, "a.ts"), c);
+      writeFileSync(join(root, "c.ts"), a);
+      await sync("swap");
+      expect(
+        cloneRecipeRows(incremental.db).map((row) => row.file_path),
+      ).toContain("c.ts");
+
+      rmSync(join(root, "c.ts"));
+      await sync("delete");
+    } finally {
+      incremental.close();
+      closeQuietly(fullDb);
       rmSync(root, { recursive: true, force: true });
     }
   });
