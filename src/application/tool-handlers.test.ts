@@ -17,6 +17,7 @@ import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, insertFile, openDb, setMeta } from "../db";
 import { upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
+import { configureResolver } from "../resolver";
 import { getDatabasePath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { gitSpawnEnv } from "./audit-worktree";
@@ -738,45 +739,7 @@ describe("handleApply", () => {
       'import * as L from "./lib";\nexport const b = L!.fn();\n';
     writeFileSync(join(realRoot, "src", "lib.ts"), libSource, "utf8");
     writeFileSync(join(realRoot, "src", "use.ts"), useSource, "utf8");
-    const db = openDb();
-    try {
-      db.run(
-        "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/lib.ts', ?, 40, 3, 'typescript', 1, 1)",
-        [hashContent(libSource)],
-      );
-      db.run(
-        "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/use.ts', ?, 45, 2, 'typescript', 1, 1)",
-        [hashContent(useSource)],
-      );
-      db.run(
-        "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, name_column_start) VALUES ('src/lib.ts', 'fn', 'function', 1, 3, 'fn()', 1, 0, 16)",
-      );
-      db.run(
-        "INSERT INTO imports (file_path, source, kind, resolved_path, specifiers, line_number) VALUES ('src/use.ts', './lib', 'import', 'src/lib.ts', 'L', 1)",
-      );
-      const importId = db
-        .query<{ id: number }>("SELECT last_insert_rowid() AS id")
-        .get()!.id;
-      db.run(
-        "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, local_name, kind) VALUES ('src/use.ts', ?, './lib', 1, 12, 13, '*', 'L', 'namespace')",
-        [importId],
-      );
-      db.run(
-        "INSERT INTO \"references\" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member) VALUES ('src/use.ts', 'L', 2, 17, 18, 'value', 0, 0, 0)",
-      );
-      const receiverId = db
-        .query<{ id: number }>("SELECT last_insert_rowid() AS id")
-        .get()!.id;
-      db.run(
-        "INSERT INTO \"references\" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member) VALUES ('src/use.ts', 'fn', 2, 20, 22, 'member', 0, 0, 0)",
-      );
-      db.run(
-        "INSERT INTO bindings (reference_id, resolved_symbol_id, resolution_kind, is_external) VALUES (?, NULL, 'imported', 0)",
-        [receiverId],
-      );
-    } finally {
-      closeDb(db);
-    }
+    configureResolver(realRoot, null);
     const result = await handleApply(
       {
         recipe: "rename-preview",
