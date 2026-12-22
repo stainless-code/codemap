@@ -1,5 +1,6 @@
 import { getMeta, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
+import { readGitTree } from "./git-tree";
 import {
   getChangedFiles,
   getCurrentCommit,
@@ -8,6 +9,7 @@ import {
 import type { IndexContext } from "./index-engine";
 import {
   computeIndexFingerprint,
+  computeResolverInputFingerprint,
   readIndexFingerprint,
 } from "./index-fingerprint";
 
@@ -29,9 +31,12 @@ export function inspectIndex(
   }
 
   const previous = readIndexFingerprint(db);
+  const tree =
+    getMeta(db, "last_indexed_commit") === "" ? undefined : readGitTree(config);
   const current = computeIndexFingerprint(
     config,
-    getCurrentCommit(config.root),
+    tree?.head ?? getCurrentCommit(config.root),
+    computeResolverInputFingerprint(config, tree),
   );
   // Resolver inputs — the configured tsconfig, every file it `extends`, and
   // every in-root and ancestor package.json — live in `extraction`. Any refresh
@@ -40,7 +45,7 @@ export function inspectIndex(
   // persisted.
   if (previous?.extraction !== current.extraction) return "full";
 
-  const diff = getChangedFiles(db, config);
+  const diff = getChangedFiles(db, config, tree);
   if (diff === null) return "full";
   if (
     previous.boundaries !== current.boundaries ||

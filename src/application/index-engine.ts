@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { Stats } from "node:fs";
-import { extname, isAbsolute, join, normalize, sep } from "node:path";
+import { isAbsolute, join, normalize, sep } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -91,6 +91,13 @@ import {
 import { persistModuleCycles } from "./cycles-engine";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
+import {
+  GIT_PATH_BUFFER_BYTES,
+  extensionMatcher,
+  isRegularFile,
+  readGitTree,
+} from "./git-tree";
+import type { GitTree } from "./git-tree";
 import {
   persistTypeHeritageResolution,
   resolveTypeHeritage,
@@ -251,9 +258,6 @@ function persistTierSubstrate(
     insertJsdocTags(db, relPath, data.jsdocTags, symbolIdFloor);
 }
 
-/** Cap for Git plumbing output (a 100k-file tree is ~5 MB of NUL-separated paths). */
-const GIT_PATH_BUFFER_BYTES = 64 * 1024 * 1024;
-
 /**
  * Every path Git considers part of the project: tracked plus untracked files,
  * minus everything `.gitignore` excludes. `undefined` when `root` is not a Git
@@ -283,24 +287,6 @@ function listGitFiles(root: string): Set<string> | undefined {
   }
   throw (
     result.error ?? new Error(`git ls-files failed: ${result.stderr.trim()}`)
-  );
-}
-
-/** Subset of `paths` that `.gitignore` excludes, in one `git check-ignore` call. */
-function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
-  if (paths.size === 0) return new Set();
-  const result = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-    input: [...paths].join("\0") + "\0",
-    maxBuffer: GIT_PATH_BUFFER_BYTES,
-  });
-  if (result.status === 1) return new Set();
-  if (result.status === 0)
-    return new Set(result.stdout.split("\0").filter(Boolean));
-  throw (
-    result.error ??
-    new Error(`git check-ignore failed: ${result.stderr.trim()}`)
   );
 }
 
@@ -347,6 +333,26 @@ export function collectFiles({
   return [...new Set(files)].sort();
 }
 
+/** The files {@link collectFiles} finds and `indexed` lacks, mostly without a walk. */
+function findNewFiles(
+  config: ResolvedCodemapConfig,
+  tree: GitTree,
+  indexed: ReadonlyMap<string, string>,
+): string[] {
+  const { root, include, excludeDirNames } = config;
+  const isIncluded = extensionMatcher(include);
+  if (isIncluded === undefined) {
+    return collectFiles({ config }).filter((path) => !indexed.has(path));
+  }
+  return [...tree.files].filter(
+    (path) =>
+      !indexed.has(path) &&
+      isIncluded(path) &&
+      !isPathExcluded(path, excludeDirNames) &&
+      isRegularFile(root, path),
+  );
+}
+
 /** Reused between {@link getChangedFiles} and {@link indexFiles} so the incremental path reads + hashes each file once, not twice. */
 export type ChangedSourceCache = Map<string, { source: string; hash: string }>;
 
@@ -372,10 +378,12 @@ function persistDynamicImports(
 // Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
 // history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
 // since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
+// Pass the `tree` a caller already read, so that one run asks Git once.
 // Filter to extensions we index and check for indexed paths that disappeared.
 export function getChangedFiles(
   db: CodemapDatabase,
   config?: ResolvedCodemapConfig,
+  tree?: GitTree,
 ): {
   changed: string[];
   deleted: string[];
@@ -398,57 +406,49 @@ export function getChangedFiles(
       if (getCurrentCommit(root) !== "") return null;
       snapshotPaths = new Set(collectFiles({ config: resolved }));
     } else {
-      const isAncestor = spawnSync(
-        "git",
-        ["merge-base", "--is-ancestor", lastCommit, "HEAD"],
-        {
-          cwd: root,
-        },
-      );
-      if (isAncestor.status !== 0) return null;
+      tree ??= readGitTree(resolved);
+      if (tree === undefined) return null;
+      if (tree.head !== lastCommit) {
+        const isAncestor = spawnSync(
+          "git",
+          ["merge-base", "--is-ancestor", lastCommit, tree.head],
+          {
+            cwd: root,
+          },
+        );
+        if (isAncestor.status !== 0) return null;
 
-      const diffResult = spawnSync(
-        "git",
-        ["diff", "--name-status", "-z", "--no-renames", `${lastCommit}..HEAD`],
-        {
-          cwd: root,
-        },
-      );
-      const statusResult = spawnSync(
-        "git",
-        [
-          "status",
-          "--porcelain",
-          "-z",
-          "--no-renames",
-          "--untracked-files=all",
-        ],
-        {
-          cwd: root,
-          maxBuffer: GIT_PATH_BUFFER_BYTES,
-        },
-      );
-      if (diffResult.status !== 0 || statusResult.status !== 0) return null;
+        const diffResult = spawnSync(
+          "git",
+          [
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            "--relative",
+            `${lastCommit}..${tree.head}`,
+          ],
+          {
+            cwd: root,
+            maxBuffer: GIT_PATH_BUFFER_BYTES,
+          },
+        );
+        if (diffResult.status !== 0) return null;
 
-      // --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
-      const diffRecords = diffResult.stdout
-        .toString()
-        .split("\0")
-        .filter(Boolean);
-      for (let i = 0; i < diffRecords.length; i += 2) {
-        const status = diffRecords[i];
-        const path = diffRecords[i + 1];
-        if (path === undefined) continue;
-        if (status === "D") diffDeletedFromCommit.push(path);
-        else diffFiles.push(path);
+        // --name-status -z records are STATUS NUL path NUL pairs (paths unquoted).
+        const diffRecords = diffResult.stdout
+          .toString()
+          .split("\0")
+          .filter(Boolean);
+        for (let i = 0; i < diffRecords.length; i += 2) {
+          const status = diffRecords[i];
+          const path = diffRecords[i + 1];
+          if (path === undefined) continue;
+          if (status === "D") diffDeletedFromCommit.push(path);
+          else diffFiles.push(path);
+        }
       }
-      // Porcelain -z records are NUL-terminated; paths are unquoted (no C-style quoting).
-      const statusFiles = statusResult.stdout
-        .toString()
-        .split("\0")
-        .filter(Boolean)
-        .map((line: string) => line.slice(3));
-      diffFiles = diffFiles.concat(statusFiles);
+      diffFiles = diffFiles.concat(tree.dirty);
     }
     const indexedFiles = db
       .query<{
@@ -465,6 +465,7 @@ export function getChangedFiles(
       DEFAULT_INCLUDE_PATTERNS.every(
         (pattern, i) => resolved.include[i] === pattern,
       );
+    const isIncluded = extensionMatcher(resolved.include);
     const candidates =
       snapshotPaths ??
       new Set(
@@ -472,44 +473,24 @@ export function getChangedFiles(
           if (isPathExcluded(path, excludeDirNames)) return false;
           return (
             existingHashes.has(path) ||
-            (defaultIncludes && extname(path).toLowerCase() in LANG_MAP)
+            (defaultIncludes && isIncluded?.(path.toLowerCase()) === true)
           );
         }),
       );
 
-    const globSafeCandidates = new Set<string>();
-    if (snapshotPaths === undefined) {
+    const safeDirs = new Set<string>();
+    const statSafe = (path: string): Stats | null =>
+      indexablePathStat(root, path, safeDirs);
+    const ignored = new Set<string>();
+    if (tree !== undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
-      for (const path of collectFiles({ config: resolved })) {
-        if (!existingHashes.has(path)) {
-          candidates.add(path);
-          globSafeCandidates.add(path);
-        }
+      for (const path of findNewFiles(resolved, tree, existingHashes)) {
+        candidates.add(path);
       }
-    }
-    const safeDirs = new Set<string>();
-    const statCache = new Map<string, Stats | null>();
-    const statSafe = (path: string): Stats | null => {
-      if (!statCache.has(path)) {
-        statCache.set(path, indexablePathStat(root, path, safeDirs));
+      for (const path of [...existingHashes.keys(), ...candidates]) {
+        if (!tree.files.has(path)) ignored.add(path);
       }
-      return statCache.get(path) ?? null;
-    };
-    let ignored: Set<string>;
-    if (snapshotPaths !== undefined) {
-      ignored = new Set();
-    } else {
-      const ignoreInput = new Set<string>();
-      for (const path of existingHashes.keys()) {
-        if (statSafe(path) !== null) ignoreInput.add(path);
-      }
-      for (const path of candidates) {
-        if (globSafeCandidates.has(path) || statSafe(path) !== null) {
-          ignoreInput.add(path);
-        }
-      }
-      ignored = getGitIgnoredPaths(root, ignoreInput);
     }
     const changed: string[] = [];
     const deleted = new Set(diffDeletedFromCommit);
@@ -544,11 +525,7 @@ export function getChangedFiles(
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
-      if (
-        snapshotPaths === undefined &&
-        !globSafeCandidates.has(f) &&
-        statSafe(f) === null
-      ) {
+      if (snapshotPaths === undefined && statSafe(f) === null) {
         deleted.add(f);
         continue;
       }
@@ -742,6 +719,11 @@ function resolveIndexedReExport(
   return target && indexedPaths.has(target) ? target : null;
 }
 
+/**
+ * The caller opens the transaction. A nested one would be a savepoint, and
+ * while that is open SQLite takes milliseconds for each JSX element, because
+ * their table references itself.
+ */
 function insertParsedResults(
   db: CodemapDatabase,
   results: ParsedFile[],
@@ -750,7 +732,7 @@ function insertParsedResults(
 ) {
   let indexed = 0;
 
-  const transaction = db.transaction(() => {
+  const insertAll = () => {
     for (const parsed of results) {
       if (parsed.error) {
         reportParseError(stateDir, parsed.relPath, "file read failed");
@@ -935,9 +917,9 @@ function insertParsedResults(
 
       indexed++;
     }
-  });
+  };
 
-  transaction();
+  insertAll();
   return indexed;
 }
 
@@ -1075,7 +1057,9 @@ export async function indexFiles(
         .slice(0, 10);
     }
     const insertStart = performance.now();
-    indexed = insertParsedResults(db, results, indexedPaths, context);
+    indexed = db.transaction(() =>
+      insertParsedResults(db, results, indexedPaths, context),
+    )();
     insertMs = performance.now() - insertStart;
     heritageScopePaths = undefined;
   } else {
