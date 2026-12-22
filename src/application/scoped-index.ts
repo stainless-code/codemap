@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { getCodemapConfig, getDatabasePath } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
-import { readIndexCoverage } from "./index-coverage";
+import { hasIndexTables, readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { withCompleteIndex } from "./index-guard";
@@ -270,6 +270,17 @@ function hasFilePlanTables(db: CodemapDatabase): boolean {
       .map((row) => row.name),
   );
   return FILE_PLAN_TABLES.every((table) => present.has(table));
+}
+
+/** Opening a missing database leaves an empty file behind, which is no index. */
+export function hasIndexAt(databasePath: string): boolean {
+  if (!existsSync(databasePath)) return false;
+  const db = openCodemapDatabase(databasePath, true);
+  try {
+    return hasIndexTables(db);
+  } finally {
+    db.close();
+  }
 }
 
 /**
