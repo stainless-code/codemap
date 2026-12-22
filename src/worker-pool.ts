@@ -248,6 +248,9 @@ function createCssProcessSession(): ParseWorkerSession {
       const proc = (child ??= fork(NODE_WORKER_PATH, {
         execArgv: [],
         stdio: ["ignore", "ignore", "ignore", "ipc"],
+        // An editor starts the MCP server without a console, so on Windows the
+        // child would open a window of its own.
+        windowsHide: true,
       }));
       return new Promise<WorkerOutput>((resolve, reject) => {
         const settle = (finish: () => void, stop: boolean): void => {
