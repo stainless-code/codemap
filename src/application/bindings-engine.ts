@@ -833,6 +833,30 @@ export function resolveNamespaceValueMember(
   );
 }
 
+function isModuleSignature(symbol: IndexedSymbol): boolean {
+  return (
+    symbol.kind === "function" &&
+    symbol.body_line_count == null &&
+    symbol.scope_local_id === 0
+  );
+}
+
+export function mergedNamespaceOfSignature(
+  ctx: BindingIndexContext,
+  symbol: IndexedSymbol,
+): IndexedSymbol | undefined {
+  if (!isModuleSignature(symbol)) return undefined;
+  return ctx
+    .symbolsInFile(symbol.file_path)
+    ?.get(symbol.name)
+    ?.find(
+      (candidate) =>
+        candidate.kind === "namespace" &&
+        candidate.scope_local_id === 0 &&
+        !candidate.globalAugmentation,
+    );
+}
+
 interface ImportSpec {
   source: string;
   imported_name: string;
@@ -1511,6 +1535,7 @@ function resolveOne(
         ctx,
         targetFile,
         imp.imported_name,
+        ref.kind,
       );
       if (exported) {
         return {
@@ -1564,6 +1589,7 @@ export function resolveExportedSymbol(
   ctx: BindingIndexContext,
   targetFile: string,
   exportName: string,
+  kind: ReferenceRow["kind"] = "value",
 ): { symbol: SymbolEntry | undefined; reExported: boolean } | null {
   const { exportGraph, symbolsInFile } = ctx;
   exportGraph.loadFile(targetFile);
@@ -1581,9 +1607,16 @@ export function resolveExportedSymbol(
     : localName !== undefined
       ? symbolsInFile(targetFile)
       : undefined;
-  const symbol = targetSymbols
-    ?.get(resolved?.to_name ?? localName ?? exportName)
-    ?.find((entry) => entry.scope_local_id === 0);
+  const declarations = targetSymbols?.get(
+    resolved?.to_name ?? localName ?? exportName,
+  );
+  const first = declarations?.find((entry) => entry.scope_local_id === 0);
+  const symbol =
+    kind === "type" && first && isModuleSignature(first)
+      ? (declarations?.find(
+          (entry) => entry.scope_local_id === 0 && !isModuleSignature(entry),
+        ) ?? first)
+      : first;
   return { symbol, reExported: resolved !== null };
 }
 
