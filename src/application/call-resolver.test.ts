@@ -1,20 +1,19 @@
 import { describe, expect, it } from "bun:test";
 
 import {
-  createIndexes,
   createTables,
   getMeta,
   insertCalls,
   insertExports,
   insertFile,
   insertImportsWithSpecifiers,
+  insertReferences,
   insertScopes,
   insertSymbols,
 } from "../db";
 import type { SymbolRow } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
-  CALL_SCOPE_SQL,
   calleeBindingName,
   META_UNRESOLVED_CALLS_RESIDUAL as META_KEY,
   resolveCalls,
@@ -768,18 +767,107 @@ describe("scopeLocalIdForLine", () => {
   });
 });
 
-it("looks up a call's scope by file and line on a database without statistics", () => {
+it("disambiguates same-line scopes by the call token's reference (minified layout)", () => {
   const db = freshDb();
   try {
-    createIndexes(db);
-    const plan = db
-      .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${CALL_SCOPE_SQL}`)
-      .all("a.ts", 1, 1, "value");
-    expect(plan.map((step) => step.detail)).toEqual([
-      expect.stringContaining(
-        "idx_references_file (file_path=? AND line_start=?)",
-      ),
+    seedFile(db, "src/min.ts");
+    // Two functions on one line, each with its own `helper` local; only the
+    // reference at the call token's column says which scope a call is in.
+    insertScopes(db, [
+      {
+        file_path: "src/min.ts",
+        local_id: 0,
+        kind: "module",
+        parent_local_id: null,
+        line_start: 1,
+        line_end: 1,
+        owner_symbol_name: null,
+      },
+      {
+        file_path: "src/min.ts",
+        local_id: 1,
+        kind: "function",
+        parent_local_id: 0,
+        line_start: 1,
+        line_end: 1,
+        owner_symbol_name: "first",
+      },
+      {
+        file_path: "src/min.ts",
+        local_id: 2,
+        kind: "function",
+        parent_local_id: 0,
+        line_start: 1,
+        line_end: 1,
+        owner_symbol_name: "second",
+      },
     ]);
+    insertSymbols(db, [
+      sym("src/min.ts", "first", "function", { scope_local_id: 0 }),
+      sym("src/min.ts", "second", "function", { scope_local_id: 0 }),
+      sym("src/min.ts", "helper", "function", { scope_local_id: 1 }),
+      sym("src/min.ts", "helper", "function", { scope_local_id: 2 }),
+    ]);
+    insertReferences(db, [
+      {
+        file_path: "src/min.ts",
+        name: "helper",
+        line_start: 1,
+        column_start: 20,
+        column_end: 26,
+        kind: "value",
+        scope_local_id: 1,
+        is_write: 0,
+      },
+      {
+        file_path: "src/min.ts",
+        name: "helper",
+        line_start: 1,
+        column_start: 60,
+        column_end: 66,
+        kind: "value",
+        scope_local_id: 2,
+        is_write: 0,
+      },
+    ]);
+    insertCalls(db, [
+      {
+        file_path: "src/min.ts",
+        caller_name: "first",
+        caller_scope: "first",
+        callee_name: "helper",
+        line_start: 1,
+        column_start: 20,
+        column_end: 26,
+        is_method_call: 0,
+      },
+      {
+        file_path: "src/min.ts",
+        caller_name: "second",
+        caller_scope: "second",
+        callee_name: "helper",
+        line_start: 1,
+        column_start: 60,
+        column_end: 66,
+        is_method_call: 0,
+      },
+    ]);
+    const stats = resolveCalls(db);
+    expect(stats).toEqual({ total: 2, resolved: 2, unresolved: 0 });
+    const rows = db
+      .query<{ id: number; callee_symbol_id: number }>(
+        "SELECT id, callee_symbol_id FROM calls ORDER BY id",
+      )
+      .all();
+    const scopeOf = (id: number) =>
+      (
+        db
+          .query<{ scope_local_id: number }>(
+            "SELECT scope_local_id FROM symbols WHERE id = ?",
+          )
+          .get(id) as { scope_local_id: number }
+      ).scope_local_id;
+    expect(rows.map((r) => scopeOf(r.callee_symbol_id))).toEqual([1, 2]);
   } finally {
     db.close();
   }

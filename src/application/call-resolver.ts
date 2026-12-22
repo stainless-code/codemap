@@ -69,32 +69,94 @@ function isCallResolved(
   );
 }
 
-// Unary `+` keeps SQLite off `idx_references_kind`: a full index has no
-// statistics yet, and that index reads every reference of the kind in the file.
-export const CALL_SCOPE_SQL = `SELECT scope_local_id FROM "references"
-  WHERE file_path = ? AND line_start = ? AND column_start = ?
-    AND +kind = ? AND is_write = 0`;
+interface ScopeSpanRow {
+  local_id: number;
+  line_start: number;
+  line_end: number;
+}
 
-function callScopeLocalId(db: CodemapDatabase, call: CallRowDb): number {
-  // The token's reference disambiguates scopes sharing a source line.
-  const ref = db
-    .query<{ scope_local_id: number }>(CALL_SCOPE_SQL)
-    .get(
-      call.file_path,
-      call.line_start,
-      call.column_start,
-      call.is_method_call ? "member" : "value",
+/**
+ * Scope lookup with a single-entry cache: calls arrive grouped by file
+ * (insertion order), so one file's references and scopes serve every
+ * call in it and are dropped when the file changes. This replaces a
+ * database round-trip per call; the old SQL deliberately avoided
+ * `idx_references_kind` (no statistics on a full index, #491), which
+ * made each lookup scan the file's references — quadratic on a
+ * minified file with tens of thousands of calls on one line.
+ */
+class CallScopeLookup {
+  private filePath: string | undefined;
+  private refsByToken = new Map<string, number>();
+  private spans: ScopeSpanRow[] = [];
+
+  constructor(private readonly db: CodemapDatabase) {}
+
+  /** The token's reference disambiguates scopes sharing a source line. */
+  localIdFor(call: CallRowDb): number {
+    if (call.file_path !== this.filePath) this.load(call.file_path);
+    const kind = call.is_method_call ? "member" : "value";
+    const hit = this.refsByToken.get(
+      `${call.line_start}:${call.column_start}:${kind}`,
     );
-  return (
-    ref?.scope_local_id ??
-    scopeLocalIdForLine(db, call.file_path, call.line_start)
-  );
+    if (hit !== undefined) return hit;
+    // Fallback mirrors scopeLocalIdForLine: innermost containing scope.
+    let best: ScopeSpanRow | undefined;
+    for (const span of this.spans) {
+      if (
+        span.line_start > call.line_start ||
+        span.line_end < call.line_start
+      ) {
+        continue;
+      }
+      const spanLen = span.line_end - span.line_start;
+      if (best === undefined) {
+        best = span;
+        continue;
+      }
+      const bestLen = best.line_end - best.line_start;
+      if (
+        spanLen < bestLen ||
+        (spanLen === bestLen && span.local_id > best.local_id)
+      ) {
+        best = span;
+      }
+    }
+    return best?.local_id ?? 0;
+  }
+
+  private load(filePath: string): void {
+    this.filePath = filePath;
+    this.refsByToken = new Map();
+    for (const ref of this.db
+      .query<{
+        line_start: number;
+        column_start: number;
+        kind: string;
+        scope_local_id: number;
+      }>(
+        `SELECT line_start, column_start, kind, scope_local_id FROM "references"
+         WHERE file_path = ? AND is_write = 0 ORDER BY rowid`,
+      )
+      .all(filePath)) {
+      const key = `${ref.line_start}:${ref.column_start}:${ref.kind}`;
+      // First row wins, as the old per-call `.get()` returned the scan's first.
+      if (!this.refsByToken.has(key)) {
+        this.refsByToken.set(key, ref.scope_local_id);
+      }
+    }
+    this.spans = this.db
+      .query<ScopeSpanRow>(
+        "SELECT local_id, line_start, line_end FROM scopes WHERE file_path = ?",
+      )
+      .all(filePath);
+  }
 }
 
 function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
   call: CallRowDb,
+  scopeLookup: CallScopeLookup,
 ): { resolved: boolean; queue: boolean } {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
@@ -114,7 +176,7 @@ function resolveOneCall(
       const binding = resolveNameAtSite(ctx, {
         file_path: call.file_path,
         name: receiver,
-        scope_local_id: callScopeLocalId(db, call),
+        scope_local_id: scopeLookup.localIdFor(call),
       });
       const target =
         imported.resolved_path === undefined
@@ -139,7 +201,7 @@ function resolveOneCall(
     const binding = resolveNameAtSite(ctx, {
       file_path: call.file_path,
       name: receiver,
-      scope_local_id: callScopeLocalId(db, call),
+      scope_local_id: scopeLookup.localIdFor(call),
     });
     const boundSymbol =
       binding.resolved_symbol_id == null
@@ -178,7 +240,7 @@ function resolveOneCall(
   const result = resolveNameAtSite(ctx, {
     file_path: call.file_path,
     name: bindingName,
-    scope_local_id: callScopeLocalId(db, call),
+    scope_local_id: scopeLookup.localIdFor(call),
     kind: "value",
   });
 
@@ -244,8 +306,9 @@ function resolveCallsInTransaction(
   const unresolvedRows: UnresolvedCallRow[] = [];
   let resolved = 0;
 
+  const scopeLookup = new CallScopeLookup(db);
   for (const call of calls) {
-    const { resolved: ok, queue } = resolveOneCall(ctx, db, call);
+    const { resolved: ok, queue } = resolveOneCall(ctx, db, call, scopeLookup);
     if (ok) {
       resolved++;
     } else if (queue) {
