@@ -83,7 +83,7 @@ export interface IndexPerformanceReport {
   total_ms: number;
   /**
    * Highest resident memory during each phase: this process with its worker
-   * threads, plus its child processes. 0 for a phase that did not run.
+   * threads, plus its child processes where `ps` is usable. 0 for a phase that did not run.
    */
   peak_memory_bytes: Record<IndexPhase, number>;
   /** Up to 10 files with the highest per-file parse time, descending. */

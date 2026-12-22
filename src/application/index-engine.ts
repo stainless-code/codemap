@@ -1260,12 +1260,14 @@ export async function indexFiles(
       for (const parsed of parsedResults) {
         deleteFileData(db, parsed.relPath);
       }
+      phases?.enter("insert");
       const inserted = insertParsedResults(
         db,
         parsedResults,
         indexedPaths,
         context,
       );
+      phases?.enter("other");
       indexed += inserted.indexed;
       unreadable.push(...inserted.unreadable);
       return fileSetChanged

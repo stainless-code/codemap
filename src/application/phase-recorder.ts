@@ -94,6 +94,10 @@ export class PhaseRecorder {
   #since = performance.now();
   #reportPath = process.env.CODEMAP_PERFORMANCE_JSON;
 
+  constructor() {
+    this.#writeReport({ unfinished_phase: START_PHASE });
+  }
+
   enter(phase: IndexPhase): void {
     this.#closePhase();
     this.#phase = phase;

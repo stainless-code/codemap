@@ -14,19 +14,23 @@ const WORKER_URL = new URL(
   import.meta.url,
 );
 
+const PS_TIMEOUT_MS = 1000;
+
 /**
  * Resident memory of a process and everything it started, or `undefined` when
- * the system has no POSIX `ps` (Windows, BusyBox) or the process is gone.
+ * the system has no usable `ps` (Windows, BusyBox) or the process is gone.
  */
 export function processTreeBytes(rootPid: number): number | undefined {
   const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,rss="], {
     encoding: "utf8",
+    timeout: PS_TIMEOUT_MS,
   });
   if (ps.status !== 0) return undefined;
   const kilobytes = new Map<number, number>();
   const children = new Map<number, number[]>();
   for (const line of ps.stdout.trim().split("\n")) {
     const [pid, parent, rss] = line.trim().split(/\s+/).map(Number);
+    if (![pid, parent, rss].every(Number.isInteger)) return undefined;
     if (pid === ps.pid) continue;
     kilobytes.set(pid, rss);
     children.set(parent, [...(children.get(parent) ?? []), pid]);
@@ -70,7 +74,7 @@ export function startMemorySampler(slots: number, firstSlot: number) {
     atStart[slot] = Math.max(atStart[slot]!, memory.latest[0]!);
     Atomics.store(memory.slot, 0, slot);
   };
-  memory.latest[0] = ownTreeBytes();
+  memory.latest[0] = process.memoryUsage.rss();
   use(firstSlot);
   const worker = new Worker(WORKER_URL, { workerData: memory });
   worker.unref();
@@ -79,7 +83,7 @@ export function startMemorySampler(slots: number, firstSlot: number) {
     use,
     peak: (slot: number) => Math.max(atStart[slot]!, memory.peaks[slot]!),
     stop(): void {
-      void worker.terminate();
+      worker.terminate().catch(() => {});
     },
   };
 }

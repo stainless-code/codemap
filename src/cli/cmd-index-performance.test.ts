@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -114,26 +115,53 @@ describe("CLI --performance report of a full rebuild", () => {
     expect(out).toMatch(/insert:\s+\d+\s+\d+ MB/);
   }, 60_000);
 
-  it("leaves the unfinished phase in the report when the run is killed", async () => {
-    writeModules(300);
-    rmSync(reportPath);
-    const run = spawn(
-      process.execPath,
-      [indexTs, "--root", root, "--performance", "--full"],
-      {
-        stdio: "ignore",
-        env: { ...process.env, CODEMAP_PERFORMANCE_JSON: reportPath },
-      },
-    );
-    const exited = once(run, "exit");
-    const deadline = Date.now() + 20_000;
-    while (!existsSync(reportPath) && Date.now() < deadline) await Bun.sleep(1);
-    run.kill("SIGKILL");
-    await exited;
+  it.skipIf(process.platform === "win32")(
+    "leaves the unfinished phase in the report when the run is killed",
+    async () => {
+      const tools = join(root, "tools");
+      mkdirSync(tools);
+      writeFileSync(
+        join(tools, "git"),
+        `#!/bin/sh
+case "$*" in
+  ls-files*) while kill -0 "$PPID" 2>/dev/null; do sleep 0.1; done; exit 1 ;;
+esac
+exec "${Bun.which("git")}" "$@"
+`,
+        { mode: 0o755 },
+      );
+      rmSync(reportPath);
+      const run = spawn(
+        process.execPath,
+        [indexTs, "--root", root, "--performance", "--full"],
+        {
+          stdio: "ignore",
+          env: {
+            ...process.env,
+            PATH: `${tools}:${process.env.PATH}`,
+            CODEMAP_PERFORMANCE_JSON: reportPath,
+          },
+        },
+      );
+      const exited = once(run, "exit");
+      const report = () =>
+        existsSync(reportPath) ? readFileSync(reportPath, "utf-8") : "";
+      const deadline = Date.now() + 20_000;
+      while (!report().includes("collect") && Date.now() < deadline) {
+        await Bun.sleep(5);
+      }
+      run.kill("SIGKILL");
+      await exited;
 
-    expect(JSON.parse(readFileSync(reportPath, "utf-8"))).toEqual({
-      unfinished_phase: expect.stringMatching(/^[a-z_]+$/),
-    });
+      expect(JSON.parse(report())).toEqual({ unfinished_phase: "collect" });
+    },
+    60_000,
+  );
+
+  it("counts the inserts of an incremental run as insert", () => {
+    writeModules(300);
+    const incremental = indexWithReport().report as { insert_ms: number };
+    expect(incremental.insert_ms).toBeGreaterThan(0);
   }, 60_000);
 });
 

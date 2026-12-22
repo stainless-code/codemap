@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -45,11 +46,15 @@ console.log("  files:        42");
 }
 
 function measure(...args) {
+  return measureWith({}, ...args);
+}
+
+function measureWith(env, ...args) {
   const out = join(folder, "result.json");
   const result = spawnSync(
     "bun",
     [SCRIPT, join(folder, "project"), "--out", out, ...args],
-    { encoding: "utf8" },
+    { encoding: "utf8", env: { ...process.env, ...env } },
   );
   return {
     status: result.status,
@@ -57,6 +62,13 @@ function measure(...args) {
     stderr: result.stderr,
     runs: () => JSON.parse(readFileSync(out, "utf8")).runs,
   };
+}
+
+function pathWithFake(tool, script) {
+  const tools = join(folder, "tools");
+  mkdirSync(tools);
+  writeFileSync(join(tools, tool), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  return `${tools}:${process.env.PATH}`;
 }
 
 const finished = (parseMs) => `report({
@@ -111,6 +123,44 @@ spawnSync(process.execPath, ["-e", "const b = Buffer.alloc(200 * ${MB}, 1); setT
   60_000,
 );
 
+it.skipIf(process.platform === "win32")(
+  "shows memory that it can't measure as unknown",
+  () => {
+    const build = fakeBuild("old", "report({ parse_ms: 5, total_ms: 9 });");
+
+    const result = measureWith(
+      { PATH: pathWithFake("ps", "exit 1") },
+      ...["--build", build, "--runs", "1"],
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.runs()[0]).not.toHaveProperty("peak_memory_bytes");
+    expect(result.stdout).toMatch(/\*\*Total\*\* \| [\d.]+ s \| – \|/);
+  },
+  60_000,
+);
+
+it("refuses a result file inside the measured folder", () => {
+  const build = fakeBuild("before", finished(2));
+  const out = join(folder, "project", "results", "result.json");
+
+  const result = measure("--build", build, "--out", out);
+
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain("would be indexed");
+  expect(existsSync(join(folder, "order.log"))).toBe(false);
+  expect(existsSync(join(folder, "project", "results"))).toBe(false);
+});
+
+it("shows a phase that took no time before as a change from 0", () => {
+  const before = fakeBuild("before", finished(0));
+  const after = fakeBuild("after", finished(3));
+
+  const result = measure("--build", before, "--build", after, "--runs", "1");
+
+  expect(result.stdout).toMatch(/^\| parse .*\| from 0 \|/m);
+}, 60_000);
+
 it("names the phase in which a run ran out of memory", () => {
   const build = fakeBuild(
     "greedy",
@@ -133,11 +183,34 @@ await new Promise((_, reject) => worker.on("error", reject));`,
   });
 }, 60_000);
 
-it("refuses an unknown repository before it measures anything", () => {
-  const result = spawnSync("bun", [SCRIPT, "no-such-repository"], {
-    encoding: "utf8",
-  });
+it.each(["no-such-repository", "constructor"])(
+  "refuses the unknown repository %s before it measures anything",
+  (name) => {
+    const result = spawnSync("bun", [SCRIPT, name], { encoding: "utf8" });
 
-  expect(result.status).toBe(2);
-  expect(result.stderr).toContain("Unknown repository no-such-repository.");
-});
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(`Unknown repository ${name}.`);
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "says which repository Git could not prepare",
+  () => {
+    const build = fakeBuild("before", finished(2));
+    const env = {
+      ...process.env,
+      PATH: pathWithFake("git", "echo 'fatal: no network' >&2; exit 128"),
+      TMPDIR: folder,
+    };
+
+    const result = spawnSync("bun", [SCRIPT, "webpack", "--build", build], {
+      encoding: "utf8",
+      env,
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      "Could not prepare webpack: git init --quiet failed.\nfatal: no network\n\n",
+    );
+  },
+);

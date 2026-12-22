@@ -240,11 +240,11 @@ bun run measure cal.com --build 0.12.0 --build dist/index.mjs   # compare two bu
 - **Builds:** a built `dist/index.mjs` or a version from npm. With two, the one that goes first alternates.
 - **Output:** a Markdown table for each repository with the median, and the lowest and highest value in brackets. In a single run the phases add up to the total exactly; medians can differ a little. `--out <file>` chooses where the JSON with every run goes.
 - **Total** is the time from the start of the process to its end. `other` is what no phase covers, for example the start of Node and closing the database.
-- **Memory** is the resident memory of codemap and its child processes together, sampled every 100 ms. Worker threads are part of the main process. Memory that two processes share is counted twice, and a peak shorter than 100 ms can be missed.
+- **Memory** is the resident memory of codemap and its child processes together, sampled every 100 ms. Worker threads are part of the main process. Child processes need a usable `ps`, as on macOS and most Linux systems. Without one (Windows, BusyBox) the phases count the main process only, and a build without a memory report shows `–`. Memory that two processes share is counted twice, and a peak shorter than 100 ms can be missed.
 - **Older builds:** up to 0.12.0 the report has no memory and fewer phases. The peak of the whole run is still measured, from outside, and the missing phases are in `other`.
 - **A run that fails** is listed with its reason and phase, for example `out of memory, phase: insert`, and the command ends with exit code 1. Builds up to 0.12.0 can't name the phase.
 - **Shared machine:** `--max-load 10` waits before each run until the load average is below 10. The JSON has the load at the start of each run.
-- **Disk:** clones and indexes need about 10 GB in `codemap-measure` in the temporary folder. The index is deleted after each run; delete the rest yourself.
+- **Disk:** clones and indexes need about 10 GB in `codemap-measure` in the temporary folder. The index is deleted after each run; delete the rest yourself. `--out` must be outside the measured folder, or the next run would index it.
 
 **`churn` is not realistic here.** The clones have one commit, so Git reports every file as added once. In a clone with its full history this phase reads all commits and takes longer.
 

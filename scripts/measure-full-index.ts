@@ -11,7 +11,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cpus, loadavg, release, tmpdir, totalmem, type } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { parseArgs } from "node:util";
 
 import { processTreeBytes } from "../src/memory-sampler";
@@ -81,7 +89,7 @@ interface Run {
   load_average: number;
   files?: number;
   total_ms: number;
-  peak_memory_bytes: number;
+  peak_memory_bytes?: number;
   index_bytes: number;
   phases: Record<string, PhaseCost>;
   failure?: { reason: string; phase: string; stderr: string };
@@ -92,24 +100,32 @@ function usageError(message: string): never {
   process.exit(2);
 }
 
-function capture(command: string[], cwd: string): string {
+function capture(purpose: string, command: string[], cwd: string): string {
   const result = spawnSync(command[0]!, command.slice(1), {
     cwd,
     encoding: "utf8",
     env: { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
   });
   if (result.status !== 0) {
-    throw new Error(
-      `${command.join(" ")} failed: ${result.stderr || result.error?.message}`,
+    console.error(
+      `Could not ${purpose}: ${command.join(" ")} failed.\n${result.stderr || result.error?.message}`,
     );
+    process.exit(1);
   }
   return result.stdout.trim();
 }
 
+function isPinned(name: string): boolean {
+  return Object.hasOwn(REPOSITORIES, name);
+}
+
+function repositoryFolder(name: string): string {
+  return isPinned(name) ? join(WORK_DIR, "repositories", name) : resolve(name);
+}
+
 function prepareRepository(name: string): Repository {
-  const pinned = REPOSITORIES[name];
-  if (pinned === undefined) {
-    const folder = resolve(name);
+  const folder = repositoryFolder(name);
+  if (!isPinned(name)) {
     const head = spawnSync("git", ["rev-parse", "HEAD"], {
       cwd: folder,
       encoding: "utf8",
@@ -120,9 +136,10 @@ function prepareRepository(name: string): Repository {
       commit: head.status === 0 ? head.stdout.trim() : "none",
     };
   }
-  const folder = join(WORK_DIR, "repositories", name);
+  const pinned = REPOSITORIES[name]!;
   mkdirSync(folder, { recursive: true });
-  const git = (...args: string[]) => capture(["git", ...args], folder);
+  const git = (...args: string[]) =>
+    capture(`prepare ${name}`, ["git", ...args], folder);
   git("init", "--quiet");
   const head = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: folder,
@@ -152,6 +169,7 @@ function prepareBuild(spec: string): Build {
     writeFileSync(join(folder, "package.json"), '{ "private": true }\n');
     const firewall = Bun.which("sfw");
     capture(
+      `install codemap ${spec}`,
       [
         ...(firewall ? [firewall] : []),
         "npm",
@@ -195,11 +213,19 @@ function phaseCosts(
     if (phase === undefined || ["total", "run", "other"].includes(phase)) {
       continue;
     }
-    phases[phase] = { ms: Number(value), peak_memory_bytes: peaks?.[phase] };
+    phases[phase] = {
+      ms: Number(value),
+      peak_memory_bytes: peaks?.[phase] || undefined,
+    };
     rest -= Number(value);
   }
-  phases.other = { ms: rest, peak_memory_bytes: peaks?.other };
+  phases.other = { ms: rest, peak_memory_bytes: peaks?.other || undefined };
   return phases;
+}
+
+function highest(values: (number | undefined)[]): number | undefined {
+  const known = values.filter((value) => value !== undefined);
+  return known.length === 0 ? undefined : Math.max(...known);
 }
 
 let stopRun = (): void => {};
@@ -235,9 +261,9 @@ async function measureOnce(build: Build, repository: Repository): Promise<Run> {
       stderr: "pipe",
     },
   );
-  let peak = 0;
+  let peak: number | undefined;
   const sampler = setInterval(() => {
-    peak = Math.max(peak, processTreeBytes(child.pid) ?? 0);
+    peak = highest([peak, processTreeBytes(child.pid)]);
   }, SAMPLE_EVERY_MS);
   const cleanUp = (): void => {
     clearInterval(sampler);
@@ -262,10 +288,10 @@ async function measureOnce(build: Build, repository: Repository): Promise<Run> {
       load_average: Number(load.toFixed(2)),
       files: files === undefined ? undefined : Number(files),
       total_ms: totalMs,
-      peak_memory_bytes: Math.max(
+      peak_memory_bytes: highest([
         peak,
-        ...Object.values(phases).map((phase) => phase.peak_memory_bytes ?? 0),
-      ),
+        ...Object.values(phases).map((phase) => phase.peak_memory_bytes),
+      ]),
       index_bytes: ["index.db", "index.db-wal"]
         .map((file) =>
           statSync(join(stateDir, file), { throwIfNoEntry: false }),
@@ -327,7 +353,9 @@ function change(sides: (number | undefined)[][]): string {
     const known = values.filter((value) => value !== undefined);
     return known.length === 0 ? undefined : median(known);
   });
-  if (!before || after === undefined) return "–";
+  if (before === undefined || after === undefined) return "–";
+  if (before === 0 && after > 0) return "from 0";
+  if (before === 0) return "+0.0%";
   const percent = (after / before - 1) * 100;
   return `${percent < 0 ? "−" : "+"}${Math.abs(percent).toFixed(1)}%`;
 }
@@ -400,6 +428,18 @@ function printTable(runs: Run[], builds: Build[]): void {
   ]);
 }
 
+/** Resolves links also in a path whose last parts don't exist yet. */
+function realPath(path: string): string {
+  return existsSync(path)
+    ? realpathSync(path)
+    : join(realPath(dirname(path)), basename(path));
+}
+
+function isInside(folder: string, path: string): boolean {
+  const way = relative(folder, path);
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
 function positive(name: string, value: string): number {
   const number = Number(value);
   if (!(number > 0)) usageError(`--${name} must be a number above 0.`);
@@ -440,9 +480,7 @@ async function main(): Promise<void> {
   }
   const names =
     positionals.length > 0 ? positionals : Object.keys(REPOSITORIES);
-  const unknown = names.find(
-    (name) => !(name in REPOSITORIES) && !existsSync(name),
-  );
+  const unknown = names.find((name) => !isPinned(name) && !existsSync(name));
   if (unknown !== undefined) usageError(`Unknown repository ${unknown}.`);
 
   const startedAt = new Date().toISOString();
@@ -450,8 +488,17 @@ async function main(): Promise<void> {
     values.out ??
       join(WORK_DIR, `result-${startedAt.replaceAll(/[:.]/g, "-")}.json`),
   );
+  const measured = names.find((name) =>
+    isInside(realPath(repositoryFolder(name)), realPath(out)),
+  );
+  if (measured !== undefined) {
+    usageError(
+      `The result file ${out} is inside ${measured} and would be indexed. Choose another --out.`,
+    );
+  }
   mkdirSync(dirname(out), { recursive: true });
   const builds = specs.map(prepareBuild);
+  const repositories = names.map(prepareRepository);
   const result = {
     started_at: startedAt,
     machine: {
@@ -459,12 +506,11 @@ async function main(): Promise<void> {
       cores: cpus().length,
       memory_bytes: totalmem(),
       system: `${type()} ${release()}`,
-      node: capture(["node", "--version"], REPO_ROOT),
+      node: capture("run Node", ["node", "--version"], REPO_ROOT),
     },
     runs: [] as Run[],
   };
-  for (const name of names) {
-    const repository = prepareRepository(name);
+  for (const repository of repositories) {
     const repositoryRuns: Run[] = [];
     for (let i = 0; i < runs; i++) {
       for (const build of i % 2 === 0 ? builds : builds.toReversed()) {
