@@ -3,9 +3,16 @@
  * `codemap affected` (CLI) and the MCP/HTTP `affected` tool.
  */
 
-import { closeDb, openDb } from "../db";
+import { existsSync } from "node:fs";
+
+import { closeDb, openDb, openReadonlyDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
+import { getDatabasePath } from "../runtime";
+import type { ImpactTermination } from "./impact-engine";
+import { readIndexCoverage } from "./index-coverage";
+import type { IndexCoverage } from "./index-coverage";
 import { executeQuery } from "./query-engine";
+import { reverseDependencyClosure } from "./query-planner";
 import {
   getQueryRecipeActions,
   getQueryRecipeParams,
@@ -16,9 +23,23 @@ import {
   graphEmptyWarning,
   readResolutionCoverage,
 } from "./resolution-coverage";
+import { readCoverageAt } from "./scoped-index";
 
 /** Delimiter for `affected-tests.changed_files` (ASCII RS). */
 export const CHANGED_PATH_DELIM = "\u001e";
+
+/** MCP content-block prefix for the {@link AffectedSummary}. */
+export const AFFECTED_SUMMARY_MCP_PREFIX = "@codemap/affected_summary\n";
+
+/** Whether an `affected` answer is complete. */
+export interface AffectedSummary {
+  tests: number;
+  /** Deepest hop the walk reached, counting every file, not only tests. */
+  max_depth_reached: number;
+  /** `depth` only when a file past `max_depth` was left unvisited. */
+  terminated_by: Extract<ImpactTermination, "depth" | "exhausted">;
+  coverage: IndexCoverage;
+}
 
 export type AffectedTestsFailureKind = "param" | "query" | "internal";
 
@@ -139,6 +160,54 @@ export function executeAffectedTests(opts: {
   try {
     const warning = graphEmptyWarning(readResolutionCoverage(db));
     return warning === null ? { ok: true, rows } : { ok: true, rows, warning };
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+/** `max_depth` of a run: the caller's value, else the recipe's default. */
+export function affectedMaxDepth(maxDepth: number | undefined): number {
+  const declared = getQueryRecipeParams("affected-tests")?.find(
+    (param) => param.name === "max_depth",
+  );
+  return maxDepth ?? Number(declared?.default ?? 50);
+}
+
+/**
+ * Summarize a run {@link executeAffectedTests} answered. The walk goes one hop
+ * past the cap, so a scoped index has to cover that hop too.
+ */
+export function summarizeAffected(opts: {
+  changedPaths: string[];
+  maxDepth?: number | undefined;
+  tests: number;
+}): AffectedSummary {
+  const databasePath = getDatabasePath();
+  // Only an empty change set gets here without an index, and must not create one.
+  if (databasePath !== ":memory:" && !existsSync(databasePath)) {
+    return {
+      tests: opts.tests,
+      max_depth_reached: 0,
+      terminated_by: "exhausted",
+      coverage: readCoverageAt(databasePath),
+    };
+  }
+  const maxDepth = affectedMaxDepth(opts.maxDepth);
+  const db = openReadonlyDb();
+  try {
+    const walk = reverseDependencyClosure(
+      db,
+      normalizeChangedPathList(opts.changedPaths),
+      maxDepth + 1,
+    );
+    let deepest = 0;
+    for (const depth of walk.values()) deepest = Math.max(deepest, depth);
+    return {
+      tests: opts.tests,
+      max_depth_reached: Math.min(deepest, maxDepth),
+      terminated_by: deepest > maxDepth ? "depth" : "exhausted",
+      coverage: readIndexCoverage(db),
+    };
   } finally {
     closeDb(db, { readonly: true });
   }

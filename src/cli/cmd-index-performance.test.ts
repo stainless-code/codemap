@@ -69,6 +69,7 @@ const nothingIndexed = {
   module_cycles_ms: 0,
   re_export_chains_ms: 0,
   heritage_ms: 0,
+  clones_ms: 0,
   total_ms: 0,
   slowest_files: [],
 };
@@ -94,5 +95,28 @@ describe("CLI --performance report when nothing changed", () => {
     const { churn_ms, ...rest } = report as { churn_ms: number };
     expect(rest).toEqual(nothingIndexed);
     expect(churn_ms).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("reports clones_ms above 0 with clones on and 0 with clones off", () => {
+    const shared = `export function shared(orders) {
+  const rows = orders
+    .filter((order) => order.status !== "cancelled")
+    .map((order) => ({ id: order.id, total: order.lines.length }))
+    .filter((row) => row.total > 0);
+  return rows.length;
+}`;
+    for (let i = 0; i < 120; i++) {
+      writeFileSync(
+        join(root, `clone-${i}.ts`),
+        `${shared}\nexport const n${i} = ${i};\n`,
+      );
+    }
+
+    const on = indexWithReport("--full", "--with-clones");
+    expect((on.report as { clones_ms: number }).clones_ms).toBeGreaterThan(0);
+
+    rmSync(reportPath);
+    const off = indexWithReport("--full");
+    expect((off.report as { clones_ms: number }).clones_ms).toBe(0);
   }, 60_000);
 });

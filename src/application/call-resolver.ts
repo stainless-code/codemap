@@ -14,6 +14,7 @@ import {
 } from "../db";
 import {
   loadBindingIndexContext,
+  mergedNamespaceOfSignature,
   resolveExportedSymbol,
   resolveNameAtSite,
   resolveNamespaceValueMember,
@@ -68,14 +69,16 @@ function isCallResolved(
   );
 }
 
+// Unary `+` keeps SQLite off `idx_references_kind`: a full index has no
+// statistics yet, and that index reads every reference of the kind in the file.
+export const CALL_SCOPE_SQL = `SELECT scope_local_id FROM "references"
+  WHERE file_path = ? AND line_start = ? AND column_start = ?
+    AND +kind = ? AND is_write = 0`;
+
 function callScopeLocalId(db: CodemapDatabase, call: CallRowDb): number {
   // The token's reference disambiguates scopes sharing a source line.
   const ref = db
-    .query<{ scope_local_id: number }>(
-      `SELECT scope_local_id FROM "references"
-     WHERE file_path = ? AND line_start = ? AND column_start = ?
-       AND kind = ? AND is_write = 0`,
-    )
+    .query<{ scope_local_id: number }>(CALL_SCOPE_SQL)
     .get(
       call.file_path,
       call.line_start,
@@ -138,10 +141,13 @@ function resolveOneCall(
       name: receiver,
       scope_local_id: callScopeLocalId(db, call),
     });
-    const receiverSymbol =
+    const boundSymbol =
       binding.resolved_symbol_id == null
         ? undefined
         : ctx.symbolsById(binding.resolved_symbol_id);
+    const receiverSymbol =
+      boundSymbol &&
+      (mergedNamespaceOfSignature(ctx, boundSymbol) ?? boundSymbol);
     if (receiverSymbol?.kind !== "namespace")
       return { resolved: false, queue: false };
     // A scoped run indexes the importer only; the namespace's declaring file

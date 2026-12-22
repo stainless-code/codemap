@@ -483,6 +483,16 @@ function writeToolResult(
   if (result.ok && result.format === "json" && result.warning !== undefined) {
     res.setHeader("X-Codemap-Graph-Warning", asciiHeaderValue(result.warning));
   }
+  if (
+    result.ok &&
+    result.format === "json" &&
+    result.affectedSummary !== undefined
+  ) {
+    res.setHeader(
+      "X-Codemap-Affected-Summary",
+      asciiHeaderValue(JSON.stringify(result.affectedSummary)),
+    );
+  }
 
   if (!result.ok) {
     return writeJson(
