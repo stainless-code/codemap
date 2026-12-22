@@ -199,7 +199,8 @@ describe.skipIf(!ignoresCase)("a rename that only changes case", () => {
   }, 60_000);
 });
 
-it.skipIf(!ignoresCase).each(["NFC", "NFD"])(
+// Only macOS opens a file under both forms; elsewhere they are two names.
+it.skipIf(process.platform !== "darwin").each(["NFC", "NFD"])(
   "indexes a file whose accent the disk stores as %s",
   (form) => {
     const name = "caf\u00e9".normalize(form);

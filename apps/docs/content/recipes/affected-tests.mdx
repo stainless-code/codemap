@@ -35,7 +35,7 @@ What `"exhausted"` doesn't cover:
 
 - It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
 - It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
-- After a deletion, an importer whose bare specifier no project mapping expands (an alias from a tsconfig this matcher does not read, a package `extends`, a nested package.json `main`) can be missed. Those runs report `terminated_by: "unresolved"` instead of `"exhausted"` and warn that the result may be incomplete.
+- After a deletion, an importer whose bare specifier no project mapping expands (an alias from a tsconfig that cannot be read, a nested package.json `main`) can be missed. Those runs report `terminated_by: "unresolved"` instead of `"exhausted"` and warn that the result may be incomplete.
 - A test that imports one of this project's own packages by name, where that import lands on build output (`dist/…`) or cannot be mapped to the package's source (a custom `exports` condition, a self-name import), is not credited to the changed source file. When the changed file lies in such a package, the run reports `"unresolved"` and names the package instead of claiming the list is complete.
 
 `--with-summary` needs `--json` and prints an object instead of the array:

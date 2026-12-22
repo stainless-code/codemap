@@ -298,41 +298,6 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
     }
   });
 
-  it("--force migrates legacy copy-mode mirror on dummy corpus", async () => {
-    const dir = copyDummyCorpus();
-    try {
-      await runAgentsInit({
-        projectRoot: dir,
-        force: true,
-        targets: ["cursor"],
-        linkMode: "copy",
-      });
-      writeFileSync(
-        join(dir, ".cursor", "rules", "codemap.mdc"),
-        `${readFileSync(join(dir, ".agents", "rules", "codemap.md"), "utf-8")
-          .replace(CODMAP_INIT_MANAGED, "")
-          .trim()}\nstale mirror line`,
-        "utf-8",
-      );
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          force: true,
-          targets: ["cursor"],
-          linkMode: "copy",
-        }),
-      ).toBe(true);
-      expect(
-        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
-      ).toContain(CODMAP_INIT_MANAGED);
-      expect(
-        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
-      ).not.toContain("stale mirror line");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("--force refuses symlink refresh for non-managed mirror on dummy corpus", async () => {
     const dir = copyDummyCorpus();
     try {

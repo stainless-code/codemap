@@ -1,13 +1,11 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
-
-import { ResolverFactory } from "oxc-resolver";
-import { z } from "zod";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
 import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
+import { createTsconfigReader } from "../tsconfig";
 
 /**
  * Import resolution coverage — how much of the dependency graph the index
@@ -23,8 +21,8 @@ import { getProjectRoot, getTsconfigPath } from "../runtime";
  *
  * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
  * aliases, and package self-references count as unresolved. Other bare
- * specifiers count as external. Aliases include those inherited through
- * the configured tsconfig's `extends` chain.
+ * specifiers count as external. Aliases are the `paths` of the configured
+ * tsconfig, or of every tsconfig above the importing file.
  *
  * In a stylesheet, only relative and root paths count as unresolved, and a
  * missing `a.css` unless a package with that name is installed. CSS knows no
@@ -88,7 +86,7 @@ export const GRAPH_UNRESOLVED_MIN_LOCAL_SPECIFIERS = 5;
 
 interface SpecifierClassifierContext {
   packageName: string | null;
-  pathAliases: readonly string[];
+  isAlias: (source: string) => boolean;
 }
 
 /**
@@ -105,10 +103,8 @@ export function computeResolutionCoverage(
     opts.tsconfigPath === undefined
       ? optionalRuntimeTsconfig()
       : opts.tsconfigPath;
-  const classifier = {
-    packageName: root === null ? null : readPackageName(root),
-    pathAliases: readTsconfigPathAliases(tsconfigPath),
-  };
+  const packageName = root === null ? null : readPackageName(root);
+  const tsconfigs = createTsconfigReader(tsconfigPath);
 
   const rows = db
     .query<
@@ -146,7 +142,11 @@ export function computeResolutionCoverage(
     const isExternal =
       root !== null && isStylesheet(row.file_path)
         ? isExternalCssImport(row.source, join(root, row.file_path))
-        : isExternalImportSpecifier(row.source, classifier);
+        : isExternalImportSpecifier(row.source, {
+            packageName,
+            isAlias: (source) =>
+              tsconfigs.isAlias(join(root ?? "", row.file_path), source),
+          });
     if (isExternal) {
       external++;
       continue;
@@ -306,139 +306,6 @@ function readPackageName(root: string): string | null {
   }
 }
 
-const tsconfigSchema = z.object({
-  extends: z
-    .union([z.string(), z.array(z.string())])
-    .optional()
-    .catch(undefined),
-  compilerOptions: z
-    .object({ paths: z.record(z.string(), z.unknown()).optional() })
-    .optional(),
-});
-
-/** Keys of the effective `compilerOptions.paths` after tsconfig inheritance. */
-function readTsconfigPathAliases(tsconfigPath: string | null): string[] {
-  return tsconfigPath === null
-    ? []
-    : (findTsconfigPathAliases(resolve(tsconfigPath), new Set()) ?? []);
-}
-
-/** Tolerant tsconfig read; `undefined` when the file is missing or malformed. */
-function readTsconfig(
-  configPath: string,
-): z.infer<typeof tsconfigSchema> | undefined {
-  try {
-    const parsed = tsconfigSchema.safeParse(
-      JSON.parse(
-        stripJsonCommentsAndTrailingCommas(readFileSync(configPath, "utf8")),
-      ),
-    );
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Every config file the resolver reads for `configPath`: the file itself plus
- * each `extends` target, resolved like {@link findTsconfigPathAliases} (which
- * covers relative paths and package-style specifiers). Paths are real paths.
- */
-export function resolveTsconfigChain(configPath: string): string[] {
-  const chain: string[] = [];
-  const seen = new Set<string>();
-  const pending = [configPath];
-  while (pending.length > 0) {
-    const current = pending.pop()!;
-    let real: string;
-    try {
-      real = realpathSync(current);
-    } catch {
-      real = resolve(current);
-    }
-    if (seen.has(real)) continue;
-    seen.add(real);
-    chain.push(real);
-    const config = readTsconfig(current);
-    if (config === undefined) continue;
-    const bases =
-      typeof config.extends === "string"
-        ? [config.extends]
-        : (config.extends ?? []);
-    for (const base of bases) {
-      const basePath = resolveTsconfigBase(dirname(current), base);
-      if (basePath !== undefined) pending.push(basePath);
-    }
-  }
-  return chain;
-}
-
-function findTsconfigPathAliases(
-  configPath: string,
-  active: Set<string>,
-): string[] | undefined {
-  let identity: string;
-  const config = readTsconfig(configPath);
-  if (config === undefined) return undefined;
-  try {
-    identity = realpathSync(configPath);
-    if (active.has(identity)) return undefined;
-  } catch {
-    return undefined;
-  }
-
-  // TypeScript replaces the entire paths map, including with an empty map.
-  if (config.compilerOptions?.paths !== undefined) {
-    return Object.keys(config.compilerOptions.paths);
-  }
-  const bases =
-    typeof config.extends === "string"
-      ? [config.extends]
-      : (config.extends ?? []);
-  active.add(identity);
-  try {
-    for (const base of bases.toReversed()) {
-      const basePath = resolveTsconfigBase(dirname(configPath), base);
-      if (basePath === undefined) continue;
-      const aliases = findTsconfigPathAliases(basePath, active);
-      if (aliases !== undefined) return aliases;
-    }
-    return undefined;
-  } finally {
-    active.delete(identity);
-  }
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function resolveTsconfigBase(
-  directory: string,
-  specifier: string,
-): string | undefined {
-  const base = specifier.replaceAll("\\", "/");
-  if (isAbsolute(base) || base.startsWith("./") || base.startsWith("../")) {
-    // Like TypeScript: a specifier without `.json` prefers `<path>.json`, so a
-    // same-named directory (`./base/`) never shadows `./base.json`.
-    const path = resolve(directory, base);
-    if (path.endsWith(".json")) return path;
-    const withJson = `${path}.json`;
-    if (isFile(withJson)) return withJson;
-    return isFile(path) ? path : withJson;
-  }
-  return new ResolverFactory({
-    extensions: [".json"],
-    mainFields: ["tsconfig"],
-    mainFiles: ["tsconfig.json"],
-    conditionNames: ["node", "require"],
-  }).sync(directory, base).path;
-}
-
 /**
  * Classify one specifier as external. Pure — exported for tests and reuse by
  * callers that already have the classifier context.
@@ -455,7 +322,7 @@ export function isExternalImportSpecifier(
   if (source.startsWith("#")) return false;
   // URL schemes: node:, bun:, data:, https:, ...
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(source)) return true;
-  if (matchesPathAlias(source, context.pathAliases)) return false;
+  if (context.isAlias(source)) return false;
   const name = context.packageName;
   if (name !== null && (source === name || source.startsWith(`${name}/`))) {
     return false;
@@ -474,70 +341,4 @@ function isInstalledPackage(name: string, directory: string): boolean {
   if (existsSync(join(directory, "node_modules", name))) return true;
   const parent = dirname(directory);
   return parent !== directory && isInstalledPackage(name, parent);
-}
-
-function matchesPathAlias(
-  source: string,
-  patterns: readonly string[],
-): boolean {
-  for (const pattern of patterns) {
-    const star = pattern.indexOf("*");
-    if (star === -1) {
-      if (source === pattern) return true;
-      continue;
-    }
-    const prefix = pattern.slice(0, star);
-    const suffix = pattern.slice(star + 1);
-    if (
-      source.length >= prefix.length + suffix.length &&
-      source.startsWith(prefix) &&
-      source.endsWith(suffix)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Tolerant JSONC reader — tsconfig allows comments and trailing commas. */
-function stripJsonCommentsAndTrailingCommas(text: string): string {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!;
-    if (inString) {
-      out += char;
-      if (char === "\\") {
-        out += text[i + 1] ?? "";
-        i++;
-        continue;
-      }
-      if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      out += char;
-      continue;
-    }
-    if (char === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += "\n";
-      continue;
-    }
-    if (char === "/" && text[i + 1] === "*") {
-      i += 2;
-      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) {
-        i++;
-      }
-      i++;
-      continue;
-    }
-    out += char;
-  }
-  return out
-    .trimStart()
-    .replace(/"(?:\\.|[^"\\])*"|,\s*(?=[}\]])/g, (token) =>
-      token.startsWith(",") ? "" : token,
-    );
 }

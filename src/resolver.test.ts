@@ -143,7 +143,7 @@ test("refreshing module resolution re-reads tsconfig and package manifests", () 
   expect(resolver.resolveModuleSpecifier(source, "#target")).toBe("b.ts");
 });
 
-test("does not follow tsconfig project references when resolving aliases", () => {
+test("does not follow the project references of a configured tsconfig", () => {
   const root = temporaryDirectory();
   writeFileSync(
     join(root, "tsconfig.json"),

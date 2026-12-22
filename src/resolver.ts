@@ -2,6 +2,7 @@ import { extname } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
+import { NEAREST_TSCONFIG } from "./constants";
 import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import { createDiskSpelling } from "./disk-spelling";
 import type { DiskSpelling } from "./disk-spelling";
@@ -9,12 +10,11 @@ import {
   canonicalFsPath,
   projectRelativePathFromResolved,
 } from "./path-containment";
+import { createTsconfigReader, mappedTargets } from "./tsconfig";
+import type { TsconfigReader } from "./tsconfig";
 
 let _projectRoot: string | null = null;
 type ImporterKind = "typescript" | "javascript" | "css";
-type ResolverCache = Partial<
-  Record<`${ImporterKind}:${ImportKind}`, ResolverFactory>
->;
 let runtimeResolver: ModuleResolver | null = null;
 
 /**
@@ -61,7 +61,7 @@ export function importerKind(absoluteFilePath: string): ImporterKind {
 }
 
 /**
- * Wire oxc-resolver to the project root and optional `tsconfig.json`.
+ * Wire oxc-resolver to the project root and the `tsconfigPath` setting.
  * Call after `initCodemap()` (CLI and `createCodemap` do this for you).
  */
 export function configureResolver(
@@ -149,30 +149,9 @@ function resolverOptions(
       extensionAlias: EXTENSION_ALIAS[kind],
       mainFields: importKind === "require" ? ["main"] : ["module", "main"],
     };
-  if (tsconfigPath) {
-    options.tsconfig = { configFile: tsconfigPath };
-  }
+  if (tsconfigPath === NEAREST_TSCONFIG) options.tsconfig = NEAREST_TSCONFIG;
+  else if (tsconfigPath) options.tsconfig = { configFile: tsconfigPath };
   return options;
-}
-
-function resolveSpecifier(
-  root: string,
-  spell: DiskSpelling,
-  resolver: ResolverFactory,
-  absoluteFilePath: string,
-  source: string,
-): string | null {
-  if (isStylesheet(absoluteFilePath) && !isCssFileSpecifier(source)) {
-    return null;
-  }
-  try {
-    const result = resolver.resolveFileSync(absoluteFilePath, source);
-    if (!result.path) return null;
-    const relResolved = projectRelativePathFromResolved(root, result.path);
-    return relResolved && spell(relResolved);
-  } catch {
-    return null;
-  }
 }
 
 export type ModuleResolver = ReturnType<typeof createModuleResolver>;
@@ -183,8 +162,8 @@ export function createModuleResolver(
   tsconfigPath: string | null,
 ) {
   const root = canonicalFsPath(projectRoot);
-  const resolvers: ResolverCache = {};
   let diskSpelling: { spell?: DiskSpelling } | undefined;
+  let tsconfigs: TsconfigReader | undefined;
 
   /** An import can name a file in another case than the disk does. */
   function spell(path: string): string {
@@ -195,14 +174,75 @@ export function createModuleResolver(
   /** Fingerprint of the resolver inputs the cached factories were built from. */
   let inputsFingerprint: string | null = null;
 
-  function getResolver(
-    kind: ImporterKind,
-    importKind: ImportKind = "import",
-  ): ResolverFactory {
-    return (resolvers[`${kind}:${importKind}`] ??= new ResolverFactory(
-      resolverOptions(kind, importKind, tsconfigPath),
-    ));
+  /** A lookup with its own caches; `modules` replaces `node_modules`. */
+  function createLookup(modules?: string[]) {
+    const factories = new Map<string, ResolverFactory>();
+
+    function find(
+      file: string,
+      source: string,
+      importKind: ImportKind,
+      tsconfig: string | null,
+    ): { path?: string; error?: string } {
+      const kind = importerKind(file);
+      const key = `${kind}:${importKind}:${tsconfig}`;
+      let factory = factories.get(key);
+      if (factory === undefined) {
+        const options = resolverOptions(kind, importKind, tsconfig);
+        if (modules !== undefined) options.modules = modules;
+        factory = new ResolverFactory(options);
+        factories.set(key, factory);
+      }
+      try {
+        const { path, error } = factory.resolveFileSync(file, source);
+        const relative = path && projectRelativePathFromResolved(root, path);
+        return relative ? { path: spell(relative) } : { error };
+      } catch (error) {
+        return { error: String(error) };
+      }
+    }
+
+    /**
+     * oxc-resolver applies no `paths` to a file that no tsconfig includes, such
+     * as a test or a script, and resolves nothing at all below a tsconfig that
+     * extends or references a missing file. The nearest tsconfig still says
+     * what an alias means there.
+     */
+    function findWithoutProject(
+      file: string,
+      source: string,
+      importKind: ImportKind,
+      error = "",
+    ): string | null {
+      tsconfigs ??= createTsconfigReader(tsconfigPath);
+      for (const mapping of tsconfigs.mappingsFor(file)) {
+        const { paths, baseUrl } = mappedTargets(mapping, source);
+        for (const target of [...paths, ...baseUrl]) {
+          const { path } = find(file, target, importKind, null);
+          if (path !== undefined) return path;
+        }
+      }
+      return /tsconfig/i.test(error)
+        ? (find(file, source, importKind, null).path ?? null)
+        : null;
+    }
+
+    return (
+      file: string,
+      source: string,
+      importKind: ImportKind = "import",
+    ): string | null => {
+      const isCss = isStylesheet(file);
+      if (isCss && !isCssFileSpecifier(source)) return null;
+      const { path, error } = find(file, source, importKind, tsconfigPath);
+      if (path !== undefined) return path;
+      return isCss || tsconfigPath !== NEAREST_TSCONFIG
+        ? null
+        : findWithoutProject(file, source, importKind, error);
+    };
   }
+
+  let lookup = createLookup();
 
   /**
    * Resolve static imports, mutating each row's `resolved_path`, and collect `dependencies`
@@ -213,28 +253,16 @@ export function createModuleResolver(
     imports: ImportRow[],
     indexedPaths: Set<string>,
   ): DependencyRow[] {
-    const kind = importerKind(absoluteFilePath);
     const deps: DependencyRow[] = [];
 
     for (const imp of imports) {
-      if (kind === "css" && !isCssFileSpecifier(imp.source)) continue;
-      const resolver = getResolver(kind, imp.kind ?? "import");
-      try {
-        const result = resolver.resolveFileSync(absoluteFilePath, imp.source);
-        if (result.path) {
-          const requested = projectRelativePathFromResolved(root, result.path);
-          if (requested === null) continue;
-          const relResolved = spell(requested);
+      const target = lookup(absoluteFilePath, imp.source, imp.kind);
+      if (target === null) continue;
+      imp.resolved_path = target;
 
-          imp.resolved_path = relResolved;
-
-          // Only track dependencies to files within our indexed set
-          if (indexedPaths.has(relResolved)) {
-            deps.push({ from_path: imp.file_path, to_path: relResolved });
-          }
-        }
-      } catch {
-        // External package or unresolvable — leave resolved_path as null
+      // Only track dependencies to files within our indexed set
+      if (indexedPaths.has(target)) {
+        deps.push({ from_path: imp.file_path, to_path: target });
       }
     }
 
@@ -246,13 +274,7 @@ export function createModuleResolver(
     absoluteFilePath: string,
     source: string,
   ): string | null {
-    return resolveSpecifier(
-      root,
-      spell,
-      getResolver(importerKind(absoluteFilePath)),
-      absoluteFilePath,
-      source,
-    );
+    return lookup(absoluteFilePath, source);
   }
 
   /**
@@ -268,9 +290,8 @@ export function createModuleResolver(
    */
   function refreshModuleResolution(): void {
     diskSpelling = undefined;
-    for (const key of Object.keys(resolvers) as (keyof ResolverCache)[]) {
-      delete resolvers[key];
-    }
+    tsconfigs = undefined;
+    lookup = createLookup();
   }
 
   /**
@@ -293,19 +314,7 @@ export function createModuleResolver(
 
   /** Resolve local imports without searching node_modules. */
   function createLocalModuleResolver() {
-    const local: ResolverCache = {};
-    return (
-      absoluteFilePath: string,
-      source: string,
-      importKind: ImportKind,
-    ) => {
-      const kind = importerKind(absoluteFilePath);
-      const resolver = (local[`${kind}:${importKind}`] ??= new ResolverFactory({
-        ...resolverOptions(kind, importKind, tsconfigPath),
-        modules: [],
-      }));
-      return resolveSpecifier(root, spell, resolver, absoluteFilePath, source);
-    };
+    return createLookup([]);
   }
 
   return {
