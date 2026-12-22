@@ -51,7 +51,16 @@ interface ChurnRow {
 
 function git(root: string, ...args: string[]): void {
   const proc = Bun.spawnSync(
-    ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+    [
+      "git",
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { cwd: root, env: process.env },
   );
   if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
@@ -157,9 +166,13 @@ describe("legacy churn upgrade on the CLI surface", () => {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.out)).toEqual([{ one: 1 }]);
     expect(result.err).toContain(keptLine);
-    expect(churnRows(root)).toEqual([
-      { file_path: "a.ts", commit_count: 42, source: "manual" },
-    ]);
+    const kept = [{ file_path: "a.ts", commit_count: 42, source: "manual" }];
+    expect(churnRows(root)).toEqual(kept);
+
+    for (let rebuild = 0; rebuild < 2; rebuild++) {
+      expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+      expect(churnRows(root)).toEqual(kept);
+    }
   }, 120_000);
 
   it("--discard-legacy-churn applies to a --files run that upgrades to a rebuild", async () => {

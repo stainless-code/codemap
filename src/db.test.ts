@@ -948,12 +948,14 @@ describe("SQLite layer (in-memory)", () => {
     },
   );
 
-  /** A pre-#380 index: no `source` column. */
+  /** The churn tables as 0.11.7 leaves them: only `file_churn`, no `source`. */
   const legacyChurnDb = (rows: Array<[path: string, count: number]>) => {
     const db = openCodemapDatabase(":memory:");
     createTables(db);
     createIndexes(db);
     db.run("ALTER TABLE file_churn DROP COLUMN source");
+    db.run("DROP TABLE file_churn_ingest");
+    db.run("DROP TABLE file_churn_legacy");
     for (const [path, count] of rows) {
       insertFile(db, {
         path,
@@ -971,6 +973,11 @@ describe("SQLite layer (in-memory)", () => {
     }
     return db;
   };
+
+  const hasRows = (db: CodemapDatabase, table: string) =>
+    db
+      .query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?")
+      .get(table) != null && db.query(`SELECT 1 FROM ${table}`).get() != null;
 
   const churnRowsOf = (db: CodemapDatabase) =>
     db
@@ -998,7 +1005,7 @@ describe("SQLite layer (in-memory)", () => {
           .all(),
       ).toEqual(rows);
       expect(churnRowsOf(db)).toEqual(rows);
-      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+      expect(hasRows(db, "file_churn_ingest")).toBe(false);
     } finally {
       closeDb(db);
     }
@@ -1011,8 +1018,8 @@ describe("SQLite layer (in-memory)", () => {
     ]);
     try {
       adoptLegacyIngestedChurn(db, { discardLegacyChurn: true });
-      expect(db.query("SELECT 1 FROM file_churn_legacy").get()).toBeNull();
-      expect(db.query("SELECT 1 FROM file_churn_ingest").get()).toBeNull();
+      expect(hasRows(db, "file_churn_legacy")).toBe(false);
+      expect(hasRows(db, "file_churn_ingest")).toBe(false);
       expect(churnRowsOf(db)).toEqual([
         { file_path: "derived.ts", commit_count: 7 },
         { file_path: "manual.ts", commit_count: 42 },

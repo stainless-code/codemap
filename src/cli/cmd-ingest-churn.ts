@@ -24,7 +24,8 @@ smaller set removes only manual rows. Rows for paths the current index
 does not list are still preserved and apply once the path is indexed
 again. Enables \`churn-complexity-hotspots\`.
 Values ingested with codemap 0.11 or older are kept on the first rebuild,
-unless Git history or \`churn.file\` has a value for the same file.
+unless codemap computes a value for the same file itself: from
+\`churn.file\` if that is configured, otherwise from Git history.
 \`file_path\` values are normalized to project-relative POSIX keys (an
 absolute path under the root, a \`./\` prefix, or Windows separators all
 work); paths resolving outside the root are dropped. A payload whose rows
