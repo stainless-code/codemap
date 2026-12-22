@@ -27,6 +27,10 @@ Repo-level directory holding **rules** (`.agents/rules/<name>.md`) and **skills*
 
 See **language adapter**.
 
+### affected summary (`--with-summary`)
+
+Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, else `exhausted`. `coverage` has the shape of `index_freshness.coverage`. CLI: `codemap affected --json --with-summary` prints `{matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
+
 ### agent rule
 
 A `.agents/rules/<name>.md` file with YAML frontmatter. Distinct from a **skill** (longer, scenario-specific). Distinct from a **bundled recipe** (which is SQL, not Markdown).
