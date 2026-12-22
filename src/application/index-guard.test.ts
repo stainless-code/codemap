@@ -852,6 +852,47 @@ describe("MCP transports", () => {
     ).toBe(true);
   }, 120_000);
 
+  it("reports unresolved over MCP when an own package entry is dist output", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    rmSync(join(root, "test"), { recursive: true, force: true });
+    write(
+      "package.json",
+      JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+    );
+    write(
+      "packages/lib/package.json",
+      JSON.stringify({ name: "@me/lib", main: "./dist/index.js" }),
+    );
+    write("packages/lib/src/index.ts", "export const hello = 1;\n");
+    write("packages/lib/dist/index.js", "export const hello = 1;\n");
+    write(
+      "packages/app/package.json",
+      JSON.stringify({
+        name: "app",
+        dependencies: { "@me/lib": "*" },
+      }),
+    );
+    write(
+      "packages/app/src/a.test.ts",
+      'import { hello } from "@me/lib";\nimport { test } from "bun:test";\ntest("x", () => { hello; });\n',
+    );
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", {
+      paths: ["packages/lib/src/index.ts"],
+    });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual([]);
+    const summary = affectedSummary(result.blocks);
+    expect(summary?.terminated_by).toBe("unresolved");
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.includes("may be incomplete") && text.includes("@me/lib"),
+      ),
+    ).toBe(true);
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {

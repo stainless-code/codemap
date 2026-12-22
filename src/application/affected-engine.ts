@@ -34,6 +34,13 @@ import {
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import {
+  ownImportLacksSourceEdge,
+  ownPackages,
+  packageNameOfSpecifier,
+} from "./rename-modules";
+import type { OwnPackage } from "./rename-modules";
+import { createSourceReader } from "./rename-source";
+import {
   graphEmptyWarning,
   readResolutionCoverage,
 } from "./resolution-coverage";
@@ -340,6 +347,82 @@ function readUnresolvedImporters(
   }
 }
 
+/**
+ * Imports of the project's own packages that never reach their source:
+ * a changed (or reached) file lies in such a package, something imports
+ * that package by name, and the import is unresolved or lands on build
+ * output instead of source — so the walk cannot credit its importers.
+ * Entries read `specifier (importer)`, like the unmappable list. Importers
+ * the gone scan already credited are not gaps.
+ */
+function ownPackageGapEntries(
+  db: ReturnType<typeof openReadonlyDb>,
+  root: string,
+  changedPaths: readonly string[],
+  reachedFiles: ReadonlySet<string>,
+  creditedImporters: ReadonlySet<string>,
+): string[] {
+  const packages = ownPackages(db, createSourceReader(root));
+  if (packages.size === 0) return [];
+  const inside = (pkg: OwnPackage, file: string): boolean =>
+    pkg.directory === "." ||
+    file === pkg.directory ||
+    file.startsWith(`${pkg.directory}/`);
+  const relevant = new Map<string, OwnPackage>();
+  for (const [name, pkg] of packages) {
+    if (
+      changedPaths.some((file) => inside(pkg, file)) ||
+      [...reachedFiles].some((file) => inside(pkg, file))
+    ) {
+      relevant.set(name, pkg);
+    }
+  }
+  if (relevant.size === 0) return [];
+  const entries: string[] = [];
+  const seen = new Set<string>();
+  const bare = (column: string): string =>
+    `${column} NOT LIKE './%' AND ${column} NOT LIKE '../%' AND ${column} != '.' AND ${column} != '..'`;
+  const consider = (
+    filePath: string,
+    source: string,
+    resolvedPath: string | null,
+  ): void => {
+    const pkg = relevant.get(packageNameOfSpecifier(source));
+    if (pkg === undefined || creditedImporters.has(filePath)) return;
+    if (!ownImportLacksSourceEdge(pkg, source, resolvedPath)) return;
+    const entry = `${source} (${filePath})`;
+    if (!seen.has(entry)) {
+      seen.add(entry);
+      entries.push(entry);
+    }
+  };
+  const collect = (sql: string): void => {
+    try {
+      for (const row of db
+        .query<{
+          file_path: string;
+          source: string;
+          resolved_path: string | null;
+        }>(sql)
+        .all()) {
+        consider(row.file_path, row.source, row.resolved_path);
+      }
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
+    }
+  };
+  collect(
+    `SELECT file_path, source, resolved_path FROM imports WHERE ${bare("source")}`,
+  );
+  collect(
+    `SELECT file_path, re_export_source AS source, re_export_resolved_path AS resolved_path FROM exports WHERE re_export_source IS NOT NULL AND (${bare("re_export_source")})`,
+  );
+  collect(
+    `SELECT file_path, source_text AS source, resolved_path FROM dynamic_imports WHERE source_kind = 'literal' AND source_text IS NOT NULL AND (${bare("source_text")})`,
+  );
+  return entries;
+}
+
 /** The "some imports could not be mapped" sentence for a scan. */
 function incompleteImportWarning(unmappable: readonly string[]): string {
   const examples = unmappable.slice(0, 3).join(", ");
@@ -602,9 +685,35 @@ export function executeAffectedTests(opts: {
     );
   }
 
+  let ownPackageGaps: string[] = [];
+  {
+    const databasePath = getDatabasePath();
+    if (databasePath !== ":memory:" && existsSync(databasePath)) {
+      const db = openReadonlyDb();
+      try {
+        const reached = reverseDependencyClosure(
+          db,
+          changedPaths,
+          depth + 1,
+          scan.byAnchor,
+        );
+        ownPackageGaps = ownPackageGapEntries(
+          db,
+          opts.root,
+          changedPaths,
+          new Set(reached.keys()),
+          new Set(importers),
+        );
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    }
+  }
+
   const warnings: string[] = [];
-  if (scan.unmappable.length > 0) {
-    warnings.push(incompleteImportWarning(scan.unmappable));
+  const unmappable = [...scan.unmappable, ...ownPackageGaps];
+  if (unmappable.length > 0) {
+    warnings.push(incompleteImportWarning(unmappable));
   }
   if (assessment.warnings.length > 0) {
     warnings.push(assessment.warnings.join("; "));
@@ -676,6 +785,14 @@ export function summarizeAffected(opts: {
     );
     let deepest = 0;
     for (const depth of walk.values()) deepest = Math.max(deepest, depth);
+    const ownPackageGaps = ownPackageGapEntries(
+      db,
+      root,
+      changedPaths,
+      new Set(walk.keys()),
+      new Set([...scan.byAnchor.values()].flat()),
+    );
+    const unmappable = [...scan.unmappable, ...ownPackageGaps];
     // A declared test counts toward the depth only when it is returned:
     // selected by a glob match, present on disk, and within the depth cap.
     if (assessment.selected.length > 0 && maxDepth >= 1) {
@@ -687,14 +804,14 @@ export function summarizeAffected(opts: {
       terminated_by:
         deepest > maxDepth
           ? "depth"
-          : scan.unmappable.length > 0
+          : unmappable.length > 0
             ? "unresolved"
             : "exhausted",
       coverage: summaryCoverage(readIndexCoverage(db)),
       ...(() => {
         const summaryWarnings = [
-          ...(scan.unmappable.length > 0
-            ? [incompleteImportWarning(scan.unmappable)]
+          ...(unmappable.length > 0
+            ? [incompleteImportWarning(unmappable)]
             : []),
           ...readWarnings,
         ];
