@@ -88,6 +88,14 @@ test_files(path) AS (
         OR f.path GLOB '*.spec.js'
         OR f.path GLOB '*.test.jsx'
         OR f.path GLOB '*.spec.jsx'
+        OR f.path GLOB '*.test.mts'
+        OR f.path GLOB '*.spec.mts'
+        OR f.path GLOB '*.test.cts'
+        OR f.path GLOB '*.spec.cts'
+        OR f.path GLOB '*.test.mjs'
+        OR f.path GLOB '*.spec.mjs'
+        OR f.path GLOB '*.test.cjs'
+        OR f.path GLOB '*.spec.cjs'
       )
     )
 )

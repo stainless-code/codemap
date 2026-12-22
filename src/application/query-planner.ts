@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { basename, dirname, extname, posix, resolve } from "node:path";
 
+import { discoverWorkspaceRoots } from "../group-by";
 import {
+  canonicalFsPath,
   pathEscapesProjectRoot,
   pathTraversesSymlinkOutsideRoot,
   projectRelativePathFromResolved,
@@ -457,7 +460,14 @@ function classifyExactPath(
   selection: FileAnchorSelection,
 ): void {
   const absolute = resolve(root, path);
-  const relPath = projectRelativePathFromResolved(root, absolute);
+  // Lexical first; the canonicalized retry covers a root reached through a
+  // symlinked prefix (`/tmp` on macOS), where one file spells two ways.
+  const relPath =
+    projectRelativePathFromResolved(root, absolute) ??
+    projectRelativePathFromResolved(
+      canonicalFsPath(root),
+      canonicalFsPath(absolute),
+    );
   if (relPath === null) {
     selection.notes.push({ kind: "outside-root", value: path });
     selection.dropped++;
@@ -1344,10 +1354,13 @@ function addResolverImporters(
   resolver: ReturnType<typeof getRuntimeModuleResolver>,
   resolved: ResolutionCache,
   gone: ReadonlySet<string> = NO_PATHS,
+  matcher?: GonePathMatcher,
 ): void {
   if (targets.length === 0) return;
   const targetSet = new Set(targets);
   const hints = candidateHints(targets);
+  const goneMatcher =
+    gone.size > 0 ? (matcher ?? createGonePathMatcher(root, gone)) : undefined;
   for (const [candidate, specifiers] of specifierIndex) {
     if (targetSet.has(candidate)) continue;
     const absolute = resolve(root, candidate);
@@ -1359,12 +1372,13 @@ function addResolverImporters(
         break;
       }
       // A deleted anchor resolves to nothing, so the resolver cannot confirm
-      // its importers. Compare the specifier with the deleted path instead:
-      // the prefilter already ruled out a specifier that cannot name it.
+      // its importers. Expand the specifier through the project's mappings
+      // and compare with the deleted paths instead: the prefilter already
+      // ruled out a relative specifier that cannot name one.
       if (
         path === null &&
-        gone.size > 0 &&
-        specifierNamesGonePath(candidate, specifier, gone)
+        goneMatcher !== undefined &&
+        goneMatcher.matchingAnchor(candidate, specifier) !== null
       ) {
         files.add(candidate);
         break;
@@ -1389,92 +1403,562 @@ const SOURCE_EXTENSIONS: readonly string[] = [
   ".json",
 ];
 
-/** `path` without a source extension, so `.js` and `.ts` forms compare equal. */
+/** `path` without a source extension, so `.js`, `.ts`, and `.d.ts` forms compare equal. */
 function withoutSourceExtension(path: string): string {
+  const lower = path.toLowerCase();
+  for (const compound of [".d.ts", ".d.mts", ".d.cts"]) {
+    if (lower.endsWith(compound)) return path.slice(0, -compound.length);
+  }
   const ext = extname(path).toLowerCase();
   return SOURCE_EXTENSIONS.includes(ext) ? path.slice(0, -ext.length) : path;
 }
 
 /**
- * `true` when `importer`'s relative `specifier` textually names one of `gone` —
- * anchors deleted from disk that no index row covers. The resolver reads the
- * filesystem, so it cannot confirm an import of a path that is no longer there;
- * the joined specifier is compared with the deleted path and its import forms
- * (extensionless, extension-swapped, and a directory's `index.*`). A match only
- * ever widens the plan to a superset of the files the run reads.
+ * Matches specifiers against paths that are gone from disk.
+ *
+ * The module resolver reads the filesystem, so it cannot confirm an import
+ * of a deleted file. Instead the specifier is expanded through the mapping
+ * the project itself declares — tsconfig `paths`/`baseUrl` (following
+ * `extends`), the nearest `package.json` `imports`, and workspace package
+ * names — and the expansion is compared with the gone paths. Builtins and
+ * non-workspace packages never expand. A specifier that looks like a project
+ * alias (a `#` import, or a bare name under a declared alias prefix) but has
+ * no expansion is recorded in {@link GonePathMatcher.unmappable} so the
+ * caller can say the answer may be incomplete.
  */
-function specifierNamesGonePath(
-  importer: string,
-  specifier: string,
-  gone: ReadonlySet<string>,
-): boolean {
-  // `.` and `..` are relative specifiers too: an importer in `src/lib` that
-  // says `import "."` names `src/lib/index` and nothing else.
-  if (
-    specifier !== "." &&
-    specifier !== ".." &&
-    !specifier.startsWith("./") &&
-    !specifier.startsWith("../")
-  ) {
-    return false;
-  }
-  const joined = posix.normalize(
-    posix.join(posix.dirname(importer), specifier),
+export interface GonePathMatcher {
+  /** The gone path `specifier` in `importer` names, or `null`. */
+  matchingAnchor(importer: string, specifier: string): string | null;
+  /** Project-looking specifiers with no expansion, as `specifier (importer)`. */
+  readonly unmappable: string[];
+}
+
+/** Node builtins, with and without the `node:` prefix. */
+const BUILTIN_SPECIFIERS: ReadonlySet<string> = new Set(builtinModules);
+
+function isBuiltinSpecifier(specifier: string): boolean {
+  return (
+    BUILTIN_SPECIFIERS.has(specifier) ||
+    BUILTIN_SPECIFIERS.has(specifier.replace(/^node:/u, ""))
   );
-  if (joined === ".." || joined.startsWith("../")) return false;
-  const forms = new Set([
-    withoutSourceExtension(joined),
-    withoutSourceExtension(posix.join(joined, "index")),
-  ]);
-  for (const target of gone) {
-    if (forms.has(withoutSourceExtension(target))) return true;
+}
+
+/** Parse tsconfig/package JSONC: strip comments and trailing commas. */
+function parseJsonc(text: string): unknown {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+      continue;
+    }
+    if (ch === "/" && text[i + 1] === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      i++;
+      out += " ";
+      continue;
+    }
+    out += ch;
   }
-  return false;
+  return JSON.parse(out.replace(/,(\s*[}\]])/gu, "$1")) as unknown;
+}
+
+function readJsonObject(absPath: string): Record<string, unknown> | undefined {
+  let text: string;
+  try {
+    text = readFileSync(absPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed = parseJsonc(text) as unknown;
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A loaded tsconfig's mapping fields, resolved to project-relative dirs. */
+interface LoadedTsConfig {
+  readonly paths: Record<string, readonly string[]> | undefined;
+  /** Directory `paths` patterns resolve against. */
+  readonly pathsBase: string;
+  readonly baseUrlRel: string | undefined;
+}
+
+interface MergedTsConfig {
+  paths: Record<string, readonly string[]> | undefined;
+  pathsOriginRel: string;
+  baseUrlRel: string | undefined;
+}
+
+const TSCONFIG_NAMES: readonly string[] = [
+  "tsconfig.json",
+  "tsconfig.base.json",
+  "jsconfig.json",
+];
+
+/**
+ * Create a matcher expanding specifiers to project-relative candidates
+ * without touching the gone targets on disk. Mappings are read lazily per
+ * importer directory and cached for the matcher's lifetime.
+ */
+export function createGonePathMatcher(
+  root: string,
+  gone: ReadonlySet<string>,
+): GonePathMatcher {
+  const resolvedRoot = resolve(root);
+  const relOf = (absPath: string): string =>
+    projectRelativePathFromResolved(resolvedRoot, absPath) ?? "";
+  const goneStems = [...gone].map((target) => ({
+    target,
+    stem: withoutSourceExtension(target.replace(/\/+$/u, "")),
+  }));
+  const unmappableList: string[] = [];
+  const unmappableSeen = new Set<string>();
+  const tsconfigCache = new Map<string, LoadedTsConfig | undefined>();
+  const packageCache = new Map<
+    string,
+    { dirRel: string; imports: Record<string, unknown> | undefined } | undefined
+  >();
+  let workspaceCache: WorkspacePackage[] | undefined;
+
+  function resolveExtends(fromDirAbs: string, ext: string): string | undefined {
+    // Relative chains only: a package `extends` lives in node_modules, and
+    // paths inherited from there would expand under it, not the project.
+    if (!ext.startsWith("./") && !ext.startsWith("../")) return undefined;
+    const base = resolve(fromDirAbs, ext);
+    if (existsSync(base)) return base;
+    if (existsSync(`${base}.json`)) return `${base}.json`;
+    return undefined;
+  }
+
+  function mergeTsConfig(
+    absFile: string,
+    seen: ReadonlySet<string>,
+  ): MergedTsConfig {
+    const merged: MergedTsConfig = {
+      paths: undefined,
+      pathsOriginRel: "",
+      baseUrlRel: undefined,
+    };
+    if (seen.has(absFile)) return merged;
+    const parsed = readJsonObject(absFile);
+    if (parsed === undefined) return merged;
+    const chain = new Set(seen);
+    chain.add(absFile);
+    const configDir = dirname(absFile);
+    const ext = parsed.extends;
+    const parents = Array.isArray(ext) ? ext : ext !== undefined ? [ext] : [];
+    for (const parent of parents) {
+      if (typeof parent !== "string") continue;
+      const parentAbs = resolveExtends(configDir, parent);
+      if (parentAbs === undefined) continue;
+      const inherited = mergeTsConfig(parentAbs, chain);
+      if (inherited.paths !== undefined) {
+        merged.paths = inherited.paths;
+        merged.pathsOriginRel = inherited.pathsOriginRel;
+      }
+      if (inherited.baseUrlRel !== undefined) {
+        merged.baseUrlRel = inherited.baseUrlRel;
+      }
+    }
+    const options =
+      typeof parsed.compilerOptions === "object" &&
+      parsed.compilerOptions !== null
+        ? (parsed.compilerOptions as Record<string, unknown>)
+        : undefined;
+    if (options !== undefined) {
+      if (typeof options.baseUrl === "string") {
+        merged.baseUrlRel = relOf(resolve(configDir, options.baseUrl));
+      }
+      if (
+        typeof options.paths === "object" &&
+        options.paths !== null &&
+        !Array.isArray(options.paths)
+      ) {
+        const paths: Record<string, readonly string[]> = {};
+        for (const [pattern, targets] of Object.entries(
+          options.paths as Record<string, unknown>,
+        )) {
+          if (Array.isArray(targets)) {
+            paths[pattern] = targets.filter(
+              (target): target is string => typeof target === "string",
+            );
+          }
+        }
+        merged.paths = paths;
+        merged.pathsOriginRel = relOf(configDir);
+      }
+    }
+    return merged;
+  }
+
+  function nearestTsConfig(importerDirAbs: string): LoadedTsConfig | undefined {
+    const cached = tsconfigCache.get(importerDirAbs);
+    if (cached !== undefined) return cached;
+    let result: LoadedTsConfig | undefined;
+    let dir = importerDirAbs;
+    for (;;) {
+      for (const name of TSCONFIG_NAMES) {
+        const file = resolve(dir, name);
+        if (!existsSync(file)) continue;
+        const merged = mergeTsConfig(file, new Set());
+        result = {
+          paths: merged.paths,
+          pathsBase: merged.baseUrlRel ?? merged.pathsOriginRel,
+          baseUrlRel: merged.baseUrlRel,
+        };
+        break;
+      }
+      if (result !== undefined) break;
+      if (dir === resolvedRoot) break;
+      const parent = dirname(dir);
+      if (
+        parent === dir ||
+        projectRelativePathFromResolved(resolvedRoot, parent) === null
+      ) {
+        break;
+      }
+      dir = parent;
+    }
+    if (result !== undefined) tsconfigCache.set(importerDirAbs, result);
+    return result;
+  }
+
+  function nearestPackage(
+    importerDirAbs: string,
+  ):
+    | { dirRel: string; imports: Record<string, unknown> | undefined }
+    | undefined {
+    if (packageCache.has(importerDirAbs)) {
+      return packageCache.get(importerDirAbs);
+    }
+    let result:
+      | { dirRel: string; imports: Record<string, unknown> | undefined }
+      | undefined;
+    let dir = importerDirAbs;
+    for (;;) {
+      const file = resolve(dir, "package.json");
+      if (existsSync(file)) {
+        const parsed = readJsonObject(file);
+        result = {
+          dirRel: relOf(dir),
+          imports:
+            parsed !== undefined &&
+            typeof parsed.imports === "object" &&
+            parsed.imports !== null &&
+            !Array.isArray(parsed.imports)
+              ? (parsed.imports as Record<string, unknown>)
+              : undefined,
+        };
+        break;
+      }
+      if (dir === resolvedRoot) break;
+      const parent = dirname(dir);
+      if (
+        parent === dir ||
+        projectRelativePathFromResolved(resolvedRoot, parent) === null
+      ) {
+        break;
+      }
+      dir = parent;
+    }
+    packageCache.set(importerDirAbs, result);
+    return result;
+  }
+
+  function workspacePackages(): WorkspacePackage[] {
+    if (workspaceCache !== undefined) return workspaceCache;
+    const packages: WorkspacePackage[] = [];
+    for (const dirRel of discoverWorkspaceRoots(resolvedRoot)) {
+      const parsed = readJsonObject(
+        resolve(resolvedRoot, dirRel, "package.json"),
+      );
+      if (parsed === undefined || typeof parsed.name !== "string") continue;
+      packages.push({
+        name: parsed.name,
+        dirRel,
+        main: typeof parsed.main === "string" ? parsed.main : undefined,
+        exports: parsed.exports,
+      });
+    }
+    packages.sort((a, b) => b.name.length - a.name.length);
+    workspaceCache = packages;
+    return packages;
+  }
+
+  function expandSpecifier(
+    importer: string,
+    specifier: string,
+  ): { candidates: string[]; projectLooking: boolean } {
+    const importerDirAbs = resolve(
+      resolvedRoot,
+      dirname(importer) === "." ? "" : dirname(importer),
+    );
+    if (
+      specifier === "." ||
+      specifier === ".." ||
+      specifier.startsWith("./") ||
+      specifier.startsWith("../")
+    ) {
+      const joined = posix.normalize(
+        posix.join(posix.dirname(importer), specifier),
+      );
+      if (joined === ".." || joined.startsWith("../")) {
+        return { candidates: [], projectLooking: false };
+      }
+      return { candidates: [joined], projectLooking: false };
+    }
+    if (isBuiltinSpecifier(specifier)) {
+      return { candidates: [], projectLooking: false };
+    }
+    if (specifier.startsWith("#")) {
+      const pkg = nearestPackage(importerDirAbs);
+      const target =
+        pkg?.imports !== undefined
+          ? matchPatternMap(pkg.imports, specifier)
+          : undefined;
+      if (target !== undefined && target !== null) {
+        return {
+          candidates: [
+            posix.join(pkg?.dirRel ?? "", target.replace(/^\.\//u, "")),
+          ],
+          projectLooking: true,
+        };
+      }
+      return { candidates: [], projectLooking: true };
+    }
+    const tsconfig = nearestTsConfig(importerDirAbs);
+    let aliasPrefix = false;
+    if (tsconfig?.paths !== undefined) {
+      const matched = matchPaths(tsconfig, specifier);
+      if (matched.length > 0)
+        return { candidates: matched, projectLooking: true };
+      aliasPrefix = Object.keys(tsconfig.paths).some((pattern) => {
+        const prefix = pattern.split("*")[0];
+        return (
+          prefix.length > 0 &&
+          (specifier.startsWith(prefix) || prefix.startsWith(specifier))
+        );
+      });
+    }
+    for (const pkg of workspacePackages()) {
+      if (specifier !== pkg.name && !specifier.startsWith(`${pkg.name}/`)) {
+        continue;
+      }
+      const rest = specifier.slice(pkg.name.length).replace(/^\//u, "");
+      const candidates = [
+        rest === "" ? pkg.dirRel : posix.join(pkg.dirRel, rest),
+      ];
+      const exported = workspaceExportTarget(pkg, rest);
+      if (exported !== undefined) {
+        candidates.push(posix.join(pkg.dirRel, exported.replace(/^\.\//u, "")));
+      } else if (rest === "" && pkg.main !== undefined) {
+        candidates.push(posix.join(pkg.dirRel, pkg.main.replace(/^\.\//u, "")));
+      }
+      return { candidates, projectLooking: true };
+    }
+    if (tsconfig?.baseUrlRel !== undefined) {
+      return {
+        candidates: [posix.join(tsconfig.baseUrlRel, specifier)],
+        projectLooking: true,
+      };
+    }
+    return { candidates: [], projectLooking: aliasPrefix };
+  }
+
+  return {
+    unmappable: unmappableList,
+    matchingAnchor(importer: string, specifier: string): string | null {
+      const { candidates, projectLooking } = expandSpecifier(
+        importer,
+        specifier,
+      );
+      if (candidates.length === 0) {
+        if (projectLooking) {
+          const entry = `${specifier} (${importer})`;
+          if (!unmappableSeen.has(entry)) {
+            unmappableSeen.add(entry);
+            unmappableList.push(entry);
+          }
+        }
+        return null;
+      }
+      for (const candidate of candidates) {
+        const forms = new Set([
+          withoutSourceExtension(candidate),
+          withoutSourceExtension(posix.join(candidate, "index")),
+        ]);
+        for (const { target, stem } of goneStems) {
+          for (const form of forms) {
+            if (
+              form === stem ||
+              stem.startsWith(`${form}/`) ||
+              form.startsWith(`${stem}/`)
+            ) {
+              return target;
+            }
+          }
+        }
+      }
+      return null;
+    },
+  };
+}
+
+interface WorkspacePackage {
+  readonly name: string;
+  readonly dirRel: string;
+  readonly main: string | undefined;
+  readonly exports: unknown;
+}
+
+/** The target a condition map (`default`/`import`/`require`/`node`) selects. */
+function pickConditionTarget(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const target = pickConditionTarget(entry);
+      if (target !== undefined) return target;
+    }
+    return undefined;
+  }
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    for (const key of ["default", "import", "require", "node"]) {
+      if (key in record) {
+        const target = pickConditionTarget(record[key]);
+        if (target !== undefined) return target;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Match one pattern key (`*` capture) of a `paths`/`imports` map. */
+function matchPatternMap(
+  map: Record<string, unknown>,
+  specifier: string,
+): string | null | undefined {
+  let best:
+    | { capture: string; prefixLength: number; target: unknown }
+    | undefined;
+  for (const [pattern, target] of Object.entries(map)) {
+    const star = pattern.indexOf("*");
+    if (star === -1) {
+      if (pattern === specifier) return pickConditionTarget(target) ?? null;
+      continue;
+    }
+    const prefix = pattern.slice(0, star);
+    const suffix = pattern.slice(star + 1);
+    if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) continue;
+    if (best === undefined || prefix.length > best.prefixLength) {
+      best = {
+        capture: specifier.slice(
+          prefix.length,
+          specifier.length - suffix.length,
+        ),
+        prefixLength: prefix.length,
+        target,
+      };
+    }
+  }
+  if (best === undefined) return undefined;
+  const picked = pickConditionTarget(best.target);
+  return picked === undefined ? null : picked.replace("*", best.capture);
+}
+
+/** Expand a bare specifier through tsconfig `paths`, longest prefix first. */
+function matchPaths(tsconfig: LoadedTsConfig, specifier: string): string[] {
+  const paths = tsconfig.paths;
+  if (paths === undefined) return [];
+  const matches: Array<{ prefixLength: number; candidates: string[] }> = [];
+  for (const [pattern, targets] of Object.entries(paths)) {
+    const star = pattern.indexOf("*");
+    let capture: string | undefined;
+    if (star === -1) {
+      if (pattern !== specifier) continue;
+      capture = "";
+    } else {
+      const prefix = pattern.slice(0, star);
+      const suffix = pattern.slice(star + 1);
+      if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix))
+        continue;
+      capture = specifier.slice(
+        prefix.length,
+        specifier.length - suffix.length,
+      );
+    }
+    matches.push({
+      prefixLength: star === -1 ? pattern.length : star,
+      candidates: targets.map((target) =>
+        posix.normalize(
+          posix.join(
+            tsconfig.pathsBase === "" ? "." : tsconfig.pathsBase,
+            capture === "" ? target : target.replace("*", capture),
+          ),
+        ),
+      ),
+    });
+  }
+  matches.sort((a, b) => b.prefixLength - a.prefixLength);
+  return matches[0]?.candidates ?? [];
+}
+
+/** The `exports` target for a workspace subpath, when the map names it. */
+function workspaceExportTarget(
+  pkg: WorkspacePackage,
+  rest: string,
+): string | undefined {
+  const exp = pkg.exports;
+  if (typeof exp === "string") return rest === "" ? exp : undefined;
+  if (typeof exp !== "object" || exp === null || Array.isArray(exp)) {
+    return undefined;
+  }
+  const record = exp as Record<string, unknown>;
+  const key = rest === "" ? "." : `./${rest}`;
+  if (key in record) return pickConditionTarget(record[key]);
+  return undefined;
 }
 
 /**
- * `true` when `specifier` in `importer` names one of `gone` — a relative
- * specifier textually (see {@link specifierNamesGonePath}), or a bare one
- * whose last segment matches a gone target's stem or parent directory, the
- * forms a tsconfig alias to a deleted file takes (`@lib/base`, `@lib` for
- * `src/lib/index.ts`). The resolver cannot confirm either: it reads a
- * filesystem the target is no longer on. A match only ever widens the
- * answer to a superset of the files the run already names.
+ * `true` when `specifier` in `importer` names one of `gone`, expanding the
+ * specifier through the project's own alias and workspace mappings. The
+ * resolver cannot confirm either: it reads a filesystem the target is no
+ * longer on. A match only ever widens the answer to a superset of the files
+ * the run already names.
  */
 export function specifierMatchesGonePath(
+  root: string,
   importer: string,
   specifier: string,
   gone: ReadonlySet<string>,
 ): boolean {
-  if (specifierNamesGonePath(importer, specifier, gone)) return true;
-  const isRelative =
-    specifier === "." ||
-    specifier === ".." ||
-    specifier.startsWith("./") ||
-    specifier.startsWith("../");
-  if (isRelative) {
-    const joined = posix.normalize(
-      posix.join(posix.dirname(importer), specifier),
-    );
-    if (joined === ".." || joined.startsWith("../")) return false;
-    const joinedStem = withoutSourceExtension(joined);
-    for (const target of gone) {
-      if (joinedStem.startsWith(`${withoutSourceExtension(target)}/`)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  const trimmed = specifier.replace(/\/+$/u, "");
-  const lastSegment = trimmed.slice(trimmed.lastIndexOf("/") + 1).toLowerCase();
-  if (lastSegment.length === 0) return false;
-  const lastStem = withoutSourceExtension(lastSegment);
-  for (const target of gone) {
-    const stem = withoutSourceExtension(basename(target)).toLowerCase();
-    if (lastStem === stem) return true;
-    if (lastSegment === basename(dirname(target)).toLowerCase()) return true;
-  }
-  return false;
+  return (
+    createGonePathMatcher(root, gone).matchingAnchor(importer, specifier) !==
+    null
+  );
 }
 
 /**
@@ -1500,6 +1984,8 @@ function reverseResolverClosure(
   if (frontier.length === 0) return seen;
   const resolver = getRuntimeModuleResolver();
   const resolved = new ResolutionCache();
+  const goneMatcher =
+    gone.size > 0 ? createGonePathMatcher(root, gone) : undefined;
   for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
     const found = new Set<string>();
     addResolverImporters(
@@ -1510,6 +1996,7 @@ function reverseResolverClosure(
       resolver,
       resolved,
       gone,
+      goneMatcher,
     );
     const next: string[] = [];
     for (const candidate of found) {

@@ -666,7 +666,22 @@ describe("MCP transports", () => {
       "test/price.test.ts",
       'import { contract } from "./price-contract";\ncontract();\n',
     );
+    write(
+      "test/price.test.mjs",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\ntest("p", () => { price; });\n',
+    );
     init({ autoIndex: true });
+
+    const defaultsOnly = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob_only: true,
+    });
+    expect(defaultsOnly.isError).toBe(false);
+    expect(
+      (defaultsOnly.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/price.test.mjs", "test/price.test.ts"]);
 
     const globOnly = await callTool("affected", {
       paths: ["src/price.ts"],
@@ -689,7 +704,48 @@ describe("MCP transports", () => {
       (byDefault.payload as Array<{ test_path: string }>).map(
         (row) => row.test_path,
       ),
-    ).toEqual(["test/price-contract.ts", "test/price.test.ts"]);
+    ).toEqual([
+      "test/price-contract.ts",
+      "test/price.test.mjs",
+      "test/price.test.ts",
+    ]);
+  }, 120_000);
+
+  it("answers MCP affected for a deleted file reached through a tsconfig alias", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    rmSync(join(root, "test"), { recursive: true, force: true });
+    rmSync(join(root, "tsconfig.json"), { force: true });
+    write("package.json", "{}\n");
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: { "@db": ["src/store/client.ts"] },
+        },
+      }),
+    );
+    write("src/store/client.ts", "export const client = 1;\n");
+    write(
+      "src/use-db.ts",
+      'import { client } from "@db";\nexport const useDb = client;\n',
+    );
+    write(
+      "test/use-db.test.ts",
+      'import { useDb } from "../src/use-db";\nimport { test } from "bun:test";\ntest("u", () => { useDb; });\n',
+    );
+    rmSync(join(root, "src", "store", "client.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", {
+      paths: ["src/store/client.ts"],
+    });
+    expect(result.isError).toBe(false);
+    expect(
+      (result.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/use-db.test.ts"]);
   }, 120_000);
 
   it("selects a declared testReads test over MCP affected", async () => {

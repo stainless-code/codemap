@@ -3,11 +3,15 @@
  * `codemap affected` (CLI) and the MCP/HTTP `affected` tool.
  */
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
+import {
+  canonicalFsPath,
+  projectRelativePathFromResolved,
+} from "../path-containment";
 import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
@@ -15,8 +19,8 @@ import type { IndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { executeQuery } from "./query-engine";
 import {
+  createGonePathMatcher,
   reverseDependencyClosure,
-  specifierMatchesGonePath,
 } from "./query-planner";
 import {
   getQueryRecipeActions,
@@ -44,7 +48,10 @@ export interface AffectedSummary {
   /** `depth` only when a file past `max_depth` was left unvisited. */
   terminated_by: Extract<ImpactTermination, "depth" | "exhausted">;
   coverage: Omit<IndexCoverage, "anchors"> & { anchor_count: number };
-  /** `testReads` entries that matched no test file or no file. */
+  /**
+   * Present only when part of the answer could not be mapped, or a
+   * `testReads` entry is broken.
+   */
   warnings?: string[];
 }
 
@@ -66,6 +73,48 @@ export function normalizeChangedPathList(paths: Iterable<string>): string[] {
     out.push(path);
   }
   return out;
+}
+
+/**
+ * Caller paths in canonical form: an absolute path inside the project
+ * becomes project-relative, a trailing slash on a folder anchor is dropped,
+ * and anything outside the project is kept as supplied (it matches nothing
+ * and is never probed as a deleted file).
+ */
+/**
+ * Project-relative form of `path`, or `null` outside the project. The
+ * lexical check runs first; the canonicalized retry covers a root reached
+ * through a symlinked prefix (`/tmp` on macOS), where the same file spells
+ * two ways.
+ */
+function projectRelativeOf(root: string, path: string): string | null {
+  const absolute = resolve(root, path);
+  return (
+    projectRelativePathFromResolved(root, absolute) ??
+    projectRelativePathFromResolved(
+      canonicalFsPath(root),
+      canonicalFsPath(absolute),
+    )
+  );
+}
+
+export function projectRelativeChangedPaths(
+  root: string,
+  paths: Iterable<string>,
+): string[] {
+  const mapped: string[] = [];
+  for (const raw of paths) {
+    let path = raw
+      .trim()
+      .replace(/^\.\/+/, "")
+      .replace(/\/+$/u, "");
+    if (isAbsolute(path)) {
+      const rel = projectRelativeOf(root, path);
+      if (rel !== null && rel.length > 0) path = rel;
+    }
+    mapped.push(path);
+  }
+  return normalizeChangedPathList(mapped);
 }
 
 /** Join project-relative paths for the `affected-tests` recipe param. */
@@ -97,10 +146,15 @@ export function resolveAffectedChangedPaths(opts: {
   errorStyle?: "cli" | "agent";
 }): { ok: true; paths: string[] } | { ok: false; error: string } {
   if (opts.paths !== undefined) {
-    return { ok: true, paths: normalizeChangedPathList(opts.paths) };
+    return {
+      ok: true,
+      paths: projectRelativeChangedPaths(opts.root, opts.paths),
+    };
   }
   const ref = opts.changedSince ?? "HEAD";
-  const result = getFilesChangedSince(ref, opts.root);
+  const result = getFilesChangedSince(ref, opts.root, undefined, {
+    renamesAsChanges: true,
+  });
   if (!result.ok) {
     return {
       ok: false,
@@ -115,40 +169,88 @@ function goneChangedPaths(
   root: string,
   changedPaths: readonly string[],
 ): string[] {
-  return normalizeChangedPathList(changedPaths).filter(
-    (path) => !existsSync(join(root, path)),
-  );
+  const gone: string[] = [];
+  for (const path of projectRelativeChangedPaths(root, changedPaths)) {
+    const rel = projectRelativeOf(root, path);
+    if (rel === null || rel.length === 0) continue;
+    if (!existsSync(resolve(root, rel))) gone.push(rel);
+  }
+  return gone;
+}
+
+/** What a scan of the index's import rows found for the gone paths. */
+interface UnresolvedScan {
+  byAnchor: Map<string, string[]>;
+  /** Project-looking specifiers no mapping expands, `specifier (importer)`. */
+  unmappable: string[];
+}
+
+const EMPTY_SCAN: UnresolvedScan = {
+  byAnchor: new Map<string, string[]>(),
+  unmappable: [],
+};
+
+/** `true` for the one read failure an older index legitimately produces. */
+function isMissingTableError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes("no such table");
+}
+
+/** Escape a `LIKE` operand so `%`, `_`, and `\` match themselves. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 /**
  * Direct importers of each gone path, from the index's own import rows:
- * rows still resolved to the gone path, plus unresolved rows (static,
- * re-export, dynamic) whose specifier names it. The resolver cannot
- * confirm the second kind — the target is gone — so the planner's
- * gone-path comparison stands in, and over-selecting is accepted.
+ * rows still resolved to the gone path (or under a gone folder), plus
+ * unresolved rows (static, re-export, dynamic) whose specifier expands to
+ * it through the project's mappings. The resolver cannot confirm the
+ * second kind — the target is gone — so the expansion stands in. Any other
+ * read failure propagates instead of reading as an empty scan.
  */
 function unresolvedImporters(
   db: ReturnType<typeof openReadonlyDb>,
+  root: string,
   gone: readonly string[],
-): Map<string, string[]> {
+): UnresolvedScan {
   const byAnchor = new Map<string, string[]>();
-  if (gone.length === 0) return byAnchor;
+  if (gone.length === 0) return { byAnchor, unmappable: [] };
   const add = (anchor: string, fromPath: string): void => {
     const list = byAnchor.get(anchor) ?? [];
     if (!list.includes(fromPath)) list.push(fromPath);
     byAnchor.set(anchor, list);
   };
-  const placeholders = gone.map(() => "?").join(", ");
+  const anchorOf = (resolvedPath: string): string | undefined =>
+    gone.find(
+      (target) =>
+        resolvedPath === target || resolvedPath.startsWith(`${target}/`),
+    );
   try {
-    for (const row of db
-      .query<{ file_path: string; resolved_path: string }>(
-        `SELECT file_path, resolved_path FROM imports WHERE resolved_path IN (${placeholders})`,
-      )
-      .all(...gone)) {
-      add(row.resolved_path, row.file_path);
+    for (let i = 0; i < gone.length; i += 500) {
+      const chunk = gone.slice(i, i + 500);
+      const placeholders = chunk.map(() => "?").join(", ");
+      for (const row of db
+        .query<{ file_path: string; resolved_path: string }>(
+          `SELECT file_path, resolved_path FROM imports WHERE resolved_path IN (${placeholders})`,
+        )
+        .all(...chunk)) {
+        add(row.resolved_path, row.file_path);
+      }
     }
-  } catch {
-    return byAnchor;
+    for (const target of gone) {
+      const pattern = `${escapeLike(target)}/%`;
+      for (const row of db
+        .query<{ file_path: string; resolved_path: string }>(
+          "SELECT file_path, resolved_path FROM imports WHERE resolved_path LIKE ? ESCAPE '\\'",
+        )
+        .all(pattern)) {
+        const anchor = anchorOf(row.resolved_path);
+        if (anchor !== undefined) add(anchor, row.file_path);
+      }
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+    return { byAnchor, unmappable: [] };
   }
   const unresolved: Array<{ file_path: string; source: string }> = [];
   const collect = (sql: string): void => {
@@ -156,8 +258,8 @@ function unresolvedImporters(
       unresolved.push(
         ...db.query<{ file_path: string; source: string }>(sql).all(),
       );
-    } catch {
-      // An index predating a table has no rows to reconcile from it.
+    } catch (err) {
+      if (!isMissingTableError(err)) throw err;
     }
   };
   collect("SELECT file_path, source FROM imports WHERE resolved_path IS NULL");
@@ -167,35 +269,58 @@ function unresolvedImporters(
   collect(
     "SELECT file_path, source_text AS source FROM dynamic_imports WHERE source_kind = 'literal' AND resolved_path IS NULL AND source_text IS NOT NULL",
   );
+  const matcher = createGonePathMatcher(root, new Set(gone));
   for (const row of unresolved) {
-    for (const anchor of gone) {
-      if (
-        specifierMatchesGonePath(row.file_path, row.source, new Set([anchor]))
-      ) {
-        add(anchor, row.file_path);
-      }
-    }
+    const anchor = matcher.matchingAnchor(row.file_path, row.source);
+    if (anchor !== null) add(anchor, row.file_path);
   }
-  return byAnchor;
+  return { byAnchor, unmappable: matcher.unmappable };
 }
 
-/** {@link unresolvedImporters} over a fresh read-only handle, or none. */
+/** The last scan, reused by the summary walk of the same run. */
+let lastScan: { key: string; scan: UnresolvedScan } | null = null;
+
+function scanCacheKey(root: string, gone: readonly string[]): string {
+  const databasePath = getDatabasePath();
+  let stamp = "missing";
+  try {
+    const stat = statSync(databasePath);
+    stamp = `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    // No index file to stamp; the scan below answers empty.
+  }
+  return `${root}\u0000${stamp}\u0000${gone.join("\u0000")}`;
+}
+
+/** {@link unresolvedImporters} over a fresh read-only handle, memoized. */
 function readUnresolvedImporters(
   root: string,
   changedPaths: readonly string[],
-): Map<string, string[]> {
+): UnresolvedScan {
   const gone = goneChangedPaths(root, changedPaths);
-  if (gone.length === 0) return new Map();
+  if (gone.length === 0) return EMPTY_SCAN;
   const databasePath = getDatabasePath();
   if (databasePath === ":memory:" || !existsSync(databasePath)) {
-    return new Map();
+    return EMPTY_SCAN;
   }
+  const key = scanCacheKey(root, gone);
+  if (lastScan !== null && lastScan.key === key) return lastScan.scan;
   const db = openReadonlyDb();
   try {
-    return unresolvedImporters(db, gone);
+    const scan = unresolvedImporters(db, root, gone);
+    lastScan = { key, scan };
+    return scan;
   } finally {
     closeDb(db, { readonly: true });
   }
+}
+
+/** The "some imports could not be mapped" sentence for a scan. */
+function incompleteImportWarning(unmappable: readonly string[]): string {
+  const examples = unmappable.slice(0, 3).join(", ");
+  const more =
+    unmappable.length > 3 ? `, and ${unmappable.length - 3} more` : "";
+  return `codemap affected: some imports could not be mapped to files (${examples}${more}), so this result may be incomplete.`;
 }
 
 function mergeAffectedRows(
@@ -225,11 +350,13 @@ function mergeAffectedRows(
   };
   for (const row of base) offer(row, 0);
   for (const row of extra) offer(row, depthOffset);
-  return [...merged.values()].sort(
-    (a, b) =>
-      Number(a.impact_depth) - Number(b.impact_depth) ||
-      String(a.test_path).localeCompare(String(b.test_path)),
-  );
+  return [...merged.values()].sort((a, b) => {
+    const byDepth = Number(a.impact_depth) - Number(b.impact_depth);
+    if (byDepth !== 0) return byDepth;
+    const left = String(a.test_path);
+    const right = String(b.test_path);
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
 }
 
 interface TestReadLink {
@@ -310,8 +437,11 @@ export function executeAffectedTests(opts: {
 }):
   | { ok: true; rows: unknown[]; warning?: string }
   | { ok: false; error: string; kind: AffectedTestsFailureKind } {
-  const changedRaw = joinChangedPaths(opts.changedPaths);
-  if (changedRaw.length === 0) {
+  const changedPaths = projectRelativeChangedPaths(
+    opts.root,
+    opts.changedPaths,
+  );
+  if (joinChangedPaths(changedPaths).length === 0) {
     return { ok: true, rows: [] };
   }
 
@@ -367,25 +497,25 @@ export function executeAffectedTests(opts: {
     return { ok: true, rows: payload as unknown[] };
   };
 
-  const main = runRecipe(opts.changedPaths, opts.maxDepth);
+  const main = runRecipe(changedPaths, opts.maxDepth);
   if (!main.ok) return main;
   let rows = main.rows;
 
-  const byAnchor = readUnresolvedImporters(opts.root, opts.changedPaths);
-  const importers = [...new Set([...byAnchor.values()].flat())];
+  const scan = readUnresolvedImporters(opts.root, changedPaths);
+  const importers = [...new Set([...scan.byAnchor.values()].flat())];
   const depth = affectedMaxDepth(opts.maxDepth);
   if (importers.length > 0 && depth > 0) {
     const extra = runRecipe(importers, depth - 1);
-    if (extra.ok) rows = mergeAffectedRows(rows, extra.rows, 1);
+    if (!extra.ok) return extra;
+    rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
   const links = testReadLinks();
   const readWarnings = testReadWarnings(links);
   if (links.length > 0 && depth >= 1) {
-    const changed = normalizeChangedPathList(opts.changedPaths);
     const matched = links.filter((link) =>
       link.globs.some((glob) =>
-        changed.some((path) => globMatches(glob, path)),
+        changedPaths.some((path) => globMatches(glob, path)),
       ),
     );
     if (matched.length > 0) {
@@ -401,26 +531,26 @@ export function executeAffectedTests(opts: {
       );
     }
   }
-  const declaredWarning =
-    readWarnings.length > 0 ? readWarnings.join("; ") : undefined;
 
-  if (rows.length > 0) {
-    return declaredWarning === undefined
-      ? { ok: true, rows }
-      : { ok: true, rows, warning: declaredWarning };
+  const warnings: string[] = [];
+  if (scan.unmappable.length > 0) {
+    warnings.push(incompleteImportWarning(scan.unmappable));
   }
-  const db = openDb();
-  try {
-    const graphWarning = graphEmptyWarning(readResolutionCoverage(db));
-    const warning = [declaredWarning, graphWarning]
-      .filter((part) => part !== undefined)
-      .join("; ");
-    return warning.length > 0
-      ? { ok: true, rows, warning }
-      : { ok: true, rows };
-  } finally {
-    closeDb(db, { readonly: true });
+  if (readWarnings.length > 0) {
+    warnings.push(readWarnings.join("; "));
   }
+  if (rows.length === 0) {
+    const db = openDb();
+    try {
+      const graphWarning = graphEmptyWarning(readResolutionCoverage(db));
+      if (graphWarning !== null) warnings.push(graphWarning);
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  }
+  return warnings.length === 0
+    ? { ok: true, rows }
+    : { ok: true, rows, warning: warnings.join("\n") };
 }
 
 /** `max_depth` of a run: the caller's value, else the recipe's default. */
@@ -454,17 +584,16 @@ export function summarizeAffected(opts: {
     };
   }
   const maxDepth = affectedMaxDepth(opts.maxDepth);
+  const root = getProjectRoot();
+  const changedPaths = projectRelativeChangedPaths(root, opts.changedPaths);
+  const scan = readUnresolvedImporters(root, changedPaths);
   const db = openReadonlyDb();
   try {
-    const extraImporters = unresolvedImporters(
-      db,
-      goneChangedPaths(getProjectRoot(), opts.changedPaths),
-    );
     const walk = reverseDependencyClosure(
       db,
-      normalizeChangedPathList(opts.changedPaths),
+      changedPaths,
       maxDepth + 1,
-      extraImporters,
+      scan.byAnchor,
     );
     let deepest = 0;
     for (const depth of walk.values()) deepest = Math.max(deepest, depth);
@@ -483,7 +612,15 @@ export function summarizeAffected(opts: {
       max_depth_reached: Math.min(deepest, maxDepth),
       terminated_by: deepest > maxDepth ? "depth" : "exhausted",
       coverage: summaryCoverage(readIndexCoverage(db)),
-      ...(readWarnings.length > 0 ? { warnings: readWarnings } : {}),
+      ...(() => {
+        const summaryWarnings = [
+          ...(scan.unmappable.length > 0
+            ? [incompleteImportWarning(scan.unmappable)]
+            : []),
+          ...readWarnings,
+        ];
+        return summaryWarnings.length > 0 ? { warnings: summaryWarnings } : {};
+      })(),
     };
   } finally {
     closeDb(db, { readonly: true });
