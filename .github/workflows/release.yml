@@ -120,6 +120,30 @@ jobs:
           echo "gh release upload failed after 4 tries" >&2
           exit 1
 
+  # Linux builds this archive (see standalone.yml), so a real Mac runs it here. Nothing
+  # waits for this job: without a free machine the downloads are attached all the same.
+  standalone-mac-check:
+    name: Run the Apple Silicon archive on a Mac
+    needs: standalone-upload
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-darwin-arm64
+          path: ${{ runner.temp }}/standalone
+
+      - name: Smoke test the archive
+        run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
+
   # The installers attach as soon as the release exists, even if a platform
   # build fails — the docs name releases/latest/download/install.sh as the
   # fallback address. Only this job may write; the build job cannot.

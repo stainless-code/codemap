@@ -17,6 +17,7 @@ import {
   archiveFileName,
   assertSha256,
   fetchBytesWithRetry,
+  requestedTarget,
   runsOnTarget,
   standaloneTarget,
 } from "./build-standalone.ts";
@@ -57,6 +58,24 @@ describe("standalone archive build", () => {
     ["win32", "x64", "lib/index.js", true],
   ])("on %s-%s, keeps %s: %p", (platform, arch, file, expected) => {
     expect(runsOnTarget(file, platform, arch)).toBe(expected);
+  });
+
+  it("builds for this machine, or for a target named as in the contract", () => {
+    expect(requestedTarget()).toEqual({
+      platform: process.platform,
+      arch: process.arch,
+    });
+    expect(requestedTarget("darwin_arm64")).toEqual({
+      platform: "darwin",
+      arch: "arm64",
+    });
+    expect(requestedTarget("windows_amd64")).toEqual({
+      platform: "win32",
+      arch: "x64",
+    });
+    for (const name of ["darwin", "darwin_arm64_x", "sunos_amd64", ""]) {
+      expect(() => requestedTarget(name)).toThrow("Unknown target");
+    }
   });
 
   it("refuses a platform that the contract does not list", () => {

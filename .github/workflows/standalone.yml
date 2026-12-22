@@ -1,4 +1,6 @@
 # Builds and smoke-tests the standalone archives of release/contract.json, each on its own platform.
+# "crossBuilt" archives are the exception: GitHub is often short of Apple Silicon machines, and one
+# missing build would hold back every archive. Linux builds them and checks their contents.
 name: Standalone archives
 
 on:
@@ -64,15 +66,17 @@ jobs:
         env:
           TARGET: ${{ matrix.archive.goos }}_${{ matrix.archive.goarch }}
         run: |
-          bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
+          bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone" "$TARGET"
           ls "$RUNNER_TEMP"/standalone/codemap_*_"$TARGET".*
 
       - name: Smoke test the archive
         if: runner.os != 'Windows'
-        run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*
+        env:
+          MODE: ${{ matrix.archive.crossBuilt && '--no-run' || '' }}
+        run: scripts/standalone/smoke.sh $MODE "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
 
       - name: Install with install.sh, then uninstall
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && !matrix.archive.crossBuilt
         run: |
           home="$RUNNER_TEMP/installer-home"
           mkdir -p "$home"
