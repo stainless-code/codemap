@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
-import { canonicalizeProjectFilePath } from "../path-containment";
+import {
+  canonicalFsPath,
+  canonicalizeProjectFilePath,
+  isWithinProjectRoot,
+} from "../path-containment";
 import { getApplyAutoApplyRecipes, getDatabasePath } from "../runtime";
 import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
@@ -31,6 +35,7 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { checkRename } from "./rename-check";
+import { createModuleLookup } from "./rename-modules";
 import { brokenFilesWithName, findSkippedRenameUses } from "./rename-skipped";
 import { createSourceReader } from "./rename-source";
 import { runCodemapIndex } from "./run-index";
@@ -139,6 +144,7 @@ interface RenameRefusal {
   refusal: string;
 }
 
+/** Paths as the index writes them: relative to the project, without `./`. */
 function withProjectPaths(
   params: RecipeParamValues | undefined,
   projectRoot: string,
@@ -147,12 +153,30 @@ function withProjectPaths(
   const out = { ...params };
   for (const key of ["define_in", "in_file"]) {
     const path = out[key];
-    if (typeof path === "string" && /^(\.\.?)?\//.test(path)) {
-      const inside = canonicalizeProjectFilePath(resolve(projectRoot), path);
-      out[key] = inside && path.endsWith("/") ? `${inside}/` : inside;
+    if (typeof path !== "string" || path === "") continue;
+    const inside = projectPath(projectRoot, path);
+    if (inside === undefined) {
+      throw new ApplyRunError(
+        `codemap rename: "${path}" is outside the project.`,
+      );
     }
+    out[key] = inside && path.endsWith("/") ? `${inside}/` : inside;
   }
   return out;
+}
+
+function projectPath(projectRoot: string, path: string): string | undefined {
+  const root = resolve(projectRoot);
+  const absolute = resolve(root, path);
+  for (const [base, target] of [
+    [root, absolute],
+    [canonicalFsPath(root), canonicalFsPath(absolute)],
+  ] as const) {
+    if (isWithinProjectRoot(base, target)) {
+      return canonicalizeProjectFilePath(base, target);
+    }
+  }
+  return undefined;
 }
 
 /** Refuses a rename that can't be right, or returns the uses it leaves alone. */
@@ -167,9 +191,9 @@ function checkRenameRun(
   const reader = createSourceReader(opts.projectRoot);
   const context = {
     db,
-    projectRoot: opts.projectRoot,
     oldName: String(oldName),
     reader,
+    lookup: createModuleLookup(db, opts.projectRoot, reader),
     brokenFiles: brokenFilesWithName(db, String(oldName), reader),
     rows: rows as ApplyInputRow[],
   };
@@ -183,7 +207,7 @@ function checkRenameRun(
       defineIn: defineIn === null ? null : String(defineIn),
     },
     context.rows,
-    { brokenFiles: context.brokenFiles, sourceOf: reader.sourceOf },
+    { ...context, sourceOf: reader.sourceOf },
   );
   if ("refusal" in check) {
     return opts.isRepeat && rows.length === 0 ? [] : check;

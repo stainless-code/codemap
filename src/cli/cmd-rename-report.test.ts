@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { createRenameProject } from "../test-helpers/rename-project";
 
@@ -121,6 +123,41 @@ describe("codemap rename refuses", () => {
     );
   });
 
+  it("a path outside the project", async () => {
+    const files = { "src/a.ts": fnLib };
+    for (const flag of ["--define-in", "--in-file"]) {
+      for (const path of ["../elsewhere/src/a.ts", "/elsewhere/src/a.ts"]) {
+        await expectRefused(
+          files,
+          ["fn", "go", flag, path],
+          `"${path}" is outside the project`,
+        );
+      }
+    }
+  });
+
+  it("a declaration inside a module that is not the renamed one", async () => {
+    await expectRefused(
+      {
+        "a.ts":
+          'export function Reg() {}\ndeclare module "pkg" { interface Reg { a: 1 } }\n',
+      },
+      ["Reg", "New"],
+      "a.ts:2",
+    );
+  });
+
+  it("a name that another script already declares", async () => {
+    await expectRefused(
+      {
+        "a.ts": "function fn() {}\n",
+        "b.ts": "function go() {}\nfn();\n",
+      },
+      ["fn", "go"],
+      "b.ts:1",
+    );
+  });
+
   it("a lowercase name for a component", async () => {
     await expectRefused(
       {
@@ -218,6 +255,72 @@ describe("codemap rename accepts", () => {
   });
 });
 
+describe("codemap rename accepts a name that means something else", () => {
+  async function expectAccepted(
+    before: Record<string, string>,
+    args: string[],
+    after: Record<string, string>,
+  ) {
+    expect(await renameAndList(before, args)).toEqual([]);
+    expect(project.read(Object.keys(after))).toEqual(after);
+  }
+
+  it("a value named like a type", async () => {
+    await expectAccepted(
+      {
+        "a.ts":
+          "export const total = 1;\nexport type sum = number;\nexport const u: sum = total;\n",
+        "index.ts": 'export * from "./a";\n',
+      },
+      ["total", "sum"],
+      {
+        "a.ts":
+          "export const sum = 1;\nexport type sum = number;\nexport const u: sum = sum;\n",
+      },
+    );
+  });
+
+  it("but not when one list would export both", async () => {
+    await expectRefused(
+      {
+        "a.ts":
+          "const total = 1;\ntype sum = number;\nexport { total, sum };\n",
+      },
+      ["total", "sum"],
+      "a.ts:3",
+    );
+  });
+
+  it("a nested name that the file also imports", async () => {
+    await expectAccepted(
+      {
+        "a.ts": fnLib,
+        "b.ts":
+          'import { fn } from "./a";\nconst taken = fn();\nexport function f() { const fn = 2; return fn; }\nexport const z = taken;\n',
+      },
+      ["fn", "taken", "--define-in", "b.ts"],
+      {
+        "b.ts":
+          'import { fn } from "./a";\nconst taken = fn();\nexport function f() { const taken = 2; return taken; }\nexport const z = taken;\n',
+      },
+    );
+  });
+
+  it("an absolute path inside the project", async () => {
+    await project.index({ "a.ts": fnLib });
+    const run = await project.run([
+      "rename",
+      "fn",
+      "go",
+      "--define-in",
+      `${project.root}/a.ts`,
+      "--yes",
+    ]);
+    expect(run.exitCode, run.err).toBe(0);
+    expect(project.read(["a.ts"])["a.ts"]).toContain("function go()");
+  });
+});
+
 describe("codemap rename lists what it leaves alone", () => {
   const scoped = ["fn", "go", "--define-in", "a.ts"];
 
@@ -247,6 +350,90 @@ describe("codemap rename lists what it leaves alone", () => {
         scoped,
       ),
     ).toEqual([1, 2, 5, 7, 8, 9, 10, 11].map((line) => `use.ts:${line}`));
+  });
+
+  it("later uses of a name taken from a dynamic import", async () => {
+    expect(
+      await renameAndList(
+        {
+          "a.ts": fnLib,
+          "use.ts": [
+            "export async function x() {",
+            '  const { fn } = await import("./a");',
+            "  fn();",
+            "  return { fn };",
+            "}",
+            "export function y() {",
+            "  const fn = 1;",
+            "  return fn;",
+            "}",
+            "",
+          ].join("\n"),
+        },
+        scoped,
+      ),
+    ).toEqual(["use.ts:2", "use.ts:3", "use.ts:4"]);
+  });
+
+  it("the key of a dynamic import when the local name is renamed too", async () => {
+    expect(
+      await renameAndList(
+        {
+          "a.ts": fnLib,
+          "use.ts":
+            'export async function x() {\n  const { fn } = await import("./a");\n  return fn();\n}\n',
+        },
+        ["fn", "go"],
+      ),
+    ).toEqual(["use.ts:2"]);
+  });
+
+  it("uses of a module object whose name another scope reuses", async () => {
+    expect(
+      await renameAndList(
+        {
+          "a.ts": fnLib,
+          "other.ts": fnLib,
+          "use.ts": [
+            'import * as L from "./a";',
+            'export const f = async (L: any) => { L = await import("./other"); return L!.fn(); };',
+            "export const g = () => L!.fn();",
+            "export async function h() {",
+            "  { const M = { fn: 1 }; M.valueOf(); }",
+            '  const M = await import("./a");',
+            "  return M.fn;",
+            "}",
+            "export function i(M: any) { return M.fn }",
+            "",
+          ].join("\n"),
+        },
+        scoped,
+      ),
+    ).toEqual(["use.ts:3", "use.ts:7"]);
+  });
+
+  it("files that can't be read or have a syntax error now", async () => {
+    const files = {
+      "a.ts": fnLib,
+      "gone.ts": 'const m = await import("./a");\nm.fn();\n',
+      "broken.ts": 'const m = await import("./a");\nm.fn();\n',
+      ".codemap/config.json": '{ "autoIndex": false }\n',
+    };
+    await project.index(files);
+    rmSync(join(project.root, "gone.ts"));
+    writeFileSync(
+      join(project.root, "broken.ts"),
+      'const m = await import("./a");\nconst (\nm.fn();\n',
+    );
+    const run = await project.run([
+      "rename",
+      ...["fn", "go", "--define-in", "a.ts", "--yes", "--json"],
+    ]);
+    expect(run.exitCode, run.out + run.err).toBe(0);
+    expect(JSON.parse(run.out).skipped_uses).toEqual([
+      { file_path: "broken.ts", line_start: 3 },
+      { file_path: "gone.ts", line_start: 2 },
+    ]);
   });
 
   it("members behind a nested namespace", async () => {

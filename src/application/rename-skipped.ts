@@ -1,23 +1,17 @@
-import { join, posix } from "node:path";
-
 import type { CodemapDatabase } from "../db";
-import { resolveModuleSpecifier } from "../resolver";
 import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { RenameExports } from "./rename-exports";
+import { moduleObjectFiles, namespaceExportNames } from "./rename-modules";
+import type { ModuleLookup, ModuleValue } from "./rename-modules";
 import { childNodes, isAstNode } from "./rename-source";
 import type { AstNode, RenameSource, SourceReader } from "./rename-source";
 
-/** A module object: its indexed file, or null when it is ours but unresolved. */
-interface ModuleValue {
-  file: string | null;
-}
-
 interface SkippedContext {
   db: CodemapDatabase;
-  projectRoot: string;
   oldName: string;
   exports: RenameExports;
   reader: SourceReader;
+  lookup: ModuleLookup;
 }
 
 const TRANSPARENT = new Set([
@@ -36,6 +30,7 @@ const RECEIVER_PARENTS = new Set([
   "TSTypeQuery",
   "VariableDeclarator",
 ]);
+const LOADS_MODULE = /\bimport\b|\brequire|mock|\bmodule\b/i;
 const MODULE_LOADERS =
   /^(require|requireActual|importActual|requireMock|importMock)$/;
 
@@ -53,94 +48,78 @@ function textOf(value: unknown): string | undefined {
   return typeof at?.name === "string" ? at.name : undefined;
 }
 
-interface OwnPackage {
-  directory: string;
-  exports: unknown;
+interface BoundName {
+  name: string;
+  line_start: number;
+  column_start: number;
+  resolution_kind: string | null;
+  scope: number | null;
 }
 
-/** The project's own packages: imports of them may not resolve without a build. */
-function ownPackages(
-  db: CodemapDatabase,
-  reader: SourceReader,
-): Map<string, OwnPackage> {
-  const packages = new Map<string, OwnPackage>();
-  for (const { path } of db
-    .query<{ path: string }>(
-      "SELECT path FROM files WHERE path = 'package.json' OR path LIKE '%/package.json'",
-    )
-    .all()) {
-    try {
-      const manifest: unknown = JSON.parse(reader.textOf(path) ?? "");
-      if (typeof manifest !== "object" || manifest === null) continue;
-      const name = Reflect.get(manifest, "name");
-      if (typeof name !== "string") continue;
-      packages.set(name, {
-        directory: posix.dirname(path),
-        exports: Reflect.get(manifest, "exports"),
-      });
-    } catch {
-      continue;
-    }
+/** What the index knows about each name in a file: which declaration it means. */
+function loadBoundNames(db: CodemapDatabase, file: string, oldName: string) {
+  const byPlace = new Map<string, BoundName>();
+  const rows = [
+    ...db
+      .query<BoundName>(
+        `SELECT r.name, r.line_start, r.column_start, b.resolution_kind,
+                s.scope_local_id AS scope
+         FROM "references" r JOIN bindings b ON b.reference_id = r.id
+         LEFT JOIN symbols s
+           ON s.id = b.resolved_symbol_id AND s.file_path = r.file_path
+         WHERE r.file_path = ?`,
+      )
+      .all(file),
+    ...db
+      .query<BoundName>(
+        `SELECT name, line_start, name_column_start AS column_start,
+                NULL AS resolution_kind, scope_local_id AS scope
+         FROM symbols WHERE file_path = ?`,
+      )
+      .all(file),
+  ];
+  for (const row of rows) {
+    byPlace.set(`${row.line_start}:${row.column_start}`, row);
   }
-  return packages;
-}
-
-/** Every file an entry of a package's `exports` names, for any condition. */
-function exportedFiles(entry: unknown): string[] {
-  if (typeof entry === "string") return [entry];
-  return typeof entry === "object" && entry !== null
-    ? Object.values(entry).flatMap(exportedFiles)
-    : [];
-}
-
-function createModuleLookup({ db, projectRoot, reader }: SkippedContext) {
-  const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
-  const own = ownPackages(db, reader);
-  return (
-    from: string,
-    source: string | undefined,
-  ): ModuleValue | undefined => {
-    if (source === undefined) return undefined;
-    const file = resolveModuleSpecifier(join(projectRoot, from), source);
-    if (file !== null && indexed.get(file)) return { file };
-    if (file?.includes("node_modules/")) return undefined;
-    const name = source.split("/", source.startsWith("@") ? 2 : 1).join("/");
-    const ownPackage = own.get(name);
-    if (!ownPackage) {
-      return /^(\.|#|~|\/|@\/)/.test(source) ? { file: null } : undefined;
-    }
-    const { directory, exports } = ownPackage;
-    const subpath = `.${source.slice(name.length)}`;
-    const entry =
-      typeof exports === "object" && exports !== null
-        ? Reflect.get(exports, subpath)
-        : undefined;
-    const target = exportedFiles(entry ?? (subpath === "." ? exports : null))
-      .map((path) => posix.join(directory, path))
-      .find((path) => indexed.get(path));
-    return { file: target ?? null };
+  return {
+    at: (line: number, column: number) => byPlace.get(`${line}:${column}`),
+    usesOfOldName: (scope: number) =>
+      rows.filter((row) => row.name === oldName && row.scope === scope),
   };
 }
 
-/** Offsets in one file where the old name is read from a module object. */
+interface ModuleUse {
+  start: number;
+  /** `fn` in `const { fn } = await import("./lib")`: a rename keeps the key. */
+  isKey: boolean;
+}
+
+/** Places in one file where the old name is read from a module object. */
 function moduleUses(
   file: string,
   source: RenameSource,
-  { db, oldName, exports }: SkippedContext,
-  lookup: ReturnType<typeof createModuleLookup>,
+  { db, oldName, exports, lookup: { resolve } }: SkippedContext,
   namespaceNames: ReadonlySet<string>,
-): Set<number> {
-  const found = new Set<number>();
+): ModuleUse[] {
+  const found = new Map<number, ModuleUse>();
   const unknownReceivers: AstNode[] = [];
   let hasEscaped = false;
   const imported = new Map<string, ModuleValue>();
   const local = new Map<string, ModuleValue>();
   const loaders = new Map<string, ModuleValue>();
-  const isShadowed = db.query(
-    `SELECT 1 FROM "references" r JOIN bindings b ON b.reference_id = r.id
-     WHERE r.file_path = ? AND r.line_start = ? AND r.column_start = ?
-       AND b.resolution_kind != 'imported'`,
-  );
+  const takenOut = new Set<number>();
+  const names = loadBoundNames(db, file, oldName);
+  const boundName = (at: AstNode) => {
+    const line = source.lineOf(at.start);
+    return names.at(line, at.start - source.offsetOf(line, 0));
+  };
+  /** Declaring scope and name, so two locals named alike stay apart. */
+  const localKey = (at: AstNode | undefined): string | undefined => {
+    const bound = at && boundName(at);
+    return bound && bound.scope !== null
+      ? `${bound.scope}:${bound.name}`
+      : undefined;
+  };
 
   const member = (of: ModuleValue, name: string): ModuleValue | undefined => {
     if (of.file === null) {
@@ -151,7 +130,8 @@ function moduleUses(
   };
   const report = (of: ModuleValue | undefined, at: AstNode | undefined) => {
     if (of && at && (of.file === null || exports.publishes(of.file))) {
-      found.add(at.start);
+      const isKey = found.get(at.start)?.isKey ?? false;
+      found.set(at.start, { start: at.start, isKey });
     }
   };
   const read = (of: ModuleValue | undefined, at: AstNode | undefined) => {
@@ -170,18 +150,19 @@ function moduleUses(
     switch (at.type) {
       case "Identifier":
       case "JSXIdentifier": {
-        const name = textOf(at) ?? "";
-        const known = local.get(name) ?? imported.get(name);
-        if (!known || local.has(name)) return known;
-        const line = source.lineOf(at.start);
-        const column = at.start - source.offsetOf(line, 0);
-        return isShadowed.get(file, line, column) ? undefined : known;
+        const key = localKey(at);
+        if (key !== undefined) return local.get(key);
+        return /^(imported|re-exported)$/.test(
+          boundName(at)?.resolution_kind ?? "",
+        )
+          ? imported.get(textOf(at) ?? "")
+          : undefined;
       }
       case "ImportExpression": {
-        return lookup(file, textOf(at.source));
+        return resolve(file, textOf(at.source));
       }
       case "TSImportType": {
-        return at.qualifier ? undefined : lookup(file, textOf(at.source));
+        return at.qualifier ? undefined : resolve(file, textOf(at.source));
       }
       case "TSTypeQuery": {
         return evaluate(at.exprName);
@@ -204,10 +185,11 @@ function moduleUses(
         const args = nodes(at.arguments);
         const name = textOf(callee?.property ?? callee) ?? "";
         const [type] = nodes(node(at.typeArguments)?.params);
+        const loader = callee?.type === "Identifier" && localKey(callee);
         return (
-          loaders.get(name) ??
+          (loader ? loaders.get(loader) : undefined) ??
           (MODULE_LOADERS.test(name)
-            ? lookup(file, textOf(args[0]))
+            ? resolve(file, textOf(args[0]))
             : undefined) ??
           evaluate(type) ??
           evaluate(args.at(-1))
@@ -222,30 +204,44 @@ function moduleUses(
   /** `const load = () => import("./lib")` returns a module object. */
   function bindLoader(id: unknown, value: unknown) {
     const fn = node(value);
-    const name = textOf(id);
-    if (!fn || name === undefined || !Array.isArray(fn.params)) return;
+    const key = localKey(node(id));
+    if (!fn || key === undefined || !Array.isArray(fn.params)) return;
     const body = node(fn.body);
     const returned = body?.body
       ? nodes(body.body).find((at) => at.type === "ReturnStatement")?.argument
       : body;
     const of = evaluate(returned);
-    if (of) loaders.set(name, of);
+    if (of) loaders.set(key, of);
   }
 
   function bind(pattern: unknown, of: ModuleValue | undefined): void {
     const at = node(pattern);
     if (!at || !of) return;
     if (at.type === "AssignmentPattern") bind(at.left, of);
-    if (at.type === "Identifier") local.set(textOf(at) ?? "", of);
+    const key = at.type === "Identifier" ? localKey(at) : undefined;
+    if (key !== undefined) local.set(key, of);
     if (at.type !== "ObjectPattern") return;
     for (const property of nodes(at.properties)) {
       if (property.type !== "Property") continue;
-      bind(property.value, read(of, node(property.key)));
+      const name = node(property.key);
+      bind(property.value, read(of, name));
+      const use = name && found.get(name.start);
+      if (use && textOf(name) === oldName) keepLocalUses(use, property);
     }
   }
 
+  /** The later uses belong to the listed line: `{ fn }` names both. */
+  function keepLocalUses(use: ModuleUse, property: AstNode) {
+    const value = node(property.value);
+    const target = value?.type === "AssignmentPattern" ? value.left : value;
+    if (property.shorthand === true) use.isKey = true;
+    if (textOf(target) !== oldName) return;
+    const scope = boundName(node(target)!)?.scope;
+    if (scope !== null && scope !== undefined) takenOut.add(scope);
+  }
+
   function bindImports(statement: AstNode) {
-    const of = lookup(file, textOf(statement.source));
+    const of = resolve(file, textOf(statement.source));
     if (!of) return;
     for (const specifier of nodes(statement.specifiers)) {
       const name = textOf(specifier.local) ?? "";
@@ -302,7 +298,7 @@ function moduleUses(
         }
         if (/mock/i.test(name)) {
           const of =
-            lookup(file, textOf(args[0])) ??
+            resolve(file, textOf(args[0])) ??
             (args[0]?.type === "ImportExpression"
               ? evaluate(args[0])
               : undefined);
@@ -340,7 +336,7 @@ function moduleUses(
         break;
       }
       case "TSModuleDeclaration": {
-        const of = lookup(
+        const of = resolve(
           file,
           node(at.id)?.type === "Literal" ? textOf(at.id) : undefined,
         );
@@ -353,7 +349,8 @@ function moduleUses(
         break;
       }
     }
-    for (const child of childNodes(at)) visit(child, at);
+    const parentOfChild = TRANSPARENT.has(at.type) ? parent : at;
+    for (const child of childNodes(at)) visit(child, parentOfChild);
   }
 
   function reportKeys(of: ModuleValue, at: AstNode) {
@@ -372,7 +369,7 @@ function moduleUses(
       qualifier = node(qualifier.left);
     }
     if (qualifier) names.unshift(qualifier);
-    let of = lookup(file, textOf(at.source));
+    let of = resolve(file, textOf(at.source));
     for (const name of names) of = read(of, name);
   }
 
@@ -383,41 +380,18 @@ function moduleUses(
   for (const statement of nodes(source.program.body)) visit(statement);
   for (const statement of nodes(source.program.body)) visit(statement);
   // `[L].map((lib) => lib.fn())`: the module object went somewhere unknown.
-  if (hasEscaped) for (const at of unknownReceivers) found.add(at.start);
-  return found;
-}
-
-/** Files that can hold a module object or mention the name in a declaration. */
-function candidateFiles(db: CodemapDatabase, oldName: string): string[] {
-  return db
-    .query<{ file_path: string }>(
-      `SELECT file_path FROM "references" WHERE name = ?
-       UNION SELECT file_path FROM symbols WHERE name = ?
-       UNION SELECT file_path FROM import_specifiers WHERE kind = 'namespace'
-       UNION SELECT file_path FROM dynamic_imports
-       UNION SELECT file_path FROM imports WHERE kind = 'require'
-       UNION SELECT file_path FROM calls WHERE callee_name LIKE '%mock%'
-       ORDER BY file_path`,
-    )
-    .all(oldName, oldName)
-    .map((row) => row.file_path);
-}
-
-function namespaceExportNames(db: CodemapDatabase): Set<string> {
-  return new Set(
-    db
-      .query<{ name: string }>(
-        `SELECT name FROM exports
-         WHERE is_re_export = 1 AND re_export_imported_name IS NULL AND name != '*'
-         UNION
-         SELECT e.name FROM exports e
-         JOIN import_specifiers s ON s.file_path = e.file_path AND s.kind = 'namespace'
-           AND s.local_name = COALESCE(e.re_export_imported_name, e.name)
-         WHERE e.is_re_export = 0`,
-      )
-      .all()
-      .map((row) => row.name),
-  );
+  if (hasEscaped) {
+    for (const { start } of unknownReceivers) {
+      if (!found.has(start)) found.set(start, { start, isKey: false });
+    }
+  }
+  for (const scope of takenOut) {
+    for (const { line_start, column_start } of names.usesOfOldName(scope)) {
+      const start = source.offsetOf(line_start, column_start);
+      if (!found.has(start)) found.set(start, { start, isKey: false });
+    }
+  }
+  return [...found.values()];
 }
 
 /** Uses of a script's global: a file without imports and exports shares its names. */
@@ -450,7 +424,8 @@ function nameLines(text: string, pattern: RegExp): number[] {
 }
 
 function jsDocLines(
-  source: RenameSource,
+  file: string,
+  reader: SourceReader,
   name: string,
   isParameter: boolean,
 ): number[] {
@@ -458,9 +433,11 @@ function jsDocLines(
   const typed = new RegExp(
     `(\\{[^}]*|@(see|throws|extends|augments|implements)\\s+${parameter})(?<![\\w$])${name}(?![\\w$])`,
   );
-  return source.comments.flatMap((comment) => {
+  if (nameLines(reader.textOf(file) ?? "", typed).length === 0) return [];
+  const source = reader.sourceOf(file);
+  return (source?.comments ?? []).flatMap((comment) => {
     if (comment.type !== "Block" || !comment.value.startsWith("*")) return [];
-    const first = source.lineOf(comment.start);
+    const first = source?.lineOf(comment.start) ?? 1;
     return nameLines(comment.value, typed).map((line) => first + line - 1);
   });
 }
@@ -477,7 +454,10 @@ export function brokenFilesWithName(
     )
     .all()
     .map((row) => row.file_path)
-    .filter((file) => wholeName(oldName).test(reader.textOf(file) ?? ""));
+    .filter((file) => {
+      const text = reader.textOf(file);
+      return text === undefined || wholeName(oldName).test(text);
+    });
 }
 
 function wholeName(name: string): RegExp {
@@ -495,63 +475,83 @@ export function findSkippedRenameUses(
     brokenFiles: readonly string[];
   },
 ): SkippedUseRow[] {
-  const { db, oldName, reader, rows } = context;
-  const lookup = createModuleLookup(context);
-  const namespaceNames = namespaceExportNames(db);
+  const { db, oldName, reader, rows, exports, lookup } = context;
+  const { definitionFiles } = exports;
   const name = wholeName(oldName);
 
-  const edited = new Set(
-    rows.map((row) => {
-      const column = (row.column_start ?? 0) + row.before_pattern.length;
-      return `${row.file_path}:${row.line_start}:${column - oldName.length}`;
-    }),
-  );
-  const editedLines = new Set(
-    rows.map((row) => `${row.file_path}:${row.line_start}`),
-  );
+  const editedLines = new Set<string>();
+  const edited = new Set<string>();
+  for (const row of rows) {
+    const line = `${row.file_path}:${row.line_start}`;
+    const column = (row.column_start ?? 0) + row.before_pattern.length;
+    editedLines.add(line);
+    edited.add(`${line}:${column - oldName.length}`);
+  }
   const places = new Map<string, SkippedUseRow>();
   const add = (file_path: string, line_start: number) => {
     places.set(`${file_path}:${line_start}`, { file_path, line_start });
   };
-
-  const isPublished = [...context.exports.definitionFiles].some(
-    context.exports.publishes,
+  const indexedLines = db.query<{ line_start: number }>(
+    'SELECT line_start FROM "references" WHERE file_path = ? AND name = ?',
   );
-  for (const file of isPublished ? candidateFiles(db, oldName) : []) {
-    if (!name.test(reader.textOf(file) ?? "")) continue;
+  /** For a file that can't be checked: each line with the name. */
+  const addUnchecked = (file: string) => {
+    const text = reader.textOf(file);
+    const known = indexedLines.all(file, oldName).map((row) => row.line_start);
+    const lines =
+      text !== undefined
+        ? nameLines(text, name)
+        : known.length > 0
+          ? known
+          : [1];
+    for (const line of lines) {
+      if (!editedLines.has(`${file}:${line}`)) add(file, line);
+    }
+  };
+
+  const namespaceNames = namespaceExportNames(db);
+  const candidates = [...definitionFiles].some(exports.publishes)
+    ? moduleObjectFiles(db, oldName, namespaceNames, definitionFiles, lookup)
+    : [];
+  for (const file of candidates) {
+    const text = reader.textOf(file);
+    if (text !== undefined && !(name.test(text) && LOADS_MODULE.test(text))) {
+      continue;
+    }
     const source = reader.sourceOf(file);
-    if (!source) continue;
-    for (const offset of moduleUses(
+    if (!source || source.hasErrors) {
+      addUnchecked(file);
+      continue;
+    }
+    for (const { start, isKey } of moduleUses(
       file,
       source,
       context,
-      lookup,
       namespaceNames,
     )) {
-      const line = source.lineOf(offset);
-      const column = offset - source.offsetOf(line, 0);
-      if (!edited.has(`${file}:${line}:${column}`)) add(file, line);
+      const line = source.lineOf(start);
+      const column = start - source.offsetOf(line, 0);
+      if (isKey || !edited.has(`${file}:${line}:${column}`)) add(file, line);
     }
   }
   const parameter = db.query(
     "SELECT 1 FROM symbols WHERE file_path = ? AND name = ? AND kind = 'param'",
   );
   for (const file of new Set(rows.map((row) => row.file_path))) {
-    const source = reader.sourceOf(file);
-    if (!source) continue;
     const isParameter = Boolean(parameter.get(file, oldName));
-    for (const line of jsDocLines(source, escapeName(oldName), isParameter)) {
+    for (const line of jsDocLines(
+      file,
+      reader,
+      escapeName(oldName),
+      isParameter,
+    )) {
       add(file, line);
     }
   }
-  for (const use of globalUses(db, oldName, context.exports.definitionFiles)) {
+  for (const use of globalUses(db, oldName, definitionFiles)) {
     add(use.file_path, use.line_start);
   }
-  for (const file of context.brokenFiles) {
-    for (const line of nameLines(reader.textOf(file) ?? "", name)) {
-      if (!editedLines.has(`${file}:${line}`)) add(file, line);
-    }
-  }
+  for (const file of context.brokenFiles) addUnchecked(file);
   return [...places.values()].sort(
     (a, b) =>
       (a.file_path < b.file_path ? -1 : a.file_path > b.file_path ? 1 : 0) ||

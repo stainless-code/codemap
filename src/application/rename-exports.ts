@@ -6,6 +6,13 @@ interface ExportFact {
   target: string | null;
   is_re_export: number;
   line_start: number;
+  column_start: number;
+}
+
+export interface ExportPlace {
+  file: string;
+  line_start: number;
+  column_start: number;
 }
 
 /** What each file exports, asked per file while a rename is checked. */
@@ -16,7 +23,8 @@ export function loadRenameExports(
 ) {
   const exportsStatement = db.query<ExportFact>(
     `SELECT name, re_export_imported_name AS source_name,
-            re_export_resolved_path AS target, is_re_export, line_start
+            re_export_resolved_path AS target, is_re_export, line_start,
+            column_start
      FROM exports WHERE file_path = ?`,
   );
   const namespaceStatement = db.query<{ target: string | null }>(
@@ -87,24 +95,24 @@ export function loadRenameExports(
     return null;
   };
 
-  /** `file:line` of the export of `name` that importers of `file` see. */
-  const exportPlace = (
+  /** The export of `name` that importers of `file` see. */
+  const exportOf = (
     file: string,
     name: string,
     seen = new Set<string>(),
-  ): string | undefined => {
+  ): ExportPlace | undefined => {
     if (seen.has(file)) return undefined;
     seen.add(file);
     const own = factsOf(file).find((fact) => fact.name === name);
-    if (own) return `${file}:${own.line_start}`;
+    if (own) return { file, ...own };
     for (const target of stars(file)) {
-      const place = exportPlace(target, name, seen);
+      const place = exportOf(target, name, seen);
       if (place) return place;
     }
     return undefined;
   };
 
-  return { definitionFiles, publishes, namespaceTarget, exportPlace };
+  return { definitionFiles, publishes, namespaceTarget, exportOf };
 }
 
 export type RenameExports = ReturnType<typeof loadRenameExports>;

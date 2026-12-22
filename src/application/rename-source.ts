@@ -36,6 +36,7 @@ export interface RenameSource {
   text: string;
   program: Program;
   comments: readonly Comment[];
+  hasErrors: boolean;
   lineOf: (offset: number) => number;
   offsetOf: (line: number, column: number) => number;
   /** Special context of the declaration whose name starts at this place. */
@@ -67,7 +68,7 @@ export function createSourceReader(projectRoot: string) {
     const text = textOf(file);
     if (text === undefined || !PARSED_EXTENSIONS.test(file)) return undefined;
     const extension = extname(file).toLowerCase();
-    const { program, comments } = parseSync(file, text, {
+    const { program, comments, errors } = parseSync(file, text, {
       lang:
         extension === ".tsx"
           ? "tsx"
@@ -85,6 +86,7 @@ export function createSourceReader(projectRoot: string) {
       text,
       program,
       comments,
+      hasErrors: errors.length > 0,
       lineOf: (offset) => offsetToLine(lineMap, offset),
       offsetOf,
       declarationContext(line, column) {

@@ -1,7 +1,7 @@
 import type { CodemapDatabase } from "../db";
-import type { ApplyInputRow } from "./apply-engine";
 import { loadRenameExports } from "./rename-exports";
 import type { RenameExports } from "./rename-exports";
+import type { ModuleLookup } from "./rename-modules";
 import type { RenameSource } from "./rename-source";
 
 export interface RenameRequest {
@@ -23,6 +23,11 @@ interface TargetSymbol {
   is_exported: number;
   scope_kind: string | null;
   module_signature: string | null;
+}
+
+export interface RenameRow {
+  file_path: string;
+  location_kind?: unknown;
 }
 
 export type RenameCheck = { exports: RenameExports } | { refusal: string };
@@ -126,13 +131,32 @@ function missingTargetProblem(
   return `no symbol named "${oldName}"${where}.${broken ? ` ${broken}` : ""}`;
 }
 
+function isModule(signature: string | null): boolean {
+  return /^(declare )?module ["']/.test(signature ?? "");
+}
+
+/** `declare module "./a" { interface T {} }` follows only when `./a` declares `T` too. */
+function foreignModuleProblem(
+  targets: readonly TargetSymbol[],
+  exports: RenameExports,
+  { resolve }: ModuleLookup,
+): string | undefined {
+  for (const target of targets) {
+    if (!isModule(target.module_signature)) continue;
+    const name = /["'](.*)["']/.exec(target.module_signature ?? "")?.[1];
+    const file = resolve(target.file_path, name)?.file;
+    if (!file || !exports.publishes(file)) {
+      return `${place(target)} is declared inside ${target.module_signature}. Rename the original declaration, with --define-in and its file.`;
+    }
+  }
+  return undefined;
+}
+
 /** Symbols whose uses codemap can't follow, so a rename would be incomplete. */
 function unsupportedTargetProblem(
   targets: readonly TargetSymbol[],
   sourceOf: (file: string) => RenameSource | undefined,
 ): string | undefined {
-  const isModule = (signature: string | null) =>
-    /^(declare )?module ["']/.test(signature ?? "");
   const names = targets.filter(
     (target) => !MEMBER_KINDS.has(target.kind) && !isModule(target.signature),
   );
@@ -141,10 +165,6 @@ function unsupportedTargetProblem(
     return isModule(first.signature)
       ? `${place(first)} is the name of a module, not a symbol.`
       : `${place(first)} is a ${first.kind} of ${first.parent_name ?? "a class"}. codemap can't find every use of a class member, so it does not rename it.`;
-  }
-  const outside = names.filter((name) => isModule(name.module_signature));
-  if (outside.length === names.length && outside[0]) {
-    return `${place(outside[0])} is declared inside ${outside[0].module_signature}. Rename the original declaration.`;
   }
   for (const target of names) {
     if (
@@ -171,14 +191,33 @@ function unsupportedTargetProblem(
 interface ScopedName {
   line_start: number;
   scope_local_id: number;
+  kind: string;
 }
+
+/** Whether a symbol or a reference of this kind names a value, a type or both. */
+function spacesOf(kind: string): readonly ("value" | "type")[] {
+  if (["class", "enum", "namespace"].includes(kind)) return ["value", "type"];
+  return ["interface", "type", "type-param"].includes(kind)
+    ? ["type"]
+    : ["value"];
+}
+
+interface CollisionContext {
+  db: CodemapDatabase;
+  request: RenameRequest;
+  /** Whether something of this kind can clash with the renamed symbol. */
+  clashes: (named: { kind: string }) => boolean;
+}
+
+const DECLARATIONS_SQL = `SELECT line_start, scope_local_id, kind, name_column_start
+  FROM symbols WHERE file_path = ? AND name = ?
+    AND kind NOT IN ('method', 'property', 'getter', 'setter')`;
 
 /** Where `newName` already means something else for one of the edited names. */
 function collisionProblem(
-  db: CodemapDatabase,
-  { oldName, newName }: RenameRequest,
+  { db, request: { oldName, newName }, clashes }: CollisionContext,
   targets: readonly TargetSymbol[],
-  editedFiles: readonly string[],
+  rows: readonly RenameRow[],
 ): string | undefined {
   const importsOld = db.query(
     `SELECT 1 FROM import_specifiers WHERE file_path = ? AND kind = 'named'
@@ -187,32 +226,33 @@ function collisionProblem(
   const imports = db.query<{ line_start: number }>(
     "SELECT line AS line_start FROM import_specifiers WHERE file_path = ? AND local_name = ?",
   );
-  const declarations = db.query<ScopedName>(
-    `SELECT line_start, scope_local_id FROM symbols
-     WHERE file_path = ? AND name = ?
-       AND kind NOT IN ('method', 'property', 'getter', 'setter')`,
-  );
+  const declarations = db.query<ScopedName>(DECLARATIONS_SQL);
   const uses = db.query<
     ScopedName & { unindexed_scope_local_id: number | null }
   >(
-    `SELECT line_start, scope_local_id, unindexed_scope_local_id
+    `SELECT line_start, scope_local_id, kind, unindexed_scope_local_id
      FROM "references" WHERE file_path = ? AND name = ? AND kind != 'member'`,
   );
   const scopes = db.query<{ local_id: number; parent_local_id: number | null }>(
     "SELECT local_id, parent_local_id FROM scopes WHERE file_path = ?",
   );
+  const importEdits = new Set(
+    rows
+      .filter((row) => String(row.location_kind).endsWith("import_specifier"))
+      .map((row) => row.file_path),
+  );
 
-  for (const file of editedFiles) {
+  for (const file of new Set(rows.map((row) => row.file_path))) {
     const homes = new Set(
       targets
         .filter((target) => target.file_path === file)
         .map((target) => target.scope_local_id),
     );
-    if (importsOld.get(file, oldName)) homes.add(0);
+    if (importEdits.has(file) && importsOld.get(file, oldName)) homes.add(0);
     if (homes.size === 0) continue;
 
-    const taken = declarations.all(file, newName);
-    const newUses = uses.all(file, newName);
+    const taken = declarations.all(file, newName).filter(clashes);
+    const newUses = uses.all(file, newName).filter(clashes);
     const imported = homes.has(0) ? imports.get(file, newName) : null;
     if (imported) return `${file}:${imported.line_start}`;
     if (taken.length === 0 && newUses.length === 0) continue;
@@ -241,7 +281,7 @@ function collisionProblem(
         .toReversed()
         .map((use) => [use.scope_local_id, use.line_start]),
     );
-    const oldUses = uses.all(file, oldName);
+    const oldUses = uses.all(file, oldName).filter(clashes);
 
     for (const home of homes) {
       const sameScope = takenScopes.get(home);
@@ -267,34 +307,91 @@ function collisionProblem(
 }
 
 function exportCollision(
-  db: CodemapDatabase,
-  { oldName, newName }: RenameRequest,
-  exports: RenameExports,
-  definitionFiles: ReadonlySet<string>,
+  { db, request: { oldName, newName }, clashes }: CollisionContext,
+  { definitionFiles, publishes, exportOf }: RenameExports,
 ): string | undefined {
   const barrels = db
     .query<{ from_file: string }>(
       "SELECT from_file FROM re_export_chains WHERE from_name = ? AND to_name = from_name",
     )
     .all(oldName);
+  const declarations = db.query<ScopedName & { name_column_start: number }>(
+    DECLARATIONS_SQL,
+  );
+  /** `export const total` beside `export type sum`: one name can be both. */
+  const isOtherSpace = (file: string, line: number, column: number) => {
+    const isDeclaration = (at: ScopedName & { name_column_start: number }) =>
+      at.line_start === line && at.name_column_start === column;
+    const own = exportOf(file, oldName);
+    return (
+      definitionFiles.has(file) &&
+      own !== undefined &&
+      declarations
+        .all(file, oldName)
+        .some(
+          (at) =>
+            at.line_start === own.line_start &&
+            at.name_column_start === own.column_start,
+        ) &&
+      declarations
+        .all(file, newName)
+        .some((at) => isDeclaration(at) && !clashes(at))
+    );
+  };
   for (const file of [
     ...definitionFiles,
     ...barrels.map((barrel) => barrel.from_file),
   ]) {
-    const taken = exports.publishes(file)
-      ? exports.exportPlace(file, newName)
-      : undefined;
-    if (taken) return taken;
+    if (!publishes(file)) continue;
+    const taken = exportOf(file, newName);
+    if (
+      taken &&
+      !isOtherSpace(taken.file, taken.line_start, taken.column_start)
+    ) {
+      return `${taken.file}:${taken.line_start}`;
+    }
   }
   return undefined;
+}
+
+/** TypeScript files without imports and exports share one global scope. */
+function scriptCollision({
+  db,
+  request: { newName },
+  clashes,
+  definitionFiles,
+}: CollisionContext & { definitionFiles: ReadonlySet<string> }) {
+  const scripts = db
+    .query<ScopedName & { file_path: string }>(
+      `SELECT s.file_path, s.line_start, s.scope_local_id, s.kind
+       FROM symbols s
+       WHERE s.name = ? AND s.scope_local_id = 0 AND s.file_path LIKE '%ts%'
+         AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
+         AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.file_path = s.file_path)
+         AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.file_path = s.file_path)`,
+    )
+    .all(newName)
+    .filter((at) => /\.[cm]?tsx?$/.test(at.file_path) && clashes(at));
+  const taken = scripts[0];
+  if (!taken) return undefined;
+  const isModuleFile = db.query(
+    `SELECT 1 FROM imports WHERE file_path = ?
+     UNION ALL SELECT 1 FROM exports WHERE file_path = ?`,
+  );
+  return [...definitionFiles].some(
+    (file) => /\.[cm]?tsx?$/.test(file) && !isModuleFile.get(file, file),
+  )
+    ? place(taken)
+    : undefined;
 }
 
 /** Refuse a rename that would break code or that codemap can't follow. */
 export function checkRename(
   db: CodemapDatabase,
   request: RenameRequest,
-  rows: readonly Pick<ApplyInputRow, "file_path">[],
+  rows: readonly RenameRow[],
   context: {
+    lookup: ModuleLookup;
     brokenFiles: readonly string[];
     sourceOf: (file: string) => RenameSource | undefined;
   },
@@ -330,11 +427,19 @@ export function checkRename(
       .map((target) => target.file_path),
   );
   const exports = loadRenameExports(db, request.oldName, definitionFiles);
+  const foreign = foreignModuleProblem(renamed, exports, context.lookup);
+  if (foreign) return refuse(foreign);
+
+  const spaces = new Set(renamed.flatMap((target) => spacesOf(target.kind)));
+  const collision: CollisionContext = {
+    db,
+    request,
+    clashes: ({ kind }) => spacesOf(kind).some((space) => spaces.has(space)),
+  };
   const taken =
-    exportCollision(db, request, exports, definitionFiles) ??
-    collisionProblem(db, request, renamed, [
-      ...new Set(rows.map((row) => row.file_path)),
-    ]);
+    exportCollision(collision, exports) ??
+    scriptCollision({ ...collision, definitionFiles }) ??
+    collisionProblem(collision, renamed, rows);
   if (taken) {
     return refuse(
       `"${request.newName}" is already used at ${taken}, so the rename would change what the code means. Choose another name.`,
