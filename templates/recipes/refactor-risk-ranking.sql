@@ -21,6 +21,7 @@ file_export_count AS (
   SELECT file_path, COUNT(*) AS exported_count
   FROM symbols
   WHERE is_exported = 1
+    AND (kind <> 'function' OR body_line_count IS NOT NULL)
   GROUP BY file_path
 )
 SELECT

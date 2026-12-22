@@ -24,7 +24,7 @@ Run `codemap ingest-coverage <coverage-final.json|lcov.info>` for **`high`** row
 
 ## Shared predicate (with `untested-and-dead`)
 
-1. **Structural**: `is_exported = 1`, `kind = 'function'`, no matching AST calls or bound value or JSX reads. Export specifiers and bare default-export identifiers do not count as reads.
+1. **Structural**: `is_exported = 1`, `kind = 'function'`, has a body, no matching AST calls or bound value or JSX reads. Export specifiers and bare default-export identifiers do not count as reads.
 2. **Coverage filter**: `COALESCE(c.coverage_pct, 0) = 0`.
 
 The static check excludes exact import token positions and counts other bound reads on the same line.
