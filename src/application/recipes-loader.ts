@@ -356,8 +356,7 @@ const AD_HOC_READ_KEYWORDS = new Set([
   "WITH",
   "VALUES",
   "EXPLAIN",
-  // Writing pragmas reach execution and fail on the read-only connection;
-  // query-errors translates the driver message.
+  // Writing pragmas reach execution and fail on the read-only connection.
   "PRAGMA",
 ]);
 

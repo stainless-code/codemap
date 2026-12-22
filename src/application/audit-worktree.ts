@@ -75,10 +75,6 @@ export type WorktreeError =
   /** Mode refusal: this run cannot materialise a base snapshot at all. */
   | { error: string; code: "ephemeral-refused" };
 
-/**
- * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
- * Returns `{error, code}` on failure (no git, ref not found, etc.).
- */
 function shallowHistoryHint(projectRoot: string): string {
   const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], {
     cwd: projectRoot,
@@ -90,6 +86,10 @@ function shallowHistoryHint(projectRoot: string): string {
     : "";
 }
 
+/**
+ * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
+ * Returns `{error, code}` on failure (no git, ref not found, etc.).
+ */
 export function resolveSha(
   ref: string,
   projectRoot: string,
