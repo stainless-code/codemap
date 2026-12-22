@@ -7,12 +7,12 @@ description: Query codebase structure via SQLite instead of scanning files. Use 
 
 # Codemap skill
 
-Full content is served live by the installed `codemap` CLI, so version bumps carry today's reference automatically — no `agents init` re-run needed.
+Skill content is served live by the installed `codemap` CLI as a topic index, so version bumps carry today's reference automatically — no `agents init` re-run needed.
 
-- **CLI:** `codemap skill` → full markdown
-- **MCP:** read resource `codemap://skill`
+- **CLI:** `codemap skill` → topic index; `codemap skill <topic>` → one topic; `codemap skill --full` → full markdown
+- **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
 - **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
 
 If `codemap` prints a pointer-protocol warning on startup, re-run `codemap agents init --force` to refresh this template.
 
-<!-- codemap-pointer-version: 1 -->
+<!-- codemap-pointer-version: 2 -->

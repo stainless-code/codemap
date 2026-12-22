@@ -478,6 +478,11 @@
       "recipe": "clones"
     },
     {
+      "id": "clone-hotspots",
+      "prompt": "Which files carry the most duplicated code tokens?",
+      "recipe": "clone-hotspots"
+    },
+    {
       "id": "churn-complexity-hotspots",
       "prompt": "Files ranked by git churn × cyclomatic complexity (hotspot_score).",
       "recipe": "churn-complexity-hotspots",

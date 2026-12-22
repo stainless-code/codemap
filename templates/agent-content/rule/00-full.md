@@ -115,10 +115,10 @@ codemap --full                                       # after rebase, branch swit
 
 This rule covers priming. For the full CLI / recipes / schema DDL / MCP + HTTP / audit / apply / baseline reference, fetch the skill:
 
-- **CLI:** `codemap skill`
-- **MCP:** read resource `codemap://skill`
+- **CLI:** `codemap skill` → topic index; `codemap skill <topic>` → one topic; `codemap skill --full` → full markdown
+- **MCP:** read resource `codemap://skill` → topic index (`codemap://skill/<topic>` per topic, `codemap://skill/full` for the full skill)
 - **HTTP:** `GET /resources/{encoded-uri}` against `codemap serve`
 
 This rule itself is also served live: **`codemap rule`** / **`codemap://rule`** / the HTTP equivalent. The on-disk `.agents/rules/codemap.md` and `.agents/skills/codemap/SKILL.md` are thin pointers — `bun update @stainless-code/codemap` auto-refreshes the served content without re-running `agents init`.
 
-<!-- codemap-pointer-version: 1 -->
+<!-- codemap-pointer-version: 2 -->

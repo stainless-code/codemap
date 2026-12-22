@@ -206,7 +206,7 @@ A gate passes when its row count is at most `max`, which defaults to `0`. The ov
 
 ```bash
 codemap agents init [--force] [--mcp] [--interactive] [--targets …] [--git-hooks]
-codemap skill
+codemap skill [<topic> | --full]
 codemap rule
 codemap mcp [--no-watch]
 codemap serve [--port N] [--host …] [--token …] [--no-watch]
@@ -214,5 +214,7 @@ codemap watch [--debounce ms] [--quiet]
 codemap context [--compact] [--for "<intent>"] [--json]
 codemap validate [--json]
 ```
+
+`codemap skill` prints the topic index; `codemap skill <topic>` prints one topic; `codemap skill --full` prints the complete skill. `codemap rule` prints the full rule.
 
 Guides: [CLI overview](/guides/cli-overview) · [Apply](/guides/apply) · [Audit & baselines](/guides/audit-baselines) · [Agents & MCP](/guides/agents-mcp). Env: [Env](/reference/env). Formats: [Formats](/reference/formats).
