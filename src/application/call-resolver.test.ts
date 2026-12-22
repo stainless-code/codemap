@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  createIndexes,
   createTables,
   getMeta,
   insertCalls,
@@ -13,6 +14,7 @@ import {
 import type { SymbolRow } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import {
+  CALL_SCOPE_SQL,
   calleeBindingName,
   META_UNRESOLVED_CALLS_RESIDUAL as META_KEY,
   resolveCalls,
@@ -764,4 +766,21 @@ describe("scopeLocalIdForLine", () => {
       db.close();
     }
   });
+});
+
+it("looks up a call's scope by file and line on a database without statistics", () => {
+  const db = freshDb();
+  try {
+    createIndexes(db);
+    const plan = db
+      .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${CALL_SCOPE_SQL}`)
+      .all("a.ts", 1, 1, "value");
+    expect(plan.map((step) => step.detail)).toEqual([
+      expect.stringContaining(
+        "idx_references_file (file_path=? AND line_start=?)",
+      ),
+    ]);
+  } finally {
+    db.close();
+  }
 });

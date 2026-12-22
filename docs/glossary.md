@@ -27,6 +27,10 @@ Repo-level directory holding **rules** (`.agents/rules/<name>.md`) and **skills*
 
 See **language adapter**.
 
+### affected summary (`--with-summary`)
+
+Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, else `exhausted`. `coverage` has the shape of `index_freshness.coverage`. CLI: `codemap affected --json --with-summary` prints `{matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
+
 ### agent rule
 
 A `.agents/rules/<name>.md` file with YAML frontmatter. Distinct from a **skill** (longer, scenario-specific). Distinct from a **bundled recipe** (which is SQL, not Markdown).
@@ -360,7 +364,7 @@ TS shape for one row of the `imports` table.
 
 ### `IndexPerformanceReport`
 
-TS shape emitted under `IndexRunStats.performance` when `--performance` is set. Eight per-phase timings (`collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `module_cycles_ms`, `re_export_chains_ms`, `heritage_ms`) + `total_ms` + top-10 slowest files. Note: `total_ms` is `indexFiles` wall-clock (parse + insert + DDL + bindings + cycles + re_exports + heritage) and excludes `collect_ms`; end-to-end run wall is `collect_ms + total_ms`. Setting `CODEMAP_PERFORMANCE_JSON=<path>` dumps the report as JSON post-run.
+TS shape emitted under `IndexRunStats.performance` when `--performance` is set. Nine per-phase timings (`collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `module_cycles_ms`, `re_export_chains_ms`, `heritage_ms`, `clones_ms`) + `total_ms` + top-10 slowest files. Note: `total_ms` is `indexFiles` wall-clock (parse + insert + DDL + bindings + cycles + re_exports + heritage + clones) and excludes `collect_ms`; end-to-end run wall is `collect_ms + total_ms`. Setting `CODEMAP_PERFORMANCE_JSON=<path>` dumps the report as JSON post-run.
 
 ### `IndexResult`
 

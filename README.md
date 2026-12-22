@@ -17,12 +17,20 @@ Structural questions in **one SQL round-trip** instead of 3–5 file reads — s
 
 ## Install
 
+With Homebrew on macOS or Linux:
+
+```bash
+brew install stainless-code/tap/codemap
+```
+
+Or with your package manager:
+
 ```bash
 bun add @stainless-code/codemap
 # or: npm install @stainless-code/codemap
 ```
 
-**Engines:** Node **`>=22.12.0`** and/or Bun **`>=1.0.31`**.
+**Engines:** Node **`>=22.12.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
 
 ---
 
