@@ -33,6 +33,10 @@ export interface AgentContentRunOptions {
   full?: boolean;
 }
 
+function isHelpFlag(arg: string | undefined): boolean {
+  return arg === "--help" || arg === "-h";
+}
+
 /** Parse `codemap skill` / `codemap rule` argv after bootstrap strips global flags. */
 export function parseAgentContentRest(rest: string[]): AgentContentRest {
   const verb = rest[0];
@@ -43,21 +47,26 @@ export function parseAgentContentRest(rest: string[]): AgentContentRest {
   }
   const args = rest.slice(1);
   if (args.length === 0) return { kind: "run", verb };
-  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+  const [first, second] = args as [string, string | undefined];
+  if (args.length === 1 && isHelpFlag(first)) {
     return { kind: "help", verb };
   }
-  if (verb === "skill" && args.length === 1) {
-    const arg = args[0]!;
-    if (arg === "--full") return { kind: "run", verb, full: true };
-    if (!arg.startsWith("-")) {
+  if (verb === "skill") {
+    if (isHelpFlag(second) && (first === "--full" || !first.startsWith("-"))) {
+      return { kind: "help", verb };
+    }
+    if (first === "--full" && args.length === 1) {
+      return { kind: "run", verb, full: true };
+    }
+    if (!first.startsWith("-")) {
       const topics = listSkillTopics();
-      if (topics.some((topic) => topic.id === arg)) {
-        return { kind: "run", verb, topic: arg };
+      if (!topics.some((topic) => topic.id === first)) {
+        return {
+          kind: "error",
+          message: `codemap skill: unknown topic "${first}". Valid topics: ${topics.map((topic) => topic.id).join(", ")}. Run \`codemap skill\` for the topic index.`,
+        };
       }
-      return {
-        kind: "error",
-        message: `codemap skill: unknown topic "${arg}". Valid topics: ${topics.map((topic) => topic.id).join(", ")}. Run \`codemap skill\` for the topic index.`,
-      };
+      if (args.length === 1) return { kind: "run", verb, topic: first };
     }
   }
   const extra =
@@ -65,8 +74,7 @@ export function parseAgentContentRest(rest: string[]): AgentContentRest {
       ? args.slice(1)
       : args;
   const bad = extra.find(
-    (a) =>
-      a !== "--help" && a !== "-h" && !(verb === "skill" && a === "--full"),
+    (a) => !isHelpFlag(a) && !(verb === "skill" && a === "--full"),
   );
   if (bad !== undefined) {
     return {

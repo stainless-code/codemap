@@ -1,5 +1,13 @@
-import { describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -147,6 +155,38 @@ describe("codemap skill CLI", () => {
     }
   });
 
+  it.each([
+    ["overview", "--help"],
+    ["overview", "-h"],
+    ["--full", "--help"],
+    ["--full", "-h"],
+  ])("skill %s %s prints the help", (first, help) => {
+    const { exitCode, out, err } = runCli("skill", first, help);
+    expect(err).toBe("");
+    expect(exitCode).toBe(0);
+    expect(out.startsWith("Usage: codemap skill [<topic> | --full]")).toBe(
+      true,
+    );
+  });
+
+  it.each(["overview recipes --help", "--json --help"])(
+    "keeps the error for a bad argument before --help: %s",
+    (line) => {
+      const { exitCode, err } = runCli("skill", ...line.split(" "));
+      expect(exitCode).toBe(1);
+      expect(err).toContain("unexpected argument");
+    },
+  );
+
+  it("lists the valid topics for an unknown topic with more arguments", () => {
+    const alone = runCli("skill", "not-a-topic");
+    const followed = runCli("skill", "not-a-topic", "extra");
+    expect(followed.exitCode).toBe(1);
+    expect(followed.err).toContain('unknown topic "not-a-topic"');
+    expect(followed.err).toContain("overview, recipes");
+    expect(followed.err).toBe(alone.err);
+  });
+
   it("--full prints every section of the complete document", () => {
     const { exitCode, out } = runCli("skill", "--full");
     expect(exitCode).toBe(0);
@@ -275,5 +315,79 @@ describe("checkConsumerPointers (staleness detection)", () => {
     );
     const [status] = checkConsumerPointers(root);
     expect(status?.presentVersion).toBe(EXPECTED_POINTER_VERSION);
+  });
+});
+
+describe("codemap skill section files", () => {
+  let pkg: string;
+  let extraSection: string;
+
+  beforeAll(() => {
+    pkg = mkdtempSync(join(tmpdir(), "codemap-skill-pkg-"));
+    for (const entry of ["src", "templates", "package.json"]) {
+      cpSync(join(repoRoot, entry), join(pkg, entry), { recursive: true });
+    }
+    symlinkSync(
+      join(repoRoot, "node_modules"),
+      join(pkg, "node_modules"),
+      "junction",
+    );
+    extraSection = join(pkg, "templates/agent-content/skill/70-extra.md");
+  });
+
+  afterEach(() => rmSync(extraSection, { force: true }));
+
+  afterAll(() => rmSync(pkg, { recursive: true, force: true }));
+
+  function runSkill(...args: string[]) {
+    const { stdout, stderr, exitCode } = Bun.spawnSync(
+      [process.execPath, join(pkg, "src/index.ts"), "skill", ...args],
+      { cwd: pkg },
+    );
+    return { exitCode, out: stdout.toString(), err: stderr.toString() };
+  }
+
+  it.each([
+    [
+      "missing frontmatter",
+      "## Extra\n",
+      'skill section "70-extra.md" needs frontmatter with topic and when.',
+    ],
+    [
+      "missing when",
+      "---\ntopic: extra\n---\n## Extra\n",
+      'skill section "70-extra.md" needs a one-line when summary.',
+    ],
+    [
+      "reserved topic id",
+      "---\ntopic: full\nwhen: Never.\n---\n## Extra\n",
+      'skill section "70-extra.md" needs a lowercase topic id (reserved: full).',
+    ],
+    [
+      "quoted reserved topic id",
+      '---\ntopic: "full"\nwhen: Never.\n---\n## Extra\n',
+      'skill section "70-extra.md" needs a lowercase topic id (reserved: full).',
+    ],
+    [
+      "duplicate topic id",
+      "---\ntopic: overview\nwhen: Never.\n---\n## Extra\n",
+      'duplicate skill topic "overview".',
+    ],
+  ])("fails on %s", (_case, section, message) => {
+    writeFileSync(extraSection, section);
+    const { exitCode, err } = runSkill();
+    expect(exitCode).toBe(1);
+    expect(err).toContain(`codemap: ${message}`);
+  });
+
+  it.each(['"', "'"])("accepts a topic id quoted with %s", (quote) => {
+    writeFileSync(
+      extraSection,
+      `---\ntopic: ${quote}extra-topic${quote}\nwhen: In tests.\n---\n\n## Extra\n`,
+    );
+    const index = runSkill();
+    expect(index.err).toBe("");
+    expect(index.out).toContain("- **`extra-topic`** — In tests.");
+    expect(runSkill("extra-topic").out).toBe("## Extra\n");
   });
 });

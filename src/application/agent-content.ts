@@ -23,6 +23,7 @@ import { resolveAgentsTemplateDir } from "../agents-template-path";
 import { createTables } from "../db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { listQueryRecipeCatalog } from "./query-recipes";
+import { stripSurroundingQuotes } from "./recipes-loader";
 
 export type AgentContentKind = "skill" | "rule";
 
@@ -116,7 +117,7 @@ function parseSkillSection(name: string, raw: string): SkillSectionSource {
   for (const line of frontmatter.lines) {
     const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
     if (match?.[1] === "topic") {
-      id = match[2]!.trim();
+      id = stripSurroundingQuotes(match[2]!.trim());
       continue;
     }
     if (match?.[1] === "when") {

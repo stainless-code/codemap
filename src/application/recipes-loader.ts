@@ -812,15 +812,21 @@ function parseScalar(raw: string): string | boolean | number {
   const trimmed = raw.trim();
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
-  // Strip surrounding quotes (single or double).
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
+  const unquoted = stripSurroundingQuotes(trimmed);
+  if (unquoted !== trimmed) return unquoted;
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
   return trimmed;
+}
+
+export function stripSurroundingQuotes(value: string): string {
+  // Strip surrounding quotes (single or double).
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    return value.slice(1, -1);
+  }
+  return value;
 }
 
 /**
