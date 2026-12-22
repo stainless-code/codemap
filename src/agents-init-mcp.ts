@@ -84,7 +84,7 @@ export function normalizeExistingMcpServersFile(
 ): { existing: McpServersFile } {
   if (!isPlainObject(parsed)) {
     throw new Error(
-      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp --write.`,
     );
   }
   const file = parsed as McpServersFile & Record<string, unknown>;
@@ -94,7 +94,7 @@ export function normalizeExistingMcpServersFile(
     (ms === null || typeof ms !== "object" || Array.isArray(ms))
   ) {
     throw new Error(
-      `Codemap: ${opts.label} mcpServers must be a JSON object — fix manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} mcpServers must be a JSON object — fix manually, then re-run init --mcp --write.`,
     );
   }
   return { existing: file };
@@ -107,7 +107,7 @@ export function normalizeExistingVsCodeMcpFile(
 ): { existing: VsCodeMcpFile } {
   if (!isPlainObject(parsed)) {
     throw new Error(
-      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} is not a JSON object — fix JSON manually, then re-run init --mcp --write.`,
     );
   }
   const file = parsed as VsCodeMcpFile & Record<string, unknown>;
@@ -117,7 +117,7 @@ export function normalizeExistingVsCodeMcpFile(
     (servers === null || typeof servers !== "object" || Array.isArray(servers))
   ) {
     throw new Error(
-      `Codemap: ${opts.label} servers must be a JSON object — fix manually, then re-run init --mcp.`,
+      `Codemap: ${opts.label} servers must be a JSON object — fix manually, then re-run init --mcp --write.`,
     );
   }
   return { existing: file };
@@ -297,7 +297,7 @@ export function upsertMcpServersFile(opts: {
         throw err;
       }
       throw new Error(
-        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp (${String(err)})`,
+        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
         { cause: err },
       );
     }
@@ -331,7 +331,7 @@ export function upsertVsCodeMcpFile(opts: {
         throw err;
       }
       throw new Error(
-        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp (${String(err)})`,
+        `Codemap: could not parse ${opts.label} — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
         { cause: err },
       );
     }
@@ -408,7 +408,7 @@ export function upsertClaudeSettingsPermissions(opts: {
         }
       } else {
         throw new Error(
-          "Codemap: .claude/settings.json is not a JSON object — fix JSON manually, then re-run init --mcp.",
+          "Codemap: .claude/settings.json is not a JSON object — fix JSON manually, then re-run init --mcp --write.",
         );
       }
     } catch (err) {
@@ -416,7 +416,7 @@ export function upsertClaudeSettingsPermissions(opts: {
         throw err;
       }
       throw new Error(
-        `Codemap: could not parse .claude/settings.json — fix JSON manually, then re-run init --mcp (${String(err)})`,
+        `Codemap: could not parse .claude/settings.json — fix JSON manually, then re-run init --mcp --write (${String(err)})`,
         { cause: err },
       );
     }
@@ -431,6 +431,50 @@ export interface ApplyAgentsInitMcpOptions {
   targets?: AgentsInitMcpTarget[] | undefined;
   /** Test hook — defaults to `os.homedir()` for user-global MCP configs. */
   homeDir?: string | undefined;
+  /** When false, print the config instead of writing it. Defaults to true. */
+  write?: boolean | undefined;
+}
+
+export async function printAgentsInitMcp(opts: {
+  projectRoot: string;
+  targets?: AgentsInitMcpTarget[] | undefined;
+}): Promise<void> {
+  const targets = opts.targets ?? [...DEFAULT_AGENTS_INIT_MCP_TARGETS];
+  if (targets.length === 0) {
+    console.log(
+      "  Skipped MCP config — no MCP-capable integrations in selection.",
+    );
+    return;
+  }
+  const invocation = await resolveCodemapCliInvocation({
+    projectRoot: opts.projectRoot,
+  });
+  console.log(
+    `  MCP CLI: ${formatCodemapExec(invocation)} (${invocation.installMethod})`,
+  );
+  console.log(
+    "  MCP config (not written — re-run the same command with --write to write):",
+  );
+  for (const id of targets) {
+    const def = getAgentsInitMcpTargetDef(id);
+    const entry = buildMcpServerEntryForDef(def, invocation);
+    const preview =
+      def.format === "vscode-servers"
+        ? { servers: { [CODEMAP_MCP_SERVER_KEY]: { type: "stdio", ...entry } } }
+        : { mcpServers: { [CODEMAP_MCP_SERVER_KEY]: entry } };
+    console.log(`  ${def.label}:`);
+    for (const line of JSON.stringify(preview, null, 2).split("\n")) {
+      console.log(`    ${line}`);
+    }
+    if (id === "claude-code") {
+      console.log(
+        `    plus .claude/settings.json permissions.allow += ${CODEMAP_MCP_PERMISSION_ALLOW}`,
+      );
+    }
+    if (def.postWriteNote !== undefined) {
+      console.log(`  Note: ${def.postWriteNote}`);
+    }
+  }
 }
 
 /**
@@ -440,6 +484,13 @@ export interface ApplyAgentsInitMcpOptions {
 export async function applyAgentsInitMcp(
   opts: ApplyAgentsInitMcpOptions,
 ): Promise<void> {
+  if (opts.write === false) {
+    await printAgentsInitMcp({
+      projectRoot: opts.projectRoot,
+      targets: opts.targets,
+    });
+    return;
+  }
   const targets = opts.targets ?? [...DEFAULT_AGENTS_INIT_MCP_TARGETS];
   if (targets.length === 0) {
     console.log(

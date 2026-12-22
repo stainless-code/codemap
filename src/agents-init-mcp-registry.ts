@@ -223,6 +223,9 @@ export function resolveAgentsInitMcpTargets(
   return out;
 }
 
+export const ALL_AGENTS_INIT_MCP_TARGETS: readonly AgentsInitMcpTarget[] =
+  Object.freeze(AGENTS_INIT_MCP_REGISTRY.map((def) => def.id));
+
 /** Count of registry entries with `defaultOnMcp` — useful for docs/tests drift checks. */
 export function countDefaultMcpTargets(): number {
   return AGENTS_INIT_MCP_REGISTRY.filter((def) => def.defaultOnMcp).length;

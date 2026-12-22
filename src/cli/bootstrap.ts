@@ -42,7 +42,7 @@ Gates (evaluate configured SQL and recipe thresholds):
   codemap gate [--json] [--list]
 
 Agents:
-  codemap agents init [--force] [--interactive|-i] [--mcp] [--targets <ids>] [--link-mode symlink|copy] [--git-hooks] [--no-git-hooks]
+  codemap agents init [options] (run codemap agents init --help)
   codemap skill [<topic>|--full]             # topic index (default), one topic, or full markdown
   codemap rule                               # live full rule markdown (pointer protocol)
 
@@ -188,7 +188,7 @@ export function validateIndexModeArgs(rest: string[]): void {
   if (rest[0] === "agents") {
     if (rest[1] === "init") return;
     console.error(
-      `codemap: unknown agents command "${rest[1] ?? "(missing)"}". Expected: codemap agents init [--force] [--interactive|-i] [--mcp] [--targets <ids>] [--link-mode symlink|copy] [--git-hooks] [--no-git-hooks]`,
+      `codemap: unknown agents command "${rest[1] ?? "(missing)"}". Expected: codemap agents init [options] (run codemap agents init --help)`,
     );
     process.exit(1);
   }

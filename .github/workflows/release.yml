@@ -22,6 +22,7 @@ jobs:
     environment: release
     outputs:
       published: ${{ steps.changesets.outputs.published }}
+      published-packages: ${{ steps.changesets.outputs.published-packages }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -70,38 +71,17 @@ jobs:
 
   # The build runs third-party code, so it gets no write access. Only the upload job may change the release.
   standalone-build:
-    name: Build the standalone archive (linux-x64)
+    name: Build the standalone archives
     needs: release
     if: needs.release.outputs.published == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     permissions:
       contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
-        with:
-          persist-credentials: false
-
-      - name: Setup Bun and install
-        uses: ./.github/actions/setup
-
-      - name: Build the archive
-        run: bun scripts/build-standalone.ts "$RUNNER_TEMP/standalone"
-
-      - name: Smoke test the archive
-        run: scripts/standalone/smoke.sh "$RUNNER_TEMP"/standalone/codemap_*.tar.gz
-
-      - name: Hand over the archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: standalone
-          path: ${{ runner.temp }}/standalone
-          if-no-files-found: error
-          overwrite: true
+    uses: ./.github/workflows/standalone.yml
+    with:
+      release: true
 
   standalone-upload:
-    name: Attach the standalone archive to the release
+    name: Attach the standalone archives to the release
     needs: standalone-build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -113,15 +93,55 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download the archive
+      - name: Download the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: standalone
+          pattern: standalone-*
           path: ${{ runner.temp }}/standalone
+
+      - name: Check the archives and write one checksums file
+        run: scripts/standalone/collect.sh "$RUNNER_TEMP/standalone" "$RUNNER_TEMP/assets"
 
       - name: Upload to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$(jq -r .tagPrefix release/contract.json)$(jq -r .version package.json)"
-          gh release upload "$tag" "$RUNNER_TEMP"/standalone/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$tag" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Separate job so a tap failure can never fail or repeat the npm publish
+  # above. Only the TAP_GITHUB_TOKEN secret (write access to
+  # stainless-code/homebrew-tap) is needed here; without it the update
+  # script prints a notice and succeeds.
+  homebrew-tap:
+    name: Update Homebrew tap
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+
+      - name: Resolve published codemap version
+        id: codemap-version
+        env:
+          PUBLISHED_PACKAGES: ${{ needs.release.outputs.published-packages }}
+        run: |
+          VERSION="$(node -e 'const pkgs = JSON.parse(process.env.PUBLISHED_PACKAGES || "[]"); const pkg = pkgs.find((p) => p.name === "@stainless-code/codemap"); if (!pkg) { console.error("published packages do not include @stainless-code/codemap"); process.exit(1); } process.stdout.write(pkg.version);')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Push formula to stainless-code/homebrew-tap
+        env:
+          VERSION: ${{ steps.codemap-version.outputs.version }}
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+        run: bash scripts/update-homebrew-tap.sh

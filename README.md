@@ -35,7 +35,7 @@ codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
 codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in-memory, writes nothing
 codemap gate --json                                          # evaluate configured gates
 codemap show foo
-codemap agents init --mcp                                    # agent templates + MCP
+codemap agents init --mcp --write                            # agent templates + MCP config
 ```
 
 Full command reference, recipes, MCP/HTTP, config, and the GitHub Action: **[docs site](https://stainless-code.com/codemap)**.

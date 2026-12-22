@@ -112,14 +112,14 @@ describe("detectClones", () => {
       {
         filePath: "a.ts",
         lineStart: 3,
-        lineEnd: 4,
+        lineEnd: 5,
         tokenStart: 2,
         tokenLength: 2,
       },
       {
         filePath: "b.ts",
         lineStart: 3,
-        lineEnd: 4,
+        lineEnd: 5,
         tokenStart: 2,
         tokenLength: 2,
       },
