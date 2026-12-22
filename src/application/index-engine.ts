@@ -77,6 +77,7 @@ import {
   createBindingResolveScope,
   persistBindings,
   persistReExportChains,
+  rebuildBindings,
   resolveBindings,
 } from "./bindings-engine";
 import { resolveCalls } from "./call-resolver";
@@ -1094,8 +1095,14 @@ export async function indexFiles(
   // Refresh both old and new consumers after replacing the source rows.
   if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
     const bindingsStart = performance.now();
-    const bindings = resolveBindings(db, bindingScopePaths);
-    persistBindings(db, bindings, bindingScopePaths);
+    if (bindingScopePaths === undefined) rebuildBindings(db);
+    else {
+      persistBindings(
+        db,
+        resolveBindings(db, bindingScopePaths),
+        bindingScopePaths,
+      );
+    }
     bindingsMs = performance.now() - bindingsStart;
 
     const cyclesStart = performance.now();
