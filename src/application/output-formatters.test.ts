@@ -273,6 +273,25 @@ describe("formatSarif", () => {
       text: "## Long form body",
     });
   });
+
+  it("writes paths as valid URIs", () => {
+    const paths = ["app/[slug]/page.tsx", "my dir/a#b%.ts", "src/a.ts"];
+    const doc = JSON.parse(
+      formatSarif({
+        rows: paths.map((file_path) => ({ file_path, name: "x" })),
+        recipeId: "r",
+      }),
+    );
+    const uris = doc.runs[0].results.map(
+      (result: any) =>
+        result.locations[0].physicalLocation.artifactLocation.uri,
+    );
+    expect(uris).toEqual([
+      "app/%5Bslug%5D/page.tsx",
+      "my%20dir/a%23b%25.ts",
+      "src/a.ts",
+    ]);
+  });
 });
 
 describe("formatCodeClimate", () => {

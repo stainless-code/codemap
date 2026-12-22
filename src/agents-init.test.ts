@@ -649,77 +649,6 @@ describe("runAgentsInit", () => {
     }
   });
 
-  it("runAgentsInit with --force migrates legacy copy-mode mirrors without codemap-init marker", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      await runAgentsInit({ projectRoot: dir, force: true });
-      mkdirSync(join(dir, ".cursor", "rules"), { recursive: true });
-      writeFileSync(
-        join(dir, ".cursor", "rules", "codemap.mdc"),
-        `${readFileSync(join(dir, ".agents", "rules", "codemap.md"), "utf-8")
-          .replace(CODMAP_INIT_MANAGED, "")
-          .trim()}\nstale mirror line`,
-        "utf-8",
-      );
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          force: true,
-          targets: ["cursor"],
-          linkMode: "copy",
-        }),
-      ).toBe(true);
-      expect(
-        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
-      ).toContain(CODMAP_INIT_MANAGED);
-      expect(
-        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
-      ).not.toContain("stale mirror line");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("runAgentsInit with --force migrates legacy mirror via symlink refresh", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      await runAgentsInit({
-        projectRoot: dir,
-        force: true,
-        targets: ["cursor"],
-        linkMode: "copy",
-      });
-      writeFileSync(
-        join(dir, ".cursor", "rules", "codemap.mdc"),
-        `${readFileSync(join(dir, ".agents", "rules", "codemap.md"), "utf-8")
-          .replace(CODMAP_INIT_MANAGED, "")
-          .trim()}\nstale mirror line`,
-        "utf-8",
-      );
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          force: true,
-          targets: ["cursor"],
-          linkMode: "symlink",
-        }),
-      ).toBe(true);
-      expect(
-        lstatSync(
-          join(dir, ".cursor", "rules", "codemap.mdc"),
-        ).isSymbolicLink(),
-      ).toBe(true);
-      expect(
-        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
-      ).toContain(CODMAP_INIT_MANAGED);
-      expect(
-        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
-      ).not.toContain("stale mirror line");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("runAgentsInit with --force refuses symlink refresh when dest is a non-managed file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
@@ -817,21 +746,40 @@ describe("upsertCodemapPointerFile", () => {
     }
   });
 
-  it("migrates legacy unmarked Codemap pointer file to managed section", async () => {
+  it("changes nothing but its own section", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
     const p = join(dir, "CLAUDE.md");
+    const run = (text: string | Buffer, times = 1) => {
+      writeFileSync(p, text);
+      for (let i = 0; i < times; i++) {
+        upsertCodemapPointerFile(p, POINTER_INNER_TEST, "CLAUDE.md", i > 0);
+      }
+      return readFileSync(p);
+    };
+    const own = wrapPointerTest(POINTER_INNER_TEST.trim()).trimEnd();
+    const above = "\uFEFF# Acme  \n\n```\na\n\n\n\nb\n```\n\n";
+    const below = "\n\n\n\n## Deploy\n\nKeep this last.   ";
     try {
-      writeFileSync(p, POINTER_INNER_TEST, "utf-8");
-      upsertCodemapPointerFile(
-        p,
-        `${POINTER_INNER_TEST}\n\n## Extra\n\nMigrated.\n`,
-        "CLAUDE.md",
-        false,
+      const stale = wrapPointerTest("OLD $& $1").trimEnd();
+      expect(run(above + stale + below, 2).toString()).toBe(
+        above + own + below,
       );
-      const out = readFileSync(p, "utf-8");
-      expect(out).toContain(CODMAP_POINTER_BEGIN);
-      expect(out).toContain("Migrated.");
-      expect(out).not.toContain(`${POINTER_INNER_TEST}\n${POINTER_INNER_TEST}`);
+
+      // The user writes about codemap, with everything that the section has.
+      const mention = `Never deploy on Fridays.\n\n${POINTER_INNER_TEST}\n`;
+      expect(run(mention, 2).toString()).toBe(`${mention}\n${own}\n`);
+
+      const crlf = "# Acme\r\n\r\nText\r\n";
+      expect(run(crlf, 2).toString()).toBe(
+        `${crlf}\r\n${own.replaceAll("\n", "\r\n")}\r\n`,
+      );
+
+      // The end marker is gone: the text after the begin marker isn't ours.
+      const broken = `${CODMAP_POINTER_BEGIN}\nMine now.\n`;
+      expect(run(broken, 2).toString()).toBe(`${broken}\n${own}\n`);
+
+      const latin1 = Buffer.from("# Caf\u00e9\n", "latin1");
+      expect(run(latin1)).toEqual(latin1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

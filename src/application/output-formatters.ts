@@ -160,6 +160,11 @@ export function buildMessageText(
   return out.join(": ");
 }
 
+/** SARIF wants a URI: `app/[slug]/page.tsx` and `my dir/a#b.ts` are not valid as they stand. */
+function sarifUri(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
 /**
  * Format the row-set as a SARIF 2.1.0 document (per plan § D2-D6). Always
  * returns a valid SARIF doc — `results: []` for empty / no-location rows so
@@ -193,7 +198,7 @@ export function formatSarif(opts: FormatOpts): string {
       region["endLine"] = lineEndRaw;
     }
     const physicalLocation: Record<string, unknown> = {
-      artifactLocation: { uri },
+      artifactLocation: { uri: sarifUri(uri) },
     };
     if (Object.keys(region).length > 0) {
       physicalLocation["region"] = region;
@@ -432,7 +437,7 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
             region["endLine"] = lineEndRaw;
           }
           const physicalLocation: Record<string, unknown> = {
-            artifactLocation: { uri },
+            artifactLocation: { uri: sarifUri(uri) },
           };
           if (Object.keys(region).length > 0) {
             physicalLocation["region"] = region;
