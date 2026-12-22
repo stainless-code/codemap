@@ -10,7 +10,11 @@ import {
 import type { CodemapDatabase, ScopeRow, SymbolRow } from "../db";
 import { extractFileData } from "../parser";
 import { openCodemapDatabase } from "../sqlite-db";
-import { resolveBindings } from "./bindings-engine";
+import {
+  persistBindings,
+  rebuildBindings,
+  resolveBindings,
+} from "./bindings-engine";
 
 function freshDb() {
   const db = openCodemapDatabase(":memory:");
@@ -307,6 +311,49 @@ describe("resolveBindings declaration spaces", () => {
       expect(Math.max(...statements.map((s) => s.params))).toBeLessThanOrEqual(
         400,
       );
+    } finally {
+      inner.close();
+    }
+  });
+});
+
+describe("rebuildBindings", () => {
+  it("stores the same rows in pages as in one pass", () => {
+    const inner = freshDb();
+    try {
+      file(inner, "src/a.ts");
+      insertSymbols(inner, [sym("f", "function"), sym("T", "interface")]);
+      insertScopes(inner, [scope(0, "module", null)]);
+      const names = ["f", "T", "missing", "f", "console", "T", "f"];
+      insertReferences(
+        inner,
+        names.map((name, index) => ({
+          file_path: "src/a.ts",
+          name,
+          line_start: index + 2,
+          line_end: index + 2,
+          column_start: 0,
+          column_end: name.length,
+          scope_local_id: 0,
+          kind: index === 3 ? "member" : name === "T" ? "type" : "value",
+          is_write: 0,
+        })),
+      );
+      const stored = () =>
+        inner.query("SELECT * FROM bindings ORDER BY reference_id").all();
+      persistBindings(inner, resolveBindings(inner));
+      const expected = stored();
+      expect(expected).toHaveLength(6);
+
+      for (const pageRows of [1, 2, 3, 6, 7, 100]) {
+        const { db, statements } = recordingDb(inner);
+        rebuildBindings(db, pageRows);
+        expect(stored()).toEqual(expected);
+        const reads = statements.filter(({ sql }) =>
+          sql.includes('FROM "references"'),
+        );
+        expect(reads).toHaveLength(Math.ceil(6 / pageRows) + 1);
+      }
     } finally {
       inner.close();
     }
