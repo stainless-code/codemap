@@ -32,7 +32,9 @@ import type { GroupByMode } from "../group-by";
 import { GROUP_BY_MODES } from "../group-by";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
 import {
+  affectedMaxDepth,
   executeAffectedTests,
+  joinChangedPaths,
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "./affected-engine";
@@ -88,6 +90,7 @@ import {
 import { executeQuery } from "./query-engine";
 import { readPreparedQuery } from "./query-freshness";
 import {
+  buildRecipeScope,
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
   getQueryRecipeParams,
@@ -1168,34 +1171,44 @@ export async function handleAffected(
   root: string,
 ): Promise<ToolResult> {
   try {
-    return await withCompleteIndex("codemap affected", () => {
-      const pathsResult = resolveAffectedChangedPaths({
-        root,
-        paths: args.paths,
-        changedSince: args.changed_since,
-        errorStyle: "agent",
-      });
-      if (!pathsResult.ok) return err(pathsResult.error);
+    const pathsResult = resolveAffectedChangedPaths({
+      root,
+      paths: args.paths,
+      changedSince: args.changed_since,
+      errorStyle: "agent",
+    });
+    if (!pathsResult.ok) return err(pathsResult.error);
+    const changedPaths = pathsResult.paths;
 
+    const run = (): ToolResult => {
       const result = executeAffectedTests({
         root,
-        changedPaths: pathsResult.paths,
+        changedPaths,
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
       });
       if (!result.ok) {
         return err(result.error, result.kind === "internal" ? 500 : undefined);
       }
-      if (pathsResult.paths.length > 0) {
+      if (changedPaths.length > 0) {
         tryRecordRecipeRun("affected-tests");
       }
       const summary = summarizeAffected({
-        changedPaths: pathsResult.paths,
+        changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
       });
       return ok(result.rows, result.warning, summary);
+    };
+
+    if (changedPaths.length === 0) return run();
+
+    const scope = buildRecipeScope("affected-tests", {
+      changed_files: joinChangedPaths(changedPaths),
+      ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
+      max_depth: affectedMaxDepth(args.max_depth) + 1,
     });
+    return await withPreparedQuery(run, scope);
   } catch (e) {
     return err(
       e instanceof Error ? e.message : String(e),

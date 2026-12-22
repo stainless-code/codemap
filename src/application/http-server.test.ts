@@ -20,7 +20,13 @@ import { createCodemap } from "../api";
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
-import { getDatabasePath, initCodemap } from "../runtime";
+import { configureResolver } from "../resolver";
+import {
+  getDatabasePath,
+  getProjectRoot,
+  getTsconfigPath,
+  initCodemap,
+} from "../runtime";
 import {
   createOutsidePayload,
   linkOutside,
@@ -622,6 +628,40 @@ describe("http-server — POST /tool/{other tools}", () => {
       },
     ]);
   });
+
+  it("affected on an unindexed repo answers from a scoped index", async () => {
+    rmSync(getDatabasePath(), { force: true });
+    initCodemap(resolveCodemapConfig(benchDir, { autoIndex: true }));
+    configureResolver(getProjectRoot(), getTsconfigPath());
+    writeFileSync(join(benchDir, "src", "lib.ts"), "export const lib = 1;\n");
+    mkdirSync(join(benchDir, "src", "__tests__"), { recursive: true });
+    writeFileSync(
+      join(benchDir, "src", "__tests__", "lib.test.ts"),
+      'import { lib } from "../lib";\nexpect(lib).toBe(1);\n',
+    );
+    serverHandle = await startServer();
+    const r = await postTool(serverHandle.port, "affected", {
+      paths: ["src/lib.ts"],
+    });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual([
+      {
+        test_path: "src/__tests__/lib.test.ts",
+        impact_depth: 1,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    const summary = JSON.parse(
+      r.headers.get("x-codemap-affected-summary") ?? "{}",
+    );
+    expect(summary.coverage.coverage).toBe("partial");
+  }, 120_000);
 
   it("affected with non-integer max_depth → 400 (Zod rejects)", async () => {
     serverHandle = await startServer();
