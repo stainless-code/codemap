@@ -15,7 +15,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createCodemap } from "../api";
 import type { ImpactResult } from "../application/impact-engine";
+import { handleImpact } from "../application/tool-handlers";
+import { resolveCodemapConfig } from "../config";
+import { initCodemap } from "../runtime";
+import { openCodemapDatabase } from "../sqlite-db";
+import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+
+installCodemapTestTeardown();
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 
@@ -159,4 +167,53 @@ describe("impact --depth 0 where every module imports and calls every other", ()
       WALK_LIMIT_MS + 5_000,
     );
   }
+});
+
+describe("impact while another process writes the index", () => {
+  const args = { target: "layer3_0", direction: "up", depth: 1 } as const;
+  const names = layer(4);
+
+  it("answers from the last committed index", async () => {
+    const writer = openCodemapDatabase(join(root, ".codemap", "index.db"));
+    try {
+      writer.run("BEGIN IMMEDIATE");
+      writer.run("DELETE FROM calls");
+
+      const cli = JSON.parse(
+        codemap([
+          "impact",
+          args.target,
+          "--direction",
+          "up",
+          "--depth",
+          "1",
+          "--json",
+        ]),
+      ) as ImpactResult;
+      expect(cli.matches.map((m) => m.name)).toEqual(names);
+
+      initCodemap(resolveCodemapConfig(root, undefined));
+      const tool = await handleImpact(args);
+      expect(tool).toMatchObject({
+        ok: true,
+        payload: { matches: names.map((name) => ({ name })) },
+      });
+    } finally {
+      writer.run("ROLLBACK");
+      writer.close();
+    }
+  });
+
+  it("answers from an in-memory index", async () => {
+    const cm = await createCodemap({ root, ephemeral: true });
+    try {
+      await cm.index({ mode: "full", quiet: true });
+      expect(await handleImpact(args)).toMatchObject({
+        ok: true,
+        payload: { matches: names.map((name) => ({ name })) },
+      });
+    } finally {
+      await cm.closeAsync();
+    }
+  });
 });

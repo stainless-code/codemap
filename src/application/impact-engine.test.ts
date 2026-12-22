@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { createTables } from "../db";
 import type { CodemapDatabase } from "../db";
@@ -247,6 +250,109 @@ describe("findImpact — unbounded walk on a cyclic graph", () => {
 
   it("matches a finite walk that is deep enough to reach everything", () => {
     expect(walk(0).matches).toEqual(walk(50).matches);
+  });
+});
+
+describe("findImpact — one index version per answer", () => {
+  let root: string;
+  let path: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "codemap-impact-snapshot-"));
+    path = join(root, "index.db");
+    db.close();
+    db = openCodemapDatabase(path);
+    createTables(db);
+    for (const f of ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"]) {
+      seedFile(f);
+    }
+    commitOldEdges();
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Replace every edge at once, as another process's index run would. */
+  function commitEdges(symbolFile: string, edges: [string, string][]) {
+    db.transaction(() => {
+      for (const table of ["symbols", "calls", "dependencies"]) {
+        db.run(`DELETE FROM ${table}`);
+      }
+      seedSymbol("a", symbolFile);
+      for (const [from, to] of edges) {
+        seedCall(`src/${from}.ts`, from, to);
+        seedDep(`src/${from}.ts`, `src/${to}.ts`);
+      }
+    })();
+  }
+
+  const commitOldEdges = () =>
+    commitEdges("src/a.ts", [
+      ["a", "b"],
+      ["b", "c"],
+    ]);
+  const commitNewEdges = () =>
+    commitEdges("src/d.ts", [
+      ["a", "d"],
+      ["b", "d"],
+    ]);
+
+  for (const target of ["a", "src/a.ts"]) {
+    it(`reads ${target} from the old version wherever a commit lands`, () => {
+      const reader = openCodemapDatabase(path, true);
+      const opts = { target, direction: "down", depth: 0 } as const;
+      try {
+        const before = findImpact(reader, opts);
+        expect(before.matches).toHaveLength(2);
+
+        let reads = 0;
+        let commitAfter = Infinity;
+        const afterRead = <T>(result: T): T => {
+          if (++reads === commitAfter) commitNewEdges();
+          return result;
+        };
+        const observed: CodemapDatabase = {
+          ...reader,
+          query<T>(sql: string) {
+            const statement = reader.query<T>(sql);
+            return {
+              get: (...params: unknown[]) =>
+                afterRead(statement.get(...params)),
+              all: (...params: unknown[]) =>
+                afterRead(statement.all(...params)),
+            };
+          },
+        };
+        findImpact(observed, opts);
+        const total = reads;
+        expect(total).toBeGreaterThan(2);
+
+        for (commitAfter = 1; commitAfter <= total; commitAfter++) {
+          reads = 0;
+          expect(findImpact(observed, opts)).toEqual(before);
+          expect(findImpact(reader, opts)).not.toEqual(before);
+          commitOldEdges();
+        }
+      } finally {
+        reader.close();
+      }
+    });
+  }
+
+  it("answers inside a transaction the caller already opened", () => {
+    const reader = openCodemapDatabase(path, true);
+    try {
+      const expected = findImpact(reader, { target: "a" });
+      for (const handle of [reader, db]) {
+        const nested = handle.transaction(() =>
+          findImpact(handle, { target: "a" }),
+        );
+        expect(nested()).toEqual(expected);
+      }
+    } finally {
+      reader.close();
+    }
   });
 });
 

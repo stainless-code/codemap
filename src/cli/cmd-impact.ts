@@ -6,7 +6,7 @@ import type {
 } from "../application/impact-engine";
 import { withCompleteIndex } from "../application/index-guard";
 import { toProjectRelative } from "../application/validate-engine";
-import { closeDb, openDb } from "../db";
+import { closeDb, openReadonlyDb } from "../db";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -269,7 +269,7 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
     const result: ImpactResult = await withCompleteIndex(
       "codemap impact",
       () => {
-        const db = openDb();
+        const db = openReadonlyDb();
         try {
           const inPath =
             opts.inPath !== undefined && opts.inPath.length > 0

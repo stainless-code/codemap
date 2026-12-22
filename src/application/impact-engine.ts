@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../db";
+import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
   readResolutionCoverage,
@@ -110,11 +111,18 @@ const UNBOUNDED_DEPTH_SENTINEL = 1_000_000;
  * One breadth-first walk per (direction, backend); JS-side dedup + summary.
  * Backends per target kind: file → `dependencies` + `imports`;
  * symbol → `calls`. Incompatible explicit `--via` lands in `skipped_backends`.
+ *
+ * The answer takes many queries, so it reads one snapshot. Pass a read-only
+ * handle: on a writable one the snapshot takes SQLite's write lock.
  */
 export function findImpact(
   db: CodemapDatabase,
   opts: FindImpactOpts,
 ): ImpactResult {
+  return readSnapshot(db, () => answerImpact(db, opts));
+}
+
+function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
   const direction: ImpactDirection = opts.direction ?? "both";
   const viaOpt: ImpactBackend = opts.via ?? "all";
   const depthRaw = opts.depth ?? DEFAULT_DEPTH;
