@@ -50,7 +50,7 @@ Writes PM-aware spawn for the project’s package manager. Which codemap it runs
 - **Declared in `package.json` but not installed:** that version, via `npx`, `pnpm dlx`, `yarn dlx` or `bunx`. It must be a full `x.y.z` version (pre-releases included), with or without a leading `^` or `~`.
 - **Anything else:** `@stainless-code/codemap@latest`. This includes `workspace:`, `file:`, git, URLs, `1.x`, ranges such as `>=1.2.0`, and tags such as `next`.
 
-Merge is idempotent — foreign MCP servers are preserved.
+Merge is idempotent and byte-preserving: only the `codemap` entry changes, so foreign servers, comments, indentation and line endings survive. A `codemap` entry codemap did not write is kept unless you pass `--force`.
 
 | Target            | Typical files written                                      |
 | ----------------- | ---------------------------------------------------------- |
