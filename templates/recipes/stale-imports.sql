@@ -4,85 +4,95 @@ WITH params(in_file, include_type_only) AS (
 specifiers AS (
   SELECT
     isp.*,
-    CASE
-      WHEN isp.import_id IS NULL THEN 1
-      ELSE COUNT(*) OVER (PARTITION BY isp.import_id)
-    END AS sib_count,
-    CASE
-      WHEN isp.import_id IS NULL THEN 1
-      ELSE ROW_NUMBER() OVER (PARTITION BY isp.import_id ORDER BY isp.column_start)
-    END AS rn,
-    (
-      CASE
-        WHEN isp.is_type_only = 1 THEN 'type '
-        ELSE ''
-      END
-      || CASE
-        WHEN isp.imported_name != isp.local_name THEN isp.imported_name || ' as ' || isp.local_name
-        ELSE isp.local_name
-      END
-    ) AS spec_token
+    p.include_type_only AS include_type_only
   FROM import_specifiers isp
+  JOIN imports i ON i.id = isp.import_id
+  CROSS JOIN params p
+  WHERE i.line_end = i.line_number
+    AND isp.line = i.line_number
+    AND (isp.imported_line IS NULL OR isp.imported_line = isp.line)
+    AND isp.specifier_column_start IS NOT NULL
+    AND isp.specifier_column_end IS NOT NULL
+    AND isp.kind IN ('named', 'default')
+    AND NOT EXISTS (
+      SELECT 1
+      FROM import_specifiers other
+      WHERE other.import_id = isp.import_id
+        AND other.kind NOT IN ('named', 'default')
+    )
+    AND (p.in_file IS NULL OR isp.file_path LIKE p.in_file || '%')
+),
+marked AS (
+  SELECT
+    s.*,
+    CASE
+      WHEN s.imported_name != ''
+        AND (s.include_type_only != 0 OR s.is_type_only = 0)
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "references" r
+          WHERE r.file_path = s.file_path
+            AND r.name = s.local_name
+            AND r.line_start != s.line
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM exports ex
+          WHERE ex.file_path = s.file_path
+            AND ex.name = s.local_name
+        )
+      THEN 1
+      ELSE 0
+    END AS is_unused
+  FROM specifiers s
+),
+ordered AS (
+  SELECT * FROM marked
+  ORDER BY import_id, file_path, line, specifier_column_start
 ),
 unused AS (
-  SELECT s.*
-  FROM specifiers s
-  CROSS JOIN params p
-  WHERE s.kind IN ('named', 'default')
-    AND s.imported_name != ''
-    AND (p.include_type_only != 0 OR s.is_type_only = 0)
-    AND NOT EXISTS (
-      SELECT 1
-      FROM "references" r
-      WHERE r.file_path = s.file_path
-        AND r.name = s.local_name
-        AND r.line_start != s.line
-    )
-    AND NOT EXISTS (
-      SELECT 1
-      FROM exports e
-      WHERE e.file_path = s.file_path
-        AND e.name = s.local_name
-    )
-    AND (p.in_file IS NULL OR s.file_path LIKE p.in_file || '%')
+  SELECT import_id, file_path, line, json_group_array(local_name) AS unused_names
+  FROM (
+    SELECT import_id, file_path, line, local_name
+    FROM marked
+    WHERE is_unused = 1
+    ORDER BY import_id, file_path, line, local_name
+  )
+  GROUP BY import_id, file_path, line
 ),
-sole_line_rows AS (
+grouped AS (
   SELECT
-    r.file_path,
-    r.line AS line_start,
-    r.line AS line_end,
-    CASE
-      WHEN r.is_type_only = 1 THEN
-        'import { type ' || r.local_name || ' } from "' || r.source || '"'
-      WHEN r.kind = 'default' THEN
-        'import ' || r.local_name || ' from "' || r.source || '"'
-      ELSE
-        'import { ' || r.local_name || ' } from "' || r.source || '"'
-    END AS before_pattern,
-    '' AS after_pattern,
-    'import_line' AS location_kind,
-    0 AS chain_depth
-  FROM unused r
-  WHERE r.sib_count = 1
-),
-multi_spec_rows AS (
-  SELECT
-    r.file_path,
-    r.line AS line_start,
-    r.line AS line_end,
-    CASE
-      WHEN r.rn = 1 THEN r.spec_token || ', '
-      ELSE ', ' || r.spec_token
-    END AS before_pattern,
-    '' AS after_pattern,
-    'import_specifier' AS location_kind,
-    0 AS chain_depth
-  FROM unused r
-  WHERE r.sib_count > 1
+    file_path,
+    line,
+    import_id,
+    MAX(source) AS source,
+    COUNT(*) AS sib_count,
+    SUM(is_unused) AS unused_count,
+    json_group_array(
+      json_object(
+        'kind', kind,
+        'start', specifier_column_start,
+        'end', specifier_column_end,
+        'unused', is_unused
+      )
+    ) AS edit_payload
+  FROM ordered
+  GROUP BY import_id, file_path, line
 )
-SELECT *
-FROM sole_line_rows
-UNION ALL
-SELECT *
-FROM multi_spec_rows
-ORDER BY file_path, line_start, before_pattern;
+SELECT
+  g.file_path,
+  g.line AS line_start,
+  g.line AS line_end,
+  g.source,
+  u.unused_names,
+  CASE WHEN g.unused_count = g.sib_count THEN 'line' ELSE 'import' END AS edit_kind,
+  g.edit_payload,
+  CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
+  0 AS chain_depth
+FROM grouped g
+JOIN unused u
+  ON u.import_id = g.import_id
+ AND u.file_path = g.file_path
+ AND u.line = g.line
+WHERE g.unused_count > 0
+ORDER BY g.file_path, g.line;

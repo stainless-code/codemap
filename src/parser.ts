@@ -96,6 +96,8 @@ export interface ExtractFileOptions {
    * never pays it.
    */
   collectCloneTokens?: boolean;
+  /** Capture import span + specifier columns for edit recipes. */
+  captureEditPositions?: boolean;
 }
 
 /**
@@ -241,7 +243,11 @@ export function extractFileData(
       }
     }
     const importIndex = imports.length;
-    imports.push(staticImportToRow(relPath, imp, lineMap));
+    const importRow = staticImportToRow(relPath, imp, lineMap);
+    if (options.captureEditPositions === true) {
+      importRow.line_end = offsetToLine(lineMap, imp.end);
+    }
+    imports.push(importRow);
     importSpecifiers.push(
       ...staticImportSpecifierRows(relPath, imp, lineMap, importIndex),
     );
@@ -323,6 +329,24 @@ export function extractFileData(
 
   for (const extractor of EXTRACTORS) {
     extractor.finalize?.(ctx);
+  }
+
+  if (options.captureEditPositions === true) {
+    for (const row of importSpecifiers) {
+      if (row.line !== (row.imported_line ?? row.line)) continue;
+      let start =
+        row.kind === "named"
+          ? (row.imported_column ?? row.column_start)
+          : row.column_start;
+      if (row.kind === "named" && row.is_type_only === 1) {
+        const lineStart = lineMap[row.line - 1] ?? 0;
+        const prefix = source.slice(lineStart, lineStart + start);
+        const typeMatch = /\btype\s*$/.exec(prefix);
+        if (typeMatch !== null) start = typeMatch.index;
+      }
+      row.specifier_column_start = start;
+      row.specifier_column_end = row.column_end;
+    }
   }
 
   // Clone tokens ride the same AST (`result.program`), not a second parse.

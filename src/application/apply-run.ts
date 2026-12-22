@@ -15,6 +15,7 @@ import type {
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { applyRowsError } from "./apply-row-schema";
 import { gitSpawnEnv } from "./audit-worktree";
+import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
 import {
@@ -94,12 +95,17 @@ export async function runApplyFromRecipe(
   return readPreparedQuery(
     () =>
       withQueryRows(sql, resolved.values, (rows, db) => {
+        const hydrated = hydrateEditRows(rows, db, {
+          recipeId: opts.recipeId,
+          mode: "apply",
+          root: opts.projectRoot,
+        });
         const skippedUses = isBundledRename
           ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
           : [];
         const result = applyWithIndex(
           {
-            rows,
+            rows: hydrated,
             projectRoot: opts.projectRoot,
             dryRun: opts.dryRun,
             beforeWrite:

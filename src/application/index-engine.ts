@@ -89,6 +89,7 @@ import {
   persistCloneDetection,
 } from "./clone-detection";
 import { persistModuleCycles } from "./cycles-engine";
+import { hydrateEditRows } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
 import {
@@ -1560,6 +1561,8 @@ export function printQueryResult(
     changedFiles?: Set<string> | undefined;
     recipeActions?: ReadonlyArray<unknown> | undefined;
     bindValues?: QueryBindValue[] | undefined;
+    recipeId?: string | null | undefined;
+    root?: string | undefined;
     /** User-supplied ad-hoc SQL: enables the read-only error translation. */
     adHoc?: boolean;
     /** Pre-read rows; when given, `sql` / `bindValues` / `changedFiles` are not used. */
@@ -1585,6 +1588,10 @@ export function printQueryResult(
       if (changedFiles !== undefined) {
         rows = filterRowsByChangedFiles([...rows], changedFiles);
       }
+      rows = hydrateEditRows([...rows], db, {
+        recipeId: opts?.recipeId,
+        root: opts?.root,
+      });
     }
     if (summary) {
       if (json) {
@@ -1644,10 +1651,22 @@ function attachRecipeActions(
 export function queryRows(
   sql: string,
   bindValues?: QueryBindValue[] | undefined,
+  opts?: {
+    recipeId?: string | null | undefined;
+    root?: string | undefined;
+    changedFiles?: Set<string> | undefined;
+  },
 ): unknown[] {
-  return withReadonlyQuery(sql, (db) =>
-    db.query(sql).all(...(bindValues ?? [])),
-  );
+  return withReadonlyQuery(sql, (db) => {
+    let rows: unknown[] = db.query(sql).all(...(bindValues ?? []));
+    if (opts?.changedFiles !== undefined) {
+      rows = filterRowsByChangedFiles(rows, opts.changedFiles);
+    }
+    return hydrateEditRows(rows, db, {
+      recipeId: opts?.recipeId,
+      root: opts?.root,
+    });
+  });
 }
 
 /** Consume query results and their associated index metadata from one snapshot. */

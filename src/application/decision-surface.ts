@@ -11,6 +11,7 @@ import { getAllFileHashes, getMeta, SCHEMA_VERSION } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { hashContent } from "../hash";
 import type { CodemapDatabase } from "../sqlite-db";
+import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import type { QueryBindValue } from "./query-engine";
 import { recipeParamValuesFromResolved } from "./recipe-params";
@@ -144,6 +145,9 @@ function isVolatileColumn(column: string): boolean {
  * like the row the surface was built from — which is what lets `apply`
  * recompute a row's evidence with {@link computeEvidenceHash} instead of
  * re-running the recipe ([#341](https://github.com/stainless-code/codemap/issues/341)).
+ * `actions` is a presentation hint attached after the hash is computed, so a
+ * row carrying it (a gate row, or recipe JSON piped back into `apply --rows`)
+ * hashes exactly like the row it came from.
  *
  * Hashing the anchor would also be circular: `evidence_hash` cannot be an
  * input to itself.
@@ -153,6 +157,7 @@ const ANCHOR_COLUMNS: ReadonlySet<string> = new Set([
   "evidence_hash",
   "row_key",
   "if_hash",
+  "actions",
 ]);
 
 /**
@@ -347,9 +352,10 @@ export function getFileHashesForRows(
 }
 
 /**
- * Flat gate rows with `signal_id` and `evidence_hash` computed from
- * the raw query row (before `actions` or any other attachment), using the
- * surface builder's helpers so gate and `query --surface` agree. A recipe
+ * Flat gate rows with `signal_id` and `evidence_hash` computed from the
+ * hydrated (filled) row before `actions` are attached, using the surface
+ * builder's helpers so gate, `query --surface`, `decision_surface` and
+ * `verify` agree. A recipe
  * column named `signal_id` / `evidence_hash` is overwritten with the
  * computed values — an anchor is never evidence, and the spoofed value must
  * never win (a wrong fact is worse than a missing one).
@@ -512,6 +518,8 @@ export function buildDecisionSurfaceForQuery(opts: {
   declaredParams?: RecipeParam[] | undefined;
   resolvedParams?: ResolvedRecipeParamValue[] | undefined;
   identity?: readonly string[] | undefined;
+  /** Project root for recipe edit-row hydration; defaults to the active runtime root. */
+  root?: string | undefined;
   /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
 }): BuildDecisionSurfaceResult {
@@ -533,14 +541,18 @@ export function buildDecisionSurfaceForQuery(opts: {
               string,
               unknown
             >[]);
-      surfaceRows = filtered;
+      const hydrated = hydrateEditRows(filtered, db, {
+        recipeId: opts.recipeId,
+        root: opts.root,
+      });
+      surfaceRows = hydrated;
       return buildDecisionSurface({
         recipeId: opts.recipeId,
         sql: opts.sql,
         identity: opts.identity,
         params,
         param_order,
-        rows: filtered,
+        rows: hydrated,
         fileHashes: getAllFileHashes(db),
         index: readIndexRevision(db, opts.commit),
       });
@@ -584,6 +596,7 @@ export function writeDecisionSurfaceForQuery(opts: {
   declaredParams?: RecipeParam[] | undefined;
   resolvedParams?: ResolvedRecipeParamValue[] | undefined;
   identity?: readonly string[] | undefined;
+  root?: string | undefined;
   /** `git rev-parse HEAD`; callers pass it so the engine stays git-agnostic. */
   commit: string;
 }): WriteDecisionSurfaceResult {

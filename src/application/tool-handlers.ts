@@ -372,6 +372,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        root,
         adHoc: true,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
@@ -478,6 +479,8 @@ export function handleQueryRecipe(
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
         recipeActions,
+        recipeId: args.recipe,
+        root,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       tryRecordRecipeRun(args.recipe);
@@ -506,6 +509,7 @@ export function handleQueryRecipe(
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
       recipeActions,
+      recipeId: args.recipe,
       bindValues: resolvedParams.values,
       root,
     });
@@ -681,6 +685,7 @@ export function handleDecisionSurface(
       declaredParams,
       resolvedParams,
       identity,
+      root,
       commit: tryGetGitRefSafe() ?? "",
     });
     if (!built.ok) return err(built.error);
@@ -1239,7 +1244,12 @@ export function handleSaveBaseline(
     } else {
       sql = args.sql!;
     }
-    const payload = executeQuery({ sql, root, adHoc: recipeId === undefined });
+    const payload = executeQuery({
+      sql,
+      root,
+      recipeId: recipeId ?? undefined,
+      adHoc: recipeId === undefined,
+    });
     if (isEnginePayloadError(payload)) return err(payload.error);
     const rows = payload as unknown[];
     const db = openDb();
@@ -2045,6 +2055,7 @@ function runFormattedQuery(args: {
     adHoc: args.adHoc === true,
     changedFiles: args.changedFiles,
     recipeActions: args.recipeActions,
+    recipeId: args.recipeId,
     bindValues: args.bindValues,
     root: args.root,
   });

@@ -318,7 +318,8 @@ export function createTables(db: CodemapDatabase) {
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
-      line_number INTEGER NOT NULL
+      line_number INTEGER NOT NULL,
+      line_end INTEGER
     ) STRICT;
 
     -- exports.statement_line_start: statement-start line of a re-export
@@ -707,7 +708,9 @@ export function createTables(db: CodemapDatabase) {
       imported_column INTEGER,
       local_name TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('named','default','namespace','side-effect')),
-      is_type_only INTEGER NOT NULL DEFAULT 0
+      is_type_only INTEGER NOT NULL DEFAULT 0,
+      specifier_column_start INTEGER,
+      specifier_column_end INTEGER
     ) STRICT;
 
     -- Opt-in suppressions — recipes LEFT JOIN to honor, ad-hoc SQL unaffected.
@@ -1201,6 +1204,19 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
+  // Earlier v41 builds lack the import span / specifier columns edit recipes read.
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('imports') WHERE name = 'line_end'",
+      )
+      .all().length !== 1,
+  (db) =>
+    db
+      .query(
+        "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('specifier_column_start', 'specifier_column_end')",
+      )
+      .all().length !== 2,
   // Earlier v41 builds attributed calls inside unnamed callbacks to
   // '<anonymous>' and class-body calls to '<module>'; which rows differ is
   // not decidable from the rows alone, so the marker `stampSchemaVersion`
@@ -1650,14 +1666,16 @@ export interface ImportRow {
   specifiers: string;
   is_type_only: number;
   line_number: number;
+  /** 1-based line where the import statement ends (edit recipes). */
+  line_end?: number | null;
 }
 
 export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
   batchInsert(
     db,
     imports,
-    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind)",
-    "(?,?,?,?,?,?,?)",
+    "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number, kind, line_end)",
+    "(?,?,?,?,?,?,?,?)",
     (imp, v) =>
       v.push(
         imp.file_path,
@@ -1667,6 +1685,7 @@ export function insertImports(db: CodemapDatabase, imports: ImportRow[]) {
         imp.is_type_only,
         imp.line_number,
         imp.kind ?? "import",
+        imp.line_end ?? null,
       ),
   );
 }
@@ -3081,6 +3100,10 @@ export interface ImportSpecifierRow {
   is_type_only: number;
   /** Index into the parallel `imports[]` array for this file; resolved to `import_id` at insert. */
   import_index: number;
+  /** 0-based UTF-16 string offset where this specifier starts (including `type`). */
+  specifier_column_start?: number | null;
+  /** 0-based UTF-16 string offset one past this specifier's local token. */
+  specifier_column_end?: number | null;
 }
 
 export function insertImportsWithSpecifiers(
@@ -3126,8 +3149,8 @@ export function insertImportSpecifiers(
   batchInsert(
     db,
     rows,
-    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, imported_line, imported_column, local_name, kind, is_type_only)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO import_specifiers (file_path, import_id, source, line, column_start, column_end, imported_name, imported_line, imported_column, local_name, kind, is_type_only, specifier_column_start, specifier_column_end)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -3142,6 +3165,8 @@ export function insertImportSpecifiers(
         r.local_name,
         r.kind,
         r.is_type_only,
+        r.specifier_column_start ?? null,
+        r.specifier_column_end ?? null,
       ),
   );
 }

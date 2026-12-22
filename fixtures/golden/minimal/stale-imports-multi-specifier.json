@@ -3,9 +3,11 @@
     "file_path": "src/bench/stale-multi-import.ts",
     "line_start": 1,
     "line_end": 1,
-    "before_pattern": ", dropMe",
-    "after_pattern": "",
+    "source": "./stale-multi-helpers",
+    "unused_names": "[\"dropMe\"]",
     "location_kind": "import_specifier",
-    "chain_depth": 0
+    "chain_depth": 0,
+    "before_pattern": "import { keepMe, dropMe } from \"./stale-multi-helpers\";",
+    "after_pattern": "import { keepMe } from \"./stale-multi-helpers\";"
   }
 ]
