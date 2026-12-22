@@ -91,7 +91,7 @@ export async function main(): Promise<void> {
       console.log(`Usage: codemap agents init [options]
 
 Copies bundled agent templates into .agents/ under the project root. A bare run touches only .agents/ (plus codemap state under .codemap/).
-  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/)
+  --force        Refresh only files that ship in templates/agents (merge into rules/ & skills/); with --mcp --write it also replaces your own codemap MCP entry
   --interactive  Pick IDEs (Cursor, Copilot, Windsurf, …) and symlink vs copy
   --agent <ids>  Exact scope: comma-separated or repeated agent ids (cursor, copilot, vscode, claude-code, gemini, …)
   --targets <ids> Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors

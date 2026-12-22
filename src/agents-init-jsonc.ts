@@ -152,8 +152,17 @@ export function detectJsonEol(text: string): "\n" | "\r\n" {
 }
 
 export function detectJsonIndentUnit(text: string): string {
-  const m = /\n([ \t]+)\S/.exec(text);
-  return m?.[1] ?? "  ";
+  for (const m of text.matchAll(/\n([ \t]+)\S/g)) {
+    // A line that only continues a block comment (` * text`) is not a
+    // nesting level; its spaces must not become the indent unit.
+    if (
+      m[1] !== undefined &&
+      !text.slice(m.index + m[0].length).startsWith("*")
+    ) {
+      return m[1];
+    }
+  }
+  return "  ";
 }
 
 function renderValue(
@@ -192,10 +201,12 @@ function scanSameLineTrailing(text: string, from: number): SameLineTrailing {
   let i = from;
   let commentStart = -1;
   for (;;) {
-    while (text[i] === " " || text[i] === "\t" || text[i] === "\r") i++;
+    while (text[i] === " " || text[i] === "\t") i++;
     if (text[i] === "/" && text[i + 1] === "/") {
       if (commentStart < 0) commentStart = i;
-      while (i < text.length && text[i] !== "\n") i++;
+      // Stop before `\r` too: in a CRLF file the comment (and the position
+      // a caller inserts at) ends before the `\r\n`, not between them.
+      while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
       return { end: i, commentStart, hasComment: true };
     }
     if (text[i] === "/" && text[i + 1] === "*") {
@@ -262,11 +273,16 @@ function insertMember(
     if (inline) {
       return text.slice(0, closeBrace) + memberText + text.slice(closeBrace);
     }
-    const trivia = inner.replace(/[ \t\r\n]+$/, "");
+    // Keep the whitespace (blank lines, comments) already inside the empty
+    // object: strip only the trailing horizontal indent of the closing
+    // line, then put the member on its own line at member indent.
+    const kept = inner.replace(/[ \t]+$/, "");
+    const glue = kept === "" || kept.endsWith("\n") ? "" : eol;
     return (
       text.slice(0, objStart + 1) +
-      trivia +
-      `${eol}${memberIndent}${memberText}${eol}${outerIndent}` +
+      kept +
+      glue +
+      `${memberIndent}${memberText}${eol}${outerIndent}` +
       text.slice(closeBrace)
     );
   }
@@ -429,11 +445,34 @@ export function appendToStringArray(
     if (!inner.includes("\n")) {
       return text.slice(0, closeBracket) + quoted + text.slice(closeBracket);
     }
-    const outerIndent = nav.ownerIndent;
-    const elemIndent = outerIndent + unit;
+    // Empty array with gaps between the brackets. Keep any comment trivia
+    // inside: the value goes on a fresh line after the last comment, at
+    // element indent, and `]` returns to the key's indent. The key line
+    // (not the parent object's) sets both, as with a non-empty array whose
+    // first element sets the element indent.
+    const keyIndent = indentOfLineAt(text, member.keyStart);
+    const elemIndent = keyIndent + unit;
+    let insertAt = arrStart + 1;
+    for (let scan = arrStart + 1; scan < closeBracket;) {
+      if (text[scan] === "/" && text[scan + 1] === "/") {
+        let end = scan + 2;
+        while (end < closeBracket && text[end] !== "\n" && text[end] !== "\r") {
+          end++;
+        }
+        insertAt = end;
+        scan = end;
+      } else if (text[scan] === "/" && text[scan + 1] === "*") {
+        const close = text.indexOf("*/", scan + 2);
+        insertAt =
+          close === -1 || close + 2 > closeBracket ? closeBracket : close + 2;
+        scan = insertAt;
+      } else {
+        scan++;
+      }
+    }
     return (
-      text.slice(0, arrStart + 1) +
-      `${eol}${elemIndent}${quoted}${eol}${outerIndent}` +
+      text.slice(0, insertAt) +
+      `${eol}${elemIndent}${quoted}${eol}${keyIndent}` +
       text.slice(closeBracket)
     );
   }

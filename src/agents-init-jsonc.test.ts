@@ -242,6 +242,153 @@ describe("agents init MCP JSON preservation (S7/S8/S9, real CLI)", () => {
     }
   });
 
+  it("S9: a linked .cursor folder pointing outside is not written through", () => {
+    const { dir, home } = makeProject();
+    const outside = mkdtempSync(join(tmpdir(), "codemap-jsonc-outdir-"));
+    try {
+      const outsideFile = join(outside, "mcp.json");
+      writeFileSync(outsideFile, '{ "mcpServers": {} }\n', "utf-8");
+      symlinkSync(outside, join(dir, ".cursor"), "dir");
+      const r = runCli(dir, home, ["--force", "--mcp", "--write"]);
+      expect(r.status).toBe(1);
+      expect(r.stdout + r.stderr).toContain(".cursor/mcp.json");
+      expect(readFileSync(outsideFile, "utf-8")).toBe('{ "mcpServers": {} }\n');
+      expect(readProjectFile(dir, ".mcp.json")).toContain('"codemap"');
+    } finally {
+      cleanup(dir, home);
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("S9: a link chain (.mcp.json -> inner -> outside) is not written through", () => {
+    const { dir, home } = makeProject();
+    const outside = mkdtempSync(join(tmpdir(), "codemap-jsonc-chain-"));
+    try {
+      const outsideFile = join(outside, "mcp.json");
+      writeFileSync(outsideFile, '{ "mcpServers": {} }\n', "utf-8");
+      const inner = join(dir, "inner-mcp.json");
+      symlinkSync(outsideFile, inner);
+      symlinkSync(inner, join(dir, ".mcp.json"));
+      const r = runCli(dir, home, ["--force", "--mcp", "--write"]);
+      expect(r.status).toBe(1);
+      expect(readFileSync(outsideFile, "utf-8")).toBe('{ "mcpServers": {} }\n');
+      expect(readProjectFile(dir, ".cursor/mcp.json")).toContain('"codemap"');
+    } finally {
+      cleanup(dir, home);
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("S9: a project reached through a link still honours in-project links", () => {
+    const { dir, home } = makeProject();
+    const linkParent = mkdtempSync(join(tmpdir(), "codemap-jsonc-rootlink-"));
+    try {
+      writeProjectFile(dir, "AGENTS.md", "# Hi\n");
+      symlinkSync("AGENTS.md", join(dir, "CLAUDE.md"));
+      const linked = join(linkParent, "proj");
+      symlinkSync(dir, linked, "dir");
+      const r = runCli(linked, home, ["--agent", "claude-md"]);
+      expect(r.status).toBe(0);
+      expect(readProjectFile(dir, "AGENTS.md")).toContain(
+        "<!-- codemap-pointer:begin -->",
+      );
+    } finally {
+      cleanup(dir, home);
+      rmSync(linkParent, { recursive: true, force: true });
+    }
+  });
+
+  it("a refused pointer target is named, the other targets still run, exit 1", () => {
+    const { dir, home } = makeProject();
+    const outside = mkdtempSync(join(tmpdir(), "codemap-jsonc-ptr-"));
+    try {
+      const outsideFile = join(outside, "CLAUDE.md");
+      writeFileSync(outsideFile, "# Mine\n", "utf-8");
+      symlinkSync(outsideFile, join(dir, "CLAUDE.md"));
+      const r = runCli(dir, home, [
+        "--agent",
+        "claude-md",
+        "--agent",
+        "gemini-md",
+      ]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("Failed CLAUDE.md");
+      expect(readProjectFile(dir, "GEMINI.md")).toContain(
+        "<!-- codemap-pointer:begin -->",
+      );
+      expect(readFileSync(outsideFile, "utf-8")).toBe("# Mine\n");
+    } finally {
+      cleanup(dir, home);
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("the Claude permission is skipped (and said so) when the entry is the user's", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(
+        dir,
+        ".mcp.json",
+        JSON.stringify({
+          mcpServers: {
+            codemap: { command: "node", args: ["./tools/x.js"] },
+          },
+        }),
+      );
+      writeProjectFile(dir, ".claude/settings.json", '{\n  "model": "x"\n}\n');
+      const r = runCli(dir, home, ["--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(
+        "Skipped the mcp__codemap__* permission in .claude/settings.json",
+      );
+      expect(readProjectFile(dir, ".claude/settings.json")).toBe(
+        '{\n  "model": "x"\n}\n',
+      );
+      expect(readProjectFile(dir, ".mcp.json")).toContain("./tools/x.js");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it('"permissions": null in settings.json is treated as absent', () => {
+    const { dir, home } = makeProject();
+    try {
+      writeProjectFile(
+        dir,
+        ".claude/settings.json",
+        '{\n  "model": "x",\n  "permissions": null\n}\n',
+      );
+      const r = runCli(dir, home, ["--mcp", "--write"]);
+      expect(r.status).toBe(0);
+      const after = JSON.parse(
+        readProjectFile(dir, ".claude/settings.json"),
+      ) as {
+        model: string;
+        permissions: { allow: string[] };
+      };
+      expect(after.model).toBe("x");
+      expect(after.permissions.allow).toContain("mcp__codemap__*");
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("invalid UTF-8 in a config file refuses that file, bytes untouched", () => {
+    const { dir, home } = makeProject();
+    try {
+      const bad = Buffer.from([0x7b, 0x22, 0xff, 0x7d]);
+      mkdirSync(join(dir, ".cursor"), { recursive: true });
+      writeFileSync(join(dir, ".cursor", "mcp.json"), bad);
+      const r = runCli(dir, home, ["--mcp", "--write"]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("Could not write .cursor/mcp.json");
+      expect(readFileSync(join(dir, ".cursor", "mcp.json"))).toEqual(bad);
+      expect(readProjectFile(dir, ".mcp.json")).toContain('"codemap"');
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
   it("Claude settings: foreign keys and tab formatting stay byte-identical", () => {
     const { dir, home } = makeProject();
     try {
@@ -336,7 +483,6 @@ const RANDOM_ENTRY: McpServerEntry = {
 };
 
 function foreignBlockLines(name: string, shape: number, u: string): string[] {
-  const i1 = u;
   const i2 = u + u;
   const i3 = u + u + u;
   if (shape === 0) {
@@ -356,7 +502,6 @@ function foreignBlockLines(name: string, shape: number, u: string): string[] {
       `${i2}}`,
     ];
   }
-  void i1;
   return [
     `${i2}"${name}": {`,
     `${i3}"command": "srv",`,
@@ -383,6 +528,12 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           const lines = foreignBlockLines(`srv${f}`, Math.floor(rng() * 3), u);
           if (rng() < 0.3) lines.unshift(`${u}${u}// note ${iter}-${f}`);
           if (rng() < 0.2) lines.unshift(`${u}${u}/* block ${f} */`);
+          // A comment on the same line as an interior member: the editor
+          // must keep it with its member, CRLF terminator included.
+          if (rng() < 0.35 && lines.length > 2) {
+            const at = 1 + Math.floor(rng() * (lines.length - 2));
+            lines[at] = `${lines[at]} // tail ${iter}-${f}`;
+          }
           blocks.push(lines);
         }
         const hasOurs = rng() < 0.35;
@@ -403,9 +554,7 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           original = ["{", `${u}"${mapKey}": ${emptyStyle}`, "}"].join(eol);
         } else {
           const memberLines: string[] = ["{", `${u}"${mapKey}": {`];
-          const flat = blocks.flat();
           // commas: end of each block except last (blocks know their lengths)
-          let idx = 0;
           blocks.forEach((block, bi) => {
             block.forEach((line, li) => {
               const isBlockLast = li === block.length - 1;
@@ -414,14 +563,9 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
                 (bi < blocks.length - 1 || trailingComma) &&
                 !line.includes("// note") &&
                 !line.includes("/* block");
-              memberLines.push(li === 0 && idx > 0 ? line : line);
-              if (needsComma) {
-                memberLines[memberLines.length - 1] = `${line},`;
-              }
-              idx++;
+              memberLines.push(needsComma ? `${line},` : line);
             });
           });
-          void flat;
           if (rng() < 0.4) {
             memberLines.push(`${u}},`);
             memberLines.push(`${u}"custom": {"z": 1}`);
@@ -441,7 +585,6 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
         const foreignBefore = { ...(parsedBefore[mapKey] ?? {}) };
         delete foreignBefore.codemap;
 
-        writeFileSync(path, original, "utf-8");
         writeFileSync(path, original, "utf-8");
         if (mapKey === "servers") {
           upsertVsCodeMcpFile({
@@ -539,9 +682,10 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
+      // A path runner is a form codemap never writes, so it is the user's.
       name: "local .bin path",
       entry: { command: "node_modules/.bin/codemap", args: tail },
-      ours: true,
+      ours: false,
     },
     {
       name: "npx codemap",
@@ -565,9 +709,20 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
+      // Codemap writes `latest` or a full version, never a moving tag.
+      name: "npx spec @next",
+      entry: {
+        command: "npx",
+        args: ["@stainless-code/codemap@next", ...tail],
+      },
+      ours: false,
+    },
+    {
+      // Codemap writes the bare `codemap` spec, never the scoped name
+      // without a version tag.
       name: "npx spec bare",
       entry: { command: "npx", args: ["@stainless-code/codemap", ...tail] },
-      ours: true,
+      ours: false,
     },
     {
       name: "bunx codemap",
@@ -609,7 +764,10 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       ours: true,
     },
     {
-      name: "amazonq extra keys",
+      // Amazon Q's extra keys count as ours only for the Amazon Q IDE
+      // target (see the amazonQExtras test below); anywhere else the entry
+      // is the user's.
+      name: "amazonq extra keys (non-Amazon host)",
       entry: {
         command: "npx",
         args: ["codemap", ...tail],
@@ -617,7 +775,7 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
         disabled: false,
         timeout: 60,
       },
-      ours: true,
+      ours: false,
     },
     {
       name: "vscode type stdio",
@@ -706,6 +864,79 @@ describe("entryIsCodemapWritten (exact written forms only)", () => {
       expect(entryIsCodemapWritten(c.entry)).toBe(c.ours);
     });
   }
+
+  it("amazonQExtras: codemap's own extra values are ours, the user's are not", () => {
+    const base = {
+      command: "npx",
+      args: ["codemap", "mcp", "--watch"],
+      transportType: "stdio",
+      disabled: false,
+      timeout: 60,
+    };
+    expect(entryIsCodemapWritten(base, { amazonQExtras: true })).toBe(true);
+    expect(
+      entryIsCodemapWritten(
+        { ...base, disabled: true },
+        { amazonQExtras: true },
+      ),
+    ).toBe(false);
+    expect(
+      entryIsCodemapWritten({ ...base, timeout: 120 }, { amazonQExtras: true }),
+    ).toBe(false);
+    expect(
+      entryIsCodemapWritten(
+        { ...base, transportType: "http" },
+        { amazonQExtras: true },
+      ),
+    ).toBe(false);
+    // A user subset (only the keys they set) is still theirs.
+    expect(
+      entryIsCodemapWritten(
+        {
+          command: "npx",
+          args: ["codemap", "mcp", "--watch"],
+          disabled: true,
+        },
+        { amazonQExtras: true },
+      ),
+    ).toBe(false);
+  });
+
+  it("runner paths and tag specs are the user's, kept without force", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-jsonc-runners-"));
+    try {
+      const entries = [
+        {
+          command: "node",
+          args: ["./tools/x.js", "mcp", "--watch"],
+        },
+        {
+          command: "node_modules/.bin/codemap",
+          args: ["mcp", "--watch"],
+        },
+        {
+          command: "npx",
+          args: ["@stainless-code/codemap", "mcp", "--watch"],
+        },
+      ];
+      for (const entry of entries) {
+        const path = join(dir, "mcp.json");
+        const original = JSON.stringify({ mcpServers: { codemap: entry } });
+        writeFileSync(path, original, "utf-8");
+        const kept = upsertMcpServersFile({
+          path,
+          label: "mcp.json",
+          entry: { command: "npx", args: ["codemap", "mcp", "--watch"] },
+          force: false,
+          boundaryRoot: dir,
+        });
+        expect(kept).toBe("kept-foreign");
+        expect(readFileSync(path, "utf-8")).toBe(original);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it("a node-script entry is kept without force and replaced with force (library)", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-jsonc-node-"));
@@ -802,6 +1033,67 @@ describe("insert keeps a same-line trailing comment with its member", () => {
       appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
     ).toBe(
       '{\n  "permissions": {\n    "allow": [\n      "x", /* keep */\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
+    );
+  });
+
+  it("CRLF: no comma before a same-line comment", () => {
+    const input =
+      '{\r\n  "mcpServers": {\r\n    "other": {"command": "x"} // keep\r\n  }\r\n}\r\n';
+    const out = setObjectMember(input, ["mcpServers", "codemap"], entry);
+    expect(out).not.toContain("\r\r\n");
+    expect(out).not.toMatch(/[^\r]\n/);
+    expect(out).toContain('"other": {"command": "x"}, // keep\r\n');
+    expect(out).toContain('"codemap": {');
+  });
+
+  it("CRLF array: no comma before a same-line comment", () => {
+    const input =
+      '{\r\n  "permissions": {\r\n    "allow": [\r\n      "x" // keep\r\n    ]\r\n  }\r\n}\r\n';
+    const out = appendToStringArray(
+      input,
+      ["permissions", "allow"],
+      "mcp__codemap__*",
+    );
+    expect(out).not.toContain("\r\r\n");
+    expect(out).not.toMatch(/[^\r]\n/);
+    expect(out).toContain('"x", // keep\r\n');
+  });
+
+  it("empty multi-line allow array keeps its comment and indent", () => {
+    const input =
+      '{\n  "permissions": {\n    "allow": [\n      // disabled for now\n    ]\n  }\n}\n';
+    expect(
+      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+    ).toBe(
+      '{\n  "permissions": {\n    "allow": [\n      // disabled for now\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
+    );
+  });
+
+  it("empty object with line breaks keeps the whitespace that is there", () => {
+    const input = '{"mcpServers":{\n\n}}';
+    const out = setObjectMember(input, ["mcpServers", "codemap"], entry);
+    expect(out.startsWith('{"mcpServers":{\n\n')).toBe(true);
+    expect(out).toContain('"codemap": {');
+    expect(out.endsWith("}}")).toBe(true);
+    const parsed = JSON.parse(out) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(parsed.mcpServers.codemap).toBeDefined();
+  });
+
+  it("empty object keeps a comment line inside it", () => {
+    const input = '{\n  "mcpServers": {\n    // servers go here\n  }\n}\n';
+    const out = setObjectMember(input, ["mcpServers", "codemap"], entry);
+    expect(out).toContain("// servers go here\n");
+    expect(out).toContain('"codemap": {');
+  });
+
+  it("empty multi-line allow array written at element indent", () => {
+    const input = '{\n  "permissions": {\n    "allow": [\n      ]\n  }\n}\n';
+    expect(
+      appendToStringArray(input, ["permissions", "allow"], "mcp__codemap__*"),
+    ).toBe(
+      '{\n  "permissions": {\n    "allow": [\n      "mcp__codemap__*"\n    ]\n  }\n}\n',
     );
   });
 });
