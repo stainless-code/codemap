@@ -305,6 +305,33 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("refuses earlier v41 indexes holding <anonymous> callers", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      expect(schemaNeedsRebuild(db)).toBe(false);
+
+      db.run(
+        `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ["src/a.ts", "h", 1, 1, "ts", 0, 0],
+      );
+      db.run(
+        `INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ["src/a.ts", "<anonymous>", "outer.$anon_1", "helper", 1, 0, 1],
+      );
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+      dropAll(db);
+      createSchema(db);
+      expect(schemaNeedsRebuild(db)).toBe(false);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("getAllFileHashes is empty on fresh DB", () => {
     const db = openCodemapDatabase(":memory:");
     try {

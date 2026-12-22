@@ -1184,6 +1184,35 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
       )
       .all().length !== 1,
+  // Earlier v41 builds stored calls inside unnamed callbacks with
+  // caller_name '<anonymous>', which no call-graph walk can reach.
+  // SCHEMA_VERSION stays 41 because v41 is unreleased; an index holding
+  // such rows rebuilds once here instead of on a bump. Indexes without
+  // callback calls hold no '<anonymous>' rows and are already correct.
+  (db) => {
+    const tables = new Set(
+      db
+        .query<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('calls', 'evented_calls')",
+        )
+        .all()
+        .map((row) => row.name),
+    );
+    return (
+      (tables.has("calls") &&
+        db
+          .query(
+            "SELECT 1 FROM calls WHERE caller_name = '<anonymous>' LIMIT 1",
+          )
+          .get() != null) ||
+      (tables.has("evented_calls") &&
+        db
+          .query(
+            "SELECT 1 FROM evented_calls WHERE caller_name = '<anonymous>' LIMIT 1",
+          )
+          .get() != null)
+    );
+  },
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
@@ -2009,8 +2038,10 @@ export function pruneCloneTokenStreams(db: CodemapDatabase) {
 /**
  * Function-scoped call edge, deduped per `(caller_scope, callee_name)` per
  * file. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
- * so same-named methods in different classes stay distinct. Module-level
- * calls are excluded.
+ * so same-named methods in different classes stay distinct. A call inside
+ * an unnamed callback carries the nearest enclosing named owner as
+ * `caller_name` (`<module>` at top level); `caller_scope` keeps the
+ * `$anon_<localId>` segments for the callback itself.
  */
 export interface CallRow {
   file_path: string;

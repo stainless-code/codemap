@@ -101,7 +101,7 @@ Synchronous Node.js SQLite binding. The Node-side counterpart to `bun:sqlite`. A
 
 ### `calls` (table)
 
-Call expressions and constructor calls, deduped by lexical scope ID, callee name, and call kind within each file. `caller_name` is the enclosing function or method name, `<anonymous>` for an unnamed callback, or `<module>` outside functions. `caller_scope` is a dot-joined path such as `UserService.run`, with `$anon_<localId>` segments for unnamed scopes and `<module>` for module calls.
+Call expressions and constructor calls, deduped by lexical scope ID, callee name, and call kind within each file. `caller_name` is the nearest enclosing named function, method or class owner, or `<module>` outside functions; a call inside an unnamed callback belongs to that named owner. `caller_scope` is a dot-joined path such as `UserService.run`, with `$anon_<localId>` segments for unnamed scopes and `<module>` for module calls.
 
 `provenance` is `ast` for extracted calls, `NULL` for legacy AST rows, or `heuristic` for opt-in callback synthesis. Named import aliases and direct namespace member calls can bind to a symbol while preserving `callee_name` as written. Function values and JSX tags provide reference evidence for dead-code recipes. See [the calls schema and resolver](./architecture.md#calls--function-scoped-call-edges-deduped-per-file-strict).
 

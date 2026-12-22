@@ -653,6 +653,85 @@ describe("extractFileData", () => {
       });
     });
 
+    it("attributes callback calls to the enclosing named function", () => {
+      const src = `function helper(x: number) { return x; }
+function outer(xs: number[]) { return xs.map((x) => helper(x)); }
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const fromOuter = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromOuter).toHaveLength(1);
+      expect(fromOuter[0]).toMatchObject({ caller_name: "outer" });
+      expect(fromOuter[0]?.caller_scope).toMatch(/^outer\.\$anon_\d+$/);
+    });
+
+    it("attributes nested callback calls to the nearest named owner", () => {
+      const src = `function helper(x: number) { return x; }
+function outer(xs: number[]) { return xs.map((x) => xs.map((y) => helper(y))); }
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const fromOuter = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromOuter).toHaveLength(1);
+      expect(fromOuter[0]?.caller_name).toBe("outer");
+    });
+
+    it("keeps a named function inside a callback as the caller", () => {
+      const src = `function helper(x: number) { return x; }
+function outer(xs: number[]) {
+  return xs.map((x) => { function inner() { return helper(x); } return inner(); });
+}
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const byCallee = Object.fromEntries(
+        d.calls.map((c) => [c.callee_name, c]),
+      );
+      expect(byCallee.helper?.caller_name).toBe("inner");
+      expect(byCallee.inner?.caller_name).toBe("outer");
+    });
+
+    it("attributes callback calls inside a named arrow to the arrow", () => {
+      const src = `function helper(x: number) { return x; }
+const run = (xs: number[]) => xs.map((x) => helper(x));
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const fromRun = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromRun).toHaveLength(1);
+      expect(fromRun[0]?.caller_name).toBe("run");
+    });
+
+    it("attributes callback calls in a method to the method", () => {
+      const src = `function helper(x: number) { return x; }
+class Svc {
+  run(xs: number[]) { return xs.map((x) => helper(x)); }
+}
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const fromRun = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromRun).toHaveLength(1);
+      expect(fromRun[0]?.caller_name).toBe("run");
+      expect(fromRun[0]?.caller_scope).toMatch(/^Svc\.run\.\$anon_\d+$/);
+    });
+
+    it("attributes module-level callback calls to <module>", () => {
+      const src = `function helper(x: number) { return x; }
+function describeLike(f: (x: number) => number) { return f(1); }
+describeLike((x) => helper(x));
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const fromModule = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromModule).toHaveLength(1);
+      expect(fromModule[0]?.caller_name).toBe("<module>");
+    });
+
+    it("attributes callback calls in an unnamed default export to <module>", () => {
+      const src = `function helper(x: number) { return x; }
+export default (xs: number[]) => xs.map((x) => helper(x));
+`;
+      const d = extractFileData("/proj/x.ts", src, "x.ts");
+      const fromModule = d.calls.filter((c) => c.callee_name === "helper");
+      expect(fromModule).toHaveLength(1);
+      expect(fromModule[0]?.caller_name).toBe("<module>");
+    });
+
     it("tracks calls from class methods with qualified scope", () => {
       const src = `class Svc {\n  run() { this.validate(); fetch(); }\n}\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");
