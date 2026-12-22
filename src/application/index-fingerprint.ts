@@ -6,6 +6,7 @@ import { getMeta, SCHEMA_VERSION, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import type { GitTree } from "./git-tree";
 import { resolveTsconfigChain } from "./resolution-coverage";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
@@ -102,7 +103,7 @@ function manifestFingerprint(path: string): string | null {
  * Every `package.json` under the project root, minus `node_modules` and
  * `excludeDirNames`. Globbed fresh on every call: the resolver reads a manifest
  * whether or not Git tracks it, and only a walk sees one that appeared since
- * the last query.
+ * the last query. {@link readGitTree} finds the same set where Git can answer.
  *
  * The patterns are root-relative, so a root that itself lives under a
  * `node_modules` path still matches its own in-root manifests: the ignore
@@ -207,6 +208,7 @@ function discoverAncestorManifestPaths(root: string): string[] {
  */
 export function computeResolverInputFingerprint(
   config: ResolvedCodemapConfig,
+  tree?: GitTree,
 ): string {
   const { root, tsconfigPath } = config;
   const files = new Map<string, string | null>();
@@ -221,10 +223,15 @@ export function computeResolverInputFingerprint(
   // In-root manifests keep their project-relative key; ancestors are keyed by
   // absolute path, which no in-root name can collide with. Presence and content
   // both enter the fingerprint, so creating or deleting a manifest counts.
-  const manifests = discoverManifestPaths(config);
+  const manifests = tree?.manifests
+    ? { paths: tree.manifests, readable: true }
+    : discoverManifestPaths(config);
   for (const manifest of manifests.paths) {
-    const path = join(root, manifest);
-    files.set(manifest.split(sep).join("/"), manifestFingerprint(path));
+    const fingerprint = manifestFingerprint(join(root, manifest));
+    // A walk can name a file that nobody can read; Git's snapshot can't.
+    if (fingerprint !== null) {
+      files.set(manifest.split(sep).join("/"), fingerprint);
+    }
   }
   for (const manifest of discoverAncestorManifestPaths(root)) {
     files.set(manifest.split(sep).join("/"), manifestFingerprint(manifest));
