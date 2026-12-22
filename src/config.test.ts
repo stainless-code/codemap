@@ -103,15 +103,8 @@ describe("resolveCodemapConfig", () => {
     },
   );
 
-  it("sets tsconfigPath when tsconfig.json exists", () => {
-    writeFileSync(join(dir, "tsconfig.json"), "{}");
-    const r = resolveCodemapConfig(dir, undefined);
-    expect(r.tsconfigPath).toBe(join(dir, "tsconfig.json"));
-  });
-
-  it("sets tsconfigPath to null when tsconfig.json is missing", () => {
-    const r = resolveCodemapConfig(dir, undefined);
-    expect(r.tsconfigPath).toBeNull();
+  it("uses the nearest tsconfig of each file by default", () => {
+    expect(resolveCodemapConfig(dir, undefined).tsconfigPath).toBe("auto");
   });
 
   it("forces tsconfigPath null when user passes null", () => {

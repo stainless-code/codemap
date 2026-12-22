@@ -21,7 +21,7 @@ export interface GitTree {
   files: Set<string>;
   /** Paths `git status` reports: changed, deleted or untracked. */
   dirty: string[];
-  /** Every `package.json` a walk would find; absent when only a walk can tell. */
+  /** Every `package.json` and `tsconfig.json` a walk would find; absent when only a walk can tell. */
   manifests?: string[];
 }
 
@@ -155,11 +155,13 @@ function findManifests(
   const skip = new Set([...excludeDirNames, "node_modules"]);
   const ignore = [...skip].map((name) => `**/${name}/**`);
   const safeDirs = new Set<string>();
-  const candidates = files.filter((path) => /package\.json$/i.test(path));
+  const candidates = files.filter((path) =>
+    /(?:package|tsconfig)\.json$/i.test(path),
+  );
   const spell = createDiskSpelling(root) ?? ((path: string) => path);
   const manifests = [...new Set(candidates.map(spell))].filter(
     (path) =>
-      posix.basename(path) === "package.json" &&
+      /^(?:package|tsconfig)\.json$/.test(posix.basename(path)) &&
       !isPathExcluded(path, skip) &&
       indexablePathStat(root, path, safeDirs)?.isFile() === true,
   );
@@ -173,7 +175,9 @@ function findManifests(
         indexablePathStat(root, folder.slice(0, -1), safeDirs)?.isDirectory();
       if (!isFolder) continue;
       const cwd = join(root, folder);
-      for (const path of globSync(["**/package.json"], cwd, { ignore })) {
+      for (const path of globSync(["**/{package,tsconfig}.json"], cwd, {
+        ignore,
+      })) {
         manifests.push(folder + path);
       }
     }

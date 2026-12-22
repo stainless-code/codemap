@@ -448,7 +448,7 @@ Rust-based TypeScript / JavaScript parser (NAPI bindings). Codemap's `src/parser
 
 ### oxc-resolver
 
-Rust-based import-path resolver (NAPI bindings). Configured with `tsconfig.json` for alias resolution (`~/utils/foo`). Produces the `dependencies` table from `imports.resolved_path`.
+Rust-based import-path resolver (NAPI bindings). Uses the nearest `tsconfig.json` of each file for alias resolution (`~/utils/foo`). Produces the `dependencies` table from `imports.resolved_path`.
 
 ### oxlint
 
@@ -537,7 +537,7 @@ A snapshot-style note under `docs/research/` capturing a competitive scan or eva
 
 ### resolution coverage / `resolution_coverage`
 
-Per-index classification of imports. **Resolved** imports target an indexed local file. **Not indexed** imports target a file within the project root that the index omitted. **External** imports target `node_modules` or are bare specifiers that do not match a configured alias or package self-reference. **Unresolved** imports are local references whose resolution produced no in-root target. These include relative and absolute paths, `#` subpaths, tsconfig aliases, and package self-references. Alias matching uses the effective `compilerOptions.paths` map, including inheritance through `extends`. Stylesheets have no aliases or self-references: a missing `./a.css` or `/a.css` is unresolved, and so is a missing `a.css` unless a package with that name is installed. A missing `theme/a.css` is external, because it looks like a path inside a package.
+Per-index classification of imports. **Resolved** imports target an indexed local file. **Not indexed** imports target a file within the project root that the index omitted. **External** imports target `node_modules` or are bare specifiers that do not match a tsconfig alias or package self-reference. **Unresolved** imports are local references whose resolution produced no in-root target. These include relative and absolute paths, `#` subpaths, tsconfig aliases, and package self-references. Alias matching uses the effective `compilerOptions.paths` of the tsconfigs above the importing file, or of the configured one, including inheritance through `extends`. The pattern `*` matches every package name and does not count. Stylesheets have no aliases or self-references: a missing `./a.css` or `/a.css` is unresolved, and so is a missing `a.css` unless a package with that name is installed. A missing `theme/a.css` is external, because it looks like a path inside a package.
 
 `unresolved_ratio = (unresolved + not_indexed) / (resolved + unresolved + not_indexed)`. The ratio is zero when there are no local imports. `top_unresolved` and `top_not_indexed` each list up to five specifiers by descending count, with ties sorted by specifier.
 

@@ -10,6 +10,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -1458,11 +1459,11 @@ describe("codemap affected — own-package name imports", () => {
     );
     if (symlink) {
       mkdirSync(join(root, "node_modules", "@me"), { recursive: true });
-      execFileSync("ln", [
-        "-s",
+      symlinkSync(
         join(root, "packages", "lib"),
         join(root, "node_modules", "@me", "lib"),
-      ]);
+        "junction",
+      );
     }
     return root;
   }

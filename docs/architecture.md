@@ -1027,11 +1027,13 @@ Falls back to regex extraction if `lightningcss` parsing fails.
 
 Uses the Rust-based `oxc-resolver` to resolve import specifiers to absolute file paths. Configured with:
 
-- `tsconfig.configFile` pointing to `tsconfig.json` (resolves `~/` path aliases)
+- `tsconfig: "auto"`, so each file uses the aliases of its own tsconfig, or `tsconfig.configFile` when the config sets `tsconfigPath`
 - `extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".css"]`
 - `mainFields: ["module", "main"]`
 
 Only resolves to files within the indexed set (skips `node_modules` dependencies). Produces the `dependencies` table entries.
+
+**Nearest tsconfig.** oxc-resolver takes the nearest `tsconfig.json` that includes the file, itself or through `references`, else one further up. Two gaps are closed by `createTsconfigReader` (`tsconfig.ts`): a file no tsconfig includes (a test, a script, JavaScript without `allowJs`) gets the `paths` and `baseUrl` of the nearest one, and a tsconfig that extends or references a missing file, which stops oxc-resolver for everything below it, still gives its own aliases. The same reader lists the files for the resolver fingerprint, tells an unresolved alias from an external package, and maps imports of deleted files.
 
 **CSS `@import`.** A stylesheet's imports use none of the options above. The file name is taken literally (`./a` never finds `a.css` or `a.ts`), and `a.css` or `theme/a.css` without `./` is relative to the importing file. Names without a `.css` file (`tailwindcss`), scoped names, root paths (`/a.css`) and URLs stay unresolved. As in scripts, a query or hash stays part of `resolved_path` (`src/a.css?inline`), so that import counts as `not_indexed` and has no `dependencies` row.
 
@@ -1053,7 +1055,7 @@ Full index runs apply the configured include globs and excluded directory names.
 The indexer uses git to detect changes since the last indexed commit:
 
 1. **Stores `last_indexed_commit`** (HEAD SHA) in the `meta` table after each run
-2. On next run, `readGitTree` (`git-tree.ts`) takes one snapshot with three Git commands: HEAD, the tracked files, and one `git status` with untracked and ignored entries. The change check and the resolver fingerprint both read it, so by default nothing walks the tree again. `git diff --name-status <last_commit>..HEAD` runs only when HEAD moved. An `include` pattern that is more than a file extension needs one more `git ls-files` and a walk. If Git refuses one of the options (older than 2.16) or warns that it could not read something, two commands every version knows and a walk for `package.json` files give the same answer, more slowly. Every query pays for this check, so keep it cheap: a test counts the Git commands
+2. On next run, `readGitTree` (`git-tree.ts`) takes one snapshot with three Git commands: HEAD, the tracked files, and one `git status` with untracked and ignored entries. The change check and the resolver fingerprint both read it, so by default nothing walks the tree again. `git diff --name-status <last_commit>..HEAD` runs only when HEAD moved. An `include` pattern that is more than a file extension needs one more `git ls-files` and a walk. If Git refuses one of the options (older than 2.16) or warns that it could not read something, two commands every version knows and a walk for `package.json` and `tsconfig.json` files give the same answer, more slowly. Every query pays for this check, so keep it cheap: a test counts the Git commands
 3. Filters changed files to those with a known extension **or** already present in the `files` table (so custom-extension files indexed during `--full` are re-indexed on subsequent incremental runs). Git ignore rules exclude untracked candidates and remove previously indexed files that have become ignored.
 4. Only re-indexes changed files (SHA-256 content comparison), using DB-sourced `indexedPaths` for import resolution (skips full `collectFiles()` glob scan)
 5. Deleting a file cascades to rows owned by that file. The indexer also clears incoming import targets and removes incoming dependency edges. Checks each indexed path for existence, including untracked files that disappear without a Git diff or status entry. Deleting from `files` cascades to related tables. Full-text rows are removed explicitly.

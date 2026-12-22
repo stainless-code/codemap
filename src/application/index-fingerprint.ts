@@ -1,13 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
+import { NEAREST_TSCONFIG } from "../constants";
 import { getMeta, SCHEMA_VERSION, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { createTsconfigReader } from "../tsconfig";
 import type { GitTree } from "./git-tree";
-import { resolveTsconfigChain } from "./resolution-coverage";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
 
@@ -100,7 +101,7 @@ function manifestFingerprint(path: string): string | null {
 }
 
 /**
- * Every `package.json` under the project root, minus `node_modules` and
+ * Every `package.json` and `tsconfig.json` under the project root, minus `node_modules` and
  * `excludeDirNames`. Globbed fresh on every call: the resolver reads a manifest
  * whether or not Git tracks it, and only a walk sees one that appeared since
  * the last query. {@link readGitTree} finds the same set where Git can answer.
@@ -123,7 +124,7 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
   ];
   try {
     return {
-      paths: globSync(["**/package.json"], root, { ignore }),
+      paths: globSync(["**/{package,tsconfig}.json"], root, { ignore }),
       readable: true,
     };
   } catch {
@@ -135,7 +136,8 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
 }
 
 /**
- * `package.json` manifests above the project root, up to the filesystem root.
+ * `package.json` and `tsconfig.json` files above the project root, up to the
+ * filesystem root.
  *
  * The resolver walks *up* from an importer and reads every manifest it passes:
  * an ancestor `imports` map (`#lib/*`), a parent package's self-reference
@@ -159,8 +161,10 @@ function discoverAncestorManifestPaths(root: string): string[] {
   // From the root's parent upwards; the root's own manifest is the glob's.
   for (let dir = dirname(root); ;) {
     if (dir !== root && (rootIsDependency || !isDependencyPath(dir))) {
-      const manifest = join(dir, "package.json");
-      if (existsSync(manifest)) manifests.push(manifest);
+      for (const name of ["package.json", "tsconfig.json"]) {
+        const manifest = join(dir, name);
+        if (existsSync(manifest)) manifests.push(manifest);
+      }
     }
     const parent = dirname(dir);
     // At the filesystem root `dirname` returns itself: nothing above it.
@@ -172,9 +176,10 @@ function discoverAncestorManifestPaths(root: string): string[] {
 
 /**
  * Every file the import resolver might read for this project: the configured
- * config file (default `tsconfig.json`, or any explicitly configured path such
- * as `jsconfig.json`) and its recursive `extends` chain — including bases
- * outside the project root — plus every `package.json` under the project root
+ * tsconfig (any path, such as `jsconfig.json`), or by default every
+ * `tsconfig.json` in and above the project with the configs it references, and
+ * the recursive `extends` chains — including bases outside the project root —
+ * plus every `package.json` under the project root
  * and every ancestor `package.json` up to the filesystem root.
  *
  * Predicting exactly which manifest `oxc-resolver` reads is not possible from
@@ -198,9 +203,7 @@ function discoverAncestorManifestPaths(root: string): string[] {
  * - a manifest inside the root's `node_modules` is not hashed: dependency
  *   state, where `codemap --full` remains the remedy.
  *
- * The resolver is constructed with that explicit config path, or with tsconfig
- * support off, and never discovers a config on its own: a sibling
- * `jsconfig.json` that the project config does not name is not an input.
+ * A `jsconfig.json` that the project config does not name is not an input.
  * A manifest is an input whether or not Git tracks it: a gitignored or
  * generated `package.json` still supplies `imports` / `exports` maps.
  * Discovery runs fresh on every call, with no cross-call cache: a manifest that
@@ -213,20 +216,19 @@ export function computeResolverInputFingerprint(
   const { root, tsconfigPath } = config;
   const files = new Map<string, string | null>();
 
-  if (tsconfigPath !== null) {
-    for (const inherited of resolveTsconfigChain(tsconfigPath)) {
-      if (isDependencyPath(inherited)) continue;
-      files.set(inputKey(root, inherited), fileFingerprint(inherited));
-    }
-  }
-
   // In-root manifests keep their project-relative key; ancestors are keyed by
   // absolute path, which no in-root name can collide with. Presence and content
   // both enter the fingerprint, so creating or deleting a manifest counts.
   const manifests = tree?.manifests
     ? { paths: tree.manifests, readable: true }
     : discoverManifestPaths(config);
+  // A walk leaves out links, but the resolver follows a linked root config.
+  const tsconfigs = [join(root, "tsconfig.json")];
   for (const manifest of manifests.paths) {
+    if (basename(manifest) === "tsconfig.json") {
+      tsconfigs.push(join(root, manifest));
+      continue;
+    }
     const fingerprint = manifestFingerprint(join(root, manifest));
     // A walk can name a file that nobody can read; Git's snapshot can't.
     if (fingerprint !== null) {
@@ -234,7 +236,20 @@ export function computeResolverInputFingerprint(
     }
   }
   for (const manifest of discoverAncestorManifestPaths(root)) {
+    if (basename(manifest) === "tsconfig.json") {
+      tsconfigs.push(manifest);
+      continue;
+    }
     files.set(manifest.split(sep).join("/"), manifestFingerprint(manifest));
+  }
+
+  if (tsconfigPath !== null) {
+    const configs =
+      tsconfigPath === NEAREST_TSCONFIG ? tsconfigs : [tsconfigPath];
+    for (const input of createTsconfigReader(tsconfigPath).inputsOf(configs)) {
+      if (isDependencyPath(input)) continue;
+      files.set(inputKey(root, input), fileFingerprint(input));
+    }
   }
 
   return hashContent(

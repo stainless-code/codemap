@@ -11,7 +11,7 @@ import {
   STATE_CONFIG_BASENAMES,
   STATE_DB_NAME,
 } from "./application/state-dir";
-import { DEFAULT_MIN_CLONE_TOKENS } from "./constants";
+import { DEFAULT_MIN_CLONE_TOKENS, NEAREST_TSCONFIG } from "./constants";
 import { compileSqliteGlob } from "./glob-match";
 import { canonicalFsPath } from "./path-containment";
 
@@ -146,7 +146,7 @@ export const codemapUserConfigSchema = z
       .union([z.string(), z.null()])
       .optional()
       .describe(
-        "Path to `tsconfig.json` for import alias resolution. Use `null` to disable.",
+        "One tsconfig for the import aliases of all files. By default each file uses its nearest `tsconfig.json`. Use `null` to disable.",
       ),
     fts5: z
       .boolean()
@@ -501,7 +501,7 @@ export interface ResolvedCodemapConfig {
   readonly include: readonly string[];
   /** Directory **names** (any segment) to skip — either user-supplied or `DEFAULT_EXCLUDE_DIR_NAMES`. */
   readonly excludeDirNames: ReadonlySet<string>;
-  /** Absolute path to `tsconfig.json` for alias resolution, or `null` to disable. */
+  /** Absolute path of one tsconfig for all files, `"auto"` for the nearest one of each file, or `null` for no aliases. */
   readonly tsconfigPath: string | null;
   /**
    * FTS5 full-text indexing toggle. `true` populates the `source_fts`
@@ -673,8 +673,7 @@ export function resolveCodemapConfig(
   } else if (parsed?.tsconfigPath) {
     tsconfigPath = resolve(absRoot, parsed.tsconfigPath);
   } else {
-    const d = join(absRoot, "tsconfig.json");
-    tsconfigPath = existsSync(d) ? d : null;
+    tsconfigPath = NEAREST_TSCONFIG;
   }
 
   // CLI > config (mirrors `--root` / `--state-dir`); explicit log on
