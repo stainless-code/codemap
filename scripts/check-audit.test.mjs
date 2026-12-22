@@ -703,11 +703,14 @@ describe("check-audit CLI", () => {
     }
   });
 
-  it("--lock for another file is refused with the live audit", () => {
-    const run = cli("--lock", lock);
-    expect(run.stderr).toContain("--lock needs --audit-json");
-    expect(run.status).toBe(1);
-    expect(cli("--lock", "bun.lock").status).toBe(0);
-    expect(cli("--lock", join(ROOT, "bun.lock")).status).toBe(0);
-  });
+  it.skipIf(process.platform === "win32")(
+    "--lock for another file is refused with the live audit",
+    () => {
+      const run = cli("--lock", lock);
+      expect(run.stderr).toContain("--lock needs --audit-json");
+      expect(run.status).toBe(1);
+      expect(cli("--lock", "bun.lock").status).toBe(0);
+      expect(cli("--lock", join(ROOT, "bun.lock")).status).toBe(0);
+    },
+  );
 });

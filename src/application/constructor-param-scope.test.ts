@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 
 import { resolveCodemapConfig } from "../config";
 import {
@@ -73,7 +73,7 @@ interface ResolvedReference {
 /** Same-directory `./x` resolution — enough for these single-directory files. */
 function resolveImport(from: string, source: string): string | null {
   if (!source.startsWith("./")) return null;
-  return join(dirname(from), `${source.slice(2)}.ts`);
+  return posix.join(posix.dirname(from), `${source.slice(2)}.ts`);
 }
 
 /**
