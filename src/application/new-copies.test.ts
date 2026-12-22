@@ -19,7 +19,7 @@ function run(
 ) {
   return computeNewCopies({
     baseStreams: base,
-    headStreams: () => head,
+    headStreams: head,
     changedFiles: new Set(changed),
     minTokens,
   });
@@ -32,14 +32,17 @@ describe("computeNewCopies", () => {
       [stream("src/a.ts", block(10)), stream("src/b.ts", block(10))],
       ["src/b.ts"],
     );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(new Set(rows.map((r) => r.file_path))).toEqual(
-      new Set(["src/b.ts"]),
-    );
-    expect(rows[0]).toMatchObject({
-      another_file_path: "src/a.ts",
-      another_line_start: expect.any(Number),
-    });
+    expect(rows).toEqual([
+      {
+        file_path: "src/b.ts",
+        line_start: 1,
+        line_end: 10,
+        another_file_path: "src/a.ts",
+        another_line_start: 1,
+        another_line_end: 10,
+        copied_tokens: 10,
+      },
+    ]);
   });
 
   it("fails a third copy in the changed file only", () => {
@@ -52,10 +55,17 @@ describe("computeNewCopies", () => {
       ],
       ["src/z.ts"],
     );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(new Set(rows.map((r) => r.file_path))).toEqual(
-      new Set(["src/z.ts"]),
-    );
+    expect(rows).toEqual([
+      {
+        file_path: "src/z.ts",
+        line_start: 1,
+        line_end: 10,
+        another_file_path: "src/a.ts",
+        another_line_start: 1,
+        another_line_end: 10,
+        copied_tokens: 10,
+      },
+    ]);
   });
 
   it("fails a copy that gets longer and names the file that grew", () => {
@@ -64,10 +74,47 @@ describe("computeNewCopies", () => {
       [stream("src/a.ts", block(20)), stream("src/b.ts", block(20))],
       ["src/b.ts"],
     );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(new Set(rows.map((r) => r.file_path))).toEqual(
-      new Set(["src/b.ts"]),
+    expect(rows).toEqual([
+      {
+        file_path: "src/b.ts",
+        line_start: 10,
+        line_end: 20,
+        another_file_path: "src/a.ts",
+        another_line_start: 10,
+        another_line_end: 20,
+        copied_tokens: 11,
+      },
+    ]);
+  });
+
+  it("splits a copy with one changed token in the middle into two blocks", () => {
+    const changedCopy = block(20);
+    changedCopy[10] = "changed-token";
+    const rows = run(
+      [stream("src/a.ts", block(20))],
+      [stream("src/a.ts", block(20)), stream("src/b.ts", changedCopy)],
+      ["src/b.ts"],
     );
+    expect(rows).toEqual([
+      {
+        file_path: "src/b.ts",
+        line_start: 1,
+        line_end: 10,
+        another_file_path: "src/a.ts",
+        another_line_start: 1,
+        another_line_end: 10,
+        copied_tokens: 10,
+      },
+      {
+        file_path: "src/b.ts",
+        line_start: 12,
+        line_end: 20,
+        another_file_path: "src/a.ts",
+        another_line_start: 12,
+        another_line_end: 20,
+        copied_tokens: 9,
+      },
+    ]);
   });
 
   it("passes a renamed file holding an old copy", () => {
@@ -141,11 +188,17 @@ describe("computeNewCopies", () => {
       [stream("src/a.ts", [...block(10), ...block(10)])],
       ["src/a.ts"],
     );
-    expect(rows).toHaveLength(7);
-    expect(Math.min(...rows.map((r) => r.line_start))).toBe(11);
-    expect(new Set(rows.map((r) => r.another_file_path))).toEqual(
-      new Set(["src/a.ts"]),
-    );
+    expect(rows).toEqual([
+      {
+        file_path: "src/a.ts",
+        line_start: 11,
+        line_end: 20,
+        another_file_path: "src/a.ts",
+        another_line_start: 1,
+        another_line_end: 10,
+        copied_tokens: 10,
+      },
+    ]);
   });
 
   it("passes an unchanged repeated table and fails when it grows by a row", () => {
@@ -157,10 +210,11 @@ describe("computeNewCopies", () => {
       );
     expect(run([table(5)], [table(5)], ["src/t.ts"])).toEqual([]);
     const grown = run([table(5)], [table(6)], ["src/t.ts"]);
-    expect(grown.length).toBeGreaterThan(0);
+    expect(grown).toHaveLength(2);
     expect(new Set(grown.map((r) => r.file_path))).toEqual(
       new Set(["src/t.ts"]),
     );
+    expect(new Set(grown.map((r) => r.copied_tokens))).toEqual(new Set([6]));
   });
 
   it("prefers a new file over a cosmetically touched old copy", () => {
@@ -174,10 +228,8 @@ describe("computeNewCopies", () => {
       [touched, stream("src/m.ts", block(10)), stream("src/z.ts", block(10))],
       ["src/a.ts", "src/z.ts"],
     );
-    expect(rows.length).toBeGreaterThan(0);
-    expect(new Set(rows.map((r) => r.file_path))).toEqual(
-      new Set(["src/z.ts"]),
-    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.file_path).toBe("src/z.ts");
   });
 
   it("passes when an old copy's file is only touched", () => {
@@ -194,7 +246,7 @@ describe("computeNewCopies", () => {
     expect(rows).toEqual([]);
   });
 
-  it("dedupes windows that land on the same line range", () => {
+  it("joins windows on one line into one block row", () => {
     const oneLine = (p: string): CloneStream => ({
       filePath: p,
       tokens: block(10),
@@ -212,6 +264,8 @@ describe("computeNewCopies", () => {
         line_end: 1,
         another_file_path: "src/a.ts",
         another_line_start: 1,
+        another_line_end: 1,
+        copied_tokens: 10,
       },
     ]);
   });
@@ -234,6 +288,16 @@ describe("computeNewCopies", () => {
       [stream("src/a.ts", block(10)), withMarkers],
       ["src/b.ts"],
     );
-    expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toEqual([
+      {
+        file_path: "src/b.ts",
+        line_start: 1,
+        line_end: 10,
+        another_file_path: "src/a.ts",
+        another_line_start: 1,
+        another_line_end: 10,
+        copied_tokens: 10,
+      },
+    ]);
   });
 });

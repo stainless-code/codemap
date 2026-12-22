@@ -109,11 +109,16 @@ it("fails a first copy and names the new file in SARIF", () => {
   expect(result.payload.error).toBeUndefined();
   expect(result.payload.status).toBe("fail");
   const rows = result.payload.gates[0].rows;
-  expect(rows.length).toBeGreaterThan(0);
-  expect(new Set(rows.map((r: { file_path: string }) => r.file_path))).toEqual(
-    new Set(["b.ts"]),
-  );
-  expect(rows[0].another_file_path).toBe("a.ts");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    file_path: "b.ts",
+    line_start: 2,
+    line_end: 17,
+    another_file_path: "a.ts",
+    another_line_start: 1,
+    another_line_end: 16,
+  });
+  expect(rows[0].copied_tokens).toBeGreaterThan(8);
 
   const sarif = JSON.parse(
     run("gate", "--base", base, "--format", "sarif").out,
@@ -125,8 +130,7 @@ it("fails a first copy and names the new file in SARIF", () => {
       }>;
     }) => r.locations[0]?.physicalLocation.artifactLocation.uri,
   );
-  expect(uris.length).toBeGreaterThan(0);
-  expect(new Set(uris)).toEqual(new Set(["b.ts"]));
+  expect(uris).toEqual(["b.ts"]);
 }, 30_000);
 
 it("fails a third copy", () => {
@@ -135,13 +139,8 @@ it("fails a third copy", () => {
   commit("third copy");
   const result = gate(base);
   expect(result.payload.status).toBe("fail");
-  expect(
-    new Set(
-      result.payload.gates[0].rows.map(
-        (r: { file_path: string }) => r.file_path,
-      ),
-    ),
-  ).toEqual(new Set(["z.ts"]));
+  expect(result.payload.gates[0].rows).toHaveLength(1);
+  expect(result.payload.gates[0].rows[0].file_path).toBe("z.ts");
 }, 30_000);
 
 it("fails a copy that gets longer and names the file that grew", () => {
@@ -153,13 +152,41 @@ it("fails a copy that gets longer and names the file that grew", () => {
   commit("grow copy");
   const result = gate(base);
   expect(result.payload.status).toBe("fail");
-  expect(
-    new Set(
-      result.payload.gates[0].rows.map(
-        (r: { file_path: string }) => r.file_path,
-      ),
-    ),
-  ).toEqual(new Set(["b.ts"]));
+  expect(result.payload.gates[0].rows).toHaveLength(1);
+  expect(result.payload.gates[0].rows[0].file_path).toBe("b.ts");
+}, 30_000);
+
+it("counts a copy with a changed line in the middle as two blocks", () => {
+  const base = setup({ "a.ts": `${fullBlock}\n` });
+  writeFileSync(
+    join(root, "b.ts"),
+    `${fullBlock}\n`.replace("runStep(8, 8)", "runStep(8, 99)"),
+  );
+  commit("copy with a changed line");
+  const result = gate(base);
+  expect(result.payload.error).toBeUndefined();
+  expect(result.payload.status).toBe("fail");
+  expect(result.payload.gates[0].rows).toHaveLength(2);
+}, 30_000);
+
+it("keeps the signal id when lines above the block move", () => {
+  const base = setup({ "a.ts": `${fullBlock}\n` });
+  writeFileSync(
+    join(root, "b.ts"),
+    `export function wrapped() {\n${fullBlock}\n}\n`,
+  );
+  commit("add copy");
+  const before = gate(base).payload.gates[0].rows;
+  expect(before).toHaveLength(1);
+  writeFileSync(
+    join(root, "b.ts"),
+    `\n\n\nexport function wrapped() {\n${fullBlock}\n}\n`,
+  );
+  commit("shift lines");
+  const after = gate(base).payload.gates[0].rows;
+  expect(after).toHaveLength(1);
+  expect(after[0].line_start).toBe(before[0].line_start + 3);
+  expect(after[0].signal_id).toBe(before[0].signal_id);
 }, 30_000);
 
 it("passes a renamed file holding an old copy", () => {

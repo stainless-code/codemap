@@ -9,6 +9,8 @@ export interface NewCopyRow {
   line_end: number;
   another_file_path: string;
   another_line_start: number;
+  another_line_end: number;
+  copied_tokens: number;
 }
 
 interface EncodedStream {
@@ -169,7 +171,7 @@ function compareOccurrences(a: Occurrence, b: Occurrence): number {
 
 export function computeNewCopies(opts: {
   baseStreams: Iterable<CloneStream>;
-  headStreams: () => Iterable<CloneStream>;
+  headStreams: Iterable<CloneStream>;
   changedFiles: ReadonlySet<string>;
   minTokens: number;
 }): NewCopyRow[] {
@@ -189,7 +191,7 @@ export function computeNewCopies(opts: {
       false,
       paths,
     ).hashes;
-    const head = encodeAndHash(opts.headStreams(), ids, minTokens, true);
+    const head = encodeAndHash(opts.headStreams, ids, minTokens, true);
     return {
       excess: excessByWindow(baseHashes, head.hashes),
       headEncoded: head.encoded!,
@@ -212,7 +214,11 @@ export function computeNewCopies(opts: {
     else list.push(occ);
   });
 
-  const rows: NewCopyRow[] = [];
+  interface ChosenWindow {
+    occ: Occurrence;
+    another: Occurrence;
+  }
+  const chosen: ChosenWindow[] = [];
   for (const [hash, count] of excess) {
     const occs = occurrences.get(hash) ?? [];
     const candidates = occs
@@ -232,24 +238,42 @@ export function computeNewCopies(opts: {
             compareOccurrences(a, b),
         )[0];
       if (another === undefined) continue;
-      rows.push({
-        file_path: occ.path,
-        line_start: occ.lineStart,
-        line_end: occ.lineEnd,
-        another_file_path: another.path,
-        another_line_start: another.lineStart,
-      });
+      chosen.push({ occ, another });
     }
   }
 
-  const seen = new Set<string>();
-  const deduped = rows.filter((row) => {
-    const key = JSON.stringify(row);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  deduped.sort(
+  chosen.sort((a, b) => compareOccurrences(a.occ, b.occ));
+  const rows: NewCopyRow[] = [];
+  let span: { first: ChosenWindow; prev: ChosenWindow } | null = null;
+  const flush = () => {
+    if (span === null) return;
+    rows.push({
+      file_path: span.first.occ.path,
+      line_start: span.first.occ.lineStart,
+      line_end: span.prev.occ.lineEnd,
+      another_file_path: span.first.another.path,
+      another_line_start: span.first.another.lineStart,
+      another_line_end: span.prev.another.lineEnd,
+      copied_tokens: span.prev.occ.start + minTokens - span.first.occ.start,
+    });
+    span = null;
+  };
+  for (const window of chosen) {
+    if (
+      span !== null &&
+      window.occ.path === span.prev.occ.path &&
+      window.occ.start === span.prev.occ.start + 1 &&
+      window.another.path === span.prev.another.path &&
+      window.another.start === span.prev.another.start + 1
+    ) {
+      span.prev = window;
+    } else {
+      flush();
+      span = { first: window, prev: window };
+    }
+  }
+  flush();
+  rows.sort(
     (a, b) =>
       (a.file_path < b.file_path ? -1 : a.file_path > b.file_path ? 1 : 0) ||
       a.line_start - b.line_start ||
@@ -259,7 +283,8 @@ export function computeNewCopies(opts: {
         : a.another_file_path > b.another_file_path
           ? 1
           : 0) ||
-      a.another_line_start - b.another_line_start,
+      a.another_line_start - b.another_line_start ||
+      a.another_line_end - b.another_line_end,
   );
-  return deduped;
+  return rows;
 }

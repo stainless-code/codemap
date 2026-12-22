@@ -200,7 +200,7 @@ function evaluateGate(
           }
           const found = computeNewCopies({
             baseStreams: toStreams(base),
-            headStreams: () => toStreams(db),
+            headStreams: toStreams(db),
             changedFiles: changedFiles ?? new Set<string>(),
             minTokens,
           });
