@@ -75,7 +75,7 @@ rows without a digest use line validation for unindexed files.
 A row that carries `column_start` must use a non-negative integer. Any other
 present value is refused with an `invalid column_start` conflict before
 anything is written; it never falls back to scanning the line. Rows without
-`column_start` keep the leftmost-unclaimed-occurrence rule.
+`column_start`, or with `null`, keep the leftmost-unclaimed-occurrence rule.
 
 ## Evidence-anchored rows
 

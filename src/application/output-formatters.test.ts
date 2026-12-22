@@ -990,29 +990,32 @@ describe("formatDiff / formatDiffJson", () => {
     expect(payload.summary.skipped).toBe(1);
   });
 
-  it("marks a present but invalid column_start stale instead of scanning", () => {
-    writeFileSync(
-      join(workDir, "src/cols-bad.ts"),
-      "mine.fn() + theirs.fn();\n",
-    );
-    const payload = JSON.parse(
-      formatDiffJson({
-        projectRoot: workDir,
-        rows: [
-          {
-            file_path: "src/cols-bad.ts",
-            line_start: 1,
-            before_pattern: "fn",
-            after_pattern: "run",
-            column_start: 1.5,
-          },
-        ],
-      }),
-    );
-    expect(payload.files[0].stale).toBe(true);
-    expect(payload.files[0].hunks).toHaveLength(0);
-    expect(payload.summary.skipped).toBe(1);
-  });
+  it.each([1.5, -1, "5"])(
+    "does not scan the line for an invalid column_start (%p)",
+    (column_start) => {
+      writeFileSync(
+        join(workDir, "src/cols-bad.ts"),
+        "mine.fn() + theirs.fn();\n",
+      );
+      const payload = JSON.parse(
+        formatDiffJson({
+          projectRoot: workDir,
+          rows: [
+            {
+              file_path: "src/cols-bad.ts",
+              line_start: 1,
+              before_pattern: "fn",
+              after_pattern: "run",
+              column_start,
+            },
+          ],
+        }),
+      );
+      expect(payload.files[0].stale).toBe(true);
+      expect(payload.files[0].hunks).toHaveLength(0);
+      expect(payload.summary.skipped).toBe(1);
+    },
+  );
 
   it("warns about a row whose span another row on the line already owns", () => {
     writeFileSync(join(workDir, "src/dup.ts"), "const foo = 1;\n");
