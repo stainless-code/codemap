@@ -666,7 +666,22 @@ describe("MCP transports", () => {
       "test/price.test.ts",
       'import { contract } from "./price-contract";\ncontract();\n',
     );
+    write(
+      "test/price.test.mjs",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\ntest("p", () => { price; });\n',
+    );
     init({ autoIndex: true });
+
+    const defaultsOnly = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob_only: true,
+    });
+    expect(defaultsOnly.isError).toBe(false);
+    expect(
+      (defaultsOnly.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/price.test.mjs", "test/price.test.ts"]);
 
     const globOnly = await callTool("affected", {
       paths: ["src/price.ts"],
@@ -689,7 +704,11 @@ describe("MCP transports", () => {
       (byDefault.payload as Array<{ test_path: string }>).map(
         (row) => row.test_path,
       ),
-    ).toEqual(["test/price-contract.ts", "test/price.test.ts"]);
+    ).toEqual([
+      "test/price-contract.ts",
+      "test/price.test.mjs",
+      "test/price.test.ts",
+    ]);
   }, 120_000);
 
   it("answers MCP affected for a deleted file reached through a tsconfig alias", async () => {

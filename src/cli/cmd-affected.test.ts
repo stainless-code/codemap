@@ -1052,6 +1052,39 @@ describe("codemap affected — test_glob_only", () => {
     ]);
   }, 180_000);
 
+  it("covers every indexed script extension in the default suffixes", async () => {
+    const root = priceRoot();
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write(
+      "test/price.test.mjs",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\ntest("p", () => { price; });\n',
+    );
+    write(
+      "test/price.spec.cts",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\ntest("p", () => { price; });\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    expect(await affectedPaths(root, ["--test-glob-only"])).toEqual([
+      "test/price.spec.cts",
+      "test/price.test.mjs",
+      "test/price.test.ts",
+    ]);
+    // With the option off the same files arrive through test_suites, and
+    // the contract helper stays.
+    expect(await affectedPaths(root, [])).toEqual([
+      "test/price-contract.ts",
+      "test/price.spec.cts",
+      "test/price.test.mjs",
+      "test/price.test.ts",
+    ]);
+  }, 180_000);
+
   it("honours test_glob_only as a bare recipe param", async () => {
     const root = priceRoot();
     const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
