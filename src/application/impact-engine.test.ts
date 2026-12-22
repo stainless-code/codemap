@@ -270,6 +270,8 @@ describe("findImpact — one index version per answer", () => {
   });
 
   afterEach(() => {
+    db.close();
+    db = openCodemapDatabase(":memory:");
     rmSync(root, { recursive: true, force: true });
   });
 

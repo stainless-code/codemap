@@ -776,105 +776,108 @@ describe("ingested churn preservation", () => {
     }
   });
 
-  it("keeps derived rows when git cannot start or refuses", () => {
-    // A missing `git` binary and a `safe.directory` / dubious-ownership refusal
-    // both mean Git could not answer — not that this is a non-Git checkout. A
-    // later pass can still recompute the rows, so they stay, exactly like a
-    // failed `git log`.
-    projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-git-down-"));
-    initCodemap(resolveCodemapConfig(projectRoot, undefined));
+  it.skipIf(process.platform === "win32")(
+    "keeps derived rows when git cannot start or refuses",
+    () => {
+      // A missing `git` binary and a `safe.directory` / dubious-ownership refusal
+      // both mean Git could not answer — not that this is a non-Git checkout. A
+      // later pass can still recompute the rows, so they stay, exactly like a
+      // failed `git log`.
+      projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-git-down-"));
+      initCodemap(resolveCodemapConfig(projectRoot, undefined));
 
-    const db = openCodemapDatabase(":memory:");
-    const seedRows = () => {
-      db.run("DELETE FROM file_churn");
-      insertFileChurn(
-        db,
-        [
-          {
-            file_path: "src/a.ts",
-            commit_count: 5,
-            weighted_commits: 4,
-            lines_added: 9,
-            lines_removed: 1,
-            last_commit_at: null,
-            churn_trend: null,
-            computed_at: "2026-06-10T00:00:00Z",
-          },
-        ],
-        "git",
-      );
-      insertFileChurn(
-        db,
-        [
-          {
-            file_path: "src/b.ts",
-            commit_count: 6,
-            weighted_commits: 5,
-            lines_added: 3,
-            lines_removed: 0,
-            last_commit_at: null,
-            churn_trend: null,
-            computed_at: "2026-06-10T00:00:00Z",
-          },
-        ],
-        "config",
-      );
-    };
-    const expectKept = (pathPrefix: string, keepRestOfPath: boolean) => {
-      const previousPath = process.env.PATH;
-      try {
-        process.env.PATH = keepRestOfPath
-          ? `${pathPrefix}:${previousPath ?? ""}`
-          : pathPrefix;
-        const refreshed = refreshFileChurn(db, {
-          projectRoot,
-          mode: "full",
-          halfLifeDays: 90,
-          since: null,
-          quiet: true,
-        });
-        expect(refreshed.ok).toBe(false);
-        expect(refreshed.reason).toContain("git unavailable");
-        expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
-        expect(churnOf(db, "src/b.ts")).toEqual({ commit_count: 6 });
-      } finally {
-        process.env.PATH = previousPath;
-      }
-    };
-
-    try {
-      createSchema(db);
-      indexFiles(db, ["src/a.ts", "src/b.ts"]);
-
-      // Present but refusing (dubious ownership, `safe.directory`, corrupt
-      // `.git`): the message is not "not a git repository".
-      const refusing = mkdtempSync(
-        join(tmpdir(), "codemap-churn-git-refuses-"),
-      );
-      try {
-        writeFileSync(
-          join(refusing, "git"),
-          "#!/bin/sh\necho 'fatal: detected dubious ownership in repository at /x' >&2\nexit 128\n",
-          { mode: 0o755 },
+      const db = openCodemapDatabase(":memory:");
+      const seedRows = () => {
+        db.run("DELETE FROM file_churn");
+        insertFileChurn(
+          db,
+          [
+            {
+              file_path: "src/a.ts",
+              commit_count: 5,
+              weighted_commits: 4,
+              lines_added: 9,
+              lines_removed: 1,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            },
+          ],
+          "git",
         );
-        seedRows();
-        expectKept(refusing, true);
-      } finally {
-        rmSync(refusing, { recursive: true, force: true });
-      }
+        insertFileChurn(
+          db,
+          [
+            {
+              file_path: "src/b.ts",
+              commit_count: 6,
+              weighted_commits: 5,
+              lines_added: 3,
+              lines_removed: 0,
+              last_commit_at: null,
+              churn_trend: null,
+              computed_at: "2026-06-10T00:00:00Z",
+            },
+          ],
+          "config",
+        );
+      };
+      const expectKept = (pathPrefix: string, keepRestOfPath: boolean) => {
+        const previousPath = process.env.PATH;
+        try {
+          process.env.PATH = keepRestOfPath
+            ? `${pathPrefix}:${previousPath ?? ""}`
+            : pathPrefix;
+          const refreshed = refreshFileChurn(db, {
+            projectRoot,
+            mode: "full",
+            halfLifeDays: 90,
+            since: null,
+            quiet: true,
+          });
+          expect(refreshed.ok).toBe(false);
+          expect(refreshed.reason).toContain("git unavailable");
+          expect(churnOf(db, "src/a.ts")).toEqual({ commit_count: 5 });
+          expect(churnOf(db, "src/b.ts")).toEqual({ commit_count: 6 });
+        } finally {
+          process.env.PATH = previousPath;
+        }
+      };
 
-      // Absent entirely.
-      const empty = mkdtempSync(join(tmpdir(), "codemap-churn-git-absent-"));
       try {
-        seedRows();
-        expectKept(empty, false);
+        createSchema(db);
+        indexFiles(db, ["src/a.ts", "src/b.ts"]);
+
+        // Present but refusing (dubious ownership, `safe.directory`, corrupt
+        // `.git`): the message is not "not a git repository".
+        const refusing = mkdtempSync(
+          join(tmpdir(), "codemap-churn-git-refuses-"),
+        );
+        try {
+          writeFileSync(
+            join(refusing, "git"),
+            "#!/bin/sh\necho 'fatal: detected dubious ownership in repository at /x' >&2\nexit 128\n",
+            { mode: 0o755 },
+          );
+          seedRows();
+          expectKept(refusing, true);
+        } finally {
+          rmSync(refusing, { recursive: true, force: true });
+        }
+
+        // Absent entirely.
+        const empty = mkdtempSync(join(tmpdir(), "codemap-churn-git-absent-"));
+        try {
+          seedRows();
+          expectKept(empty, false);
+        } finally {
+          rmSync(empty, { recursive: true, force: true });
+        }
       } finally {
-        rmSync(empty, { recursive: true, force: true });
+        closeDb(db);
       }
-    } finally {
-      closeDb(db);
-    }
-  });
+    },
+  );
 
   it("config churn.file wins for its paths; manual rows fill the rest", () => {
     projectRoot = mkdtempSync(join(tmpdir(), "codemap-churn-preserve-config-"));

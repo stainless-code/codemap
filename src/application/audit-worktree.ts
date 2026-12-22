@@ -248,7 +248,8 @@ async function populateWorktreeAndUse<T>(
         }.`,
       };
     }
-    const extract = spawnSync("tar", ["-xf", "-", "-C", tmpPath], {
+    const extract = spawnSync("tar", ["-xf", "-"], {
+      cwd: tmpPath,
       input: archive.stdout,
     });
     if (extract.status !== 0) {

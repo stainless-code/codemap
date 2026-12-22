@@ -150,12 +150,12 @@ re_export_rows AS (
 -- import, and that import must resolve to the symbol's own file or re-export it
 -- through a barrel. There is one row per member token, addressed at the receiver
 -- with a qualified pattern: a dot for a one-column gap, the optional-chain
--- operator for two. A two-column row is emitted only when a `calls` row on
--- that line proves `?.` at that member occurrence (`is_optional_member = 1`
--- and `column_start` matching the member token) — column-correlated, never
--- line-only. An optional call (`L.fn?.()`) does not prove optional member
--- access. Non-call `L?.fn` property access has no such fact and gets no row
--- (documented limit). Kept 1-column `L.fn` rows stay as they are.
+-- operator for two. A two-column row is emitted only when the member
+-- reference itself proves `?.` at that occurrence (`is_optional_member = 1`
+-- on the `references` row). That fact is per occurrence, so every `L?.fn()`
+-- in a scope renames, call or not — the deduped `calls` row cannot prove a
+-- repeated occurrence. An optional call (`L.fn?.()`) does not prove optional
+-- member access. Kept 1-column `L.fn` rows stay as they are.
 namespace_member_rows AS (
   SELECT
     m.file_path,
@@ -204,23 +204,14 @@ namespace_member_rows AS (
       )
     )
     -- A two-column gap also fits `wrap(L).fn` and `L!.fn`. Emit an `L?.fn`
-    -- row only with a column-correlated proof that the separator is `?.`:
-    -- a `calls` row on that line with `is_optional_member = 1` whose
-    -- `column_start` matches this member occurrence. Line-only proof would
+    -- row only with a per-occurrence proof that the separator is `?.`: this
+    -- member reference's own `is_optional_member = 1`. Line-only proof would
     -- lend the row from an unrelated `L.fn()` on the same line, and an
     -- optional call (`L.fn?.()`) proves an optional call, not optional member
     -- access.
     AND (
       m.column_start - recv.column_end = 1
-      OR EXISTS (
-        SELECT 1
-        FROM calls c
-        WHERE c.file_path = m.file_path
-          AND c.line_start = m.line_start
-          AND c.column_start = m.column_start
-          AND c.callee_name = recv.name || '.' || m.name
-          AND c.is_optional_member = 1
-      )
+      OR m.is_optional_member = 1
     )
     AND (p.in_file IS NULL OR m.file_path LIKE p.in_file || '%')
     AND (

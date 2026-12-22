@@ -583,6 +583,15 @@ function renderTerminal(
   recipeId: string,
   dryRun: boolean,
 ): void {
+  renderOutcome(result, recipeId, dryRun);
+  for (const line of skippedUseLines(result)) console.log(line);
+}
+
+function renderOutcome(
+  result: ApplyJsonPayload,
+  recipeId: string,
+  dryRun: boolean,
+): void {
   if (result.conflicts.length > 0) {
     console.log(
       `apply ${recipeId}: aborted (${result.summary.conflicts} conflicts in ${result.summary.files_with_conflicts} files); see --json for details`,
@@ -628,12 +637,25 @@ function renderTerminal(
   );
 }
 
+function skippedUseLines(result: ApplyJsonPayload): string[] {
+  const skipped = result.skipped_uses ?? [];
+  if (skipped.length === 0) return [];
+  const noun = skipped.length === 1 ? "use" : "uses";
+  return [
+    `apply: ${skipped.length} possible ${noun} not renamed — check by hand:`,
+    ...skipped.map((use) => `  - ${use.file_path}:${use.line_start}`),
+  ];
+}
+
 function printPromptSummary(preview: ApplyJsonPayload, recipeId: string): void {
   console.error(
     `apply ${recipeId}: ${preview.summary.files} files, ${preview.summary.rows} rows`,
   );
   for (const file of preview.files) {
     console.error(`  - ${file.file_path} (${file.rows_applied} rows)`);
+  }
+  for (const line of skippedUseLines(preview)) {
+    console.error(line);
   }
   console.error("");
 }

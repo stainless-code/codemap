@@ -12,7 +12,8 @@
 
 - **Archive build: done** (#308, #310). `bun scripts/build-standalone.ts <out-dir>` makes the archive for the platform it runs on, plus `checksums.txt`. `scripts/standalone/smoke.sh <archive>` (`smoke.ps1` on Windows) checks it without Node or Bun on `PATH`.
 - **Release upload: done** for every platform in the [target matrix](#target-matrix-v1) (#308, #310). No release has the archives until the first one after these changes, so user docs do not offer a download yet.
-- **Installers: open.** `install.sh` (#309), `install.ps1` (#310).
+- **Shell installer: done** (#309). `scripts/install.sh` installs the four Unix archives (darwin/linux, arm64/amd64) into `~/.codemap-cli/` (override `CODEMAP_INSTALL`): version folders under `versions/<version>/` plus a `codemap` symlink that switches only after the receipt is written, the staged copy passes `codemap --version` and reports the version asked for, and the shell profile is updated — so a failed update keeps the old version working. The SHA-256 check against `checksums.txt` is mandatory before anything is unpacked, archive members are allowlisted to the contract's top-level names, and links or hard-linked files in the archive are refused. Shell profiles are replaced through a verified new file next to the old one (owner and mode kept, symlinks preserved), and `--uninstall` removes the marked `PATH` line even when the install folder is already gone, while refusing to delete a folder it did not install. Windows shells and musl Linux are refused with the npm install command. Hermetic tests are in `scripts/install-sh.test.mjs`; CI installs and uninstalls each Unix archive in the standalone workflow. No release has an archive yet, so user docs do not offer the curl command until the first release after #310 carries it.
+- **PowerShell installer: open** (`install.ps1`, #310).
 
 [`release/contract.json`](../../release/contract.json) is the source of truth for archive names, members, tag prefix and URLs. The release tag is `@stainless-code/codemap@<version>`, not `v<version>`.
 
@@ -111,7 +112,7 @@ The build leaves out native modules for other platforms and the C sources of `be
 ## Implementation steps
 
 1. ~~**Archive build**~~ — done, see Progress.
-2. **`scripts/install.sh`** — `OS`/`ARCH` detect, `curl -fsSL`, checksum, `install -m 755`, `PATH` hint.
+2. ~~**`scripts/install.sh`**~~ — done (#309): OS/arch detect for the four Unix platforms (Rosetta picks the arm64 archive), `curl -fsSL`, mandatory checksum, member allowlist, staged folder install with the symlink switch last, marked `PATH` line edited safely, `--uninstall`, `--no-modify-path`, local-archive mode. Hermetic tests in `scripts/install-sh.test.mjs` (fake releases over a local HTTP server, fake `uname`, temporary `HOME`).
 3. **`scripts/install.ps1`** — Windows equivalent.
 4. ~~**Release workflow**~~ — done: after a publish, `release.yml` builds, smoke-tests and attaches every archive.
 5. **Root `README.md`** — curl one-liner (consumer surface; no implementation paths).
