@@ -14,7 +14,7 @@ import {
 import type { Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { applyAgentsInitMcp } from "./agents-init-mcp";
+import { applyAgentsInitMcp, assertNoOutsideSymlink } from "./agents-init-mcp";
 import {
   ALL_AGENTS_INIT_MCP_TARGETS,
   getAgentsInitMcpTargetDef,
@@ -377,7 +377,11 @@ export function upsertCodemapPointerFile(
   innerTemplate: string,
   label: string,
   force: boolean,
+  boundaryRoot?: string | undefined,
 ): void {
+  if (boundaryRoot !== undefined) {
+    assertNoOutsideSymlink(path, boundaryRoot, label);
+  }
   const wrapped = wrapCodemapPointerBlock(innerTemplate);
 
   if (!existsSync(path)) {
@@ -808,6 +812,7 @@ export function applyAgentsInitTargets(
           CLAUDE_MD_TEMPLATE,
           "CLAUDE.md",
           force,
+          projectRoot,
         );
         break;
       }
@@ -818,6 +823,7 @@ export function applyAgentsInitTargets(
           COPILOT_TEMPLATE,
           ".github/copilot-instructions.md",
           force,
+          projectRoot,
         );
         break;
       }
@@ -827,6 +833,7 @@ export function applyAgentsInitTargets(
           AGENTS_MD_TEMPLATE,
           "AGENTS.md",
           force,
+          projectRoot,
         );
         break;
       }
@@ -836,6 +843,7 @@ export function applyAgentsInitTargets(
           GEMINI_MD_TEMPLATE,
           "GEMINI.md",
           force,
+          projectRoot,
         );
         break;
       }

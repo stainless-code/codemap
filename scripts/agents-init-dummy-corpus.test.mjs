@@ -417,7 +417,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
           targets: ["cursor"],
           force: true,
         }),
-      ).rejects.toThrow(/mcpServers must be a JSON object/);
+      ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
       parsed = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
       );

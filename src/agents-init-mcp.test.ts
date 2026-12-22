@@ -641,7 +641,7 @@ describe("applyAgentsInitMcp", () => {
       writeFileSync(join(dir, ".cursor", "mcp.json"), "{ not json", "utf-8");
       await expect(
         applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] }),
-      ).rejects.toThrow(/could not parse/);
+      ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -660,7 +660,7 @@ describe("applyAgentsInitMcp", () => {
       );
       await expect(
         applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] }),
-      ).rejects.toThrow(/mcpServers must be a JSON object/);
+      ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -681,7 +681,7 @@ describe("applyAgentsInitMcp", () => {
           targets: ["cursor"],
           force: true,
         }),
-      ).rejects.toThrow(/mcpServers must be a JSON object/);
+      ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
       const parsed = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
       ) as { editor: string; mcpServers: unknown };
@@ -707,7 +707,7 @@ describe("applyAgentsInitMcp", () => {
           targets: ["vscode"],
           force: true,
         }),
-      ).rejects.toThrow(/servers must be a JSON object/);
+      ).rejects.toThrow(/could not write MCP config/);
       const parsed = JSON.parse(
         readFileSync(join(dir, ".vscode", "mcp.json"), "utf-8"),
       ) as { editor: string; servers: unknown };
@@ -729,7 +729,7 @@ describe("applyAgentsInitMcp", () => {
           targets: ["cursor"],
           force: true,
         }),
-      ).rejects.toThrow(/fix JSON manually/);
+      ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
       expect(readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8")).toBe(
         "{ not json",
       );
@@ -748,7 +748,7 @@ describe("applyAgentsInitMcp", () => {
           targets: ["claude-code"],
           force: true,
         }),
-      ).rejects.toThrow(/fix JSON manually/);
+      ).rejects.toThrow(/could not write MCP config for \.mcp\.json/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -769,7 +769,7 @@ describe("applyAgentsInitMcp", () => {
           targets: ["claude-code"],
           force: true,
         }),
-      ).rejects.toThrow(/fix JSON manually/);
+      ).rejects.toThrow(/could not write MCP config/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -880,7 +880,7 @@ describe("applyAgentsInitMcp", () => {
       );
       await expect(
         applyAgentsInitMcp({ projectRoot: dir, targets: ["claude-code"] }),
-      ).rejects.toThrow(/permissions\.allow must be a string\[\]/);
+      ).rejects.toThrow(/could not write MCP config/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
