@@ -163,6 +163,79 @@ describe("scripts/detect-pm.mjs", () => {
     expect(out.exec).toContain("@stainless-code/codemap@1.2.3");
   });
 
+  it("uses the project pin before an installed copy and logs why", () => {
+    const dir = makeFixture("project-pin-fixture", {
+      "package.json": JSON.stringify({
+        devDependencies: { "@stainless-code/codemap": "^1.0.0" },
+      }),
+      ...INSTALLED,
+      "package-lock.json": "{}",
+      ".codemap/version": "  v1.2.3\n",
+    });
+    const result = spawnSync("node", [SCRIPT], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: "",
+        WORKING_DIRECTORY: dir,
+      },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("@stainless-code/codemap@1.2.3");
+    expect(result.stdout).toContain("install_method=dlx-pinned");
+    expect(result.stdout).toContain("codemap action: using");
+    expect(result.stdout).toContain("project pin");
+    expect(result.stdout).toContain(join(dir, ".codemap", "version"));
+  });
+
+  it("lets the version input win over the project pin", () => {
+    const dir = makeFixture("version-input-pin-fixture", {
+      "package.json": "{}",
+      "package-lock.json": "{}",
+      ".codemap/version": "1.2.3\n",
+    });
+    const result = spawnSync("node", [SCRIPT], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: "",
+        WORKING_DIRECTORY: dir,
+        VERSION: "2.0.0",
+      },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("@stainless-code/codemap@2.0.0");
+    expect(result.stdout).toContain("install_method=dlx-pinned");
+    expect(result.stdout).toContain("(version input)");
+  });
+
+  it("fails on an invalid project pin with the file name and value", () => {
+    const dir = makeFixture("invalid-pin-fixture", {
+      "package.json": "{}",
+      "package-lock.json": "{}",
+      ".codemap/version": "^1.2.3\n",
+    });
+    const result = runDetectFail({ WORKING_DIRECTORY: dir });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(join(dir, ".codemap", "version"));
+    expect(result.stderr).toContain("^1.2.3");
+    expect(result.stdout).not.toContain("install_method=");
+  });
+
+  it("finds the project pin through the state-dir input", () => {
+    const dir = makeFixture("state-dir-pin-fixture", {
+      "package.json": "{}",
+      "package-lock.json": "{}",
+      "custom-state/version": "3.4.5\n",
+    });
+    const out = runDetect({
+      WORKING_DIRECTORY: dir,
+      STATE_DIR: "custom-state",
+    });
+    expect(out.install_method).toBe("dlx-pinned");
+    expect(out.exec).toContain("@stainless-code/codemap@3.4.5");
+  });
+
   it("respects PACKAGE_MANAGER override", () => {
     const dir = makeFixture("override-fixture", {
       "package.json": "{}",

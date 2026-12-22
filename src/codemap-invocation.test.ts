@@ -138,6 +138,79 @@ describe("resolveCodemapCliInvocation", () => {
     expect(resolved.args).toContain("codemap");
   });
 
+  it("uses dlx-pinned for a valid project pin before installed or declared", async () => {
+    const dir = makeFixture("project-pin", {
+      ".codemap/version": "  v1.2.3\n",
+      "package.json": JSON.stringify({
+        devDependencies: { "@stainless-code/codemap": "^1.0.0" },
+      }),
+      ...INSTALLED,
+      "package-lock.json": "{}",
+    });
+    const resolved = await resolveCodemapCliInvocation({
+      projectRoot: dir,
+      packageManager: "npm",
+    });
+    expect(resolved.installMethod).toBe("dlx-pinned");
+    expect(resolved.args).toEqual(["@stainless-code/codemap@1.2.3"]);
+    expect(resolved.versionSource).toBe("project-pin");
+    expect(resolved.pinPath).toBe(join(dir, ".codemap", "version"));
+  });
+
+  it("lets version input win over the project pin", async () => {
+    const dir = makeFixture("version-input-pin", {
+      ".codemap/version": "1.2.3\n",
+      "package.json": JSON.stringify({ name: "x" }),
+    });
+    const resolved = await resolveCodemapCliInvocation({
+      projectRoot: dir,
+      packageManager: "npm",
+      version: "2.0.0",
+    });
+    expect(resolved.installMethod).toBe("dlx-pinned");
+    expect(resolved.args).toEqual(["@stainless-code/codemap@2.0.0"]);
+    expect(resolved.versionSource).toBe("version-input");
+    expect(resolved.pinPath).toBeUndefined();
+  });
+
+  it("finds the pin through stateDir", async () => {
+    const dir = makeFixture("state-dir-pin", {
+      "custom-state/version": "3.4.5",
+      "package.json": JSON.stringify({ name: "x" }),
+      "package-lock.json": "{}",
+    });
+    const resolved = await resolveCodemapCliInvocation({
+      projectRoot: dir,
+      packageManager: "npm",
+      stateDir: "custom-state",
+    });
+    expect(resolved.installMethod).toBe("dlx-pinned");
+    expect(resolved.args).toEqual(["@stainless-code/codemap@3.4.5"]);
+    expect(resolved.pinPath).toBe(join(dir, "custom-state", "version"));
+  });
+
+  it("rejects an invalid or missing pin with the file name and value", async () => {
+    for (const content of ["^1.2.3", "latest", ""]) {
+      const dir = makeFixture(`bad-pin-${content}`, {
+        ".codemap/version": content,
+        "package.json": JSON.stringify({ name: "x" }),
+      });
+      const pinPath = join(dir, ".codemap", "version");
+      await expect(
+        resolveCodemapCliInvocation({
+          projectRoot: dir,
+          packageManager: "npm",
+        }),
+      ).rejects.toThrow(pinPath);
+      await expect(
+        resolveCodemapCliInvocation({
+          projectRoot: dir,
+          packageManager: "npm",
+        }),
+      ).rejects.toThrow(JSON.stringify(content));
+    }
+  });
+
   it("rejects VERSION with shell metacharacters", async () => {
     const dir = makeFixture("version-bad-char", {
       "package.json": JSON.stringify({ name: "x" }),

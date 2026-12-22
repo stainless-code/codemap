@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
@@ -13,16 +13,28 @@ export type CodemapInstallMethod =
   | "dlx-pinned"
   | "dlx-latest";
 
+export type CodemapVersionSource =
+  | "version-input"
+  | "project-pin"
+  | "project-installed"
+  | "package.json-declared"
+  | "latest";
+
 export interface ResolvedCodemapInvocation {
   command: string;
   args: string[];
   installMethod: CodemapInstallMethod;
   agent: string;
+  versionSource?: CodemapVersionSource;
+  pinPath?: string;
 }
 
 const VALID_AGENTS = new Set(["npm", "pnpm", "yarn", "yarn@berry", "bun"]);
 
 export const SAFE_CODEMAP_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+^-]*$/;
+
+const PIN_VERSION_RE =
+  /^\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?(?:\+[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$/;
 
 const DECLARED_VERSION_RE =
   /^[~^]?(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?(\+[\dA-Za-z-]+(\.[\dA-Za-z-]+)*)?$/;
@@ -131,6 +143,32 @@ function validateCodemapVersionInput(version: string): void {
   }
 }
 
+function pinFilePath(projectRoot: string, stateDir?: string): string {
+  const flag = (stateDir ?? "").trim();
+  const env = (process.env.CODEMAP_STATE_DIR ?? "").trim();
+  const raw = flag !== "" ? flag : env !== "" ? env : ".codemap";
+  return join(isAbsolute(raw) ? raw : resolve(projectRoot, raw), "version");
+}
+
+function readProjectPin(pinPath: string): string | undefined {
+  if (!existsSync(pinPath)) return undefined;
+  let raw: string;
+  try {
+    raw = readFileSync(pinPath, "utf8");
+  } catch (err) {
+    throw new Error(
+      `could not read the version pin in ${pinPath} (${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+  const pin = raw.trim().replace(/^v/, "");
+  if (/[\s]/.test(pin) || !PIN_VERSION_RE.test(pin)) {
+    throw new Error(
+      `invalid version pin in ${pinPath}: ${JSON.stringify(raw.trim().slice(0, 60))} is not one exact version (expected e.g. 0.12.0)`,
+    );
+  }
+  return pin;
+}
+
 /** `package-manager-detector` reports Berry as `{ agent: "yarn", version: "berry" }`. */
 function normalizeDetectedAgent(
   detected: { agent?: string; version?: string } | null | undefined,
@@ -146,9 +184,16 @@ export async function resolveCodemapCliInvocation(opts: {
   projectRoot: string;
   packageManager?: string | undefined;
   version?: string | undefined;
+  stateDir?: string | undefined;
 }): Promise<ResolvedCodemapInvocation> {
+  const projectRoot = opts.projectRoot;
   const versionInput = (opts.version ?? "").trim();
   validateCodemapVersionInput(versionInput);
+
+  const pinPath =
+    versionInput === "" ? pinFilePath(projectRoot, opts.stateDir) : undefined;
+  const pinnedVersion =
+    pinPath === undefined ? undefined : readProjectPin(pinPath);
 
   let agent = (opts.packageManager ?? "").trim();
   if (agent !== "" && !VALID_AGENTS.has(agent)) {
@@ -157,31 +202,38 @@ export async function resolveCodemapCliInvocation(opts: {
     );
   }
   if (agent === "") {
-    const detected = await detect({ cwd: opts.projectRoot });
+    const detected = await detect({ cwd: projectRoot });
     agent = normalizeDetectedAgent(detected);
   }
 
   let intent: "execute" | "execute-local";
   let commandArgs: string[];
   let installMethod: CodemapInstallMethod;
+  let versionSource: CodemapVersionSource;
   if (versionInput !== "") {
     intent = "execute";
     commandArgs = [`${CODEMAP_PUBLISHED_NAME}@${versionInput}`];
     installMethod = "dlx-pinned";
+    versionSource = "version-input";
+  } else if (pinnedVersion !== undefined) {
+    intent = "execute";
+    commandArgs = [`${CODEMAP_PUBLISHED_NAME}@${pinnedVersion}`];
+    installMethod = "dlx-pinned";
+    versionSource = "project-pin";
   } else {
-    const { installed, declaredVersion } = inspectProjectCodemap(
-      opts.projectRoot,
-    );
+    const { installed, declaredVersion } = inspectProjectCodemap(projectRoot);
     if (installed) {
       intent = "execute-local";
       commandArgs = ["codemap"];
       installMethod = "project-installed";
+      versionSource = "project-installed";
     } else {
       intent = "execute";
       commandArgs = [
         `${CODEMAP_PUBLISHED_NAME}@${declaredVersion ?? "latest"}`,
       ];
       installMethod = declaredVersion ? "dlx-pinned" : "dlx-latest";
+      versionSource = declaredVersion ? "package.json-declared" : "latest";
     }
   }
 
@@ -201,6 +253,10 @@ export async function resolveCodemapCliInvocation(opts: {
     ...normalized,
     installMethod,
     agent,
+    versionSource,
+    ...(versionSource === "project-pin" && pinPath !== undefined
+      ? { pinPath }
+      : {}),
   };
 }
 

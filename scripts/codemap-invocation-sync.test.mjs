@@ -50,7 +50,7 @@ function makeFixture(name, files) {
   return dir;
 }
 
-/** @type {Array<{ label: string; fixture: Record<string, string>; opts: { projectRoot: string; packageManager?: string; version?: string }; cwd?: string; expected?: string }>} */
+/** @type {Array<{ label: string; fixture: Record<string, string>; opts: { projectRoot: string; packageManager?: string; version?: string; stateDir?: string }; cwd?: string; expected?: string }>} */
 const CASES = [
   {
     label: "pnpm execute-local",
@@ -171,6 +171,37 @@ const LATEST = `dlx-latest: npx ${NAME}@latest`;
 const BERRY_LATEST = `dlx-latest: yarn dlx ${NAME}@latest`;
 
 CASES.push(
+  {
+    label: "project pin wins over installed copy",
+    fixture: {
+      ".codemap/version": "  v1.2.3\n",
+      ...INSTALLED,
+      ...declares("^1.0.0"),
+      "package-lock.json": "{}",
+    },
+    opts: { projectRoot: "", packageManager: "npm" },
+    expected: `dlx-pinned: npx ${NAME}@1.2.3`,
+  },
+  {
+    label: "version input wins over project pin",
+    fixture: {
+      ".codemap/version": "1.2.3\n",
+      ...declares("^1.0.0"),
+      "package-lock.json": "{}",
+    },
+    opts: { projectRoot: "", packageManager: "npm", version: "2.0.0" },
+    expected: `dlx-pinned: npx ${NAME}@2.0.0`,
+  },
+  {
+    label: "project pin via stateDir",
+    fixture: {
+      "custom-state/version": "3.4.5",
+      ...declares("^1.0.0"),
+      "package-lock.json": "{}",
+    },
+    opts: { projectRoot: "", packageManager: "npm", stateDir: "custom-state" },
+    expected: `dlx-pinned: npx ${NAME}@3.4.5`,
+  },
   npm("installed but undeclared", { ...INSTALLED }, LOCAL),
   npm("bare codemap", { ...bare }, LATEST),
   npm(
@@ -324,5 +355,29 @@ describe("codemap-invocation TS ↔ mjs sync", () => {
 
   it("SAFE_CODEMAP_VERSION_RE matches", () => {
     expect(String(versionReFromMjs)).toBe(String(versionReFromTs));
+  });
+
+  it("invalid pin errors match", async () => {
+    const dir = makeFixture("sync-invalid-pin", {
+      ".codemap/version": "^1.2.3\n",
+      "package.json": "{}",
+      "package-lock.json": "{}",
+    });
+    const opts = { projectRoot: dir, packageManager: "npm" };
+    let tsMessage = "";
+    let mjsMessage = "";
+    try {
+      await resolveFromTs(opts);
+    } catch (err) {
+      tsMessage = err instanceof Error ? err.message : String(err);
+    }
+    try {
+      await resolveFromMjs(opts);
+    } catch (err) {
+      mjsMessage = err instanceof Error ? err.message : String(err);
+    }
+    expect(mjsMessage).toBe(tsMessage);
+    expect(mjsMessage).toContain(join(dir, ".codemap", "version"));
+    expect(mjsMessage).toContain('"^1.2.3"');
   });
 });
