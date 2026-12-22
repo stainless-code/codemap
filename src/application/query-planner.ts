@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename, dirname, extname, posix, resolve } from "node:path";
 
+import { createDiskSpelling } from "../disk-spelling";
 import { discoverWorkspaceRoots } from "../group-by";
 import {
   canonicalFsPath,
@@ -551,12 +552,14 @@ function classifyExactPath(
   const absolute = resolve(root, path);
   // Lexical first; the canonicalized retry covers a root reached through a
   // symlinked prefix (`/tmp` on macOS), where one file spells two ways.
-  const relPath =
+  const requested =
     projectRelativePathFromResolved(root, absolute) ??
     projectRelativePathFromResolved(
       canonicalFsPath(root),
       canonicalFsPath(absolute),
     );
+  const relPath =
+    requested && (createDiskSpelling(root)?.(requested) ?? requested);
   if (relPath === null) {
     selection.notes.push({ kind: "outside-root", value: path });
     selection.dropped++;

@@ -37,7 +37,8 @@ import {
   getCurrentCommit,
   indexFiles,
   isIndexableProjectPath,
-  normalizeProjectPath,
+  META_FILES_LISTED_AT,
+  normalizeTargets,
   runtimeIndexContext,
   targetedReindex,
   warnUnreadableFiles,
@@ -391,13 +392,10 @@ export async function runCodemapIndex(
       options.mode === "files"
         ? {
             ...options,
-            files: [
-              ...new Set(
-                (options.files ?? [])
-                  .map(normalizeProjectPath)
-                  .filter((path): path is string => path !== null),
-              ),
-            ],
+            files: normalizeTargets(
+              indexContext.config.root,
+              options.files ?? [],
+            ),
           }
         : options;
     return withIndexLock(indexContext, async () => {
@@ -580,13 +578,7 @@ export async function runScopedIndexFilesLocked(options: {
       anchors: options.anchors,
       includeSetFiles: options.includeSetFiles,
     });
-    const files = [
-      ...new Set(
-        options.files
-          .map(normalizeProjectPath)
-          .filter((path): path is string => path !== null),
-      ),
-    ];
+    const files = normalizeTargets(context.config.root, options.files);
     const result = await runCodemapIndexBody(
       db,
       {
@@ -772,6 +764,7 @@ async function refreshIndexTables(
   const { config } = context;
   const quiet = options.quiet ?? false;
   const startedAt = performance.now();
+  const listedAt = Date.now();
   let mode: IndexMode = options.mode ?? "incremental";
 
   const wantPerformance = options.performance === true;
@@ -1035,6 +1028,8 @@ async function refreshIndexTables(
     // A targeted run cannot certify discovery or extraction of legacy rows.
     if (result.mode === "incremental")
       setMeta(db, "last_indexed_commit", commit);
+    if (result.mode !== "files")
+      setMeta(db, META_FILES_LISTED_AT, String(listedAt));
     // Every run that wrote rows records what it extracted from, a scoped
     // (`files`) run included: without it a later run cannot see that the
     // resolver inputs moved, and hash-based skipping keeps the stale edges.

@@ -59,6 +59,8 @@ import type {
   ImportKind,
   ImportRow,
 } from "../db";
+import { createDiskSpelling, foldPath } from "../disk-spelling";
+import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
@@ -287,12 +289,78 @@ export function collectFiles({
   const matches = globSync([...include], root, { ignore });
   if (sharedFolderIsLinked(root, matches)) return [];
   const files: string[] = [];
+  const unlisted: string[] = [];
   for (const path of matches) {
     if (isPathExcluded(path, excludeDirNames)) continue;
-    if (gitFiles !== undefined && !gitFiles.has(path)) continue;
-    files.push(path);
+    if (gitFiles !== undefined && !gitFiles.has(path)) unlisted.push(path);
+    else files.push(path);
+  }
+  // Git keeps the old spelling after a rename that only changes case.
+  if (unlisted.length > 0 && createDiskSpelling(root) !== undefined) {
+    const listed = new Set([...gitFiles!].map(foldPath));
+    files.push(...unlisted.filter((path) => listed.has(foldPath(path))));
   }
   return [...new Set(files)].sort();
+}
+
+/** Targeted paths in their stored form: normalized, as the disk spells them. */
+export function normalizeTargets(
+  root: string,
+  paths: readonly string[],
+): string[] {
+  const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  return [
+    ...new Set(
+      paths
+        .map(normalizeProjectPath)
+        .filter((path) => path !== null)
+        .map(spell),
+    ),
+  ];
+}
+
+/** `meta` key: when the last whole run started to look at the files. */
+export const META_FILES_LISTED_AT = "files_listed_at";
+/** Some file systems store times in steps of two seconds. */
+const FOLDER_TIME_STEP_MS = 2_000;
+
+/**
+ * Git's files as the disk spells them. A folder is only read when its entries
+ * changed since the last whole run, or for a path the index does not know.
+ */
+function spellGitFiles(
+  files: Iterable<string>,
+  spell: DiskSpelling,
+  { root, include }: ResolvedCodemapConfig,
+  indexed: ReadonlyMap<string, string>,
+  listedAt: number,
+): Set<string> {
+  const unchanged = new Map<string, boolean>();
+  const isUnchanged = (folder: string): boolean => {
+    let result = unchanged.get(folder);
+    if (result === undefined) {
+      const stat = lstatSync(join(root, folder), { throwIfNoEntry: false });
+      result =
+        stat !== undefined &&
+        Math.max(stat.ctimeMs, stat.mtimeMs) < listedAt - FOLDER_TIME_STEP_MS &&
+        (folder === "" || isUnchanged(folderOf(folder)));
+      unchanged.set(folder, result);
+    }
+    return result;
+  };
+  const isIncluded = extensionMatcher(include) ?? (() => true);
+  const result = new Set<string>();
+  for (const path of files) {
+    const keep = indexed.has(path)
+      ? isUnchanged(folderOf(path))
+      : !isIncluded(path.toLowerCase());
+    result.add(keep ? path : spell(path));
+  }
+  return result;
+}
+
+function folderOf(path: string): string {
+  return path.slice(0, Math.max(0, path.lastIndexOf("/")));
 }
 
 /** The files {@link collectFiles} finds and `indexed` lacks, mostly without a walk. */
@@ -424,6 +492,19 @@ export function getChangedFiles(
     const existingHashes = new Map(
       indexedFiles.map((file) => [file.path, file.content_hash]),
     );
+    const spell = tree && createDiskSpelling(root);
+    if (tree !== undefined && spell !== undefined) {
+      const listedAt = Number(getMeta(db, META_FILES_LISTED_AT) ?? 0);
+      const files = spellGitFiles(
+        tree.files,
+        spell,
+        resolved,
+        existingHashes,
+        listedAt,
+      );
+      tree = { ...tree, files };
+      diffFiles = diffFiles.map(spell);
+    }
     const defaultIncludes =
       resolved.include.length === DEFAULT_INCLUDE_PATTERNS.length &&
       DEFAULT_INCLUDE_PATTERNS.every(
@@ -1497,6 +1578,16 @@ export async function targetedReindex(
   createSchema(db);
 
   const existingPaths = new Set(getAllFileHashes(db).keys());
+  // The same file under another spelling, from before a rename.
+  const targets = new Set(targetFiles);
+  const folded = new Set(targetFiles.map(foldPath));
+  const respelled =
+    createDiskSpelling(context.config.root) === undefined
+      ? []
+      : [...existingPaths].filter(
+          (path) => !targets.has(path) && folded.has(foldPath(path)),
+        );
+  for (const path of respelled) existingPaths.delete(path);
   for (const f of targetFiles) existingPaths.add(f);
 
   const elapsed = Math.round(performance.now() - startTime);
@@ -1511,7 +1602,7 @@ export async function targetedReindex(
     targetFiles,
     false,
     existingPaths,
-    { quiet, performance: performanceReport },
+    { quiet, performance: performanceReport, deletedPaths: respelled },
     context,
   );
 }
