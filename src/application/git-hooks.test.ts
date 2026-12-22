@@ -54,6 +54,15 @@ describe("git-hooks", () => {
     expect(stripHookBlock(s)).toBe(s);
   });
 
+  it("stripHookBlock matches whole marker lines with spaces and CR", () => {
+    const spaced =
+      "#!/bin/sh\r\n  # CODEMAP_HOOK_BEGIN  \r\n( codemap >/dev/null 2>&1 & )\r\n\t# CODEMAP_HOOK_END\t\r\necho keep\r\n";
+    expect(stripHookBlock(spaced)).toBe("#!/bin/sh\r\necho keep\r\n");
+    const comment =
+      "#!/bin/sh\n# CODEMAP_HOOK_BEGIN is added by codemap\necho keep\n";
+    expect(stripHookBlock(comment)).toBe(comment);
+  });
+
   it("stripHookBlock removes only the codemap block", () => {
     const merged = upsertHookBlock("#!/bin/sh\necho before\n");
     const stripped = stripHookBlock(merged);

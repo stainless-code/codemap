@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import {
   CODMAP_INIT_MANAGED,
@@ -133,9 +133,19 @@ function baseFor(state: UninstallState, abs: string): string | undefined {
   return undefined;
 }
 
-function guardNoLinkedAncestor(state: UninstallState, abs: string): boolean {
+function guardNoLinkedAncestor(
+  state: UninstallState,
+  abs: string,
+  label: string,
+): boolean {
   const base = baseFor(state, abs);
-  if (base === undefined) return true;
+  if (base === undefined) {
+    logKept(
+      label,
+      "it is outside the project and home folders; leaving it alone",
+    );
+    return false;
+  }
   return !linkedAncestor(state, base, dirname(abs));
 }
 
@@ -144,7 +154,7 @@ function deleteCounted(
   abs: string,
   label: string,
 ): boolean {
-  if (!guardNoLinkedAncestor(state, abs)) return false;
+  if (!guardNoLinkedAncestor(state, abs, label)) return false;
   try {
     rmSync(abs);
     state.deletedAbs.push(abs);
@@ -197,8 +207,8 @@ interface PointerStrip {
 }
 
 function stripPointerSections(content: string): PointerStrip {
-  const { spans, dangling } = findCodemapPointerSpans(content);
-  if (dangling) {
+  const { spans, broken } = findCodemapPointerSpans(content);
+  if (broken) {
     return { next: content, removed: 0, malformed: true, firstStart: -1 };
   }
   let next = content;
@@ -253,7 +263,11 @@ function removePointerSection(
   }
   const stripped = stripPointerSections(content);
   if (stripped.malformed) {
-    logKept(rel, "its codemap section has no end marker; leaving it alone");
+    logFailed(
+      state,
+      rel,
+      "its codemap section markers are broken; leaving it alone",
+    );
     return;
   }
   if (stripped.removed === 0) return;
@@ -261,7 +275,7 @@ function removePointerSection(
     deleteCounted(state, abs, rel);
     return;
   }
-  if (!guardNoLinkedAncestor(state, abs)) return;
+  if (!guardNoLinkedAncestor(state, abs, rel)) return;
   try {
     writeFileSync(abs, stripped.next, "utf-8");
     logRemoved(state, `codemap section from ${rel}`);
@@ -298,8 +312,8 @@ function removeBundledFiles(
       const segs = pathSegs(rel);
       const abs = join(baseAbs, ...segs);
       const label = `.agents/${group.kind}/${rel}`;
-      if (!gateRegularFile(abs, label)) continue;
       try {
+        if (!gateRegularFile(abs, label)) continue;
         const content = readFileSync(abs);
         const templateAbs = join(templateRoot, group.kind, ...segs);
         const unchanged =
@@ -331,50 +345,58 @@ function removeRuleMirrors(
 ): void {
   const { ruleFiles } = resolveBundledAgentMirrorPaths();
   for (const target of integrations) {
-    const destDirRel = MIRROR_DEST_DIRS[target];
-    if (destDirRel === undefined) continue;
-    const destDirAbs = join(root, ...destDirRel.split("/"));
-    if (linkedAncestor(state, root, destDirAbs)) continue;
-    const dirSt = lstatMaybe(destDirAbs);
-    if (dirSt !== undefined && !dirSt.isDirectory()) {
-      logKept(destDirRel, "it is not a folder; leaving it alone");
-      continue;
-    }
-    for (const rel of ruleFiles) {
-      const destRel =
-        target === "cursor" && rel.endsWith(".md")
-          ? `${rel.slice(0, -3)}.mdc`
-          : rel;
-      const abs = join(destDirAbs, ...pathSegs(destRel));
-      const kind = entryKind(abs);
-      if (kind === "absent") continue;
-      const label = `${destDirRel}/${destRel}`;
-      if (kind === "link") {
-        let linkText: string;
-        try {
-          linkText = readlinkSync(abs);
-        } catch {
-          logKept(label, "could not read its link; leaving it alone");
-          continue;
-        }
-        const expected = resolve(root, ".agents", "rules", ...pathSegs(rel));
-        if (resolve(dirname(abs), linkText) === expected) {
-          deleteCounted(state, abs, label);
-        } else {
-          logKept(label, "its link points elsewhere; leaving it alone");
-        }
+    try {
+      const destDirRel = MIRROR_DEST_DIRS[target];
+      if (destDirRel === undefined) continue;
+      const destDirAbs = join(root, ...destDirRel.split("/"));
+      if (linkedAncestor(state, root, destDirAbs)) continue;
+      const dirSt = lstatMaybe(destDirAbs);
+      if (dirSt !== undefined && !dirSt.isDirectory()) {
+        logKept(destDirRel, "it is not a folder; leaving it alone");
         continue;
       }
-      if (!gateRegularFile(abs, label)) continue;
-      try {
-        if (hasManagedMarkerLine(readFileSync(abs, "utf-8"))) {
-          deleteCounted(state, abs, label);
-        } else {
-          logKept(label, "not marked as codemap-managed; leaving it alone");
+      for (const rel of ruleFiles) {
+        const destRel =
+          target === "cursor" && rel.endsWith(".md")
+            ? `${rel.slice(0, -3)}.mdc`
+            : rel;
+        const abs = join(destDirAbs, ...pathSegs(destRel));
+        const kind = entryKind(abs);
+        if (kind === "absent") continue;
+        const label = `${destDirRel}/${destRel}`;
+        if (kind === "link") {
+          let linkText: string;
+          try {
+            linkText = readlinkSync(abs);
+          } catch {
+            logKept(label, "could not read its link; leaving it alone");
+            continue;
+          }
+          const expected = resolve(root, ".agents", "rules", ...pathSegs(rel));
+          if (resolve(dirname(abs), linkText) === expected) {
+            deleteCounted(state, abs, label);
+          } else {
+            logKept(label, "its link points elsewhere; leaving it alone");
+          }
+          continue;
         }
-      } catch (err) {
-        logFailed(state, label, `could not remove it (${String(err)})`);
+        if (!gateRegularFile(abs, label)) continue;
+        try {
+          if (hasManagedMarkerLine(readFileSync(abs, "utf-8"))) {
+            deleteCounted(state, abs, label);
+          } else {
+            logKept(label, "not marked as codemap-managed; leaving it alone");
+          }
+        } catch (err) {
+          logFailed(state, label, `could not remove it (${String(err)})`);
+        }
       }
+    } catch (err) {
+      logFailed(
+        state,
+        `${target} rule files`,
+        `could not process them (${String(err)})`,
+      );
     }
   }
 }
@@ -440,7 +462,7 @@ function finishJson(
   if (Object.keys(parsed).length === 0) {
     return deleteCounted(state, abs, label);
   }
-  if (!guardNoLinkedAncestor(state, abs)) return false;
+  if (!guardNoLinkedAncestor(state, abs, label)) return false;
   try {
     writeJsonPreserving(abs, parsed, text);
     logRemoved(state, removedLine);
@@ -566,12 +588,8 @@ function removeClaudePermission(state: UninstallState, root: string): void {
   );
 }
 
-function lineStartIndex(content: string, marker: string, from = 0): number {
-  let idx = content.indexOf(marker, from);
-  while (idx !== -1 && idx !== 0 && content[idx - 1] !== "\n") {
-    idx = content.indexOf(marker, idx + 1);
-  }
-  return idx;
+function markerLineIndex(content: string, marker: string): number {
+  return content.split("\n").findIndex((line) => line.trim() === marker);
 }
 
 function removeGitHookBlocks(
@@ -586,56 +604,55 @@ function removeGitHookBlocks(
   for (const name of DEFAULT_GIT_HOOKS) {
     const abs = join(hooksAbs, name);
     const label = `.git/hooks/${name}`;
-    if (!gateRegularFile(abs, label)) continue;
-    let content: string;
     try {
-      content = readFileSync(abs, "utf-8");
+      if (!gateRegularFile(abs, label)) continue;
+      const content = readFileSync(abs, "utf-8");
+      const beginLine = markerLineIndex(content, CODEMAP_HOOK_BEGIN);
+      if (beginLine === -1) continue;
+      const endLine = markerLineIndex(content, CODEMAP_HOOK_END);
+      if (endLine !== -1 && endLine < beginLine) {
+        logFailed(
+          state,
+          label,
+          "it has a stray codemap end marker before the block; leaving it alone",
+        );
+        continue;
+      }
+      let next = content;
+      for (let i = 0; i < 16; i++) {
+        const stripped = stripHookBlock(next);
+        if (stripped === next) break;
+        next = stripped;
+        if (markerLineIndex(next, CODEMAP_HOOK_BEGIN) === -1) break;
+      }
+      if (
+        markerLineIndex(next, CODEMAP_HOOK_BEGIN) !== -1 ||
+        next === content
+      ) {
+        logFailed(
+          state,
+          label,
+          "its codemap block markers are broken; leaving it alone",
+        );
+        continue;
+      }
+      if (beginLine === 0 && next.trim() === "") {
+        deleteCounted(state, abs, label);
+        continue;
+      }
+      if (!guardNoLinkedAncestor(state, abs, label)) continue;
+      try {
+        writeFileSync(abs, next, "utf-8");
+        logRemoved(state, `codemap block from ${label}`);
+      } catch (err) {
+        logFailed(
+          state,
+          label,
+          `could not remove its codemap block (${String(err)})`,
+        );
+      }
     } catch (err) {
-      logFailed(state, label, `could not read it (${String(err)})`);
-      continue;
-    }
-    const beginAt = lineStartIndex(content, CODEMAP_HOOK_BEGIN);
-    if (beginAt === -1) continue;
-    const strayEnd = lineStartIndex(content, CODEMAP_HOOK_END);
-    if (strayEnd !== -1 && strayEnd < beginAt) {
-      logKept(
-        label,
-        "it has a stray codemap end marker before the block; leaving it alone",
-      );
-      continue;
-    }
-    let next = content;
-    for (let i = 0; i < 16; i++) {
-      const stripped = stripHookBlock(next);
-      if (stripped === next) break;
-      next = stripped;
-      if (lineStartIndex(next, CODEMAP_HOOK_BEGIN) === -1) break;
-    }
-    if (lineStartIndex(next, CODEMAP_HOOK_BEGIN) !== -1) {
-      logKept(label, "its codemap block has no end marker; leaving it alone");
-      continue;
-    }
-    if (next === content) {
-      logKept(
-        label,
-        "its codemap block could not be removed; leaving it alone",
-      );
-      continue;
-    }
-    if (beginAt === 0 && next.trim() === "") {
-      deleteCounted(state, abs, label);
-      continue;
-    }
-    if (!guardNoLinkedAncestor(state, abs)) continue;
-    try {
-      writeFileSync(abs, next, "utf-8");
-      logRemoved(state, `codemap block from ${label}`);
-    } catch (err) {
-      logFailed(
-        state,
-        label,
-        `could not remove its codemap block (${String(err)})`,
-      );
+      logFailed(state, label, `could not process it (${String(err)})`);
     }
   }
 }
@@ -677,36 +694,61 @@ function removeEmptyFolders(
     (a, b) => b[1].split("/").length - a[1].split("/").length,
   );
   for (const [abs, label] of ordered) {
-    const base = baseFor(state, abs);
-    if (base !== undefined && linkedAncestor(state, base, abs)) continue;
-    const st = lstatMaybe(abs);
-    if (st === undefined || st.isSymbolicLink() || !st.isDirectory()) {
-      continue;
-    }
-    let entries: string[];
     try {
-      entries = readdirSync(abs);
-    } catch (err) {
-      if (!isMissingPathError(err)) {
-        logFailed(state, label, `could not read it (${String(err)})`);
+      const base = baseFor(state, abs);
+      if (base === undefined) {
+        logKept(
+          label,
+          "it is outside the project and home folders; leaving it alone",
+        );
+        continue;
       }
-      continue;
-    }
-    if (entries.length > 0) continue;
-    try {
-      rmdirSync(abs);
-      logRemoved(state, `empty folder ${label}`);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (
-        code !== "ENOTEMPTY" &&
-        code !== "EEXIST" &&
-        !isMissingPathError(err)
-      ) {
-        logFailed(state, label, `could not remove it (${String(err)})`);
+      if (linkedAncestor(state, base, abs)) continue;
+      const st = lstatMaybe(abs);
+      if (st === undefined || st.isSymbolicLink() || !st.isDirectory()) {
+        continue;
       }
-      continue;
+      let entries: string[];
+      try {
+        entries = readdirSync(abs);
+      } catch (err) {
+        if (!isMissingPathError(err)) {
+          logFailed(state, label, `could not read it (${String(err)})`);
+        }
+        continue;
+      }
+      if (entries.length > 0) continue;
+      try {
+        rmdirSync(abs);
+        logRemoved(state, `empty folder ${label}`);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (
+          code !== "ENOTEMPTY" &&
+          code !== "EEXIST" &&
+          !isMissingPathError(err)
+        ) {
+          logFailed(state, label, `could not remove it (${String(err)})`);
+        }
+        continue;
+      }
+    } catch (err) {
+      logFailed(state, label, `could not process it (${String(err)})`);
     }
+  }
+}
+
+function claudePermissionPresent(root: string): boolean {
+  const abs = join(root, ".claude", "settings.json");
+  try {
+    const parsed = JSON.parse(readFileSync(abs, "utf-8")) as unknown;
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.permissions)) {
+      return false;
+    }
+    const allow = parsed.permissions.allow;
+    return Array.isArray(allow) && allow.includes(CODEMAP_MCP_PERMISSION_ALLOW);
+  } catch {
+    return false;
   }
 }
 
@@ -724,7 +766,7 @@ function windsurfHasCodemapEntry(homeDir: string): boolean {
     return (
       isPlainObject(parsed) &&
       isPlainObject(parsed.mcpServers) &&
-      CODEMAP_MCP_SERVER_KEY in parsed.mcpServers
+      isCodemapWrittenEntry(parsed.mcpServers[CODEMAP_MCP_SERVER_KEY])
     );
   } catch {
     return false;
@@ -736,9 +778,7 @@ export function runAgentsInitUninstall(
 ): boolean {
   const root =
     options.dir !== undefined && options.dir !== ""
-      ? isAbsolute(options.dir)
-        ? options.dir
-        : resolve(process.cwd(), options.dir)
+      ? resolve(options.dir)
       : resolve(options.projectRoot);
   const homeDir = resolve(options.homeDir ?? homedir());
   const explicit: AgentsInitTarget[] = [];
@@ -799,10 +839,12 @@ export function runAgentsInitUninstall(
       "failed";
     if (id === "claude-code") {
       if (outcome === "kept" || outcome === "failed") {
-        logKept(
-          ".claude/settings.json",
-          "the codemap entry in .mcp.json stays; leaving its permission alone",
-        );
+        if (claudePermissionPresent(root)) {
+          logKept(
+            ".claude/settings.json",
+            "the codemap entry in .mcp.json stays; leaving its permission alone",
+          );
+        }
       } else {
         step(() => removeClaudePermission(state, root));
       }

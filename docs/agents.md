@@ -80,13 +80,13 @@ Concurrent indexers (CLI, MCP `--watch`, git hooks) coordinate via **`<state-dir
 
 Root / Copilot **pointer** files (**`CLAUDE.md`**, **`AGENTS.md`**, **`GEMINI.md`**, **`.github/copilot-instructions.md`**) use a **managed section** between **`<!-- codemap-pointer:begin -->`** and **`<!-- codemap-pointer:end -->`** (HTML comments — usually hidden in rendered Markdown):
 
-| Situation                                                                    | Behavior                                                                                                      |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| File missing                                                                 | Write that section (with markers).                                                                            |
-| File exists, section present                                                 | **Replace only** that section — idempotent re-runs, no duplicate blocks; template updates fix **stale** text. |
-| File exists, no section, but content looks like an **old** Codemap-only file | **Replace whole file** with the managed section (one-time migration).                                         |
-| File exists with other content (e.g. your team intro)                        | **Append** the managed section **once**.                                                                      |
-| **`--force`**                                                                | Refresh the **managed pointer section** only; user content outside markers is preserved.                      |
+| Situation                                                                    | Behavior                                                                                                       |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| File missing                                                                 | Write that section (with markers).                                                                             |
+| File exists, section present                                                 | **Replace only** that section in place, refresh each one where it stands; template updates fix **stale** text. |
+| File exists, no section, but content looks like an **old** Codemap-only file | **Replace whole file** with the managed section (one-time migration).                                          |
+| File exists with other content (e.g. your team intro)                        | **Append** the managed section **once**.                                                                       |
+| **`--force`**                                                                | Refresh the **managed pointer section** only; user content outside markers is preserved.                       |
 
 Append alone would duplicate on every run — markers + replace are what prevent duplicates and staleness.
 

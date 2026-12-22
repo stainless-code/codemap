@@ -843,6 +843,54 @@ describe("upsertCodemapPointerFile", () => {
     }
   });
 
+  it("leaves broken markers unchanged instead of overwriting the file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const p = join(dir, "NOTE.md");
+    try {
+      const b = CODMAP_POINTER_BEGIN;
+      const e = CODMAP_POINTER_END;
+      for (const content of [
+        `Mine\n${b}\nopen\n`,
+        `Mine\n${b}\nx\n${b}\ny\n${e}\n`,
+        `Mine\n${e}\n`,
+        `# Legacy https://github.com/stainless-code/codemap \`.agents/skills/codemap\` \`codemap query\` ${"x".repeat(90)}\n${e}\n`,
+      ]) {
+        writeFileSync(p, content, "utf-8");
+        upsertCodemapPointerFile(p, "SECOND", "NOTE.md", false);
+        expect(readFileSync(p, "utf-8")).toBe(content);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("recognises a section after a BOM and with indented markers", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const p = join(dir, "NOTE.md");
+    try {
+      writeFileSync(
+        p,
+        `\uFEFF${CODMAP_POINTER_BEGIN}\nstale\n${CODMAP_POINTER_END}\nAfter\n`,
+        "utf-8",
+      );
+      upsertCodemapPointerFile(p, "SECOND", "NOTE.md", false);
+      expect(readFileSync(p, "utf-8")).toBe(
+        `\uFEFF${wrapPointerTest("SECOND")}After\n`,
+      );
+      writeFileSync(
+        p,
+        `Top\n  ${CODMAP_POINTER_BEGIN}  \nstale\n\t${CODMAP_POINTER_END}\nBottom\n`,
+        "utf-8",
+      );
+      upsertCodemapPointerFile(p, "SECOND", "NOTE.md", false);
+      expect(readFileSync(p, "utf-8")).toBe(
+        `Top\n  ${wrapPointerTest("SECOND").trimEnd()}\nBottom\n`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("--force refreshes pointer section without dropping user content", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
     const p = join(dir, "AGENTS.md");

@@ -284,14 +284,6 @@ function wrapCodemapPointerBlock(inner: string): string {
   return `${CODMAP_POINTER_BEGIN}\n${inner.trim()}\n${CODMAP_POINTER_END}\n`;
 }
 
-function indexAtLineStart(content: string, marker: string, from = 0): number {
-  let idx = content.indexOf(marker, from);
-  while (idx !== -1 && idx !== 0 && content[idx - 1] !== "\n") {
-    idx = content.indexOf(marker, idx + 1);
-  }
-  return idx;
-}
-
 export interface CodemapPointerSpan {
   start: number;
   endAfter: number;
@@ -299,27 +291,46 @@ export interface CodemapPointerSpan {
 
 export function findCodemapPointerSpans(content: string): {
   spans: CodemapPointerSpan[];
-  dangling: boolean;
+  broken: boolean;
+  hasMarker: boolean;
 } {
   const spans: CodemapPointerSpan[] = [];
-  let dangling = false;
-  let from = 0;
+  let broken = false;
+  let hasMarker = false;
+  let openStart = -1;
+  let lineStart = 0;
   for (;;) {
-    const start = indexAtLineStart(content, CODMAP_POINTER_BEGIN, from);
-    if (start === -1) break;
-    const endIdx = indexAtLineStart(
-      content,
-      CODMAP_POINTER_END,
-      start + CODMAP_POINTER_BEGIN.length,
-    );
-    if (endIdx === -1) {
-      dangling = true;
-      break;
+    const newline = content.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? content.length : newline;
+    const rawLine = content.slice(lineStart, lineEnd);
+    const trimmed = rawLine.trim();
+    if (trimmed === CODMAP_POINTER_BEGIN) {
+      hasMarker = true;
+      if (openStart !== -1) {
+        broken = true;
+      } else {
+        openStart = lineStart + rawLine.indexOf(CODMAP_POINTER_BEGIN);
+      }
+    } else if (trimmed === CODMAP_POINTER_END) {
+      hasMarker = true;
+      if (openStart === -1) {
+        broken = true;
+      } else {
+        spans.push({
+          start: openStart,
+          endAfter:
+            lineStart +
+            rawLine.indexOf(CODMAP_POINTER_END) +
+            CODMAP_POINTER_END.length,
+        });
+        openStart = -1;
+      }
     }
-    spans.push({ start, endAfter: endIdx + CODMAP_POINTER_END.length });
-    from = endIdx + CODMAP_POINTER_END.length;
+    if (newline === -1) break;
+    lineStart = newline + 1;
   }
-  return { spans, dangling };
+  if (openStart !== -1) broken = true;
+  return { spans, broken, hasMarker };
 }
 
 /** Heuristic: file looks like a prior Codemap pointer file before we added markers (upgrade → single managed block). */
@@ -360,7 +371,13 @@ export function upsertCodemapPointerFile(
 
   const content = readFileSync(path, "utf-8");
 
-  const { spans } = findCodemapPointerSpans(content);
+  const { spans, broken } = findCodemapPointerSpans(content);
+  if (broken) {
+    console.log(
+      `  Kept ${label} — codemap section markers are broken; leaving it alone`,
+    );
+    return;
+  }
   if (spans.length > 0) {
     const replacement = wrapped.endsWith("\n") ? wrapped.slice(0, -1) : wrapped;
     let next = content;

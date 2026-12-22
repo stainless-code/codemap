@@ -26,49 +26,68 @@ export function buildHookBlock(): string {
   return `${CODEMAP_HOOK_BEGIN}\n${HOOK_BODY}${CODEMAP_HOOK_END}\n`;
 }
 
-export function upsertHookBlock(existing: string): string {
-  const block = buildHookBlock();
-  const beginIdx = existing.indexOf(CODEMAP_HOOK_BEGIN);
-  const endIdx = existing.indexOf(CODEMAP_HOOK_END);
-  if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
-    const tail = existing.slice(endIdx + CODEMAP_HOOK_END.length);
-    const prefix = existing.slice(0, beginIdx);
-    return `${prefix}${block}${tail.replace(/^\n?/, "")}`;
+interface HookBlockSpan {
+  start: number;
+  end: number;
+}
+
+type HookBlockInspection =
+  | { kind: "none" }
+  | { kind: "blocks"; spans: HookBlockSpan[] }
+  | { kind: "broken"; reason: string };
+
+function inspectHookBlock(content: string): HookBlockInspection {
+  const spans: HookBlockSpan[] = [];
+  let openStart: number | undefined;
+  let lineStart = 0;
+  for (;;) {
+    const newline = content.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? content.length : newline;
+    let line = content.slice(lineStart, lineEnd);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    const trimmed = line.replace(/^[ \t]+|[ \t]+$/g, "");
+    if (trimmed === CODEMAP_HOOK_BEGIN) {
+      if (openStart !== undefined) {
+        return { kind: "broken", reason: "second begin marker before end" };
+      }
+      openStart = lineStart;
+    } else if (trimmed === CODEMAP_HOOK_END) {
+      if (openStart === undefined) {
+        return { kind: "broken", reason: "end marker before begin" };
+      }
+      spans.push({
+        start: openStart,
+        end: newline === -1 ? content.length : newline + 1,
+      });
+      openStart = undefined;
+    }
+    if (newline === -1) break;
+    lineStart = newline + 1;
   }
+  if (openStart !== undefined) {
+    return { kind: "broken", reason: "begin marker without end" };
+  }
+  return spans.length === 0 ? { kind: "none" } : { kind: "blocks", spans };
+}
+
+export function upsertHookBlock(existing: string): string {
+  const inspection = inspectHookBlock(existing);
+  if (inspection.kind === "broken") return existing;
+  if (inspection.kind === "blocks") {
+    const span = inspection.spans[0];
+    return `${existing.slice(0, span.start)}${buildHookBlock()}${existing.slice(span.end)}`;
+  }
+  const block = buildHookBlock();
   if (existing.length === 0) return block;
   const sep = existing.endsWith("\n") ? "" : "\n";
   return `${existing}${sep}${block}`;
 }
 
-function indexAtLineStart(content: string, marker: string, from = 0): number {
-  let idx = content.indexOf(marker, from);
-  while (idx !== -1 && idx !== 0 && content[idx - 1] !== "\n") {
-    idx = content.indexOf(marker, idx + 1);
-  }
-  return idx;
-}
-
 export function stripHookBlock(content: string): string {
-  const beginIdx = indexAtLineStart(content, CODEMAP_HOOK_BEGIN);
-  if (beginIdx === -1) return content;
-  const endIdx = indexAtLineStart(
-    content,
-    CODEMAP_HOOK_END,
-    beginIdx + CODEMAP_HOOK_BEGIN.length,
-  );
-  if (endIdx === -1) return content;
-  const before = content.slice(0, beginIdx);
-  let after = content.slice(endIdx + CODEMAP_HOOK_END.length);
-  if (after.startsWith("\r\n")) {
-    after = after.slice(2);
-  } else if (after.startsWith("\n") || after.startsWith("\r")) {
-    after = after.slice(1);
-  }
-  if (after.length === 0) return before;
-  if (before.length === 0) return after;
-  if (before.endsWith("\n") || before.endsWith("\r"))
-    return `${before}${after}`;
-  return `${before}\n${after}`;
+  const inspection = inspectHookBlock(content);
+  if (inspection.kind !== "blocks") return content;
+  const span = inspection.spans[0];
+  return `${content.slice(0, span.start)}${content.slice(span.end)}`;
 }
 
 export function isCodemapHookInstalled(hookPath: string): boolean {
