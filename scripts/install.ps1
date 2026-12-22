@@ -149,7 +149,8 @@ function Invoke-CodemapInstaller {
         & $Action
         return
       } catch {
-        $isRetryable = ($_.Exception -is [System.IO.IOException]) -or ($_.Exception -is [System.UnauthorizedAccessException])
+        $baseException = $_.Exception.GetBaseException()
+        $isRetryable = ($baseException -is [System.IO.IOException]) -or ($baseException -is [System.UnauthorizedAccessException])
         if (-not $isRetryable -or [DateTime]::UtcNow -ge $deadline) { throw }
         Start-Sleep -Milliseconds 250
       }
