@@ -74,8 +74,13 @@ export function isStylesheet(path: string): boolean {
 }
 
 function timeoutFor({ projectRoot }: WorkerInput, relPath: string): number {
-  const stat = statSync(join(projectRoot, relPath), { throwIfNoEntry: false });
-  return computeParseTimeoutMs(stat?.size ?? 0);
+  let size = 0;
+  try {
+    size = statSync(join(projectRoot, relPath)).size;
+  } catch {
+    // Unreadable or gone: the child reports it, the shortest limit is enough.
+  }
+  return computeParseTimeoutMs(size);
 }
 
 interface ProcessRun {
