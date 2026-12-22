@@ -221,7 +221,7 @@ function Invoke-CodemapInstaller {
       $response = $_.Exception.Response
       $errorStatus = Get-HttpStatusCode $_
       if ($errorStatus -eq 404) { throw "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
-      if ($errorStatus -gt 0) { Throw-DownloadFailure $latest $_ "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
+      if ($errorStatus -ge 400) { Throw-DownloadFailure $latest $_ "no standalone archive for codemap (latest release) yet; install with $NpmHint" }
     }
     try {
       $location = $response.Headers['Location']
