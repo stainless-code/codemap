@@ -680,6 +680,9 @@ function resolveApplyTarget(
   if (isAbsolute(filePath) || !isWithinProjectRoot(root, filePath)) {
     return { ok: false, path: filePath, reason: "path escapes project root" };
   }
+  if (isGitMetadata(filePath)) {
+    return { ok: false, path: filePath, reason: "path targets Git metadata" };
+  }
   const inputPath = canonicalizeProjectFilePath(root, filePath);
   if (isGitMetadata(inputPath)) {
     return { ok: false, path: inputPath, reason: "path targets Git metadata" };

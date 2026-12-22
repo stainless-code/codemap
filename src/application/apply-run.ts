@@ -13,7 +13,7 @@ import type {
   SkippedUseRow,
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
-import { applyRowsInputSchema } from "./apply-row-schema";
+import { applyRowsError } from "./apply-row-schema";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
 import {
@@ -110,12 +110,9 @@ export interface ApplyFromRowsOpts {
 export async function runApplyFromRows(
   opts: ApplyFromRowsOpts,
 ): Promise<ApplyRunResult> {
-  const parsed = applyRowsInputSchema.safeParse(opts.rows);
-  if (!parsed.success) {
-    const issues = parsed.error.issues
-      .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-      .join("; ");
-    throw new ApplyRunError(`codemap apply: invalid apply rows — ${issues}`);
+  const rowsError = applyRowsError(opts.rows);
+  if (rowsError !== undefined) {
+    throw new ApplyRunError(`codemap apply: invalid apply rows — ${rowsError}`);
   }
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {

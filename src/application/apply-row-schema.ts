@@ -35,14 +35,47 @@ export const applyRowSchema = z
 
 export const applyRowsArraySchema = z.array(applyRowSchema).min(1);
 
-const anchoredRowSchema = z
+export const anchoredRowSchema = z
   .object({
     row: applyRowSchema,
     signal_id: z.string().optional(),
     evidence_hash: z.unknown(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((value, ctx) => {
+    if (
+      !Object.prototype.hasOwnProperty.call(value, "evidence_hash") ||
+      value.evidence_hash === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["evidence_hash"],
+        message: "Required",
+      });
+    }
+  });
 
-export const applyRowsInputSchema = z
-  .array(z.union([applyRowSchema, anchoredRowSchema]))
-  .min(1);
+/** Return a field-naming validation error for CLI `--rows`, or `undefined`. */
+export function applyRowsError(rows: unknown): string | undefined {
+  if (!Array.isArray(rows)) return "rows: expected an array";
+  if (rows.length === 0) return "rows: expected a non-empty array";
+  const issues: string[] = [];
+  for (const [index, row] of rows.entries()) {
+    const flat = applyRowSchema.safeParse(row);
+    if (flat.success) continue;
+    const obj =
+      row !== null && typeof row === "object" && !Array.isArray(row)
+        ? (row as Record<string, unknown>)
+        : undefined;
+    const usesAnchored =
+      obj !== undefined && "row" in obj && !("file_path" in obj);
+    const result = usesAnchored ? anchoredRowSchema.safeParse(row) : flat;
+    if (result.success) continue;
+    for (const issue of result.error.issues) {
+      issues.push(
+        `${index}.${issue.path.join(".") || "(root)"}: ${issue.message}`,
+      );
+    }
+  }
+  return issues.length > 0 ? issues.join("; ") : undefined;
+}

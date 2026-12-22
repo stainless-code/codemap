@@ -28,6 +28,9 @@ export function parseUnifiedDiffToRows(
   }
 
   const rows: ApplyInputRow[] = [];
+  const stateByPath = new Map<string, DiskLine[] | undefined>();
+  const resolvedRoot =
+    projectRoot === undefined ? undefined : resolve(projectRoot);
   for (const section of sections) {
     const filePath = sectionFilePath(section);
     if (section.unsupported !== undefined) {
@@ -38,10 +41,21 @@ export function parseUnifiedDiffToRows(
         "--diff-input input is not a unified diff (no hunks). Use `git apply` for unsupported diffs.",
       );
     }
-    const diskLines =
-      projectRoot === undefined
-        ? undefined
-        : readDiffTargetLines(projectRoot, filePath);
+    if (hasGitMetadataSegment(filePath)) {
+      throw hunkFailure(
+        filePath,
+        section.hunks[0]!.header,
+        "path targets Git metadata",
+      );
+    }
+    let diskLines: DiskLine[] | undefined;
+    if (projectRoot !== undefined && resolvedRoot !== undefined) {
+      const key = resolve(resolvedRoot, filePath);
+      if (!stateByPath.has(key)) {
+        stateByPath.set(key, readDiffTargetLines(projectRoot, filePath));
+      }
+      diskLines = stateByPath.get(key);
+    }
     for (const hunk of section.hunks) {
       const hunkRows = rowsFromHunk(filePath, hunk, diskLines);
       rows.push(...hunkRows);
@@ -102,15 +116,11 @@ function splitDiffLines(diffText: string): string[] {
   if (diffText.length === 0) return [];
   const raw = diffText.split("\n");
   if (raw[raw.length - 1] === "") raw.pop();
-  const firstNonEmpty = raw.find((line) => line.length > 0);
-  if (
-    firstNonEmpty !== undefined &&
-    firstNonEmpty.endsWith("\r") &&
-    /^(diff --git |--- |\+\+\+ |@@ )/.test(firstNonEmpty)
-  ) {
-    return raw.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-  }
   return raw;
+}
+
+function headerLine(raw: string): string {
+  return raw.endsWith("\r") ? raw.slice(0, -1) : raw;
 }
 
 function parseSections(diffText: string): ParsedSection[] {
@@ -124,7 +134,7 @@ function parseSections(diffText: string): ParsedSection[] {
   };
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = headerLine(lines[i]!);
     if (section?.inBinary === true) {
       if (line.startsWith("diff --git ")) {
         section = undefined;
@@ -162,7 +172,11 @@ function parseSections(diffText: string): ParsedSection[] {
       continue;
     }
 
-    const s = section ?? startSection();
+    if (section === undefined) {
+      if (line.startsWith("@@")) section = startSection();
+      else continue;
+    }
+    const s = section;
     if (line.startsWith("new file mode ")) {
       s.unsupported ??= "new files are not supported";
       continue;
@@ -203,76 +217,93 @@ function parseSections(diffText: string): ParsedSection[] {
       continue;
     }
 
-    const header = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-    if (header === null) continue;
-    const headerText = header[0];
-    const oldStart = Number.parseInt(header[1]!, 10);
-    const oldCount =
-      header[2] === undefined ? 1 : Number.parseInt(header[2], 10);
-    const newStart = Number.parseInt(header[3]!, 10);
-    const newCount =
-      header[4] === undefined ? 1 : Number.parseInt(header[4], 10);
-    const filePath = sectionFilePath(s);
-    const hunkLines: ContentLine[] = [];
-    let oldSeen = 0;
-    let newSeen = 0;
-    let last: ContentLine | undefined;
-    let next = i + 1;
-    for (; next < lines.length; next++) {
-      const raw = lines[next]!;
-      if (raw.startsWith("\\")) {
-        if (last === undefined) {
+    if (line.startsWith("@@")) {
+      const filePath = sectionFilePath(s);
+      const header = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+      if (header === null) {
+        throw hunkFailure(filePath, line.trim(), "malformed hunk header");
+      }
+      const headerText = header[0];
+      const oldStart = Number.parseInt(header[1]!, 10);
+      const oldCount =
+        header[2] === undefined ? 1 : Number.parseInt(header[2], 10);
+      const newStart = Number.parseInt(header[3]!, 10);
+      const newCount =
+        header[4] === undefined ? 1 : Number.parseInt(header[4], 10);
+      const hunkLines: ContentLine[] = [];
+      let oldSeen = 0;
+      let newSeen = 0;
+      let last: ContentLine | undefined;
+      let next = i + 1;
+      for (; next < lines.length; next++) {
+        const raw = lines[next]!;
+        if (raw.startsWith("\\")) {
+          if (last === undefined) {
+            throw hunkFailure(
+              filePath,
+              headerText,
+              "no-newline marker has no preceding line",
+            );
+          }
+          last.noNewline = true;
+          continue;
+        }
+        if (oldSeen >= oldCount && newSeen >= newCount) break;
+        const prefix = raw === "" ? " " : raw[0];
+        if (prefix !== " " && prefix !== "-" && prefix !== "+") {
           throw hunkFailure(
             filePath,
             headerText,
-            "no-newline marker has no preceding line",
+            "malformed or truncated hunk body",
           );
         }
-        last.noNewline = true;
-        continue;
+        const rest = raw === "" ? "" : raw.slice(1);
+        const cr = rest.endsWith("\r");
+        const entry: ContentLine = {
+          kind: prefix,
+          text: cr ? rest.slice(0, -1) : rest,
+          cr,
+          noNewline: false,
+        };
+        hunkLines.push(entry);
+        last = entry;
+        if (prefix === "-") oldSeen++;
+        else if (prefix === "+") newSeen++;
+        else {
+          oldSeen++;
+          newSeen++;
+        }
       }
-      if (oldSeen >= oldCount && newSeen >= newCount) break;
-      const prefix = raw[0];
-      if (prefix !== " " && prefix !== "-" && prefix !== "+") {
+      if (oldSeen !== oldCount || newSeen !== newCount) {
         throw hunkFailure(
           filePath,
           headerText,
-          "malformed or truncated hunk body",
+          `hunk header counts (${oldCount} old, ${newCount} new) do not match its body (${oldSeen} old, ${newSeen} new)`,
         );
       }
-      const rest = raw.slice(1);
-      const cr = rest.endsWith("\r");
-      const entry: ContentLine = {
-        kind: prefix,
-        text: cr ? rest.slice(0, -1) : rest,
-        cr,
-        noNewline: false,
-      };
-      hunkLines.push(entry);
-      last = entry;
-      if (prefix === "-") oldSeen++;
-      else if (prefix === "+") newSeen++;
-      else {
-        oldSeen++;
-        newSeen++;
-      }
+      s.hunks.push({
+        header: headerText,
+        oldStart,
+        oldCount,
+        newStart,
+        newCount,
+        lines: hunkLines,
+      });
+      i = next - 1;
+      continue;
     }
-    if (oldSeen !== oldCount || newSeen !== newCount) {
+
+    if (line === "-- ") continue;
+    if (
+      s.hunks.length > 0 &&
+      (line.startsWith("+") || line.startsWith("-") || line.startsWith(" "))
+    ) {
       throw hunkFailure(
-        filePath,
-        headerText,
-        `hunk header counts (${oldCount} old, ${newCount} new) do not match its body (${oldSeen} old, ${newSeen} new)`,
+        sectionFilePath(s),
+        s.hunks[s.hunks.length - 1]!.header,
+        "hunk body has extra lines after the header counts were satisfied",
       );
     }
-    s.hunks.push({
-      header: headerText,
-      oldStart,
-      oldCount,
-      newStart,
-      newCount,
-      lines: hunkLines,
-    });
-    i = next - 1;
   }
   return sections;
 }
@@ -384,30 +415,30 @@ function stripPrefix(path: string, prefix: string): string {
 function unquoteGitPath(token: string): string {
   if (!token.startsWith('"')) return token;
   const bytes: number[] = [];
-  for (let i = 1; i < token.length; i++) {
-    const ch = token[i]!;
+  for (let i = 1; i < token.length;) {
+    const codePoint = token.codePointAt(i)!;
+    const ch = String.fromCodePoint(codePoint);
+    i += ch.length;
     if (ch === '"') break;
     if (ch !== "\\") {
       bytes.push(...Buffer.from(ch, "utf8"));
       continue;
     }
-    const next = token[++i];
+    const next = token[i];
     if (next === undefined) break;
+    i++;
     if (/[0-7]/.test(next)) {
       let octal = next;
       for (let n = 0; n < 2; n++) {
-        const digit = token[i + 1];
+        const digit = token[i];
         if (digit !== undefined && /[0-7]/.test(digit)) {
           octal += digit;
           i++;
         } else break;
       }
       bytes.push(Number.parseInt(octal, 8));
-    } else if (
-      next === "x" &&
-      /^[0-9a-fA-F]{2}$/.test(token.slice(i + 1, i + 3))
-    ) {
-      bytes.push(Number.parseInt(token.slice(i + 1, i + 3), 16));
+    } else if (next === "x" && /^[0-9a-fA-F]{2}$/.test(token.slice(i, i + 2))) {
+      bytes.push(Number.parseInt(token.slice(i, i + 2), 16));
       i += 2;
     } else {
       const escapes: Record<string, number> = {
@@ -440,18 +471,6 @@ function rowsFromHunk(
   hunk: ParsedHunk,
   diskLines: DiskLine[] | undefined,
 ): ApplyInputRow[] {
-  if (hunk.oldStart !== hunk.newStart) {
-    const hasUnequalBlock = hasUnequalChangeBlock(hunk);
-    if (!hasUnequalBlock) {
-      throw hunkFailure(
-        filePath,
-        hunk.header,
-        "line numbers shift between the old and new file",
-      );
-    }
-  }
-  if (diskLines !== undefined)
-    validateHunkAgainstDisk(filePath, hunk, diskLines);
   const rows: ApplyInputRow[] = [];
   let oldLine = hunk.oldStart;
   let i = 0;
@@ -510,26 +529,25 @@ function rowsFromHunk(
     }
     oldLine += minus.length;
   }
+  if (hunk.oldStart !== hunk.newStart) {
+    throw hunkFailure(
+      filePath,
+      hunk.header,
+      "line numbers shift between the old and new file",
+    );
+  }
+  if (diskLines !== undefined) {
+    validateHunkAgainstDisk(filePath, hunk, diskLines);
+    for (const row of rows) {
+      const line = diskLines[row.line_start - 1];
+      if (line !== undefined) line.text = row.after_pattern;
+    }
+  }
   return rows;
 }
 
-function hasUnequalChangeBlock(hunk: ParsedHunk): boolean {
-  let i = 0;
-  while (i < hunk.lines.length) {
-    if (hunk.lines[i]!.kind === " ") {
-      i++;
-      continue;
-    }
-    let minus = 0;
-    let plus = 0;
-    while (i < hunk.lines.length && hunk.lines[i]!.kind !== " ") {
-      if (hunk.lines[i]!.kind === "-") minus++;
-      else plus++;
-      i++;
-    }
-    if (minus !== plus) return true;
-  }
-  return false;
+function hasGitMetadataSegment(filePath: string): boolean {
+  return filePath.split(/[\\/]/).some((part) => part.toLowerCase() === ".git");
 }
 
 interface DiskLine {
@@ -595,6 +613,25 @@ function validateHunkAgainstDisk(
   hunk: ParsedHunk,
   diskLines: DiskLine[],
 ): void {
+  const first = hunk.lines[0];
+  const last = hunk.lines[hunk.lines.length - 1];
+  if (hunk.oldStart > 1 && first?.kind !== " ") {
+    throw hunkFailure(
+      filePath,
+      hunk.header,
+      "hunk has no leading context line and is not at the start of the file",
+    );
+  }
+  if (
+    hunk.oldStart + hunk.oldCount - 1 < diskLines.length &&
+    last?.kind !== " "
+  ) {
+    throw hunkFailure(
+      filePath,
+      hunk.header,
+      "hunk has no trailing context line and is not at the end of the file",
+    );
+  }
   let lineNo = hunk.oldStart;
   for (const line of hunk.lines) {
     if (line.kind === "+") continue;
