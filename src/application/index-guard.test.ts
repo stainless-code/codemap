@@ -852,7 +852,7 @@ describe("MCP transports", () => {
     ).toBe(true);
   }, 120_000);
 
-  it("reports unresolved over MCP when an own package entry is dist output", async () => {
+  it("finds the test over MCP when an own package entry is dist output", async () => {
     rmSync(join(root, "src"), { recursive: true, force: true });
     rmSync(join(root, "test"), { recursive: true, force: true });
     write(
@@ -882,15 +882,16 @@ describe("MCP transports", () => {
       paths: ["packages/lib/src/index.ts"],
     });
     expect(result.isError).toBe(false);
-    expect(result.payload).toEqual([]);
-    const summary = affectedSummary(result.blocks);
-    expect(summary?.terminated_by).toBe("unresolved");
+    expect(result.payload).toMatchObject([
+      {
+        test_path: "packages/app/src/a.test.ts",
+        package_fallback: "@me/lib (packages/app/src/a.test.ts)",
+      },
+    ]);
+    expect(affectedSummary(result.blocks)?.terminated_by).toBe("exhausted");
     expect(
-      result.blocks.some(
-        (text) =>
-          text.includes("may be incomplete") && text.includes("@me/lib"),
-      ),
-    ).toBe(true);
+      result.blocks.some((text) => text.includes("may be incomplete")),
+    ).toBe(false);
   }, 120_000);
 
   it("answers MCP affected for a path that does not exist", async () => {

@@ -813,6 +813,22 @@ describe("codemap rename lists what it leaves alone", () => {
     });
   }
 
+  it("uses of an own package that `include` leaves out", async () => {
+    expect(
+      await renameAndList(
+        {
+          ".codemap/config.json": '{ "include": ["**/*.ts"] }\n',
+          "package.json": '{ "private": true, "workspaces": ["packages/*"] }\n',
+          "packages/lib/package.json":
+            '{ "name": "@me/lib", "main": "dist/index.js" }\n',
+          "packages/lib/src/index.ts": fnLib,
+          "packages/app/use.ts": 'import { fn } from "@me/lib";\nfn();\n',
+        },
+        ["fn", "go", "--define-in", "packages/lib/src/index.ts"],
+      ),
+    ).toEqual(["packages/app/use.ts:1", "packages/app/use.ts:2"]);
+  });
+
   it("only what an unbuilt package entry can hold", async () => {
     expect(
       await renameAndList(

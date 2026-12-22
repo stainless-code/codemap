@@ -35,6 +35,8 @@ Reverse BFS on `dependencies` from changed source files → test files that tran
 
 **Depth:** `impact_depth` is the shortest hop count from any changed file, and each test appears once. 0 = the test file itself changed. `max_depth=0` on a non-test source returns `[]`. Expansion runs while `depth < max_depth` (same sentinel as `codemap impact`).
 
+**Own packages:** this recipe follows only imports that lead to a source file. `codemap affected` (MCP/HTTP: `affected`) also selects tests whose import of an own package leads to a build (`dist/…`), and marks them with `package_fallback`. Prefer it to pick tests in a monorepo.
+
 **Not a verdict** — output is file paths + hop depth; CI decides whether to run, skip, or fail.
 
 ```bash

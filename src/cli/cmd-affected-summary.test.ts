@@ -313,13 +313,16 @@ describe("affected --with-summary usage", () => {
 });
 
 describe("affected summary over MCP and HTTP", () => {
-  let root: string;
+  let chain: string;
 
   beforeAll(() => {
-    root = indexed(CHAIN);
+    chain = indexed(CHAIN);
   }, TEST_LIMIT_MS);
 
-  async function mcpBlocks(args: Record<string, unknown>): Promise<string[]> {
+  async function mcpBlocks(
+    args: Record<string, unknown>,
+    root = chain,
+  ): Promise<string[]> {
     await createCodemap({ root });
     const server = createMcpServer({ version: "0.0.0-test", root });
     const client = new Client({ name: "test-client", version: "0.0.0" });
@@ -336,7 +339,7 @@ describe("affected summary over MCP and HTTP", () => {
     }
   }
 
-  async function httpAffected(args: Record<string, unknown>) {
+  async function httpAffected(args: Record<string, unknown>, root = chain) {
     await createCodemap({ root });
     const server = createServer((req, res) => {
       void handleRequest(req, res, {
@@ -370,8 +373,8 @@ describe("affected summary over MCP and HTTP", () => {
       [3, "exhausted"],
     ] as const) {
       const params = ["src/a.ts", "--params", `max_depth=${depth}`];
-      const cli = withSummary(root, ...params);
-      const rows = codemap(root, "affected", ...params, "--json").out.trim();
+      const cli = withSummary(chain, ...params);
+      const rows = codemap(chain, "affected", ...params, "--json").out.trim();
       const args = { paths: ["src/a.ts"], max_depth: depth };
       const mcp = await mcpBlocks(args);
       const http = await httpAffected(args);
@@ -387,5 +390,30 @@ describe("affected summary over MCP and HTTP", () => {
       expect(JSON.parse(summary!)).toEqual(cli.summary);
       expect(JSON.parse(http.summary!)).toEqual(cli.summary);
     }
+  }, 60_000);
+
+  it("all three mark a test that comes from a whole package", async () => {
+    const workspace = indexed({
+      "packages/lib/package.json": '{ "name": "@me/lib", "main": "dist/i.js" }',
+      "packages/lib/src/i.ts": "export const x = 1;\n",
+      "packages/app/a.test.ts": 'import { x } from "@me/lib";\nx;\n',
+    });
+    const paths = ["packages/lib/src/i.ts"];
+    const cli = withSummary(workspace, ...paths);
+    expect(cli.matches).toMatchObject([
+      {
+        test_path: "packages/app/a.test.ts",
+        impact_depth: 1,
+        package_fallback: "@me/lib (packages/app/a.test.ts)",
+      },
+    ]);
+    expect(cli.summary.terminated_by).toBe("exhausted");
+
+    const mcp = await mcpBlocks({ paths }, workspace);
+    const http = await httpAffected({ paths }, workspace);
+    expect(JSON.parse(mcp[0]!)).toEqual(cli.matches);
+    expect(JSON.parse(http.body)).toEqual(cli.matches);
+    expect(JSON.parse(mcp.at(-1)!.split("\n")[1]!)).toEqual(cli.summary);
+    expect(JSON.parse(http.summary!)).toEqual(cli.summary);
   }, 60_000);
 });

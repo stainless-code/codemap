@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 
 import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
 import { getCodemapConfig, getDatabasePath } from "../runtime";
+import { scannedGraph } from "./import-scan";
 import type { IndexCoverage } from "./index-coverage";
 import { readCoveredFiles, readIndexCoverage } from "./index-coverage";
 import { readCheapIndexFreshness } from "./index-freshness";
@@ -236,9 +237,8 @@ function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
       autoIndex: false,
     });
     if (plan.mode !== "scoped") return undefined;
-    if (plan.ownPackageGaps !== undefined) {
-      scope.ownPackageGaps = plan.ownPackageGaps;
-    }
+    scope.scannedGraph =
+      plan.specifiers && scannedGraph(getCodemapConfig().root, plan.specifiers);
     return plan.files;
   } catch {
     return undefined;

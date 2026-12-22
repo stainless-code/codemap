@@ -29,7 +29,11 @@ See **language adapter**.
 
 ### affected summary (`--with-summary`)
 
-Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, else `exhausted`. `coverage` is the `index_freshness.coverage` shape with `anchors` replaced by `anchor_count`, the same on CLI, MCP and HTTP. CLI: `codemap affected --json --with-summary` prints `{matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
+Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, `unresolved` when an importer of a deleted file could not be mapped, else `exhausted`. `coverage` is the `index_freshness.coverage` shape with `anchors` replaced by `anchor_count`, the same on CLI, MCP and HTTP. CLI: `codemap affected --json --with-summary` prints `{matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
+
+### package fallback (`package_fallback`)
+
+What `affected` does where an import of an **own package** (a folder with a named `package.json`) can't be followed to its source: the importing file counts as dependent on the whole package. A test that only this finds carries `package_fallback`, the import and its file as `specifier (file)`. Followed imports always win: a test they reach is never marked.
 
 ### agent rule
 

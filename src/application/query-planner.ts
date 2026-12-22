@@ -3,6 +3,7 @@ import { builtinModules } from "node:module";
 import { basename, dirname, extname, posix, resolve } from "node:path";
 
 import { NEAREST_TSCONFIG } from "../constants";
+import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { discoverWorkspaceRoots } from "../group-by";
 import {
@@ -31,11 +32,6 @@ import type {
   RecipePlanHints,
   RecipePlanScope,
 } from "./recipes-loader";
-import {
-  ownImportLacksSourceEdge,
-  ownPackagesOnDisk,
-  packageNameOfSpecifier,
-} from "./rename-modules";
 
 /**
  * How usable the planner found the configured index. Text output distinguishes
@@ -127,12 +123,8 @@ export interface QueryPlan {
    * exactly `{anchor, mode, files}`.
    */
   fullReason?: PlanFullReason | undefined;
-  /**
-   * Own-package imports the disk scan could not follow to source, as
-   * `specifier (importer)` entries. Carried on the scope so the run's
-   * summary can say `unresolved` without widening this plan to full.
-   */
-  ownPackageGaps?: string[] | undefined;
+  /** The import specifiers per file, when an `importers` plan read them. */
+  specifiers?: SpecifierIndex | undefined;
   /** Anchor values that were supplied but could not be planned. */
   notes: PlanNote[];
   /** What the planner found at the configured database path. */
@@ -169,6 +161,9 @@ export interface BuildQueryPlanOpts {
    */
   autoIndex?: boolean | undefined;
 }
+
+/** What looks like an import specifier, per file of the include set. */
+export type SpecifierIndex = ReadonlyMap<string, readonly string[]>;
 
 /** ASCII RS joins `changed_files` (`codemap affected` shape). */
 const FILE_LIST_SEPARATOR = "\u001e";
@@ -253,51 +248,6 @@ interface FileAnchorSelection {
   missing: { value: string; relPath: string }[];
 }
 
-/**
- * Imports of the project's own packages that do not reach their source,
- * as `specifier (importer)` entries, sorted. A relevant file is a seed or
- * a file the plan reached; an import the gone matcher already credits
- * (it expands to a deleted file) is not a gap.
- */
-function ownPackageGapEntries(
-  root: string,
-  relevantFiles: readonly string[],
-  specifierIndex: ReadonlyMap<string, readonly string[]>,
-  includedFiles: readonly string[],
-  matcher?: GonePathMatcher,
-): string[] {
-  const packages = ownPackagesOnDisk(root, includedFiles);
-  if (packages.size === 0) return [];
-  const inside = (directory: string, file: string): boolean =>
-    directory === "." || file === directory || file.startsWith(`${directory}/`);
-  const relevant = new Map(
-    [...packages].filter(([, pkg]) =>
-      relevantFiles.some((file) => inside(pkg.directory, file)),
-    ),
-  );
-  if (relevant.size === 0) return [];
-  const resolver = getRuntimeModuleResolver();
-  const resolved = new ResolutionCache();
-  const entries = new Set<string>();
-  for (const [file, specs] of specifierIndex) {
-    for (const specifier of specs) {
-      const pkg = relevant.get(packageNameOfSpecifier(specifier));
-      if (pkg === undefined) continue;
-      if (
-        matcher !== undefined &&
-        matcher.matchingAnchor(file, specifier) !== null
-      ) {
-        continue;
-      }
-      const rel = resolved.resolve(resolver, resolve(root, file), specifier);
-      if (ownImportLacksSourceEdge(pkg, specifier, rel)) {
-        entries.add(`${specifier} (${file})`);
-      }
-    }
-  }
-  return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
 function buildFilePlan(
   root: string,
   databasePath: string,
@@ -360,12 +310,12 @@ function buildFilePlan(
       // importers (and the run's own scan would never see them).
       const goneMatcher =
         goneSet.size > 0 ? createGonePathMatcher(root, goneSet) : undefined;
-      let includedMemo: string[] | undefined;
-      const includedFiles = (): string[] =>
-        (includedMemo ??= collectFiles(runtimeIndexContext()));
-      let diskSpecifiers: ReadonlyMap<string, readonly string[]> | undefined;
-      const specifiers = (): ReadonlyMap<string, readonly string[]> =>
-        (diskSpecifiers ??= scanImportSpecifiers(root, includedFiles()));
+      let diskSpecifiers: SpecifierIndex | undefined;
+      const specifiers = (): SpecifierIndex =>
+        (diskSpecifiers ??= scanImportSpecifiers(
+          root,
+          collectFiles(runtimeIndexContext()),
+        ));
       const scope = plan?.scope ?? "neighbours";
       if (scope !== "neighbours") {
         if (db !== undefined) {
@@ -429,16 +379,6 @@ function buildFilePlan(
           probe.status,
         );
       }
-      // Own-package imports that miss their source do not widen the plan: a
-      // full index cannot follow them either. They ride along on the plan
-      // so the summary says `unresolved` with the same words either way.
-      const ownPackageGaps = ownPackageGapEntries(
-        root,
-        [...walkSeeds, ...files],
-        specifiers(),
-        includedFiles(),
-        goneMatcher,
-      );
       if (rejected && files.size === 0) {
         // Every supplied value is a deleted path and nothing in the tree names
         // one: there is no file set to scope, so the run needs the whole repo.
@@ -455,7 +395,7 @@ function buildFilePlan(
         files: [...files].sort(),
         notes: anchors.notes,
         index: probe.status,
-        ...(ownPackageGaps.length > 0 ? { ownPackageGaps } : {}),
+        ...(scope === "importers" ? { specifiers: diskSpecifiers } : {}),
       };
     });
   } finally {
@@ -1470,13 +1410,13 @@ const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![
 
 /**
  * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
- * `require("…")`, and the same with comments between the keyword, the call
- * parenthesis, and the string literal.
+ * `require("…")`, CSS `@import url("…")`, and the same with comments between the
+ * keyword, the call parenthesis, and the string literal.
  */
 const SPECIFIER_PATTERN = new RegExp(
   String.raw`(?:\bfrom\b|\bimport\b|\brequire\b)` +
     SPECIFIER_TRIVIA +
-    String.raw`\(?` +
+    String.raw`(?:url)?\(?` +
     SPECIFIER_TRIVIA +
     String.raw`["']([^"'\r\n]+)["']`,
   "g",
@@ -2299,24 +2239,26 @@ function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   );
 }
 
-/** Resolution memo keyed by importer kind, importer directory, and specifier. */
-class ResolutionCache {
+/** Resolution memo keyed by import kind, importer kind, importer directory, and specifier. */
+export class ResolutionCache {
   private readonly cache = new Map<string, string | null>();
 
   resolve(
     resolver: ReturnType<typeof getRuntimeModuleResolver>,
     absoluteImporter: string,
     specifier: string,
+    kind: ImportKind = "import",
   ): string | null {
     // `extensionAlias` is chosen from the importer's own extension
     // (`src/resolver.ts`), so a `.ts` and a `.js` importer in one directory
     // resolving the same specifier can land on different files.
-    const key = `${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
+    const key = `${kind}\u0000${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
     const cached = this.cache.get(key);
     if (cached !== undefined) return cached;
     const resolved = resolver.resolveModuleSpecifier(
       absoluteImporter,
       specifier,
+      kind,
     );
     this.cache.set(key, resolved);
     return resolved;

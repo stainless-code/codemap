@@ -36,7 +36,7 @@ What `"exhausted"` doesn't cover:
 - It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
 - It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
 - After a deletion, an importer whose bare specifier no project mapping expands (an alias from a tsconfig that cannot be read, a nested package.json `main`) can be missed. Those runs report `terminated_by: "unresolved"` instead of `"exhausted"` and warn that the result may be incomplete.
-- A test that imports one of this project's own packages by name, where that import lands on build output (`dist/…`) or cannot be mapped to the package's source (a custom `exports` condition, a self-name import), is not credited to the changed source file. When the changed file lies in such a package, the run reports `"unresolved"` and names the package instead of claiming the list is complete.
+- Imports of this project's own packages by name are covered, also when they lead to a build: see [Packages that export a build](#packages-that-export-a-build). A relative path into build output (`../dist/index.js`) is not.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
 
@@ -61,6 +61,29 @@ What `"exhausted"` doesn't cover:
 | `warnings`          | Present when part of the answer could not be mapped, or a `testReads` entry is broken; names each broken entry |
 
 Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
+
+## Packages that export a build
+
+In a monorepo, a test often imports another package by name, and that name leads to a built file (`dist/index.js`), to a custom `exports` condition, or nowhere because nothing is installed. Codemap can't follow such an import to a source file. It then assumes that the importing file depends on the whole package: when any file of the package is affected, the importing file is too, and the walk goes on from there. All other imports are still followed file by file.
+
+A test that only this rule finds has a `package_fallback` field. It names the import that could not be followed, and the file that has it:
+
+```json
+{
+  "test_path": "packages/app/src/main.test.ts",
+  "impact_depth": 2,
+  "package_fallback": "@me/lib (packages/app/src/main.ts)"
+}
+```
+
+- Files named `*.test.*` or `*.spec.*` don't count as a part of the package that others import.
+- A subpath (`@me/lib/v4`) stands for the folder of its source, if `exports` names a TypeScript source file next to the build. Else it stands for the whole package.
+- When every file that the package names for the import is TypeScript source, for example in a package that isn't installed, only those files count.
+- A package is any folder with a `package.json` that has a `name`. It doesn't have to be installed or part of `include`.
+
+The rule can select many more tests than needed when most packages depend on one that exports a build. Let the import lead to the source, for example with `paths` in `tsconfig.json`, and Codemap follows it file by file.
+
+The [recipe form](#recipe-form) doesn't have this rule.
 
 ## Declare tests that read files
 
@@ -93,4 +116,4 @@ Multiple paths for `query_recipe` / recipe params are joined with ASCII RS (char
 
 ## Rows
 
-Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed). Catalog: `codemap query --recipes-json`.
+Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed), and `package_fallback` only from `codemap affected` and only on a test that [a whole package](#packages-that-export-a-build) selects. Catalog: `codemap query --recipes-json`.

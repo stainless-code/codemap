@@ -273,8 +273,9 @@ export function createModuleResolver(
   function resolveModuleSpecifier(
     absoluteFilePath: string,
     source: string,
+    importKind?: ImportKind,
   ): string | null {
-    return lookup(absoluteFilePath, source);
+    return lookup(absoluteFilePath, source, importKind);
   }
 
   /**

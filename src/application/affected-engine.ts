@@ -23,6 +23,12 @@ import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
+import {
+  createPackageDependents,
+  indexedGraph,
+  walkWithPackages,
+} from "./package-fallback";
+import type { ImportGraph, ReachedFile } from "./package-fallback";
 import { executeQuery } from "./query-engine";
 import {
   createGonePathMatcher,
@@ -34,13 +40,6 @@ import {
   getQueryRecipeSql,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
-import {
-  ownImportLacksSourceEdge,
-  ownPackages,
-  packageNameOfSpecifier,
-} from "./rename-modules";
-import type { OwnPackage } from "./rename-modules";
-import { createSourceReader } from "./rename-source";
 import {
   graphEmptyWarning,
   readResolutionCoverage,
@@ -350,80 +349,105 @@ function readUnresolvedImporters(
   }
 }
 
-/**
- * Imports of the project's own packages that never reach their source:
- * a changed (or reached) file lies in such a package, something imports
- * that package by name, and the import is unresolved or lands on build
- * output instead of source — so the walk cannot credit its importers.
- * Entries read `specifier (importer)`, like the unmappable list. Importers
- * the gone scan already credited are not gaps.
- */
-function ownPackageGapEntries(
-  db: ReturnType<typeof openReadonlyDb>,
-  root: string,
-  changedPaths: readonly string[],
-  reachedFiles: ReadonlySet<string>,
-  creditedImporters: ReadonlySet<string>,
-): string[] {
-  const packages = ownPackages(db, createSourceReader(root));
-  if (packages.size === 0) return [];
-  const inside = (pkg: OwnPackage, file: string): boolean =>
-    pkg.directory === "." ||
-    file === pkg.directory ||
-    file.startsWith(`${pkg.directory}/`);
-  const relevant = new Map<string, OwnPackage>();
-  for (const [name, pkg] of packages) {
-    if (
-      changedPaths.some((file) => inside(pkg, file)) ||
-      [...reachedFiles].some((file) => inside(pkg, file))
-    ) {
-      relevant.set(name, pkg);
+/** What a walk from the changed files reaches, up to a depth cap. */
+interface AffectedWalk {
+  /** Tests that no followed import leads to. */
+  packageTests: {
+    test_path: string;
+    depth: number;
+    unfollowedImport: string;
+  }[];
+  deepest: number;
+  /** A file past the cap was left unvisited. */
+  isCut: boolean;
+}
+
+function walkAffected(
+  {
+    root,
+    changedPaths,
+    maxDepth,
+    goneImporters,
+    scannedGraph,
+  }: {
+    root: string;
+    changedPaths: readonly string[];
+    maxDepth: number;
+    goneImporters: ReadonlyMap<string, readonly string[]>;
+    scannedGraph: ImportGraph | undefined;
+  },
+  isTest: (file: string, hasTestSuite: () => boolean) => boolean,
+): AffectedWalk {
+  const db = openReadonlyDb();
+  try {
+    const followed = reverseDependencyClosure(
+      db,
+      changedPaths,
+      maxDepth + 1,
+      goneImporters,
+    );
+    const graph =
+      scannedGraph !== undefined && readIndexCoverage(db).coverage === "partial"
+        ? scannedGraph
+        : indexedGraph(db);
+    const packageDependents = createPackageDependents(root, graph);
+    const usesPackages = [...followed.keys()].some(
+      (file) => packageDependents(file).length > 0,
+    );
+    const reached = usesPackages
+      ? walkWithPackages(
+          graph,
+          packageDependents,
+          changedPaths,
+          maxDepth + 1,
+          goneImporters,
+        )
+      : new Map<string, ReachedFile>();
+
+    const walk: AffectedWalk = { packageTests: [], deepest: 0, isCut: false };
+    for (const [file, depth] of followed) {
+      if (depth <= maxDepth) walk.deepest = Math.max(walk.deepest, depth);
+      else if ((reached.get(file)?.depth ?? depth) > maxDepth)
+        walk.isCut = true;
     }
-  }
-  if (relevant.size === 0) return [];
-  const entries: string[] = [];
-  const seen = new Set<string>();
-  const bare = (column: string): string =>
-    `${column} NOT LIKE './%' AND ${column} NOT LIKE '../%' AND ${column} != '.' AND ${column} != '..'`;
-  const consider = (
-    filePath: string,
-    source: string,
-    resolvedPath: string | null,
-  ): void => {
-    const pkg = relevant.get(packageNameOfSpecifier(source));
-    if (pkg === undefined || creditedImporters.has(filePath)) return;
-    if (!ownImportLacksSourceEdge(pkg, source, resolvedPath)) return;
-    const entry = `${source} (${filePath})`;
-    if (!seen.has(entry)) {
-      seen.add(entry);
-      entries.push(entry);
-    }
-  };
-  const collect = (sql: string): void => {
-    try {
-      for (const row of db
-        .query<{
-          file_path: string;
-          source: string;
-          resolved_path: string | null;
-        }>(sql)
-        .all()) {
-        consider(row.file_path, row.source, row.resolved_path);
+    for (const [file, { depth, unfollowedImport }] of reached) {
+      if ((followed.get(file) ?? Infinity) <= maxDepth) continue;
+      if (depth > maxDepth) {
+        walk.isCut = true;
+        continue;
       }
-    } catch (err) {
-      if (!isMissingTableError(err)) throw err;
+      walk.deepest = Math.max(walk.deepest, depth);
+      if (
+        unfollowedImport !== undefined &&
+        isTest(file, () => graph.hasTestSuite(file))
+      ) {
+        walk.packageTests.push({ test_path: file, depth, unfollowedImport });
+      }
     }
-  };
-  collect(
-    `SELECT file_path, source, resolved_path FROM imports WHERE ${bare("source")}`,
-  );
-  collect(
-    `SELECT file_path, re_export_source AS source, re_export_resolved_path AS resolved_path FROM exports WHERE re_export_source IS NOT NULL AND (${bare("re_export_source")})`,
-  );
-  collect(
-    `SELECT file_path, source_text AS source, resolved_path FROM dynamic_imports WHERE source_kind = 'literal' AND source_text IS NOT NULL AND (${bare("source_text")})`,
-  );
-  return entries;
+    return walk;
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+/** The recipe's test detection, for a file that the index may not hold. */
+function isSelectedTest(
+  file: string,
+  { testGlob, testGlobOnly }: TestFilter,
+  hasTestSuite: () => boolean,
+): boolean {
+  if (testGlobOnly === true) return matchesTestGlob(file, testGlob);
+  const hasTestName =
+    testGlob === undefined
+      ? /\.(?:test|spec)\.[jt]sx?$/.test(file)
+      : globMatches(testGlob, file);
+  return hasTestName || hasTestSuite();
+}
+
+function matchesTestGlob(file: string, testGlob: string | undefined): boolean {
+  return testGlob === undefined
+    ? matchesDefaultTestSuffix(file)
+    : globMatches(testGlob, file);
 }
 
 /** The "some imports could not be mapped" sentence for a scan. */
@@ -542,10 +566,7 @@ function assessTestReads(
   root: string,
   links: readonly TestReadLink[],
   changedPaths: readonly string[],
-  filters: {
-    testGlob?: string | undefined;
-    testGlobOnly?: boolean | undefined;
-  },
+  filters: TestFilter,
 ): TestReadAssessment {
   const warnings: string[] = [];
   const selected: TestReadLink[] = [];
@@ -568,11 +589,7 @@ function assessTestReads(
     }
     if (!exists || matchedGlobs.length === 0) continue;
     if (filters.testGlobOnly === true) {
-      const kept =
-        filters.testGlob !== undefined
-          ? globMatches(filters.testGlob, link.test)
-          : matchesDefaultTestSuffix(link.test);
-      if (!kept) continue;
+      if (!matchesTestGlob(link.test, filters.testGlob)) continue;
     } else if (
       filters.testGlob !== undefined &&
       !globMatches(filters.testGlob, link.test)
@@ -584,15 +601,20 @@ function assessTestReads(
   return { warnings, selected };
 }
 
-export function executeAffectedTests(opts: {
+interface TestFilter {
+  testGlob?: string | undefined;
+  testGlobOnly?: boolean | undefined;
+}
+
+interface AffectedRunOpts extends TestFilter {
   root: string;
   changedPaths: string[];
-  testGlob?: string | undefined;
   maxDepth?: number | undefined;
-  testGlobOnly?: boolean | undefined;
-  /** Own-package gaps the planner carried on the scope (scoped runs). */
-  ownPackageGaps?: readonly string[] | undefined;
-}):
+  /** See `PreparedQueryScope.scannedGraph`. */
+  scannedGraph?: ImportGraph | undefined;
+}
+
+export function executeAffectedTests(opts: AffectedRunOpts):
   | {
       ok: true;
       rows: unknown[];
@@ -681,8 +703,8 @@ export function executeAffectedTests(opts: {
     rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
+  const actions = getQueryRecipeActions("affected-tests");
   if (assessment.selected.length > 0 && depth >= 1) {
-    const actions = getQueryRecipeActions("affected-tests");
     rows = mergeAffectedRows(
       rows,
       assessment.selected.map((link) => ({
@@ -694,39 +716,30 @@ export function executeAffectedTests(opts: {
     );
   }
 
-  let ownPackageGaps: string[] = [];
-  {
-    const databasePath = getDatabasePath();
-    if (databasePath !== ":memory:" && existsSync(databasePath)) {
-      const db = openReadonlyDb();
-      try {
-        const reached = reverseDependencyClosure(
-          db,
-          changedPaths,
-          depth + 1,
-          scan.byAnchor,
-        );
-        ownPackageGaps = ownPackageGapEntries(
-          db,
-          opts.root,
-          changedPaths,
-          new Set(reached.keys()),
-          new Set(importers),
-        );
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    }
-  }
+  const walk = walkAffected(
+    {
+      ...opts,
+      changedPaths,
+      maxDepth: depth,
+      goneImporters: scan.byAnchor,
+      scannedGraph: opts.scannedGraph,
+    },
+    (file, hasTestSuite) => isSelectedTest(file, opts, hasTestSuite),
+  );
+  rows = mergeAffectedRows(
+    rows,
+    walk.packageTests.map(({ test_path, depth, unfollowedImport }) => ({
+      test_path,
+      impact_depth: depth,
+      package_fallback: unfollowedImport,
+      ...(actions !== undefined ? { actions } : {}),
+    })),
+    0,
+  );
 
   const warnings: string[] = [];
-  const unmappable = [
-    ...scan.unmappable,
-    ...ownPackageGaps,
-    ...(opts.ownPackageGaps ?? []),
-  ];
-  if (unmappable.length > 0) {
-    warnings.push(incompleteImportWarning(unmappable));
+  if (scan.unmappable.length > 0) {
+    warnings.push(incompleteImportWarning(scan.unmappable));
   }
   if (assessment.warnings.length > 0) {
     warnings.push(assessment.warnings.join("; "));
@@ -764,8 +777,8 @@ export function summarizeAffected(opts: {
   changedPaths: string[];
   maxDepth?: number | undefined;
   tests: number;
-  /** Own-package gaps the planner carried on the scope (scoped runs). */
-  ownPackageGaps?: readonly string[] | undefined;
+  /** See `PreparedQueryScope.scannedGraph`. */
+  scannedGraph?: ImportGraph | undefined;
 }): AffectedSummary {
   const links = testReadLinks();
   const assessment = assessTestReads(
@@ -790,52 +803,40 @@ export function summarizeAffected(opts: {
   const root = getProjectRoot();
   const changedPaths = projectRelativeChangedPaths(root, opts.changedPaths);
   const scan = readUnresolvedImporters(root, changedPaths);
-  const db = openReadonlyDb();
-  try {
-    const walk = reverseDependencyClosure(
-      db,
-      changedPaths,
-      maxDepth + 1,
-      scan.byAnchor,
-    );
-    let deepest = 0;
-    for (const depth of walk.values()) deepest = Math.max(deepest, depth);
-    const ownPackageGaps = ownPackageGapEntries(
-      db,
+  const walk = walkAffected(
+    {
       root,
       changedPaths,
-      new Set(walk.keys()),
-      new Set([...scan.byAnchor.values()].flat()),
-    );
-    const unmappable = [
-      ...scan.unmappable,
-      ...ownPackageGaps,
-      ...(opts.ownPackageGaps ?? []),
-    ];
-    // A declared test counts toward the depth only when it is returned:
-    // selected by a glob match, present on disk, and within the depth cap.
-    if (assessment.selected.length > 0 && maxDepth >= 1) {
-      deepest = Math.max(deepest, 1);
-    }
+      maxDepth,
+      goneImporters: scan.byAnchor,
+      scannedGraph: opts.scannedGraph,
+    },
+    () => false,
+  );
+  // A declared test counts toward the depth only when it is returned:
+  // selected by a glob match, present on disk, and within the depth cap.
+  const deepest =
+    assessment.selected.length > 0 && maxDepth >= 1
+      ? Math.max(walk.deepest, 1)
+      : walk.deepest;
+  const warnings = [
+    ...(scan.unmappable.length > 0
+      ? [incompleteImportWarning(scan.unmappable)]
+      : []),
+    ...readWarnings,
+  ];
+  const db = openReadonlyDb();
+  try {
     return {
       tests: opts.tests,
-      max_depth_reached: Math.min(deepest, maxDepth),
-      terminated_by:
-        deepest > maxDepth
-          ? "depth"
-          : unmappable.length > 0
-            ? "unresolved"
-            : "exhausted",
+      max_depth_reached: deepest,
+      terminated_by: walk.isCut
+        ? "depth"
+        : scan.unmappable.length > 0
+          ? "unresolved"
+          : "exhausted",
       coverage: summaryCoverage(readIndexCoverage(db)),
-      ...(() => {
-        const summaryWarnings = [
-          ...(unmappable.length > 0
-            ? [incompleteImportWarning(unmappable)]
-            : []),
-          ...readWarnings,
-        ];
-        return summaryWarnings.length > 0 ? { warnings: summaryWarnings } : {};
-      })(),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } finally {
     closeDb(db, { readonly: true });

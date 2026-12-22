@@ -1522,7 +1522,7 @@ async function answerAffected(
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
         testGlobOnly: args.test_glob_only,
-        ownPackageGaps: scope?.ownPackageGaps,
+        scannedGraph: scope?.scannedGraph,
       });
       if (!result.ok) {
         return err(result.error, result.kind === "internal" ? 500 : undefined);
@@ -1534,7 +1534,7 @@ async function answerAffected(
         changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
-        ownPackageGaps: scope?.ownPackageGaps,
+        scannedGraph: scope?.scannedGraph,
       });
       return ok(result.rows, result.warning, summary, result.generalWarning);
     };

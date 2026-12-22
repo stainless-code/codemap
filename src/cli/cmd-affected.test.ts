@@ -1473,112 +1473,71 @@ describe("codemap affected — own-package name imports", () => {
     main: "./dist/index.js",
   });
 
-  it("says unresolved, naming the package, when its entry is dist output", async () => {
-    const root = ownRoot(DIST_LIB, true);
-    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
-    expect(idx.exitCode).toBe(0);
+  const APP_TEST = "packages/app/src/a.test.ts";
 
+  async function affectedLib(root: string, ...flags: string[]) {
     const r = await runCli(
-      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
-      { env: { CODEMAP_ROOT: root } },
-    );
-    expect(r.exitCode).toBe(0);
-    const parsed = JSON.parse(r.out) as {
-      matches: unknown[];
-      summary: { terminated_by: string; warnings?: string[] };
-    };
-    expect(parsed.summary.terminated_by).toBe("unresolved");
-    expect(r.err).toContain("@me/lib");
-    expect(r.err).toContain("may be incomplete");
-    expect(parsed.summary.warnings?.[0]).toContain("@me/lib");
-  }, 180_000);
-
-  it("says unresolved with no index yet", async () => {
-    const root = ownRoot(DIST_LIB, false);
-    const r = await runCli(
-      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
-      { env: { CODEMAP_ROOT: root } },
-    );
-    expect(r.exitCode).toBe(0);
-    const parsed = JSON.parse(r.out) as {
-      summary: { terminated_by: string };
-    };
-    expect(parsed.summary.terminated_by).toBe("unresolved");
-    expect(r.err).toContain("@me/lib");
-  }, 180_000);
-
-  it("says unresolved under --test-glob-only and for a deleted file", async () => {
-    const root = ownRoot(DIST_LIB, true);
-    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
-    expect(idx.exitCode).toBe(0);
-
-    const globOnly = await runCli(
       [
         "affected",
         "packages/lib/src/index.ts",
-        "--test-glob-only",
         "--json",
         "--with-summary",
+        ...flags,
       ],
       { env: { CODEMAP_ROOT: root } },
     );
-    expect(globOnly.exitCode).toBe(0);
-    expect(JSON.parse(globOnly.out).summary.terminated_by).toBe("unresolved");
-    expect(globOnly.err).toContain("@me/lib");
+    expect(r.exitCode, r.out + r.err).toBe(0);
+    expect(r.err).not.toContain("may be incomplete");
+    const { matches, summary } = JSON.parse(r.out) as {
+      matches: Array<{ test_path: string; package_fallback?: string }>;
+      summary: { terminated_by: string; coverage: { coverage: string } };
+    };
+    return {
+      tests: matches.map((row) => [row.test_path, row.package_fallback]),
+      terminatedBy: summary.terminated_by,
+      coverage: summary.coverage.coverage,
+    };
+  }
+
+  const FOUND = {
+    tests: [[APP_TEST, `@me/lib (${APP_TEST})`]],
+    terminatedBy: "exhausted",
+  };
+
+  it("finds the test when the package's entry is dist output", async () => {
+    const root = ownRoot(DIST_LIB, true);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    expect(await affectedLib(root)).toMatchObject(FOUND);
+  }, 180_000);
+
+  it("finds the test with no index yet and no install", async () => {
+    const root = ownRoot(DIST_LIB, false);
+    expect(await affectedLib(root)).toMatchObject(FOUND);
+  }, 180_000);
+
+  it("finds the test under --test-glob-only and for a deleted file", async () => {
+    const root = ownRoot(DIST_LIB, true);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    expect(await affectedLib(root, "--test-glob-only")).toMatchObject(FOUND);
 
     rmSync(join(root, "packages/lib/src/index.ts"));
-    const deleted = await runCli(
-      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
-      { env: { CODEMAP_ROOT: root } },
-    );
-    expect(deleted.exitCode).toBe(0);
-    expect(JSON.parse(deleted.out).summary.terminated_by).toBe("unresolved");
-    expect(deleted.err).toContain("@me/lib");
+    expect(await affectedLib(root)).toMatchObject(FOUND);
   }, 180_000);
 
   it("stays scoped and agrees with the full run, also on a second call", async () => {
     const root = ownRoot(DIST_LIB, true);
-    const args = [
-      "affected",
-      "packages/lib/src/index.ts",
-      "--json",
-      "--with-summary",
-    ];
-    const first = await runCli(args, { env: { CODEMAP_ROOT: root } });
-    expect(first.exitCode).toBe(0);
-    const firstParsed = JSON.parse(first.out) as {
-      matches: unknown[];
-      summary: { terminated_by: string; coverage: { coverage: string } };
-    };
-    expect(firstParsed.summary.coverage.coverage).toBe("partial");
-    expect(firstParsed.summary.terminated_by).toBe("unresolved");
-    expect(firstParsed.matches).toEqual([]);
+    const partial = { ...FOUND, coverage: "partial" };
+    expect(await affectedLib(root)).toEqual(partial);
+    expect(await affectedLib(root)).toEqual(partial);
 
-    const second = await runCli(args, { env: { CODEMAP_ROOT: root } });
-    expect(second.exitCode).toBe(0);
-    const secondParsed = JSON.parse(second.out) as typeof firstParsed;
-    expect(secondParsed.summary.terminated_by).toBe("unresolved");
-    expect(secondParsed.matches).toEqual(firstParsed.matches);
-    const warningOf = (err: string): string =>
-      err
-        .split("\n")
-        .filter((line) => line.includes("may be incomplete"))
-        .join("\n");
-    expect(warningOf(second.err)).toBe(warningOf(first.err));
-    expect(warningOf(first.err)).toContain("@me/lib");
-
-    // The full-index answer matches the scoped one on tests and wording.
     const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
     expect(idx.exitCode).toBe(0);
-    const full = await runCli(args, { env: { CODEMAP_ROOT: root } });
-    expect(full.exitCode).toBe(0);
-    const fullParsed = JSON.parse(full.out) as typeof firstParsed;
-    expect(fullParsed.summary.terminated_by).toBe("unresolved");
-    expect(fullParsed.matches).toEqual(firstParsed.matches);
-    expect(warningOf(full.err)).toBe(warningOf(first.err));
+    expect(await affectedLib(root)).toEqual({ ...FOUND, coverage: "full" });
   }, 180_000);
 
-  it("says unresolved when a custom condition hides the source entry", async () => {
+  it("finds the test when a custom condition hides the source entry", async () => {
     const root = ownRoot(
       JSON.stringify({
         name: "@me/lib",
@@ -1590,14 +1549,7 @@ describe("codemap affected — own-package name imports", () => {
     );
     const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
     expect(idx.exitCode).toBe(0);
-
-    const r = await runCli(
-      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
-      { env: { CODEMAP_ROOT: root } },
-    );
-    expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.out).summary.terminated_by).toBe("unresolved");
-    expect(r.err).toContain("@me/lib");
+    expect(await affectedLib(root)).toMatchObject(FOUND);
   }, 180_000);
 
   it("stays exhausted when the package entry is its source", async () => {
@@ -1627,7 +1579,7 @@ describe("codemap affected — own-package name imports", () => {
     expect(r.err).not.toContain("may be incomplete");
   }, 180_000);
 
-  it("says unresolved for a self-name import mapped to dist", async () => {
+  it("finds the test behind a self-name import mapped to dist", async () => {
     const root = mkdtempSync(join(tmpdir(), "codemap-affected-self-"));
     ownRoots.push(root);
     const write = (relPath: string, text: string): void => {
@@ -1661,10 +1613,16 @@ describe("codemap affected — own-package name imports", () => {
     );
     expect(r.exitCode).toBe(0);
     const parsed = JSON.parse(r.out) as {
+      matches: Array<{ test_path: string; package_fallback?: string }>;
       summary: { terminated_by: string };
     };
-    expect(parsed.summary.terminated_by).toBe("unresolved");
-    expect(r.err).toContain("selfpkg");
+    expect(parsed.matches).toMatchObject([
+      {
+        test_path: "test/uses.test.ts",
+        package_fallback: "selfpkg/sub (src/uses.ts)",
+      },
+    ]);
+    expect(parsed.summary.terminated_by).toBe("exhausted");
   }, 180_000);
 
   it("stays exhausted when the importer reaches the source relatively and an npm dep is imported", async () => {
