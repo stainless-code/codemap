@@ -310,6 +310,144 @@ describe("changes that need no work", () => {
   });
 });
 
+describe("files that Git ignores", () => {
+  function repository(ignore = "generated/\n"): void {
+    write(".gitignore", `.codemap/\n${ignore}`);
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "one");
+  }
+
+  const after = async (change: () => void) => {
+    change();
+    await settled();
+    return indexed();
+  };
+
+  it("stay out of the index when they are new or change", async () => {
+    repository();
+    write("generated/old.ts", "export const old = 1;\n");
+    await start();
+    expect(
+      await after(() => {
+        write("generated/old.ts", "export const changed = 1;\n");
+        write("generated/deep/client.ts", "export const client = 1;\n");
+        write("src/n.ts", "export const n = 1;\n");
+      }),
+    ).toEqual({ ...START, "src/n.ts": "n" });
+    expect(
+      await after(() => renameSync(at("generated"), at("src/out"))),
+    ).toMatchObject({ "src/out/deep/client.ts": "client" });
+    expect(
+      await after(() => renameSync(at("src/out"), at("generated"))),
+    ).toEqual({ ...START, "src/n.ts": "n" });
+  }, 30_000);
+
+  it("leave out what another repository inside the project holds", async () => {
+    repository();
+    await start();
+    expect(
+      await after(() => {
+        git("init", "-q", "vendor/lib");
+        write("vendor/lib/v.ts", "export const v = 1;\n");
+        write("src/caf\u00e9.ts".normalize("NFD"), "export const c = 1;\n");
+      }),
+    ).toEqual({ ...START, ["src/caf\u00e9.ts".normalize("NFD")]: "c" });
+  }, 20_000);
+
+  it("are indexed all the same when Git tracks them", async () => {
+    repository();
+    write("generated/kept.ts", "export const kept = 1;\n");
+    git("add", "-f", "generated/kept.ts");
+    await start();
+    expect(
+      await after(() =>
+        write("generated/kept.ts", "export const changed = 1;\n"),
+      ),
+    ).toEqual({ ...START, "generated/kept.ts": "changed" });
+  }, 20_000);
+
+  it("start no run of their own, however many change", async () => {
+    repository();
+    await start();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const reindex = createReindexOnChange({ quiet: false });
+    try {
+      const paths = new Set<string>();
+      for (let i = 0; i < 200; i++) {
+        write(`generated/g${i}.ts`, `export const g${i} = 1;\n`);
+        paths.add(`generated/g${i}.ts`);
+        paths.add(`generated/gone${i}.ts`);
+      }
+      await reindex(paths);
+      expect(stderr.mock.calls).toEqual([]);
+    } finally {
+      stderr.mockRestore();
+    }
+    await settled();
+    expect(indexed()).toEqual(START);
+  }, 30_000);
+
+  it.each<[string, string]>([
+    [".gitignore", "out/"],
+    ["src/.gitignore", "out/"],
+    [".git/info/exclude", "out/"],
+  ])(
+    "follow a change of %s in both directions",
+    async (rules, pattern) => {
+      repository("");
+      write("src/out/o.ts", "export const o = 1;\n");
+      await start();
+      const all = { ...START, "src/out/o.ts": "o" };
+      expect(indexed()).toEqual(all);
+      const before = rules === ".gitignore" ? ".codemap/\n" : "";
+      expect(await after(() => write(rules, `${before}${pattern}\n`))).toEqual(
+        START,
+      );
+      expect(await after(() => write(rules, before))).toEqual(all);
+    },
+    30_000,
+  );
+
+  it("follow the .gitignore above a project in a subfolder", async () => {
+    const repo = root;
+    write(".gitignore", ".codemap/\n");
+    write("app/src/a.ts", "export const a = 1;\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "one");
+    root = join(repo, "app");
+    try {
+      await start();
+      expect(
+        await after(() =>
+          writeFileSync(join(repo, ".gitignore"), ".codemap/\nout/\n"),
+        ),
+      ).toEqual({ "src/a.ts": "a" });
+      expect(
+        await after(() => write("out/o.ts", "export const o = 1;\n")),
+      ).toEqual({ "src/a.ts": "a" });
+      expect(
+        await after(() =>
+          writeFileSync(join(repo, ".gitignore"), ".codemap/\n"),
+        ),
+      ).toEqual({ "out/o.ts": "o", "src/a.ts": "a" });
+    } finally {
+      await watching?.stop();
+      watching = undefined;
+      root = repo;
+    }
+  }, 30_000);
+
+  it("are indexed in a project without Git", async () => {
+    write(".gitignore", "generated/\n");
+    await start();
+    expect(
+      await after(() => write("generated/g.ts", "export const g = 1;\n")),
+    ).toEqual({ ...START, "generated/g.ts": "g" });
+  }, 20_000);
+});
+
 describe("a watcher that can't see every change", () => {
   function fakeBackend() {
     let events: Parameters<WatchBackend["start"]>[0];

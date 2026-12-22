@@ -1,5 +1,5 @@
-import { lstatSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { lstatSync, unwatchFile, watchFile } from "node:fs";
+import { extname, join, posix, relative, resolve, sep } from "node:path";
 
 import chokidar from "chokidar";
 import type { FSWatcher } from "chokidar";
@@ -7,7 +7,9 @@ import type { FSWatcher } from "chokidar";
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
+import { findOuterIgnoreFiles } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
+import { keepGitFiles, listGitFiles } from "./index-engine";
 import { hasUsableIndex } from "./index-guard";
 import { createNativeBackend } from "./native-watch-backend";
 import {
@@ -315,28 +317,37 @@ export function createPrimeIndex(opts: {
   };
 }
 
+const IGNORE_FILE_POLL_MS = 500;
+
 /** For more files, check the whole project: a server does that in its child process. */
 const WHOLE_PROJECT_FILES = 500;
 
-/** The files among `paths`, and the indexed ones at or below every other path. */
+/**
+ * The indexed files at or below `paths`, and the new files among them that a
+ * full index would take.
+ */
 function resolveChangedFiles(paths: ReadonlySet<string>): string[] {
   const root = getProjectRoot();
   const files = new Set<string>();
-  const trees: string[] = [];
-  for (const path of paths) {
-    if (isExistingFile(join(root, path))) files.add(path);
-    else trees.push(path);
-  }
-  if (trees.length === 0) return [...files];
+  const newFiles: string[] = [];
   const db = openDb();
   try {
-    if (hasIndexTables(db)) {
-      for (const path of trees) {
+    const hasIndex = hasIndexTables(db);
+    for (const path of paths) {
+      if (hasIndex) {
         for (const file of indexedFilesAt(db, path)) files.add(file);
+      }
+      if (!files.has(path) && isExistingFile(join(root, path))) {
+        newFiles.push(path);
       }
     }
   } finally {
     closeDb(db);
+  }
+  if (newFiles.length > 0) {
+    for (const file of keepGitFiles(root, newFiles, listGitFiles(root))) {
+      files.add(file);
+    }
   }
   return [...files];
 }
@@ -540,6 +551,10 @@ export function runWatchLoop(opts: WatchLoopOpts): {
           "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
         );
       }
+      if (posix.basename(rel) === ".gitignore" && !isIgnored(rel)) {
+        debouncer.trigger("");
+        return;
+      }
       const isRelevant =
         kind === "tree"
           ? !isIgnored(rel)
@@ -548,6 +563,15 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     },
     onError: fail,
   });
+
+  const outerIgnoreFiles = findOuterIgnoreFiles(opts.root);
+  for (const file of outerIgnoreFiles) {
+    watchFile(file, { interval: IGNORE_FILE_POLL_MS }, (now, before) => {
+      if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
+        debouncer.trigger("");
+      }
+    });
+  }
 
   // Priming: only flip the active flag AFTER the optional catch-up
   // resolves. Without this, a `mcp --watch audit` immediately after
@@ -593,6 +617,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       // signal which is the correct conservative behavior).
       stopped = true;
       watchActive = false;
+      for (const file of outerIgnoreFiles) unwatchFile(file);
       // Wait for the priming pass to finish (if still running) so we
       // don't tear down its DB connection out from under it.
       await primingDone;

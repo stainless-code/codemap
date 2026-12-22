@@ -224,7 +224,7 @@ function persistTierSubstrate(
  * minus everything `.gitignore` excludes. `undefined` when `root` is not a Git
  * work tree, so callers can fall back to globbing.
  */
-function listGitFiles(root: string): Set<string> | undefined {
+export function listGitFiles(root: string): Set<string> | undefined {
   const result = spawnSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
@@ -285,19 +285,31 @@ export function collectFiles({
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
   const matches = globSync([...include], root, { ignore });
   if (sharedFolderIsLinked(root, matches)) return [];
+  const files = matches.filter(
+    (path) => !isPathExcluded(path, excludeDirNames),
+  );
+  return [...new Set(keepGitFiles(root, files, gitFiles))].sort();
+}
+
+/** The `paths` in {@link listGitFiles}; all of them outside a Git work tree. */
+export function keepGitFiles(
+  root: string,
+  paths: readonly string[],
+  gitFiles: ReadonlySet<string> | undefined,
+): string[] {
+  if (gitFiles === undefined) return [...paths];
   const files: string[] = [];
   const unlisted: string[] = [];
-  for (const path of matches) {
-    if (isPathExcluded(path, excludeDirNames)) continue;
-    if (gitFiles !== undefined && !gitFiles.has(path)) unlisted.push(path);
-    else files.push(path);
+  for (const path of paths) {
+    if (gitFiles.has(path)) files.push(path);
+    else unlisted.push(path);
   }
   // Git keeps the old spelling after a rename that only changes case.
   if (unlisted.length > 0 && createDiskSpelling(root) !== undefined) {
-    const listed = new Set([...gitFiles!].map(foldPath));
+    const listed = new Set([...gitFiles].map(foldPath));
     files.push(...unlisted.filter((path) => listed.has(foldPath(path))));
   }
-  return [...new Set(files)].sort();
+  return files;
 }
 
 /** Targeted paths in their stored form: normalized, as the disk spells them. */
