@@ -330,6 +330,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        adHoc: true,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       return ok(payload);
@@ -341,6 +342,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         recipeId: undefined,
         recipeActions: undefined,
+        adHoc: true,
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
         badgeStyle: args.badge_style,
@@ -352,6 +354,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
       summary: args.summary,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
+      adHoc: true,
       root,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
@@ -506,6 +509,7 @@ export function handleQueryBatch(
           summary: merged.summary,
           changedFiles: changed as Set<string> | undefined,
           groupBy: merged.group_by,
+          adHoc: true,
           root,
         });
       } catch (e) {
@@ -978,7 +982,7 @@ export function handleSaveBaseline(
     } else {
       sql = args.sql!;
     }
-    const payload = executeQuery({ sql, root });
+    const payload = executeQuery({ sql, root, adHoc: recipeId === undefined });
     if (isEnginePayloadError(payload)) return err(payload.error);
     const rows = payload as unknown[];
     const db = openDb();
@@ -1776,10 +1780,12 @@ function runFormattedQuery(args: {
     | "codeclimate"
     | "badge";
   badgeStyle?: BadgeStyle | undefined;
+  adHoc?: boolean;
   root: string;
 }): ToolResult {
   const payload = executeQuery({
     sql: args.sql,
+    adHoc: args.adHoc === true,
     changedFiles: args.changedFiles,
     recipeActions: args.recipeActions,
     bindValues: args.bindValues,

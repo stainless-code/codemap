@@ -75,6 +75,17 @@ export type WorktreeError =
   /** Mode refusal: this run cannot materialise a base snapshot at all. */
   | { error: string; code: "ephemeral-refused" };
 
+function shallowHistoryHint(projectRoot: string): string {
+  const shallow = spawnSync("git", ["rev-parse", "--is-shallow-repository"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+    env: gitSpawnEnv(),
+  });
+  return shallow.status === 0 && shallow.stdout.trim() === "true"
+    ? " This clone has shallow history, so older refs may be missing; fetch the rest with `git fetch --unshallow`, then retry."
+    : "";
+}
+
 /**
  * Resolve `<ref>` to a sha via `git rev-parse --verify "<ref>^{commit}"`.
  * Returns `{error, code}` on failure (no git, ref not found, etc.).
@@ -99,11 +110,12 @@ export function resolveSha(
   );
   if (out.status !== 0) {
     const stderr = out.stderr.toString().trim();
+    const shallowHint = shallowHistoryHint(projectRoot);
     return {
       code: "ref-unresolved",
       error: `codemap audit: --base: cannot resolve "${ref}" to a commit${
         stderr ? ` (${stderr})` : ""
-      }.`,
+      }.${shallowHint}`,
     };
   }
   return { sha: out.stdout.toString().trim() };
@@ -122,7 +134,7 @@ export function resolveMergeBase(
   if (result.status !== 0) {
     return {
       code: "ref-unresolved",
-      error: `--base: cannot find a merge base for "${ref}" and HEAD.`,
+      error: `--base: cannot find a merge base for "${ref}" and HEAD.${shallowHistoryHint(projectRoot)}`,
     };
   }
   return { sha: result.stdout.toString().trim() };
