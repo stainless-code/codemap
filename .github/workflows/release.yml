@@ -22,6 +22,7 @@ jobs:
     environment: release
     outputs:
       published: ${{ steps.changesets.outputs.published }}
+      published-packages: ${{ steps.changesets.outputs.published-packages }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -107,3 +108,40 @@ jobs:
         run: |
           tag="$(jq -r .tagPrefix release/contract.json)$(jq -r .version package.json)"
           gh release upload "$tag" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Separate job so a tap failure can never fail or repeat the npm publish
+  # above. Only the TAP_GITHUB_TOKEN secret (write access to
+  # stainless-code/homebrew-tap) is needed here; without it the update
+  # script prints a notice and succeeds.
+  homebrew-tap:
+    name: Update Homebrew tap
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+
+      - name: Resolve published codemap version
+        id: codemap-version
+        env:
+          PUBLISHED_PACKAGES: ${{ needs.release.outputs.published-packages }}
+        run: |
+          VERSION="$(node -e 'const pkgs = JSON.parse(process.env.PUBLISHED_PACKAGES || "[]"); const pkg = pkgs.find((p) => p.name === "@stainless-code/codemap"); if (!pkg) { console.error("published packages do not include @stainless-code/codemap"); process.exit(1); } process.stdout.write(pkg.version);')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Push formula to stainless-code/homebrew-tap
+        env:
+          VERSION: ${{ steps.codemap-version.outputs.version }}
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+        run: bash scripts/update-homebrew-tap.sh
