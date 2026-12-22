@@ -1424,6 +1424,232 @@ describe("codemap affected — test_glob_only", () => {
   }, 180_000);
 });
 
+describe("codemap affected — own-package name imports", () => {
+  const ownRoots: string[] = [];
+  afterAll(() => {
+    for (const dir of ownRoots) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function ownRoot(libPackageJson: string, symlink: boolean): string {
+    const root = mkdtempSync(join(tmpdir(), "codemap-affected-own-"));
+    ownRoots.push(root);
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write(
+      "package.json",
+      JSON.stringify({ private: true, workspaces: ["packages/*"] }),
+    );
+    write("packages/lib/package.json", libPackageJson);
+    write("packages/lib/src/index.ts", "export const hello = 1;\n");
+    write("packages/lib/dist/index.js", "export const hello = 1;\n");
+    write(
+      "packages/app/package.json",
+      JSON.stringify({
+        name: "app",
+        dependencies: { "@me/lib": "*", "left-pad": "^1.0.0" },
+      }),
+    );
+    write(
+      "packages/app/src/a.test.ts",
+      'import { hello } from "@me/lib";\nimport { test } from "bun:test";\ntest("x", () => { hello; });\n',
+    );
+    if (symlink) {
+      mkdirSync(join(root, "node_modules", "@me"), { recursive: true });
+      execFileSync("ln", [
+        "-s",
+        join(root, "packages", "lib"),
+        join(root, "node_modules", "@me", "lib"),
+      ]);
+    }
+    return root;
+  }
+
+  const DIST_LIB = JSON.stringify({
+    name: "@me/lib",
+    main: "./dist/index.js",
+  });
+
+  it("says unresolved, naming the package, when its entry is dist output", async () => {
+    const root = ownRoot(DIST_LIB, true);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const r = await runCli(
+      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      matches: unknown[];
+      summary: { terminated_by: string; warnings?: string[] };
+    };
+    expect(parsed.summary.terminated_by).toBe("unresolved");
+    expect(r.err).toContain("@me/lib");
+    expect(r.err).toContain("may be incomplete");
+    expect(parsed.summary.warnings?.[0]).toContain("@me/lib");
+  }, 180_000);
+
+  it("says unresolved with no index yet", async () => {
+    const root = ownRoot(DIST_LIB, false);
+    const r = await runCli(
+      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      summary: { terminated_by: string };
+    };
+    expect(parsed.summary.terminated_by).toBe("unresolved");
+    expect(r.err).toContain("@me/lib");
+  }, 180_000);
+
+  it("says unresolved under --test-glob-only and for a deleted file", async () => {
+    const root = ownRoot(DIST_LIB, true);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const globOnly = await runCli(
+      [
+        "affected",
+        "packages/lib/src/index.ts",
+        "--test-glob-only",
+        "--json",
+        "--with-summary",
+      ],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(globOnly.exitCode).toBe(0);
+    expect(JSON.parse(globOnly.out).summary.terminated_by).toBe("unresolved");
+    expect(globOnly.err).toContain("@me/lib");
+
+    rmSync(join(root, "packages/lib/src/index.ts"));
+    const deleted = await runCli(
+      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(deleted.exitCode).toBe(0);
+    expect(JSON.parse(deleted.out).summary.terminated_by).toBe("unresolved");
+    expect(deleted.err).toContain("@me/lib");
+  }, 180_000);
+
+  it("says unresolved when a custom condition hides the source entry", async () => {
+    const root = ownRoot(
+      JSON.stringify({
+        name: "@me/lib",
+        exports: {
+          ".": { custom: "./src/index.ts", default: "./dist/index.js" },
+        },
+      }),
+      true,
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const r = await runCli(
+      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out).summary.terminated_by).toBe("unresolved");
+    expect(r.err).toContain("@me/lib");
+  }, 180_000);
+
+  it("stays exhausted when the package entry is its source", async () => {
+    const root = ownRoot(
+      JSON.stringify({
+        name: "@me/lib",
+        exports: { ".": "./src/index.ts" },
+      }),
+      true,
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const r = await runCli(
+      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      matches: Array<{ test_path: string }>;
+      summary: { terminated_by: string };
+    };
+    expect(parsed.matches.map((row) => row.test_path)).toEqual([
+      "packages/app/src/a.test.ts",
+    ]);
+    expect(parsed.summary.terminated_by).toBe("exhausted");
+    expect(r.err).not.toContain("may be incomplete");
+  }, 180_000);
+
+  it("says unresolved for a self-name import mapped to dist", async () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-affected-self-"));
+    ownRoots.push(root);
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write(
+      "package.json",
+      JSON.stringify({
+        name: "selfpkg",
+        exports: { "./sub": "./dist/sub.js" },
+      }),
+    );
+    write("src/sub.ts", "export const sub = 1;\n");
+    write("dist/sub.js", "export const sub = 1;\n");
+    write(
+      "src/uses.ts",
+      'import { sub } from "selfpkg/sub";\nexport const uses = sub;\n',
+    );
+    write(
+      "test/uses.test.ts",
+      'import { uses } from "../src/uses";\nvoid uses;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const r = await runCli(
+      ["affected", "src/sub.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      summary: { terminated_by: string };
+    };
+    expect(parsed.summary.terminated_by).toBe("unresolved");
+    expect(r.err).toContain("selfpkg");
+  }, 180_000);
+
+  it("stays exhausted when the importer reaches the source relatively and an npm dep is imported", async () => {
+    const root = ownRoot(DIST_LIB, false);
+    writeFileSync(
+      join(root, "packages/app/src/a.test.ts"),
+      'import { hello } from "../../lib/src/index";\nimport pad from "left-pad";\nimport { test } from "bun:test";\ntest("x", () => { hello; pad; });\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    const r = await runCli(
+      ["affected", "packages/lib/src/index.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      matches: Array<{ test_path: string }>;
+      summary: { terminated_by: string };
+    };
+    expect(parsed.matches.map((row) => row.test_path)).toEqual([
+      "packages/app/src/a.test.ts",
+    ]);
+    expect(parsed.summary.terminated_by).toBe("exhausted");
+    expect(r.err).not.toContain("may be incomplete");
+  }, 180_000);
+});
+
 describe("codemap affected — testReads", () => {
   const roots: string[] = [];
   afterAll(() => {

@@ -28,6 +28,11 @@ import type {
   RecipePlanHints,
   RecipePlanScope,
 } from "./recipes-loader";
+import {
+  ownImportLacksSourceEdge,
+  ownPackagesOnDisk,
+  packageNameOfSpecifier,
+} from "./rename-modules";
 
 /**
  * How usable the planner found the configured index. Text output distinguishes
@@ -239,6 +244,41 @@ interface FileAnchorSelection {
   missing: { value: string; relPath: string }[];
 }
 
+/**
+ * `true` when a seed lies in one of the project's own packages and some
+ * file imports that package by name without an edge to its source
+ * (unresolved, or resolved to build output). A scoped index built from
+ * resolver edges would silently drop those importers, so the plan widens
+ * to full and the run's own scan names the package instead.
+ */
+function hasOwnPackageGap(
+  root: string,
+  seeds: readonly string[],
+  specifierIndex: ReadonlyMap<string, readonly string[]>,
+): boolean {
+  const packages = ownPackagesOnDisk(root);
+  if (packages.size === 0) return false;
+  const inside = (directory: string, file: string): boolean =>
+    directory === "." || file === directory || file.startsWith(`${directory}/`);
+  const relevant = new Map(
+    [...packages].filter(([, pkg]) =>
+      seeds.some((seed) => inside(pkg.directory, seed)),
+    ),
+  );
+  if (relevant.size === 0) return false;
+  const resolver = getRuntimeModuleResolver();
+  const resolved = new ResolutionCache();
+  for (const [file, specs] of specifierIndex) {
+    for (const specifier of specs) {
+      const pkg = relevant.get(packageNameOfSpecifier(specifier));
+      if (pkg === undefined) continue;
+      const rel = resolved.resolve(resolver, resolve(root, file), specifier);
+      if (ownImportLacksSourceEdge(pkg, specifier, rel)) return true;
+    }
+  }
+  return false;
+}
+
 function buildFilePlan(
   root: string,
   databasePath: string,
@@ -301,6 +341,12 @@ function buildFilePlan(
       // importers (and the run's own scan would never see them).
       const goneMatcher =
         goneSet.size > 0 ? createGonePathMatcher(root, goneSet) : undefined;
+      let diskSpecifiers: ReadonlyMap<string, readonly string[]> | undefined;
+      const specifiers = (): ReadonlyMap<string, readonly string[]> =>
+        (diskSpecifiers ??= scanImportSpecifiers(
+          root,
+          collectFiles(runtimeIndexContext()),
+        ));
       const scope = plan?.scope ?? "neighbours";
       if (scope !== "neighbours") {
         if (db !== undefined) {
@@ -318,16 +364,12 @@ function buildFilePlan(
           // The reverse walk the recipe performs is a prefilter-and-resolve
           // step repeated per hop; without persisted edges it runs on disk.
           const depth = planDepth(plan, params);
-          const specifiers = scanImportSpecifiers(
-            root,
-            collectFiles(runtimeIndexContext()),
-          );
           reverseResolverClosure(
             root,
             files,
             walkSeeds,
             depth,
-            specifiers,
+            specifiers(),
             goneSet,
             goneMatcher,
           );
@@ -346,7 +388,7 @@ function buildFilePlan(
           root,
           files,
           walkSeeds,
-          scanImportSpecifiers(root, collectFiles(runtimeIndexContext())),
+          specifiers(),
           goneSet,
           goneMatcher,
         );
@@ -355,16 +397,15 @@ function buildFilePlan(
         // The index-backed branches never consulted the matcher: ask it
         // about every specifier on disk so an unmappable one widens the plan
         // instead of silently scoping the importer out.
-        const specifiers = scanImportSpecifiers(
-          root,
-          collectFiles(runtimeIndexContext()),
-        );
-        for (const [file, specs] of specifiers) {
+        for (const [file, specs] of specifiers()) {
           for (const specifier of specs)
             goneMatcher.matchingAnchor(file, specifier);
         }
       }
-      if (goneMatcher !== undefined && goneMatcher.unmappable.length > 0) {
+      if (
+        (goneMatcher !== undefined && goneMatcher.unmappable.length > 0) ||
+        hasOwnPackageGap(root, walkSeeds, specifiers())
+      ) {
         return fullPlan(
           "file",
           "unresolved-imports",

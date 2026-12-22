@@ -1,4 +1,5 @@
-import { join, posix } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, posix, resolve } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { resolveModuleSpecifier } from "../resolver";
@@ -13,13 +14,14 @@ export interface ModuleValue {
 
 export type ModuleLookup = ReturnType<typeof createModuleLookup>;
 
-interface OwnPackage {
+/** A project package: its root-relative directory (`"."` at the root). */
+export interface OwnPackage {
   directory: string;
   exports: unknown;
 }
 
 /** The project's own packages: imports of them may not resolve without a build. */
-function ownPackages(
+export function ownPackages(
   db: CodemapDatabase,
   reader: SourceReader,
 ): Map<string, OwnPackage> {
@@ -43,6 +45,125 @@ function ownPackages(
     }
   }
   return packages;
+}
+
+const ownPackagesOnDiskCache = new Map<string, Map<string, OwnPackage>>();
+
+/**
+ * The same own-package map from disk, for callers planning before any index
+ * exists. Walks the tree once per root (skipping `node_modules`/`.git`);
+ * package.json files are strict JSON, so no JSONC handling is needed.
+ */
+export function ownPackagesOnDisk(
+  projectRoot: string,
+): Map<string, OwnPackage> {
+  const cached = ownPackagesOnDiskCache.get(projectRoot);
+  if (cached !== undefined) return cached;
+  const packages = new Map<string, OwnPackage>();
+  const stack: Array<{ abs: string; rel: string }> = [
+    { abs: projectRoot, rel: "." },
+  ];
+  while (stack.length > 0) {
+    const { abs, rel } = stack.pop() as { abs: string; rel: string };
+    let entries: Array<{ name: string; isDirectory(): boolean }>;
+    try {
+      entries = readdirSync(abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const childRel = rel === "." ? entry.name : `${rel}/${entry.name}`;
+      if (entry.name === "package.json" && !entry.isDirectory()) {
+        try {
+          const manifest: unknown = JSON.parse(
+            readFileSync(join(abs, entry.name), "utf8"),
+          );
+          if (
+            typeof manifest === "object" &&
+            manifest !== null &&
+            typeof Reflect.get(manifest, "name") === "string"
+          ) {
+            packages.set(Reflect.get(manifest, "name") as string, {
+              directory: rel,
+              exports: Reflect.get(manifest, "exports"),
+            });
+          }
+        } catch {
+          // An unreadable manifest is not a package anyone can import.
+        }
+      } else if (
+        entry.isDirectory() &&
+        entry.name !== "node_modules" &&
+        entry.name !== ".git"
+      ) {
+        stack.push({ abs: resolve(abs, entry.name), rel: childRel });
+      }
+    }
+  }
+  ownPackagesOnDiskCache.set(projectRoot, packages);
+  return packages;
+}
+
+/** First path segments that mark build output rather than source. */
+const BUILD_OUTPUT_SEGMENTS: ReadonlySet<string> = new Set([
+  "dist",
+  "build",
+  "out",
+]);
+
+/**
+ * `true` when `subpath` (`"."`, `"./v4"`, …) is a real entry of the package:
+ * named by `exports` (exact, pattern, or top-level conditions), or the
+ * package root of a `main`-only package. A specifier naming no entry is a
+ * broken import, not a build-output gap.
+ */
+function ownPackageHasEntry(pkg: OwnPackage, subpath: string): boolean {
+  const exp = pkg.exports;
+  if (exp === undefined || exp === null) return subpath === ".";
+  if (typeof exp === "string" || Array.isArray(exp)) return subpath === ".";
+  if (typeof exp !== "object") return false;
+  const record = exp as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (!keys.some((key) => key.startsWith("."))) return subpath === ".";
+  if (subpath in record) return true;
+  return keys.some((pattern) => {
+    const star = pattern.indexOf("*");
+    if (star === -1) return false;
+    const prefix = pattern.slice(0, star);
+    const suffix = pattern.slice(star + 1);
+    return subpath.startsWith(prefix) && subpath.endsWith(suffix);
+  });
+}
+
+/**
+ * `true` when an import of an own package does not reach its source: it is
+ * unresolved (while naming a real entry), resolves outside the package (a
+ * `node_modules` copy or link), or resolves to build output (`dist/…`)
+ * instead of source.
+ */
+export function ownImportLacksSourceEdge(
+  pkg: OwnPackage,
+  specifier: string,
+  resolvedPath: string | null,
+): boolean {
+  if (resolvedPath === null) {
+    const name = packageNameOfSpecifier(specifier);
+    return ownPackageHasEntry(pkg, `.${specifier.slice(name.length)}`);
+  }
+  const rel =
+    pkg.directory === "."
+      ? resolvedPath
+      : resolvedPath.startsWith(`${pkg.directory}/`)
+        ? resolvedPath.slice(pkg.directory.length + 1)
+        : null;
+  if (rel === null) return true;
+  if (rel === "node_modules" || rel.startsWith("node_modules/")) return true;
+  return BUILD_OUTPUT_SEGMENTS.has(rel.split("/")[0] ?? "");
+}
+
+/** Package name a bare specifier belongs to: `@scope/name` or one segment. */
+export function packageNameOfSpecifier(specifier: string): string {
+  return specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
 }
 
 /** Every file an entry of a package's `exports` names, for any condition. */
