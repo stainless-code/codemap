@@ -35,6 +35,7 @@ export interface PerfRow {
   base: number | null;
   current: number;
   verdict: "ok" | "REGRESS";
+  reason?: "clones_skipped" | "db_missing";
 }
 
 function fastest(reports: IndexPerformanceReport[], phase: Phase): number {
@@ -96,15 +97,61 @@ export function evaluatePerf(
     samples.clonesOn.some((report) => report.clones_ms <= 0)
   ) {
     clonesTimeRow.verdict = "REGRESS";
+    clonesTimeRow.reason = "clones_skipped";
   }
-  rows.push(
-    clonesTimeRow,
-    ratioRow(
-      "clones_db_ratio",
-      samples.clonesOnDbBytes,
-      samples.clonesOffDbBytes,
-      limits.clonesDbRatioMax,
-    ),
+  const clonesDbRow = ratioRow(
+    "clones_db_ratio",
+    samples.clonesOnDbBytes,
+    samples.clonesOffDbBytes,
+    limits.clonesDbRatioMax,
   );
+  if (
+    samples.clonesOnDbBytes.length === 0 ||
+    samples.clonesOffDbBytes.length === 0 ||
+    samples.clonesOnDbBytes.some((bytes) => bytes <= 0) ||
+    samples.clonesOffDbBytes.some((bytes) => bytes <= 0)
+  ) {
+    clonesDbRow.verdict = "REGRESS";
+    clonesDbRow.reason = "db_missing";
+  }
+  rows.push(clonesTimeRow, clonesDbRow);
   return { rows, passed: rows.every((row) => row.verdict === "ok") };
+}
+
+export function failureAdvice(rows: PerfRow[]): string[] {
+  const failed = rows.filter((row) => row.verdict === "REGRESS");
+  const lines: string[] = [];
+  if (failed.some((row) => row.reason === "clones_skipped")) {
+    lines.push(
+      "The clone pass did not run in at least one clones-on run (clones_ms was 0 or missing).",
+    );
+  }
+  if (failed.some((row) => row.reason === "db_missing")) {
+    lines.push(
+      "No database file was found in at least one clones run (index.db size was 0 or missing).",
+    );
+  }
+  if (
+    failed.some(
+      (row) =>
+        (row.phase === "clones_time_ratio" ||
+          row.phase === "clones_db_ratio") &&
+        !row.reason,
+    )
+  ) {
+    lines.push(
+      "For the clones ratio rows, moving the base does not help: make the clone pass cheaper, or change the limit in scripts/check-perf-baseline.ts and docs/benchmark.md.",
+    );
+  }
+  if (
+    failed.some(
+      (row) =>
+        row.phase !== "clones_time_ratio" && row.phase !== "clones_db_ratio",
+    )
+  ) {
+    lines.push(
+      "If the slowdown is intentional, merge it, then run `bun run check:perf-baseline:update` on main.",
+    );
+  }
+  return lines;
 }

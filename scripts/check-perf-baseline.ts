@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import type { IndexPerformanceReport } from "../src/application/types";
-import { evaluatePerf } from "./perf-gate";
+import { evaluatePerf, failureAdvice } from "./perf-gate";
 import type { PerfRow, PerfSamples } from "./perf-gate";
 
 function setting(name: string, fallback: number): number {
@@ -221,8 +221,14 @@ function printRatioRows(rows: PerfRow[]): void {
       row.phase === "clones_time_ratio"
         ? LIMITS.clonesTimeRatioMax
         : LIMITS.clonesDbRatioMax;
+    const note =
+      row.reason === "clones_skipped"
+        ? " (clone pass did not run)"
+        : row.reason === "db_missing"
+          ? " (no database file)"
+          : "";
     console.log(
-      `  ${row.phase.padEnd(17)} ${String(row.current).padStart(5)}×  (limit ${limit}×)  ${row.verdict}`,
+      `  ${row.phase.padEnd(17)} ${String(row.current).padStart(5)}×  (limit ${limit}×)  ${row.verdict}${note}`,
     );
   }
 }
@@ -286,13 +292,8 @@ function main(): void {
   );
 
   if (!passed) {
-    const ratioFailed = ratioRows.some((row) => row.verdict === "REGRESS");
     console.error(
-      `\nRegression detected. Fail.\n${
-        ratioFailed
-          ? "For the clones ratio rows, moving the base does not help: make the clone pass cheaper, or change the limit in scripts/check-perf-baseline.ts and docs/benchmark.md."
-          : "If the slowdown is intentional, merge it, then run `bun run check:perf-baseline:update` on main."
-      }`,
+      `\nRegression detected. Fail.\n${failureAdvice(rows).join("\n")}`,
     );
     process.exit(1);
   }
