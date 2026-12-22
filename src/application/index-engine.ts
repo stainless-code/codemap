@@ -81,7 +81,6 @@ import {
 } from "./bindings-engine";
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
-import { previewDerivedFileChurn } from "./churn-ingest";
 import {
   cacheCloneTokenStream,
   persistCloneDetection,
@@ -177,19 +176,6 @@ function persistTierSubstrate(
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length) insertDecorators(db, relPath, data.decorators);
   if (data.jsdocTags?.length) insertJsdocTags(db, relPath, data.jsdocTags);
-}
-
-/**
- * A full rebuild stopped before `dropAll()` because the legacy `file_churn`
- * rows it found cannot be proven recomputable by Git. The index is untouched,
- * so the message (built by `legacyChurnRefusalMessage`) is the whole recovery
- * path: `--discard-legacy-churn` and re-ingest, or make Git answer again.
- */
-export class LegacyChurnRefusalError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "LegacyChurnRefusalError";
-  }
 }
 
 /** Cap for Git plumbing output (a 100k-file tree is ~5 MB of NUL-separated paths). */
@@ -869,7 +855,7 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
-    /** `--discard-legacy-churn`: drop legacy pre-#380 churn rows instead of stopping. */
+    /** `--discard-legacy-churn`: drop pre-#380 churn rows the refresh cannot rewrite. */
     discardLegacyChurn?: boolean;
   },
   context = runtimeIndexContext(),
@@ -896,23 +882,9 @@ export async function indexFiles(
     // describes. Refreshing re-creates the resolver factories, which re-reads
     // those files.
     resolver.refreshModuleResolution();
-    // A rebuild drops `file_churn`, so decide provenance first, before any
-    // `dropAll()`. A v41 index with `source` is exact (manual rows only). A
-    // legacy index without the column is never classified: the rebuild stops
-    // unless the derived refresh it runs produces a row for every legacy path,
-    // and `--discard-legacy-churn` is the explicit opt-out that drops them.
-    const adoption = adoptLegacyIngestedChurn(db, {
-      derivedPaths: () =>
-        previewDerivedFileChurn(db, {
-          projectRoot: config.root,
-          churnFile: config.churn.file,
-          halfLifeDays: config.churn.halfLifeDays,
-          since: config.churn.since,
-        }),
+    adoptLegacyIngestedChurn(db, {
       discardLegacyChurn: options?.discardLegacyChurn === true,
     });
-    // Nothing has been dropped yet, so refusing here leaves the index intact.
-    if (!adoption.ok) throw new LegacyChurnRefusalError(adoption.error);
     dropAll(db);
     createTables(db);
     db.run("PRAGMA synchronous = OFF");

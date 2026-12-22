@@ -1,20 +1,21 @@
 import { Database } from "bun:sqlite";
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * End-to-end CLI coverage for the pre-#380 churn upgrade (#380): the opt-out has
- * to reach the `--files` route, and the auto-index path behind `codemap query`
- * has to print the recovery message instead of a stack trace.
- *
- * Every fixture is a non-Git project, so no pass can recompute a legacy row —
- * the state the refusal exists for.
+ * End-to-end CLI coverage for upgrading an index that predates churn
+ * provenance: no command may stop for it, and no churn may vanish silently.
  */
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
 let bunBin: string | null = null;
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
 
 beforeAll(() => {
   bunBin = Bun.which("bun");
@@ -31,6 +32,7 @@ async function runCli(
 ): Promise<{ exitCode: number; out: string; err: string }> {
   const proc = Bun.spawn([bunBin as string, indexTs, "--root", root, ...args], {
     cwd: repoRoot,
+    env: process.env,
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
@@ -41,85 +43,131 @@ async function runCli(
   return { exitCode, out, err };
 }
 
-/** Fresh non-Git project with `a.ts` and `manual.ts`, indexed by the CLI. */
-async function legacyProject(
-  name: string,
-): Promise<{ root: string; cleanup: () => void }> {
-  const root = mkdtempSync(join(tmpdir(), `codemap-${name}-`));
+interface ChurnRow {
+  file_path: string;
+  commit_count: number;
+  source: string;
+}
+
+function git(root: string, ...args: string[]): void {
+  const proc = Bun.spawnSync(
+    ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+    { cwd: root, env: process.env },
+  );
+  if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
+}
+
+function project(): string {
+  const root = mkdtempSync(join(tmpdir(), "codemap-legacy-churn-"));
+  roots.push(root);
   writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
-  writeFileSync(join(root, "manual.ts"), "export const m = 1;\n");
-  const built = await runCli(root, ["--full"]);
-  if (built.exitCode !== 0) {
-    throw new Error(`fixture index failed: ${built.err}`);
-  }
-  // Pre-#380 state: no provenance column, one hand-ingested row nothing can
-  // recompute, and an index version old enough that the next pass rebuilds.
+  writeFileSync(join(root, ".gitignore"), ".codemap/\n");
+  return root;
+}
+
+/** Give the index the churn shape 0.11.7 writes: schema 40, no `source`. */
+function ageIndex(root: string): void {
   const db = new Database(join(root, ".codemap", "index.db"));
   try {
-    db.run("DELETE FROM file_churn");
     db.run("ALTER TABLE file_churn DROP COLUMN source");
-    db.run(
-      "INSERT INTO file_churn (file_path, commit_count, weighted_commits, lines_added, lines_removed, last_commit_at, churn_trend, computed_at) VALUES ('manual.ts', 42, 40.5, 7, 2, NULL, NULL, '2026-06-10T00:00:00Z')",
-    );
+    db.run("DROP TABLE file_churn_ingest");
+    db.run("DROP TABLE file_churn_legacy");
     db.run("UPDATE meta SET value = '40' WHERE key = 'schema_version'");
   } finally {
     db.close();
   }
-  return {
-    root,
-    cleanup: () => rmSync(root, { recursive: true, force: true }),
-  };
 }
 
-function churnRows(root: string): Array<{ file_path: string }> {
-  const db = new Database(join(root, ".codemap", "index.db"), {
-    readonly: true,
-  });
+/** Indexed on `feat`, which adds `d.ts`, then switched back to `main`. */
+async function switchedBranch(): Promise<string> {
+  const root = project();
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "init");
+  git(root, "checkout", "-qb", "feat");
+  writeFileSync(join(root, "d.ts"), "export const d = 1;\n");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "d");
+  expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+  ageIndex(root);
+  git(root, "checkout", "-q", "main");
+  return root;
+}
+
+/** A project without Git whose only churn value was ingested by hand. */
+async function ingestedByHand(): Promise<string> {
+  const root = project();
+  writeFileSync(
+    join(root, "churn.json"),
+    '[{"file_path":"a.ts","commit_count":42,"weighted_commits":40}]',
+  );
+  expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+  expect((await runCli(root, ["ingest-churn", "churn.json"])).exitCode).toBe(0);
+  ageIndex(root);
+  return root;
+}
+
+function churnRows(root: string): ChurnRow[] {
+  const db = new Database(join(root, ".codemap", "index.db"));
   try {
     return db
-      .query("SELECT file_path FROM file_churn ORDER BY file_path")
-      .all() as Array<{ file_path: string }>;
+      .query<ChurnRow, []>(
+        "SELECT file_path, commit_count, source FROM file_churn ORDER BY file_path",
+      )
+      .all();
   } finally {
     db.close();
   }
 }
 
-describe("legacy churn upgrade on the CLI surface", () => {
-  it("--discard-legacy-churn applies to a --files run that upgrades to a rebuild", async () => {
-    const { root, cleanup } = await legacyProject("legacy-files");
-    try {
-      const refused = await runCli(root, ["--files", "a.ts"]);
-      expect(refused.exitCode).toBe(1);
-      expect(refused.err).toContain("codemap --full --discard-legacy-churn");
-      // Stopped before dropping anything.
-      expect(churnRows(root)).toEqual([{ file_path: "manual.ts" }]);
+const keptLine = "[churn] Kept 1 churn row from the older index";
 
-      const discarded = await runCli(root, [
-        "--files",
-        "a.ts",
-        "--discard-legacy-churn",
+describe("legacy churn upgrade on the CLI surface", () => {
+  it.each([
+    [
+      "query",
+      ["query", "--json", "SELECT path FROM files WHERE path = 'd.ts'"],
+    ],
+    ["affected", ["affected", "a.ts", "--json"]],
+    ["rename", ["rename", "a", "b", "--dry-run", "--json"]],
+    ["index", []],
+    ["--full", ["--full"]],
+    ["--files", ["--files", "a.ts"]],
+  ])(
+    "%s works after a branch switch",
+    async (_name, args) => {
+      const root = await switchedBranch();
+      const result = await runCli(root, args);
+      expect(result.err).toContain(keptLine);
+      expect(result.exitCode).toBe(0);
+      expect(churnRows(root)).toEqual([
+        { file_path: "a.ts", commit_count: 1, source: "git" },
       ]);
-      expect(discarded.exitCode).toBe(0);
-      expect(churnRows(root)).toEqual([]);
-    } finally {
-      cleanup();
-    }
+
+      const again = await runCli(root, args);
+      expect(again.exitCode).toBe(0);
+      expect(again.err).not.toContain(keptLine);
+    },
+    120_000,
+  );
+
+  it("keeps a value ingested by hand and says so", async () => {
+    const root = await ingestedByHand();
+    const result = await runCli(root, ["query", "--json", "SELECT 1 AS one"]);
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.out)).toEqual([{ one: 1 }]);
+    expect(result.err).toContain(keptLine);
+    expect(churnRows(root)).toEqual([
+      { file_path: "a.ts", commit_count: 42, source: "manual" },
+    ]);
   }, 120_000);
 
-  it("codemap query reports the refusal as a recovery message, not a stack trace", async () => {
-    const { root, cleanup } = await legacyProject("legacy-query");
-    try {
-      const result = await runCli(root, ["query", "SELECT 1"]);
-      expect(result.exitCode).toBe(1);
-      // The whole recovery path, on one line.
-      expect(result.err).toContain("codemap --full --discard-legacy-churn");
-      expect(result.err).toContain("codemap ingest-churn <your file>");
-      expect(result.err).not.toContain("\n    at ");
-      expect(result.err).not.toContain("LegacyChurnRefusalError");
-      // Nothing was dropped by the refused auto-index.
-      expect(churnRows(root)).toEqual([{ file_path: "manual.ts" }]);
-    } finally {
-      cleanup();
-    }
+  it("--discard-legacy-churn applies to a --files run that upgrades to a rebuild", async () => {
+    const root = await ingestedByHand();
+    const args = ["--files", "a.ts", "--discard-legacy-churn"];
+    const result = await runCli(root, args);
+    expect(result.exitCode).toBe(0);
+    expect(result.err).not.toContain(keptLine);
+    expect(churnRows(root)).toEqual([]);
   }, 120_000);
 });
