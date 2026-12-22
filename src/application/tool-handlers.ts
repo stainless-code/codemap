@@ -24,6 +24,7 @@ import {
   deleteQueryBaseline,
   listQueryBaselines,
   openDb,
+  openReadonlyDb,
   upsertQueryBaseline,
 } from "../db";
 import { getFilesChangedSince } from "../git-changed";
@@ -1212,7 +1213,7 @@ export async function handleImpact(args: ImpactArgs): Promise<ToolResult> {
     // The walk reads edges the scoped plans may never have written for the rest
     // of the tree, so a blast radius over a partial index is not an answer.
     const payload = await withCompleteIndex("codemap impact", () => {
-      const db = openDb();
+      const db = openReadonlyDb();
       try {
         const inPath =
           args.in !== undefined && args.in.length > 0
