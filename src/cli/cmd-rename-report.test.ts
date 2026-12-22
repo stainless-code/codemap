@@ -432,6 +432,24 @@ describe("codemap rename lists what it leaves alone", () => {
     ).toEqual([1, 2, 5, 7, 8, 9, 10, 11].map((line) => `use.ts:${line}`));
   });
 
+  it("a string that names a member of a module object", async () => {
+    expect(
+      await renameAndList(
+        {
+          "a.ts": fnLib,
+          "use.ts": [
+            'import * as L from "./a";',
+            'vi.spyOn(L, "fn");',
+            'console.log("fn");',
+            'vi.spyOn({ fn: 1 }, "fn");',
+            "",
+          ].join("\n"),
+        },
+        scoped,
+      ),
+    ).toEqual(["use.ts:2"]);
+  });
+
   it("later uses of a name taken from a dynamic import", async () => {
     expect(
       await renameAndList(
@@ -632,6 +650,79 @@ describe("codemap rename lists what it leaves alone", () => {
       ),
     ).toEqual([]);
   });
+
+  for (const [layout, manifest] of [
+    [
+      "a custom condition",
+      { exports: { ".": { acme: "./src/index.ts", default: "./dist/i.js" } } },
+    ],
+    ["one source file", { exports: "./src/index.ts" }],
+    ["a build that is missing", { exports: "./dist/index.js" }],
+    [
+      "two source files",
+      { exports: { ".": { a: "./src/index.ts", b: "./src/size.ts" } } },
+    ],
+    ["a pattern", { exports: { ".": "./src/index.ts", "./*": "./src/*.ts" } }],
+    ["main only", { main: "./src/index.ts" }],
+  ] as const) {
+    it(`named imports of an own package whose manifest names ${layout}`, async () => {
+      expect(
+        await renameAndList(
+          {
+            "package.json": '{ "name": "root", "private": true }\n',
+            "packages/common/package.json": JSON.stringify({
+              name: "@acme/common",
+              ...manifest,
+            }),
+            "packages/common/src/index.ts": 'export * from "./size";\n',
+            "packages/common/src/size.ts": fnLib,
+            "packages/common/src/own.ts":
+              'import { fn } from "./size";\nfn();\n',
+            "packages/other/package.json": JSON.stringify({
+              name: "@acme/other",
+              ...manifest,
+            }),
+            "packages/other/src/index.ts": "export const fn = 1;\n",
+            "packages/app/package.json": '{ "name": "@acme/app" }\n',
+            "packages/app/src/a.ts": [
+              'import { fn } from "@acme/common";',
+              "fn();",
+              "export const x = { fn };",
+              "export function inner(fn: number) {",
+              "  return fn;",
+              "}",
+              "",
+            ].join("\n"),
+            "packages/app/src/alias.ts":
+              'import { fn as size } from "@acme/common";\nsize();\n',
+            "packages/app/src/named.ts": 'export { fn } from "@acme/common";\n',
+            "packages/app/src/star.ts": 'export * from "@acme/common";\n',
+            "packages/app/src/through.ts":
+              'import { fn } from "./star";\nimport { fn as g } from "./named";\nfn(); g();\n',
+            "packages/app/src/unrelated.ts":
+              'import { fn } from "@acme/other";\nimport * as O from "@acme/other";\nfn; O.fn;\n',
+          },
+          ["fn", "go", "--define-in", "packages/common/src/size.ts"],
+        ),
+      ).toEqual(
+        [
+          "a.ts:1",
+          "a.ts:2",
+          "a.ts:3",
+          "alias.ts:1",
+          "named.ts:1",
+          "through.ts:1",
+          "through.ts:2",
+          "through.ts:3",
+        ].map((place) => `packages/app/src/${place}`),
+      );
+      expect(
+        project.read(["packages/common/src/own.ts"])[
+          "packages/common/src/own.ts"
+        ],
+      ).toBe('import { go } from "./size";\ngo();\n');
+    });
+  }
 
   it("only what an unbuilt package entry can hold", async () => {
     expect(

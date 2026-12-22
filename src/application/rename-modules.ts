@@ -7,6 +7,8 @@ import type { SourceReader } from "./rename-source";
 /** A module object: its indexed file, or null when it is ours but unresolved. */
 export interface ModuleValue {
   file: string | null;
+  /** Folder of the own package it belongs to, when only the package is known. */
+  packageDirectory?: string;
 }
 
 export type ModuleLookup = ReturnType<typeof createModuleLookup>;
@@ -72,10 +74,27 @@ export function createModuleLookup(
       typeof exports === "object" && exports !== null
         ? Reflect.get(exports, subpath)
         : undefined;
-    const target = exportedFiles(entry ?? (subpath === "." ? exports : null))
-      .map((path) => posix.join(directory, path))
-      .find((path) => indexed.get(path));
-    return { file: target ?? null };
+    const targets = new Set(
+      exportedFiles(entry ?? (subpath === "." ? exports : null))
+        .map((path) => posix.join(directory, path))
+        .filter((path) => indexed.get(path)),
+    );
+    const [target] = targets;
+    return target !== undefined && targets.size === 1
+      ? { file: target }
+      : { file: null, packageDirectory: directory };
+  };
+
+  /** Folder of the named package a file belongs to. */
+  const packageOf = (file: string): string | undefined => {
+    packages ??= ownPackages(db, reader);
+    const directories = new Set(
+      [...packages.values()].map(({ directory }) => directory),
+    );
+    for (let at = posix.dirname(file); ; at = posix.dirname(at)) {
+      if (directories.has(at)) return at;
+      if (at === "." || at === "/") return undefined;
+    }
   };
 
   const resolve = (
@@ -88,7 +107,7 @@ export function createModuleLookup(
     return file?.includes("node_modules/") ? undefined : unresolved(source);
   };
 
-  return { resolve, unresolved };
+  return { resolve, unresolved, packageOf };
 }
 
 /** Names under which some file exports a whole module, like `export * as core`. */
@@ -109,33 +128,71 @@ export function namespaceExportNames(db: CodemapDatabase): Set<string> {
   );
 }
 
+interface Exposure {
+  files: Set<string>;
+  /** Whether a load of this module can lead to the definition. */
+  leadsTo: (value: ModuleValue) => boolean;
+}
+
 /** Files that hand on something of the definition files, through any barrel. */
 function filesThatExpose(
   db: CodemapDatabase,
   definitionFiles: ReadonlySet<string>,
-): Set<string> {
+  { packageOf }: ModuleLookup,
+  moduleOf: (load: Omit<Load, "file_path">) => ModuleValue | undefined,
+): Exposure {
+  const packageKey = (directory: string) => `package:${directory}`;
   const barrels = new Map<string, string[]>();
-  for (const { target, file_path } of db
-    .query<{ target: string; file_path: string }>(
-      `SELECT re_export_resolved_path AS target, file_path FROM exports
-       WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL
+  for (const { file_path, ...load } of db
+    .query<Load>(
+      `SELECT file_path, re_export_source AS source,
+              re_export_resolved_path AS resolved_path FROM exports
+       WHERE is_re_export = 1 AND re_export_source IS NOT NULL
        UNION
-       SELECT i.resolved_path, e.file_path FROM exports e
+       SELECT e.file_path, i.source, i.resolved_path FROM exports e
        JOIN import_specifiers s ON s.file_path = e.file_path AND s.kind = 'namespace'
          AND s.local_name = COALESCE(e.re_export_imported_name, e.name)
        JOIN imports i ON i.id = s.import_id
-       WHERE e.is_re_export = 0 AND i.resolved_path IS NOT NULL`,
+       WHERE e.is_re_export = 0`,
     )
     .all()) {
+    const value = moduleOf(load);
+    const target =
+      value?.file ??
+      (value?.packageDirectory === undefined
+        ? undefined
+        : packageKey(value.packageDirectory));
+    if (target === undefined) continue;
     const files = barrels.get(target);
     if (files) files.push(file_path);
     else barrels.set(target, [file_path]);
   }
-  const exposed = new Set(definitionFiles);
-  for (const file of exposed) {
-    for (const barrel of barrels.get(file) ?? []) exposed.add(barrel);
+  const files = new Set(definitionFiles);
+  const packages = new Set<string>();
+  for (const file of files) {
+    const directory = packageOf(file);
+    const targets = [file];
+    if (directory !== undefined && !packages.has(directory)) {
+      packages.add(directory);
+      targets.push(packageKey(directory));
+    }
+    for (const target of targets) {
+      for (const barrel of barrels.get(target) ?? []) files.add(barrel);
+    }
   }
-  return exposed;
+  return {
+    files,
+    leadsTo: ({ file, packageDirectory }) =>
+      file === null
+        ? packageDirectory === undefined || packages.has(packageDirectory)
+        : files.has(file),
+  };
+}
+
+interface Load {
+  file_path: string;
+  source: string;
+  resolved_path: string | null;
 }
 
 /**
@@ -147,21 +204,21 @@ export function moduleObjectFiles(
   oldName: string,
   namespaceNames: ReadonlySet<string>,
   definitionFiles: ReadonlySet<string>,
-  { unresolved }: ModuleLookup,
+  lookup: ModuleLookup,
 ): Map<string, boolean> {
-  const exposed = filesThatExpose(db, definitionFiles);
+  const moduleOf = ({ source, resolved_path }: Omit<Load, "file_path">) =>
+    resolved_path === null
+      ? lookup.unresolved(source)
+      : { file: resolved_path };
+  const exposed = filesThatExpose(db, definitionFiles, lookup, moduleOf);
   const files = new Map<string, boolean>();
-  interface Load {
-    file_path: string;
-    source: string;
-    resolved_path: string | null;
-  }
   const addLoads = (loads: Load[]) => {
-    for (const { file_path, source, resolved_path } of loads) {
+    for (const { file_path, ...load } of loads) {
       if (files.get(file_path)) continue;
-      const target = resolved_path ?? unresolved(source)?.file;
-      if (target === null) files.set(file_path, false);
-      else if (target && exposed.has(target)) files.set(file_path, true);
+      const value = moduleOf(load);
+      if (value && exposed.leadsTo(value)) {
+        files.set(file_path, value.file !== null);
+      }
     }
   };
   const addFiles = (rows: { file_path: string }[]) => {
@@ -194,14 +251,34 @@ export function moduleObjectFiles(
     `SELECT DISTINCT file_path FROM "references"
      WHERE name = ? AND unindexed_scope_local_id IS NOT NULL`,
   );
-  for (const name of [...namespaceNames, oldName]) {
-    addLoads(
-      importsOf
-        .all(name)
-        .filter((load) => name !== oldName || load.resolved_path === null),
-    );
+  for (const name of namespaceNames) {
+    addLoads(importsOf.all(name));
     addFiles(importTypes.all(name));
   }
+  addFiles(importTypes.all(oldName));
+  // The recipe follows an import only over links that the index resolved.
+  const linked = filesThatExpose(
+    db,
+    definitionFiles,
+    lookup,
+    ({ resolved_path }) =>
+      resolved_path === null ? undefined : { file: resolved_path },
+  );
+  addLoads(
+    [
+      ...importsOf.all(oldName),
+      ...db
+        .query<Load>(
+          `SELECT file_path, re_export_source AS source,
+                  re_export_resolved_path AS resolved_path
+           FROM exports WHERE is_re_export = 1 AND re_export_imported_name = ?`,
+        )
+        .all(oldName),
+    ].filter(
+      ({ resolved_path }) =>
+        resolved_path === null || !linked.files.has(resolved_path),
+    ),
+  );
   addFiles(
     db
       .query<{ file_path: string }>(
