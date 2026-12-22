@@ -35,17 +35,28 @@ function runsFromProjectNodeModules(root: string): boolean {
   const spellings = (path: string): string[] => {
     let real = resolve(path);
     try {
-      real = realpathSync(path);
+      real = realpathSync.native(path);
     } catch {}
     return [...new Set([resolve(path), real])];
   };
+  const fold = (p: string): string =>
+    process.platform === "win32" ? p.toLowerCase() : p;
   for (const spelling of spellings(entry)) {
     const parts = spelling.split(sep);
-    const idx = parts.indexOf("node_modules");
+    const idx = parts.findIndex((seg) =>
+      process.platform === "win32"
+        ? seg.toLowerCase() === "node_modules"
+        : seg === "node_modules",
+    );
     if (idx === -1) continue;
-    const owner = parts.slice(0, idx).join(sep) || sep;
+    const owner = fold(parts.slice(0, idx).join(sep) || sep);
     for (const r of spellings(root)) {
-      if (owner === r || r.startsWith(owner + sep) || owner.startsWith(r + sep))
+      const foldedRoot = fold(r);
+      if (
+        owner === foldedRoot ||
+        foldedRoot.startsWith(owner + sep) ||
+        owner.startsWith(foldedRoot + sep)
+      )
         return true;
     }
   }

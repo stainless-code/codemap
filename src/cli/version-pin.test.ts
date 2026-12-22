@@ -10,6 +10,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -478,7 +479,7 @@ describe("codemap version pin", () => {
       entry,
     });
     expect(res.exitCode, res.err).toBe(0);
-    expect(res.out.trim()).toBe(realVersion);
+    expect(res.out.trim(), `root=${project} entry=${entry}`).toBe(realVersion);
   }, 30000);
 
   it("hoisted node_modules above the root runs itself; a global-style install does not", async () => {
@@ -498,7 +499,9 @@ describe("codemap version pin", () => {
       entry: hoisted,
     });
     expect(hoistedRun.exitCode, hoistedRun.err).toBe(0);
-    expect(hoistedRun.out.trim()).toBe(realVersion);
+    expect(hoistedRun.out.trim(), `root=${pkg} entry=${hoisted}`).toBe(
+      realVersion,
+    );
 
     const globalDir = tmp("codemap-pin-global-");
     const globalEntry = writeShim(
@@ -519,6 +522,71 @@ describe("codemap version pin", () => {
     expect(globalRun.exitCode, globalRun.err).toBe(0);
     expect(globalRun.out.trim()).toBe(pinVersion);
   }, 60000);
+
+  it.skipIf(process.platform !== "win32")(
+    "node_modules entry differing only in case runs itself (win32)",
+    async () => {
+      const project = makeProject(pinVersion);
+      const cache = tmp("codemap-pin-cache-");
+      seedCache(cache, pinVersion);
+      const entry = writeShim(
+        join(project, "node_modules", "@stainless-code", "codemap", "dist"),
+      );
+      const altRoot = project.toUpperCase();
+      const altEntry = entry.toUpperCase();
+      expect(altRoot === project, `root=${altRoot} entry=${altEntry}`).toBe(
+        false,
+      );
+      const res = await runCli(["--version"], {
+        cwd: altRoot,
+        env: cliEnv(cacheEnv(cache)),
+        entry: altEntry,
+      });
+      expect(
+        res.exitCode,
+        `root=${altRoot} entry=${altEntry} err=${res.err}`,
+      ).toBe(0);
+      expect(res.out.trim(), `root=${altRoot} entry=${altEntry}`).toBe(
+        realVersion,
+      );
+    },
+    30000,
+  );
+
+  posixIt(
+    "root reached through a symlink runs itself",
+    async () => {
+      const project = makeProject(pinVersion);
+      const cache = tmp("codemap-pin-cache-");
+      seedCache(cache, pinVersion);
+      writeShim(
+        join(project, "node_modules", "@stainless-code", "codemap", "dist"),
+      );
+      const alias = join(tmp("codemap-pin-alias-"), "link");
+      symlinkSync(project, alias, "dir");
+      const aliasEntry = join(
+        alias,
+        "node_modules",
+        "@stainless-code",
+        "codemap",
+        "dist",
+        "index.mjs",
+      );
+      const res = await runCli(["--root", alias, "--version"], {
+        cwd: tmp("codemap-pin-elsewhere-"),
+        env: cliEnv(cacheEnv(cache)),
+        entry: aliasEntry,
+      });
+      expect(
+        res.exitCode,
+        `root=${alias} entry=${aliasEntry} err=${res.err}`,
+      ).toBe(0);
+      expect(res.out.trim(), `root=${alias} entry=${aliasEntry}`).toBe(
+        realVersion,
+      );
+    },
+    30000,
+  );
 
   it("fetches a missing pinned version once, then needs no network", async () => {
     const project = makeProject(pinVersion);
