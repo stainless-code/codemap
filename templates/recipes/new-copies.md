@@ -13,7 +13,8 @@ actions:
     description: "Newly copied blocks from an introduced gate. Open the copied span and the other copy it matches; extract a shared helper when the duplication is real rather than incidental."
 ---
 
-Copied code blocks: one row per copied span with the place of another copy. Columns are `file_path`, `line_start`, `line_end`, `another_file_path`, `another_line_start`, `another_line_end`, and `copied_tokens` (the span length in code tokens). Empty when clone detection is off, which is the default: turn it on with `clones: { enabled: true }` or `--with-clones`. TS/JS only today. At most 500 rows are returned.
+Copied blocks: one row per copied span, with the place of another copy and its token count.
+Columns are `file_path`, `line_start`, `line_end`, `another_file_path`, `another_line_start`, `another_line_end`, and `copied_tokens` (the span length in code tokens). Empty when clone detection is off, which is the default: turn it on with `clones: { enabled: true }` or `--with-clones`. TS/JS only today. At most 500 rows are returned.
 
 ```bash
 codemap query --recipe new-copies
