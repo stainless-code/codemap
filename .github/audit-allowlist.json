@@ -70,5 +70,11 @@
     "reason": "Static docs build via Blume astro. Runtime zod is patched to 4.6.7; docs copy at 4.1.11 is build-time only. No src or published tarball reach.",
     "expires": "2027-03-02",
     "package": "zod"
+  },
+  {
+    "id": "GHSA-42h4-gpjh-8xhf",
+    "reason": "Docs build-time only via Blume epub-gen-memory, node-html-parser and astro svgo. The fix is only in domutils 4, which they don't accept. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "domutils"
   }
 ]
