@@ -215,7 +215,7 @@ function Invoke-CodemapInstaller {
     if ($Install -match '^[A-Za-z]:[\\/]?$' -or $Install -eq '\' -or $Install -eq '/') { throw 'refusing to install into a volume root' }
     if (-not [System.IO.Path]::IsPathRooted($Install)) { throw "CODEMAP_INSTALL must be an absolute path (got $Install)" }
     if (@($Install -split '[\\/]') -contains '..') { throw "CODEMAP_INSTALL must not contain .. (got $Install)" }
-    $Install = [System.IO.Path]::GetFullPath($Install)
+    $Install = $Install.Replace('/', '\')
     $Install = $Install.TrimEnd('\', '/')
     $ReceiptPath = Join-Path $Install '.codemap-installer'
     $ShimPath = Join-Path $Install $Binary

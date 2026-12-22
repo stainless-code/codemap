@@ -5,7 +5,7 @@ $repoRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $installer = Join-Path (Join-Path $repoRoot 'scripts') 'install.ps1'
 $archive = (Resolve-Path "$env:RUNNER_TEMP/standalone/codemap_*_windows_amd64.zip").Path
 & $installer -Archive $archive
-$install = $env:CODEMAP_INSTALL
+$install = $env:CODEMAP_INSTALL.Replace('/', '\')
 $codemap = Join-Path $install 'codemap.cmd'
 if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains $install) { throw 'user PATH missing the install folder' }
 $version = ((& $codemap --version) -join "`n").Trim()
