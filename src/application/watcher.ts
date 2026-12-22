@@ -1,11 +1,15 @@
-import { extname, relative, resolve, sep } from "node:path";
+import { lstatSync } from "node:fs";
+import { extname, join, relative, resolve, sep } from "node:path";
 
 import chokidar from "chokidar";
 import type { FSWatcher } from "chokidar";
 
 import { closeDb, openDb } from "../db";
+import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
+import { hasIndexTables } from "./index-coverage";
 import { hasUsableIndex } from "./index-guard";
+import { createNativeBackend } from "./native-watch-backend";
 import {
   rebuildOutdatedIndex,
   refreshStaleIndex,
@@ -19,8 +23,10 @@ import { STATE_DIR_DEFAULT } from "./state-dir";
  * every CLI / MCP / HTTP query reads live data without a per-request
  * reindex prelude. See [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage).
  *
- * **Layering:** chokidar is the only file-watcher backend (pure JS;
- * works identically on Bun + Node, no per-runtime branching). All other
+ * **Layering:** two file-watcher backends. macOS and Windows watch the whole
+ * tree with one system handle (`native-watch-backend.ts`); chokidar serves the
+ * other systems. On macOS chokidar keeps one file open per watched file, and a
+ * process with more than 10,240 open files can't start `git`. All other
  * pieces (debouncer, path filter, lifecycle) are pure transport-
  * agnostic helpers that the CLI shell + `serve --watch` / `mcp --watch`
  * embeds wrap.
@@ -78,19 +84,7 @@ export function shouldIndexPath(
   recipesPrefix: string = DEFAULT_RECIPES_WATCH_PREFIX,
 ): boolean {
   if (relPath === "" || relPath === ".") return false;
-  // Path-segment scan: bail if any segment is excluded. Hand-rolled (no
-  // .split('/')) so we don't allocate per call — watcher fires on every
-  // unrelated edit, this hot-loops.
-  let start = 0;
-  for (let i = 0; i <= relPath.length; i++) {
-    const ch = i < relPath.length ? relPath.charCodeAt(i) : 0;
-    if (ch === 47 /* / */ || ch === 92 /* \\ */ || i === relPath.length) {
-      if (i > start && excludeDirNames.has(relPath.slice(start, i))) {
-        return false;
-      }
-      start = i + 1;
-    }
-  }
+  if (hasExcludedSegment(relPath, excludeDirNames)) return false;
   // Check extension last (cheaper bail above).
   const ext = extname(relPath);
   if (INDEXED_EXTENSIONS.has(ext)) return true;
@@ -99,6 +93,40 @@ export function shouldIndexPath(
     return true;
   }
   return false;
+}
+
+// Path-segment scan, hand-rolled (no .split('/')) so we don't allocate per
+// call — watcher fires on every unrelated edit, this hot-loops.
+function hasExcludedSegment(
+  relPath: string,
+  excludeDirNames: ReadonlySet<string>,
+): boolean {
+  let start = 0;
+  for (let i = 0; i <= relPath.length; i++) {
+    const ch = i < relPath.length ? relPath.charCodeAt(i) : 0;
+    if (ch === 47 /* / */ || ch === 92 /* \\ */ || i === relPath.length) {
+      if (i > start && excludeDirNames.has(relPath.slice(start, i))) {
+        return true;
+      }
+      start = i + 1;
+    }
+  }
+  return false;
+}
+
+const ALWAYS_IGNORED = new Set(["node_modules", ".git"]);
+
+/** Files and folders no backend has to look into. */
+export function createWatchIgnore(
+  excludeDirNames: ReadonlySet<string>,
+  recipesPrefix: string,
+): (relPath: string) => boolean {
+  const statePrefix = recipesPrefix.replace(/recipes\/$/, "");
+  return (relPath) =>
+    hasExcludedSegment(relPath, ALWAYS_IGNORED) ||
+    hasExcludedSegment(relPath, excludeDirNames) ||
+    (relPath.startsWith(statePrefix) &&
+      !`${relPath}/`.startsWith(recipesPrefix));
 }
 
 /**
@@ -287,12 +315,59 @@ export function createPrimeIndex(opts: {
   };
 }
 
+/** For more files, check the whole project: a server does that in its child process. */
+const WHOLE_PROJECT_FILES = 500;
+
+/** The files among `paths`, and the indexed ones at or below every other path. */
+function resolveChangedFiles(paths: ReadonlySet<string>): string[] {
+  const root = getProjectRoot();
+  const files = new Set<string>();
+  const trees: string[] = [];
+  for (const path of paths) {
+    if (isExistingFile(join(root, path))) files.add(path);
+    else trees.push(path);
+  }
+  if (trees.length === 0) return [...files];
+  const db = openDb();
+  try {
+    if (hasIndexTables(db)) {
+      for (const path of trees) {
+        for (const file of indexedFilesAt(db, path)) files.add(file);
+      }
+    }
+  } finally {
+    closeDb(db);
+  }
+  return [...files];
+}
+
+function isExistingFile(path: string): boolean {
+  try {
+    return !lstatSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function indexedFilesAt(db: CodemapDatabase, path: string): string[] {
+  const rows =
+    path === ""
+      ? db.query<{ path: string }>("SELECT path FROM files").all()
+      : db
+          .query<{ path: string }>(
+            "SELECT path FROM files WHERE path = ? OR (path > ? AND path < ?)",
+          )
+          // "0" is the character after "/".
+          .all(path, `${path}/`, `${path}0`);
+  return rows.map((row) => row.path);
+}
+
 /**
  * Standard onChange callback every embedder uses (cmd-watch, serve
  * --watch, mcp --watch): open DB, run targeted reindex on the changed
- * paths, log a one-line status to stderr unless `quiet`. Errors are
- * caught + logged so a transient parse failure doesn't kill the watch
- * loop.
+ * paths or check the whole project, log a one-line status to stderr unless
+ * `quiet`. Errors are caught + logged so a transient parse failure doesn't
+ * kill the watch loop.
  */
 export function createReindexOnChange(opts: {
   quiet: boolean;
@@ -304,24 +379,29 @@ export function createReindexOnChange(opts: {
     if (serverMayNotBuild("any")) return;
     const t0 = performance.now();
     try {
-      // Only a server has to: its targeted run would turn into a full rebuild
-      // and block every request.
-      if (!(isServerIndexing() && (await rebuildOutdatedIndex()))) {
-        const db = openDb();
-        try {
-          await runCodemapIndex(db, {
-            mode: "files",
-            files: [...paths],
-            quiet: true,
-          });
-        } finally {
-          closeDb(db);
+      let what = "checked the whole project";
+      const checkAll = paths.has("") || paths.size > WHOLE_PROJECT_FILES;
+      if (checkAll && !serverMayNotBuild("full")) {
+        await refreshStaleIndex();
+      } else {
+        const files = resolveChangedFiles(paths);
+        if (files.length === 0) return;
+        what = `reindex ${files.length} file(s)`;
+        // Only a server has to: its targeted run would turn into a full rebuild
+        // and block every request.
+        if (!(isServerIndexing() && (await rebuildOutdatedIndex()))) {
+          const db = openDb();
+          try {
+            await runCodemapIndex(db, { mode: "files", files, quiet: true });
+          } finally {
+            closeDb(db);
+          }
         }
       }
       if (!opts.quiet) {
         const ms = Math.round(performance.now() - t0);
         // eslint-disable-next-line no-console -- intentional batch-status log on stderr
-        console.error(`${prefix}: reindex ${paths.size} file(s) in ${ms}ms`);
+        console.error(`${prefix}: ${what} in ${ms}ms`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -336,7 +416,11 @@ export interface WatchLoopOpts {
   root: string;
   /** `getExcludeDirNames()` — passed in so the engine doesn't reach into runtime state. */
   excludeDirNames: ReadonlySet<string>;
-  /** Coalesced reindex callback. Path set is project-relative POSIX. */
+  /**
+   * Coalesced reindex callback. Path set is project-relative POSIX. For a path
+   * that is a folder, or is gone, anything at or below it may have changed;
+   * `""` is the whole project.
+   */
   onChange: (paths: ReadonlySet<string>) => void | Promise<void>;
   /**
    * Project-root-relative POSIX prefix for `<state-dir>/recipes/` file
@@ -362,16 +446,19 @@ export interface WatchLoopOpts {
   backend?: WatchBackend;
 }
 
+/** `tree`: anything at or below the path may have changed or be gone. */
+export type WatchEventKind = "add" | "change" | "unlink" | "tree";
+
 /**
  * Backend abstraction so tests can drive the engine without spinning up
  * real filesystem watches (which are flaky in CI containers and would
  * pull chokidar into every test boot).
  */
 export interface WatchBackend {
-  /** Start watching `root`; emit `path` (absolute) on `add` / `change` / `unlink`. */
+  /** Start watching `root`; emit `path` (absolute) on every {@link WatchEventKind}. */
   start(opts: {
     root: string;
-    onEvent: (kind: "add" | "change" | "unlink", absPath: string) => void;
+    onEvent: (kind: WatchEventKind, absPath: string) => void;
     onError: (err: Error) => void;
   }): void;
   /** Async to mirror chokidar's `.close()`. */
@@ -393,7 +480,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
 } {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const recipesPrefix = opts.recipesWatchPrefix ?? DEFAULT_RECIPES_WATCH_PREFIX;
-  const stateDirRel = recipesPrefix.replace(/\/recipes\/$/, "");
+  const isIgnored = createWatchIgnore(opts.excludeDirNames, recipesPrefix);
 
   // Track in-flight onChange so stop() can drain. Serialise rather than
   // overlap — concurrent reindexes against the same DB are pointless and
@@ -421,25 +508,45 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   }, debounceMs);
   watchDebouncer = debouncer;
 
-  const backend: WatchBackend =
-    opts.backend ?? createChokidarBackend({ recipesPrefix, stateDirRel });
+  const createBackend =
+    process.platform === "darwin" || process.platform === "win32"
+      ? createNativeBackend
+      : createChokidarBackend;
+  const backend: WatchBackend = opts.backend ?? createBackend(isIgnored);
 
+  let failed = false;
+  const fail = (err: Error): void => {
+    // Backend dying mid-flight = we're no longer keeping the index
+    // live. Clear the flag so handleAudit re-enables its prelude
+    // until the embedder restarts the watcher (or process exits).
+    // CodeRabbit caught this on PR #47.
+    watchActive = false;
+    if (failed) return;
+    failed = true;
+    // eslint-disable-next-line no-console -- intentional: watcher errors must surface
+    console.error(
+      `codemap watch: the file watcher failed: ${err.message}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again.`,
+    );
+  };
+  let saidCheckAll = false;
   backend.start({
     root: opts.root,
-    onEvent: (_kind, absPath) => {
+    onEvent: (kind, absPath) => {
       const rel = toRelativePosix(opts.root, absPath);
-      if (!shouldIndexPath(rel, opts.excludeDirNames, recipesPrefix)) return;
-      debouncer.trigger(rel);
+      if (rel === "" && kind === "tree" && !saidCheckAll) {
+        saidCheckAll = true;
+        // eslint-disable-next-line no-console -- intentional: say why the whole project is checked
+        console.error(
+          "codemap watch: the system may not have reported every change, so codemap checks the whole project.",
+        );
+      }
+      const isRelevant =
+        kind === "tree"
+          ? !isIgnored(rel)
+          : shouldIndexPath(rel, opts.excludeDirNames, recipesPrefix);
+      if (isRelevant) debouncer.trigger(rel);
     },
-    onError: (err) => {
-      // Backend dying mid-flight = we're no longer keeping the index
-      // live. Clear the flag so handleAudit re-enables its prelude
-      // until the embedder restarts the watcher (or process exits).
-      // CodeRabbit caught this on PR #47.
-      watchActive = false;
-      // eslint-disable-next-line no-console -- intentional: watcher errors must surface
-      console.error(`codemap watch: backend error — ${err.message}`);
-    },
+    onError: fail,
   });
 
   // Priming: only flip the active flag AFTER the optional catch-up
@@ -450,14 +557,14 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   let stopped = false;
   let primingDone: Promise<void>;
   if (opts.onPrime === undefined) {
-    watchActive = true;
+    watchActive = !failed;
     primingDone = Promise.resolve();
   } else {
     primingDone = (async () => {
       watchPrimeInFlight = true;
       try {
         await opts.onPrime!();
-        if (!stopped) watchActive = true;
+        if (!stopped && !failed) watchActive = true;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console -- intentional: prime errors must surface
@@ -494,8 +601,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       // Drain in-flight onChange (the just-fired batch + any prior
       // ones still re-indexing).
       await inFlight;
-      // chokidar closes one watcher per file, 40 s for 6,000 files. A server
-      // that is about to exit leaves that to the operating system.
+      // chokidar closes its watchers one by one. A server that is about to
+      // exit leaves that to the operating system.
       if (serverStopSignal()?.aborted !== true) await backend.stop();
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
@@ -518,14 +625,13 @@ function toRelativePosix(root: string, absPath: string): string {
 }
 
 /**
- * Production backend: chokidar v5 with `awaitWriteFinish` (chunked-
- * write detection — handles editors that write large files in chunks)
+ * Backend for Linux and other systems: chokidar v5 with `awaitWriteFinish`
+ * (chunked-write detection — handles editors that write large files in chunks)
  * and `atomic` (mv-replace editors don't trigger spurious unlink+add).
  */
-function createChokidarBackend(opts: {
-  recipesPrefix: string;
-  stateDirRel: string;
-}): WatchBackend {
+function createChokidarBackend(
+  isIgnored: (relPath: string) => boolean,
+): WatchBackend {
   let watcher: FSWatcher | undefined;
   return {
     start({ root, onEvent, onError }) {
@@ -537,31 +643,7 @@ function createChokidarBackend(opts: {
         // shorter window since codemap reindex is cheap on a single
         // file and we'd rather react quickly.
         awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 },
-        // Glob ignore — the watcher fires on every fs event under root,
-        // even paths the indexer doesn't care about. Filter at the
-        // backend layer so the JS-side filter (`shouldIndexPath`) only
-        // sees plausible candidates.
-        ignored: (path, stats) => {
-          if (stats === undefined) return false; // dir not yet stat'd
-          if (!stats.isFile()) return false;
-          const rel = toRelativePosix(root, path);
-          if (rel.startsWith(opts.recipesPrefix)) return false;
-          if (
-            rel.includes("/node_modules/") ||
-            rel.includes("/.git/") ||
-            rel.startsWith("node_modules/") ||
-            rel.startsWith(".git/")
-          ) {
-            return true;
-          }
-          if (
-            rel.startsWith(`${opts.stateDirRel}/`) ||
-            rel === opts.stateDirRel
-          ) {
-            return true;
-          }
-          return false;
-        },
+        ignored: (path) => isIgnored(toRelativePosix(root, path)),
       });
       watcher.on("add", (p) => onEvent("add", p));
       watcher.on("change", (p) => onEvent("change", p));
