@@ -22,6 +22,7 @@ import { CLONE_TOKEN_VERSION } from "../extractors/clone-tokens";
 const META_CLONES_SETTINGS_KEY = "clones_settings";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
+import { readGitTree } from "./git-tree";
 import {
   META_COVERAGE_STATE,
   beginPartialCoverage,
@@ -664,14 +665,18 @@ async function runCodemapIndexBody(
   const wantPerformance = options.performance === true;
 
   const needsSchemaRebuild = schemaNeedsRebuild(db);
-  const commit = options.commit ?? getCurrentCommit(config.root);
+  const tree =
+    mode === "incremental" && !needsSchemaRebuild && !context.fromArchive
+      ? readGitTree(config)
+      : undefined;
+  const commit = options.commit ?? tree?.head ?? getCurrentCommit(config.root);
   const head = context.fromArchive ? "" : commit;
   // The resolver and the persisted fingerprint must describe the same inputs,
   // in that order: snapshot first, then let the shared resolver rebuild its
   // factories from that snapshot. An edit made while this run parses then
   // leaves the old snapshot behind — stale on the next check — instead of
   // certifying resolution that used the new config as fresh.
-  const resolverInputs = computeResolverInputFingerprint(config);
+  const resolverInputs = computeResolverInputFingerprint(config, tree);
   const fingerprint = computeIndexFingerprint(config, head, resolverInputs);
   context.resolver.syncResolverInputs(resolverInputs);
   let previous: ReturnType<typeof readIndexFingerprint>;
@@ -786,7 +791,7 @@ async function runCodemapIndexBody(
       }
     } else {
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
-      const diff = getChangedFiles(db, config);
+      const diff = getChangedFiles(db, config, tree);
       if (diff) {
         warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {

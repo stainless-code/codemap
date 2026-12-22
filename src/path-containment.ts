@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import type { Stats } from "node:fs";
 import {
   basename,
   dirname,
@@ -224,4 +225,48 @@ export function resolvePathWithinRoot(
     return null;
   }
   return resolve(root, relativePath);
+}
+
+/**
+ * `lstat` of a normalized project-relative path; `null` when it is missing,
+ * unreadable, or reached through a symbolic link. `safeDirs` remembers
+ * link-free directories for the length of one run.
+ */
+export function indexablePathStat(
+  root: string,
+  relPath: string,
+  safeDirs: Set<string>,
+): Stats | null {
+  if (relPath === "" || isAbsolute(relPath) || relPath.startsWith("/")) {
+    return null;
+  }
+  const parts = relPath.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    return null;
+  }
+  let current = "";
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    const rel = current === "" ? part : `${current}/${part}`;
+    const last = i === parts.length - 1;
+    if (!last && safeDirs.has(rel)) {
+      current = rel;
+      continue;
+    }
+    let stat: Stats;
+    try {
+      stat = lstatSync(join(root, rel)) as Stats;
+    } catch {
+      return null;
+    }
+    if (stat.isSymbolicLink()) return null;
+    if (!last) {
+      if (!stat.isDirectory()) return null;
+      safeDirs.add(rel);
+    } else {
+      return stat;
+    }
+    current = rel;
+  }
+  return null;
 }
