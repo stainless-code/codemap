@@ -38,7 +38,7 @@ One platform (linux-x64) goes end-to-end before the matrix: build artifact → u
 ### Architecture
 
 ```text
-release CI (tag @stainless-code/codemap@X.Y.Z)
+release.yml (push to main, only after the npm publish)
   → build per-target archive (launcher + lib/: Node, dist, templates, node_modules)
   → GitHub Release assets + checksums.txt
 install.sh / install.ps1
@@ -49,7 +49,7 @@ consumer
 
 ### Tracer bullet (slice 1)
 
-Linux x64 tarball + `install.sh` + manual release asset on one tag; document checksum verify. macOS arm64 + Windows in slice 2. PowerShell installer in slice 3.
+Linux x64 archive, attached by the release workflow, + `install.sh`. macOS arm64 + Windows in slice 2. PowerShell installer in slice 3.
 
 ### Out of scope (v1)
 
@@ -103,7 +103,7 @@ Measured on darwin-arm64 with codemap 0.11.7. Both routes gave the same row coun
 1. ~~**Archive build**~~ — done, see Progress.
 2. **`scripts/install.sh`** — `OS`/`ARCH` detect, `curl -fsSL`, checksum, `install -m 755`, `PATH` hint.
 3. **`scripts/install.ps1`** — Windows equivalent.
-4. **Release workflow extension** — matrix build job on tag; upload assets + `checksums.txt`.
+4. ~~**Release workflow, linux-x64**~~ — done: after a publish, `release.yml` builds, smoke-tests and attaches the archive. A build matrix follows with the other platforms (#310).
 5. **Root `README.md`** — curl one-liner (consumer surface; no implementation paths).
 6. **Smoke test** — fresh container runs `curl | sh` then `codemap --version` + `codemap query --recipe files-hashes --json` on a tiny fixture.
 7. **Docs** — `packaging.md` § Shell installer; `architecture.md` one line under Distribution if warranted.
@@ -120,8 +120,6 @@ scripts/standalone/smoke.sh /tmp/codemap-out/codemap_*.tar.gz
 # Install script
 curl -fsSL ./scripts/install.sh | CODEMAP_INSTALL_DIR=~/.local sh
 codemap --version
-
-# Release workflow dry-run on fork (tag push triggers asset build)
 ```
 
 Use a clean Linux x64 container (or `docker run`) for end-to-end `curl | sh` — host dev machine may mask missing native `.node` deps. Use an x64 host: under `qemu` user emulation Node aborts after indexing with workers (`uv__io_poll` assertion), with or without this archive.
