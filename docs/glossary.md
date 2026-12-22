@@ -384,7 +384,7 @@ One row per JSX attribute on a `jsx_elements` row. `value_kind` in `{string, exp
 
 ### `jsx_elements` (table)
 
-One row per JSX element or fragment in `.tsx`/`.jsx` files. `parent_element_id` linked in a per-file post-insert pass. `is_fragment = 1` for `<>…</>`. Powers `find-jsx-usages`.
+One row per JSX element or fragment in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX. `parent_element_id` linked in a per-file post-insert pass. `is_fragment = 1` for `<>…</>`. Powers `find-jsx-usages`.
 
 ---
 
@@ -468,7 +468,7 @@ TS shape returned by parse workers and built up by language adapters. Header (`r
 
 ### parse error
 
-A syntax diagnostic returned by a parser, or a failure thrown during parsing. Stored in `parse_errors` per file; `index_freshness.parse_error_files` counts affected files. A file may retain extracted symbols alongside diagnostics.
+A syntax diagnostic returned by a parser, or a failure thrown during parsing. Stored in `parse_errors` per file; `index_freshness.parse_error_files` counts affected files. A file may retain extracted symbols alongside diagnostics. A file that cannot be read at all is not a parse error: it stays out of the index and the run warns about it once.
 
 ### parser
 

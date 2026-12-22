@@ -1,3 +1,4 @@
+import { unsupportedNodeMessage } from "../sqlite-db.js";
 import {
   isOutcomeAlias,
   printOutcomeAliasHelp,
@@ -17,6 +18,15 @@ import { emitJsonError } from "./emit-tool-result.js";
  * pulling in the indexer, parser, and workers.
  */
 export async function main(): Promise<void> {
+  const nodeProblem = unsupportedNodeMessage(
+    process.versions.node ?? "",
+    process.versions.bun !== undefined || typeof Bun !== "undefined",
+  );
+  if (nodeProblem !== null) {
+    console.error(nodeProblem);
+    process.exit(1);
+  }
+
   const argv = process.argv.slice(2);
   const {
     root,
