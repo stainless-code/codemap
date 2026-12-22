@@ -187,6 +187,15 @@ describe("populateWorktree + lookupCacheEntry", () => {
     expect(hit?.dbPath).toBe((populated as { dbPath: string }).dbPath);
   });
 
+  it("doesn't reuse a base that another index version cached", async () => {
+    // What codemap 0.11.7 (schema 40) leaves behind: no version in the name.
+    const old = join(projectRoot, ".codemap/audit-cache", baseSha, ".codemap");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(join(old, "index.db"), "");
+
+    expect(lookupCacheEntry(baseSha, { projectRoot })).toBeUndefined();
+  });
+
   it("cache entry is a plain tree — no `.git` artifact and no registered worktree", async () => {
     const populated = await populateWorktree({
       projectRoot,
