@@ -1266,12 +1266,21 @@ export async function indexFiles(
   };
 }
 
+/**
+ * These queries bind one parameter per file, and SQLite allows 32,766. With
+ * more files than this, resolving all calls gives the same rows.
+ */
+const MAX_CALL_SCOPE_FILES = 30_000;
+
 /** Purge stale heuristics, resolve AST `calls`, optionally re-synthesize. */
 export function runCallResolveAndSynthesis(
   db: CodemapDatabase,
   filePaths?: string[],
   heuristicCalls = getHeuristicCallsEnabled(),
 ): void {
+  if (filePaths && filePaths.length > MAX_CALL_SCOPE_FILES) {
+    filePaths = undefined;
+  }
   if (heuristicCalls) {
     deleteHeuristicCalls(db, filePaths);
     resolveCalls(db, filePaths ? { filePaths } : undefined);

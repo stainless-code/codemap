@@ -31,30 +31,40 @@ it.each(runtimes)(
       expect(run.exitCode, run.stderr.toString()).toBe(0);
       const db = new Database(join(root, ".codemap", "index.db"));
       try {
-        return db
-          .query(
-            `SELECT COUNT(*) AS bindings, COUNT(s.id) AS resolved, COUNT(DISTINCT r.file_path) AS files
+        return [
+          `SELECT r.file_path, r.line_start, r.column_start, b.resolution_kind, s.file_path, s.name
            FROM bindings b JOIN "references" r ON r.id = b.reference_id
-           LEFT JOIN symbols s ON s.id = b.resolved_symbol_id AND s.name = r.name`,
-          )
-          .get() as { bindings: number; resolved: number; files: number };
+           LEFT JOIN symbols s ON s.id = b.resolved_symbol_id ORDER BY 1, 2, 3`,
+          `SELECT c.file_path, c.caller_scope, c.callee_name, s.file_path, s.name
+           FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id ORDER BY 1, 2, 3`,
+          `SELECT h.child_file_path, h.child_name, h.base_file_path, s.name
+           FROM type_heritage h LEFT JOIN symbols s ON s.id = h.base_symbol_id ORDER BY 1, 2`,
+        ].map((sql) => {
+          const rows = db.query(sql).values();
+          return { count: rows.length, hash: Bun.hash(JSON.stringify(rows)) };
+        });
       } finally {
         db.close();
       }
     };
     try {
-      writeFileSync(join(root, "shared.ts"), "export const x = 1;\n");
+      writeFileSync(
+        join(root, "shared.ts"),
+        "export const x = 1;\nexport function run() {}\nexport class Base {}\n",
+      );
       const uses = Array(400).fill("x").join(",");
       for (let i = 0; i < 400; i++) {
         writeFileSync(
           join(root, `f${i}.ts`),
-          `import { x } from "./shared";\nexport const a${i} = [${uses}];\n`,
+          `import { Base, run, x } from "./shared";\nexport const a${i} = [${uses}];\nexport class C${i} extends Base {}\nrun();\n`,
         );
       }
       index("--full");
       appendFileSync(join(root, "shared.ts"), "// changed\n");
       const incremental = index();
-      expect(incremental.bindings).toBeGreaterThan(160_000);
+      expect(incremental[0]!.count).toBeGreaterThan(160_000);
+      expect(incremental[1]!.count).toBe(400);
+      expect(incremental[2]!.count).toBe(400);
       expect(incremental).toEqual(index("--full"));
     } finally {
       rmSync(root, { recursive: true, force: true });

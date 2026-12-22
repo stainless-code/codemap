@@ -129,4 +129,16 @@ describe("runCallResolveAndSynthesis", () => {
       closeDb(db);
     }
   });
+
+  it("takes more files than SQLite allows parameters", () => {
+    initCodemap(resolveCodemapConfig("/tmp/codemap-run-call-resolve-many", {}));
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      const paths = Array.from({ length: 300_000 }, (_, i) => `src/${i}.ts`);
+      expect(() => runCallResolveAndSynthesis(db, paths)).not.toThrow();
+    } finally {
+      closeDb(db);
+    }
+  });
 });
