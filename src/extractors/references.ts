@@ -36,6 +36,7 @@ export const referencesExtractor: TierExtractor = {
     const lookupSpaces = new Map<number, "type" | "value">();
     const shorthandStarts = new Set<number>();
     const otherModuleNames = new Set<number>();
+    const qualifiers = new Set<number>();
     const unindexed = trackUnindexedNames(ctx);
 
     // Oxc represents the entity name of extends/implements as an expression.
@@ -44,7 +45,9 @@ export const referencesExtractor: TierExtractor = {
       while (root.type === "MemberExpression" && !root.computed) {
         root = root.object;
       }
-      if (root.type === "Identifier") lookupSpaces.set(root.start, "type");
+      if (root.type !== "Identifier") return;
+      lookupSpaces.set(root.start, "type");
+      if (root !== expression) qualifiers.add(root.start);
     }
     // `suppressRead` only on simple `=` — compound `+=` etc. read first.
     function markPatternWrites(
@@ -124,6 +127,7 @@ export const referencesExtractor: TierExtractor = {
         unindexed_scope_local_id: otherModuleNames.has(start)
           ? scopes.currentLexicalId()
           : unindexed.scopeOf(name, kind === "type" ? "type" : "value"),
+        is_qualifier: qualifiers.has(start) ? 1 : 0,
       });
     }
 
@@ -341,6 +345,7 @@ export const referencesExtractor: TierExtractor = {
         if (suppressedReads.has(node.right.start)) return;
         if (node.left?.type === "Identifier") {
           suppressedReads.add(node.left.start);
+          qualifiers.add(node.left.start);
           pushRef(
             node.left.name,
             node.left.start,
