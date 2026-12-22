@@ -385,7 +385,11 @@ describe("affected summary over MCP and HTTP", () => {
       const [prefix, summary] = mcp.at(-1)!.split("\n");
       expect(prefix).toBe("@codemap/affected_summary");
       expect(JSON.parse(summary!)).toEqual(cli.summary);
-      expect(JSON.parse(http.summary!)).toEqual(cli.summary);
+      const { anchors, ...cliCoverage } = cli.summary.coverage;
+      expect(JSON.parse(http.summary!)).toEqual({
+        ...cli.summary,
+        coverage: { ...cliCoverage, anchor_count: anchors.length },
+      });
     }
   }, 60_000);
 });
