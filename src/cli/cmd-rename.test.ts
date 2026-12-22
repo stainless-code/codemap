@@ -267,6 +267,96 @@ describe("codemap rename edits only the renamed symbol", () => {
     });
   });
 
+  it("tells a type from a value with the same name", async () => {
+    await expectRename({
+      before: {
+        "a.ts": [
+          "export interface Box<Out> { m(Out: number): Out; n: Out }",
+          "export type F<Out> = (Out: number) => Out;",
+          "export type G<Out> = { new (Out: Out): Out; [Out: string]: Out };",
+          "export type H<Out> = (Out: Out) => typeof Out;",
+          "export function f<Out>(x: Out) { return function Out(): Out { return x } }",
+          "export abstract class C<Out> { abstract m(Out: number): Out }",
+          "",
+        ].join("\n"),
+      },
+      args: ["Out", "Res", "--kind", "type-param"],
+      after: {
+        "a.ts": [
+          "export interface Box<Res> { m(Out: number): Res; n: Res }",
+          "export type F<Res> = (Out: number) => Res;",
+          "export type G<Res> = { new (Out: Res): Res; [Out: string]: Res };",
+          "export type H<Res> = (Out: Res) => typeof Out;",
+          "export function f<Res>(x: Res) { return function Out(): Res { return x } }",
+          "export abstract class C<Res> { abstract m(Out: number): Res }",
+          "",
+        ].join("\n"),
+      },
+    });
+  });
+
+  it("renames a local, not the function expression named like it", async () => {
+    const inner = [
+      "  const g = [1].map(function fn(n: number): unknown { return n ? fn : 0 });",
+      "  const h = function fn(n: number): unknown { return n ? fn : 0 };",
+      "  function deep() { return [2].map(function fn() { return fn }); }",
+    ];
+    await expectRename({
+      before: {
+        "a.ts": [
+          "export function outer() {",
+          "  const fn = 1;",
+          ...inner,
+          "  return [fn, g, h, deep];",
+          "}",
+          "",
+        ].join("\n"),
+      },
+      args: ["fn", "go"],
+      after: {
+        "a.ts": [
+          "export function outer() {",
+          "  const go = 1;",
+          ...inner,
+          "  return [go, g, h, deep];",
+          "}",
+          "",
+        ].join("\n"),
+      },
+    });
+  });
+
+  it("leaves parameters named like an import", async () => {
+    const own = [
+      "export const x = [1].map(function (fn) { return fn });",
+      "export const y = { set v(fn: number) { Object.assign(this, { fn }) } };",
+      "",
+    ].join("\n");
+    await expectRename({
+      before: {
+        "a.ts": "export function fn() {}\n",
+        "b.ts": `import { fn } from "./a";\nfn();\n${own}`,
+      },
+      args: ["fn", "go", "--define-in", "a.ts"],
+      after: {
+        "a.ts": "export function go() {}\n",
+        "b.ts": `import { go } from "./a";\ngo();\n${own}`,
+      },
+    });
+  });
+
+  it("leaves barrels and their consumers when re-exports are off", async () => {
+    await expectRename({
+      before: {
+        "a.ts": "export const fn = 1;\n",
+        "b.ts": 'export { fn } from "./a";\n',
+        "c.ts": 'import { fn } from "./b";\nexport const u = fn;\n',
+      },
+      args: ["--params", "old=fn,new=go,include_re_exports=false"],
+      after: { "a.ts": "export const go = 1;\n" },
+    });
+  });
+
   it("renames a loop variable", async () => {
     await expectRename({
       before: {

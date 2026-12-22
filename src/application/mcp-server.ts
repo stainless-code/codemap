@@ -31,7 +31,11 @@ import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
-import { readResource, readResourceGuarded } from "./resource-handlers";
+import {
+  decodeEscapes,
+  readResource,
+  readResourceGuarded,
+} from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import {
   createManagedWatchSession,
@@ -528,7 +532,7 @@ function registerApplyTool(server: McpServer, opts: ServerOpts): void {
     "apply",
     withToolAnnotations("apply", {
       description:
-        "Apply the diff hunks a recipe describes (one per row of {file_path, line_start, before_pattern, after_pattern}) to disk. Substrate-shaped fix executor — recipe SQL is the synthesis surface, codemap executes. Args: recipe (id), params (k=v map for parametrised recipes), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
+        "Apply the diff hunks a recipe describes (one per row of {file_path, line_start, before_pattern, after_pattern}) to disk. Substrate-shaped fix executor — recipe SQL is the synthesis surface, codemap executes. Args: recipe (id), params (k=v map for parametrised recipes), dry_run (preview only; phase-1 validates against current disk; no file is written), yes (required for the write path — non-TTY transports always need explicit consent; mutually exclusive with dry_run), force (bypass auto_fixable / apply.autoApplyRecipes gates), until_empty (fixpoint: dry-run probe → apply → reindex touched files → repeat; adds passes + terminated_by), max_passes (cap for until_empty; default 10), commit_message (git add touched files + commit after clean apply; refused before writing when a touched file has uncommitted changes). Result envelope (same shape across modes): {mode: 'dry-run'|'apply', applied: bool, files: [{file_path, rows_applied, warnings?}], conflicts: [{file_path, line_start, before_pattern, actual_at_line, reason}], summary: {files, files_modified, rows, rows_applied, conflicts, files_with_conflicts}}; fixpoint runs add passes + terminated_by ∈ {empty, cap, conflicts, complete}. Q2 (c) all-or-nothing — any conflict aborts the whole run before any file is touched.",
       inputSchema: applyArgsSchema,
     }),
     async (args) => wrapToolResult(await handleApply(args, opts.root)),
@@ -540,7 +544,7 @@ function registerApplyDiffInputTool(server: McpServer, opts: ServerOpts): void {
     "apply_diff_input",
     withToolAnnotations("apply_diff_input", {
       description:
-        "Apply a unified diff (git-style `-`/`+` hunks) to disk — same row contract and executor as `apply_rows`, but `diff_text` is parsed into diff rows (CLI twin: codemap apply --diff-input). Args: diff_text, dry_run, yes (required for writes), commit_message (optional git commit after clean apply). No recipe policy gates.",
+        "Apply a unified diff (git-style `-`/`+` hunks) to disk — same row contract and executor as `apply_rows`, but `diff_text` is parsed into diff rows (CLI twin: codemap apply --diff-input). Args: diff_text, dry_run, yes (required for writes), commit_message (optional git commit after clean apply; refused before writing when a touched file has uncommitted changes). No recipe policy gates.",
       inputSchema: applyDiffInputArgsSchema,
     }),
     async (args) => wrapToolResult(await handleApplyDiffInput(args, opts.root)),
@@ -676,36 +680,50 @@ function registerResources(server: McpServer): void {
     },
   );
 
+  const readSymbol = async (
+    uri: URL,
+    variables: { [key: string]: string | string[] },
+  ) => {
+    // The plain template also matches a query it can't split, such as `?in=`.
+    if (String(variables.name).includes("?")) {
+      return readTemplateResource(
+        uri.toString(),
+        await readResourceGuarded(uri.toString()),
+        "symbol",
+      );
+    }
+    // The SDK passes captures undecoded, and a client may send either form.
+    const name = decodeEscapes(String(variables.name));
+    const inPath =
+      variables.in === undefined
+        ? undefined
+        : decodeEscapes(String(variables.in));
+    const resourceUri =
+      inPath !== undefined && inPath.length > 0
+        ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
+        : `codemap://symbols/${encodeURIComponent(name)}`;
+    return readTemplateResource(
+      uri.toString(),
+      await readResourceGuarded(resourceUri),
+      "symbol",
+    );
+  };
+  const symbolConfig = {
+    description:
+      "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
+    mimeType: "application/json",
+  };
   server.registerResource(
     "symbol",
     new ResourceTemplate("codemap://symbols/{name}{?in}", { list: undefined }),
-    {
-      description:
-        "Symbol lookup by exact name. Returns {matches, disambiguation?} envelope. Optional `?in=<path-prefix>` filter (mirrors `show --in`). Reads live (no caching).",
-      mimeType: "application/json",
-    },
-    async (uri, variables) => {
-      const name =
-        typeof variables.name === "string"
-          ? variables.name
-          : String(variables.name);
-      const inRaw = variables.in;
-      const inPath =
-        inRaw === undefined
-          ? undefined
-          : typeof inRaw === "string"
-            ? inRaw
-            : String(inRaw);
-      const resourceUri =
-        inPath !== undefined && inPath.length > 0
-          ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`
-          : `codemap://symbols/${encodeURIComponent(name)}`;
-      return readTemplateResource(
-        uri.toString(),
-        await readResourceGuarded(resourceUri),
-        "symbol",
-      );
-    },
+    symbolConfig,
+    readSymbol,
+  );
+  server.registerResource(
+    "symbol-plain",
+    new ResourceTemplate("codemap://symbols/{name}", { list: undefined }),
+    symbolConfig,
+    readSymbol,
   );
 }
 

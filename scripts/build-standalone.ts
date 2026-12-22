@@ -96,6 +96,55 @@ export function assertSha256(
   }
 }
 
+/** Waits between download attempts: 4 tries in all. */
+export const DOWNLOAD_RETRY_DELAYS_MS = [2000, 5000, 15000] as const;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Download `url`, retrying network errors, 408/429 and 5xx responses with
+ * growing waits. Any other 4xx (including 404) fails at once — retrying
+ * cannot publish what a release does not contain.
+ */
+export async function fetchBytesWithRetry(
+  url: string,
+  fetcher: typeof fetch = fetch,
+  delaysMs: readonly number[] = DOWNLOAD_RETRY_DELAYS_MS,
+): Promise<Uint8Array> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = delaysMs[attempt];
+    try {
+      const response = await fetcher(url);
+      if (!response.ok) {
+        if (
+          (response.status >= 500 ||
+            response.status === 408 ||
+            response.status === 429) &&
+          wait !== undefined
+        ) {
+          await sleep(wait);
+          continue;
+        }
+        throw new Error(`Download failed: ${url} (HTTP ${response.status}).`);
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith("Download failed:")
+      )
+        throw error;
+      if (wait === undefined)
+        throw new Error(
+          `Download failed: ${url} (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      await sleep(wait);
+    }
+  }
+}
+
 async function addNodeRuntime(
   { nodeTarget, nodeSha256 }: { nodeTarget: string; nodeSha256: string },
   workDir: string,
@@ -105,11 +154,7 @@ async function addNodeRuntime(
   const nodeBinary = isWindows ? "node.exe" : "bin/node";
   const nodeName = `node-v${NODE_VERSION}-${nodeTarget}`;
   const url = `https://nodejs.org/dist/v${NODE_VERSION}/${nodeName}.${isWindows ? "zip" : "tar.gz"}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Download failed: ${url} (HTTP ${response.status}).`);
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await fetchBytesWithRetry(url);
   assertSha256(url, bytes, nodeSha256);
 
   const archive = join(workDir, basename(url));
@@ -137,6 +182,8 @@ async function addProductionDependencies(
   }
   const firewall = Bun.which("sfw");
   const bun = firewall ? [firewall, "bun"] : ["bun"];
+  // No retry here: a frozen-lockfile mismatch fails the same way every
+  // time, and calling it a download failure would hide that.
   await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted --filter ${packageJson.name}`.cwd(
     installDir,
   );

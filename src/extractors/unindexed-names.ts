@@ -9,8 +9,12 @@ import type {
 import { walkPattern } from "./params";
 import type { ExtractContext } from "./types";
 
-interface Frame {
-  names: Set<string>;
+interface Names {
+  values: Set<string>;
+  types: Set<string>;
+}
+
+interface Frame extends Names {
   scopeLocalId: number;
 }
 
@@ -19,34 +23,42 @@ interface Signature {
   typeParameters?: TSTypeParameterDeclaration | null;
 }
 
-function signatureNames({ params, typeParameters }: Signature): Set<string> {
-  const names = new Set<string>();
-  for (const param of params ?? []) {
-    for (const { id } of walkPattern(param)) names.add(id.name);
-  }
-  for (const { name } of typeParameters?.params ?? []) names.add(name.name);
-  return names;
+function declaredNames({
+  values = [],
+  types = [],
+}: {
+  values?: Iterable<string>;
+  types?: Iterable<string>;
+} = {}): Names {
+  return { values: new Set(values), types: new Set(types) };
+}
+
+function signatureNames({ params, typeParameters }: Signature): Names {
+  return declaredNames({
+    values: (params ?? []).flatMap((param) =>
+      [...walkPattern(param)].map(({ id }) => id.name),
+    ),
+    types: (typeParameters?.params ?? []).map(({ name }) => name.name),
+  });
 }
 
 /**
  * Names declared by nodes that get no `symbols` row: parameters of function
  * types, names of function and class expressions, enum members, `infer` and
- * mapped-type parameters. Without them a use of such a
- * name would bind to an outer symbol that happens to share it.
+ * mapped-type parameters. Without them a use of such a name would bind to an
+ * outer symbol that happens to share it. Values and types are kept apart:
+ * `m(Out: number): Out` returns the outer type `Out`.
  */
 export function trackUnindexedNames(ctx: ExtractContext): {
   handlers: VisitorObject;
   /** Scope whose declaration of `name` the index does not list, if any. */
-  scopeOf: (name: string) => number | null;
+  scopeOf: (name: string, space: "value" | "type") => number | null;
 } {
   const { scopes } = ctx;
   const frames: Frame[] = [];
 
-  const enter = (
-    names: Set<string>,
-    scopeLocalId = scopes.currentLexicalId(),
-  ) => {
-    frames.push({ names, scopeLocalId });
+  const enter = (names: Names, scopeLocalId = scopes.currentLexicalId()) => {
+    frames.push({ ...names, scopeLocalId });
   };
   const exit = () => {
     frames.pop();
@@ -57,18 +69,20 @@ export function trackUnindexedNames(ctx: ExtractContext): {
   const typeParameterNames = (node: Function) =>
     ctx.declaratorArrowScopes.has(node) ||
     (ctx.claimedScopeNodes.has(node) && node.params.length > 0)
-      ? new Set<string>()
+      ? declaredNames()
       : signatureNames({ typeParameters: node.typeParameters });
 
   const conditionals: Frame[] = [];
 
   return {
-    scopeOf: (name) =>
-      frames.findLast((frame) => frame.names.has(name))?.scopeLocalId ?? null,
+    scopeOf: (name, space) =>
+      frames.findLast((frame) =>
+        (space === "type" ? frame.types : frame.values).has(name),
+      )?.scopeLocalId ?? null,
     handlers: {
       FunctionExpression(node) {
         const names = typeParameterNames(node);
-        if (node.id) names.add(node.id.name);
+        if (node.id) names.values.add(node.id.name);
         const own = scopes.getRecorded()[scopes.currentLexicalId()];
         enter(names, own?.parent_local_id ?? 0);
       },
@@ -84,20 +98,25 @@ export function trackUnindexedNames(ctx: ExtractContext): {
       ArrowFunctionExpression(node) {
         enter(
           ctx.declaratorArrowScopes.has(node)
-            ? new Set()
+            ? declaredNames()
             : signatureNames({ typeParameters: node.typeParameters }),
         );
       },
       "ArrowFunctionExpression:exit": exit,
       ClassExpression(node: Class) {
         const names = signatureNames({ typeParameters: node.typeParameters });
-        if (node.id) names.add(node.id.name);
+        if (node.id) {
+          names.values.add(node.id.name);
+          names.types.add(node.id.name);
+        }
         enter(names);
       },
       "ClassExpression:exit": exit,
       TSDeclareFunction(node: Function) {
         enter(
-          ctx.claimedScopeNodes.has(node) ? new Set() : signatureNames(node),
+          ctx.claimedScopeNodes.has(node)
+            ? declaredNames()
+            : signatureNames(node),
         );
       },
       "TSDeclareFunction:exit": exit,
@@ -112,15 +131,17 @@ export function trackUnindexedNames(ctx: ExtractContext): {
       TSConstructSignatureDeclaration: enterSignature,
       "TSConstructSignatureDeclaration:exit": exit,
       TSIndexSignature(node) {
-        enter(new Set(node.parameters.map(({ name }) => name)));
+        enter(
+          declaredNames({ values: node.parameters.map(({ name }) => name) }),
+        );
       },
       "TSIndexSignature:exit": exit,
       TSMappedType(node) {
-        enter(new Set([node.key.name]));
+        enter(declaredNames({ types: [node.key.name] }));
       },
       "TSMappedType:exit": exit,
       TSConditionalType() {
-        enter(new Set());
+        enter(declaredNames());
         conditionals.push(frames.at(-1)!);
       },
       "TSConditionalType:exit"() {
@@ -128,14 +149,16 @@ export function trackUnindexedNames(ctx: ExtractContext): {
         exit();
       },
       TSInferType(node) {
-        conditionals.at(-1)?.names.add(node.typeParameter.name.name);
+        conditionals.at(-1)?.types.add(node.typeParameter.name.name);
       },
       TSEnumDeclaration(node) {
-        const names = new Set<string>();
-        for (const { id } of node.body.members) {
-          if (id.type === "Identifier") names.add(id.name);
-        }
-        enter(names);
+        enter(
+          declaredNames({
+            values: node.body.members.flatMap(({ id }) =>
+              id.type === "Identifier" ? [id.name] : [],
+            ),
+          }),
+        );
       },
       "TSEnumDeclaration:exit": exit,
     },

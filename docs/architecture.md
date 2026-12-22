@@ -176,7 +176,7 @@ Three **mutually exclusive** CLI entry shapes; all converge on `applyDiffPayload
 
 **Fixpoint (recipe transport only):** `--until-empty` / MCP `until_empty` on `apply` + `--max-passes` / `max_passes` (default 10) run `runApplyUntilEmpty` — dry-run probe → apply → targeted reindex of touched files → repeat until zero rows, conflicts, or cap; envelope adds `passes` and `terminated_by` ∈ `{empty, cap, conflicts, complete}`. Requires a recipe id (CLI) or `recipe` (MCP) — not on `apply_rows` / `apply_diff_input`.
 
-**Git commit after apply:** `--commit "<msg>"` / `commit_message` on recipe `apply` and `apply_diff_input` runs `git add -- <touched>` + `git commit` after a clean apply (stderr / tool `{error}` on git failure; apply still succeeded). With `--until-empty` / `until_empty`, commit runs only when `terminated_by === "empty"` (not on `cap` / `conflicts`); fixpoint passes merge all touched paths into `files` before staging.
+**Git commit after apply:** `--commit "<msg>"` / `commit_message` on recipe `apply` and `apply_diff_input` runs `git add -- <touched>` + `git commit` after a clean apply (stderr / tool `{error}` on git failure; apply still succeeded). Before writing, the engine hands the canonical files it resolved to write to a `beforeWrite` guard that refuses the run (naming the files) when any has uncommitted staged or unstaged changes, so user lines are never swept in; paths are mapped through `git rev-parse --show-prefix` and fed to git via `--pathspec-from-file=- --pathspec-file-nul` under the scrubbed git environment. With `--until-empty` / `until_empty`, files earlier passes of the same run wrote are excluded from that check; a later pass reaching a dirty file stops without committing and names the already-written files. Commit runs only when `terminated_by === "empty"` (not on `cap` / `conflicts`); fixpoint passes merge all touched paths into `files` before staging. A `git add` / commit failure reports the edits on disk and lists the files with git's message, exit code, or spawn error.
 
 **diff-json preview:** each emitted hunk includes `ambiguity_count` (occurrences of `before_pattern` on the line that no row claimed); warnings when `> 0` — mirrors the apply engine's column-addressed behaviour. Rows sharing a line collapse into one hunk showing every edit.
 
@@ -218,7 +218,7 @@ Three **mutually exclusive** CLI entry shapes; all converge on `applyDiffPayload
 
 **Recipes wiring:** **`src/application/recipes-loader.ts`** (pure transport-agnostic loader) + **`src/application/query-recipes.ts`** (cache + public API — `getQueryRecipeSql` / `getQueryRecipeActions` / `getQueryRecipeParams` / `listQueryRecipeIds` / `listQueryRecipeCatalog` / `getQueryRecipeCatalogEntry`, shared by CLI + MCP). Recipes live as file pairs: **`<id>.sql`** + optional **`<id>.md`**. The loader reads `templates/recipes/` (bundled, ships in npm package next to `templates/agents/`) and `<state-dir>/recipes/` (project-local — default `.codemap/recipes/`; honors `--state-dir` / `CODEMAP_STATE_DIR`; root-only resolution per the registry plan, no walk-up). Project recipes win on id collision; entries that override a bundled id carry **`shadows: true`** in the catalog so agents reading `codemap://recipes` at session start see when a recipe behaves differently from the documented bundled version. Per-row **`actions`** templates and recipe **`params`** declarations live in YAML frontmatter on each `<id>.md` — uniform shape across bundled + project. Param types are `string | number | boolean`; CLI passes values via repeatable `--params key=value[,key=value]`, MCP / HTTP pass nested `params: {key: value}` to `query_recipe`. Validation runs before SQL binding; missing / unknown / malformed params return the same `{error}` envelope as query failures. Hand-rolled YAML parser is scoped to block-list `actions:`, `params:`, and `identity:` (no `js-yaml` dep). Load-time validation rejects empty SQL and DML / DDL keywords (`INSERT` / `UPDATE` / `DELETE` / `DROP` / `CREATE` / `ALTER` / `ATTACH` / `DETACH` / `REPLACE` / `TRUNCATE` / `VACUUM` / `PRAGMA`) with recipe-aware error messages — defence in depth alongside the runtime `PRAGMA query_only=1` backstop in `query-engine.ts` (PR #35). `<state-dir>/index.db` is gitignored; `<state-dir>/recipes/` is NOT (verified via `git check-ignore`) — recipes are git-tracked source code authored for human review.
 
-**Recipe anchors / `--print-plan`:** every recipe carries an anchor — `symbol`, `file`, or `global` — declared as top-level `anchor:` frontmatter in `<id>.md` and falling back to params (`name`/`symbol`/`callee`-style → symbol; `file`/`file_path`/`path`/`in_file`/`changed_files` → file; else global). Optional planner hints — `plan_scope:` (`neighbours` default, `importers`, `calls`, `ancestors`, `descendants`), `plan_depth_param:` (the recipe param that caps the walk), and `plan_prefix:` (a file param the SQL uses as `LIKE value || '%'`) — record how far past the anchor the SQL walks, so the plan covers the run instead of a one-hop subset (`affected-tests` → `importers` + `max_depth`; `symbol-neighborhood` → `calls` + `depth`; `type-ancestors`/`type-descendants` → `ancestors`/`descendants` + `max_depth`; `stale-imports` → `plan_prefix: in_file`). `recipes-loader.ts` parses and validates them (unknown scope, scope on the wrong anchor, a depth cap without a multi-hop scope, a `plan_prefix` on a non-`file` anchor, or an undeclared depth/prefix param fails the load), and `query-recipes.ts` exposes the anchor and any declared hints on every catalog entry (`codemap recipes`, `--recipes-json`, `codemap://recipes`). **`src/application/query-planner.ts`** (`buildQueryPlan`) never indexes or writes: symbol anchors read `symbols` plus the name-keyed tables the SQL reads, plus the recipe's walk, or whole-word text-scan the configured include set and resolve imports on disk when no index exists; file anchors read `dependencies` (one hop both ways, or the reverse closure for `plan_scope: importers`), expand a `plan_prefix` value over the indexed or included file list, or resolve imports/importers via `oxc-resolver`; global anchors return `mode: "full"`. A graph walk without a usable index returns `full` with a `transitive-needs-index` reason, and every unusable anchor value is reported with its own note (outside root, symlink out, missing, directory, dead prefix). Index probes distinguish absent, planner-table-less, and unopenable databases. **`src/cli/cmd-query-plan.ts`** renders it — text with the recipe/params/notes/index state, or exactly `{anchor, mode, files}` under `--json`.
+**Recipe anchors / `--print-plan`:** every recipe carries an anchor — `symbol`, `file`, or `global` — declared as top-level `anchor:` frontmatter in `<id>.md` and falling back to params (`name`/`symbol`/`callee`-style → symbol; `file`/`file_path`/`path`/`in_file`/`changed_files` → file; else global). Optional planner hints — `plan_scope:` (`neighbours` default, `importers`, `calls`, `ancestors`, `descendants`), `plan_depth_param:` (the recipe param that caps the walk), and `plan_prefix:` (a file param the SQL uses as `LIKE value || '%'`) — record how far past the anchor the SQL walks, so the plan covers the run instead of a one-hop subset (`affected-tests` → `importers` + `max_depth`; `symbol-neighborhood` → `calls` + `depth`; `type-ancestors`/`type-descendants` → `ancestors`/`descendants` + `max_depth`; `stale-imports` → `plan_prefix: in_file`). `recipes-loader.ts` parses and validates them (unknown scope, scope on the wrong anchor, a depth cap without a multi-hop scope, a `plan_prefix` on a non-`file` anchor, or an undeclared depth/prefix param fails the load), and `query-recipes.ts` exposes the anchor and any declared hints on every catalog entry (`codemap recipes`, `--recipes-json`, `codemap://recipes`). **`src/application/query-planner.ts`** (`buildQueryPlan`) never indexes or writes: symbol anchors read `symbols` plus the name-keyed tables the SQL reads, plus the recipe's walk, or whole-word text-scan the configured include set and resolve imports on disk when no index exists; file anchors read `dependencies` (one hop both ways, or the reverse closure for `plan_scope: importers`), expand a `plan_prefix` value over the indexed or included file list, or resolve imports/importers via `oxc-resolver`; global anchors return `mode: "full"`. A graph walk without a usable index returns `full` with a `transitive-needs-index` reason, and every unusable anchor value is reported with its own note (outside root, symlink out or inside — links are skipped — missing, directory, dead prefix). Index probes distinguish absent, planner-table-less, and unopenable databases. **`src/cli/cmd-query-plan.ts`** renders it — text with the recipe/params/notes/index state, or exactly `{anchor, mode, files}` under `--json`.
 
 **Row identity.** `codemap query --json --with-row-keys` adds a `row_key` string to each flat result row. A recipe can specify its identity in the companion Markdown frontmatter using an `identity:` block list of result column names. Without a declaration, Codemap sorts the column names and skips line and column positions. Audit attribution uses the same projection code with its existing required columns.
 
@@ -286,7 +286,7 @@ Spec: [#324](https://github.com/stainless-code/codemap/issues/324). Engine: **`s
 
 ### `--files` (targeted reindex)
 
-When specific file paths are passed via `--files`, the indexer skips git diff, git status, and the full filesystem glob scan. It reads the set of already-indexed paths from the database (for import resolution), then only processes the listed files. Files with non-standard extensions (e.g. custom `include` globs) are accepted and indexed as text; a warning is printed but they are not skipped. Files that no longer exist on disk are automatically removed from the index via `ON DELETE CASCADE`.
+When specific file paths are passed via `--files`, the indexer skips git diff, git status, and the full filesystem glob scan. It reads the set of already-indexed paths from the database (for import resolution), then only processes the listed files. Files with non-standard extensions (e.g. custom `include` globs) are accepted and indexed as text; a warning is printed but they are not skipped. Files that no longer exist on disk are automatically removed from the index via `ON DELETE CASCADE`. `--files` and watcher targets are normalized once to the stored project-relative POSIX form (`./a.ts` and `sub/../a.ts` → `a.ts`; Windows backslashes become `/`; a backslash on POSIX stays a filename character). Incremental, targeted, watcher, and scoped inputs walk each normalized path component with `lstat`, cache link-free directories for the run, and skip any path containing a symbolic link (matching full discovery's `followSymbolicLinks: false`; full-glob paths are trusted without rechecking). A previously indexed path that becomes such a link loses its rows on the next pass, and paths through a replaced folder are filtered before `git check-ignore` so they do not force a full rebuild. `--files` on an index with no coverage marker and no rows (or an existing partial index) records partial coverage and drops the commit stamp like a scoped run; extending a partial index through `--files` or the watcher recounts the include set, and a full index stays full. `query --print-plan` rejects symlinked anchors with a note that links are skipped.
 
 ## Programmatic usage
 
@@ -453,7 +453,7 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 ### `imports` — Import statements and static CommonJS `require()` (`STRICT`)
 
-Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser.
+Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser, and resolve by [CSS rules](#import-resolution--resolverts-oxc-resolver).
 
 | Column        | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
@@ -542,7 +542,7 @@ Per [R.11]. One row per function / arrow / class / method / interface / type-ali
 
 ### `references` — Every identifier USE (`STRICT`)
 
-Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / object-literal long-hand keys / non-computed member accesses are NOT emitted (they're not bindings); the table tracks identifier bindings only. `kind='member'` rows ARE emitted for non-computed property access (`<UI.Panel />` included) so consumers that want member-name positions can filter them in.
+Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / object-literal long-hand keys / non-computed member accesses, labels, `import.meta` / `new.target`, import attribute keys, tuple labels, class and abstract member names and declaration names are NOT emitted (they're not bindings); the table tracks identifier bindings only. `kind='member'` rows ARE emitted for non-computed property access (`<UI.Panel />` included) so consumers that want member-name positions can filter them in.
 
 `kind` is the lookup space TypeScript resolves the identifier in, not the space of the declaration it lands on. The root of an `interface … extends` or a `class … implements` entity name is a `type` operand (`interface X extends API.Base`, `class C implements API.Contract`), so saved queries that filter those heritage references by `kind = 'value'` need `kind = 'type'` instead. A class `extends` root keeps `value` (`class Dog extends Mammal`), as does a `typeof` operand, including `typeof import("pkg").X`.
 
@@ -1030,6 +1030,8 @@ Uses the Rust-based `oxc-resolver` to resolve import specifiers to absolute file
 
 Only resolves to files within the indexed set (skips `node_modules` dependencies). Produces the `dependencies` table entries.
 
+**CSS `@import`.** A stylesheet's imports use none of the options above. The file name is taken literally (`./a` never finds `a.css` or `a.ts`), and `a.css` or `theme/a.css` without `./` is relative to the importing file. Names without a `.css` file (`tailwindcss`), scoped names, root paths (`/a.css`) and URLs stay unresolved. As in scripts, a query or hash stays part of `resolved_path` (`src/a.css?inline`), so that import counts as `not_indexed` and has no `dependencies` row.
+
 **Coverage.** `computeResolutionCoverage` joins `imports.resolved_path` to `files.path` because the resolver records the path before checking the indexed set. The snapshot is persisted to `meta.resolution_coverage` after indexing, printed in the CLI summary (ending with one line: `Indexed <files> in <duration> · <size> database · <percent>% of local imports resolved`; quiet runs suppress progress logs, including the summary), and returned in `context.resolution_coverage` and `index_freshness.resolution_coverage`. Readers recompute snapshots that predate the `not_indexed` fields from the existing index rows. See [Resolution coverage](glossary.md#resolution-coverage--resolution_coverage) for the categories and warning threshold.
 
 ### Generic text files
@@ -1077,6 +1079,31 @@ recipe's depth param. Repeating is what follows barrel files: a barrel imports
 the anchor, and the next hop resolves the barrel's own specifiers. `--print-plan`
 shows the same closure without writing anything.
 
+Symbol-anchored plans are scoped for the bundled recipes whose rows each come
+from parsing one file, matched by `<name column> = ?`: `find-symbol-definitions`,
+`find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`,
+`find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and
+`deprecated-usages` (`MENTIONS_ONLY_RECIPES` in
+`src/application/query-recipes.ts`). Nothing in another file can change such a
+row, so the files that contain the name as a whole word are the complete plan,
+with no import hop. Character escapes (`t\u0061rget`) are read as the character
+they stand for. Everything else indexes fully:
+
+- `find-symbol-references` and `migrate-deprecated` read bindings, which follow
+  imports. A file that imports an aliased re-export, or an `export *` barrel on
+  the way, never contains the name.
+- `symbol-neighborhood`, `type-ancestors`, and `type-descendants` walk a graph.
+- A project recipe has its own SQL, also when it reuses a bundled id.
+- `default` (`import x from "…"` is stored under that name without spelling it)
+  and names that are not plain identifiers.
+- A name that more than 200 files and more than a quarter of the repo mention:
+  a full index takes about as long and answers later runs too.
+
+A later symbol run on the partial index also checks every other file the index
+holds, so a file that dropped the name, or is gone, loses its old rows. When the
+index holds a file that still exists but is no longer included, the run indexes
+fully.
+
 An anchor deleted from disk before the first index has no `dependencies` edge to
 walk, and the resolver, which reads the filesystem, cannot confirm its importers.
 Those anchors still seed the importer walk: a relative specifier is compared with
@@ -1105,7 +1132,10 @@ Coverage is recorded, never implied:
   lost its rows in that write and is never left claimed as covered. It also
   re-indexes the files the index still records as importing the plan but the
   disk plan left out, so an importer that dropped the import does not keep its
-  stale edge. The recorded files are the ones the increment actually wrote.
+  stale edge. The recorded files are the ones the increment actually wrote. A
+  plain `codemap --files` run applies the same partial bookkeeping when it
+  starts from no index or extends a partial one; on an existing full index it
+  stays full.
 - **Results.** `index_freshness.coverage` carries
   `{coverage: "full" | "partial", indexed_files, include_set_files, anchors}` on
   every transport, including a run with automatic indexing off that the partial
