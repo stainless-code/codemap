@@ -49,7 +49,7 @@ import {
   upsertSourceFts,
   META_CLONES_ENABLED_KEY,
   META_FTS5_ENABLED_KEY,
-  SCHEMA_VERSION,
+  stampSchemaVersion,
 } from "../db";
 import type {
   CodemapDatabase,
@@ -925,7 +925,7 @@ export async function indexFiles(
     // next run's toggle-change detection has a reference point.
     setMeta(db, META_FTS5_ENABLED_KEY, fts5 ? "1" : "0");
     setMeta(db, META_CLONES_ENABLED_KEY, config.clones.enabled ? "1" : "0");
-    setMeta(db, "schema_version", String(SCHEMA_VERSION));
+    stampSchemaVersion(db);
   } else {
     createSchema(db);
   }
@@ -1079,7 +1079,7 @@ export async function indexFiles(
     // below — those steps insert another N rows per ref (~243k on a 2k-file
     // tree) and FK validation + fsync per row dominated bindings_ms by ~83%
     // pre-2026-05. Restored after the phase ends.
-    setMeta(db, "schema_version", String(SCHEMA_VERSION));
+    stampSchemaVersion(db);
   }
 
   setMeta(db, "last_indexed_commit", options?.commit ?? getCurrentCommit(root));

@@ -24,6 +24,7 @@ import {
   adoptLegacyIngestedChurn,
   legacyChurnRefusalMessage,
   pruneFileChurnOrphans,
+  META_CALL_ATTRIBUTION_KEY,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -299,6 +300,24 @@ describe("SQLite layer (in-memory)", () => {
           )
           .get(),
       ).toEqual({ name: "is_optional_member" });
+      expect(schemaNeedsRebuild(db)).toBe(false);
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("refuses earlier v41 indexes without the call-attribution marker", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      expect(schemaNeedsRebuild(db)).toBe(false);
+
+      db.run("DELETE FROM meta WHERE key = ?", [META_CALL_ATTRIBUTION_KEY]);
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+      dropAll(db);
+      createSchema(db);
       expect(schemaNeedsRebuild(db)).toBe(false);
     } finally {
       closeDb(db);
