@@ -232,6 +232,12 @@ describe("codemap gate refreshes the index like query", () => {
     expect(flagError).toContain("drop --no-auto-index");
     expect(existsSync(join(flagRoot, ".codemap", "index.db"))).toBe(false);
 
+    // Other commands leave an empty database file behind.
+    writeFileSync(join(flagRoot, ".codemap", "index.db"), "");
+    const empty = await runGate(flagRoot, "--no-auto-index");
+    expect(empty.code).toBe(1);
+    expect(JSON.parse(empty.out).error).toContain("codemap gate: no index");
+
     const configRoot = makeRepo("export function good() {}\n");
     writeConfig(configRoot, [badSymbolGate], false);
     const configured = await runGate(configRoot);

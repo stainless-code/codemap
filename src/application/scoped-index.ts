@@ -1,9 +1,10 @@
 import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { getCodemapConfig, getDatabasePath } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
-import { readIndexCoverage } from "./index-coverage";
+import { hasIndexTables, readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { withCompleteIndex } from "./index-guard";
@@ -32,6 +33,16 @@ export interface PreparedQueryScope {
   sql?: string | undefined;
   /** The recipe's declared walk (`plan_scope`, depth param, prefix params). */
   plan?: RecipePlanHints | undefined;
+  /**
+   * Every row comes from one file whose text contains the anchored name, so the
+   * files that mention the name are all the recipe needs.
+   */
+  mentionsOnly?: boolean | undefined;
+}
+
+/** Whether a partial index can answer this run without a full index. */
+export function scopeCanBePartial(scope: PreparedQueryScope): boolean {
+  return scope.anchor === "file" || scope.mentionsOnly === true;
 }
 
 /** One scoped run: the plan it applied, what it wrote, and the new coverage. */
@@ -89,25 +100,26 @@ export function runScopedIndexQuery<T>(
 async function applyScopedIndex(
   scope: PreparedQueryScope,
 ): Promise<ScopedIndexRun | undefined> {
-  // #304 covers file-anchored recipes. Symbol-anchored scoping is #303; the
-  // driver below is anchor-agnostic, so #303 widens this gate rather than
-  // duplicating the plan-and-index step.
-  if (scope.anchor !== "file") return undefined;
+  if (!scopeCanBePartial(scope)) return undefined;
   const config = getCodemapConfig();
   const databasePath = getDatabasePath();
   // Decide before planning. A plan over a stale full index falls back to a
   // whole-tree disk walk whose result the full-index path throws away, so the
   // full index must never pay for one.
   if (!scopedIndexApplies(databasePath)) return undefined;
+  const includedFiles = collectFiles(runtimeIndexContext());
   const plan = buildQueryPlan({
     anchor: scope.anchor,
     params: scope.params,
     sql: scope.sql,
     plan: scope.plan,
+    mentionsOnly: scope.mentionsOnly,
+    includedFiles,
     databasePath,
     autoIndex: config.autoIndex,
   });
-  if (plan.mode !== "scoped" || plan.files.length === 0) return undefined;
+  if (plan.mode !== "scoped") return undefined;
+  if (plan.files.length === 0 && scope.anchor === "file") return undefined;
   // The pre-check opened the index; a probe that still cannot read it is not a
   // writable target (a race with another process, or a broken file).
   if (plan.index === "unreadable-index") return undefined;
@@ -119,15 +131,27 @@ async function applyScopedIndex(
   // would survive this write and keep the recipe reporting it. Re-index those
   // files with the plan: the write either refreshes the edge or, for a file
   // that is gone, deletes the rows the edge lived on.
-  const files = [
-    ...plan.files,
-    ...staleImporterFiles(databasePath, plan.files, anchors),
-  ];
+  const stale =
+    scope.anchor === "file"
+      ? staleImporterFiles(databasePath, plan.files, anchors)
+      : heldFiles(databasePath, plan.files);
+  const included = new Set(includedFiles);
+  if (
+    scope.anchor === "symbol" &&
+    stale.some(
+      (file) => !included.has(file) && existsSync(join(config.root, file)),
+    )
+  ) {
+    // A targeted run can refresh or delete a file's rows, but not drop the rows
+    // of a file that still exists and has left the include set.
+    return undefined;
+  }
+  const files = [...plan.files, ...stale];
   const started = performance.now();
   const result = await runScopedIndexFilesLocked({
     files,
     anchors,
-    includeSetFiles: collectFiles(runtimeIndexContext()).length,
+    includeSetFiles: includedFiles.length,
     quiet: true,
   });
   return {
@@ -184,6 +208,27 @@ function staleImporterFiles(
 }
 
 /**
+ * Files a partial index already holds outside this plan. One of them may have
+ * mentioned the name when it was indexed and changed since, so all are checked
+ * again; the targeted run skips those whose content is the same.
+ */
+function heldFiles(databasePath: string, planned: readonly string[]): string[] {
+  if (!existsSync(databasePath)) return [];
+  const db = openCodemapDatabase(databasePath, true);
+  try {
+    if (!hasFilePlanTables(db)) return [];
+    const plannedSet = new Set(planned);
+    return db
+      .query<{ path: string }>("SELECT path FROM files")
+      .all()
+      .map((row) => row.path)
+      .filter((path) => !plannedSet.has(path));
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * `true` when a scoped increment may be written over the index at
  * `databasePath`.
  *
@@ -225,6 +270,17 @@ function hasFilePlanTables(db: CodemapDatabase): boolean {
       .map((row) => row.name),
   );
   return FILE_PLAN_TABLES.every((table) => present.has(table));
+}
+
+/** Opening a missing database leaves an empty file behind, which is no index. */
+export function hasIndexAt(databasePath: string): boolean {
+  if (!existsSync(databasePath)) return false;
+  const db = openCodemapDatabase(databasePath, true);
+  try {
+    return hasIndexTables(db);
+  } finally {
+    db.close();
+  }
 }
 
 /**
