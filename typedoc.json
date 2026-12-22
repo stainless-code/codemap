@@ -33,7 +33,6 @@
   "visibilityFilters": {},
   "intentionallyNotExported": [
     "src/application/run-index.ts:IndexMode",
-    "src/application/types.ts:IndexPerformanceReport",
     "src/db.ts:FileRow",
     "src/db.ts:SymbolRow",
     "src/db.ts:ImportRow",
