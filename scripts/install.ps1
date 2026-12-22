@@ -8,6 +8,7 @@ param(
   [switch]$Help
 )
 function Invoke-CodemapInstaller {
+  param([string[]]$RemainingArgs)
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   try {
@@ -31,6 +32,7 @@ function Invoke-CodemapInstaller {
   $HasOldReceipt, $ReceiptArmed, $PathAdded = $false, $false, $false
   $Switched, $Failed, $InstallExisted = $false, $false, $false
   $VersionsExisted, $MadeDirs = $false, $false
+  $StageMoved, $IsArm = $false, $false
 
   function Show-Usage {
     Write-Host 'usage: install.ps1 [-Archive <file>] [-Version <x.y.z>] [-Install <folder>] [-DownloadUrl <base>]'
@@ -72,6 +74,13 @@ function Invoke-CodemapInstaller {
       $key.SetValue('Path', $Value, $kind)
     } finally { $key.Close() }
   }
+  function Send-EnvChange {
+    if ($PathFile) { return }
+    try {
+      [Environment]::SetEnvironmentVariable('CodemapPathChanged', '1', 'User')
+      [Environment]::SetEnvironmentVariable('CodemapPathChanged', $null, 'User')
+    } catch { }
+  }
   function Add-UserPathEntry {
     $raw = Get-UserPathValue
     $parts = @($raw.Split(';'.ToCharArray()))
@@ -81,6 +90,7 @@ function Invoke-CodemapInstaller {
     } else {
       Set-UserPathValue ($raw + ';' + $Install)
     }
+    Send-EnvChange
     return $true
   }
   function Remove-UserPathEntry {
@@ -89,6 +99,7 @@ function Invoke-CodemapInstaller {
     $kept = @($parts | Where-Object { $_ -ne $Install })
     if ($kept.Count -eq $parts.Count) { return $false }
     Set-UserPathValue ($kept -join ';')
+    Send-EnvChange
     $sessionRaw = ''
     if ($env:Path) { $sessionRaw = $env:Path }
     $sessionParts = @($sessionRaw.Split(';'.ToCharArray()))
@@ -105,7 +116,7 @@ function Invoke-CodemapInstaller {
     } catch {
       throw ('cannot read ' + $Path + ' (it may be in use); nothing changed')
     }
-    if ($text -match '(?m)^@call "%~dp0versions\\([^"\\]+)\\codemap\.cmd" %\*\r?$') { return $Matches[1] }
+    if ($text -match '\A@"%~dp0versions\\([^"\\]+)\\codemap\.cmd" %\*\r?\n?\z') { return $Matches[1] }
     return $null
   }
   function Replace-File {
@@ -176,12 +187,12 @@ function Invoke-CodemapInstaller {
   function Rollback-Install {
     if ($Switched) { return }
     if ($TrashDir -and (Test-Path -LiteralPath $TrashDir)) {
-      if ($TargetDir -and (Test-Path -LiteralPath $TargetDir)) { Remove-Item -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue }
+      if ($StageMoved -and $TargetDir -and (Test-Path -LiteralPath $TargetDir)) { Remove-Item -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue }
       Move-Item -LiteralPath $TrashDir -Destination $TargetDir -ErrorAction SilentlyContinue
     } elseif (-not $TrashDir) {
       $current = $null
       if ($ShimPath -and (Test-Path -LiteralPath $ShimPath)) { try { $current = Get-ShimVersion $ShimPath } catch { $current = $null } }
-      if ($current -ne $Version -and $TargetDir -and (Test-Path -LiteralPath $TargetDir)) {
+      if ($StageMoved -and $current -ne $Version -and $TargetDir -and (Test-Path -LiteralPath $TargetDir)) {
         Remove-Item -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue
       }
     }
@@ -195,6 +206,10 @@ function Invoke-CodemapInstaller {
   }
 
   try {
+    if ($RemainingArgs -and $RemainingArgs.Count -gt 0) {
+      Show-Usage
+      throw ('unknown parameter: ' + ($RemainingArgs -join ' '))
+    }
     if ($env:CODEMAP_NO_MODIFY_PATH -eq '1') { $NoModifyPath = $true }
     if ($env:CODEMAP_UNINSTALL -eq '1') { $Uninstall = $true }
     if ($Help) {
@@ -213,7 +228,7 @@ function Invoke-CodemapInstaller {
       }
     }
     if ($Install -match '^[A-Za-z]:[\\/]?$' -or $Install -eq '\' -or $Install -eq '/') { throw 'refusing to install into a volume root' }
-    if (-not [System.IO.Path]::IsPathRooted($Install)) { throw "CODEMAP_INSTALL must be an absolute path (got $Install)" }
+    if (-not ($Install -match '^[A-Za-z]:[\\/]' -or $Install -match '^\\\\' -or $Install -match '^//')) { throw "CODEMAP_INSTALL must be an absolute path (got $Install)" }
     if (@($Install -split '[\\/]') -contains '..') { throw "CODEMAP_INSTALL must not contain .. (got $Install)" }
     $Install = $Install.Replace('/', '\')
     $Install = $Install.TrimEnd('\', '/')
@@ -225,9 +240,7 @@ function Invoke-CodemapInstaller {
     if (-not $archRaw) { $archRaw = [string]$env:PROCESSOR_ARCHITECTURE }
     switch ($archRaw.ToUpperInvariant()) {
       'AMD64' { }
-      'ARM64' {
-        Write-Host 'install: Windows ARM64 detected; installing the Windows x64 build (Windows runs it through emulation)'
-      }
+      'ARM64' { $IsArm = $true }
       default { throw "no standalone archive for Windows/$archRaw yet; install with $NpmHint" }
     }
 
@@ -236,33 +249,72 @@ function Invoke-CodemapInstaller {
       if (-not $hasReceipt -and (Test-Path -LiteralPath $ShimPath)) {
         throw ('refusing to remove ' + $ShimPath + ': no installer receipt (not installed by this script)')
       }
-      if ($hasReceipt -and (Test-Path -LiteralPath $ShimPath) -and $null -eq (Get-ShimVersion $ShimPath)) {
-        throw ('refusing to remove ' + $ShimPath + ': it does not point into ' + $VersionsDir + ' (not installed by this script)')
-      }
-      if (-not $NoModifyPath -and (Remove-UserPathEntry)) {
-        Write-Host "install: removed $Install from the user PATH"
+      $activeVersion = $null
+      if ($hasReceipt -and (Test-Path -LiteralPath $ShimPath)) {
+        try { $activeVersion = Get-ShimVersion $ShimPath } catch { throw 'codemap is still running; close it and try again' }
+        if ($null -eq $activeVersion) {
+          throw ('refusing to remove ' + $ShimPath + ': it does not point into ' + $VersionsDir + ' (not installed by this script)')
+        }
       }
       if (-not $hasReceipt) {
         Write-Host "install: nothing to uninstall in $Install"
         return
       }
-      Remove-Item -LiteralPath $ShimPath -Force -ErrorAction SilentlyContinue
+      $receiptPathAdded = $false
+      $receiptData = $null
+      try { $receiptData = Get-Content -LiteralPath $ReceiptPath -Raw | ConvertFrom-Json } catch { }
+      if ($receiptData -and $receiptData.path_added -eq $true) { $receiptPathAdded = $true }
+      $movedFrom = @()
+      $movedTo = @()
+      $shimMovedTo = ''
+      try {
+        if (Test-Path -LiteralPath $VersionsDir -PathType Container) {
+          foreach ($dir in @(Get-ChildItem -LiteralPath $VersionsDir -Directory -Force)) {
+            $isOurs = ($dir.Name -like '.stage.*' -or $dir.Name -like '.old.*' -or (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf))
+            if (-not $isOurs) { continue }
+            $dest = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
+            Move-Item -LiteralPath $dir.FullName -Destination $dest -ErrorAction Stop
+            $movedFrom += $dir.FullName
+            $movedTo += $dest
+          }
+        }
+        if (Test-Path -LiteralPath $ShimPath) {
+          $shimMovedTo = Join-Path $Install ('.codemap-shim.' + [guid]::NewGuid().ToString('N'))
+          Move-Item -LiteralPath $ShimPath -Destination $shimMovedTo -ErrorAction Stop
+        }
+        for ($pass = 0; $pass -lt 2; $pass++) {
+          for ($i = 0; $i -lt $movedFrom.Count; $i++) {
+            $isActive = ($activeVersion -and $movedFrom[$i] -eq (Join-Path $VersionsDir $activeVersion))
+            if (($pass -eq 0 -and $isActive) -or ($pass -eq 1 -and -not $isActive)) { continue }
+            Remove-Item -LiteralPath $movedTo[$i] -Recurse -Force -ErrorAction Stop
+          }
+        }
+        if ($shimMovedTo) { Remove-Item -LiteralPath $shimMovedTo -Force -ErrorAction Stop }
+      } catch {
+        for ($i = 0; $i -lt $movedFrom.Count; $i++) {
+          if ((Test-Path -LiteralPath $movedTo[$i]) -and -not (Test-Path -LiteralPath $movedFrom[$i])) {
+            try { Move-Item -LiteralPath $movedTo[$i] -Destination $movedFrom[$i] -ErrorAction Stop } catch { }
+          }
+        }
+        if ($shimMovedTo -and (Test-Path -LiteralPath $shimMovedTo) -and -not (Test-Path -LiteralPath $ShimPath)) {
+          try { Move-Item -LiteralPath $shimMovedTo -Destination $ShimPath -ErrorAction Stop } catch { }
+        }
+        throw 'codemap is still running; close it and try again'
+      }
+      if ($receiptPathAdded -and -not $NoModifyPath -and (Remove-UserPathEntry)) {
+        Write-Host "install: removed $Install from the user PATH"
+      }
       Remove-Item -LiteralPath $ReceiptPath -Force
       $leftovers = @(Get-ChildItem -LiteralPath $Install -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like '.codemap-shim.*' -or $_.Name -like '.codemap-receipt.*' })
       foreach ($leftover in $leftovers) { Remove-Item -LiteralPath $leftover.FullName -Force -ErrorAction SilentlyContinue }
-      if (Test-Path -LiteralPath $VersionsDir -PathType Container) {
-        foreach ($dir in @(Get-ChildItem -LiteralPath $VersionsDir -Directory -Force)) {
-          if ($dir.Name -like '.stage.*' -or $dir.Name -like '.old.*') { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-          elseif (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf) { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-        }
-        Remove-EmptyDir $VersionsDir
-      }
+      if (Test-Path -LiteralPath $VersionsDir -PathType Container) { Remove-EmptyDir $VersionsDir }
       Remove-EmptyDir $Install
       Write-Host "install: removed $ShimPath"
       return
     }
 
+    if ($IsArm) { Write-Host 'install: Windows ARM64 detected; installing the Windows x64 build (Windows runs it through emulation)' }
     $ArchivePath = ''
     $ArchiveName = ''
     if ($Archive) {
@@ -345,10 +397,21 @@ function Invoke-CodemapInstaller {
     }
     $Zip.Dispose()
     $Zip = $null
-    $bad = @(Get-ChildItem -LiteralPath $Stage -Recurse -Force | Where-Object { $_.LinkType -or ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) })
-    if ($bad.Count -gt 0) { throw 'archive contains a link or a special file; nothing installed' }
     if (-not (Test-Path -LiteralPath (Join-Path $Stage $Binary) -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $Stage 'lib') -PathType Container)) { throw 'extracted archive is incomplete; nothing installed' }
-    $ReceiptJson = '{"binary":"' + $Binary + '","version":"' + $Version + '","installed_by":"install.ps1"}'
+    $previousReceipt = $null
+    if (Test-Path -LiteralPath $ReceiptPath -PathType Leaf) {
+      try { $previousReceipt = Get-Content -LiteralPath $ReceiptPath -Raw | ConvertFrom-Json } catch { }
+    }
+    $pathAddedForReceipt = $false
+    if ($previousReceipt -and $previousReceipt.path_added -eq $true) {
+      $pathAddedForReceipt = $true
+    } elseif (-not $NoModifyPath) {
+      $rawNow = Get-UserPathValue
+      $entriesNow = @($rawNow.Split(';'.ToCharArray()))
+      if ($entriesNow -notcontains $Install) { $pathAddedForReceipt = $true }
+    }
+    if ($pathAddedForReceipt) { $pathAddedText = 'true' } else { $pathAddedText = 'false' }
+    $ReceiptJson = '{"binary":"' + $Binary + '","version":"' + $Version + '","installed_by":"install.ps1","path_added":' + $pathAddedText + '}'
     [System.IO.File]::WriteAllText((Join-Path $Stage '.codemap-installer'), $ReceiptJson + "`n", [System.Text.Encoding]::ASCII)
     $ErrorActionPreference = 'Continue'
     $reportedLines = @(& (Join-Path $Stage $Binary) --version 2>$null)
@@ -367,10 +430,14 @@ function Invoke-CodemapInstaller {
     }
     $TargetDir = Join-Path $VersionsDir $Version
     if (Test-Path -LiteralPath $TargetDir) {
+      if (-not (Test-Path -LiteralPath (Join-Path $TargetDir '.codemap-installer') -PathType Leaf)) {
+        throw ($TargetDir + ' exists and was not installed by this script; remove it or set CODEMAP_INSTALL to another folder')
+      }
       $TrashDir = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
       try { Move-Item -LiteralPath $TargetDir -Destination $TrashDir -ErrorAction Stop } catch { throw "could not set aside the existing $Version folder; the old version is untouched" }
     }
     try { Move-Item -LiteralPath $Stage -Destination $TargetDir -ErrorAction Stop } catch { throw 'could not move the staged folder into place; the old version is kept' }
+    $StageMoved = $true
     $Stage = ''
     try {
       Replace-File $ReceiptTmp $ReceiptPath
@@ -379,7 +446,7 @@ function Invoke-CodemapInstaller {
       throw "could not write $ReceiptPath; old version kept"
     }
     $ShimTmp = Join-Path $Install ('.codemap-shim.' + [guid]::NewGuid().ToString('N'))
-    $ShimContent = '@call "%~dp0versions\' + $Version + '\codemap.cmd" %*' + "`r`n" + '@exit /b %ERRORLEVEL%' + "`r`n"
+    $ShimContent = '@"%~dp0versions\' + $Version + '\codemap.cmd" %*' + "`r`n"
     [System.IO.File]::WriteAllText($ShimTmp, $ShimContent, [System.Text.Encoding]::ASCII)
     if ($NoModifyPath) {
       if ($env:CODEMAP_NO_MODIFY_PATH -eq '1') {
@@ -394,6 +461,14 @@ function Invoke-CodemapInstaller {
     } else {
       $PathMsg = "install: $Install is already on the user PATH"
     }
+    try {
+      Replace-File $ShimTmp $ShimPath
+      $ShimTmp = ''
+    } catch {
+      throw "could not switch $ShimPath to version $Version; old version kept"
+    }
+    $Switched = $true
+    $TargetDir = ''
     $sessionParts = @()
     if ($env:Path) { $sessionParts = @($env:Path.Split(';'.ToCharArray())) }
     if (-not $NoModifyPath -and $sessionParts -notcontains $Install) {
@@ -403,14 +478,6 @@ function Invoke-CodemapInstaller {
         $env:Path = "$Install;$env:Path"
       }
     }
-    try {
-      Replace-File $ShimTmp $ShimPath
-      $ShimTmp = ''
-    } catch {
-      throw "could not switch $ShimPath to version $Version; old version kept"
-    }
-    $Switched = $true
-    $TargetDir = ''
     if ($TrashDir) {
       try { Remove-Item -LiteralPath $TrashDir -Recurse -Force -ErrorAction Stop } catch { }
       $TrashDir = ''
@@ -418,7 +485,16 @@ function Invoke-CodemapInstaller {
     if ($PreviousVersion -and $PreviousVersion -ne $Version) {
       foreach ($dir in @(Get-ChildItem -LiteralPath $VersionsDir -Directory -Force -ErrorAction SilentlyContinue)) {
         if ($dir.Name -ceq $Version -or $dir.Name -ceq $PreviousVersion) { continue }
-        if (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf) { try { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction Stop } catch { } }
+        if (-not (Test-Path -LiteralPath (Join-Path $dir.FullName '.codemap-installer') -PathType Leaf)) { continue }
+        $oldTrash = Join-Path $VersionsDir ('.old.' + [guid]::NewGuid().ToString('N'))
+        try {
+          Move-Item -LiteralPath $dir.FullName -Destination $oldTrash -ErrorAction Stop
+          try {
+            Remove-Item -LiteralPath $oldTrash -Recurse -Force -ErrorAction Stop
+          } catch {
+            try { Move-Item -LiteralPath $oldTrash -Destination $dir.FullName -ErrorAction Stop } catch { }
+          }
+        } catch { }
       }
     }
     Write-Host "install: installed codemap $Version to $ShimPath (SHA-256 verified; reports $reported)"
@@ -432,6 +508,9 @@ function Invoke-CodemapInstaller {
     [Console]::Error.WriteLine("install: $message")
     try { [Console]::ResetColor() } catch { }
   } finally {
+    if (-not $Switched -and ($ReceiptArmed -or $PathAdded -or $TargetDir -or $TrashDir)) {
+      try { Rollback-Install } catch { }
+    }
     if ($Zip) {
       try { $Zip.Dispose() } catch { }
     }
@@ -445,4 +524,4 @@ function Invoke-CodemapInstaller {
   }
   if ($Failed -and $RunAsFile) { exit 1 }
 }
-Invoke-CodemapInstaller
+Invoke-CodemapInstaller -RemainingArgs $args

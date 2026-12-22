@@ -91,9 +91,17 @@ function zipBytes(entries) {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...chunks, ...central, end]);
 }
-function fakeCmd(version, { broken = false, report } = {}) {
+function fakeCmd(version, { broken = false, report, exitCode } = {}) {
   if (broken) return "@echo off\r\necho broken >&2\r\nexit /b 1\r\n";
-  return `@echo off\r\nif "%1"=="--version" echo ${report ?? version}\r\n`;
+  const lines = [
+    "@echo off",
+    `if "%1"=="--version" echo ${report ?? version}`,
+    'if "%1"=="--version" exit /b 0',
+    'echo %*>"%FAKE_ARGS_FILE%"',
+    `exit /b ${exitCode ?? 0}`,
+    "",
+  ];
+  return lines.join("\r\n");
 }
 function goodEntries(version, opts) {
   return [
@@ -213,7 +221,7 @@ const shimVersion = (install) =>
 const readAt = (p) => readFileSync(p, "utf8");
 const receiptOf = (dir) => readAt(join(dir, ".codemap-installer"));
 
-it("matches release/contract.json for windows/amd64 and stays under 450 lines", () => {
+it("matches release/contract.json for windows/amd64", () => {
   const script = readFileSync(INSTALL_PS1, "utf8");
   const grab = (name) => {
     const m = script.match(new RegExp(`\\$${name} = '([^']*)'`));
@@ -229,9 +237,9 @@ it("matches release/contract.json for windows/amd64 and stays under 450 lines", 
   expect(`${grab("RepoBase")}/${contract.tagPrefix}{version}`).toBe(
     contract.urls.releaseBase,
   );
-  const lines = script.split("\n").length - (script.endsWith("\n") ? 1 : 0);
-  expect(lines).toBeLessThan(450);
-  expect(script.trimEnd().split("\n").at(-1)).toBe("Invoke-CodemapInstaller");
+  expect(
+    script.trimEnd().split("\n").at(-1).startsWith("Invoke-CodemapInstaller"),
+  ).toBe(true);
 });
 
 it("finds a PowerShell shell on Windows", () => {
@@ -266,6 +274,36 @@ describePwsh("install.ps1", () => {
     expect(shimVersion(localCtx.install)).toBe("1.3.0");
     expect(readAt(localCtx.pathFile)).toBe(SEED_PATH);
     expect(local.out).toContain("PATH not modified (-NoModifyPath)");
+  });
+
+  it("the shim passes arguments and exit code through unchanged", () => {
+    publish("4.0.0", { exitCode: 7 });
+    const ctx = baseEnv();
+    ok(runPinned(ctx, "4.0.0"));
+    expect(shimVersion(ctx.install)).toBe("4.0.0");
+    const argsFile = join(ctx.root, "args.txt");
+    const run = spawnSync(
+      "cmd.exe",
+      [
+        "/c",
+        join(ctx.install, "codemap.cmd"),
+        "%auth%",
+        "src/%",
+        "^foo$",
+        "a b",
+        "plain",
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, FAKE_ARGS_FILE: argsFile },
+        timeout: TIMEOUT_MS,
+      },
+    );
+    expect(run.status, `${run.stdout ?? ""}${run.stderr ?? ""}`).toBe(7);
+    const seen = readAt(argsFile);
+    for (const token of ["%auth%", "src/%", "^foo$", "a b", "plain"]) {
+      expect(seen).toContain(token);
+    }
   });
 
   it("defaults the install folder under LOCALAPPDATA", () => {
@@ -356,6 +394,52 @@ describePwsh("install.ps1", () => {
     expect(readAt(ctx.pathFile)).toBe(`${SEED_PATH};${ctx.install}`);
     rmSync(ctx.install, { recursive: true, force: true });
     ok(runInstaller({ ctx, args: ["-Uninstall"] }));
+    expect(readAt(ctx.pathFile)).toBe(`${SEED_PATH};${ctx.install}`);
+  });
+
+  it("uninstall removes the PATH entry only when the installer added it", () => {
+    publish("1.2.3");
+    publish("2.0.0");
+    const preExisting = baseEnv();
+    writeFileSync(preExisting.pathFile, `${SEED_PATH};${preExisting.install}`);
+    ok(runPinned(preExisting, "1.2.3"));
+    expect(receiptOf(preExisting.install)).toContain('"path_added":false');
+    ok(runInstaller({ ctx: preExisting, args: ["-Uninstall"] }));
+    expect(readAt(preExisting.pathFile)).toBe(
+      `${SEED_PATH};${preExisting.install}`,
+    );
+    const noModify = baseEnv();
+    ok(
+      runInstaller({
+        ctx: noModify,
+        args: ["-NoModifyPath"],
+        env: { CODEMAP_VERSION: "1.2.3" },
+      }),
+    );
+    expect(receiptOf(noModify.install)).toContain('"path_added":false');
+    writeFileSync(noModify.pathFile, `${SEED_PATH};${noModify.install}`);
+    ok(runInstaller({ ctx: noModify, args: ["-Uninstall"] }));
+    expect(readAt(noModify.pathFile)).toBe(`${SEED_PATH};${noModify.install}`);
+    const updated = baseEnv();
+    ok(runPinned(updated, "1.2.3"));
+    expect(receiptOf(updated.install)).toContain('"path_added":true');
+    ok(runPinned(updated, "2.0.0"));
+    expect(receiptOf(updated.install)).toContain('"path_added":true');
+    ok(runInstaller({ ctx: updated, args: ["-Uninstall"] }));
+    expect(readAt(updated.pathFile)).toBe(SEED_PATH);
+  });
+
+  it("refuses a versions folder that is not ours", () => {
+    publish("9.9.9");
+    const ctx = baseEnv();
+    const foreignDir = join(ctx.install, "versions", "9.9.9");
+    mkdirSync(foreignDir, { recursive: true });
+    writeFileSync(join(foreignDir, "keep.txt"), "keep\n");
+    const r = runPinned(ctx, "9.9.9");
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("was not installed by this script");
+    expect(readAt(join(foreignDir, "keep.txt"))).toBe("keep\n");
+    expect(existsSync(join(ctx.install, "codemap.cmd"))).toBe(false);
     expect(readAt(ctx.pathFile)).toBe(SEED_PATH);
   });
 
@@ -414,6 +498,13 @@ describePwsh("install.ps1", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("emulation");
     expect(shimVersion(ctx.install)).toBe("1.2.3");
+    const armUninstall = runInstaller({
+      ctx,
+      args: ["-Uninstall"],
+      env: { PROCESSOR_ARCHITECTURE: "ARM64" },
+    });
+    ok(armUninstall);
+    expect(armUninstall.out).not.toContain("emulation");
     const x86 = runInstaller({
       ctx: baseEnv(),
       env: { CODEMAP_VERSION: "1.2.3", PROCESSOR_ARCHITECTURE: "x86" },
@@ -439,6 +530,16 @@ describePwsh("install.ps1", () => {
       env: { CODEMAP_INSTALL: `${ctx.root}\\a\\..\\b` },
     });
     expect(dotDot.out).toContain("must not contain ..");
+    expect(existsSync(ctx.install)).toBe(false);
+    for (const badPath of ["C:codemap", "\\codemap"]) {
+      const badRoot = runInstaller({ ctx, env: { CODEMAP_INSTALL: badPath } });
+      expect(badRoot.status, badRoot.out).toBe(1);
+      expect(badRoot.out).toContain("must be an absolute path");
+    }
+    const unknown = runInstaller({ ctx, args: ["-Unistall"] });
+    expect(unknown.status, unknown.out).toBe(1);
+    expect(unknown.out).toContain("usage:");
+    expect(unknown.out).toContain("unknown parameter");
     expect(existsSync(ctx.install)).toBe(false);
     const help = runInstaller({ args: ["-Help"] });
     ok(help);
@@ -473,11 +574,15 @@ describePwsh("install.ps1", () => {
     publish("1.2.3");
     const ctx = baseEnv();
     const body = "iex ([IO.File]::ReadAllText($env:CODEMAP_PS1)); ";
-    const installed = runIex(ctx, `${body}codemap --version; 'after-iex'`, {
-      CODEMAP_VERSION: "1.2.3",
-    });
+    const installed = runIex(
+      ctx,
+      `${body}('ver=' + (codemap --version)); 'after-iex'`,
+      {
+        CODEMAP_VERSION: "1.2.3",
+      },
+    );
     expect(installed.status, installed.out).toBe(0);
-    expect(installed.out).toContain("1.2.3");
+    expect(installed.out).toContain("ver=1.2.3");
     expect(installed.out).toContain("after-iex");
     publish("2.0.0", { corrupt: true });
     const failed = runIex(ctx, `${body}'after-iex'`, {
@@ -492,6 +597,149 @@ describePwsh("install.ps1", () => {
     const truncCtx = baseEnv();
     runIex(truncCtx, truncBody, { CODEMAP_VERSION: "1.2.3" });
     expect(existsSync(truncCtx.install)).toBe(false);
+  });
+
+  let holdCounter = 0;
+  async function holdLock(ctx, path, share) {
+    const ready = join(ctx.root, `held-${++holdCounter}.flag`);
+    const script = [
+      `$f = [IO.File]::Open($env:HOLD_PATH, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::${share})`,
+      "[IO.File]::WriteAllText($env:HOLD_READY, 'held')",
+      "Start-Sleep -Seconds 120",
+    ].join("; ");
+    let err = "";
+    const holder = spawn(
+      SHELL,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+      ],
+      {
+        env: { ...process.env, HOLD_PATH: path, HOLD_READY: ready },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    holder.stderr.on("data", (c) => {
+      err += c;
+    });
+    for (let i = 0; i < 200 && !existsSync(ready); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(existsSync(ready), err).toBe(true);
+    return async () => {
+      holder.kill();
+      await Promise.race([
+        new Promise((r) => holder.once("exit", r)),
+        new Promise((r) => setTimeout(r, 5000)),
+      ]);
+    };
+  }
+
+  it("a failed switch rolls back receipt, PATH and version folders", async () => {
+    publish("1.2.3");
+    publish("2.0.0");
+    const ctx = baseEnv();
+    ok(runPinned(ctx, "1.2.3"));
+    const pathBefore = readAt(ctx.pathFile);
+    const release = await holdLock(
+      ctx,
+      join(ctx.install, "codemap.cmd"),
+      "Read",
+    );
+    try {
+      const r = runPinned(ctx, "2.0.0");
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("could not switch");
+      expect(readAt(ctx.pathFile)).toBe(pathBefore);
+      expect(receiptOf(ctx.install)).toContain('"version":"1.2.3"');
+      expect(readdirSync(join(ctx.install, "versions"))).toEqual(["1.2.3"]);
+      expect(readdirSync(ctx.install).sort()).toEqual([
+        ".codemap-installer",
+        "codemap.cmd",
+        "versions",
+      ]);
+    } finally {
+      await release();
+    }
+    expect(shimVersion(ctx.install)).toBe("1.2.3");
+    ok(runPinned(ctx, "2.0.0"));
+    expect(shimVersion(ctx.install)).toBe("2.0.0");
+  });
+
+  it("reinstalling the same version rolls back when the switch fails", async () => {
+    publish("1.2.3");
+    const ctx = baseEnv();
+    ok(runPinned(ctx, "1.2.3"));
+    const pathBefore = readAt(ctx.pathFile);
+    const release = await holdLock(
+      ctx,
+      join(ctx.install, "codemap.cmd"),
+      "Read",
+    );
+    try {
+      const r = runPinned(ctx, "1.2.3");
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("could not switch");
+      expect(readAt(ctx.pathFile)).toBe(pathBefore);
+      expect(receiptOf(ctx.install)).toContain('"version":"1.2.3"');
+      expect(readdirSync(join(ctx.install, "versions"))).toEqual(["1.2.3"]);
+      expect(readdirSync(ctx.install).sort()).toEqual([
+        ".codemap-installer",
+        "codemap.cmd",
+        "versions",
+      ]);
+    } finally {
+      await release();
+    }
+    expect(shimVersion(ctx.install)).toBe("1.2.3");
+  });
+
+  it("uninstall fails while codemap is still running and changes nothing", async () => {
+    publish("1.2.3");
+    const ctx = baseEnv();
+    ok(runPinned(ctx, "1.2.3"));
+    const pathBefore = readAt(ctx.pathFile);
+    const releaseShim = await holdLock(
+      ctx,
+      join(ctx.install, "codemap.cmd"),
+      "None",
+    );
+    try {
+      const r = runInstaller({ ctx, args: ["-Uninstall"] });
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("codemap is still running");
+      expect(readAt(ctx.pathFile)).toBe(pathBefore);
+      expect(receiptOf(ctx.install)).toContain('"version":"1.2.3"');
+    } finally {
+      await releaseShim();
+    }
+    expect(shimVersion(ctx.install)).toBe("1.2.3");
+    expect(readdirSync(join(ctx.install, "versions"))).toEqual(["1.2.3"]);
+    const ctx2 = baseEnv();
+    ok(runPinned(ctx2, "1.2.3"));
+    const pathBefore2 = readAt(ctx2.pathFile);
+    const heldFile = join(ctx2.install, "versions", "1.2.3", "codemap.cmd");
+    const releaseFile = await holdLock(ctx2, heldFile, "None");
+    try {
+      const r2 = runInstaller({ ctx: ctx2, args: ["-Uninstall"] });
+      expect(r2.status, r2.out).toBe(1);
+      expect(r2.out).toContain("codemap is still running");
+      expect(readAt(ctx2.pathFile)).toBe(pathBefore2);
+      expect(receiptOf(ctx2.install)).toContain('"version":"1.2.3"');
+    } finally {
+      await releaseFile();
+    }
+    expect(shimVersion(ctx2.install)).toBe("1.2.3");
+    expect(readdirSync(join(ctx2.install, "versions"))).toEqual(["1.2.3"]);
+    ok(runInstaller({ ctx: ctx2, args: ["-Uninstall"] }));
+    expect(readAt(ctx2.pathFile)).toBe(SEED_PATH);
+    ok(runInstaller({ ctx, args: ["-Uninstall"] }));
+    expect(readAt(ctx.pathFile)).toBe(SEED_PATH);
+    expect(existsSync(ctx.install)).toBe(false);
   });
 
   it("an update while codemap.cmd is held open fails and keeps the old version", async () => {

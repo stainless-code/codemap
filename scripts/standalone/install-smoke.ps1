@@ -19,6 +19,8 @@ Set-Location $project
 if ($LASTEXITCODE -ne 0) { throw "codemap --full failed $LASTEXITCODE" }
 $count = ((& $codemap query --json 'SELECT COUNT(*) AS files FROM files') -join "`n").Trim()
 if ($count -ne '[{"files":2}]') { throw "expected 2 files, got $count" }
+$like = ((& $codemap query --json "SELECT COUNT(*) AS n FROM files WHERE path LIKE '%a%'") -join "`n").Trim()
+if ($like -ne '[{"n":1}]') { throw "expected 1 file matching '%a%', got $like" }
 & $installer -Uninstall
 if (Test-Path $codemap) { throw 'uninstall left codemap.cmd' }
 if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -contains $install) { throw 'uninstall left the PATH entry' }
