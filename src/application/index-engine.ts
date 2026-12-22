@@ -884,6 +884,7 @@ export async function indexFiles(
   let indexCreateMs = 0;
   let bindingsMs = 0;
   let heritageMs = 0;
+  let clonesMs = 0;
   let moduleCyclesMs = 0;
   let reExportChainsMs = 0;
   let slowest: { path: string; parse_ms: number }[] = [];
@@ -1138,10 +1139,12 @@ export async function indexFiles(
   // while enabled (full or incremental), so recipes never read a half-updated
   // snapshot. Skipped entirely when off: no tokenisation, no rows.
   if (config.clones.enabled) {
+    const clonesStart = performance.now();
     const cloneStats = persistCloneDetection(db, {
       minTokens: config.clones.minTokens,
       mode: config.clones.mode,
     });
+    clonesMs = performance.now() - clonesStart;
     if (!quiet) {
       console.error(
         `[clones] ${cloneStats.groups} groups / ${cloneStats.instances} instances (mode=${config.clones.mode}, min_tokens=${config.clones.minTokens})`,
@@ -1176,6 +1179,7 @@ export async function indexFiles(
       module_cycles_ms: Math.round(moduleCyclesMs),
       re_export_chains_ms: Math.round(reExportChainsMs),
       heritage_ms: Math.round(heritageMs),
+      clones_ms: Math.round(clonesMs),
       churn_ms: 0,
       total_ms: elapsed,
       slowest_files: slowest,
@@ -1235,7 +1239,10 @@ export async function indexFiles(
         `    heritage:       ${perf.heritage_ms}  (resolveTypeHeritage + persist)`,
       );
       console.log(
-        `    index_run:      ${perf.total_ms}  (parse + insert + index_create + DDL + bindings + cycles + re_exports)`,
+        `    clones:         ${perf.clones_ms}  (persistCloneDetection)`,
+      );
+      console.log(
+        `    index_run:      ${perf.total_ms}  (parse + insert + index_create + DDL + bindings + cycles + re_exports + heritage + clones)`,
       );
       if (perf.slowest_files.length > 0) {
         console.log(

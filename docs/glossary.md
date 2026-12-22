@@ -27,6 +27,10 @@ Repo-level directory holding **rules** (`.agents/rules/<name>.md`) and **skills*
 
 See **language adapter**.
 
+### affected summary (`--with-summary`)
+
+Says whether an `affected` test list is complete: `{tests, max_depth_reached, terminated_by, coverage}`. `terminated_by` is `depth` only when a file past `max_depth` was left unvisited, else `exhausted`. `coverage` has the shape of `index_freshness.coverage`. CLI: `codemap affected --json --with-summary` prints `{matches, summary}`. MCP: last block, `@codemap/affected_summary`. HTTP: `X-Codemap-Affected-Summary`. The row array never changes.
+
 ### agent rule
 
 A `.agents/rules/<name>.md` file with YAML frontmatter. Distinct from a **skill** (longer, scenario-specific). Distinct from a **bundled recipe** (which is SQL, not Markdown).
@@ -360,7 +364,7 @@ TS shape for one row of the `imports` table.
 
 ### `IndexPerformanceReport`
 
-TS shape emitted under `IndexRunStats.performance` when `--performance` is set. Eight per-phase timings (`collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `module_cycles_ms`, `re_export_chains_ms`, `heritage_ms`) + `total_ms` + top-10 slowest files. Note: `total_ms` is `indexFiles` wall-clock (parse + insert + DDL + bindings + cycles + re_exports + heritage) and excludes `collect_ms`; end-to-end run wall is `collect_ms + total_ms`. Setting `CODEMAP_PERFORMANCE_JSON=<path>` dumps the report as JSON post-run.
+TS shape emitted under `IndexRunStats.performance` when `--performance` is set. Nine per-phase timings (`collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `module_cycles_ms`, `re_export_chains_ms`, `heritage_ms`, `clones_ms`) + `total_ms` + top-10 slowest files. Note: `total_ms` is `indexFiles` wall-clock (parse + insert + DDL + bindings + cycles + re_exports + heritage + clones) and excludes `collect_ms`; end-to-end run wall is `collect_ms + total_ms`. Setting `CODEMAP_PERFORMANCE_JSON=<path>` dumps the report as JSON post-run.
 
 ### `IndexResult`
 
@@ -631,7 +635,7 @@ SQLite per-table option enforcing column types at insert time. Every Codemap tab
 
 ### `symbols` (table)
 
-Functions / consts / classes / interfaces / types / enums, plus class members (`method`, `property`, `getter`, `setter`). TypeScript `namespace` and `module` declarations use kind `namespace`; a namespace inside `declare global` carries a `global namespace X` signature because that body is a separate declaration space from a file-local `namespace X` of the same name. Each segment of a dotted namespace owns its own lexical scope. For namespace members, `is_exported` tracks explicit exports from the enclosing namespace and implicit exports of dotted segments, and every member of an ambient namespace/module body (`declare namespace`, a `declare module "x"` body, any `.d.ts`) is exported: ambient bodies export everything unless a standalone export list or `export =` opts out, while a `declare global` body exports nothing to the file. Class and namespace members carry the nearest named owner in `parent_name`. Function-shaped rows may carry `return_type`, `is_async`, and `is_generator`. JSDoc tags in `doc_comment` power the `deprecated-symbols` and `visibility-tags` recipes; structured tags also land in `jsdoc_tags`. `members` is JSON for enums. See `SymbolRow`.
+Functions / consts / classes / interfaces / types / enums, plus class members (`method`, `property`, `getter`, `setter`). TypeScript `namespace` and `module` declarations use kind `namespace`; a namespace inside `declare global` carries a `global namespace X` signature because that body is a separate declaration space from a file-local `namespace X` of the same name, and a function there carries `global f(): void`. Each segment of a dotted namespace owns its own lexical scope. For namespace members, `is_exported` tracks explicit exports from the enclosing namespace and implicit exports of dotted segments, and every member of an ambient namespace/module body (`declare namespace`, a `declare module "x"` body, any `.d.ts`) is exported: ambient bodies export everything unless a standalone export list or `export =` opts out, while a `declare global` body exports nothing to the file. A module-level `declare function` has a `function` row with `body_line_count` NULL; its overloads share one row, at the first signature. Class and namespace members carry the nearest named owner in `parent_name`. Function-shaped rows may carry `return_type`, `is_async`, and `is_generator`. JSDoc tags in `doc_comment` power the `deprecated-symbols` and `visibility-tags` recipes; structured tags also land in `jsdoc_tags`. `members` is JSON for enums. See `SymbolRow`.
 
 ### `SymbolRow`
 
@@ -667,7 +671,7 @@ A small end-to-end vertical slice (see [`.cursor/rules/tracer-bullets.mdc`](../.
 
 ### `type_heritage` (table)
 
-One row per `extends` / `implements` edge on a class or interface. Populated at parse from oxc AST; `heritage-resolver` (pass 2, after bindings) fills `base_file_path` / `base_symbol_id` and sets `resolution_kind` (`same-file`, `imported`, `qualified-unresolved`, `unresolved`). Non-simple expression bases use `base_qualified_name = '(expression)'` and stay out of recipe walks. Incremental `--files` re-resolves rows in changed files plus importers and consumers pointing at changed base files (including one-hop type re-export barrels). Powers `type-ancestors` and `type-descendants` recipes. **`file_path` param:** on `type-ancestors` it disambiguates the start symbol only; on `type-descendants` it also filters output to descendants in that file.
+One row per `extends` / `implements` edge on a class or interface. Populated at parse from oxc AST; `heritage-resolver` (pass 2, after bindings) fills `base_file_path` / `base_symbol_id` and sets `resolution_kind` (`same-file`, `imported`, `qualified-unresolved`, `unresolved`). Non-simple expression bases use `base_qualified_name = '(expression)'` and stay out of recipe walks. Incremental `--files` re-resolves rows in changed files plus importers and consumers pointing at changed base files (directly or through named and `export *` barrels). Powers `type-ancestors` and `type-descendants` recipes. **`file_path` param:** on `type-ancestors` it disambiguates the start symbol only; on `type-descendants` it also filters output to descendants in that file.
 
 ### `type_members` (table)
 

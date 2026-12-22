@@ -80,7 +80,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | ------------------- | ---------------------------------------------------------------------- |
 | `working-directory` | Monorepo subdirectory                                                  |
 | `package-manager`   | Override autodetect (`npm` / `pnpm` / `yarn` / `bun`, …)               |
-| `version`           | Pin CLI; empty → project dep or `dlx @latest`                          |
+| `version`           | Pin CLI; empty → installed copy, `package.json` version, or `@latest`  |
 | `mode` / `recipe`   | See Modes                                                              |
 | `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`)        |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
@@ -96,6 +96,8 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `state-dir`         | Override `.codemap/`                                                   |
 | `token`             | SARIF upload + PR comment; empty → `github.token`                      |
 | `command`           | Raw CLI args, whitespace-split (overrides mode / recipe / …)           |
+
+With no `version`, an installed `@stainless-code/codemap` runs. If it is only declared in `package.json`, that version runs when it is a full `x.y.z` (pre-releases included), optionally with `^` or `~`. Anything else (`workspace:`, `file:`, git, URLs, `1.x`, `>=1.2.0`, tags such as `next`) runs `@latest`.
 
 ## Outputs
 

@@ -34,7 +34,9 @@ import { getCodemapConfig, getProjectRoot } from "../runtime";
 import {
   executeAffectedTests,
   resolveAffectedChangedPaths,
+  summarizeAffected,
 } from "./affected-engine";
+import type { AffectedSummary } from "./affected-engine";
 import type { ApplyJsonPayload } from "./apply-engine";
 import {
   ApplyRunError,
@@ -132,7 +134,13 @@ import { isWatchActive } from "./watcher";
  * unparseable / invalid input was always the assumption.
  */
 export type ToolResult =
-  | { ok: true; format: "json"; payload: unknown; warning?: string }
+  | {
+      ok: true;
+      format: "json";
+      payload: unknown;
+      warning?: string;
+      affectedSummary?: AffectedSummary;
+    }
   | { ok: true; format: "sarif"; payload: string }
   | { ok: true; format: "annotations"; payload: string }
   | { ok: true; format: "markdown"; payload: string }
@@ -170,11 +178,16 @@ export async function withPreparedQuery(
   }
 }
 
-const ok = (payload: unknown, warning?: string): ToolResult => ({
+const ok = (
+  payload: unknown,
+  warning?: string,
+  affectedSummary?: AffectedSummary,
+): ToolResult => ({
   ok: true,
   format: "json",
   payload,
   ...(warning !== undefined ? { warning } : {}),
+  ...(affectedSummary !== undefined ? { affectedSummary } : {}),
 });
 const err = (error: string, status: 400 | 404 | 500 = 400): ToolResult => ({
   ok: false,
@@ -1176,7 +1189,12 @@ export async function handleAffected(
       if (pathsResult.paths.length > 0) {
         tryRecordRecipeRun("affected-tests");
       }
-      return ok(result.rows, result.warning);
+      const summary = summarizeAffected({
+        changedPaths: pathsResult.paths,
+        maxDepth: args.max_depth,
+        tests: result.rows.length,
+      });
+      return ok(result.rows, result.warning, summary);
     });
   } catch (e) {
     return err(

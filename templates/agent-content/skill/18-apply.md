@@ -19,6 +19,7 @@ when: Use when previewing or applying recipe rows, renames, or affected tests.
 
 ```bash
 codemap affected --json
+codemap affected --json --with-summary   # {matches, summary}: is the list complete?
 git diff --name-only origin/main | codemap affected --stdin --json
 # MCP/HTTP: affected { paths: ["src/foo.ts"] }  — or query_recipe fallback:
 codemap query --json --recipe affected-tests --params changed_files=src/foo.ts

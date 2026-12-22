@@ -395,14 +395,21 @@ function unescapeCssUrl(value: string): string {
   );
 }
 
+/** `url(` without a quoted argument: CSS reads it as one token, up to `)`. */
+const UNQUOTED_URL_RE = /(?<![\w\\-])url\((?!\s*["'])/iy;
+
+const ESCAPABLE_RE = /^[^\r\n\f]/;
+
 /**
- * `source` with comments and string contents blanked to spaces, preserving
- * every line break and the overall length. A custom-property occurrence is
- * only real outside a comment or string (`/* --x: 1 *\/` declares nothing).
+ * `source` with comments, string contents and unquoted `url()` contents
+ * blanked to spaces, preserving every line break and the overall length. A
+ * custom-property occurrence is only real outside all three
+ * (`/* --x: 1 *\/` declares nothing). Outside them, an escaped character is
+ * masked too: it is part of a name, never a quote, bracket or comment opener.
  */
 function blankCssNoise(source: string): string {
   const chars = source.split("");
-  let mode: "code" | "string" | "comment" = "code";
+  let mode: "code" | "string" | "comment" | "url" = "code";
   let quote = "";
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i];
@@ -415,6 +422,11 @@ function blankCssNoise(source: string): string {
       } else if (ch === '"' || ch === "'") {
         quote = ch;
         mode = "string";
+      } else if (ch === "\\" && ESCAPABLE_RE.test(source.charAt(i + 1))) {
+        chars[++i] = "\\";
+      } else if (ch === "(") {
+        UNQUOTED_URL_RE.lastIndex = i - 3;
+        if (UNQUOTED_URL_RE.test(source)) mode = "url";
       }
       continue;
     }
@@ -432,6 +444,17 @@ function blankCssNoise(source: string): string {
         mode = "code";
       } else {
         chars[i] = " ";
+      }
+      continue;
+    }
+    if (mode === "url") {
+      if (ch === ")") {
+        mode = "code";
+        continue;
+      }
+      chars[i] = " ";
+      if (ch === "\\" && ESCAPABLE_RE.test(source.charAt(i + 1))) {
+        chars[++i] = " ";
       }
       continue;
     }
@@ -620,7 +643,8 @@ function extractCssKeyframesRegex(
 }
 
 const IMPORT_QUOTED_RE = /@import\s+(?:url\()?['"]([^'"]+)['"]\)?/g;
-const IMPORT_URL_UNQUOTED_RE = /@import\s+url\(\s*([^'")][^)]*)\s*\)/g;
+const IMPORT_URL_UNQUOTED_START_RE = /@import\s+url\(\s*(?=[^\s'")])/g;
+const UNQUOTED_URL_BODY_RE = /[^)\\]*(?:\\.[^)\\]*)*/y;
 
 /**
  * Offsets at which each 1-based line starts, counted once per line break.
@@ -721,10 +745,15 @@ function extractImportSources(
     if (!clean.startsWith("@import", match.index)) continue;
     add(match[1], match.index);
   }
-  IMPORT_URL_UNQUOTED_RE.lastIndex = 0;
-  while ((match = IMPORT_URL_UNQUOTED_RE.exec(source)) !== null) {
+  IMPORT_URL_UNQUOTED_START_RE.lastIndex = 0;
+  while ((match = IMPORT_URL_UNQUOTED_START_RE.exec(source)) !== null) {
+    UNQUOTED_URL_BODY_RE.lastIndex = IMPORT_URL_UNQUOTED_START_RE.lastIndex;
+    const body = UNQUOTED_URL_BODY_RE.exec(source)![0];
+    // Go on after this URL, closed or not, so that no text is read twice.
+    IMPORT_URL_UNQUOTED_START_RE.lastIndex += body.length;
+    if (source[IMPORT_URL_UNQUOTED_START_RE.lastIndex] !== ")") continue;
     if (!clean.startsWith("@import", match.index)) continue;
-    add(match[1].trim(), match.index);
+    add(body.trim(), match.index);
   }
   // Any deferred statement this scan did not find is dropped: searching the
   // raw text for its URL could land on a comment, an unrelated declaration,
