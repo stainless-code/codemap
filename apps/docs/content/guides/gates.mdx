@@ -78,6 +78,63 @@ The limit counts returned rows. This bundled recipe returns at most 100 rows, so
 
 This includes existing complex functions when their file changes. It does not mean the function itself changed. The projected `file_path` lets Codemap match rows to changed files. Rows without a recognized path column are excluded from `changed` scope.
 
+## Fail when a PR adds copied code
+
+```json
+{
+  "clones": { "enabled": true },
+  "gates": [
+    {
+      "name": "No new copied code",
+      "recipe": "new-copies",
+      "scope": "introduced",
+      "max": 0,
+      "level": "error",
+      "message": "New copied code was added. Extract a shared helper, or raise max deliberately if the copy is intentional."
+    }
+  ]
+}
+```
+
+This gate needs clone detection on. Merge the `clones` block into `.codemap/config.json` (or keep it in the `gates` array's config object as shown), run `codemap` once to build the token streams, and then run `codemap gate --base origin/main`. If clone detection is off in the current index, the gate fails with a message saying so instead of passing silently.
+
+The gate counts newly copied windows in changed files. A window is `min_tokens` consecutive code tokens (40 by default; set `"params": { "min_tokens": 80 }` to count only longer copies). A window counts when it occurs at least twice at head and more often than at the merge base. Each row names the file that grew, the copied lines, and the place of another copy. One copied block gives many overlapping window rows, so keep `max: 0` to block any new copy, or set a budget after seeing how many rows a deliberate copy produces.
+
+Renaming or moving a file, fixing a bug inside one copy, shortening or removing a copy, and moving lines around do not count. A first copy, a third copy, and a copy that gets longer do count.
+
+The PR that turns clone detection on needs no special handling. The gate reads the base with clone detection on, so copies already on the base ref do not count as new in that PR. Other gates in the same config are unaffected.
+
+What this gate can miss:
+
+- Copies shorter than `min_tokens` tokens.
+- Copies whose tokens differ, such as a paste with renamed variables or changed literals. Matching is exact per token (strict mode), so edited copies only count where a full window still matches token for token.
+- Code without token streams, such as CSS. Only indexed TS/JS files count.
+
+What can make it fail on code you meant to add: new repetitive code whose tokens are identical for at least `min_tokens` in a row, such as a generated block pasted into a new file or identical entries appended to a repetitive list or table. Raise `min_tokens` or `max` deliberately for those files instead of ignoring the gate. Existing repetitive code that does not change does not count.
+
+In GitHub Actions, run gates on pull requests with the Codemap Action:
+
+```yaml
+name: Codemap gates
+on:
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: stainless-code/codemap@main # pin a tag/sha in production
+        with:
+          mode: gate
+```
+
+The Action uses the PR base commit for `introduced` gates and uploads SARIF findings to Code Scanning. See the [GitHub Action guide](/guides/github-action) for inputs.
+
 ## Build a gate from a query
 
 Start with `codemap query --recipes-json` to find a recipe, then inspect its rows with `codemap query --recipe <id> --json`. A gate's `recipe` can also name a project-local recipe. Supply its declared parameters in `params`, for example `"params": { "name": "entry" }` for a recipe declaring a `name` parameter. See [config and local recipes](/guides/config).

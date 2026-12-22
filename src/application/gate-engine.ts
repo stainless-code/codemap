@@ -1,4 +1,9 @@
 import type { GateConfig } from "../config";
+import {
+  getMeta,
+  iterateCloneTokenStreams,
+  META_CLONES_ENABLED_KEY,
+} from "../db";
 import { diffRows } from "../diff-rows";
 import {
   filterRowsByChangedFiles,
@@ -20,6 +25,7 @@ import {
   withSignalIds,
 } from "./decision-surface";
 import { withQueryRows } from "./index-engine";
+import { computeNewCopies, NEW_COPIES_RECIPE_ID } from "./new-copies";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import { attachActions } from "./query-engine";
@@ -47,6 +53,17 @@ export interface GateEnvelope {
 
 function isGateRow(row: unknown): row is Record<string, unknown> {
   return typeof row === "object" && row !== null && !Array.isArray(row);
+}
+
+function baseHasCloneStreams(dbPath: string): boolean {
+  const db = openCodemapDatabase(dbPath);
+  try {
+    return getMeta(db, META_CLONES_ENABLED_KEY) === "1";
+  } catch {
+    return false;
+  } finally {
+    db.close();
+  }
 }
 
 /**
@@ -146,24 +163,79 @@ function evaluateGate(
     signalIdentity = getQueryRecipeIdentity(recipe);
   }
 
+  const newCopies =
+    recipe === NEW_COPIES_RECIPE_ID &&
+    gate.scope === "introduced" &&
+    baseDb !== undefined;
   let rows: unknown[];
   let fileHashes: ReadonlyMap<string, string>;
-  try {
-    // One snapshot: an index commit in between would pair rows with the wrong hashes.
-    [rows, fileHashes] = withQueryRows(
-      sql,
-      bindValues,
-      (found, db): [unknown[], ReadonlyMap<string, string>] => [
-        found,
-        getFileHashesForRows(db, found),
-      ],
-    );
-  } catch (error) {
-    throw new Error(
-      `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+  if (newCopies) {
+    const minTokens = bindValues?.[0];
+    if (
+      typeof minTokens !== "number" ||
+      !Number.isInteger(minTokens) ||
+      minTokens < 1
+    )
+      throw new Error(
+        `Gate "${name}" params: min_tokens must be a positive integer.`,
+      );
+    try {
+      const base = baseDb;
+      [rows, fileHashes] = withQueryRows(
+        "SELECT 1 AS ok",
+        undefined,
+        (_found, db): [unknown[], ReadonlyMap<string, string>] => {
+          if (getMeta(db, META_CLONES_ENABLED_KEY) !== "1")
+            throw new Error(
+              "clone detection is not enabled in the current index. Enable clones.enabled in config and run codemap again to build the token streams this gate counts.",
+            );
+          function* toStreams(source: CodemapDatabase) {
+            for (const row of iterateCloneTokenStreams(source, "strict")) {
+              yield {
+                filePath: row.file_path,
+                tokens: row.tokens,
+                lines: row.lines,
+              };
+            }
+          }
+          const found = computeNewCopies({
+            baseStreams: toStreams(base),
+            headStreams: () => toStreams(db),
+            changedFiles: changedFiles ?? new Set<string>(),
+            minTokens,
+          });
+          return [
+            found,
+            getFileHashesForRows(
+              db,
+              found as unknown as Record<string, unknown>[],
+            ),
+          ];
+        },
+      );
+    } catch (error) {
+      throw new Error(
+        `Gate "${name}" comparison: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } else {
+    try {
+      // One snapshot: an index commit in between would pair rows with the wrong hashes.
+      [rows, fileHashes] = withQueryRows(
+        sql,
+        bindValues,
+        (found, db): [unknown[], ReadonlyMap<string, string>] => [
+          found,
+          getFileHashesForRows(db, found),
+        ],
+      );
+    } catch (error) {
+      throw new Error(
+        `Gate "${name}" ${source}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
-  if (gate.scope === "introduced" && baseDb !== undefined) {
+  if (!newCopies && gate.scope === "introduced" && baseDb !== undefined) {
     try {
       const identity =
         recipe === undefined ? undefined : getQueryRecipeIdentity(recipe);
@@ -225,6 +297,10 @@ export async function runGates(
 ): Promise<GateEnvelope> {
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
+  const newCopiesGate = config.find(
+    (gate) =>
+      gate.recipe === NEW_COPIES_RECIPE_ID && gate.scope === "introduced",
+  );
   const scoped = findScopedGate(config);
   let changedFiles: Set<string> | undefined;
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
@@ -255,11 +331,11 @@ export async function runGates(
       `Gate "${scoped.name}": ${resolved.error.replace(/^codemap audit: /, "")}`,
     );
   }
-  if (changed !== undefined) {
+  if (changed !== undefined || newCopiesGate !== undefined) {
     const files = getFilesChangedSince(resolved.sha, root, gitSpawnEnv());
     if (!files.ok)
       throw new Error(
-        `Gate "${changed.name}": ${files.error.replace(/^--changed-since/, "--base")}`,
+        `Gate "${(changed ?? newCopiesGate)!.name}": ${files.error.replace(/^--changed-since/, "--base")}`,
       );
     changedFiles = files.files;
   }
@@ -269,7 +345,16 @@ export async function runGates(
     {
       projectRoot: root,
       sha: resolved.sha,
-      reindex: makeWorktreeReindex({ pinDatabaseToCache: true }),
+      reindex: makeWorktreeReindex({
+        pinDatabaseToCache: true,
+        withClones: newCopiesGate !== undefined,
+      }),
+      ...(newCopiesGate !== undefined
+        ? {
+            reuse: (entry: { dbPath: string }) =>
+              baseHasCloneStreams(entry.dbPath),
+          }
+        : {}),
     },
     (entry) => {
       const baseDb = openCodemapDatabase(entry.dbPath);

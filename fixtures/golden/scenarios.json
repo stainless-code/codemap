@@ -483,6 +483,11 @@
       "recipe": "clone-hotspots"
     },
     {
+      "id": "new-copies",
+      "prompt": "Which copied token windows occur at least twice, and where is another copy?",
+      "recipe": "new-copies"
+    },
+    {
       "id": "churn-complexity-hotspots",
       "prompt": "Files ranked by git churn × cyclomatic complexity (hotspot_score).",
       "recipe": "churn-complexity-hotspots",

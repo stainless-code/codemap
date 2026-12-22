@@ -92,6 +92,8 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 `clone-hotspots` ranks files by the same spans, one row per file: **`file_path`**, **`duplicated_tokens`** (distinct code tokens in the union of the file's instance code spans — overlapping spans count once, and for index data detection produces never exceed **`total_tokens`**, the file's total code tokens), **`total_tokens`**, **`clone_count`**, **`group_count`**, **`shared_with_files`**. Goldens: `clone-hotspots` (both `clone-block` files share the same duplicated tokens). Recipe keeps **20 files** (`row_limit`).
 
+`new-copies` slides a fixed `min_tokens` window (default 40 code tokens) over every token stream and returns one row per window occurrence found at least twice: **`file_path`**, **`line_start`**, **`line_end`**, **`another_file_path`**, **`another_line_start`**. As a standalone query it lists copied windows at head (at most 500 rows); with `scope: introduced` under `gate --base`, the gate engine instead counts windows that occur more often at head than at the merge base, reported only in changed files — see the gate guide. Windows are compared by content, never by file name or span length, so renames and edits inside one copy do not count as new.
+
 ---
 
 ## Status

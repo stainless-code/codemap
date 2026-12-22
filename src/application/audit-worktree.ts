@@ -164,6 +164,8 @@ export interface PopulateOpts extends WorktreeCacheOpts {
   /** Reindex callback — builds `.codemap/index.db` inside `worktreePath`.
    *  `commit` is the resolved sha (so the caller can stamp it without a `git rev-parse HEAD` shell-out in the `.git`-less cache dir). */
   reindex: (worktreePath: string, commit: string) => Promise<void>;
+  /** Extra cache-hit condition: returning `false` evicts the entry and rebuilds it. */
+  reuse?: (entry: PopulatedCacheEntry) => boolean;
 }
 
 /**
@@ -192,7 +194,10 @@ export async function withWorktreeSnapshot<T>(
   // an ephemeral run has no path through either.
   if (isEphemeralMode()) return ephemeralCacheRefusal();
   const hit = lookupCacheEntry(opts.sha, opts);
-  return hit === undefined ? populateWorktreeAndUse(opts, use) : use(hit);
+  if (hit !== undefined && (opts.reuse === undefined || opts.reuse(hit)))
+    return use(hit);
+  if (hit !== undefined) removeWorktree(hit.worktreePath);
+  return populateWorktreeAndUse(opts, use);
 }
 
 export function populateWorktree(
