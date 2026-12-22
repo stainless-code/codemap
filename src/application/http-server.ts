@@ -488,15 +488,9 @@ function writeToolResult(
     result.format === "json" &&
     result.affectedSummary !== undefined
   ) {
-    const { anchors, ...coverage } = result.affectedSummary.coverage;
     res.setHeader(
       "X-Codemap-Affected-Summary",
-      asciiHeaderValue(
-        JSON.stringify({
-          ...result.affectedSummary,
-          coverage: { ...coverage, anchor_count: anchors.length },
-        }),
-      ),
+      asciiHeaderValue(JSON.stringify(result.affectedSummary)),
     );
   }
 

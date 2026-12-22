@@ -107,6 +107,7 @@ export function partialIndexRefusal(
 export function uncoveredPlanRefusal(
   coverage: IndexCoverage,
   uncovered: readonly string[],
+  remedy: "flag" | "config" = "config",
 ): PartialIndexError {
   const ratio = `${coverage.indexed_files} of ${coverage.include_set_files} files`;
   const anchors =
@@ -117,8 +118,12 @@ export function uncoveredPlanRefusal(
     uncovered.length === 0
       ? ""
       : ` and does not cover this run's files (${uncovered.join(", ")})`;
+  const wayOut =
+    remedy === "flag"
+      ? "or drop `--no-auto-index`"
+      : "or turn on `autoIndex` in your codemap config";
   return new PartialIndexError(
-    `The index is partial — ${ratio}${anchors}${missing} — and automatic indexing is off, so this run would answer from incomplete data. Run \`codemap --full\` for a complete index, or turn on \`autoIndex\` in your codemap config.`,
+    `The index is partial — ${ratio}${anchors}${missing} — and automatic indexing is off, so this run would answer from incomplete data. Run \`codemap --full\` for a complete index, ${wayOut}.`,
   );
 }
 
