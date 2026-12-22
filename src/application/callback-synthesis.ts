@@ -23,8 +23,8 @@
  *   initializers visible from the call site's scope at parse time;
  * - the handler is an identifier bound to a function-shaped declaration or
  *   import (in the registration's scope) or an inline function attributed to
- *   its enclosing caller — an inline handler with no named caller (module
- *   scope, unnamed callback) has no edge target, and a registrar self-loop is
+ *   its enclosing caller — an inline handler registered at module scope has
+ *   no named caller and no edge target, and a registrar self-loop is
  *   dropped. Identifier handlers registered at module scope still target
  *   their handler symbol.
  *
@@ -152,12 +152,11 @@ function registrationCte(): string {
       WHERE method IN ('on', 'addListener', 'once', 'prependListener')
         AND handler_kind IS NOT NULL
         -- Only inline handlers need a named caller to attribute the edge to:
-        -- a module-scope inline handler and one inside an unnamed callback
-        -- have none. Module-scope *identifier* handlers still target their
-        -- handler symbol, so they are kept.
+        -- a module-scope inline handler has none. Module-scope *identifier*
+        -- handlers still target their handler symbol, so they are kept.
         AND NOT (
           handler_kind = 'inline'
-          AND caller_name IN ('<module>', '<anonymous>')
+          AND caller_name = '<module>'
         )
         AND (
           handler_kind = 'inline'

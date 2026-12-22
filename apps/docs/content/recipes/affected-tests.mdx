@@ -34,7 +34,7 @@ If codemap fails, for example because a shallow checkout has no `origin/main`, t
 What `"exhausted"` doesn't cover:
 
 - It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
-- It describes the index that was read. With `--no-auto-index`, that index can be behind the files on disk. Run `codemap` first to refresh it.
+- It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
 
@@ -45,7 +45,7 @@ What `"exhausted"` doesn't cover:
     "tests": 0,
     "max_depth_reached": 4,
     "terminated_by": "depth",
-    "coverage": { "coverage": "full", "indexed_files": 62, "include_set_files": 62, "anchors": [] }
+    "coverage": { "coverage": "full", "indexed_files": 62, "include_set_files": 62, "anchor_count": 0 }
   }
 }
 ```
@@ -55,10 +55,10 @@ What `"exhausted"` doesn't cover:
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
-| `coverage`          | How much of the repo is indexed: files indexed, files in total and the paths a scoped index was built for. When no usable index exists — for example a server started without the watcher, before its first full index — every transport answers from a scoped index of the changed files' importer closure and reports `"partial"`. A stale full index is refreshed before the answer |
+| `coverage`          | How much of the repo is indexed: files indexed, files in total, and `anchor_count`, the number of files a scoped index was built for. Without a usable index, only the changed files and what imports them are indexed, and it reports `"partial"`. An old full index is refreshed first. Both need automatic indexing (`autoIndex`, on by default) |
 | `warnings`          | Present only when a `testReads` entry matched no test file or no file; names each such entry |
 
-Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. The summary `coverage` carries `anchor_count` instead of the anchor paths on every transport, and both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
+Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it; the row array stays the same. With `autoIndex: false`, MCP and HTTP refuse a run the partial index does not cover instead of building one.
 
 ## Declare tests that read files
 

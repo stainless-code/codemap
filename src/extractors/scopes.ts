@@ -116,11 +116,13 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       while (localId !== 0) {
         const scope = recorded[localId]!;
         if (
-          scope.kind === "function" ||
-          scope.kind === "arrow" ||
-          scope.kind === "method"
+          (scope.kind === "function" ||
+            scope.kind === "arrow" ||
+            scope.kind === "method" ||
+            scope.kind === "class") &&
+          scope.owner_symbol_name
         ) {
-          return scope.owner_symbol_name ?? "<anonymous>";
+          return scope.owner_symbol_name;
         }
         localId = scope.parent_local_id ?? 0;
       }
