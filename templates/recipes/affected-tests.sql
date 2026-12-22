@@ -78,7 +78,24 @@ test_files(path) AS (
       AND f.path GLOB p.test_glob
     )
     OR (
+      -- The newer suffixes count only under test_glob_only, so results with
+      -- the option off are exactly what they were before it existed.
       p.test_glob IS NULL
+      AND (p.test_glob_only IS NULL OR p.test_glob_only = 0)
+      AND (
+        f.path GLOB '*.test.ts'
+        OR f.path GLOB '*.test.tsx'
+        OR f.path GLOB '*.spec.ts'
+        OR f.path GLOB '*.spec.tsx'
+        OR f.path GLOB '*.test.js'
+        OR f.path GLOB '*.spec.js'
+        OR f.path GLOB '*.test.jsx'
+        OR f.path GLOB '*.spec.jsx'
+      )
+    )
+    OR (
+      p.test_glob IS NULL
+      AND p.test_glob_only = 1
       AND (
         f.path GLOB '*.test.ts'
         OR f.path GLOB '*.test.tsx'

@@ -998,6 +998,244 @@ describe("codemap affected — deleted file still imported", () => {
     ]);
   }, 180_000);
 
+  it("says may be incomplete for an unmappable bare specifier, not for deps or builtins", async () => {
+    const root = tempRoot("affected-honest");
+    for (const dir of ["src", "test"]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "left-pad": "^1.0.0" } }),
+    );
+    writeFileSync(join(root, "src/gone.ts"), "export const gone = 1;\n");
+    writeFileSync(
+      join(root, "src/uses-gone.ts"),
+      'import { gone } from "./gone";\nexport const usesGone = gone;\n',
+    );
+    writeFileSync(
+      join(root, "test/uses-gone.test.ts"),
+      'import { usesGone } from "../src/uses-gone";\nvoid usesGone;\n',
+    );
+    writeFileSync(
+      join(root, "src/uses-missing.ts"),
+      'import { x } from "@missing/pkg";\nexport const usesMissing = x;\n',
+    );
+    writeFileSync(
+      join(root, "src/uses-dep.ts"),
+      'import pad from "left-pad";\nimport { join } from "node:path";\nexport const usesDep = pad ?? join;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src/gone.ts"));
+
+    const r = await runCli(
+      ["affected", "src/gone.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const parsed = JSON.parse(r.out) as {
+      matches: Array<{ test_path: string }>;
+      summary: { terminated_by: string; warnings?: string[] };
+    };
+    expect(parsed.matches.map((row) => row.test_path)).toEqual([
+      "test/uses-gone.test.ts",
+    ]);
+    expect(r.err).toContain("may be incomplete");
+    expect(r.err).toContain("@missing/pkg");
+    expect(r.err).not.toContain("left-pad");
+    expect(parsed.summary.terminated_by).toBe("unresolved");
+    expect(parsed.summary.warnings?.[0]).toContain("may be incomplete");
+  }, 180_000);
+
+  it("finds a deleted file through the configured tsconfigPath", async () => {
+    const root = aliasRoot();
+    writeFileSync(
+      join(root, "tsconfig.app.json"),
+      readFileSync(join(root, "tsconfig.json"), "utf8"),
+    );
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      JSON.stringify({
+        files: [],
+        references: [{ path: "./tsconfig.app.json" }],
+      }),
+    );
+    mkdirSync(join(root, ".codemap"), { recursive: true });
+    writeFileSync(
+      join(root, ".codemap", "config.json"),
+      JSON.stringify({ tsconfigPath: "tsconfig.app.json" }),
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src/store/client.ts"));
+
+    const r = await runCli(["affected", "src/store/client.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual(["test/use-db.test.ts"]);
+  }, 180_000);
+
+  it("picks node conditions over default in imports, in declared order", async () => {
+    const root = tempRoot("affected-conditions");
+    for (const dir of ["src", "test"]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        imports: {
+          "#cfg": {
+            default: "./src/cfg.browser.ts",
+            node: "./src/cfg.node.ts",
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(root, "src/cfg.browser.ts"),
+      "export const cfg = 'browser';\n",
+    );
+    writeFileSync(
+      join(root, "src/cfg.node.ts"),
+      "export const cfg = 'node';\n",
+    );
+    writeFileSync(
+      join(root, "src/uses-cfg.ts"),
+      'import { cfg } from "#cfg";\nexport const usesCfg = cfg;\n',
+    );
+    writeFileSync(
+      join(root, "test/uses-cfg.test.ts"),
+      'import { usesCfg } from "../src/uses-cfg";\nvoid usesCfg;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src/cfg.node.ts"));
+
+    const r = await runCli(["affected", "src/cfg.node.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual(["test/uses-cfg.test.ts"]);
+  }, 180_000);
+
+  it("expands # specifiers through tsconfig paths when imports has no entry", async () => {
+    const root = tempRoot("affected-hash-paths");
+    for (const dir of ["src", "test"]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, "package.json"), "{}\n");
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          baseUrl: ".",
+          paths: { "#/*": ["./src/*"] },
+        },
+      }),
+    );
+    writeFileSync(join(root, "src/config.ts"), "export const config = 1;\n");
+    writeFileSync(
+      join(root, "src/uses-config.ts"),
+      'import { config } from "#/config";\nexport const usesConfig = config;\n',
+    );
+    writeFileSync(
+      join(root, "test/uses-config.test.ts"),
+      'import { usesConfig } from "../src/uses-config";\nvoid usesConfig;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src/config.ts"));
+
+    const r = await runCli(["affected", "src/config.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual([
+      "test/uses-config.test.ts",
+    ]);
+    expect(r.err).not.toContain("may be incomplete");
+  }, 180_000);
+
+  it("matches a builtin name shadowed by baseUrl to the project file", async () => {
+    const root = tempRoot("affected-builtin-shadow");
+    for (const dir of ["src", "test"]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    writeFileSync(join(root, "package.json"), "{}\n");
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { baseUrl: "src" } }),
+    );
+    writeFileSync(join(root, "src/path.ts"), "export const join = () => '';\n");
+    writeFileSync(
+      join(root, "src/uses-path.ts"),
+      'import { join } from "path";\nexport const usesPath = join;\n',
+    );
+    writeFileSync(
+      join(root, "test/uses-path.test.ts"),
+      'import { usesPath } from "../src/uses-path";\nvoid usesPath;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src/path.ts"));
+
+    const r = await runCli(["affected", "src/path.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual([
+      "test/uses-path.test.ts",
+    ]);
+    expect(r.err).not.toContain("may be incomplete");
+  }, 180_000);
+
+  it("expands workspace exports pattern keys for subpaths", async () => {
+    const root = tempRoot("affected-exports-pattern");
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write(
+      "package.json",
+      JSON.stringify({ name: "ws", workspaces: ["packages/*"] }),
+    );
+    write(
+      "packages/core/package.json",
+      JSON.stringify({
+        name: "@org/core",
+        exports: { "./*": "./src/*.ts" },
+      }),
+    );
+    write("packages/core/src/foo.ts", "export const foo = 1;\n");
+    write("packages/app/package.json", JSON.stringify({ name: "@org/app" }));
+    write(
+      "packages/app/src/main.ts",
+      'import { foo } from "@org/core/foo";\nexport const main = foo;\n',
+    );
+    write(
+      "packages/app/src/main.test.ts",
+      'import { main } from "./main";\nvoid main;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "packages/core/src/foo.ts"));
+
+    const r = await runCli(["affected", "packages/core/src/foo.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual([
+      "packages/app/src/main.test.ts",
+    ]);
+  }, 180_000);
+
   it("reaches the old importers of a committed rename with --changed-since", async () => {
     const root = tempRoot("affected-rename");
     writeFileSync(join(root, "package.json"), "{}\n");
@@ -1135,6 +1373,34 @@ describe("codemap affected — test_glob_only", () => {
       "test/price.test.mjs",
       "test/price.test.ts",
     ]);
+  }, 180_000);
+
+  it("counts the newer suffixes only with test_glob_only on", async () => {
+    const root = priceRoot();
+    const write = (relPath: string, text: string): void => {
+      const path = join(root, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    // No test() call: not an indexed suite, so only a suffix glob can match.
+    write(
+      "test/plain.test.mjs",
+      'import { price } from "../src/price";\nexport const plain = price;\n',
+    );
+    write(
+      "test/plain.test.ts",
+      'import { price } from "../src/price";\nexport const plain = price;\n',
+    );
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+
+    // Option off: the .ts suffix matches as before, the .mjs one does not.
+    expect(await affectedPaths(root, [])).toContain("test/plain.test.ts");
+    expect(await affectedPaths(root, [])).not.toContain("test/plain.test.mjs");
+    // Option on: both suffixes count.
+    const globOnly = await affectedPaths(root, ["--test-glob-only"]);
+    expect(globOnly).toContain("test/plain.test.mjs");
+    expect(globOnly).toContain("test/plain.test.ts");
   }, 180_000);
 
   it("honours test_glob_only as a bare recipe param", async () => {
@@ -1396,6 +1662,28 @@ describe("codemap affected — testReads", () => {
     expect(JSON.parse(r.out)).toEqual([SCAN_ROW]);
   }, 180_000);
 
+  it("does not count a withheld declared test in the summary depth", async () => {
+    const root = readsRoot([{ test: "test/gone.test.ts", globs: ["src/**"] }]);
+    const r = await runCli(
+      [
+        "affected",
+        "src/price.ts",
+        "--json",
+        "--with-summary",
+        "--params",
+        "max_depth=0",
+      ],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const summary = JSON.parse(r.out).summary as {
+      max_depth_reached: number;
+      terminated_by: string;
+    };
+    expect(summary.max_depth_reached).toBe(0);
+    expect(summary.terminated_by).toBe("exhausted");
+  }, 180_000);
+
   it("warns for broken entries with an empty change set", async () => {
     const root = readsRoot([
       { test: "test/missing.test.ts", globs: ["nope/**"] },
@@ -1420,6 +1708,10 @@ describe("codemap affected — testReads", () => {
       },
       {
         reads: [{ test: "test/x.test.ts", globs: ["../outside/**"] }],
+        needle: "..",
+      },
+      {
+        reads: [{ test: "..\\outside\\x.test.ts", globs: ["src/**"] }],
         needle: "..",
       },
       {

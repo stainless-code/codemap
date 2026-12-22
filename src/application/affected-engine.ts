@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
+import { appendRows } from "../append-rows";
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
 import {
@@ -50,7 +51,9 @@ export interface AffectedSummary {
   /** Deepest hop the walk reached, counting every file, not only tests. */
   max_depth_reached: number;
   /** `depth` only when a file past `max_depth` was left unvisited. */
-  terminated_by: Extract<ImpactTermination, "depth" | "exhausted">;
+  terminated_by:
+    | Extract<ImpactTermination, "depth" | "exhausted">
+    | "unresolved";
   coverage: Omit<IndexCoverage, "anchors"> & { anchor_count: number };
   /**
    * Present only when part of the answer could not be mapped, or a
@@ -256,26 +259,44 @@ function unresolvedImporters(
     if (!isMissingTableError(err)) throw err;
     return { byAnchor, unmappable: [] };
   }
-  const unresolved: Array<{ file_path: string; source: string }> = [];
-  const collect = (sql: string): void => {
+  const unresolved: Array<{
+    file_path: string;
+    source: string;
+    kind: "import" | "both";
+  }> = [];
+  const collect = (sql: string, kind: "import" | "both"): void => {
     try {
-      unresolved.push(
-        ...db.query<{ file_path: string; source: string }>(sql).all(),
+      appendRows(
+        unresolved,
+        db
+          .query<{ file_path: string; source: string }>(sql)
+          .all()
+          .map((row) => ({ ...row, kind })),
       );
     } catch (err) {
       if (!isMissingTableError(err)) throw err;
     }
   };
-  collect("SELECT file_path, source FROM imports WHERE resolved_path IS NULL");
+  // Unresolved rows, plus resolved bare/`#` rows: the resolver picked one
+  // condition target at index time, but another condition target (or a
+  // later fallback in a `paths` array) may be the file now gone.
+  const bare = (column: string): string =>
+    `${column} NOT LIKE './%' AND ${column} NOT LIKE '../%' AND ${column} != '.' AND ${column} != '..'`;
   collect(
-    "SELECT file_path, re_export_source AS source FROM exports WHERE re_export_source IS NOT NULL AND re_export_resolved_path IS NULL",
+    `SELECT file_path, source FROM imports WHERE resolved_path IS NULL OR (${bare("source")})`,
+    "both",
   );
   collect(
-    "SELECT file_path, source_text AS source FROM dynamic_imports WHERE source_kind = 'literal' AND resolved_path IS NULL AND source_text IS NOT NULL",
+    `SELECT file_path, re_export_source AS source FROM exports WHERE re_export_source IS NOT NULL AND (re_export_resolved_path IS NULL OR (${bare("re_export_source")}))`,
+    "import",
+  );
+  collect(
+    `SELECT file_path, source_text AS source FROM dynamic_imports WHERE source_kind = 'literal' AND source_text IS NOT NULL AND (resolved_path IS NULL OR (${bare("source_text")}))`,
+    "import",
   );
   const matcher = createGonePathMatcher(root, new Set(gone));
   for (const row of unresolved) {
-    const anchor = matcher.matchingAnchor(row.file_path, row.source);
+    const anchor = matcher.matchingAnchor(row.file_path, row.source, row.kind);
     if (anchor !== null) add(anchor, row.file_path);
   }
   return { byAnchor, unmappable: matcher.unmappable };
@@ -623,12 +644,13 @@ export function summarizeAffected(opts: {
   tests: number;
 }): AffectedSummary {
   const links = testReadLinks();
-  const readWarnings = assessTestReads(
+  const assessment = assessTestReads(
     getProjectRoot(),
     links,
     projectRelativeChangedPaths(getProjectRoot(), opts.changedPaths),
     {},
-  ).warnings;
+  );
+  const readWarnings = assessment.warnings;
   const databasePath = getDatabasePath();
   // Only an empty change set gets here without an index, and must not create one.
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
@@ -654,19 +676,20 @@ export function summarizeAffected(opts: {
     );
     let deepest = 0;
     for (const depth of walk.values()) deepest = Math.max(deepest, depth);
-    if (
-      links.some((link) =>
-        link.globs.some((glob) =>
-          changedPaths.some((path) => globMatches(glob, path)),
-        ),
-      )
-    ) {
+    // A declared test counts toward the depth only when it is returned:
+    // selected by a glob match, present on disk, and within the depth cap.
+    if (assessment.selected.length > 0 && maxDepth >= 1) {
       deepest = Math.max(deepest, 1);
     }
     return {
       tests: opts.tests,
       max_depth_reached: Math.min(deepest, maxDepth),
-      terminated_by: deepest > maxDepth ? "depth" : "exhausted",
+      terminated_by:
+        deepest > maxDepth
+          ? "depth"
+          : scan.unmappable.length > 0
+            ? "unresolved"
+            : "exhausted",
       coverage: summaryCoverage(readIndexCoverage(db)),
       ...(() => {
         const summaryWarnings = [

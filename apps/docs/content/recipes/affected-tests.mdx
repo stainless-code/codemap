@@ -35,6 +35,7 @@ What `"exhausted"` doesn't cover:
 
 - It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
 - It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
+- After a deletion, an importer whose bare specifier no project mapping expands (an alias from a tsconfig this matcher does not read, a package `extends`, a nested package.json `main`) can be missed. Those runs report `terminated_by: "unresolved"` instead of `"exhausted"` and warn that the result may be incomplete.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
 
@@ -54,7 +55,7 @@ What `"exhausted"` doesn't cover:
 | ------------------- | ----------------------------------------------------------------------------------------- |
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
-| `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
+| `terminated_by`     | `"depth"` when `max_depth` left files unvisited, `"unresolved"` when a deleted file's importer could not be mapped, else `"exhausted"` |
 | `coverage`          | How much of the repo is indexed: files indexed, files in total, and `anchor_count`, the number of files a scoped index was built for. Without a usable index, only the changed files and what imports them are indexed, and it reports `"partial"`. An old full index is refreshed first. Both need automatic indexing (`autoIndex`, on by default) |
 | `warnings`          | Present when part of the answer could not be mapped, or a `testReads` entry is broken; names each broken entry |
 

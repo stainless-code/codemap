@@ -816,6 +816,42 @@ describe("MCP transports", () => {
     expect(affectedSummary(empty.blocks)?.warnings?.length).toBeGreaterThan(0);
   }, 120_000);
 
+  it("reports unresolved in the MCP summary for an unmappable bare specifier", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    rmSync(join(root, "test"), { recursive: true, force: true });
+    write("src/gone.ts", "export const gone = 1;\n");
+    write(
+      "src/uses-gone.ts",
+      'import { gone } from "./gone";\nexport const usesGone = gone;\n',
+    );
+    write(
+      "test/uses-gone.test.ts",
+      'import { usesGone } from "../src/uses-gone";\nimport { test } from "bun:test";\ntest("u", () => { usesGone; });\n',
+    );
+    write(
+      "src/uses-missing.ts",
+      'import { x } from "@missing/pkg";\nexport const usesMissing = x;\n',
+    );
+    rmSync(join(root, "src", "gone.ts"));
+    init({ autoIndex: true });
+
+    const result = await callTool("affected", { paths: ["src/gone.ts"] });
+    expect(result.isError).toBe(false);
+    expect(
+      (result.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/uses-gone.test.ts"]);
+    const summary = affectedSummary(result.blocks);
+    expect(summary?.terminated_by).toBe("unresolved");
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.includes("may be incomplete") && text.includes("@missing/pkg"),
+      ),
+    ).toBe(true);
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {

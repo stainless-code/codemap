@@ -75,7 +75,7 @@ function testReadsPathIssue(value: string): string | null {
   }
   const stripped = trimmed.replace(/^(\.\/)+/, "");
   if (stripped.length === 0) return "must name a file, not just `./`";
-  if (stripped.split("/").includes("..")) {
+  if (stripped.split(/[\\/]/u).includes("..")) {
     return "must not contain `..`";
   }
   return null;
