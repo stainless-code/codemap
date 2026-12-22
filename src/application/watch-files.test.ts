@@ -275,7 +275,12 @@ describe("changes that need no work", () => {
     expect(batches.flat().filter((path) => !harmless.includes(path))).toEqual(
       [],
     );
-    expect(indexed()).toEqual(START);
+    // The check of the whole project may also find README.md.
+    expect(indexed()).toMatchObject(START);
+    const ignored = /^(?:node_modules|generated)\//;
+    expect(Object.keys(indexed()).filter((path) => ignored.test(path))).toEqual(
+      [],
+    );
   }, 20_000);
 
   it("looks into the recipes of the state folder", () => {
