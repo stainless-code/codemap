@@ -544,17 +544,18 @@ Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / o
 
 `kind` is the lookup space TypeScript resolves the identifier in, not the space of the declaration it lands on. The root of an `interface … extends` or a `class … implements` entity name is a `type` operand (`interface X extends API.Base`, `class C implements API.Contract`), so saved queries that filter those heritage references by `kind = 'value'` need `kind = 'type'` instead. A class `extends` root keeps `value` (`class Dog extends Mammal`), as does a `typeof` operand, including `typeof import("pkg").X`.
 
-| Column         | Type       | Description                                                                                                                                                                                             |
-| -------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| id             | INTEGER PK | Auto-increment row id                                                                                                                                                                                   |
-| file_path      | TEXT FK    | File containing the reference                                                                                                                                                                           |
-| name           | TEXT       | Identifier name                                                                                                                                                                                         |
-| line_start     | INTEGER    | 1-based line                                                                                                                                                                                            |
-| column_start   | INTEGER    | 0-based byte column                                                                                                                                                                                     |
-| column_end     | INTEGER    | One-past-last column                                                                                                                                                                                    |
-| kind           | TEXT       | `value` / `type` / `jsx` / `member` — the lookup space, so the root of an `interface … extends` or `class … implements` name is `type`, while a class `extends` root and a `typeof` operand are `value` |
-| scope_local_id | INTEGER    | Enclosing scope (joins `scopes.local_id` in the same file)                                                                                                                                              |
-| is_write       | INTEGER    | 1 for assignment LHS / `++` / `--` / `delete` / declaration-with-init / for-of/in LHS                                                                                                                   |
+| Column             | Type       | Description                                                                                                                                                                                             |
+| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                 | INTEGER PK | Auto-increment row id                                                                                                                                                                                   |
+| file_path          | TEXT FK    | File containing the reference                                                                                                                                                                           |
+| name               | TEXT       | Identifier name                                                                                                                                                                                         |
+| line_start         | INTEGER    | 1-based line                                                                                                                                                                                            |
+| column_start       | INTEGER    | 0-based byte column                                                                                                                                                                                     |
+| column_end         | INTEGER    | One-past-last column                                                                                                                                                                                    |
+| kind               | TEXT       | `value` / `type` / `jsx` / `member` — the lookup space, so the root of an `interface … extends` or `class … implements` name is `type`, while a class `extends` root and a `typeof` operand are `value` |
+| scope_local_id     | INTEGER    | Enclosing scope (joins `scopes.local_id` in the same file)                                                                                                                                              |
+| is_write           | INTEGER    | 1 for assignment LHS / `++` / `--` / `delete` / declaration-with-init / for-of/in LHS                                                                                                                   |
+| is_optional_member | INTEGER    | 1 when this member occurrence is optional access (`obj?.fn`), recorded per occurrence — `rename-preview` uses it to prove `?.` at each `L?.fn` token                                                    |
 
 ### `bindings` — Per-reference resolution to the originating symbol (`STRICT, WITHOUT ROWID`)
 
@@ -1268,7 +1269,7 @@ When `SCHEMA_VERSION` changes, the indexer auto-detects the mismatch and trigger
 
 **Additive tables (clone detection).** `clone_token_streams`, `clone_groups` and `clone_instances` landed in the unreleased v41 with `CREATE TABLE IF NOT EXISTS`, so they need neither a `SCHEMA_VERSION` bump nor a same-version rebuild check: an older v41 index gains empty tables on the next `createSchema()` and fills them on the next run with `clones.enabled` (the toggle check in `run-index.ts` upgrades that run to a full rebuild).
 
-**Unreleased additive-but-rebuild-forcing DDL.** A column that is additive yet cannot land via `CREATE … IF NOT EXISTS` (`file_churn.source` and `calls.is_optional_member`, both added in the unreleased v41) registers a same-version check in `schemaRebuildChecks` (`src/db.ts`) instead of bumping a version nobody has shipped. An index built before the column exists rebuilds once, then the check is satisfied. Bump the real `SCHEMA_VERSION` instead once the version is released.
+**Unreleased additive-but-rebuild-forcing DDL.** A column that is additive yet cannot land via `CREATE … IF NOT EXISTS` (`file_churn.source`, `calls.is_optional_member` and `references.is_optional_member`, all added in the unreleased v41) registers a same-version check in `schemaRebuildChecks` (`src/db.ts`) instead of bumping a version nobody has shipped. An index built before the column exists rebuilds once, then the check is satisfied. Bump the real `SCHEMA_VERSION` instead once the version is released.
 
 ### Boundary verification — `recipe_recency` write path
 

@@ -1149,13 +1149,11 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
-    it("renames only the optional-chain call the calls row proves at its column", async () => {
-      // R2: an `L?.fn` row needs a column-correlated `is_optional_member = 1`
-      // proof. `calls` keeps one row per scope and callee, and non-call
-      // property access has no fact — both get no row (documented limits).
-      // In this file the outer `L?.fn(...)` is the proved call; the nested
-      // call, the repeated calls on the next line, and the property access
-      // below stay byte-identical.
+    it("renames every optional-chain occurrence in one scope, call or not", async () => {
+      // Each member reference carries its own `?.` proof, so a repeated
+      // `L?.fn()` in the same scope and a non-call `L?.fn` rename too —
+      // `calls` alone keeps one row per scope and callee and cannot prove
+      // the later occurrences.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1168,9 +1166,9 @@ export function staleOne(): number { return 2; }
       });
       expectFile("use.ts", [
         'import * as L from "./lib";',
-        "export const a = String(L?.renamed(L?.fn(1)));",
-        "export const b = L?.fn() + L?.fn();",
-        "export const c = L?.fn;",
+        "export const a = String(L?.renamed(L?.renamed(1)));",
+        "export const b = L?.renamed() + L?.renamed();",
+        "export const c = L?.renamed;",
       ]);
     });
 
@@ -1242,9 +1240,9 @@ export function staleOne(): number { return 2; }
       ]);
     });
 
-    it("emits no row for non-call L?.fn property access (known limit)", async () => {
-      // R2: without a `calls` row proving `?.` at that column there is no
-      // fact to emit on — no row, no edit.
+    it("renames a non-call L?.fn property access", async () => {
+      // The member reference itself proves `?.` at its column, so property
+      // access needs no `calls` row to rename.
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1256,15 +1254,14 @@ export function staleOne(): number { return 2; }
       });
       expectFile("use.ts", [
         'import * as L from "./lib";',
-        "export const a = L?.fn;",
+        "export const a = L?.renamed;",
         "export const b = L.renamed();",
       ]);
     });
 
     it("qualifies namespace rows with the receiver, at the receiver's column", async () => {
-      // The optional line comes first so `calls` records it — `calls` keeps
-      // one row per scope and callee, so an earlier `L.fn` would consume the
-      // proof slot and `L?.fn` would get no row (R2 column proof).
+      // Each row is addressed at its receiver token; the `?.` row comes from
+      // that member reference's own optional fact, whatever `calls` recorded.
       await indexFiles({
         "lib.ts": lib,
         "use.ts": [
@@ -1327,9 +1324,10 @@ export function staleOne(): number { return 2; }
       },
     );
 
-    // Columns cannot tell `String(L?.fn)` from `wrap(L).fn`, and `calls` keeps
-    // one row per scope and callee, so these are skipped rather than guessed.
-    it("skips a two-column gap right after an opening token with no call on the line", async () => {
+    // The member reference's own `?.` fact tells `String(L?.fn)` apart from
+    // `wrap(L).fn` (whose member reference is not optional), so a two-column
+    // gap right after an opening token renames when the source really is `?.`.
+    it("renames a two-column gap right after an opening token when it is `?.`", async () => {
       await renameIn({
         "lib.ts": lib,
         "use.ts": [
@@ -1343,8 +1341,8 @@ export function staleOne(): number { return 2; }
       expectFile("use.ts", [
         'import * as L from "./lib";',
         "export const a = L?.renamed();",
-        "export const b = String(L?.fn);",
-        "export const c = String(L?.fn());",
+        "export const b = String(L?.renamed);",
+        "export const c = String(L?.renamed());",
       ]);
     });
 
