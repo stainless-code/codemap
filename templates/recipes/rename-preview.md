@@ -84,7 +84,7 @@ These stop the run with an error and change nothing. The same holds for `codemap
 - Dynamic imports, `require` and mocks: `(await import("./lib")).fn()`, `const { fn } = require("./lib")`, `vi.mock("./lib", () => ({ fn }))`, `typeof import("./lib").fn`, `vi.spyOn(L, "fn")`. After `const { fn } = await import("./lib")` the later uses of `fn` are listed too. They stay right if you write `{ newName: fn }`.
 - Members behind a nested namespace (`export * as core from "./lib"`, then `z.core.fn`), and other spellings of a namespace member (`L!.fn`, `L .fn`, `wrap(L).fn`).
 - The place where a module object is stored, like `{ users }` or `[L]` with `import * as users from "./users"`. Uses such as `api.users.fn()` can't be followed from there.
-- Imports and re-exports of the project's own packages that do not resolve (nothing installed or built yet, or a custom condition in `exports`), when that package can export the name. Later uses of the imported name are listed too, and so are imports through a barrel that re-exports such a package.
+- Imports and re-exports of the project's own packages that do not lead to their source, when that package can export the name. They lead to a build (`./dist/index.js`) or a copy in `node_modules`, or they do not resolve (nothing installed or built yet, or a custom condition in `exports`). Later uses of the imported name are listed too, and so are imports through a barrel that re-exports such a package.
 - `declare module "./lib" { interface T {} }` when `T` is renamed.
 - Uses of a name that a file without imports and exports declares for the whole project (`interface Env` in a `.d.ts` file).
 - Types and parameter names in JSDoc comments (`@param {T} name`) of edited files.

@@ -6,10 +6,16 @@ interface ExportFact {
   source_name: string | null;
   /** Specifier of a re-export. */
   source: string | null;
-  target: string | null;
+  /** Path the specifier resolves to. */
+  path: string | null;
   is_re_export: number;
   line_start: number;
   column_start: number;
+}
+
+/** A fact with the module behind its re-export. */
+interface ExportEntry extends ExportFact {
+  module: ModuleValue | undefined;
 }
 
 export interface ExportPlace {
@@ -23,36 +29,33 @@ export function loadRenameExports(
   db: CodemapDatabase,
   symbol: string,
   definitionFiles: ReadonlySet<string>,
-  { unresolved, packageOf }: ModuleLookup,
+  { follow, packageOf }: ModuleLookup,
 ) {
   const exportsStatement = db.query<ExportFact>(
     `SELECT name, re_export_imported_name AS source_name,
-            re_export_source AS source, re_export_resolved_path AS target,
+            re_export_source AS source, re_export_resolved_path AS path,
             is_re_export, line_start,
             column_start
      FROM exports WHERE file_path = ?`,
   );
   const namespaceStatement = db.query<{
     source: string;
-    target: string | null;
+    path: string | null;
   }>(
-    `SELECT i.source, i.resolved_path AS target
+    `SELECT i.source, i.resolved_path AS path
      FROM import_specifiers s JOIN imports i ON i.id = s.import_id
      WHERE s.file_path = ? AND s.local_name = ? AND s.kind = 'namespace'`,
   );
-  const factsByFile = new Map<string, ExportFact[]>();
+  const factsByFile = new Map<string, ExportEntry[]>();
   const publishers = new Map<string, boolean>();
 
-  /** An own package without a build: its source file, when that is certain. */
-  const targetOf = (source: string): string | null =>
-    unresolved(source)?.file ?? null;
-
-  const factsOf = (file: string): ExportFact[] => {
+  const factsOf = (file: string): ExportEntry[] => {
     let facts = factsByFile.get(file);
     if (!facts) {
       facts = exportsStatement.all(file).map((fact) => ({
         ...fact,
-        target: fact.target ?? (fact.source ? targetOf(fact.source) : null),
+        module:
+          fact.source === null ? undefined : follow(fact.source, fact.path),
       }));
       factsByFile.set(file, facts);
     }
@@ -60,12 +63,12 @@ export function loadRenameExports(
   };
   const stars = (file: string): string[] =>
     factsOf(file).flatMap((fact) =>
-      fact.name === "*" && fact.target ? [fact.target] : [],
+      fact.name === "*" && fact.module?.file ? [fact.module.file] : [],
     );
 
   /**
    * Same rule as `published` in `rename-preview.sql`, and also over imports of
-   * own packages that the index could not resolve.
+   * own packages that do not lead to their source.
    */
   const publishes = (file: string): boolean => {
     const known = publishers.get(file);
@@ -85,11 +88,10 @@ export function loadRenameExports(
     return result;
   };
 
-  const passesOn = ({ source, target }: ExportFact): boolean => {
-    if (target !== null) return publishes(target);
-    const value = source === null ? undefined : unresolved(source);
-    return value?.packageDirectory !== undefined && offers(value);
-  };
+  const passesOn = ({ module }: ExportEntry): boolean =>
+    module !== undefined &&
+    (module.file !== null || module.packageDirectory !== undefined) &&
+    offers(module);
 
   const packages = new Map<string, boolean>();
   /** Whether some file of a package exports the symbol. */
@@ -114,8 +116,10 @@ export function loadRenameExports(
 
   /** Whether the symbol can be read from this module by its name. */
   const offers = ({ file, packageDirectory }: ModuleValue): boolean => {
-    if (file !== null) return publishes(file);
-    return packageDirectory === undefined || packageOffers(packageDirectory);
+    if (file !== null && publishes(file)) return true;
+    return packageDirectory === undefined
+      ? file === null
+      : packageOffers(packageDirectory);
   };
 
   /** File behind an export that is a whole module, like `export * as core`. */
@@ -135,11 +139,12 @@ export function loadRenameExports(
           fact.source_name ?? name,
         );
         return namespace
-          ? (namespace.target ?? targetOf(namespace.source))
+          ? (follow(namespace.source, namespace.path)?.file ?? null)
           : null;
       }
-      if (fact.source_name === null || fact.target === null) return fact.target;
-      return namespaceTarget(fact.target, fact.source_name, seen);
+      const target = fact.module?.file ?? null;
+      if (fact.source_name === null || target === null) return target;
+      return namespaceTarget(target, fact.source_name, seen);
     }
     for (const target of stars(file)) {
       const found = namespaceTarget(target, name, seen);
@@ -179,11 +184,16 @@ export function loadRenameExports(
     );
   };
 
+  /** Same for a module object that may go on to places we can't see. */
+  const leads = ({ file, packageDirectory }: ModuleValue): boolean =>
+    (file !== null && holds(file)) ||
+    (packageDirectory !== undefined && packageOffers(packageDirectory));
+
   return {
     definitionFiles,
     publishes,
     offers,
-    holds,
+    leads,
     namespaceTarget,
     exportOf,
   };
