@@ -55,7 +55,6 @@ import {
   handleApplyDiffInput,
   handleApplyRows,
   handleAudit,
-  handleGate,
   handleAffected,
   handleContext,
   handleDropBaseline,
@@ -149,8 +148,9 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
     };
   }
   if (r.format === "json") {
-    const freshness =
-      r.queryFreshness ?? resolveTransportIndexFreshness(r.payload);
+    const freshness = r.freshnessSettled
+      ? (r.queryFreshness ?? null)
+      : (r.queryFreshness ?? resolveTransportIndexFreshness(r.payload));
     const payload = preserveEnvelope
       ? r.payload
       : mergeIndexFreshnessIntoJsonPayload(r.payload, freshness);
@@ -223,11 +223,10 @@ export function createMcpServer(opts: ServerOpts): McpServer {
       "gate",
       withToolAnnotations("gate", {
         description:
-          "Evaluate gates defined in project config. Accepts an optional git base and output format. JSON matches codemap gate --json.",
+          "Evaluate gates defined in project config. Builds or refreshes the index as needed (respects autoIndex: false). Accepts an optional git base and output format. JSON matches codemap gate --json.",
         inputSchema: gateArgsSchema,
       }),
-      async (args) =>
-        wrapToolResult(await withPreparedGate(() => handleGate(args)), true),
+      async (args) => wrapToolResult(await withPreparedGate(args), true),
     );
   });
   maybeRegister("context", () => registerContextTool(server));

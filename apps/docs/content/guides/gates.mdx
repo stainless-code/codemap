@@ -13,13 +13,14 @@ Codemap ships no default gates and no built-in policy. You choose the queries, l
 
 ## Try a preset
 
-Copy one JSON object below into `.codemap/config.json`, or merge its `gates` array into your existing config. To combine presets, put their gate objects in one array. Refresh the index before evaluating:
+Copy one JSON object below into `.codemap/config.json`, or merge its `gates` array into your existing config. To combine presets, put their gate objects in one array.
 
 ```bash
-codemap
 codemap gate --list
 codemap gate --base origin/main --json
 ```
+
+`gate` builds or refreshes the index itself, like `query`. `--list` only reads config, and a scoped gate set without `--base` is refused before any index work.
 
 Fetch `origin/main` and enough history to resolve its merge base with `HEAD`. Both `introduced` and `changed` require `--base`; an `all` gate can run without it. Scope defaults to `all`, and `max` defaults to zero.
 
@@ -93,7 +94,6 @@ Use `codemap gate --base origin/main --format sarif` for SARIF findings, `--form
 Every gate row carries `signal_id` and `evidence_hash`, equal to what `codemap query --surface` gives for the same recipe or SQL, the same params (defaults included), and the same row. Copy the id from gate output and check it with a surface for that query.
 
 ```bash
-codemap
 codemap query --recipe <id> --params <name>=<value> --surface surface.json
 codemap gate --json
 codemap verify --surface surface.json --cite <signal_id>

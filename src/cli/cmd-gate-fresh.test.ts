@@ -47,26 +47,35 @@ function git(root: string, ...args: string[]): string {
   ).trim();
 }
 
+const badSymbolGate = {
+  name: "bad symbols",
+  sql: "SELECT name FROM symbols WHERE name = 'bad'",
+  level: "error",
+  max: 0,
+  scope: "all",
+};
+
+function writeConfig(
+  root: string,
+  gates: unknown[],
+  autoIndex?: boolean,
+): void {
+  writeFileSync(
+    join(root, ".codemap", "config.json"),
+    JSON.stringify({
+      ...(autoIndex === undefined ? {} : { autoIndex }),
+      gates,
+    }),
+  );
+}
+
 function makeRepo(source: string): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "codemap-gate-fresh-")));
   roots.push(root);
   mkdirSync(join(root, ".codemap"), { recursive: true });
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, ".gitignore"), ".codemap/\n");
-  writeFileSync(
-    join(root, ".codemap", "config.json"),
-    JSON.stringify({
-      gates: [
-        {
-          name: "bad symbols",
-          sql: "SELECT name FROM symbols WHERE name = 'bad'",
-          level: "error",
-          max: 0,
-          scope: "all",
-        },
-      ],
-    }),
-  );
+  writeConfig(root, [badSymbolGate]);
   writeFileSync(join(root, "src", "app.ts"), source);
   git(root, "init", "-q");
   git(root, "add", ".gitignore", "src/app.ts");
@@ -192,5 +201,87 @@ describe("codemap gate refreshes the index like query", () => {
     expect(readFileSync(join(root, ".codemap", "index.db"), "utf8")).toBe(
       "not a sqlite file",
     );
+  }, 120_000);
+
+  it("--no-auto-index warns for uncommitted edits without refreshing", async () => {
+    const root = makeRepo("export function good() {}\n");
+    expect((await runGate(root)).code).toBe(0);
+
+    writeFileSync(
+      join(root, "src", "app.ts"),
+      "export function good() {}\nexport function bad() {}\n",
+    );
+    const stale = await runGate(root, "--no-auto-index");
+    expect(stale.code).toBe(0);
+    expect(stale.err).toContain("unindexed change");
+    expect(stale.err).not.toContain("Auto-indexed");
+    expect(JSON.parse(stale.out).status).toBe("pass");
+
+    const refreshed = await runGate(root);
+    expect(refreshed.code).toBe(1);
+    expect(JSON.parse(refreshed.out).status).toBe("fail");
+  }, 120_000);
+
+  it("refuses a missing index with --no-auto-index or autoIndex: false by name", async () => {
+    const flagRoot = makeRepo("export function good() {}\n");
+    const flag = await runGate(flagRoot, "--no-auto-index");
+    expect(flag.code).toBe(1);
+    const flagError = JSON.parse(flag.out).error as string;
+    expect(flagError).toContain("codemap gate: no index");
+    expect(flagError).toContain("codemap --full");
+    expect(flagError).toContain("drop --no-auto-index");
+    expect(existsSync(join(flagRoot, ".codemap", "index.db"))).toBe(false);
+
+    const configRoot = makeRepo("export function good() {}\n");
+    writeConfig(configRoot, [badSymbolGate], false);
+    const configured = await runGate(configRoot);
+    expect(configured.code).toBe(1);
+    const configError = JSON.parse(configured.out).error as string;
+    expect(configError).toContain("codemap gate: no index");
+    expect(configError).toContain("codemap --full");
+    expect(configError).toContain("autoIndex");
+    expect(existsSync(join(configRoot, ".codemap", "index.db"))).toBe(false);
+  }, 120_000);
+
+  it("does not warn when only the commit stamp moved after the content was indexed", async () => {
+    const root = makeRepo("export function good() {}\n");
+    expect((await runGate(root)).code).toBe(0);
+    writeFileSync(
+      join(root, "src", "app.ts"),
+      "export function good() {}\nexport function extra() {}\n",
+    );
+    expect((await runGate(root)).code).toBe(0);
+    git(root, "add", "src/app.ts");
+    git(root, "commit", "-q", "-m", "extra");
+    expect((await runGate(root)).code).toBe(0);
+
+    const noAuto = await runGate(root, "--no-auto-index");
+    expect(noAuto.code).toBe(0);
+    expect(noAuto.err).not.toContain("Index was built at");
+    expect(noAuto.err).not.toContain("stale");
+  }, 120_000);
+
+  it("does not index for --list, an empty gate list, or a scoped gate without --base", async () => {
+    const root = makeRepo("export function good() {}\n");
+    const indexed = join(root, ".codemap", "index.db");
+
+    const listed = await runGate(root, "--list");
+    expect(listed.code, listed.err).toBe(0);
+    expect(JSON.parse(listed.out)).toEqual([
+      { name: badSymbolGate.name, sql: badSymbolGate.sql },
+    ]);
+    expect(existsSync(indexed)).toBe(false);
+
+    writeConfig(root, []);
+    const empty = await runGate(root);
+    expect(empty.code, empty.err).toBe(0);
+    expect(JSON.parse(empty.out)).toEqual({ status: "pass", gates: [] });
+    expect(existsSync(indexed)).toBe(false);
+
+    writeConfig(root, [{ ...badSymbolGate, scope: "introduced" }]);
+    const noBase = await runGate(root);
+    expect(noBase.code).toBe(1);
+    expect(JSON.parse(noBase.out).error).toContain("requires --base");
+    expect(existsSync(indexed)).toBe(false);
   }, 120_000);
 });

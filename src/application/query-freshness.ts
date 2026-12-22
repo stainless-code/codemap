@@ -43,13 +43,13 @@ function watcherHasWork(): boolean {
  * full index keeps the ordinary incremental refresh.
  */
 export async function readPreparedQuery<T>(
-  read: (freshness: IndexFreshness | null) => T,
+  read: (freshness: IndexFreshness | null) => T | Promise<T>,
   options: boolean | PreparedQueryOptions = {},
 ): Promise<T> {
   const opts: PreparedQueryOptions =
     typeof options === "boolean" ? { noAutoIndex: options } : options;
   const config = getCodemapConfig();
-  if (config.databasePath === ":memory:") return read(null);
+  if (config.databasePath === ":memory:") return await read(null);
   if (opts.noAutoIndex === true || !config.autoIndex) {
     // Nothing may be written, so a partial index answers only a run whose own
     // plan it already covers; every other run goes through the guard, which
@@ -57,18 +57,13 @@ export async function readPreparedQuery<T>(
     // race where the index turned partial between this probe and the guard:
     // the flag promises no writes, not a rebuild.
     const allowPartial = planIsCovered(opts.scope);
-    return withCompleteIndex(
+    return await withCompleteIndex<T>(
       opts.label ?? "This query",
       () => {
         assertSchemaIsCurrent(config.databasePath);
         // An allowed run on a partial index still reports what it covers: the
         // partial answer stays visible instead of looking like the whole tree.
-        // On a full index, surface a staleness warning (commit drift, pending
-        // sync) so an opt-out answer says it may be old.
-        const freshness = allowPartial ? readCheapIndexFreshness() : null;
-        if (freshness !== null || allowPartial) return read(freshness);
-        const stale = readCheapIndexFreshness();
-        return read(stale?.warning != null ? stale : null);
+        return allowPartial ? read(readCheapIndexFreshness()) : read(null);
       },
       { allowPartial, allowUpgrade: false },
     );
@@ -87,7 +82,7 @@ export async function readPreparedQuery<T>(
         },
       });
     });
-    if (scoped !== undefined) return scoped.read;
+    if (scoped !== undefined) return await scoped.read;
   }
 
   const started = performance.now();
@@ -181,7 +176,7 @@ function planIsCovered(scope: PreparedQueryScope | undefined): boolean {
 }
 
 /** Refuse an index older than this build before any run reads it. */
-function assertSchemaIsCurrent(databasePath: string): void {
+export function assertSchemaIsCurrent(databasePath: string): void {
   if (!existsSync(databasePath)) return;
   const db = openReadonlyDb();
   try {

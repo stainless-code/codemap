@@ -270,10 +270,9 @@ runs:
             exit 1
           fi
 
-          # Gate queries the freshly built head index and builds its own base
-          # snapshot as needed; --no-auto-index avoids a second refresh check.
+          # Gate queries the head index and builds its own base snapshot as needed.
           "${EXEC_CMD[@]}" "${ARGS[@]}" || exit "$?"
-          ARGS+=(gate --base "$BASE_SHA" --format sarif --no-auto-index)
+          ARGS+=(gate --base "$BASE_SHA" --format sarif)
         elif [ "$MODE" = "recipe" ]; then
           ARGS+=(query --recipe "$RECIPE" --format "$FORMAT")
           while IFS= read -r line; do

@@ -169,7 +169,7 @@ codemap gate --format sarif
 codemap gate --no-auto-index --json
 ```
 
-`gate` builds or refreshes the index before evaluating, like `codemap query`, and prints the same `Auto-indexed (…)` line on stderr. `--no-auto-index` reads the existing index without refreshing it and reports a stale index on stderr. `autoIndex: false` in config opts out as well. If the refresh fails, the command exits `1` with the reason and no verdict.
+`gate` builds or refreshes the index before evaluating, like `codemap query`, and prints the same `Auto-indexed (…)` line on stderr. `--no-auto-index` reads the existing index without refreshing it; when the refresh check finds it stale (including uncommitted edits), it warns on stderr and still prints the verdict. `autoIndex: false` in config opts out as well. With the option off, a missing index is refused with `codemap gate: no index …` and a way out (`codemap --full`, or dropping `--no-auto-index` / setting `autoIndex: true` when config opted out); it is not reported as an SQL error. If the refresh fails, the command exits `1` with the reason and no verdict. `--list`, an empty gate list, invalid arguments, and a scoped gate set without `--base` are handled before any index work.
 
 Use `--format sarif` for SARIF 2.1.0 findings with each failed gate’s name and level. Use `--format annotations` for GitHub Actions annotations, or `--format markdown` for a PR summary that lists failed gates first.
 
