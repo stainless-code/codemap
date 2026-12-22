@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,6 +35,8 @@ const LIMITS = {
   noiseFloorMs: setting("CODEMAP_PERF_NOISE_FLOOR_MS", 10),
   /** Idle skip should stay well under full git churn; catches fallback to git log. */
   idleChurnMaxMs: setting("CODEMAP_PERF_IDLE_CHURN_MAX_MS", 50),
+  clonesTimeRatioMax: setting("CODEMAP_PERF_CLONES_TIME_RATIO_MAX", 1.4),
+  clonesDbRatioMax: setting("CODEMAP_PERF_CLONES_DB_RATIO_MAX", 1.4),
 };
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
@@ -48,11 +52,21 @@ function run(cmd: string[], cwd: string): string {
   return result.stdout.toString().trim();
 }
 
+function databaseBytes(stateDir: string): number {
+  let total = 0;
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const path = join(stateDir, "index.db" + suffix);
+    if (existsSync(path)) total += statSync(path).size;
+  }
+  return total;
+}
+
 function indexOnce(options: {
   codeRoot: string;
   corpus: string;
   stateDir: string;
   full: boolean;
+  clones?: boolean;
 }): IndexPerformanceReport {
   const reportPath = `${options.stateDir}.json`;
   rmSync(reportPath, { force: true });
@@ -66,6 +80,7 @@ function indexOnce(options: {
       options.stateDir,
       "--performance",
       ...(options.full ? ["--full"] : []),
+      ...(options.clones ? ["--with-clones"] : []),
     ],
     {
       cwd: options.corpus,
@@ -109,7 +124,15 @@ function measureOnBaseTree(baseCommit: string): PerfSamples {
         stateDir: join(scratch, "state-current"),
       },
     };
-    const samples: PerfSamples = { base: [], current: [], idleChurnMs: [] };
+    const samples: PerfSamples = {
+      base: [],
+      current: [],
+      idleChurnMs: [],
+      clonesOff: [],
+      clonesOn: [],
+      clonesOffDbBytes: [],
+      clonesOnDbBytes: [],
+    };
     for (let i = 0; i < RUNS; i++) {
       const order =
         i % 2 === 0
@@ -136,6 +159,32 @@ function measureOnBaseTree(baseCommit: string): PerfSamples {
       samples.idleChurnMs.push(report.churn_ms);
       console.error(`  idle ${i + 1}/${RUNS}: churn_ms=${report.churn_ms}`);
     }
+    for (let i = 0; i < RUNS; i++) {
+      const order =
+        i % 2 === 0 ? (["off", "on"] as const) : (["on", "off"] as const);
+      for (const mode of order) {
+        const stateDir = join(scratch, `state-clones-${mode}-${i}`);
+        rmSync(stateDir, { recursive: true, force: true });
+        const report = indexOnce({
+          codeRoot: REPO_ROOT,
+          corpus: baseRoot,
+          stateDir,
+          full: true,
+          clones: mode === "on",
+        });
+        const bytes = databaseBytes(stateDir);
+        if (mode === "on") {
+          samples.clonesOn.push(report);
+          samples.clonesOnDbBytes.push(bytes);
+        } else {
+          samples.clonesOff.push(report);
+          samples.clonesOffDbBytes.push(bytes);
+        }
+        console.error(
+          `  clones ${i + 1}/${RUNS} ${mode.padEnd(3)}: total_ms=${report.total_ms} clones_ms=${report.clones_ms} db_bytes=${bytes}`,
+        );
+      }
+    }
     return samples;
   } finally {
     Bun.spawnSync(["git", "worktree", "remove", "--force", baseRoot], {
@@ -153,15 +202,15 @@ function change(row: PerfRow): string {
 }
 
 function printRows(rows: PerfRow[]): void {
-  console.log("┌─────────────────┬────────┬─────────┬─────────┬─────────┐");
-  console.log("│ Phase           │   Base │ Current │   Delta │ Result  │");
-  console.log("├─────────────────┼────────┼─────────┼─────────┼─────────┤");
+  console.log("┌───────────────────┬────────┬─────────┬─────────┬─────────┐");
+  console.log("│ Phase             │   Base │ Current │   Delta │ Result  │");
+  console.log("├───────────────────┼────────┼─────────┼─────────┼─────────┤");
   for (const row of rows) {
     console.log(
-      `│ ${row.phase.padEnd(15)} │ ${String(row.base ?? "-").padStart(6)} │ ${String(row.current).padStart(7)} │ ${change(row).padStart(7)} │ ${row.verdict.padEnd(7)} │`,
+      `│ ${row.phase.padEnd(17)} │ ${String(row.base ?? "-").padStart(6)} │ ${String(row.current).padStart(7)} │ ${change(row).padStart(7)} │ ${row.verdict.padEnd(7)} │`,
     );
   }
-  console.log("└─────────────────┴────────┴─────────┴─────────┴─────────┘");
+  console.log("└───────────────────┴────────┴─────────┴─────────┴─────────┘");
 }
 
 function updateBaseline(): void {
@@ -207,6 +256,9 @@ function main(): void {
   printRows(rows);
   console.log(
     `Fails when a phase is more than ${LIMITS.regressionPct}% and more than ${LIMITS.noiseFloorMs}ms slower than the base, or an idle run spends more than ${LIMITS.idleChurnMaxMs}ms on git churn.`,
+  );
+  console.log(
+    `Clones ratio rows compare clones on against clones off (1 = same); limits are ${LIMITS.clonesTimeRatioMax}× full index time and ${LIMITS.clonesDbRatioMax}× database size.`,
   );
 
   if (!passed) {

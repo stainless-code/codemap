@@ -2,7 +2,13 @@ import { describe, expect, it } from "bun:test";
 
 import { evaluatePerf } from "./perf-gate";
 
-const limits = { regressionPct: 25, noiseFloorMs: 10, idleChurnMaxMs: 50 };
+const limits = {
+  regressionPct: 25,
+  noiseFloorMs: 10,
+  idleChurnMaxMs: 50,
+  clonesTimeRatioMax: 1.4,
+  clonesDbRatioMax: 1.4,
+};
 
 function run(overrides = {}) {
   return {
@@ -14,6 +20,7 @@ function run(overrides = {}) {
     module_cycles_ms: 2,
     re_export_chains_ms: 2,
     heritage_ms: 20,
+    clones_ms: 0,
     churn_ms: 120,
     total_ms: 2000,
     slowest_files: [],
@@ -21,8 +28,29 @@ function run(overrides = {}) {
   };
 }
 
-function evaluate({ base, current, idleChurnMs = [1, 2, 1] }) {
-  const result = evaluatePerf({ base, current, idleChurnMs }, limits);
+const steady = [run(), run(), run()];
+
+function evaluate({
+  base,
+  current,
+  idleChurnMs = [1, 2, 1],
+  clonesOff = steady,
+  clonesOn = steady,
+  clonesOffDbBytes = [100, 100, 100],
+  clonesOnDbBytes = [100, 100, 100],
+}) {
+  const result = evaluatePerf(
+    {
+      base,
+      current,
+      idleChurnMs,
+      clonesOff,
+      clonesOn,
+      clonesOffDbBytes,
+      clonesOnDbBytes,
+    },
+    limits,
+  );
   return {
     passed: result.passed,
     slow: result.rows
@@ -30,8 +58,6 @@ function evaluate({ base, current, idleChurnMs = [1, 2, 1] }) {
       .map((row) => row.phase),
   };
 }
-
-const steady = [run(), run(), run()];
 
 describe("evaluatePerf", () => {
   it("passes when the machine stalls on most of the current runs", () => {
@@ -91,5 +117,40 @@ describe("evaluatePerf", () => {
         idleChurnMs: [230, 260, 250],
       }),
     ).toEqual({ passed: false, slow: ["churn_idle_ms"] });
+  });
+
+  it("fails when clones on makes a full index more than 40% slower", () => {
+    const slow = run({ total_ms: 2900, clones_ms: 900 });
+
+    expect(
+      evaluate({
+        base: steady,
+        current: steady,
+        clonesOn: [slow, slow, slow],
+      }),
+    ).toEqual({ passed: false, slow: ["clones_time_ratio"] });
+  });
+
+  it("ignores a single stalled clones-on run", () => {
+    const slow = run({ total_ms: 5000, clones_ms: 3000 });
+
+    expect(
+      evaluate({
+        base: steady,
+        current: steady,
+        clonesOn: [slow, run(), run()],
+      }),
+    ).toEqual({ passed: true, slow: [] });
+  });
+
+  it("fails when clones on makes the database more than 40% bigger", () => {
+    expect(
+      evaluate({
+        base: steady,
+        current: steady,
+        clonesOffDbBytes: [1000, 1000, 1000],
+        clonesOnDbBytes: [1401, 1401, 1401],
+      }),
+    ).toEqual({ passed: false, slow: ["clones_db_ratio"] });
   });
 });

@@ -136,7 +136,7 @@ export const codemapUserConfigSchema = z
           .boolean()
           .optional()
           .describe(
-            "Populate the `clone_groups` / `clone_instances` tables and cache per-file token streams in `clone_token_streams`. Default `false` — enabling pays tokenisation plus a suffix-array pass on every index run. Override at the CLI with `--with-clones` (CLI wins; logs a stderr line on override).",
+            "Populate the `clone_groups` / `clone_instances` tables and cache per-file token streams in `clone_token_streams`. Default `false` — enabling pays tokenisation plus a suffix-array pass on every index run and grows `.codemap/index.db`; budget is at most 40% slower full index and 40% larger database than with clones off. Override at the CLI with `--with-clones` (CLI wins; logs a stderr line on override).",
           ),
         minTokens: z
           .number()
