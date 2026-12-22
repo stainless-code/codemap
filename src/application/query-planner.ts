@@ -11,7 +11,11 @@ import { getCodemapConfig } from "../runtime";
 import type { CodemapDatabase } from "../sqlite-db";
 import { openCodemapDatabase } from "../sqlite-db";
 import { readIndexCoverage } from "./index-coverage";
-import { collectFiles, runtimeIndexContext } from "./index-engine";
+import {
+  collectFiles,
+  isIndexableProjectPath,
+  runtimeIndexContext,
+} from "./index-engine";
 import { inspectPlanIndex } from "./index-inspection";
 import { readSnapshot } from "./read-snapshot";
 import type { RecipeParamValues } from "./recipe-params";
@@ -49,6 +53,7 @@ export type PlannerIndexStatus =
 export type PlanNoteKind =
   | "outside-root"
   | "symlink-outside"
+  | "symlink"
   | "missing"
   | "directory"
   | "prefix-empty";
@@ -471,6 +476,11 @@ function classifyExactPath(
   if (!existsSync(absolute)) {
     selection.notes.push({ kind: "missing", value: path });
     selection.missing.push({ value: path, relPath });
+    selection.dropped++;
+    return;
+  }
+  if (relPath !== "" && !isIndexableProjectPath(root, relPath)) {
+    selection.notes.push({ kind: "symlink", value: path });
     selection.dropped++;
     return;
   }

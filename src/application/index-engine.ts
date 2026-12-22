@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { lstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import type { Stats } from "node:fs";
+import { extname, isAbsolute, join, normalize, sep } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -63,7 +64,7 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
-import { getRuntimeModuleResolver } from "../resolver";
+import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
   getCodemapConfig,
@@ -118,6 +119,73 @@ export function runtimeIndexContext(): IndexContext {
 }
 
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
+
+/** Normalize a targeted path to the stored POSIX project-relative form, or null when it escapes. */
+export function normalizeProjectPath(path: string): string | null {
+  if (isAbsolute(path)) return null;
+  const normalized = normalize(path).split(sep).join("/");
+  if (
+    normalized === "" ||
+    normalized === "." ||
+    normalized === ".." ||
+    normalized.startsWith("../")
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function indexablePathStat(
+  root: string,
+  relPath: string,
+  safeDirs: Set<string>,
+): Stats | null {
+  if (relPath === "" || isAbsolute(relPath) || relPath.startsWith("/")) {
+    return null;
+  }
+  const parts = relPath.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) {
+    return null;
+  }
+  let current = "";
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    const rel = current === "" ? part : `${current}/${part}`;
+    const last = i === parts.length - 1;
+    if (!last && safeDirs.has(rel)) {
+      current = rel;
+      continue;
+    }
+    let stat: Stats;
+    try {
+      stat = lstatSync(join(root, rel)) as Stats;
+    } catch {
+      return null;
+    }
+    if (stat.isSymbolicLink()) return null;
+    if (!last) {
+      if (!stat.isDirectory()) return null;
+      safeDirs.add(rel);
+    } else {
+      return stat;
+    }
+    current = rel;
+  }
+  return null;
+}
+
+/**
+ * Whether a normalized project-relative path can be read as index input: no
+ * component is a symbolic link, matching full-index discovery. `safeDirs`
+ * remembers link-free directories for the length of one run.
+ */
+export function isIndexableProjectPath(
+  root: string,
+  relPath: string,
+  safeDirs: Set<string> = new Set(),
+): boolean {
+  return indexablePathStat(root, relPath, safeDirs) !== null;
+}
 
 /**
  * `imports` rows for a CSS {@link ParsedFile}.
@@ -237,6 +305,25 @@ function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
   );
 }
 
+/**
+ * tinyglobby skips the links it meets, but starts in the folder that all
+ * include patterns share, even when that folder is reached through a link.
+ */
+function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
+  const first = files[0];
+  if (first === undefined) return false;
+  let folder = "";
+  for (const part of first.split("/").slice(0, -1)) {
+    folder += `${part}/`;
+    if (!files.every((file) => file.startsWith(folder))) return false;
+    const stat = lstatSync(join(root, folder.slice(0, -1)), {
+      throwIfNoEntry: false,
+    });
+    if (stat?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
 /** A Git archive has no working tree of its own, even inside another checkout. */
 export function collectFiles({
   config,
@@ -251,6 +338,7 @@ export function collectFiles({
   const ignore: string[] = [];
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
   const matches = globSync([...include], root, { ignore });
+  if (sharedFolderIsLinked(root, matches)) return [];
   const files: string[] = [];
   for (const path of matches) {
     if (isPathExcluded(path, excludeDirNames)) continue;
@@ -390,20 +478,40 @@ export function getChangedFiles(
         }),
       );
 
+    const globSafeCandidates = new Set<string>();
     if (snapshotPaths === undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
       for (const path of collectFiles({ config: resolved })) {
-        if (!existingHashes.has(path)) candidates.add(path);
+        if (!existingHashes.has(path)) {
+          candidates.add(path);
+          globSafeCandidates.add(path);
+        }
       }
     }
-    const ignored =
-      snapshotPaths !== undefined
-        ? new Set<string>()
-        : getGitIgnoredPaths(
-            root,
-            new Set([...existingHashes.keys(), ...candidates]),
-          );
+    const safeDirs = new Set<string>();
+    const statCache = new Map<string, Stats | null>();
+    const statSafe = (path: string): Stats | null => {
+      if (!statCache.has(path)) {
+        statCache.set(path, indexablePathStat(root, path, safeDirs));
+      }
+      return statCache.get(path) ?? null;
+    };
+    let ignored: Set<string>;
+    if (snapshotPaths !== undefined) {
+      ignored = new Set();
+    } else {
+      const ignoreInput = new Set<string>();
+      for (const path of existingHashes.keys()) {
+        if (statSafe(path) !== null) ignoreInput.add(path);
+      }
+      for (const path of candidates) {
+        if (globSafeCandidates.has(path) || statSafe(path) !== null) {
+          ignoreInput.add(path);
+        }
+      }
+      ignored = getGitIgnoredPaths(root, ignoreInput);
+    }
     const changed: string[] = [];
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
@@ -418,8 +526,12 @@ export function getChangedFiles(
         continue;
       }
 
-      const stat = statSync(join(root, path), { throwIfNoEntry: false });
-      if (!stat?.isFile()) {
+      const stat = (
+        snapshotPaths?.has(path) === true
+          ? statSync(join(root, path), { throwIfNoEntry: false })
+          : statSafe(path)
+      ) as Stats | null | undefined;
+      if (!stat || !stat.isFile()) {
         deleted.add(path);
         continue;
       }
@@ -433,6 +545,14 @@ export function getChangedFiles(
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
+      if (
+        snapshotPaths === undefined &&
+        !globSafeCandidates.has(f) &&
+        statSafe(f) === null
+      ) {
+        deleted.add(f);
+        continue;
+      }
       const absPath = join(root, f);
       let source: string;
       try {
@@ -522,9 +642,8 @@ function refreshUnchangedModuleEdges(
   const resolveLocal = resolver.createLocalModuleResolver();
   for (const { candidates, update, resolve } of [
     {
-      // CSS @imports use line zero and are always stored unresolved.
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
-                   WHERE line_number > 0 AND (resolved_path IS NULL OR ?)`,
+                   WHERE resolved_path IS NULL OR ? OR lower(file_path) LIKE '%.css'`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
@@ -547,8 +666,11 @@ function refreshUnchangedModuleEdges(
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
-      if (!target) continue;
-      if (
+      if (isStylesheet(row.file_path)) {
+        const isNewEdge = target !== null && addedPaths.has(target);
+        if (target === row.resolved_path && !isNewEdge) continue;
+      } else if (
+        !target ||
         !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
       ) {
         continue;
@@ -709,7 +831,13 @@ function insertParsedResults(
 
           {
             const cssImportRows = cssImportRowsFor(parsed.relPath, parsed);
+            const deps = resolver.resolveImports(
+              join(root, parsed.relPath),
+              cssImportRows,
+              indexedPaths,
+            );
             if (cssImportRows.length) insertImports(db, cssImportRows);
+            if (deps.length) insertDependencies(db, deps);
           }
         } else {
           const absPath = join(root, parsed.relPath);
@@ -912,7 +1040,17 @@ export async function indexFiles(
   }
   const fts5WasEmpty = fullRebuild && fts5 && !quiet && countFts5Rows(db) === 0;
 
-  const indexedPaths = knownIndexedPaths ?? new Set(filePaths);
+  const safeFilePaths = fullRebuild ? filePaths : [];
+  const rejectedFilePaths: string[] = fullRebuild ? [] : [];
+  if (!fullRebuild) {
+    const safeDirs = new Set<string>();
+    for (const path of filePaths) {
+      if (isIndexableProjectPath(root, path, safeDirs))
+        safeFilePaths.push(path);
+      else rejectedFilePaths.push(path);
+    }
+  }
+  const indexedPaths = knownIndexedPaths ?? new Set(safeFilePaths);
 
   let indexed = 0;
   let skipped = 0;
@@ -922,7 +1060,7 @@ export async function indexFiles(
 
   if (fullRebuild) {
     const parseStart = performance.now();
-    const results = await parseFilesParallel(filePaths, config);
+    const results = await parseFilesParallel(safeFilePaths, config);
     parseMs = performance.now() - parseStart;
     parseFailures = countParseFailures(results);
     // relPath is always POSIX-normalized ASCII (toRelativePosix upstream); byte order suffices
@@ -947,7 +1085,11 @@ export async function indexFiles(
     const toParse: string[] = [];
     const readFailed: string[] = [];
 
-    for (const relPath of filePaths) {
+    const rejectedIndexedPaths = rejectedFilePaths.filter((path) =>
+      existingHashes.has(path),
+    );
+
+    for (const relPath of safeFilePaths) {
       const absPath = join(root, relPath);
       let hash: string;
       const cached = sourceCache?.get(relPath);
@@ -983,6 +1125,7 @@ export async function indexFiles(
       ...new Set([
         ...readFailed,
         ...(options?.deletedPaths ?? []),
+        ...rejectedIndexedPaths,
         ...parsedResults
           .filter((parsed) => parsed.error)
           .map((parsed) => parsed.relPath),
@@ -1001,13 +1144,16 @@ export async function indexFiles(
       ...toParse,
       ...readFailed,
       ...(options?.deletedPaths ?? []),
+      ...rejectedIndexedPaths,
     ];
     const bindingScope = changedBindingPaths.length
       ? createBindingResolveScope(db)
       : undefined;
     const oldBindingPaths = bindingScope?.expand(changedBindingPaths) ?? [];
     const transaction = db.transaction(() => {
-      const deleted = options?.deletedPaths ?? [];
+      const deleted = [
+        ...new Set([...(options?.deletedPaths ?? []), ...rejectedIndexedPaths]),
+      ];
       if (deleted.length > 0) {
         deleteFilesFromIndex(db, deleted, quiet);
       }
@@ -1044,7 +1190,8 @@ export async function indexFiles(
     ];
     heritageScopePaths = [
       ...new Set([
-        ...filePaths,
+        ...safeFilePaths,
+        ...rejectedIndexedPaths,
         ...refreshedModulePaths,
         ...parsedResults.map((p) => p.relPath),
         ...(options?.deletedPaths ?? []),

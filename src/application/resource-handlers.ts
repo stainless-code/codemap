@@ -460,6 +460,17 @@ export function buildSymbolLookup(
   }
 }
 
+/** Decodes each valid `%XX` run; any other `%` stays as it is. */
+export function decodeEscapes(value: string): string {
+  return value.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+}
+
 /**
  * Symbol lookup by exact name. Returns the same `{matches,
  * disambiguation?}` envelope as the `show` verb (per PR #39). Supports
@@ -477,10 +488,23 @@ function readSymbolsResource(uri: string): ResourcePayload | undefined {
   }
   // pathname is `/<name>` — strip the leading slash. URI-decode the name
   // since callers may have encoded reserved characters.
-  const name = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  const name = decodeEscapes(parsed.pathname.replace(/^\//, ""));
   if (name.length === 0) return undefined;
 
-  const inPath = parsed.searchParams.get("in") ?? undefined;
+  // Parse the query by hand: `URLSearchParams` would turn a raw `+` in a
+  // path (SvelteKit `+page.ts`) into a space.
+  let inPath: string | undefined;
+  const query = parsed.search.startsWith("?")
+    ? parsed.search.slice(1)
+    : parsed.search;
+  for (const part of query.split("&")) {
+    const eq = part.indexOf("=");
+    const key = eq < 0 ? part : part.slice(0, eq);
+    if (key === "in") {
+      inPath = decodeEscapes(eq < 0 ? "" : part.slice(eq + 1));
+      break;
+    }
+  }
   const payload = buildSymbolLookup(name, inPath);
   if (payload === undefined) return undefined;
 
