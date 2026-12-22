@@ -116,6 +116,20 @@ function Invoke-CodemapInstaller {
       [System.IO.File]::Move($Source, $Destination)
     }
   }
+  function Get-FileSha256 {
+    param([string]$Path)
+    $stream = $null
+    $sha = $null
+    try {
+      $stream = [System.IO.File]::OpenRead($Path)
+      $sha = [System.Security.Cryptography.SHA256]::Create()
+      $hashBytes = $sha.ComputeHash($stream)
+    } finally {
+      if ($sha) { $sha.Dispose() }
+      if ($stream) { $stream.Dispose() }
+    }
+    return ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+  }
   function Remove-EmptyDir {
     param([string]$Path)
     try {
@@ -141,9 +155,7 @@ function Invoke-CodemapInstaller {
     $request.Timeout = 30000
     try {
       $request.Proxy = [System.Net.WebRequest]::DefaultWebProxy
-      if ($request.Proxy) {
-        $request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials
-      }
+      if ($request.Proxy) { $request.Proxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials }
     } catch { }
     $response = $null
     try {
@@ -168,9 +180,7 @@ function Invoke-CodemapInstaller {
       Move-Item -LiteralPath $TrashDir -Destination $TargetDir -ErrorAction SilentlyContinue
     } elseif (-not $TrashDir) {
       $current = $null
-      if ($ShimPath -and (Test-Path -LiteralPath $ShimPath)) {
-        try { $current = Get-ShimVersion $ShimPath } catch { $current = $null }
-      }
+      if ($ShimPath -and (Test-Path -LiteralPath $ShimPath)) { try { $current = Get-ShimVersion $ShimPath } catch { $current = $null } }
       if ($current -ne $Version -and $TargetDir -and (Test-Path -LiteralPath $TargetDir)) {
         Remove-Item -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue
       }
@@ -205,6 +215,7 @@ function Invoke-CodemapInstaller {
     if ($Install -match '^[A-Za-z]:[\\/]?$' -or $Install -eq '\' -or $Install -eq '/') { throw 'refusing to install into a volume root' }
     if (-not [System.IO.Path]::IsPathRooted($Install)) { throw "CODEMAP_INSTALL must be an absolute path (got $Install)" }
     if (@($Install -split '[\\/]') -contains '..') { throw "CODEMAP_INSTALL must not contain .. (got $Install)" }
+    $Install = [System.IO.Path]::GetFullPath($Install)
     $Install = $Install.TrimEnd('\', '/')
     $ReceiptPath = Join-Path $Install '.codemap-installer'
     $ShimPath = Join-Path $Install $Binary
@@ -289,7 +300,7 @@ function Invoke-CodemapInstaller {
       }
     }
     if (-not $expected -or $expected -notmatch '^[0-9a-fA-F]{64}$') { throw "$Checksums has no entry for $ArchiveName; nothing installed" }
-    $actual = (Get-FileHash -LiteralPath $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $actual = Get-FileSha256 $ArchivePath
     if ($actual -ne $expected.ToLowerInvariant()) { throw "SHA-256 mismatch for $ArchiveName (expected $($expected.ToLowerInvariant()), got $actual); nothing installed" }
 
     try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
@@ -384,9 +395,7 @@ function Invoke-CodemapInstaller {
       $PathMsg = "install: $Install is already on the user PATH"
     }
     $sessionParts = @()
-    if ($env:Path) {
-      $sessionParts = @($env:Path.Split(';'.ToCharArray()))
-    }
+    if ($env:Path) { $sessionParts = @($env:Path.Split(';'.ToCharArray())) }
     if (-not $NoModifyPath -and $sessionParts -notcontains $Install) {
       if ($sessionParts.Count -eq 0 -or ($sessionParts.Count -eq 1 -and $sessionParts[0] -eq '')) {
         $env:Path = $Install

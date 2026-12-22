@@ -369,6 +369,22 @@ describePwsh("install.ps1", () => {
     expect(readAt(ctx.pathFile)).toBe("a;;b;");
   });
 
+  it("normalises mixed slashes so uninstall finds the same PATH entry", () => {
+    publish("1.2.3");
+    const ctx = baseEnv();
+    const slashInstall = ctx.install.replaceAll("\\", "/");
+    ok(
+      runInstaller({
+        ctx,
+        env: { CODEMAP_VERSION: "1.2.3", CODEMAP_INSTALL: slashInstall },
+      }),
+    );
+    expect(readAt(ctx.pathFile)).toBe(`${SEED_PATH};${ctx.install}`);
+    expect(shimVersion(ctx.install)).toBe("1.2.3");
+    ok(runInstaller({ ctx, args: ["-Uninstall"] }));
+    expect(readAt(ctx.pathFile)).toBe(SEED_PATH);
+  });
+
   it("uninstall via CODEMAP_UNINSTALL=1 removes only what the installer made", () => {
     publish("1.2.3");
     const ctx = baseEnv();
@@ -420,7 +436,7 @@ describePwsh("install.ps1", () => {
     expect(relative.out).toContain("must be an absolute path");
     const dotDot = runInstaller({
       ctx,
-      env: { CODEMAP_INSTALL: join(ctx.root, "a", "..", "b") },
+      env: { CODEMAP_INSTALL: `${ctx.root}\\a\\..\\b` },
     });
     expect(dotDot.out).toContain("must not contain ..");
     expect(existsSync(ctx.install)).toBe(false);
