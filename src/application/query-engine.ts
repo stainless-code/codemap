@@ -47,6 +47,8 @@ export interface ExecuteQueryOpts {
   groupBy?: GroupByMode | undefined;
   recipeActions?: ReadonlyArray<unknown> | undefined;
   bindValues?: QueryBindValue[] | undefined;
+  /** User-supplied ad-hoc SQL (not a recipe): enables read-only error translation. */
+  adHoc?: boolean;
   root: string;
 }
 
@@ -154,6 +156,7 @@ function executeQueryOnDb(
         err instanceof Error ? err.message : String(err),
         db,
         opts.sql,
+        { adHoc: opts.adHoc === true },
       ),
     };
   }

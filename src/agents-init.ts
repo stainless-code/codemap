@@ -14,7 +14,7 @@ import {
 import type { Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { applyAgentsInitMcp } from "./agents-init-mcp";
+import { applyAgentsInitMcp, assertNoOutsideSymlink } from "./agents-init-mcp";
 import {
   ALL_AGENTS_INIT_MCP_TARGETS,
   getAgentsInitMcpTargetDef,
@@ -329,7 +329,11 @@ export function upsertCodemapPointerFile(
   innerTemplate: string,
   label: string,
   force: boolean,
+  boundaryRoot?: string | undefined,
 ): void {
+  if (boundaryRoot !== undefined) {
+    assertNoOutsideSymlink(path, boundaryRoot, label);
+  }
   const wrapped = wrapCodemapPointerBlock(innerTemplate);
 
   if (!existsSync(path)) {
@@ -683,12 +687,29 @@ function wireAgentsRulesTo(
 /**
  * Wire Cursor or other tools after `.agents/` exists.
  */
+const TARGET_FAILURE_LABELS: Record<AgentsInitTarget, string> = {
+  cursor: ".cursor/rules",
+  "claude-md": "CLAUDE.md",
+  copilot: ".github/copilot-instructions.md",
+  windsurf: ".windsurf/rules",
+  continue: ".continue/rules",
+  cline: ".clinerules",
+  "amazon-q": ".amazonq/rules",
+  "agents-md": "AGENTS.md",
+  "gemini-md": "GEMINI.md",
+};
+
+/**
+ * Wire one integration per target. A target that refuses (for example a
+ * pointer file that is a link outside the project) is named as failed and
+ * the remaining targets still run; returns false when any target failed.
+ */
 export function applyAgentsInitTargets(
   projectRoot: string,
   targets: AgentsInitTarget[],
   linkMode: AgentsInitLinkMode,
   force: boolean,
-): void {
+): boolean {
   const agentsRules = join(projectRoot, ".agents", "rules");
   const agentsSkills = join(projectRoot, ".agents", "skills");
   if (!existsSync(agentsRules) || !existsSync(agentsSkills)) {
@@ -699,95 +720,113 @@ export function applyAgentsInitTargets(
 
   const { ruleFiles: bundledRuleFiles } = resolveBundledAgentMirrorPaths();
 
+  let allOk = true;
   for (const t of targets) {
-    switch (t) {
-      case "cursor": {
-        applyCursorIntegration(projectRoot, bundledRuleFiles, linkMode, force);
-        break;
+    try {
+      switch (t) {
+        case "cursor": {
+          applyCursorIntegration(
+            projectRoot,
+            bundledRuleFiles,
+            linkMode,
+            force,
+          );
+          break;
+        }
+        case "windsurf": {
+          wireAgentsRulesTo(
+            projectRoot,
+            join(projectRoot, ".windsurf", "rules"),
+            ".windsurf/rules",
+            bundledRuleFiles,
+            linkMode,
+            force,
+          );
+          break;
+        }
+        case "continue": {
+          wireAgentsRulesTo(
+            projectRoot,
+            join(projectRoot, ".continue", "rules"),
+            ".continue/rules",
+            bundledRuleFiles,
+            linkMode,
+            force,
+          );
+          break;
+        }
+        case "cline": {
+          wireAgentsRulesTo(
+            projectRoot,
+            join(projectRoot, ".clinerules"),
+            ".clinerules",
+            bundledRuleFiles,
+            linkMode,
+            force,
+          );
+          break;
+        }
+        case "amazon-q": {
+          wireAgentsRulesTo(
+            projectRoot,
+            join(projectRoot, ".amazonq", "rules"),
+            ".amazonq/rules",
+            bundledRuleFiles,
+            linkMode,
+            force,
+          );
+          break;
+        }
+        case "claude-md": {
+          upsertCodemapPointerFile(
+            join(projectRoot, "CLAUDE.md"),
+            CLAUDE_MD_TEMPLATE,
+            "CLAUDE.md",
+            force,
+            projectRoot,
+          );
+          break;
+        }
+        case "copilot": {
+          mkdirSync(join(projectRoot, ".github"), { recursive: true });
+          upsertCodemapPointerFile(
+            join(projectRoot, ".github", "copilot-instructions.md"),
+            COPILOT_TEMPLATE,
+            ".github/copilot-instructions.md",
+            force,
+            projectRoot,
+          );
+          break;
+        }
+        case "agents-md": {
+          upsertCodemapPointerFile(
+            join(projectRoot, "AGENTS.md"),
+            AGENTS_MD_TEMPLATE,
+            "AGENTS.md",
+            force,
+            projectRoot,
+          );
+          break;
+        }
+        case "gemini-md": {
+          upsertCodemapPointerFile(
+            join(projectRoot, "GEMINI.md"),
+            GEMINI_MD_TEMPLATE,
+            "GEMINI.md",
+            force,
+            projectRoot,
+          );
+          break;
+        }
       }
-      case "windsurf": {
-        wireAgentsRulesTo(
-          projectRoot,
-          join(projectRoot, ".windsurf", "rules"),
-          ".windsurf/rules",
-          bundledRuleFiles,
-          linkMode,
-          force,
-        );
-        break;
-      }
-      case "continue": {
-        wireAgentsRulesTo(
-          projectRoot,
-          join(projectRoot, ".continue", "rules"),
-          ".continue/rules",
-          bundledRuleFiles,
-          linkMode,
-          force,
-        );
-        break;
-      }
-      case "cline": {
-        wireAgentsRulesTo(
-          projectRoot,
-          join(projectRoot, ".clinerules"),
-          ".clinerules",
-          bundledRuleFiles,
-          linkMode,
-          force,
-        );
-        break;
-      }
-      case "amazon-q": {
-        wireAgentsRulesTo(
-          projectRoot,
-          join(projectRoot, ".amazonq", "rules"),
-          ".amazonq/rules",
-          bundledRuleFiles,
-          linkMode,
-          force,
-        );
-        break;
-      }
-      case "claude-md": {
-        upsertCodemapPointerFile(
-          join(projectRoot, "CLAUDE.md"),
-          CLAUDE_MD_TEMPLATE,
-          "CLAUDE.md",
-          force,
-        );
-        break;
-      }
-      case "copilot": {
-        mkdirSync(join(projectRoot, ".github"), { recursive: true });
-        upsertCodemapPointerFile(
-          join(projectRoot, ".github", "copilot-instructions.md"),
-          COPILOT_TEMPLATE,
-          ".github/copilot-instructions.md",
-          force,
-        );
-        break;
-      }
-      case "agents-md": {
-        upsertCodemapPointerFile(
-          join(projectRoot, "AGENTS.md"),
-          AGENTS_MD_TEMPLATE,
-          "AGENTS.md",
-          force,
-        );
-        break;
-      }
-      case "gemini-md": {
-        upsertCodemapPointerFile(
-          join(projectRoot, "GEMINI.md"),
-          GEMINI_MD_TEMPLATE,
-          "GEMINI.md",
-          force,
-        );
-        break;
-      }
+    } catch (err) {
+      allOk = false;
+      console.log(
+        `  Failed ${TARGET_FAILURE_LABELS[t]}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
+  return allOk;
 }
 
 /** Cursor requires `.mdc` for frontmatter-based rules; templates ship as `.md`. */
@@ -850,17 +889,18 @@ function applyMaybeAgentsInitTargetsOnExisting(
   options: AgentsInitOptions,
   root: string,
   scope: AgentsInitScope,
-): void {
+): boolean {
   if (scope.integrations.length === 0) {
-    return;
+    return true;
   }
-  applyAgentsInitTargets(
+  const targetsOk = applyAgentsInitTargets(
     root,
     scope.integrations,
     options.linkMode ?? "symlink",
     false,
   );
   ensureGitignoreCodemapPattern(root);
+  return targetsOk;
 }
 
 function applyGitHooksInstall(
@@ -942,9 +982,13 @@ export async function runAgentsInit(
         `  Left hooks folder outside the project untouched: ${skipped}`,
       );
     }
-    applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
+    const targetsOk = applyMaybeAgentsInitTargetsOnExisting(
+      options,
+      root,
+      scope,
+    );
     await maybeApplyAgentsInitMcp(options, root, scope);
-    return result.broken.length === 0;
+    return result.broken.length === 0 && targetsOk;
   }
 
   const templateRoot = resolveAgentsTemplateDir();
@@ -984,9 +1028,13 @@ export async function runAgentsInit(
         return false;
       }
       const hooksOk = applyGitHooksInstall(root, hookPlan);
-      applyMaybeAgentsInitTargetsOnExisting(options, root, scope);
+      const targetsOk = applyMaybeAgentsInitTargetsOnExisting(
+        options,
+        root,
+        scope,
+      );
       await maybeApplyAgentsInitMcp(options, root, scope);
-      return hooksOk;
+      return hooksOk && targetsOk;
     }
     removeBundledPathsIfExist(destRules, bundledRuleFiles);
     removeBundledPathsIfExist(destSkills, bundledSkillFiles);
@@ -1010,8 +1058,14 @@ export async function runAgentsInit(
   console.log(`  Wrote agent templates to ${destRoot}`);
 
   const linkMode = options.linkMode ?? "symlink";
+  let targetsOk = true;
   if (scope.integrations.length > 0) {
-    applyAgentsInitTargets(root, scope.integrations, linkMode, !!options.force);
+    targetsOk = applyAgentsInitTargets(
+      root,
+      scope.integrations,
+      linkMode,
+      !!options.force,
+    );
   } else {
     console.log(
       "  Tip: run `codemap agents init --interactive` to wire editors (Cursor, Copilot, …) or add CLAUDE.md / AGENTS.md",
@@ -1024,5 +1078,5 @@ export async function runAgentsInit(
 
   await maybeApplyAgentsInitMcp(options, root, scope);
 
-  return hooksOk;
+  return hooksOk && targetsOk;
 }

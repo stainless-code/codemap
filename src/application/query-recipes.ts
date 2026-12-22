@@ -384,7 +384,33 @@ export function buildRecipeScope(
     params: recipeParamValuesFromResolved(entry.params, resolved.values),
     sql: entry.sql,
     plan: entry.plan,
+    mentionsOnly: isMentionsOnlyRecipe(entry),
   };
+}
+
+/**
+ * Bundled recipes whose rows each come from parsing one file, matched by
+ * `<name> = ?`. No import, alias or re-export in another file can change them.
+ * A recipe that reads `bindings`, `dependencies`, `type_heritage` or
+ * `imports.resolved_path`, or that walks calls, does not belong here.
+ */
+const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
+  "add-jsdoc-deprecated",
+  "deprecated-usages",
+  "find-call-sites",
+  "find-export-sites",
+  "find-import-sites",
+  "find-jsx-usages",
+  "find-references",
+  "find-symbol-definitions",
+  "find-write-sites",
+]);
+
+/** A project recipe has its own SQL, also when it reuses a bundled id. */
+export function isMentionsOnlyRecipe(
+  entry: Pick<QueryRecipeCatalogEntry, "id" | "source">,
+): boolean {
+  return entry.source === "bundled" && MENTIONS_ONLY_RECIPES.has(entry.id);
 }
 
 export function getQueryRecipeIdentity(
