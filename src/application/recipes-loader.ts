@@ -376,7 +376,7 @@ export function assertAdHocSqlAllowed(sql: string): void {
  * lexical order the way SQLite does, so a `/*` inside a `--` line comment
  * cannot hide the statement that follows it.
  */
-function firstSqlKeyword(sql: string): string | undefined {
+export function firstSqlKeyword(sql: string): string | undefined {
   let i = 0;
   while (i < sql.length) {
     // `;` separates statements; a leading empty statement still runs the next one.

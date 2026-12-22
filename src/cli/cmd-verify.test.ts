@@ -576,8 +576,8 @@ describe("codemap verify", () => {
       const writing = [
         [`VACUUM INTO '${probe}'`, "not allowed in queries"],
         [`ATTACH DATABASE '${probe}' AS probe`, "not allowed in queries"],
-        // A CTE-prefixed write is refused up front as read-only SQL.
-        ["WITH x AS (SELECT 1) DELETE FROM symbols", "read-only"],
+        // A CTE-prefixed write reaches the driver and is refused there.
+        ["WITH x AS (SELECT 1) DELETE FROM symbols", "readonly"],
       ] as const;
       for (const [sql, expectedError] of writing) {
         doc.recipe.sql = sql;

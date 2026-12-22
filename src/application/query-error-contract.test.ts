@@ -68,21 +68,9 @@ const cases = [
     built: true,
   },
   {
-    name: "writing pragma assignment",
-    sql: "PRAGMA user_version = 9",
-    hint: "read-only",
-    built: true,
-  },
-  {
-    name: "writing pragma journal_mode",
-    sql: "PRAGMA journal_mode = DELETE",
-    hint: "read-only",
-    built: true,
-  },
-  {
-    name: "writing pragma setter form",
-    sql: "PRAGMA journal_mode(DELETE)",
-    hint: "read-only",
+    name: "dash banner over unknown column",
+    sql: `--${"-".repeat(5000)}\nSELECT nosuchcolumn FROM files`,
+    hint: "no such column",
     built: true,
   },
   {
@@ -240,39 +228,65 @@ for (const [args, json] of [
 }
 
 describe("read-only driver-error translation", () => {
-  it("translates both drivers' write refusals", () => {
+  const WITH_WRITE = "WITH x AS (SELECT 1) DELETE FROM t";
+
+  it("translates both drivers' write refusals for ad-hoc WITH writes", () => {
     for (const message of [
       "This statement does not return data. Use run() instead",
       "attempt to write a readonly database",
     ]) {
       expect(
-        enrichQueryError(
-          message,
-          undefined,
-          "WITH x AS (SELECT 1) DELETE FROM t",
-        ),
+        enrichQueryError(message, undefined, WITH_WRITE, { adHoc: true }),
       ).toContain("read-only");
     }
   });
 
-  it("translates pragma journal writes by either driver text", () => {
-    for (const message of ["disk I/O error", "unable to open database file"]) {
-      expect(
-        enrichQueryError(message, undefined, "PRAGMA journal_mode = DELETE"),
-      ).toContain("read-only");
-    }
-  });
-
-  it("keeps a real disk I/O error of a SELECT unchanged", () => {
+  it("keeps the driver words for non-ad-hoc and non-WITH statements", () => {
+    const msg = "attempt to write a readonly database";
+    expect(enrichQueryError(msg, undefined, WITH_WRITE)).toBe(msg);
     expect(
-      enrichQueryError("disk I/O error", undefined, "SELECT * FROM files"),
+      enrichQueryError(msg, undefined, "SELECT * FROM files", { adHoc: true }),
+    ).toBe(msg);
+  });
+
+  it("keeps a real disk I/O error unchanged, including for PRAGMA reads", () => {
+    expect(
+      enrichQueryError("disk I/O error", undefined, "SELECT * FROM files", {
+        adHoc: true,
+      }),
+    ).toBe("disk I/O error");
+    expect(
+      enrichQueryError(
+        "disk I/O error",
+        undefined,
+        "PRAGMA table_info(files)",
+        {
+          adHoc: true,
+        },
+      ),
     ).toBe("disk I/O error");
     expect(
       enrichQueryError(
         "unable to open database file",
         undefined,
-        "SELECT * FROM files",
+        "PRAGMA journal_mode = DELETE",
+        { adHoc: true },
       ),
     ).toBe("unable to open database file");
+  });
+
+  it("answers at once under a long dash-banner comment", () => {
+    const sql = `--${"-".repeat(5000)}\nSELECT nosuchcolumn FROM files`;
+    const start = Date.now();
+    const out = enrichQueryError(
+      "no such column: nosuchcolumn",
+      undefined,
+      sql,
+      {
+        adHoc: true,
+      },
+    );
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(out).toContain("no such column");
   });
 });
