@@ -121,6 +121,16 @@ describe("computeValidateRows", () => {
     expect(rows).toEqual([{ path: "src/new.ts", status: "unindexed" }]);
   });
 
+  it("normalizes redundant segments in explicit paths", () => {
+    const content = "export const a = 1\n";
+    writeFileSync(join(tmpRoot, "src/a.ts"), content);
+    seedIndex([{ path: "src/a.ts", content_hash: hashContent(content) }]);
+    const rows = withDb((db) =>
+      computeValidateRows(db, tmpRoot, ["src/../src/a.ts"]),
+    );
+    expect(rows).toEqual([]);
+  });
+
   it("rejects explicit paths that escape project root", () => {
     const rows = withDb((db) =>
       computeValidateRows(db, tmpRoot, ["../../../etc/passwd"]),
