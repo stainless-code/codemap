@@ -15,8 +15,15 @@ import {
 
 export function inspectIndex(
   db: CodemapDatabase,
-  { config }: IndexContext,
+  context: IndexContext,
 ): "full" | "incremental" | undefined {
+  return inspectChanges(db, context).mode;
+}
+
+function inspectChanges(
+  db: CodemapDatabase,
+  { config }: IndexContext,
+): { mode?: "full" | "incremental"; filesChanged?: boolean } {
   if (
     schemaNeedsRebuild(db) ||
     !db
@@ -27,7 +34,7 @@ export function inspectIndex(
     getMeta(db, "schema_version") === undefined ||
     getMeta(db, "last_indexed_commit") === undefined
   ) {
-    return "full";
+    return { mode: "full" };
   }
 
   const previous = readIndexFingerprint(db);
@@ -43,19 +50,20 @@ export function inspectIndex(
   // re-syncs the module resolver from that same snapshot before resolving
   // imports, so the `resolved_path` values match the fingerprint that is
   // persisted.
-  if (previous?.extraction !== current.extraction) return "full";
+  if (previous?.extraction !== current.extraction) return { mode: "full" };
 
   const diff = getChangedFiles(db, config, tree);
-  if (diff === null) return "full";
+  if (diff === null) return { mode: "full" };
+  const filesChanged = diff.changed.length > 0 || diff.deleted.length > 0;
   if (
+    filesChanged ||
     previous.boundaries !== current.boundaries ||
     previous.rules !== current.rules ||
-    previous.churn !== current.churn ||
-    diff.changed.length > 0 ||
-    diff.deleted.length > 0
+    previous.churn !== current.churn
   ) {
-    return "incremental";
+    return { mode: "incremental", filesChanged };
   }
+  return {};
 }
 
 /**
@@ -79,14 +87,9 @@ export function inspectPlanIndex(
   context: IndexContext = runtimeIndexContext(),
 ): PlanIndexFreshness {
   try {
-    const mode = inspectIndex(db, context);
+    const { mode, filesChanged } = inspectChanges(db, context);
     if (mode === undefined) return "current";
-    if (mode === "full") return "stale";
-    const diff = getChangedFiles(db, context.config);
-    if (diff === null || diff.changed.length > 0 || diff.deleted.length > 0) {
-      return "stale";
-    }
-    return "inputs-only";
+    return mode === "full" || filesChanged ? "stale" : "inputs-only";
   } catch {
     // A probe that cannot complete is not evidence of freshness.
     return "stale";

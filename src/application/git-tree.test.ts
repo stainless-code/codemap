@@ -129,12 +129,33 @@ describe("readGitTree", () => {
         ignore: [...config.excludeDirNames].map((name) => `**/${name}/**`),
       });
       expect(walked).toContain("ignored/deep/package.json");
-      expect(tree.manifests.sort()).toEqual(walked.sort());
+      expect(tree.manifests!.sort()).toEqual(walked.sort());
       expect(computeResolverInputFingerprint(config, tree)).toBe(
         computeResolverInputFingerprint(config),
       );
     },
   );
+
+  test("reads no manifest through a link that Git doesn't report", () => {
+    write("sub/package.json", "mod/package.json");
+    git(join(repo, "mod"), "init", "-q");
+    git(join(repo, "mod"), "add", "-A");
+    git(join(repo, "mod"), "commit", "-qm", "m");
+    commit();
+    git(repo, "update-index", "--assume-unchanged", "sub/package.json");
+    const outside = mkdtempSync(join(tmpdir(), "codemap-git-tree-out-"));
+    try {
+      writeFileSync(join(outside, "package.json"), "{}");
+      for (const folder of ["sub", "mod"]) {
+        rmSync(join(repo, folder), { recursive: true });
+        symlinkSync(outside, join(repo, folder));
+      }
+      const config = resolveCodemapConfig(repo, {});
+      expect(readGitTree(config)!.manifests).toEqual([]);
+    } finally {
+      rmSync(outside, { recursive: true });
+    }
+  });
 
   test("is undefined without a commit or a repository", () => {
     expect(readGitTree(resolveCodemapConfig(repo, {}))).toBeUndefined();
@@ -192,6 +213,25 @@ describe("getChangedFiles", () => {
     });
   });
 
+  test("keeps a file that a merge conflict calls deleted but left on disk", () => {
+    write("a.ts");
+    commit();
+    git(repo, "checkout", "-qb", "other");
+    git(repo, "rm", "-q", "a.ts");
+    git(repo, "commit", "-qm", "removed");
+    git(repo, "checkout", "-q", "-");
+    writeFileSync(join(repo, "a.ts"), "changed");
+    const head = commit();
+    const merge = () => {
+      expect(() => git(repo, "merge", "other")).toThrow();
+      expect(git(repo, "status", "--porcelain")).toBe("UD a.ts");
+    };
+    expect(changesSince(head, repo, ["a.ts"], merge)).toEqual({
+      changed: [],
+      deleted: [],
+    });
+  });
+
   test("finds new files of an include pattern that needs a walk", () => {
     write("a.ts", "docs/a.custom");
     writeFileSync(join(repo, ".gitignore"), "gen/\n");
@@ -220,44 +260,121 @@ describe("getChangedFiles", () => {
   });
 });
 
-test.skipIf(process.platform === "win32")(
-  "a query without changes runs Git three times",
-  () => {
-    write("a.ts");
-    writeFileSync(join(repo, ".gitignore"), ".codemap/\nbin/\ngit.log\n");
-    commit();
+describe.skipIf(process.platform === "win32")("codemap query", () => {
+  /** Paths `query` answers with, and the Git commands it ran for that. */
+  function query(root = repo) {
     const log = join(repo, "git.log");
-    const real = Bun.which("git")!;
+    writeFileSync(log, "");
+    const indexTs = join(import.meta.dir, "..", "index.ts");
+    const result = Bun.spawnSync(
+      [process.execPath, indexTs, "query", "--json", "SELECT path FROM files"],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          CODEMAP_ROOT: root,
+          PATH: join(repo, "bin") + delimiter + process.env.PATH,
+        },
+      },
+    );
+    const rows = JSON.parse(result.stdout.toString()) as { path: string }[];
+    return {
+      paths: rows.map((row) => row.path).sort(),
+      commands: readFileSync(log, "utf8").trim().split("\n"),
+      indexed: /Auto-indexed \((\w+)\)/.exec(result.stderr.toString())?.[1],
+    };
+  }
+
+  /** Log every Git command, after `script` had a chance to interfere. */
+  function wrapGit(script = ""): void {
+    writeFileSync(
+      join(repo, ".gitignore"),
+      ".codemap/\nbin/\ngit.log\nignored/\n",
+    );
     write("bin/git");
     writeFileSync(
       join(repo, "bin/git"),
-      `#!/bin/sh\necho "$1" >> '${log}'\nexec '${real}' "$@"\n`,
+      `#!/bin/sh\necho "$1" >> '${repo}/git.log'\n${script}\nexec '${Bun.which("git")}' "$@"\n`,
     );
     chmodSync(join(repo, "bin/git"), 0o755);
-    const query = () => {
-      writeFileSync(log, "");
-      const indexTs = join(import.meta.dir, "..", "index.ts");
-      const result = Bun.spawnSync(
-        [
-          process.execPath,
-          indexTs,
-          "query",
-          "--json",
-          "SELECT path FROM files",
-        ],
-        {
-          cwd: repo,
-          env: {
-            ...process.env,
-            CODEMAP_ROOT: repo,
-            PATH: join(repo, "bin") + delimiter + process.env.PATH,
-          },
-        },
-      );
-      expect(JSON.parse(result.stdout.toString())).toEqual([{ path: "a.ts" }]);
-      return readFileSync(log, "utf8").trim().split("\n");
-    };
-    query();
-    expect(query()).toEqual(["rev-parse", "ls-files", "status"]);
-  },
-);
+  }
+
+  const fast = ["rev-parse", "ls-files", "status"];
+  const slow = [...fast, "ls-files", "status"];
+
+  test.each([
+    ["nothing special", "", fast],
+    ["a hint", 'echo "hint: try this" >&2', fast],
+    [
+      "a line-ending warning",
+      `echo "warning: in the working copy of 'a.ts', LF will be replaced by CRLF the next time Git touches it" >&2`,
+      fast,
+    ],
+    [
+      "an fsmonitor error",
+      'echo "error: fsmonitor--daemon failed to start" >&2',
+      fast,
+    ],
+    [
+      "a folder Git can't open",
+      `[ "$1" = status ] && echo "warning: could not open directory 'x/': Permission denied" >&2`,
+      slow,
+    ],
+    [
+      "an option Git doesn't know",
+      'case "$*" in *--ignored=matching*) exit 129;; esac',
+      slow,
+    ],
+  ])(
+    "with %s, checks once and stays quiet",
+    (_name, script, commands) => {
+      write("a.ts", "ignored/package.json");
+      wrapGit(script);
+      commit();
+      query();
+      expect(query()).toEqual({
+        paths: ["a.ts"],
+        commands,
+        indexed: undefined,
+      });
+
+      write("new.ts");
+      expect(query()).toMatchObject({
+        paths: ["a.ts", "new.ts"],
+        indexed: "incremental",
+      });
+      expect(query().indexed).toBeUndefined();
+    },
+    60_000,
+  );
+
+  test("works in a folder whose name has a line break", () => {
+    write("odd\nname/a.ts");
+    wrapGit();
+    commit();
+    const root = join(repo, "odd\nname");
+    writeFileSync(join(root, ".gitignore"), ".codemap/\n");
+    query(root);
+    write("odd\nname/b.ts");
+    expect(query(root).paths).toEqual(["a.ts", "b.ts"]);
+    expect(query(root)).toMatchObject({ commands: fast, indexed: undefined });
+  }, 60_000);
+
+  test.skipIf(process.getuid?.() === 0).each([0, 0o444])(
+    "answers when a folder can't be read (mode %i)",
+    (mode) => {
+      write("a.ts", "closed/b.ts", "closed/package.json");
+      wrapGit();
+      commit();
+      query();
+      chmodSync(join(repo, "closed"), mode);
+      try {
+        expect(query()).toMatchObject({ paths: ["a.ts"], indexed: "full" });
+        expect(query().indexed).toBeUndefined();
+      } finally {
+        chmodSync(join(repo, "closed"), 0o755);
+      }
+    },
+    60_000,
+  );
+});

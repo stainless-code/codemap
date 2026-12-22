@@ -64,6 +64,7 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
+import { indexablePathStat } from "../path-containment";
 import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
@@ -95,7 +96,6 @@ import { persistFileBarrelFlags } from "./file-graph-flags";
 import {
   GIT_PATH_BUFFER_BYTES,
   extensionMatcher,
-  isRegularFile,
   readGitTree,
 } from "./git-tree";
 import type { GitTree } from "./git-tree";
@@ -140,45 +140,6 @@ export function normalizeProjectPath(path: string): string | null {
     return null;
   }
   return normalized;
-}
-
-function indexablePathStat(
-  root: string,
-  relPath: string,
-  safeDirs: Set<string>,
-): Stats | null {
-  if (relPath === "" || isAbsolute(relPath) || relPath.startsWith("/")) {
-    return null;
-  }
-  const parts = relPath.split("/");
-  if (parts.some((part) => part === "" || part === "." || part === "..")) {
-    return null;
-  }
-  let current = "";
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!;
-    const rel = current === "" ? part : `${current}/${part}`;
-    const last = i === parts.length - 1;
-    if (!last && safeDirs.has(rel)) {
-      current = rel;
-      continue;
-    }
-    let stat: Stats;
-    try {
-      stat = lstatSync(join(root, rel)) as Stats;
-    } catch {
-      return null;
-    }
-    if (stat.isSymbolicLink()) return null;
-    if (!last) {
-      if (!stat.isDirectory()) return null;
-      safeDirs.add(rel);
-    } else {
-      return stat;
-    }
-    current = rel;
-  }
-  return null;
 }
 
 /**
@@ -341,6 +302,7 @@ function findNewFiles(
   indexed: ReadonlyMap<string, string>,
 ): string[] {
   const { root, include, excludeDirNames } = config;
+  const safeDirs = new Set<string>();
   const isIncluded = extensionMatcher(include);
   if (isIncluded === undefined) {
     return collectFiles({ config }).filter((path) => !indexed.has(path));
@@ -350,7 +312,7 @@ function findNewFiles(
       !indexed.has(path) &&
       isIncluded(path) &&
       !isPathExcluded(path, excludeDirNames) &&
-      isRegularFile(root, path),
+      indexablePathStat(root, path, safeDirs)?.isFile() === true,
   );
 }
 

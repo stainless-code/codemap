@@ -223,12 +223,15 @@ export function computeResolverInputFingerprint(
   // In-root manifests keep their project-relative key; ancestors are keyed by
   // absolute path, which no in-root name can collide with. Presence and content
   // both enter the fingerprint, so creating or deleting a manifest counts.
-  const manifests = tree
+  const manifests = tree?.manifests
     ? { paths: tree.manifests, readable: true }
     : discoverManifestPaths(config);
   for (const manifest of manifests.paths) {
-    const path = join(root, manifest);
-    files.set(manifest.split(sep).join("/"), manifestFingerprint(path));
+    const fingerprint = manifestFingerprint(join(root, manifest));
+    // A walk can name a file that nobody can read; Git's snapshot can't.
+    if (fingerprint !== null) {
+      files.set(manifest.split(sep).join("/"), fingerprint);
+    }
   }
   for (const manifest of discoverAncestorManifestPaths(root)) {
     files.set(manifest.split(sep).join("/"), manifestFingerprint(manifest));
