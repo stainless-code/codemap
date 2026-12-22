@@ -4,6 +4,7 @@
  * globals → unresolved order. Re-export chains defer to Tier 6.
  */
 
+import { appendRows } from "../append-rows";
 import type {
   BindingRow,
   CodemapDatabase,
@@ -916,8 +917,9 @@ function bindingRows<T>(
   const rows: T[] = [];
   for (let i = 0; i < filePaths.length; i += BINDING_IN_CHUNK) {
     const chunk = filePaths.slice(i, i + BINDING_IN_CHUNK);
-    rows.push(
-      ...db
+    appendRows(
+      rows,
+      db
         .query<T>(
           `${sql} AND ${fileColumn} IN (${chunk.map(() => "?").join(",")})${order}`,
         )
@@ -1309,27 +1311,29 @@ export function createBindingResolveScope(db: CodemapDatabase) {
   return { expand, refresh };
 }
 
+interface ReferenceSite {
+  id: number;
+  file_path: string;
+  name: string;
+  scope_local_id: number;
+  kind: ReferenceRow["kind"];
+  line_start: number;
+  column_start: number;
+  is_write: number;
+}
+
+// Skip kind='member' refs — property access RHS isn't a binding.
+// Consumers querying for member usage filter `kind='member'` directly.
+const REFERENCE_SITES_SQL = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
+
 export function resolveBindings(
   db: CodemapDatabase,
   filePaths?: string[],
 ): BindingRow[] {
-  // Skip kind='member' refs — property access RHS isn't a binding.
-  // Consumers querying for member usage filter `kind='member'` directly.
   if (filePaths?.length === 0) return [];
   // Chunking keeps a scoped pass to one statement per chunk instead of one
-  // per path, and a full pass reads the table once.
-  const sql = `SELECT id, file_path, name, scope_local_id, kind, line_start, column_start, is_write FROM "references" WHERE kind != 'member'`;
-  interface ReferenceSite {
-    id: number;
-    file_path: string;
-    name: string;
-    scope_local_id: number;
-    kind: ReferenceRow["kind"];
-    line_start: number;
-    column_start: number;
-    is_write: number;
-  }
-  const refs = bindingRows<ReferenceSite>(db, sql, filePaths);
+  // per path.
+  const refs = bindingRows<ReferenceSite>(db, REFERENCE_SITES_SQL, filePaths);
 
   const ctx = loadBindingIndexContext(db, filePaths);
   return refs.map((ref) => resolveOne(ref, ctx));
@@ -2081,6 +2085,37 @@ export function resolveReExportChains(
 export function persistReExportChains(db: CodemapDatabase) {
   db.run("DELETE FROM re_export_chains");
   insertReExportChains(db, resolveReExportChains(db));
+}
+
+/** References held in memory at once by {@link rebuildBindings}. */
+const BINDING_PAGE_ROWS = 50_000;
+
+/**
+ * Resolve and store the bindings of the whole project. A large repository has
+ * millions of references, so they are read, resolved and stored page by page
+ * instead of all being held in memory.
+ */
+export function rebuildBindings(
+  db: CodemapDatabase,
+  pageRows = BINDING_PAGE_ROWS,
+): void {
+  const ctx = loadBindingIndexContext(db);
+  const page = db.query<ReferenceSite>(
+    `${REFERENCE_SITES_SQL} AND id > ? ORDER BY id LIMIT ?`,
+  );
+  db.transaction(() => {
+    db.run("DELETE FROM bindings");
+    let lastId = 0;
+    for (;;) {
+      const refs = page.all(lastId, pageRows);
+      if (refs.length === 0) return;
+      insertBindings(
+        db,
+        refs.map((ref) => resolveOne(ref, ctx)),
+      );
+      lastId = refs[refs.length - 1]!.id;
+    }
+  })();
 }
 
 /** Replace bindings for the resolved scope, including references now unresolved. */

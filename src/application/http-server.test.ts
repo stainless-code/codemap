@@ -1800,7 +1800,7 @@ describe("http-server — apply tools", () => {
     const result = await postTool(serverHandle.port, "apply_diff_input", {
       yes: true,
       diff_text:
-        "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-export const A = 1;\n+export const B = 1;\n",
+        "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n-export const A = 1;\n+export const B = 1;\n // local edit\n",
     });
     expect(result.status).toBe(200);
     expect(result.json).toMatchObject({
@@ -1912,8 +1912,8 @@ describe("http-server — apply tools", () => {
       diff_text: `--- a/src/rename-target.ts
 +++ b/src/rename-target.ts
 @@ -1,1 +1,1 @@
--runQuery
-+runQry
+-export function runQuery() {}
++export function runQry() {}
 `,
       dry_run: true,
     });
