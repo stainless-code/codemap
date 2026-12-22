@@ -237,6 +237,19 @@ function createParseWorkerSession(): ParseWorkerSession {
 }
 
 /**
+ * A crash makes Linux dump the memory of the process, which takes half a
+ * minute for Bun. Node can't set the limit itself, so a shell does and then
+ * becomes the child process.
+ */
+const NO_CORE_DUMP =
+  process.platform === "win32"
+    ? { execArgv: [] }
+    : {
+        execPath: "/bin/sh",
+        execArgv: ["-c", 'ulimit -c 0; exec "$0" "$@"', process.execPath],
+      };
+
+/**
  * Lightning CSS aborts the whole process on a Rust panic or a native stack
  * overflow, also from a worker thread, and neither can be caught. Stylesheets
  * are therefore parsed in a child process, whose death is only an error here.
@@ -246,7 +259,7 @@ function createCssProcessSession(): ParseWorkerSession {
   return {
     parse(input, timeoutMs) {
       const proc = (child ??= fork(NODE_WORKER_PATH, {
-        execArgv: [],
+        ...NO_CORE_DUMP,
         stdio: ["ignore", "ignore", "ignore", "ipc"],
         // An editor starts the MCP server without a console, so on Windows the
         // child would open a window of its own.
@@ -271,7 +284,8 @@ function createCssProcessSession(): ParseWorkerSession {
         });
         proc.on("error", () => settle(parseHere, true));
         proc.on("exit", (code) => {
-          const failedToStart = code === 1;
+          // 126 and 127 are the shell's own codes.
+          const failedToStart = code === 1 || code === 126 || code === 127;
           settle(
             failedToStart ? parseHere : () => reject(new ParseCrashError()),
             true,
