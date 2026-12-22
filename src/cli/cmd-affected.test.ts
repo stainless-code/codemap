@@ -800,6 +800,135 @@ describe("codemap affected — test_glob_only", () => {
   }, 180_000);
 });
 
+describe("codemap affected — testReads", () => {
+  const roots: string[] = [];
+  afterAll(() => {
+    for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const SCAN_ROW = {
+    test_path: "test/source-scan.test.ts",
+    impact_depth: 1,
+    actions: [
+      {
+        type: "run-affected-tests",
+        description:
+          "Test file paths only — CI composes the exit policy and runner command.",
+      },
+    ],
+  };
+
+  function readsRoot(testReads: unknown): string {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-affected-reads-"));
+    const write = (relPath: string, text: string): void => {
+      const path = join(dir, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write("package.json", '{"name":"reads"}\n');
+    write("src/price.ts", "export const price = 1;\n");
+    write(
+      "test/source-scan.test.ts",
+      'import { test, expect } from "bun:test";\nimport { readFileSync } from "node:fs";\ntest("no TODO", () => { expect(readFileSync("src/price.ts", "utf8")).not.toContain("TODO"); });\n',
+    );
+    write("fixtures/data.json", '{"price":1}\n');
+    if (testReads !== null) {
+      write(".codemap/config.json", `${JSON.stringify({ testReads })}\n`);
+    }
+    roots.push(dir);
+    return dir;
+  }
+
+  const VALID_READS = [
+    {
+      test: "test/source-scan.test.ts",
+      globs: ["src/**", "fixtures/**"],
+    },
+  ];
+
+  it("selects a test that reads the changed file, with a full index", async () => {
+    const root = readsRoot(VALID_READS);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    const r = await runCli(["affected", "src/price.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out)).toEqual([SCAN_ROW]);
+  }, 180_000);
+
+  it("selects it without any index, and for an unindexed changed file", async () => {
+    const root = readsRoot(VALID_READS);
+    const byPath = await runCli(["affected", "src/price.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(byPath.exitCode).toBe(0);
+    expect(JSON.parse(byPath.out)).toEqual([SCAN_ROW]);
+    expect(byPath.err).toContain("Index coverage: partial");
+
+    const byFixture = await runCli(
+      ["affected", "fixtures/data.json", "--json"],
+      {
+        env: { CODEMAP_ROOT: root },
+      },
+    );
+    expect(byFixture.exitCode).toBe(0);
+    expect(JSON.parse(byFixture.out)).toEqual([SCAN_ROW]);
+  }, 180_000);
+
+  it("selects it for a deleted changed file, and through --stdin", async () => {
+    const root = readsRoot(VALID_READS);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    rmSync(join(root, "src", "price.ts"));
+    const deleted = await runCli(["affected", "src/price.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(deleted.exitCode).toBe(0);
+    expect(JSON.parse(deleted.out)).toEqual([SCAN_ROW]);
+
+    const stdin = await runCli(["affected", "--stdin", "--json"], {
+      env: { CODEMAP_ROOT: root },
+      stdin: "fixtures/data.json\n",
+    });
+    expect(stdin.exitCode).toBe(0);
+    expect(JSON.parse(stdin.out)).toEqual([SCAN_ROW]);
+  }, 180_000);
+
+  it("returns [] without the declaration", async () => {
+    const root = readsRoot(null);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    const r = await runCli(["affected", "src/price.ts", "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out)).toEqual([]);
+  }, 180_000);
+
+  it("warns, without failing, for entries that match nothing", async () => {
+    const root = readsRoot([
+      { test: "test/missing.test.ts", globs: ["nope/**"] },
+    ]);
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    const r = await runCli(
+      ["affected", "src/price.ts", "--json", "--with-summary"],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(r.out).matches).toEqual([]);
+    expect(r.err).toContain("testReads");
+    expect(r.err).toContain("test/missing.test.ts");
+    const summary = JSON.parse(r.out).summary as {
+      warnings?: string[];
+    };
+    expect(summary.warnings).toHaveLength(2);
+    expect(summary.warnings?.[0]).toContain("test/missing.test.ts");
+    expect(summary.warnings?.[1]).toContain("nope/**");
+  }, 180_000);
+});
+
 describe("codemap query --recipe — partial index coverage", () => {
   const chainA = "src/lib/base.ts";
   const chainB = "src/lib/other.ts";

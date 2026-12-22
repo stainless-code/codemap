@@ -178,6 +178,19 @@ export const codemapUserConfigSchema = z
       .describe(
         "Track per-recipe `last_run_at` + `run_count` in the `recipe_recency` table; surfaces inline on `--recipes-json` for agent-host ranking. Default `true` (opt-out). Set `false` to short-circuit every write — no rows ever land. Local-only — no upload primitive. See `docs/architecture.md` § `recipe_recency`.",
       ),
+    testReads: z
+      .array(
+        z
+          .object({
+            test: z.string().min(1),
+            globs: z.array(z.string().min(1)).min(1),
+          })
+          .strict(),
+      )
+      .optional()
+      .describe(
+        "Declare files a test reads at run time instead of importing, so `codemap affected` selects it when a matching file changes. `test` is a project-relative test path; `globs` are SQLite GLOB patterns (`*` matches `/` too). Used by `affected` only — no `dependencies` rows are written. Default none.",
+      ),
     churn: z
       .object({
         halfLifeDays: z
@@ -471,6 +484,14 @@ export interface ResolvedCodemapConfig {
    */
   readonly recipeRecency: boolean;
   /**
+   * Declared links from a test to files it reads at run time, for
+   * `codemap affected` only. See the `testReads` user-config key.
+   */
+  readonly testReads: ReadonlyArray<{
+    readonly test: string;
+    readonly globs: readonly string[];
+  }>;
+  /**
    * Reconciled into the `boundary_rules` table on every index pass. The
    * bundled `boundary-violations` recipe joins this against `dependencies`
    * via SQLite GLOB.
@@ -702,6 +723,7 @@ export function resolveCodemapConfig(
     autoIndex: parsed?.autoIndex !== false,
     watchSyncTimeoutMs: parsed?.watchSyncTimeoutMs ?? 30_000,
     recipeRecency,
+    testReads: parsed?.testReads ?? [],
     churn: {
       halfLifeDays: churnHalfLifeDays,
       since: churnSince,

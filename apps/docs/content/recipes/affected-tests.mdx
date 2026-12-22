@@ -33,7 +33,7 @@ If codemap fails, for example because a shallow checkout has no `origin/main`, t
 
 What `"exhausted"` doesn't cover:
 
-- It covers imports only. A test that reads a file instead of importing it is not in the list, so also run everything when a config, SQL or fixture file changes.
+- It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
 - It describes the index that was read. With `--no-auto-index`, that index can be behind the files on disk. Run `codemap` first to refresh it.
 
 `--with-summary` needs `--json` and prints an object instead of the array:
@@ -56,8 +56,19 @@ What `"exhausted"` doesn't cover:
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
 | `coverage`          | How much of the repo is indexed: files indexed, files in total and the paths a scoped index was built for. When no usable index exists — for example a server started without the watcher, before its first full index — every transport answers from a scoped index of the changed files' importer closure and reports `"partial"`. A stale full index is refreshed before the answer |
+| `warnings`          | Present only when a `testReads` entry matched no test file or no file; names each such entry |
 
 Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header, with `anchor_count` in place of the anchor paths. Both always send it, and the row array stays the same.
+
+## Declare tests that read files
+
+The import walk can't see a test that reads a file instead of importing it — source scans, snapshot comparisons, SQL or JSON fixtures. Declare the link in `.codemap/config.json`:
+
+```json
+{ "testReads": [{ "test": "test/source-scan.test.ts", "globs": ["src/**"] }] }
+```
+
+When a changed file matches a glob, the test is selected at depth 1 — also when the changed file is deleted or was never indexed. Globs use SQLite `GLOB` syntax (`*` matches `/` too). The links are used by `affected` only; no dependency edges are written, so cycles, boundary rules and fan-in stay the same. An entry whose test file or glob matches nothing warns — on stderr, in the MCP/HTTP warning and in the summary `warnings` — but never fails the run.
 
 ## Recipe form
 

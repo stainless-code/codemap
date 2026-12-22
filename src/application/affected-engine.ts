@@ -8,10 +8,11 @@ import { join } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import { getFilesChangedSince } from "../git-changed";
-import { getDatabasePath, getProjectRoot } from "../runtime";
+import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
+import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { executeQuery } from "./query-engine";
 import {
   reverseDependencyClosure,
@@ -43,6 +44,8 @@ export interface AffectedSummary {
   /** `depth` only when a file past `max_depth` was left unvisited. */
   terminated_by: Extract<ImpactTermination, "depth" | "exhausted">;
   coverage: IndexCoverage;
+  /** `testReads` entries that matched no test file or no file. */
+  warnings?: string[];
 }
 
 export type AffectedTestsFailureKind = "param" | "query" | "internal";
@@ -224,6 +227,75 @@ function mergeAffectedRows(
   );
 }
 
+interface TestReadLink {
+  test: string;
+  globs: readonly string[];
+}
+
+function testReadLinks(): TestReadLink[] {
+  const links: TestReadLink[] = [];
+  for (const entry of getCodemapConfig().testReads) {
+    const test = normalizeChangedPathList([entry.test])[0];
+    if (test !== undefined) links.push({ test, globs: entry.globs });
+  }
+  return links;
+}
+
+/** SQLite `GLOB` dialect: `*` matches any run including `/`, `?` one char. */
+function globRegExp(glob: string): RegExp {
+  let out = "^";
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i] as string;
+    if (ch === "*") {
+      out += ".*";
+    } else if (ch === "?") {
+      out += ".";
+    } else if (ch === "[") {
+      let j = i + 1;
+      if (glob[j] === "^") j++;
+      if (glob[j] === "]") j++;
+      while (j < glob.length && glob[j] !== "]") j++;
+      if (j >= glob.length) {
+        out += "\\[";
+      } else {
+        out += `[${glob.slice(i + 1, j).replace(/\\/g, "\\\\")}]`;
+        i = j;
+      }
+    } else {
+      out += ch.replace(/[.+^${}()|\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`${out}$`);
+}
+
+function globMatches(glob: string, path: string): boolean {
+  return globRegExp(glob).test(path);
+}
+
+function testReadWarnings(links: readonly TestReadLink[]): string[] {
+  if (links.length === 0) return [];
+  let files: ReadonlySet<string>;
+  try {
+    files = new Set(collectFiles(runtimeIndexContext()));
+  } catch {
+    return [];
+  }
+  const warnings: string[] = [];
+  for (const link of links) {
+    if (!files.has(link.test)) {
+      warnings.push(`testReads entry for ${link.test}: test file not found`);
+    }
+    for (const glob of link.globs) {
+      if (![...files].some((file) => globMatches(glob, file))) {
+        warnings.push(
+          `testReads entry for ${link.test}: glob "${glob}" matches no file`,
+        );
+      }
+    }
+  }
+  return warnings;
+}
+
 export function executeAffectedTests(opts: {
   root: string;
   changedPaths: string[];
@@ -302,11 +374,45 @@ export function executeAffectedTests(opts: {
     if (extra.ok) rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  if (rows.length > 0) return { ok: true, rows };
+  const links = testReadLinks();
+  const readWarnings = testReadWarnings(links);
+  if (links.length > 0 && depth >= 1) {
+    const changed = normalizeChangedPathList(opts.changedPaths);
+    const matched = links.filter((link) =>
+      link.globs.some((glob) =>
+        changed.some((path) => globMatches(glob, path)),
+      ),
+    );
+    if (matched.length > 0) {
+      const actions = getQueryRecipeActions("affected-tests");
+      rows = mergeAffectedRows(
+        rows,
+        matched.map((link) => ({
+          test_path: link.test,
+          impact_depth: 1,
+          ...(actions !== undefined ? { actions } : {}),
+        })),
+        0,
+      );
+    }
+  }
+  const declaredWarning =
+    readWarnings.length > 0 ? readWarnings.join("; ") : undefined;
+
+  if (rows.length > 0) {
+    return declaredWarning === undefined
+      ? { ok: true, rows }
+      : { ok: true, rows, warning: declaredWarning };
+  }
   const db = openDb();
   try {
-    const warning = graphEmptyWarning(readResolutionCoverage(db));
-    return warning === null ? { ok: true, rows } : { ok: true, rows, warning };
+    const graphWarning = graphEmptyWarning(readResolutionCoverage(db));
+    const warning = [declaredWarning, graphWarning]
+      .filter((part) => part !== undefined)
+      .join("; ");
+    return warning.length > 0
+      ? { ok: true, rows, warning }
+      : { ok: true, rows };
   } finally {
     closeDb(db, { readonly: true });
   }
@@ -329,6 +435,8 @@ export function summarizeAffected(opts: {
   maxDepth?: number | undefined;
   tests: number;
 }): AffectedSummary {
+  const links = testReadLinks();
+  const readWarnings = testReadWarnings(links);
   const databasePath = getDatabasePath();
   // Only an empty change set gets here without an index, and must not create one.
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
@@ -337,6 +445,7 @@ export function summarizeAffected(opts: {
       max_depth_reached: 0,
       terminated_by: "exhausted",
       coverage: readCoverageAt(databasePath),
+      ...(readWarnings.length > 0 ? { warnings: readWarnings } : {}),
     };
   }
   const maxDepth = affectedMaxDepth(opts.maxDepth);
@@ -354,11 +463,22 @@ export function summarizeAffected(opts: {
     );
     let deepest = 0;
     for (const depth of walk.values()) deepest = Math.max(deepest, depth);
+    const changed = normalizeChangedPathList(opts.changedPaths);
+    if (
+      links.some((link) =>
+        link.globs.some((glob) =>
+          changed.some((path) => globMatches(glob, path)),
+        ),
+      )
+    ) {
+      deepest = Math.max(deepest, 1);
+    }
     return {
       tests: opts.tests,
       max_depth_reached: Math.min(deepest, maxDepth),
       terminated_by: deepest > maxDepth ? "depth" : "exhausted",
       coverage: readIndexCoverage(db),
+      ...(readWarnings.length > 0 ? { warnings: readWarnings } : {}),
     };
   } finally {
     closeDb(db, { readonly: true });

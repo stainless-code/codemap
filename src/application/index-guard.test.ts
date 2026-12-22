@@ -692,6 +692,51 @@ describe("MCP transports", () => {
     ).toEqual(["test/price-contract.ts", "test/price.test.ts"]);
   }, 120_000);
 
+  it("selects a declared testReads test over MCP affected", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("src/price.ts", "export const price = 1;\n");
+    write(
+      "test/source-scan.test.ts",
+      'import { test, expect } from "bun:test";\nimport { readFileSync } from "node:fs";\ntest("no TODO", () => { expect(readFileSync("src/price.ts", "utf8")).not.toContain("TODO"); });\n',
+    );
+    initCodemap(
+      resolveCodemapConfig(root, {
+        autoIndex: true,
+        testReads: [
+          { test: "test/source-scan.test.ts", globs: ["src/**"] },
+          { test: "test/missing.test.ts", globs: ["nope/**"] },
+        ],
+      }),
+    );
+    configureResolver(getProjectRoot(), getTsconfigPath());
+
+    const result = await callTool("affected", { paths: ["src/price.ts"] });
+    expect(result.isError).toBe(false);
+    expect(result.payload).toEqual([
+      {
+        test_path: "test/source-scan.test.ts",
+        impact_depth: 1,
+        actions: [
+          {
+            type: "run-affected-tests",
+            description:
+              "Test file paths only — CI composes the exit policy and runner command.",
+          },
+        ],
+      },
+    ]);
+    const summary = affectedSummary(result.blocks);
+    expect(summary?.coverage?.coverage).toBe("partial");
+    expect(summary?.warnings).toHaveLength(2);
+    expect(summary?.warnings?.[0]).toContain("test/missing.test.ts");
+    expect(
+      result.blocks.some(
+        (text) =>
+          text.includes("testReads") && text.includes("test/missing.test.ts"),
+      ),
+    ).toBe(true);
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {
