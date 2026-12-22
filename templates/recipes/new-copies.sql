@@ -5,6 +5,7 @@ instances AS (
   SELECT
     g.id AS group_id,
     g.token_length,
+    g.id AS gid,
     i.file_path,
     i.line_start,
     i.line_end,
@@ -38,7 +39,8 @@ SELECT
     ORDER BY (a.file_path = w.file_path), a.file_path, a.token_start
     LIMIT 1
   ) AS another_line_end,
-  w.token_length AS copied_tokens
+  w.token_length AS copied_tokens,
+  CAST(w.gid AS TEXT) AS block_hash
 FROM instances w
 ORDER BY
   w.file_path, w.line_start, w.line_end,

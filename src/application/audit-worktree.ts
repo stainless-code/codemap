@@ -10,7 +10,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { getMeta, META_CLONES_STREAMS_ONLY_KEY } from "../db";
 import { isEphemeralMode } from "../runtime";
+import { openCodemapDatabase } from "../sqlite-db";
 
 /**
  * Strip GIT_* env vars before spawning a git command.
@@ -186,6 +188,37 @@ function ephemeralCacheRefusal(): WorktreeError {
  * Use a cache entry synchronously on a hit or immediately after publication,
  * before another population can evict it.
  */
+function entryIsStreamsOnly(entry: PopulatedCacheEntry): boolean {
+  const db = openCodemapDatabase(entry.dbPath);
+  try {
+    return getMeta(db, META_CLONES_STREAMS_ONLY_KEY) === "1";
+  } catch {
+    return false;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Whether a cache entry may serve this run: the caller's `reuse` predicate
+ * when given, otherwise any full entry — a streams-only snapshot (built for
+ * the new-copies gate) has no clone groups, so other consumers must rebuild
+ * it rather than read empty clone tables. A throwing predicate counts as
+ * not reusable, so a corrupt entry is evicted and rebuilt.
+ */
+function entryReusable(
+  opts: PopulateOpts,
+  entry: PopulatedCacheEntry,
+): boolean {
+  try {
+    return opts.reuse !== undefined
+      ? opts.reuse(entry)
+      : !entryIsStreamsOnly(entry);
+  } catch {
+    return false;
+  }
+}
+
 export async function withWorktreeSnapshot<T>(
   opts: PopulateOpts,
   use: (entry: PopulatedCacheEntry) => T,
@@ -194,8 +227,7 @@ export async function withWorktreeSnapshot<T>(
   // an ephemeral run has no path through either.
   if (isEphemeralMode()) return ephemeralCacheRefusal();
   const hit = lookupCacheEntry(opts.sha, opts);
-  if (hit !== undefined && (opts.reuse === undefined || opts.reuse(hit)))
-    return use(hit);
+  if (hit !== undefined && entryReusable(opts, hit)) return use(hit);
   if (hit !== undefined) removeWorktree(hit.worktreePath);
   return populateWorktreeAndUse(opts, use);
 }
@@ -286,17 +318,23 @@ async function populateWorktreeAndUse<T>(
       // entry and fall through to cache-hit. The temp dir is removed in
       // the `finally` below.
       const winner = lookupCacheEntry(opts.sha, opts);
-      if (winner !== undefined) return use(winner);
-      // No usable entry: a half-deleted leftover folder is blocking the
-      // rename. Remove it and retry once; a second failure still surfaces
-      // the clean error (unless another process populated the slot meanwhile).
-      removeWorktree(finalPath);
+      if (winner !== undefined && entryReusable(opts, winner))
+        return use(winner);
+      // No usable entry: a half-deleted leftover folder (or an entry this
+      // run cannot reuse) is blocking the rename. Remove it and retry
+      // once; a second failure still surfaces the clean error (unless
+      // another process populated the slot meanwhile).
+      removeWorktree(winner?.worktreePath ?? finalPath);
       try {
         renameSync(tmpPath, finalPath);
         cleanup = false;
       } catch {
         const winnerAfterRetry = lookupCacheEntry(opts.sha, opts);
-        if (winnerAfterRetry !== undefined) return use(winnerAfterRetry);
+        if (
+          winnerAfterRetry !== undefined &&
+          entryReusable(opts, winnerAfterRetry)
+        )
+          return use(winnerAfterRetry);
         return {
           code: "worktree-add-failed",
           error: `codemap audit: cache rename failed for sha ${opts.sha} and no existing entry found.`,

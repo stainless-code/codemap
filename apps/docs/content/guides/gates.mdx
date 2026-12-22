@@ -96,17 +96,17 @@ This includes existing complex functions when their file changes. It does not me
 }
 ```
 
-This gate needs clone detection on. Merge the `clones` block into `.codemap/config.json` (or keep it in the `gates` array's config object as shown), run `codemap` once to build the token streams, and then run `codemap gate --base origin/main`. If clone detection is off in the current index, the gate fails with a message saying so instead of passing silently.
+This gate needs clone detection on. Merge the `clones` block into `.codemap/config.json` (it sits beside `gates`, as shown above), run `codemap` once to build the token streams, and then run `codemap gate --base origin/main`. If clone detection is off in the current index, the gate fails with a message saying so instead of passing silently.
 
-The gate counts newly copied blocks in changed files. A window is `min_tokens` consecutive code tokens (40 by default; set `"params": { "min_tokens": 80 }` to count only longer copies). A window counts when it occurs at least twice at head and more often than at the merge base. Neighbouring new windows of one file that follow each other, and whose other copy runs along, join into one block row naming the file that grew, the copied lines, the place of another copy, and the number of copied tokens. So `max` counts blocks: keep `max: 0` to block any new copy, or set a budget in blocks. A copy with a changed line in the middle counts as two blocks, because the windows bridging the change are no longer copied.
+The gate counts blocks that this change added. A finding is a block with at least `min_tokens` code tokens on lines the change added (a rename-aware diff against the working tree; every line of a new untracked file counts), that also occurs elsewhere and more often than at the merge base. A window is `min_tokens` consecutive code tokens with their structure markers (40 by default; set `"params": { "min_tokens": 80 }` to count only longer copies). Neighbouring new windows join one block row along the longest-matching other copy, naming the file that grew, the copied lines, the place of another copy, and the number of copied tokens. So `max` counts blocks: keep `max: 0` to block any new copy, or set a budget in blocks. A block that is new to the repository and appears twice in the change is one finding; each added copy of an existing block is one finding. A copy with a changed line in the middle counts as two blocks, because the windows bridging the change are no longer copied.
 
-Renaming or moving a file, fixing a bug inside one copy, shortening or removing a copy, and moving lines around do not count. A first copy, a third copy, and a copy that gets longer do count.
+Renaming or moving a file, fixing a bug inside one copy, applying the same small edit to both copies, shortening or removing a copy, and moving lines around do not count — their added lines carry too few tokens, or the block occurs no more often than before. A first copy, a third copy, and a copy that gets longer do count. If clone detection is off, only this gate fails, with a message saying what to turn on; your other gates still report in text, JSON, and SARIF.
 
 The PR that turns clone detection on needs no special handling. The gate reads the base with clone detection on, so copies already on the base ref do not count as new in that PR. Other gates in the same config are unaffected.
 
 What this gate can miss:
 
-- Copies shorter than `min_tokens` tokens.
+- Copies that add fewer than `min_tokens` tokens on added lines — a copy that grows by a line or two, or a short block under the threshold.
 - Copies whose tokens differ, such as a paste with renamed variables or changed literals. Matching is exact per token (strict mode), so edited copies only count where a full window still matches token for token.
 - Code without token streams, such as CSS. Only indexed TS/JS files count.
 

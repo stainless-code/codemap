@@ -295,5 +295,76 @@ it("reports clone detection being off instead of passing silently", () => {
   expect(run("--full").code).toBe(0);
   const result = run("gate", "--base", base, "--json");
   expect(result.code).toBe(1);
-  expect(JSON.parse(result.out).error).toMatch(/clone/i);
+  const payload = JSON.parse(result.out);
+  expect(payload.error).toBeUndefined();
+  expect(payload.status).toBe("fail");
+  expect(payload.gates[0].error).toMatch(/clone/i);
+  expect(payload.gates[0].rows).toEqual([]);
+}, 30_000);
+
+it("fails only the new-copies gate when clones are off; other gates still report", () => {
+  const base = setup({ "a.ts": `${fullBlock}\n` });
+  writeFileSync(
+    join(root, ".codemap/config.json"),
+    JSON.stringify({
+      gates: [
+        {
+          name: "No new copies",
+          recipe: "new-copies",
+          params: { min_tokens: 8 },
+          scope: "introduced",
+          max: 0,
+          level: "error",
+        },
+        {
+          name: "step0 exists",
+          sql: "SELECT name, file_path FROM symbols WHERE name = 'step0'",
+          max: 0,
+          level: "error",
+        },
+      ],
+    }),
+  );
+  writeFileSync(join(root, "b.ts"), `${fullBlock}\n`);
+  commit("copy without clones");
+  expect(run("--full").code).toBe(0);
+  const result = run("gate", "--base", base, "--json");
+  expect(result.code).toBe(1);
+  const payload = JSON.parse(result.out);
+  expect(payload.error).toBeUndefined();
+  expect(payload.gates).toHaveLength(2);
+  expect(payload.gates[0].error).toMatch(/clone/i);
+  expect(payload.gates[1].status).toBe("fail");
+  expect(payload.gates[1].count).toBeGreaterThan(0);
+  const sarif = JSON.parse(
+    run("gate", "--base", base, "--format", "sarif").out,
+  );
+  expect(sarif.runs[0].results.length).toBeGreaterThan(0);
+}, 30_000);
+
+it("fails a changed-scope new-copies gate when clones are off", () => {
+  const base = setup({ "a.ts": `${fullBlock}\n` });
+  writeFileSync(
+    join(root, ".codemap/config.json"),
+    JSON.stringify({
+      gates: [
+        {
+          name: "Changed copies",
+          recipe: "new-copies",
+          params: { min_tokens: 8 },
+          scope: "changed",
+          max: 0,
+          level: "error",
+        },
+      ],
+    }),
+  );
+  writeFileSync(join(root, "b.ts"), `${fullBlock}\n`);
+  commit("copy without clones");
+  expect(run("--full").code).toBe(0);
+  const result = run("gate", "--base", base, "--json");
+  expect(result.code).toBe(1);
+  const payload = JSON.parse(result.out);
+  expect(payload.error).toBeUndefined();
+  expect(payload.gates[0].error).toMatch(/clone/i);
 }, 30_000);

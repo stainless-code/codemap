@@ -19,7 +19,7 @@ import type { CodemapDatabase } from "../db";
 import { CLONE_TOKEN_VERSION } from "../extractors/clone-tokens";
 
 /** `meta` key recording the clone settings the derived pass was built with. */
-const META_CLONES_SETTINGS_KEY = "clones_settings";
+export const META_CLONES_SETTINGS_KEY = "clones_settings";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import {

@@ -26,6 +26,9 @@ export const META_FTS5_ENABLED_KEY = "fts5_enabled";
  */
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
+/** Set on base snapshots built with token streams only (no clone detection pass). */
+export const META_CLONES_STREAMS_ONLY_KEY = "clones_streams_only";
+
 export type { CodemapDatabase };
 
 /**

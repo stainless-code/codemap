@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import {
   filterRowsByChangedFiles,
+  getAddedLinesSince,
   getFilesChangedSince,
   PATH_COLUMNS,
 } from "./git-changed";
@@ -131,6 +132,55 @@ describe("getFilesChangedSince", () => {
 
     afterEach(() => {
       rmSync(projectRoot, { recursive: true, force: true });
+    });
+
+    it("lists files inside untracked folders individually", () => {
+      mkdirSync(join(projectRoot, "src/newdir"), { recursive: true });
+      writeFileSync(
+        join(projectRoot, "src/newdir/a.ts"),
+        "export const a = 1;\n",
+      );
+      writeFileSync(
+        join(projectRoot, "src/newdir/b.ts"),
+        "export const b = 2;\n",
+      );
+      const base = commitAll("base");
+      writeFileSync(
+        join(projectRoot, "src/newdir/c.ts"),
+        "export const c = 3;\n",
+      );
+
+      const r = getFilesChangedSince(base, projectRoot);
+      expect(r.ok).toBe(true);
+      if (r.ok) {
+        expect(r.files.has("src/newdir/c.ts")).toBe(true);
+        expect(r.files.has("src/newdir/")).toBe(false);
+      }
+      const added = getAddedLinesSince(base, projectRoot);
+      expect(added.ok).toBe(true);
+      if (added.ok) expect(added.addedFiles.has("src/newdir/c.ts")).toBe(true);
+    });
+
+    it("reports only actually-added lines for a renamed file", () => {
+      mkdirSync(join(projectRoot, "src"), { recursive: true });
+      const original =
+        Array.from({ length: 20 }, (_, i) => `line${i + 1}`).join("\n") + "\n";
+      writeFileSync(join(projectRoot, "src/old.ts"), original);
+      const base = commitAll("base");
+      git(["mv", "src/old.ts", "src/new.ts"]);
+      writeFileSync(
+        join(projectRoot, "src/new.ts"),
+        original.replace("line2\n", "changed\n") + "line21\n",
+      );
+
+      const added = getAddedLinesSince(base, projectRoot);
+      expect(added.ok).toBe(true);
+      if (added.ok) {
+        expect(
+          [...(added.addedLines.get("src/new.ts") ?? [])].toSorted(),
+        ).toEqual([2, 21]);
+        expect(added.addedLines.has("src/old.ts")).toBe(false);
+      }
     });
 
     it("includes paths with spaces from porcelain -z output", () => {

@@ -95,12 +95,25 @@ describe("new-copies recipe SQL", () => {
     const expected = computeNewCopies({
       baseStreams: [],
       headStreams: [a, b],
-      changedFiles: new Set(["src/a.ts", "src/b.ts"]),
+      addedLines: new Map([
+        ["src/a.ts", new Set(a.lines)],
+        ["src/b.ts", new Set(b.lines)],
+      ]),
       minTokens: 4,
     });
     const rows = db.query<NewCopyRow>(recipeSql()).all(4);
-    expect(rows).toEqual(expected);
+    // block_hash differs by surface (content hash in the engine, group id in
+    // SQL); every other column must match.
+    const strip = (r: NewCopyRow) => {
+      const { block_hash, ...rest } = r;
+      expect(block_hash).toBeTruthy();
+      return rest;
+    };
+    // Standalone lists both spans; with an empty base the gate counts the
+    // pair once (path-first occurrence), so the engine row equals SQL row 1.
     expect(rows).toHaveLength(2);
+    expect(expected).toHaveLength(1);
+    expect(strip(rows[0]!)).toEqual(strip(expected[0]!));
     db.close();
   });
 
