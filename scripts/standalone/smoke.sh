@@ -6,7 +6,13 @@ fail() {
   exit 1
 }
 
-[ $# -eq 1 ] && [ -f "$1" ] || fail "usage: smoke.sh <archive.tar.gz> (with the checksums file next to it)"
+# --no-run: only check the contents, for an archive that was built on another platform.
+run=yes
+if [ "${1:-}" = --no-run ]; then
+  run=no
+  shift
+fi
+[ $# -eq 1 ] && [ -f "$1" ] || fail "usage: smoke.sh [--no-run] <archive.tar.gz> (with the checksums file next to it)"
 archive_dir=$(cd "$(dirname "$1")" && pwd)
 archive=$(basename "$1")
 contract=$(cd "$(dirname "$0")/../../release" && pwd)/contract.json
@@ -37,6 +43,15 @@ mkdir "$work/unpacked dir" "$work/home" "$work/bin" "$work/project" "$work/proje
 tar -xzf "$archive_dir/$archive" -C "$work/unpacked dir"
 symlinks=$(find "$work/unpacked dir" -type l)
 [ -z "$symlinks" ] || fail "archive contains symlinks: $symlinks"
+
+if [ "$run" = no ]; then
+  for file in codemap lib/runtime/node; do
+    [ -x "$work/unpacked dir/$file" ] || fail "$file is not executable"
+  done
+  echo "smoke: contents of $archive are complete (not run on this platform)"
+  exit 0
+fi
+
 ln -s "../unpacked dir/codemap" "$work/bin/codemap"
 
 # More than 12 files, so that parsing goes through workers.

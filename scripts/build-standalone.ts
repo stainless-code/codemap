@@ -47,6 +47,29 @@ const GOOS: Record<string, string> = {
 };
 const GOARCH: Record<string, string> = { arm64: "arm64", x64: "amd64" };
 
+interface HostTarget {
+  platform: string;
+  arch: string;
+}
+
+/** `darwin_arm64` (names of the contract) as Node names them; without a name, this machine. */
+export function requestedTarget(name?: string): HostTarget {
+  if (name === undefined) {
+    return { platform: process.platform, arch: process.arch };
+  }
+  const [goos, goarch, ...rest] = name.split("_");
+  const platform = Object.keys(GOOS).find((key) => GOOS[key] === goos);
+  const arch = Object.keys(GOARCH).find((key) => GOARCH[key] === goarch);
+  if (platform === undefined || arch === undefined || rest.length > 0) {
+    throw new Error(`Unknown target ${name}; expected e.g. darwin_arm64.`);
+  }
+  // Windows needs its own tar for zip files, and can't store executable bits for the others.
+  if ((platform === "win32") !== (process.platform === "win32")) {
+    throw new Error(`${name} can't be built on ${process.platform}.`);
+  }
+  return { platform, arch };
+}
+
 export function standaloneTarget(platform: string, arch: string) {
   const archive = contract.archives.find(
     (entry) => entry.goos === GOOS[platform] && entry.goarch === GOARCH[arch],
@@ -172,6 +195,7 @@ async function addNodeRuntime(
 async function addProductionDependencies(
   workDir: string,
   libDir: string,
+  { platform, arch }: HostTarget,
 ): Promise<void> {
   const installDir = join(workDir, "install");
   const workspaceManifests = new Glob("apps/*/package.json").scanSync(
@@ -184,19 +208,27 @@ async function addProductionDependencies(
   const bun = firewall ? [firewall, "bun"] : ["bun"];
   // No retry here: a frozen-lockfile mismatch fails the same way every
   // time, and calling it a download failure would hide that.
-  await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted --filter ${packageJson.name}`.cwd(
+  // Nothing is compiled here: the native parts are prebuilt packages, so an
+  // archive for another platform only needs that platform's packages.
+  const forTarget =
+    platform === process.platform && arch === process.arch
+      ? []
+      : [`--os=${platform}`, `--cpu=${arch}`];
+  await $`${bun} install --production --frozen-lockfile --ignore-scripts --linker hoisted ${forTarget} --filter ${packageJson.name}`.cwd(
     installDir,
   );
   cpSync(join(installDir, "node_modules"), join(libDir, "node_modules"), {
     recursive: true,
     filter: (source) =>
-      basename(source) !== ".bin" &&
-      runsOnTarget(source, process.platform, process.arch),
+      basename(source) !== ".bin" && runsOnTarget(source, platform, arch),
   });
 }
 
-async function buildStandalone(outDir: string): Promise<string> {
-  const target = standaloneTarget(process.platform, process.arch);
+async function buildStandalone(
+  outDir: string,
+  host: HostTarget,
+): Promise<string> {
+  const target = standaloneTarget(host.platform, host.arch);
   const fileName = archiveFileName(target.file, packageJson.version);
   const workDir = mkdtempSync(join(tmpdir(), "codemap-standalone-"));
   try {
@@ -217,7 +249,7 @@ async function buildStandalone(outDir: string): Promise<string> {
     for (const entry of ["package.json", ...packageJson.files]) {
       cpSync(join(REPO_ROOT, entry), join(libDir, entry), { recursive: true });
     }
-    await addProductionDependencies(workDir, libDir);
+    await addProductionDependencies(workDir, libDir, host);
     await addNodeRuntime(target, workDir, libDir);
 
     mkdirSync(outDir, { recursive: true });
@@ -239,8 +271,12 @@ async function buildStandalone(outDir: string): Promise<string> {
 if (import.meta.main) {
   const outDir = process.argv[2];
   if (!outDir) {
-    console.error("usage: bun scripts/build-standalone.ts <out-dir>");
+    console.error(
+      "usage: bun scripts/build-standalone.ts <out-dir> [<goos>_<goarch>]",
+    );
     process.exit(1);
   }
-  console.log(await buildStandalone(resolve(outDir)));
+  console.log(
+    await buildStandalone(resolve(outDir), requestedTarget(process.argv[3])),
+  );
 }

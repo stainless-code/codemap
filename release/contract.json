@@ -10,7 +10,8 @@
       "goarch": "arm64",
       "file": "codemap_{version}_darwin_arm64.tar.gz",
       "members": ["codemap", "LICENSE", "README.md", "lib"],
-      "runner": "macos-latest"
+      "runner": "ubuntu-latest",
+      "crossBuilt": true
     },
     {
       "goos": "darwin",
