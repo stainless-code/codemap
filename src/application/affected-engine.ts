@@ -483,10 +483,10 @@ export function executeAffectedTests(opts: {
   | {
       ok: true;
       rows: unknown[];
-      /** General warnings: unmappable imports and broken `testReads` entries. */
-      warning?: string;
       /** The imports-mostly-unresolved warning (graph channel). */
-      graphWarning?: string;
+      warning?: string;
+      /** General warnings: unmappable imports and broken `testReads` entries. */
+      generalWarning?: string;
     }
   | { ok: false; error: string; kind: AffectedTestsFailureKind } {
   const changedPaths = projectRelativeChangedPaths(
@@ -500,7 +500,7 @@ export function executeAffectedTests(opts: {
   if (joinChangedPaths(changedPaths).length === 0) {
     return assessment.warnings.length === 0
       ? { ok: true, rows: [] }
-      : { ok: true, rows: [], warning: assessment.warnings.join("; ") };
+      : { ok: true, rows: [], generalWarning: assessment.warnings.join("; ") };
   }
 
   const sql = getQueryRecipeSql("affected-tests");
@@ -600,8 +600,8 @@ export function executeAffectedTests(opts: {
   return {
     ok: true,
     rows,
-    ...(warnings.length > 0 ? { warning: warnings.join("\n") } : {}),
-    ...(graphWarning !== undefined ? { graphWarning } : {}),
+    ...(graphWarning !== undefined ? { warning: graphWarning } : {}),
+    ...(warnings.length > 0 ? { generalWarning: warnings.join("\n") } : {}),
   };
 }
 

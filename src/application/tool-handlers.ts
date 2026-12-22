@@ -1210,7 +1210,7 @@ export async function handleAffected(
         maxDepth: args.max_depth,
         tests: result.rows.length,
       });
-      return ok(result.rows, result.graphWarning, summary, result.warning);
+      return ok(result.rows, result.warning, summary, result.generalWarning);
     };
 
     if (changedPaths.length === 0) return run();
