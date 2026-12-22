@@ -653,6 +653,43 @@ describe("MCP transports", () => {
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
   }, 120_000);
 
+  it("honours test_glob_only over MCP affected", async () => {
+    rmSync(join(root, "src"), { recursive: true, force: true });
+    write("src/price.ts", "export const price = 1;\n");
+    write(
+      "test/price-contract.ts",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\nexport function contract() { test("c", () => { price; }); }\n',
+    );
+    write(
+      "test/price.test.ts",
+      'import { contract } from "./price-contract";\ncontract();\n',
+    );
+    init({ autoIndex: true });
+
+    const globOnly = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob: "*.test.ts",
+      test_glob_only: true,
+    });
+    expect(globOnly.isError).toBe(false);
+    expect(
+      (globOnly.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/price.test.ts"]);
+
+    const byDefault = await callTool("affected", {
+      paths: ["src/price.ts"],
+      test_glob: "*.test.ts",
+    });
+    expect(byDefault.isError).toBe(false);
+    expect(
+      (byDefault.payload as Array<{ test_path: string }>).map(
+        (row) => row.test_path,
+      ),
+    ).toEqual(["test/price-contract.ts", "test/price.test.ts"]);
+  }, 120_000);
+
   it("answers MCP affected for a path that does not exist", async () => {
     init({ autoIndex: true });
     const result = await callTool("affected", {

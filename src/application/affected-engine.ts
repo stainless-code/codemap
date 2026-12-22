@@ -229,6 +229,7 @@ export function executeAffectedTests(opts: {
   changedPaths: string[];
   testGlob?: string | undefined;
   maxDepth?: number | undefined;
+  testGlobOnly?: boolean | undefined;
 }):
   | { ok: true; rows: unknown[]; warning?: string }
   | { ok: false; error: string; kind: AffectedTestsFailureKind } {
@@ -260,6 +261,9 @@ export function executeAffectedTests(opts: {
         changed_files: joinChangedPaths(changedPaths),
         ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
         ...(maxDepth !== undefined ? { max_depth: maxDepth } : {}),
+        ...(opts.testGlobOnly !== undefined
+          ? { test_glob_only: opts.testGlobOnly }
+          : {}),
       },
     });
     if (!resolved.ok) {

@@ -75,6 +75,7 @@ Multiple paths for `query_recipe` / recipe params are joined with ASCII RS (char
 | --------------- | -------- | ------- | --------------------------------------------------------------------- |
 | `changed_files` | yes      | —       | Project-relative paths (RS-delimited when multiple)                   |
 | `test_glob`     | no       | —       | SQLite `GLOB` on `files.path`; **replaces** default `*.test.*` / `*.spec.*` suffix globs when set. Empty string keeps `test_suites` only. |
+| `test_glob_only` | no      | `false` | Return only files matching `test_glob` (or the default suffixes when omitted), excluding files the index knows only as test suites. CLI: `--test-glob-only` or `--params test_glob_only=true` |
 | `max_depth`     | no       | `50`    | Max reverse-dependency hops (`0` = only directly-changed test files)  |
 
 ## Rows

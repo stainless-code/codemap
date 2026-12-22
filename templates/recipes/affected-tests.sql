@@ -1,8 +1,8 @@
 WITH RECURSIVE
-params(changed_raw, test_glob, max_depth) AS (
+params(changed_raw, test_glob, max_depth, test_glob_only) AS (
   -- No shortest path has more hops than there are files. Without this cap, a
   -- large max_depth would keep walking an import cycle.
-  SELECT ?, ?, MIN(COALESCE(?, 50), (SELECT COUNT(*) FROM files))
+  SELECT ?, ?, MIN(COALESCE(?, 50), (SELECT COUNT(*) FROM files)), ?
 ),
 split(value, remainder) AS (
   SELECT
@@ -65,10 +65,13 @@ test_files(path) AS (
   SELECT DISTINCT f.path
   FROM files f
   CROSS JOIN params p
-  WHERE EXISTS (
-      SELECT 1
-      FROM test_suites ts
-      WHERE ts.file_path = f.path
+  WHERE (
+      (p.test_glob_only IS NULL OR p.test_glob_only = 0)
+      AND EXISTS (
+        SELECT 1
+        FROM test_suites ts
+        WHERE ts.file_path = f.path
+      )
     )
     OR (
       p.test_glob IS NOT NULL

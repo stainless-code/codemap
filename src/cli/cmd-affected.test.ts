@@ -710,6 +710,96 @@ describe("codemap affected — deleted file still imported", () => {
   }, 180_000);
 });
 
+describe("codemap affected — test_glob_only", () => {
+  const roots: string[] = [];
+  afterAll(() => {
+    for (const dir of roots) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function priceRoot(): string {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-affected-globonly-"));
+    const write = (relPath: string, text: string): void => {
+      const path = join(dir, relPath);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text, "utf8");
+    };
+    write("package.json", '{"name":"helper"}\n');
+    write("src/price.ts", "export const price = 1;\n");
+    write(
+      "test/price-contract.ts",
+      'import { price } from "../src/price";\nimport { test } from "bun:test";\nexport function contract() { test("c", () => { price; }); }\n',
+    );
+    write(
+      "test/price.test.ts",
+      'import { contract } from "./price-contract";\ncontract();\n',
+    );
+    roots.push(dir);
+    return dir;
+  }
+
+  async function affectedPaths(
+    root: string,
+    args: string[],
+  ): Promise<string[]> {
+    const r = await runCli(["affected", "src/price.ts", ...args, "--json"], {
+      env: { CODEMAP_ROOT: root },
+    });
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    return rows.map((row) => row.test_path);
+  }
+
+  it("keeps test_suites files by default when a glob is set", async () => {
+    const root = priceRoot();
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    expect(
+      await affectedPaths(root, ["--params", "test_glob=*.test.ts"]),
+    ).toEqual(["test/price-contract.ts", "test/price.test.ts"]);
+  }, 180_000);
+
+  it("returns only glob-matched files with test_glob_only=true", async () => {
+    const root = priceRoot();
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    expect(
+      await affectedPaths(root, [
+        "--params",
+        "test_glob=*.test.ts,test_glob_only=true",
+      ]),
+    ).toEqual(["test/price.test.ts"]);
+  }, 180_000);
+
+  it("returns only glob-matched files with --test-glob-only and no glob", async () => {
+    const root = priceRoot();
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    expect(await affectedPaths(root, ["--test-glob-only"])).toEqual([
+      "test/price.test.ts",
+    ]);
+  }, 180_000);
+
+  it("honours test_glob_only as a bare recipe param", async () => {
+    const root = priceRoot();
+    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
+    expect(idx.exitCode).toBe(0);
+    const r = await runCli(
+      [
+        "query",
+        "--recipe",
+        "affected-tests",
+        "--params",
+        "changed_files=src/price.ts,test_glob_only=true",
+        "--json",
+      ],
+      { env: { CODEMAP_ROOT: root } },
+    );
+    expect(r.exitCode).toBe(0);
+    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
+    expect(rows.map((row) => row.test_path)).toEqual(["test/price.test.ts"]);
+  }, 180_000);
+});
+
 describe("codemap query --recipe — partial index coverage", () => {
   const chainA = "src/lib/base.ts";
   const chainB = "src/lib/other.ts";
