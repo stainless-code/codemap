@@ -10,7 +10,7 @@ import { uncoveredPlanRefusal, withCompleteIndex } from "./index-guard";
 import { inspectIndex } from "./index-inspection";
 import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
-import { runScopedIndexQuery } from "./scoped-index";
+import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import type { IndexResult } from "./types";
 import { drainWatchSync, getWatchSyncState } from "./watcher";
@@ -198,12 +198,14 @@ function assertSchemaIsCurrent(databasePath: string): void {
 
 /** The files a scoped plan names, or `undefined` when the run is whole-repo. */
 function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
+  if (!scopeCanBePartial(scope)) return undefined;
   try {
     const plan = buildQueryPlan({
       anchor: scope.anchor,
       params: scope.params,
       sql: scope.sql,
       plan: scope.plan,
+      mentionsOnly: scope.mentionsOnly,
       autoIndex: false,
     });
     return plan.mode === "scoped" ? plan.files : undefined;

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "audit": "blume audit --fail-on error --skip BLUME_AUDIT_LINK_TO_BROKEN",
-    "build": "blume build",
+    "build": "bun scripts/copy-installers.ts && blume build",
     "check": "blume check",
     "dev": "blume dev",
     "preview": "blume preview",

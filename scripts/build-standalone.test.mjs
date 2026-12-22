@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +16,7 @@ import contract from "../release/contract.json" with { type: "json" };
 import {
   archiveFileName,
   assertSha256,
+  fetchBytesWithRetry,
   runsOnTarget,
   standaloneTarget,
 } from "./build-standalone.ts";
@@ -133,5 +135,89 @@ describe.skipIf(process.platform === "win32")("release assets", () => {
 
     expect(exitCode).toBe(1);
     expect(stderr).toContain("checksum mismatch");
+  });
+});
+
+describe("download retries", () => {
+  async function flakyServer(failures, status = 500) {
+    let hits = 0;
+    const server = createServer((req, res) => {
+      hits++;
+      if (hits <= failures) {
+        res.writeHead(status);
+        res.end("try again");
+        return;
+      }
+      res.writeHead(200);
+      res.end("payload");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    return {
+      url: `http://127.0.0.1:${port}/node.tar.gz`,
+      hits: () => hits,
+      close: () => new Promise((resolve) => server.close(resolve)),
+    };
+  }
+
+  it("succeeds after two 5xx answers from a local server", async () => {
+    const flaky = await flakyServer(2);
+    try {
+      const bytes = await fetchBytesWithRetry(flaky.url, fetch, [1, 1, 1]);
+      expect(new TextDecoder().decode(bytes)).toBe("payload");
+      expect(flaky.hits()).toBe(3);
+    } finally {
+      await flaky.close();
+    }
+  });
+
+  it("succeeds after two 429 answers from a local server", async () => {
+    const flaky = await flakyServer(2, 429);
+    try {
+      const bytes = await fetchBytesWithRetry(flaky.url, fetch, [1, 1, 1]);
+      expect(new TextDecoder().decode(bytes)).toBe("payload");
+      expect(flaky.hits()).toBe(3);
+    } finally {
+      await flaky.close();
+    }
+  });
+
+  it("does not retry a 404", async () => {
+    let hits = 0;
+    const server = createServer((req, res) => {
+      hits++;
+      res.writeHead(404);
+      res.end("no such release asset");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address();
+      await expect(
+        fetchBytesWithRetry(
+          `http://127.0.0.1:${port}/missing.tar.gz`,
+          fetch,
+          [1, 1, 1],
+        ),
+      ).rejects.toThrow("HTTP 404");
+      expect(hits).toBe(1);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("retries network errors and then gives up", async () => {
+    let attempts = 0;
+    const refusingFetch = async () => {
+      attempts++;
+      throw new TypeError("fetch failed: getaddrinfo ENOTFOUND nodejs.org");
+    };
+    await expect(
+      fetchBytesWithRetry(
+        "https://nodejs.org/x.tar.gz",
+        refusingFetch,
+        [1, 1, 1],
+      ),
+    ).rejects.toThrow("Download failed");
+    expect(attempts).toBe(4);
   });
 });

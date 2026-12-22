@@ -1,4 +1,5 @@
 import type { CodemapDatabase } from "../sqlite-db";
+import { firstSqlKeyword } from "./recipes-loader";
 
 const batchHint =
   "Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.";
@@ -101,11 +102,25 @@ function referencedTables(sql: string): string[] {
   return names;
 }
 
+const READ_ONLY_HINT =
+  "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
+
 export function enrichQueryError(
   message: string,
   db?: CodemapDatabase,
   sql = "",
+  opts?: { adHoc?: boolean },
 ): string {
+  // A WITH-prefixed write reaches the driver (the allow-list only sees
+  // WITH) and fails there; translate that refusal for ad-hoc SQL only.
+  // Every other statement keeps the driver's words.
+  if (
+    opts?.adHoc === true &&
+    firstSqlKeyword(sql) === "WITH" &&
+    /does not return data|attempt to write a readonly database/i.test(message)
+  ) {
+    return READ_ONLY_HINT;
+  }
   if (/more than one statement/i.test(message))
     return `${message}. ${batchHint}`;
   const missing = /^no such (table|column):\s*(.+)$/i.exec(message);

@@ -107,7 +107,7 @@ import type {
   ResolvedRecipeParamValue,
 } from "./recipe-params";
 import { tryRecordRecipeRun } from "./recipe-recency";
-import { runCodemapIndex } from "./run-index";
+import { runCodemapIndexIfNeeded } from "./run-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
 import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
@@ -330,6 +330,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         changedFiles: changed as Set<string> | undefined,
         summary: args.summary,
+        adHoc: true,
       });
       if ("error" in payload) return baselineCompareErr(payload.error);
       return ok(payload);
@@ -341,6 +342,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
         sql: args.sql,
         recipeId: undefined,
         recipeActions: undefined,
+        adHoc: true,
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
         badgeStyle: args.badge_style,
@@ -352,6 +354,7 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
       summary: args.summary,
       changedFiles: changed as Set<string> | undefined,
       groupBy: args.group_by,
+      adHoc: true,
       root,
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
@@ -506,6 +509,7 @@ export function handleQueryBatch(
           summary: merged.summary,
           changedFiles: changed as Set<string> | undefined,
           groupBy: merged.group_by,
+          adHoc: true,
           root,
         });
       } catch (e) {
@@ -809,12 +813,10 @@ export async function handleAudit(args: AuditArgs): Promise<ToolResult> {
     // the partial case by itself — a scoped index has no commit stamp, so the
     // incremental diff falls back to a full rebuild and clears the marker.
     if (shouldRunPrelude) {
-      const db = openDb();
-      try {
-        await runCodemapIndex(db, { mode: "incremental", quiet: true });
-      } finally {
-        closeDb(db);
-      }
+      await runCodemapIndexIfNeeded(
+        () => "incremental",
+        () => undefined,
+      );
     }
     // With no prelude — `--no-index`, or a watcher that owns the refresh —
     // nothing may be written, so a partial index is refused rather than
@@ -980,7 +982,7 @@ export function handleSaveBaseline(
     } else {
       sql = args.sql!;
     }
-    const payload = executeQuery({ sql, root });
+    const payload = executeQuery({ sql, root, adHoc: recipeId === undefined });
     if (isEnginePayloadError(payload)) return err(payload.error);
     const rows = payload as unknown[];
     const db = openDb();
@@ -1560,6 +1562,7 @@ export async function handleApply(
             force: args.force === true,
             yes: args.yes === true,
             maxPasses: args.max_passes ?? 10,
+            commitMessage: args.commit_message,
           })
         : await runApplyFromRecipe({
             projectRoot: root,
@@ -1568,6 +1571,7 @@ export async function handleApply(
             dryRun,
             force: args.force === true,
             yes: args.yes === true,
+            commitMessage: args.commit_message,
           });
 
     const gitErr = maybeGitCommitAfterApply(
@@ -1598,6 +1602,7 @@ export async function handleApplyDiffInput(
       projectRoot: root,
       diffText: args.diff_text,
       dryRun,
+      commitMessage: args.commit_message,
     });
     const gitErr = maybeGitCommitAfterApply(payload, args.commit_message, root);
     if (gitErr !== undefined) return err(gitErr, 400);
@@ -1775,10 +1780,12 @@ function runFormattedQuery(args: {
     | "codeclimate"
     | "badge";
   badgeStyle?: BadgeStyle | undefined;
+  adHoc?: boolean;
   root: string;
 }): ToolResult {
   const payload = executeQuery({
     sql: args.sql,
+    adHoc: args.adHoc === true,
     changedFiles: args.changedFiles,
     recipeActions: args.recipeActions,
     bindValues: args.bindValues,
