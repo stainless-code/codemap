@@ -56,6 +56,8 @@ export interface IndexPerformanceReport {
   re_export_chains_ms: number;
   /** `resolveTypeHeritage` + persist wall. */
   heritage_ms: number;
+  /** `persistCloneDetection` wall; 0 when clones are disabled. */
+  clones_ms: number;
   /** `refreshFileChurn` wall (every index pass). */
   churn_ms: number;
   /**

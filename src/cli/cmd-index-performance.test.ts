@@ -69,6 +69,7 @@ const nothingIndexed = {
   module_cycles_ms: 0,
   re_export_chains_ms: 0,
   heritage_ms: 0,
+  clones_ms: 0,
   total_ms: 0,
   slowest_files: [],
 };
