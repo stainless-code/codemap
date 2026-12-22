@@ -314,6 +314,25 @@ function getGitIgnoredPaths(root: string, paths: Set<string>): Set<string> {
   );
 }
 
+/**
+ * tinyglobby skips the links it meets, but starts in the folder that all
+ * include patterns share, even when that folder is reached through a link.
+ */
+function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
+  const first = files[0];
+  if (first === undefined) return false;
+  let folder = "";
+  for (const part of first.split("/").slice(0, -1)) {
+    folder += `${part}/`;
+    if (!files.every((file) => file.startsWith(folder))) return false;
+    const stat = lstatSync(join(root, folder.slice(0, -1)), {
+      throwIfNoEntry: false,
+    });
+    if (stat?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
 /** A Git archive has no working tree of its own, even inside another checkout. */
 export function collectFiles({
   config,
@@ -328,6 +347,7 @@ export function collectFiles({
   const ignore: string[] = [];
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
   const matches = globSync([...include], root, { ignore });
+  if (sharedFolderIsLinked(root, matches)) return [];
   const files: string[] = [];
   for (const path of matches) {
     if (isPathExcluded(path, excludeDirNames)) continue;

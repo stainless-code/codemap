@@ -458,6 +458,30 @@ describe("index bounds — symlinks out of the project root", () => {
   );
 
   it.skipIf(!symlinkCapable)(
+    "skips a linked folder that every include pattern starts with",
+    async () => {
+      const root = project("bounds-linked-base");
+      initRepo(root);
+      writeStateConfig(root, { include: ["src/**/*.js"] });
+      write(root, "src/a.js", "export const inside = 1;\n");
+      commitAll(root, "init");
+      expect((await runCli(root, ["--full"])).exitCode).toBe(0);
+      expect(indexedPaths(root)).toEqual(["src/a.js"]);
+
+      const outside = project("bounds-linked-base-out");
+      write(outside, "a.js", "export const SECRET_OUTSIDE = 1;\n");
+      rmSync(join(root, "src"), { recursive: true });
+      symlinkSync(outside, join(root, "src"));
+
+      for (const args of [[], [], ["--full"]]) {
+        expect((await runCli(root, args)).exitCode).toBe(0);
+        expect(indexedPaths(root)).toEqual([]);
+      }
+    },
+    120_000,
+  );
+
+  it.skipIf(!symlinkCapable)(
     "a backslash in a POSIX filename is not treated as a path separator",
     async () => {
       if (process.platform === "win32") return;
