@@ -72,14 +72,15 @@ function runSql(inner: SqliteInner, sql: string, params?: BindValues): void {
 
 /**
  * A read-only open of a WAL-mode index needs its `-wal`/`-shm` sidecars, or a
- * directory it can create them in. On a read-only mount neither holds and
- * SQLite refuses with "attempt to write a readonly database" (Linux builds).
- * With no `-wal` file there are no unmerged writes, and no writer can create
- * one in a directory nobody may write to, so the file is safe to open
- * `immutable`.
+ * writable directory to create them in. Bun's SQLite cannot create them on a
+ * read-only connection, so a clean index (no `-wal`) opens `immutable` there
+ * even when the directory is writable. On Node a read-only mount refuses the
+ * same way, so an unwritable directory opens `immutable` too. With no `-wal`
+ * file there are no unmerged writes to miss.
  */
 function readonlyNeedsImmutable(path: string): boolean {
   if (path === ":memory:" || existsSync(`${path}-wal`)) return false;
+  if (typeof Bun !== "undefined") return true;
   try {
     accessSync(dirname(path), constants.W_OK);
     return false;

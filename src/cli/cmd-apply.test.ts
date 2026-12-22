@@ -187,6 +187,11 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     expect(preview.exitCode).toBe(0);
     const changed = helperSource + "// local edit\n";
     writeFileSync(join(projectRoot, "src/helper.ts"), changed);
+    writeFileSync(
+      join(projectRoot, ".codemap", "config.json"),
+      JSON.stringify({ autoIndex: false }),
+      "utf8",
+    );
     const result = await runCli([...args, "--yes"], env);
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.out)).toMatchObject({

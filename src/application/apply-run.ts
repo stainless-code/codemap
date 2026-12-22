@@ -13,6 +13,7 @@ import type {
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
 import { withQueryRows } from "./index-engine";
+import { readPreparedQuery } from "./query-freshness";
 import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type { RecipeParamValues } from "./recipe-params";
@@ -37,7 +38,9 @@ export interface ApplyFromRecipeOpts {
   ttyConfirmed?: boolean;
 }
 
-export function runApplyFromRecipe(opts: ApplyFromRecipeOpts): ApplyRunResult {
+export async function runApplyFromRecipe(
+  opts: ApplyFromRecipeOpts,
+): Promise<ApplyRunResult> {
   const allowErr = assertApplyAllowlist({
     recipeId: opts.recipeId,
     yes: opts.yes,
@@ -70,11 +73,15 @@ export function runApplyFromRecipe(opts: ApplyFromRecipeOpts): ApplyRunResult {
   });
   if (!resolved.ok) throw new ApplyRunError(resolved.error);
 
-  return withQueryRows(sql, resolved.values, (rows, db) =>
-    applyWithIndex(
-      { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
-      db,
-    ),
+  return readPreparedQuery(
+    () =>
+      withQueryRows(sql, resolved.values, (rows, db) =>
+        applyWithIndex(
+          { rows, projectRoot: opts.projectRoot, dryRun: opts.dryRun },
+          db,
+        ),
+      ),
+    { label: "This apply" },
   );
 }
 
@@ -84,17 +91,24 @@ export interface ApplyFromRowsOpts {
   dryRun: boolean;
 }
 
-export function runApplyFromRows(opts: ApplyFromRowsOpts): ApplyRunResult {
-  const databasePath = getDatabasePath();
-  if (databasePath !== ":memory:" && !existsSync(databasePath)) {
-    return { payload: applyDiffPayload(opts) };
-  }
-  const db = openReadonlyDb();
-  try {
-    return db.transaction(() => applyWithIndex(opts, db))();
-  } finally {
-    closeDb(db, { readonly: true });
-  }
+export async function runApplyFromRows(
+  opts: ApplyFromRowsOpts,
+): Promise<ApplyRunResult> {
+  return readPreparedQuery(
+    () => {
+      const databasePath = getDatabasePath();
+      if (databasePath !== ":memory:" && !existsSync(databasePath)) {
+        return { payload: applyDiffPayload(opts) };
+      }
+      const db = openReadonlyDb();
+      try {
+        return db.transaction(() => applyWithIndex(opts, db))();
+      } finally {
+        closeDb(db, { readonly: true });
+      }
+    },
+    { label: "This apply" },
+  );
 }
 
 function applyWithIndex(
@@ -119,11 +133,11 @@ function applyWithIndex(
   };
 }
 
-export function runApplyFromDiffText(opts: {
+export async function runApplyFromDiffText(opts: {
   projectRoot: string;
   diffText: string;
   dryRun: boolean;
-}): ApplyRunResult {
+}): Promise<ApplyRunResult> {
   const rows = parseUnifiedDiffToRows(opts.diffText);
   return runApplyFromRows({
     projectRoot: opts.projectRoot,
@@ -225,7 +239,7 @@ export async function runApplyUntilEmpty(opts: {
   };
 
   for (let pass = 1; pass <= opts.maxPasses; pass++) {
-    last = runApplyFromRecipe({
+    last = await runApplyFromRecipe({
       projectRoot: opts.projectRoot,
       recipeId: opts.recipeId,
       params: opts.params,
@@ -268,7 +282,7 @@ export async function runApplyUntilEmpty(opts: {
       };
     }
 
-    last = runApplyFromRecipe({
+    last = await runApplyFromRecipe({
       projectRoot: opts.projectRoot,
       recipeId: opts.recipeId,
       params: opts.params,
