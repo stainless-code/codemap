@@ -52,6 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { TextDecoder } from "node:util";
 
 import { hashContent } from "../hash";
 import { applyLineClaims, claimLineEdit, orderForClaim } from "../line-edits";
@@ -130,6 +131,7 @@ export type ConflictReason =
   | "path is a symlink"
   | "path targets Git metadata"
   | "file content changed since rows were computed"
+  | "file is not valid UTF-8"
   | "invalid if_hash"
   | "invalid column_start"
   | "duplicate edit on same line"
@@ -294,13 +296,24 @@ export function applyDiffPayload(opts: ApplyDiffPayloadOpts): ApplyJsonPayload {
 
     let cached = sourceCache.get(canonicalPath);
     if (cached === undefined) {
+      let bytes: Buffer;
       try {
-        const source = readFileSync(resolve(realRoot, canonicalPath), "utf8");
-        cached = { source, hash: hashContent(source) };
+        bytes = readFileSync(resolve(realRoot, canonicalPath));
       } catch {
         conflict("file missing");
         continue;
       }
+      let source: string;
+      try {
+        source = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(bytes);
+      } catch {
+        conflict("file is not valid UTF-8");
+        continue;
+      }
+      cached = { source, hash: hashContent(source) };
       sourceCache.set(canonicalPath, cached);
     }
 

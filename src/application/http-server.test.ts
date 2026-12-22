@@ -1808,8 +1808,8 @@ describe("http-server — apply tools", () => {
       diff_text: `--- a/src/rename-target.ts
 +++ b/src/rename-target.ts
 @@ -1,1 +1,1 @@
--runQuery
-+runQry
+-export function runQuery() {}
++export function runQry() {}
 `,
       dry_run: true,
     });

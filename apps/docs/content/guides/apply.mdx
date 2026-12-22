@@ -58,11 +58,20 @@ codemap apply --diff-input edits.patch --dry-run
 codemap apply --diff-input edits.patch --yes --commit "chore: drop stale imports"
 ```
 
+`--rows` requires a non-empty JSON array of valid rows; missing fields, `line_start: 0`, or an empty `before_pattern` are refused instead of skipped.
+
+`--diff-input` applies only existing-line replacements where every changed block has the same number of removed and added lines, matching context, unchanged line endings, and the same final-newline state. Several hunks and files work, including CRLF files and quoted paths with spaces or non-ASCII characters. Insertions, deletions, newline changes, new or deleted or renamed files, mode changes, binary diffs, and text that is not a unified diff are refused before any file is written, naming the file and hunk and pointing to `git apply`.
+
 ## Path and content checks
 
 Apply reports a conflict for each row that targets Git metadata or resolves
 outside the project, including through a symlinked directory. Any conflict
 stops the batch before it writes files.
+
+Files that are not valid UTF-8 are refused for every apply mode, including
+`rename` and `--diff-input`, with a `file is not valid UTF-8` conflict naming the
+path; the whole batch stays untouched. A UTF-8 file with a byte order mark keeps
+it.
 
 Apply compares the current file with its indexed SHA-256 hash when available.
 A change anywhere in the file can trigger a conflict, even if the line being
