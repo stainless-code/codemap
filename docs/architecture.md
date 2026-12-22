@@ -453,7 +453,7 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 ### `imports` — Import statements and static CommonJS `require()` (`STRICT`)
 
-Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser.
+Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph). Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser, and resolve by [CSS rules](#import-resolution--resolverts-oxc-resolver).
 
 | Column        | Type       | Description                                                  |
 | ------------- | ---------- | ------------------------------------------------------------ |
@@ -1027,6 +1027,8 @@ Uses the Rust-based `oxc-resolver` to resolve import specifiers to absolute file
 - `mainFields: ["module", "main"]`
 
 Only resolves to files within the indexed set (skips `node_modules` dependencies). Produces the `dependencies` table entries.
+
+**CSS `@import`.** A stylesheet's imports use none of the options above. The file name is taken literally (`./a` never finds `a.css` or `a.ts`), and `a.css` or `theme/a.css` without `./` is relative to the importing file. Names without a `.css` file (`tailwindcss`), scoped names, root paths (`/a.css`) and URLs stay unresolved. As in scripts, a query or hash stays part of `resolved_path` (`src/a.css?inline`), so that import counts as `not_indexed` and has no `dependencies` row.
 
 **Coverage.** `computeResolutionCoverage` joins `imports.resolved_path` to `files.path` because the resolver records the path before checking the indexed set. The snapshot is persisted to `meta.resolution_coverage` after indexing, printed in the CLI summary (ending with one line: `Indexed <files> in <duration> · <size> database · <percent>% of local imports resolved`; quiet runs suppress progress logs, including the summary), and returned in `context.resolution_coverage` and `index_freshness.resolution_coverage`. Readers recompute snapshots that predate the `not_indexed` fields from the existing index rows. See [Resolution coverage](glossary.md#resolution-coverage--resolution_coverage) for the categories and warning threshold.
 
