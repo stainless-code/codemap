@@ -325,11 +325,10 @@ describe("symbol lookups during a full rebuild", () => {
       indexed_at: 0,
     });
     const data = extractFileData(`/proj/${path}`, src, path);
+    const lookups = recordLookups(db);
     const floor = maxSymbolId(db);
     expect(floor).toBeGreaterThan(0);
     insertSymbols(db, data.symbols);
-
-    const lookups = recordLookups(db);
     const legacy = data.decorators.map((d) => ({
       ...d,
       target_name: undefined,
@@ -338,13 +337,15 @@ describe("symbol lookups during a full rebuild", () => {
     insertDecorators(db, path, legacy as unknown as ParsedDecorator[], floor);
     insertJsdocTags(db, path, data.jsdocTags, floor);
 
-    expect(new Set(lookups).size).toBe(3);
+    expect(new Set(lookups).size).toBe(4);
     for (const sql of new Set(lookups)) {
       const plan = db
         .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...Array(sql.split("?").length - 1).fill(0));
       expect(plan.map((row) => row.detail).join("; ")).toBe(
-        "SEARCH symbols USING INTEGER PRIMARY KEY (rowid>?)",
+        sql.includes("MAX(id)")
+          ? "SEARCH symbols"
+          : "SEARCH symbols USING INTEGER PRIMARY KEY (rowid>?)",
       );
     }
     expect(
