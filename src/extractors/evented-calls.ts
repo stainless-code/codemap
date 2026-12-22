@@ -328,8 +328,7 @@ export const eventedCallsExtractor: TierExtractor = {
           handler_name: handler?.name ?? null,
           handler_kind: handler?.kind ?? null,
           caller_name: callerName,
-          caller_scope:
-            callerName === "<module>" ? callerName : scopes.currentScope(),
+          caller_scope: scopes.currentScope() || "<module>",
           line_start: lineStart,
           column_start: property.start - lineStartOffset,
           column_end: property.end - lineStartOffset,

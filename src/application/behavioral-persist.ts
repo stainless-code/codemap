@@ -10,10 +10,16 @@ const TARGET_SYMBOL_KINDS: Record<ParsedDecorator["target_kind"], string[]> = {
   parameter: ["param"],
 };
 
+/**
+ * `symbolIdFloor` is the highest `symbols.id` before this file's symbols went
+ * in. A full rebuild inserts before any index exists, so without the floor
+ * every row here would scan the symbols of all files inserted so far.
+ */
 export function insertDecorators(
   db: CodemapDatabase,
   filePath: string,
   rows: ParsedDecorator[],
+  symbolIdFloor = 0,
 ): void {
   for (const d of rows) {
     // Match name and kind first: a one-line `namespace C { @dec class C {} }`
@@ -30,21 +36,27 @@ export function insertDecorators(
         ? db
             .query<{ id: number }>(
               `SELECT id FROM symbols
-               WHERE file_path = ? AND line_start = ? AND name = ?
+               WHERE id > ? AND file_path = ? AND line_start = ? AND name = ?
                  AND kind IN (${kinds.map(() => "?").join(",")})
                ORDER BY id ASC LIMIT 1`,
             )
-            .get(filePath, d.target_line_start, targetName, ...kinds)
+            .get(
+              symbolIdFloor,
+              filePath,
+              d.target_line_start,
+              targetName,
+              ...kinds,
+            )
         : targetName === null
           ? null
           : db
               .query<{ id: number }>(
                 `SELECT id FROM symbols
-           WHERE file_path = ? AND line_start = ?
+           WHERE id > ? AND file_path = ? AND line_start = ?
              AND kind IN (${kinds.map(() => "?").join(",")})
            ORDER BY id ASC LIMIT 1`,
               )
-              .get(filePath, d.target_line_start, ...kinds);
+              .get(symbolIdFloor, filePath, d.target_line_start, ...kinds);
     db.run(
       `INSERT INTO decorators (
         file_path, target_symbol_id, target_kind, name, line, column_start, args_text
@@ -62,19 +74,21 @@ export function insertDecorators(
   }
 }
 
+/** See {@link insertDecorators} for `symbolIdFloor`. */
 export function insertJsdocTags(
   db: CodemapDatabase,
   filePath: string,
   rows: ParsedJsdocTag[],
+  symbolIdFloor = 0,
 ): void {
   for (const t of rows) {
     const sym = db
       .query<{ id: number }>(
         `SELECT id FROM symbols
-         WHERE file_path = ? AND name = ? AND line_start = ?
+         WHERE id > ? AND file_path = ? AND name = ? AND line_start = ?
          ORDER BY id ASC LIMIT 1`,
       )
-      .get(filePath, t.symbol_name, t.symbol_line_start);
+      .get(symbolIdFloor, filePath, t.symbol_name, t.symbol_line_start);
     if (!sym) continue;
     db.run(
       `INSERT INTO jsdoc_tags (symbol_id, tag, name, type_text, description)

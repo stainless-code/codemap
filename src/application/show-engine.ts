@@ -1,8 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import type { CodemapDatabase } from "../db";
 import { hashContent } from "../hash";
+import { readUtf8WithinProjectRoot } from "../path-containment";
 
 /**
  * One row from the `symbols` table — the canonical match shape returned by
@@ -134,11 +132,14 @@ export interface ReadSymbolSourceOpts {
  * `symbols.line_start` / `line_end` column convention.
  */
 export function readSymbolSource(opts: ReadSymbolSourceOpts): ReadSourceResult {
-  const abs = join(opts.projectRoot, opts.match.file_path);
-  if (!existsSync(abs)) {
+  const read = readUtf8WithinProjectRoot(
+    opts.projectRoot,
+    opts.match.file_path,
+  );
+  if (!read.ok) {
     return { source: undefined, stale: true, missing: true };
   }
-  const content = readFileSync(abs, "utf8");
+  const content = read.content;
   const stale =
     opts.indexedContentHash !== undefined &&
     hashContent(content) !== opts.indexedContentHash;

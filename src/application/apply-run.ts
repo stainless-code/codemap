@@ -13,6 +13,7 @@ import type {
   SkippedUseRow,
 } from "./apply-engine";
 import { assertApplyAllowlist, assertApplyAutoFixable } from "./apply-policy";
+import { applyRowsError } from "./apply-row-schema";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
 import { readPreparedQuery } from "./query-freshness";
@@ -119,6 +120,10 @@ export interface ApplyFromRowsOpts {
 export async function runApplyFromRows(
   opts: ApplyFromRowsOpts,
 ): Promise<ApplyRunResult> {
+  const rowsError = applyRowsError(opts.rows);
+  if (rowsError !== undefined) {
+    throw new ApplyRunError(`codemap apply: invalid apply rows — ${rowsError}`);
+  }
   const databasePath = getDatabasePath();
   if (databasePath !== ":memory:" && !existsSync(databasePath)) {
     return { payload: applyDiffPayload(opts) };
@@ -163,7 +168,14 @@ export async function runApplyFromDiffText(opts: {
   diffText: string;
   dryRun: boolean;
 }): Promise<ApplyRunResult> {
-  const rows = parseUnifiedDiffToRows(opts.diffText);
+  let rows: ReturnType<typeof parseUnifiedDiffToRows>;
+  try {
+    rows = parseUnifiedDiffToRows(opts.diffText, opts.projectRoot);
+  } catch (error) {
+    throw new ApplyRunError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
   return runApplyFromRows({
     projectRoot: opts.projectRoot,
     rows,
