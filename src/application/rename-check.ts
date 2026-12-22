@@ -219,8 +219,8 @@ function collisionProblem(
   targets: readonly TargetSymbol[],
   rows: readonly RenameRow[],
 ): string | undefined {
-  const importsOld = db.query(
-    `SELECT 1 FROM import_specifiers WHERE file_path = ? AND kind = 'named'
+  const importsOld = db.query<{ is_type_only: number }>(
+    `SELECT is_type_only FROM import_specifiers WHERE file_path = ? AND kind = 'named'
      AND imported_name = ? AND local_name = imported_name`,
   );
   const imports = db.query<{ line_start: number }>(
@@ -248,11 +248,16 @@ function collisionProblem(
         .filter((target) => target.file_path === file)
         .map((target) => target.scope_local_id),
     );
-    if (importEdits.has(file) && importsOld.get(file, oldName)) homes.add(0);
+    const edited = importEdits.has(file)
+      ? importsOld.get(file, oldName)
+      : undefined;
+    if (edited) homes.add(0);
+    // A plain import takes the name for values too, even when it is a type.
+    const inTheWay = edited?.is_type_only === 0 ? () => true : clashes;
     if (homes.size === 0) continue;
 
-    const taken = declarations.all(file, newName).filter(clashes);
-    const newUses = uses.all(file, newName).filter(clashes);
+    const taken = declarations.all(file, newName).filter(inTheWay);
+    const newUses = uses.all(file, newName).filter(inTheWay);
     const imported = homes.has(0) ? imports.get(file, newName) : null;
     if (imported) return `${file}:${imported.line_start}`;
     if (taken.length === 0 && newUses.length === 0) continue;
@@ -281,7 +286,7 @@ function collisionProblem(
         .toReversed()
         .map((use) => [use.scope_local_id, use.line_start]),
     );
-    const oldUses = uses.all(file, oldName).filter(clashes);
+    const oldUses = uses.all(file, oldName).filter(inTheWay);
 
     for (const home of homes) {
       const sameScope = takenScopes.get(home);

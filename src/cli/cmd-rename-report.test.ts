@@ -291,6 +291,18 @@ describe("codemap rename accepts a name that means something else", () => {
     );
   });
 
+  it("but not when a plain import would take a local value's name", async () => {
+    await expectRefused(
+      {
+        "a.ts": "export type Total = number;\n",
+        "use.ts":
+          'import { Total } from "./a";\nconst sum = 1;\nexport const y: Total = sum;\n',
+      },
+      ["Total", "sum"],
+      "use.ts:2",
+    );
+  });
+
   it("a nested name that the file also imports", async () => {
     await expectAccepted(
       {
