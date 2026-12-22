@@ -398,6 +398,58 @@ describe("codemap rename edits only the renamed symbol", () => {
     });
   });
 
+  it("renames a name that a class member shares", async () => {
+    await expectRename({
+      before: {
+        "a.ts": [
+          "export const match = 1;",
+          "export class A { match: typeof match = match; m(x = match) { return x } }",
+          "export class B { get [match]() { return match } static { match; } }",
+          "export class C { match() { return this.match } }",
+          "",
+        ].join("\n"),
+      },
+      args: ["match", "go"],
+      after: {
+        "a.ts": [
+          "export const go = 1;",
+          "export class A { match: typeof go = go; m(x = go) { return x } }",
+          "export class B { get [go]() { return go } static { go; } }",
+          "export class C { match() { return this.match } }",
+          "",
+        ].join("\n"),
+      },
+    });
+  });
+
+  it("renames a namespace that types use", async () => {
+    await expectRename({
+      before: {
+        "a.ts": [
+          "export namespace Api { export type E = 1; export interface I { a: 1 } }",
+          "export class K implements Api.I { a = 1 as const }",
+          "export interface J extends Api.I { b: 1 }",
+          "export const f = <T extends 2 | Api.E>(x: T, y: Api.E): Api.E => y;",
+          "export function g() { type Api = 3; let a: Api; return a!; }",
+          "",
+        ].join("\n"),
+        "use.ts": 'import { Api } from "./a";\nexport type Q = Api.E[];\n',
+      },
+      args: ["Api", "Net", "--kind", "namespace"],
+      after: {
+        "a.ts": [
+          "export namespace Net { export type E = 1; export interface I { a: 1 } }",
+          "export class K implements Net.I { a = 1 as const }",
+          "export interface J extends Net.I { b: 1 }",
+          "export const f = <T extends 2 | Net.E>(x: T, y: Net.E): Net.E => y;",
+          "export function g() { type Api = 3; let a: Api; return a!; }",
+          "",
+        ].join("\n"),
+        "use.ts": 'import { Net } from "./a";\nexport type Q = Net.E[];\n',
+      },
+    });
+  });
+
   it("renames a loop variable", async () => {
     await expectRename({
       before: {

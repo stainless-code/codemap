@@ -123,7 +123,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -136,7 +137,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -149,7 +151,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -367,7 +370,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -380,7 +384,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -393,7 +398,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -406,7 +412,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -419,7 +426,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -596,7 +604,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -1270,7 +1279,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1283,7 +1293,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1296,7 +1307,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1309,7 +1321,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1322,7 +1335,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1335,7 +1349,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1348,7 +1363,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1361,7 +1377,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1374,7 +1391,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1387,7 +1405,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1400,7 +1419,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1413,7 +1433,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1426,7 +1447,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1439,7 +1461,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1452,7 +1475,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1465,7 +1489,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1478,7 +1503,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1491,7 +1517,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -1848,7 +1875,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 1
+        "unindexed_scope_local_id": 1,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1861,7 +1889,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 1
+        "unindexed_scope_local_id": 1,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1874,7 +1903,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 1
+        "unindexed_scope_local_id": 1,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1887,7 +1917,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 1
+        "unindexed_scope_local_id": 1,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1900,7 +1931,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 1
+        "unindexed_scope_local_id": 1,
+        "is_qualifier": 0
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1913,7 +1945,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 1
+        "unindexed_scope_local_id": 1,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -2287,7 +2320,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2300,7 +2334,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2313,7 +2348,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2326,7 +2362,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2339,7 +2376,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2352,7 +2390,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2365,7 +2404,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2378,7 +2418,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2391,7 +2432,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2404,7 +2446,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2417,7 +2460,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2430,7 +2474,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2443,7 +2488,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2456,7 +2502,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2469,7 +2516,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2482,7 +2530,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2495,7 +2544,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2508,7 +2558,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2521,7 +2572,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2534,7 +2586,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2547,7 +2600,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2560,7 +2614,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2573,7 +2628,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/__tests__/smoke.test.ts",
@@ -2586,7 +2642,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -3325,7 +3382,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3338,7 +3396,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3351,7 +3410,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3364,7 +3424,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3377,7 +3438,8 @@
         "is_write": 0,
         "is_optional_member": 1,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3390,7 +3452,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3403,7 +3466,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3416,7 +3480,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3429,7 +3494,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3442,7 +3508,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3455,7 +3522,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3468,7 +3536,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3481,7 +3550,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3494,7 +3564,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3507,7 +3578,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3520,7 +3592,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3533,7 +3606,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3546,7 +3620,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3559,7 +3634,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3572,7 +3648,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3585,7 +3662,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3598,7 +3676,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3611,7 +3690,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3624,7 +3704,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3637,7 +3718,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -3895,7 +3977,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/api/decorated.ts",
@@ -3908,7 +3991,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -4722,7 +4806,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4735,7 +4820,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4748,7 +4834,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4761,7 +4848,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4774,7 +4862,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4787,7 +4876,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4800,7 +4890,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4813,7 +4904,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4826,7 +4918,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4839,7 +4932,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4852,7 +4946,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4865,7 +4960,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4878,7 +4974,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4891,7 +4988,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4904,7 +5002,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4917,7 +5016,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4930,7 +5030,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4943,7 +5044,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4956,7 +5058,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -5438,7 +5541,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5451,7 +5555,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5464,7 +5569,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5477,7 +5583,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5490,7 +5597,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5503,7 +5611,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5516,7 +5625,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5529,7 +5639,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5542,7 +5653,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5555,7 +5667,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5568,7 +5681,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5581,7 +5695,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5594,7 +5709,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5607,7 +5723,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5620,7 +5737,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5633,7 +5751,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5646,7 +5765,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5659,7 +5779,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5672,7 +5793,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5685,7 +5807,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5698,7 +5821,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5711,7 +5835,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5724,7 +5849,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5737,7 +5863,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5750,7 +5877,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5763,7 +5891,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5776,7 +5905,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5789,7 +5919,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5802,7 +5933,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -6203,7 +6335,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6216,7 +6349,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6229,7 +6363,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6242,7 +6377,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6255,7 +6391,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6268,7 +6405,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6281,7 +6419,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6294,7 +6433,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6307,7 +6447,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6320,7 +6461,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6333,7 +6475,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6346,7 +6489,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6359,7 +6503,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6372,7 +6517,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6385,7 +6531,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6398,7 +6545,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6411,7 +6559,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6424,7 +6573,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6437,7 +6587,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6450,7 +6601,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6463,7 +6615,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6476,7 +6629,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6489,7 +6643,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6502,7 +6657,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6515,7 +6671,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6528,7 +6685,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6541,7 +6699,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6554,7 +6713,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6567,7 +6727,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6580,7 +6741,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6593,7 +6755,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6606,7 +6769,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6619,7 +6783,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6632,7 +6797,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6645,7 +6811,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6658,7 +6825,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6671,7 +6839,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6684,7 +6853,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -7081,7 +7251,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7094,7 +7265,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7107,7 +7279,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7120,7 +7293,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7133,7 +7307,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7146,7 +7321,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7159,7 +7335,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7172,7 +7349,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7185,7 +7363,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7198,7 +7377,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7211,7 +7391,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7224,7 +7405,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7237,7 +7419,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7250,7 +7433,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7263,7 +7447,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7276,7 +7461,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7289,7 +7475,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7302,7 +7489,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7315,7 +7503,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7328,7 +7517,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7341,7 +7531,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7354,7 +7545,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -7520,7 +7712,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/duplicate-body-a.ts",
@@ -7533,7 +7726,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/duplicate-body-a.ts",
@@ -7546,7 +7740,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -7698,7 +7893,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/duplicate-body-b.ts",
@@ -7711,7 +7907,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/duplicate-body-b.ts",
@@ -7724,7 +7921,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -7898,7 +8096,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/homonym-consumer-a.ts",
@@ -7911,7 +8110,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -8070,7 +8270,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/homonym-consumer-b.ts",
@@ -8083,7 +8284,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -8444,7 +8646,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-member-gap.tsx",
@@ -8457,7 +8660,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-member-gap.tsx",
@@ -8470,7 +8674,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -8677,7 +8882,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
@@ -8690,7 +8896,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
@@ -8703,7 +8910,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
@@ -8716,7 +8924,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -8898,7 +9107,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
@@ -8911,7 +9121,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -9089,7 +9300,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-ui-namespace.ts",
@@ -9102,7 +9314,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/jsx-ui-namespace.ts",
@@ -9115,7 +9328,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -9328,7 +9542,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -9579,7 +9794,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9592,7 +9808,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9605,7 +9822,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9618,7 +9836,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9631,7 +9850,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9644,7 +9864,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9657,7 +9878,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9670,7 +9892,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9683,7 +9906,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/consumer.ts",
@@ -9696,7 +9920,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -9851,7 +10076,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/homonym.ts",
@@ -9864,7 +10090,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/homonym.ts",
@@ -9877,7 +10104,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -10151,7 +10379,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10164,7 +10393,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10177,7 +10407,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10190,7 +10421,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10203,7 +10435,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10216,7 +10449,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10229,7 +10463,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10242,7 +10477,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10255,7 +10491,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10268,7 +10505,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -10423,7 +10661,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/same-line.ts",
@@ -10436,7 +10675,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/same-line.ts",
@@ -10449,7 +10689,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/same-line.ts",
@@ -10462,7 +10703,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/rename-complete/same-line.ts",
@@ -10475,7 +10717,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -10789,7 +11032,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/stale-multi-import.ts",
@@ -10802,7 +11046,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/stale-multi-import.ts",
@@ -10815,7 +11060,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/bench/stale-multi-import.ts",
@@ -10828,7 +11074,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -10987,7 +11234,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ApiBridge.tsx",
@@ -11000,7 +11248,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -11146,7 +11395,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11159,7 +11409,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11172,7 +11423,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11185,7 +11437,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11198,7 +11451,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -11524,7 +11778,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11537,7 +11792,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11550,7 +11806,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11563,7 +11820,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11576,7 +11834,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11589,7 +11848,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11602,7 +11862,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11615,7 +11876,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11628,7 +11890,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11641,7 +11904,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11654,7 +11918,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11667,7 +11932,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11680,7 +11946,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11693,7 +11960,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11706,7 +11974,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11719,7 +11988,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -11971,7 +12241,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.default.ts",
@@ -11984,7 +12255,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -12298,7 +12570,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12311,7 +12584,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12324,7 +12598,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12337,7 +12612,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12350,7 +12626,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12363,7 +12640,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12376,7 +12654,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12389,7 +12668,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12402,7 +12682,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12415,7 +12696,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12428,7 +12710,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -13284,7 +13567,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13297,7 +13581,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13310,7 +13595,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13323,7 +13609,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13336,7 +13623,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13349,7 +13637,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13362,7 +13651,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13375,7 +13665,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13388,7 +13679,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13401,7 +13693,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13414,7 +13707,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13427,7 +13721,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13440,7 +13735,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13453,7 +13749,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13466,7 +13763,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13479,7 +13777,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13492,7 +13791,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13505,7 +13805,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13518,7 +13819,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13531,7 +13833,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13544,7 +13847,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13557,7 +13861,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13570,7 +13875,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13583,7 +13889,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13596,7 +13903,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13609,7 +13917,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13622,7 +13931,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13635,7 +13945,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13648,7 +13959,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13661,7 +13973,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13674,7 +13987,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13687,7 +14001,8 @@
         "is_write": 0,
         "is_optional_member": 1,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13700,7 +14015,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13713,7 +14029,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13726,7 +14043,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13739,7 +14057,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13752,7 +14071,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -13953,7 +14273,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -13966,7 +14287,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -13979,7 +14301,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -13992,7 +14315,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -14005,7 +14329,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -14018,7 +14343,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -14031,7 +14357,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/env.ts",
@@ -14044,7 +14371,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -14152,7 +14480,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/alias-blind-spot.ts",
@@ -14165,7 +14494,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -14598,7 +14928,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14611,7 +14942,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14624,7 +14956,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14637,7 +14970,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14650,7 +14984,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14663,7 +14998,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14676,7 +15012,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14689,7 +15026,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14702,7 +15040,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14715,7 +15054,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14728,7 +15068,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14741,7 +15082,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14754,7 +15096,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14767,7 +15110,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14780,7 +15124,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14793,7 +15138,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14806,7 +15152,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14819,7 +15166,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14832,7 +15180,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14845,7 +15194,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14858,7 +15208,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14871,7 +15222,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14884,7 +15236,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14897,7 +15250,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14910,7 +15264,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14923,7 +15278,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14936,7 +15292,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14949,7 +15306,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14962,7 +15320,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14975,7 +15334,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14988,7 +15348,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -15001,7 +15362,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -15126,7 +15488,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cjs-helper.cjs",
@@ -15139,7 +15502,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -15249,7 +15613,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cjs-require.cjs",
@@ -15262,7 +15627,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cjs-require.cjs",
@@ -15275,7 +15641,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cjs-require.cjs",
@@ -15288,7 +15655,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/cjs-require.cjs",
@@ -15301,7 +15669,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 1,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -15838,7 +16207,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15851,7 +16221,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15864,7 +16235,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15877,7 +16249,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15890,7 +16263,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15903,7 +16277,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15916,7 +16291,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15929,7 +16305,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15942,7 +16319,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15955,7 +16333,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15968,7 +16347,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15981,7 +16361,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -15994,7 +16375,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16007,7 +16389,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16020,7 +16403,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16033,7 +16417,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16046,7 +16431,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16059,7 +16445,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16072,7 +16459,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16085,7 +16473,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16098,7 +16487,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16111,7 +16501,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16124,7 +16515,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16137,7 +16529,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16150,7 +16543,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16163,7 +16557,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16176,7 +16571,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16189,7 +16585,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16202,7 +16599,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16215,7 +16613,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16228,7 +16627,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16241,7 +16641,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16254,7 +16655,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16267,7 +16669,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16280,7 +16683,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16293,7 +16697,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16306,7 +16711,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16319,7 +16725,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16332,7 +16739,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16345,7 +16753,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16358,7 +16767,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16371,7 +16781,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16384,7 +16795,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16397,7 +16809,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16410,7 +16823,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16423,7 +16837,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16436,7 +16851,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16449,7 +16865,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16462,7 +16879,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16475,7 +16893,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16488,7 +16907,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16501,7 +16921,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16514,7 +16935,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16527,7 +16949,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16540,7 +16963,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16553,7 +16977,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16566,7 +16991,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16579,7 +17005,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16592,7 +17019,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16605,7 +17033,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16618,7 +17047,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16631,7 +17061,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16644,7 +17075,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16657,7 +17089,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16670,7 +17103,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16683,7 +17117,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16696,7 +17131,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16709,7 +17145,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16722,7 +17159,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16735,7 +17173,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16748,7 +17187,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16761,7 +17201,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16774,7 +17215,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16787,7 +17229,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16800,7 +17243,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16813,7 +17257,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16826,7 +17271,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16839,7 +17285,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16852,7 +17299,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16865,7 +17313,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16878,7 +17327,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16891,7 +17341,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16904,7 +17355,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16917,7 +17369,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16930,7 +17383,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16943,7 +17397,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -17344,7 +17799,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17357,7 +17813,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17370,7 +17827,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17383,7 +17841,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17396,7 +17855,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17409,7 +17869,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17422,7 +17883,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17435,7 +17897,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17448,7 +17911,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17461,7 +17925,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17474,7 +17939,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17487,7 +17953,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17500,7 +17967,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17513,7 +17981,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17526,7 +17995,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17539,7 +18009,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -17712,7 +18183,8 @@
         "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -17945,7 +18417,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/polyfill.ts",
@@ -17958,7 +18431,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -18289,7 +18763,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -18302,7 +18777,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -18315,7 +18791,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -18328,7 +18805,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 1
       }
     ],
     "fileMetrics": {
@@ -18795,7 +19273,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18808,7 +19287,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18821,7 +19301,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18834,7 +19315,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18847,7 +19329,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18860,7 +19343,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18873,7 +19357,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -18886,7 +19371,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -19092,7 +19578,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/status.ts",
@@ -19105,7 +19592,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": 0
+        "unindexed_scope_local_id": 0,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -19287,7 +19775,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/types/type-cycle.ts",
@@ -19300,7 +19789,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -19771,7 +20261,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19784,7 +20275,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19797,7 +20289,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19810,7 +20303,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19823,7 +20317,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19836,7 +20331,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19849,7 +20345,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19862,7 +20359,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19875,7 +20373,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19888,7 +20387,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -19901,7 +20401,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
@@ -20149,7 +20650,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/format.ts",
@@ -20162,7 +20664,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/format.ts",
@@ -20175,7 +20678,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       },
       {
         "file_path": "src/utils/format.ts",
@@ -20188,7 +20692,8 @@
         "is_write": 0,
         "is_optional_member": 0,
         "is_shorthand": 0,
-        "unindexed_scope_local_id": null
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {

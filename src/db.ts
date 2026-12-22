@@ -494,7 +494,8 @@ export function createTables(db: CodemapDatabase) {
       is_write INTEGER NOT NULL DEFAULT 0,
       is_optional_member INTEGER NOT NULL DEFAULT 0,
       is_shorthand INTEGER NOT NULL DEFAULT 0,
-      unindexed_scope_local_id INTEGER
+      unindexed_scope_local_id INTEGER,
+      is_qualifier INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     -- Per R.12. resolved_symbol_id NULL when is_external/global/unresolved.
@@ -1209,12 +1210,12 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
   // writes decides: absent or stale means rebuild once. SCHEMA_VERSION
   // stays 41 because v41 is unreleased.
   (db) => getMeta(db, META_CALL_ATTRIBUTION_KEY) !== CALL_ATTRIBUTION_VALUE,
-  // Earlier v41 builds lack the shorthand and unindexed-scope facts and the
+  // Earlier v41 builds lack the shorthand, unindexed-scope and qualifier facts and the
   // source-side position of re-exported names.
   (db) =>
     !db
       .query(
-        "SELECT name FROM pragma_table_info('references') WHERE name = 'unindexed_scope_local_id'",
+        "SELECT name FROM pragma_table_info('references') WHERE name = 'is_qualifier'",
       )
       .get(),
 ];
@@ -2416,14 +2417,16 @@ export interface ReferenceRow {
   is_shorthand?: number;
   /** Scope that declares this name without a `symbols` row, so a scope walk stops there. */
   unindexed_scope_local_id?: number | null;
+  /** 1 for the `Model` of `Model.Item` in a type: a namespace fits there, a bare type name never names one. */
+  is_qualifier?: number;
 }
 
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
   batchInsert(
     db,
     rows,
-    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id)',
-    "(?,?,?,?,?,?,?,?,?,?,?)",
+    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier)',
+    "(?,?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2437,6 +2440,7 @@ export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
         r.is_optional_member ?? 0,
         r.is_shorthand ?? 0,
         r.unindexed_scope_local_id ?? null,
+        r.is_qualifier ?? 0,
       ),
   );
 }

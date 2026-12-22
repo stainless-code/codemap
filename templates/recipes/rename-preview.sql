@@ -11,6 +11,7 @@ matched_symbols AS (
     s.kind IN ('method', 'property', 'getter', 'setter') AS is_member
   FROM symbols s, params p
   WHERE s.name = p.old_name
+    AND s.name != 'this'
     AND (p.define_in IS NULL OR s.file_path = p.define_in)
     AND (p.kind_filter IS NULL OR s.kind = p.kind_filter)
     AND (
