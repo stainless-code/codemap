@@ -448,7 +448,7 @@ function logInvocationSummary(invocation: ResolvedCodemapInvocation): void {
       console.log("  MCP invocation: global (codemap found on PATH)");
     } else {
       console.log(
-        "  Warning: codemap not found on PATH — writing the global MCP config anyway. Install codemap globally (Homebrew or npm) where these configs run.",
+        "  Warning: no codemap on PATH — these configs need one: install codemap globally (Homebrew or npm) on every machine that uses them.",
       );
     }
   }

@@ -28,7 +28,7 @@ codemap agents init --git-hooks            # background index on git events
 
 A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
 
-`--mcp-invocation global` writes `command: "codemap"` for every tool instead of package-manager resolution; `auto` (default) keeps today's detection and never picks global on its own, so a committed config still starts on machines without a global install. If no `codemap` is on PATH, init writes the global config anyway and warns to install codemap globally (Homebrew or npm).
+`--mcp --write --mcp-invocation global` writes `command: "codemap"` for every tool instead of package-manager resolution; `auto` (default) keeps today's detection and never picks global on its own, so a committed config still starts on machines without a global install. The flag without `--write` only prints. If no `codemap` is on PATH, init warns that these configs need one: install codemap globally (Homebrew or npm).
 
 ## Live content (CLI + MCP + HTTP)
 

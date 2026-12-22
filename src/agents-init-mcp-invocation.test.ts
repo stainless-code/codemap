@@ -53,7 +53,13 @@ async function removeTree(root: string): Promise<void> {
   }
 }
 
-function runCli(cwd: string, home: string, pathValue: string, args: string[]) {
+function runCli(
+  cwd: string,
+  home: string,
+  pathValue: string,
+  args: string[],
+  extraEnv?: Record<string, string>,
+) {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && !k.startsWith("CODEMAP_")) env[k] = v;
@@ -62,6 +68,7 @@ function runCli(cwd: string, home: string, pathValue: string, args: string[]) {
   env.HOME = home;
   env.USERPROFILE = home;
   setPathEnv(env, pathValue);
+  if (extraEnv !== undefined) Object.assign(env, extraEnv);
   env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
   const r = spawnSync(process.execPath, [CLI, "agents", "init", ...args], {
     cwd,
@@ -86,7 +93,10 @@ function makeShimBin(dir: string): string {
     );
   } else {
     const shim = join(bin, "codemap");
-    writeFileSync(shim, `#!/bin/sh\nexec ${process.execPath} ${CLI} "$@"\n`);
+    writeFileSync(
+      shim,
+      `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`,
+    );
     chmodSync(shim, 0o755);
   }
   return bin;
@@ -131,14 +141,15 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         args: ["mcp", "--watch"],
       });
 
-      expect(globalRun.stdout).not.toContain("not found on PATH");
+      expect(globalRun.stdout).not.toContain("no codemap on PATH");
       const entry = servers.codemap;
       const env: Record<string, string> = {};
       for (const [k, v] of Object.entries(process.env)) {
-        if (v !== undefined) env[k] = v;
+        if (v !== undefined && !k.startsWith("CODEMAP_")) env[k] = v;
       }
       setPathEnv(env, shimPath);
       env.HOME = home;
+      env.USERPROFILE = home;
       const transport = new StdioClientTransport({
         command: entry.command,
         args: entry.args,
@@ -192,7 +203,9 @@ describe("agents init --mcp-invocation (real CLI)", () => {
       ]);
       expect(r.status, r.stderr).toBe(0);
       expect(readMcpServers(dir).codemap.command).toBe("codemap");
-      expect(`${r.stdout}${r.stderr}`).toContain("not found on PATH");
+      expect(`${r.stdout}${r.stderr}`).toContain(
+        "no codemap on PATH — these configs need one",
+      );
       expect(`${r.stdout}${r.stderr}`).toContain("Homebrew");
     } finally {
       await removeTree(dir);
@@ -220,6 +233,14 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         pathOf: (_dir, empty) =>
           `${join(empty, "folderbin")}${delimiter}${empty}`,
       },
+      {
+        name: "relative PATH entry",
+        pathOf: (_dir, empty) => `bin${delimiter}${empty}`,
+      },
+      {
+        name: "non-executable codemap file",
+        pathOf: (dir, empty) => `${join(dir, "bin")}${delimiter}${empty}`,
+      },
     ];
     for (const c of cases) {
       const dir = mkdtempSync(join(tmpdir(), "codemap-313-proj-"));
@@ -229,6 +250,10 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         const localBin = join(dir, "node_modules", ".bin");
         mkdirSync(localBin, { recursive: true });
         writeFileSync(join(localBin, "codemap"), "#!/bin/sh\nexit 0\n");
+        // Bare `codemap` file, not executable: counts neither on POSIX
+        // (no X_OK) nor on Windows (only .exe/.cmd/.bat count).
+        mkdirSync(join(dir, "bin"), { recursive: true });
+        writeFileSync(join(dir, "bin", "codemap"), "#!/bin/sh\nexit 0\n");
         mkdirSync(join(empty, "folderbin", "codemap"), { recursive: true });
         const r = runCli(dir, home, c.pathOf(dir, empty), [
           "--agent",
@@ -240,7 +265,7 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         ]);
         expect(r.status, `${c.name}: ${r.stderr}`).toBe(0);
         expect(`${r.stdout}${r.stderr}`, c.name).toContain(
-          "codemap not found on PATH",
+          "no codemap on PATH",
         );
         expect(readMcpServers(dir).codemap.command).toBe("codemap");
       } finally {
@@ -248,6 +273,58 @@ describe("agents init --mcp-invocation (real CLI)", () => {
         await removeTree(home);
         await removeTree(empty);
       }
+    }
+  }, 120_000);
+
+  it("a codemap in BERRY_BIN_FOLDER does not count as global", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-313-proj-"));
+    const home = mkdtempSync(join(tmpdir(), "codemap-313-home-"));
+    const emptyBin = mkdtempSync(join(tmpdir(), "codemap-313-bin-"));
+    try {
+      const bin = makeShimBin(dir);
+      const r = runCli(
+        dir,
+        home,
+        `${bin}${delimiter}${emptyBin}`,
+        [
+          "--agent",
+          "claude-code",
+          "--mcp",
+          "--write",
+          "--mcp-invocation",
+          "global",
+        ],
+        { BERRY_BIN_FOLDER: bin },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(`${r.stdout}${r.stderr}`).toContain("no codemap on PATH");
+    } finally {
+      await removeTree(dir);
+      await removeTree(home);
+      await removeTree(emptyBin);
+    }
+  });
+
+  it("print mode without codemap on PATH warns without claiming a write", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-313-proj-"));
+    const home = mkdtempSync(join(tmpdir(), "codemap-313-home-"));
+    const emptyBin = mkdtempSync(join(tmpdir(), "codemap-313-bin-"));
+    try {
+      const r = runCli(dir, home, emptyBin, [
+        "--agent",
+        "claude-code",
+        "--mcp",
+        "--mcp-invocation",
+        "global",
+      ]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("no codemap on PATH");
+      expect(r.stdout).not.toContain("writing the global");
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
+    } finally {
+      await removeTree(dir);
+      await removeTree(home);
+      await removeTree(emptyBin);
     }
   });
 

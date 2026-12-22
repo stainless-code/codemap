@@ -1,5 +1,11 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { delimiter, dirname, join, resolve, sep } from "node:path";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import { resolveCommand } from "package-manager-detector/commands";
 import { detect } from "package-manager-detector/detect";
@@ -161,16 +167,32 @@ function isInsideNodeModulesBin(absDir: string): boolean {
 function hasGlobalCodemapOnPath(): boolean {
   const names =
     process.platform === "win32"
-      ? ["codemap.exe", "codemap.cmd", "codemap.bat", "codemap"]
+      ? ["codemap.exe", "codemap.cmd", "codemap.bat"]
       : ["codemap"];
+  // Yarn 2+ (`yarn dlx`, scripts) puts its binary folder on PATH — a wrapper
+  // there is not a global install. Relative PATH entries are local too.
+  const berryRaw = (process.env.BERRY_BIN_FOLDER ?? "").replace(/^"|"$/g, "");
+  const berryAbs = berryRaw === "" ? undefined : resolve(berryRaw);
+  const samePath = (a: string, b: string): boolean =>
+    process.platform === "win32"
+      ? a.toLowerCase() === b.toLowerCase()
+      : a === b;
   for (const rawDir of (process.env.PATH ?? "").split(delimiter)) {
     const dir = rawDir.replace(/^"|"$/g, "");
-    if (dir === "") continue;
+    if (dir === "" || !isAbsolute(dir)) continue;
     const absDir = resolve(dir);
+    if (berryAbs !== undefined && samePath(absDir, berryAbs)) continue;
     if (isInsideNodeModulesBin(absDir)) continue;
     for (const name of names) {
+      const candidate = join(absDir, name);
       try {
-        if (statSync(join(absDir, name)).isFile()) return true;
+        if (!statSync(candidate).isFile()) continue;
+        // "Found" means it can run: executable bit off Windows; on Windows
+        // only the .exe/.cmd/.bat names above count, never a bare file.
+        if (process.platform !== "win32") {
+          accessSync(candidate, constants.X_OK);
+        }
+        return true;
       } catch {
         continue;
       }
