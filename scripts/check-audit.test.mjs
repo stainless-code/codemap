@@ -201,6 +201,9 @@ describe("check-audit", () => {
     expect(satisfies("4.1.11", "<4.6.6")).toBe(true);
     expect(satisfies("4.2.1", ">=4.0.0 <4.2.3")).toBe(true);
     expect(satisfies("4.2.3", ">=4.0.0 <4.2.3")).toBe(false);
+    expect(satisfies("4.2.1", ">= 4.0.0 < 4.2.3")).toBe(true);
+    expect(satisfies("4.2.3", ">= 4.0.0 < 4.2.3")).toBe(false);
+    expect(satisfies("4.2.3", "*")).toBe(true);
   });
 
   // Round-1 fail-closed tests (issue #290): each fails on the old script.
@@ -654,8 +657,18 @@ describe("check-audit CLI", () => {
     cli("--lock", lock, "--audit-json", report(pkg, id, range));
 
   it("an allowlisted advisory needs a readable version range", () => {
-    expect(check("d", DOCS_ID, "<2.0.0").status).toBe(0);
-    for (const range of [undefined, "", "garbage", "<2.0.0 ||", "<2.0.0-01"]) {
+    for (const range of ["<2.0.0", "*", ">= 1.0.0 < 2.0.0"]) {
+      expect(check("d", DOCS_ID, range).status).toBe(0);
+    }
+    for (const range of [
+      undefined,
+      "",
+      "garbage",
+      "<2.0.0 ||",
+      "<2.0.0-01",
+      "<02.0.0",
+      ">= ",
+    ]) {
       const run = check("d", DOCS_ID, range);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain(

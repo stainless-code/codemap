@@ -32,9 +32,10 @@ export function isValidDateString(s) {
   return d.toISOString().slice(0, 10) === s;
 }
 
+const CORE_ID = String.raw`(0|[1-9]\d{0,8})`;
 const PRERELEASE_ID = String.raw`(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)`;
 const COMPARATOR_RE = new RegExp(
-  String.raw`^(>=|<=|>|<|==|=)?\d{1,9}(\.\d{1,9}){0,2}(-${PRERELEASE_ID}(\.${PRERELEASE_ID})*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`,
+  String.raw`^(>=|<=|>|<|==|=)?${CORE_ID}(\.${CORE_ID}){0,2}(-${PRERELEASE_ID}(\.${PRERELEASE_ID})*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`,
 );
 
 /**
@@ -46,14 +47,27 @@ function isPlainObject(value) {
 }
 
 /**
+ * `>= 1.0.0` and `>=1.0.0` mean the same.
+ * @param {string} range
+ * @returns {string}
+ */
+function normalizeRange(range) {
+  return range.trim().replace(/([<>=])\s+(?=\d)/g, "$1");
+}
+
+/**
  * @param {string} range
  * @returns {boolean}
  */
 function isReadableRange(range) {
-  return range.split("||").every((branch) => {
-    const tokens = branch.trim().split(/\s+/);
-    return tokens.every((tok) => COMPARATOR_RE.test(tok));
-  });
+  return normalizeRange(range)
+    .split("||")
+    .every((branch) => {
+      const tokens = branch.trim().split(/\s+/);
+      return (
+        branch.trim() === "*" || tokens.every((tok) => COMPARATOR_RE.test(tok))
+      );
+    });
 }
 
 /**
@@ -68,7 +82,7 @@ function isReadableRange(range) {
 export function satisfies(version, range) {
   if (typeof version !== "string" || typeof range !== "string") return true;
   const v = version.trim();
-  const r = range.trim();
+  const r = normalizeRange(range);
   if (v === "" || !isReadableRange(r)) return true;
   if (v.includes("-") || v.includes("+")) return true;
   if (!/^\d{1,9}(\.\d{1,9}){2}$/.test(v)) return true;
