@@ -137,9 +137,7 @@ function prepareRepository(name: string): Repository {
 }
 
 function prepareBuild(spec: string): Build {
-  if (existsSync(spec)) {
-    return { name: relative(process.cwd(), spec), entry: resolve(spec) };
-  }
+  if (existsSync(spec)) return { name: spec, entry: resolve(spec) };
   if (!/^\d+\.\d+\.\d+/.test(spec)) {
     usageError(`No file ${spec}. Run \`bun run build\` first?`);
   }
@@ -352,15 +350,22 @@ function printTable(runs: Run[], builds: Build[]): void {
   if (sides.every((side) => side.length === 0)) return;
 
   const compare = builds.length === 2;
+  if (compare) {
+    console.log(`Before: ${builds[0]!.name}\nAfter: ${builds[1]!.name}`);
+  }
   const row = (cells: string[]) => console.log(`| ${cells.join(" | ")} |`);
   const header = [
     "Phase",
-    ...builds.flatMap(({ name }) =>
-      compare
-        ? [`Time, ${name}`, `Peak memory, ${name}`]
-        : ["Time", "Peak memory"],
-    ),
-    ...(compare ? ["Time change", "Memory change"] : []),
+    ...(compare
+      ? [
+          "Time before",
+          "Peak memory before",
+          "Time after",
+          "Peak memory after",
+          "Time change",
+          "Memory change",
+        ]
+      : ["Time", "Peak memory"]),
   ];
   row(header);
   row(header.map((_, index) => (index === 0 ? "---" : "---:")));
@@ -427,7 +432,9 @@ async function main(): Promise<void> {
     values["max-load"] === undefined
       ? Infinity
       : positive("max-load", values["max-load"]);
-  const specs = values.build ?? [join(REPO_ROOT, "dist/index.mjs")];
+  const specs = values.build ?? [
+    relative(process.cwd(), join(REPO_ROOT, "dist/index.mjs")),
+  ];
   if (specs.length > 2 || new Set(specs).size !== specs.length) {
     usageError("Give one --build, or two different ones.");
   }

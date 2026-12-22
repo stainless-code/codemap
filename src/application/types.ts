@@ -36,7 +36,7 @@ export interface IndexTableStats extends Record<string, number> {
 }
 
 /**
- * Optional per-phase timing breakdown emitted when `--performance` is set.
+ * Time and peak memory of each phase, emitted when `--performance` is set.
  * Top-10 slowest files are surfaced for quick triage of pathological inputs
  * (giant generated files, regex-heavy fixtures, etc.).
  */

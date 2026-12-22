@@ -295,8 +295,9 @@ export interface RunIndexOptions {
    */
   quiet?: boolean;
   /**
-   * Emits a per-phase timing breakdown. Full rebuilds also include the ten
-   * slowest files. Off by default — wired by the CLI's `--performance` flag.
+   * Prints the time and peak memory of each phase. Full rebuilds also include
+   * the ten slowest files. Off by default — wired by the CLI's `--performance`
+   * flag.
    */
   performance?: boolean;
   /**

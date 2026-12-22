@@ -10,6 +10,7 @@
 | **Measure SQL vs glob+read+regex** after an index exists — `src/benchmark.ts`, scenarios, fixtures                                                       | [§ The benchmark script](#the-benchmark-script)                                  |
 | **Compare `codemap query` table vs `--json` stdout** (lines/bytes) on an existing index                                                                  | [§ Query stdout (`benchmark:query`)](#query-stdout-table-vs-json-benchmarkquery) |
 | **Guardrail full-rebuild per-phase walls against a base commit** (local + weekly scheduled)                                                              | [§ Perf baseline (regression guardrail)](#perf-baseline-regression-guardrail)    |
+| **Measure time and peak memory of a full index** on six repositories, or compare two builds of codemap                                                   | [§ Full index of six repositories](#full-index-of-six-repositories)              |
 | **A/B agent eval** — probe, live MCP, and log comparison on fixed probes                                                                                 | [§ Agent eval harness](#agent-eval-harness)                                      |
 
 ---
@@ -223,14 +224,72 @@ Measured on a 12-core Apple M2 Pro (arm64), macOS 15.8.1, with Node 24.22.3 for 
 
 The bindings phase fell by 3 ms and the index run total fell by 5 ms. The bindings timer starts after scope expansion, so the index total also captures the change in scope discovery. The end-to-end ranges overlap. That measurement includes process startup, change discovery, churn ingestion, and reporting.
 
+## Full index of six repositories
+
+[`scripts/measure-full-index.ts`](../scripts/measure-full-index.ts) makes full indexes of real repositories, from small to huge, and prints the time and peak memory of each phase, the total and the size of the index. It runs a built codemap with Node.
+
+```bash
+bun run build
+bun run measure                          # all six, 3 runs each
+bun run measure vscode --runs 5          # one of them
+bun run measure ~/code/my-app            # any folder
+bun run measure cal.com --build 0.12.0 --build dist/index.mjs   # compare two builds
+```
+
+- **Repositories:** the script pins codemap, typescript-eslint, cal.com, webpack, n8n and vscode to a commit each, and fetches them on first use.
+- **Builds:** a built `dist/index.mjs` or a version from npm. With two, the one that goes first alternates.
+- **Output:** a Markdown table for each repository with the median, and the lowest and highest value in brackets. In a single run the phases add up to the total exactly; medians can differ a little. `--out <file>` chooses where the JSON with every run goes.
+- **Total** is the time from the start of the process to its end. `other` is what no phase covers, for example the start of Node and closing the database.
+- **Memory** is the resident memory of codemap and its child processes together, sampled every 100 ms. Worker threads are part of the main process. Memory that two processes share is counted twice, and a peak shorter than 100 ms can be missed.
+- **Older builds:** up to 0.12.0 the report has no memory and fewer phases. The peak of the whole run is still measured, from outside, and the missing phases are in `other`.
+- **A run that fails** is listed with its reason and phase, for example `out of memory, phase: insert`, and the command ends with exit code 1. Builds up to 0.12.0 can't name the phase.
+- **Shared machine:** `--max-load 10` waits before each run until the load average is below 10. The JSON has the load at the start of each run.
+- **Disk:** clones and indexes need about 10 GB in `codemap-measure` in the temporary folder. The index is deleted after each run; delete the rest yourself.
+
+**`churn` is not realistic here.** The clones have one commit, so Git reports every file as added once. In a clone with its full history this phase reads all commits and takes longer.
+
+### Codemap 0.12.0
+
+Version 0.12.0 from npm, measured on 2026-12-22 on an Apple M4 Max (16 cores, 64 GB), macOS 27.2.1, Node 24.22.3 with its default heap. Three runs, median (lowest–highest); 1 GB is 1024³ bytes. The machine was shared: the load average before each run was between 6 and 10, and codemap ran with `nice -n 15`. A quiet machine is faster.
+
+| Repository        | Commit     |   Files |            Total time |         Peak memory | Index size |
+| ----------------- | ---------- | ------: | --------------------: | ------------------: | ---------: |
+| codemap           | `8f70d766` |     997 |       2.4 s (2.3–2.5) | 0.94 GB (0.94–0.96) |    0.09 GB |
+| typescript-eslint | `6a7b0eaa` |   3,447 |       2.4 s (2.3–3.2) | 0.86 GB (0.86–0.91) |    0.09 GB |
+| cal.com           | `ae027bb7` |   6,105 |    11.7 s (11.6–12.4) | 2.01 GB (2.00–2.05) |    0.46 GB |
+| webpack           | `f3700496` | 110,479 |    33.1 s (32.1–34.9) | 2.30 GB (2.29–2.32) |    0.77 GB |
+| n8n               | `0240373f` |  36,085 |   97.3 s (95.6–115.4) | 3.87 GB (3.85–3.87) |    4.98 GB |
+| vscode            | `374cee6a` |  18,919 | 127.3 s (119.8–138.6) | 6.37 GB (6.23–6.39) |    6.33 GB |
+
+Version 0.12.0 can't report the memory of a phase. The next table is from the first build that can, which indexes with the same code as 0.12.0, in runs that alternated with those above: median time / median peak memory.
+
+| Phase              |        codemap | typescript-eslint |         cal.com |         webpack |             n8n |           vscode |
+| ------------------ | -------------: | ----------------: | --------------: | --------------: | --------------: | ---------------: |
+| `collect`          | 0.0 s / 0.1 GB |    0.1 s / 0.1 GB |  0.1 s / 0.1 GB |  2.7 s / 0.3 GB |  0.5 s / 0.1 GB |   0.3 s / 0.1 GB |
+| `parse`            | 0.5 s / 0.8 GB |    0.3 s / 0.9 GB |  1.5 s / 2.1 GB |  6.9 s / 2.3 GB |  5.8 s / 3.9 GB |   7.8 s / 6.5 GB |
+| `insert`           | 0.5 s / 1.0 GB |    0.6 s / 0.9 GB |  2.9 s / 2.1 GB |  9.9 s / 2.3 GB | 23.0 s / 3.9 GB |  25.7 s / 6.4 GB |
+| `index_create`     | 0.4 s / 1.0 GB |    0.3 s / 0.9 GB |  2.1 s / 2.1 GB |  3.2 s / 1.6 GB | 26.7 s / 3.3 GB |  36.2 s / 5.8 GB |
+| `bindings`         | 0.3 s / 0.9 GB |    0.2 s / 0.8 GB |  2.6 s / 1.8 GB |  2.2 s / 1.3 GB | 11.9 s / 3.4 GB |  16.7 s / 5.4 GB |
+| `module_cycles`    | 0.0 s / 0.9 GB |    0.0 s / 0.8 GB |  0.0 s / 1.8 GB |  0.0 s / 1.3 GB |  0.1 s / 3.4 GB |   0.1 s / 5.4 GB |
+| `re_export_chains` | 0.0 s / 0.9 GB |    0.0 s / 0.8 GB |  0.0 s / 1.8 GB |  0.0 s / 1.3 GB |  0.1 s / 3.4 GB |   0.0 s / 5.4 GB |
+| `heritage`         | 0.0 s / 0.9 GB |    0.0 s / 0.8 GB |  0.2 s / 1.8 GB |  0.4 s / 1.3 GB |  4.4 s / 3.5 GB |   6.2 s / 5.4 GB |
+| `calls`            | 0.2 s / 0.9 GB |    0.2 s / 0.8 GB |  1.0 s / 1.8 GB |  1.4 s / 1.4 GB | 11.8 s / 3.6 GB |  12.6 s / 5.4 GB |
+| `churn`            | 0.1 s / 0.9 GB |    0.1 s / 0.8 GB |  0.3 s / 2.0 GB |  2.9 s / 1.6 GB |  1.1 s / 3.7 GB |   0.9 s / 5.5 GB |
+| `stats`            | 0.0 s / 0.9 GB |    0.0 s / 0.8 GB |  0.1 s / 2.0 GB |  0.1 s / 1.4 GB |  1.4 s / 3.6 GB |   2.0 s / 5.3 GB |
+| `commit`           | 0.1 s / 0.9 GB |    0.1 s / 0.8 GB |  0.6 s / 1.9 GB |  0.9 s / 1.4 GB |  7.6 s / 3.6 GB |   9.5 s / 5.3 GB |
+| `other`            | 0.2 s / 1.0 GB |    0.3 s / 0.9 GB |  0.4 s / 2.1 GB |  1.8 s / 2.3 GB |  2.7 s / 3.9 GB |   2.9 s / 6.3 GB |
+| **Total**          | 2.4 s / 1.0 GB |    2.4 s / 0.9 GB | 11.9 s / 2.1 GB | 32.5 s / 2.3 GB | 97.6 s / 3.9 GB | 121.0 s / 6.5 GB |
+
+Run both again with `nice -n 15 bun run measure --max-load 10 --build 0.12.0 --build dist/index.mjs`.
+
 ## Perf baseline (regression guardrail)
 
 Independent of the consumer-facing scenarios above, the repo carries a **per-phase wall guardrail**. It times the current code against a base commit on the same machine. Wired during the [perf-triangulation rollout](./plans/perf-triangulation-rollout.md#what-shipped).
 
 ### Mechanism
 
-1. `bun src/index.ts --full --performance` populates [`IndexPerformanceReport`](../src/application/types.ts) with `collect_ms` / `parse_ms` / `insert_ms` / `index_create_ms` / `bindings_ms` / `module_cycles_ms` / `re_export_chains_ms` / `heritage_ms` / `clones_ms` / `total_ms`, plus post-index **`churn_ms`** (git churn ingest; patched after `indexFiles` completes).
-2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` as well dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only). A run with nothing to index writes zeros for every phase except `churn_ms`.
+1. `bun src/index.ts --full --performance` populates [`IndexPerformanceReport`](../src/application/types.ts) with `collect_ms` / `parse_ms` / `insert_ms` / `index_create_ms` / `bindings_ms` / `module_cycles_ms` / `re_export_chains_ms` / `heritage_ms` / `clones_ms` / `total_ms`, **`churn_ms`** (git churn ingest), and the time and peak memory of all other phases.
+2. Setting `CODEMAP_PERFORMANCE_JSON=<path>` as well dumps that report as JSON to `<path>` after the run (no CLI flag added; env-var only). A run with nothing to index writes zeros for the phases that did not run.
 3. [`scripts/check-perf-baseline.ts`](../scripts/check-perf-baseline.ts) (alias `bun run check:perf-baseline`) checks out the commit named in `fixtures/benchmark/perf-baseline.json` into a temporary git worktree and installs its dependencies (through `sfw` when it is on `PATH`). It then indexes that one tree with the base code and with your working copy, `CODEMAP_PERF_RUNS`× each, alternating which goes first. Last, it runs the current code the same number of times with nothing changed, and with clones off and on in fresh state directories. Your own `.codemap/` index is not touched.
 4. It takes the **fastest** run of each side for `collect_ms`, `parse_ms`, `insert_ms`, `index_create_ms`, `bindings_ms`, `churn_ms` and `total_ms`. A phase fails when it is more than 25% **and** more than 10ms slower than the base. `total_ms` also covers work that has no row of its own, such as call resolution.
 5. The clone rows compare **ratios**, not absolute times: `clones_time_ratio` is the median clones-on `total_ms` divided by the median clones-off `total_ms`, and `clones_db_ratio` is the median clones-on database size divided by the median clones-off database size. Each fails above its limit: 1.4× (40% slower or 40% larger), with `CODEMAP_PERF_CLONES_TIME_RATIO_MAX` / `CODEMAP_PERF_CLONES_DB_RATIO_MAX` to override. It also fails when any clones-on run has `clones_ms` 0 (the pass did not run) or when any clones run has no database file (size 0). The ratio uses medians so one stalled run cannot fail it; the absolute phase rows still use the fastest run.
