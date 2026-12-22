@@ -180,8 +180,8 @@ export function extractFileData(
 
   // Plain-JS extensions often carry JSX (React/React Native codebases):
   // the "js" grammar rejects it, so retry as JSX. When both parses fail,
-  // keep the one that gets further (later first error, then fewer errors,
-  // then JSX) so the diagnostic points at the real error, not the JSX tag.
+  // keep the one that gets further (later first error, then fewer errors),
+  // so the diagnostic points at the real error, not the JSX tag.
   let result = parseSync(filePath, source, { lang, preserveParens: false });
   let usedJsx = lang === "jsx" || lang === "tsx";
   if (lang === "js" && result.errors.length > 0) {
@@ -196,7 +196,7 @@ export function extractFileData(
     const keepJsx =
       jsxResult.errors.length === 0 ||
       jsxAt > jsAt ||
-      (jsxAt === jsAt && jsxResult.errors.length <= result.errors.length);
+      (jsxAt === jsAt && jsxResult.errors.length < result.errors.length);
     if (keepJsx) {
       result = jsxResult;
       usedJsx = true;

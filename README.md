@@ -49,6 +49,7 @@ Pin a version with `CODEMAP_VERSION=0.12.0` on `sh`, after the pipe (`curl -fsSL
 The npm package `codemap` and the Homebrew formula `codemap` without the `stainless-code` prefix are other projects.
 
 **Engines:** Node **`>=22.14.0`** and/or Bun **`>=1.0.31`**. The Homebrew formula installs Node as a dependency.
+
 ---
 
 ## CLI

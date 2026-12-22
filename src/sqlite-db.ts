@@ -10,8 +10,8 @@ import { hasMultipleStatements } from "./sqlite-statements";
 const require = createRequire(import.meta.url);
 
 /**
- * Node 22.12 and 22.13 segfault when better-sqlite3's native module loads
- * (verified through the latest 13.2.0), so the package needs Node >=22.14.0.
+ * Node before 22.14, and 23.0 to 23.5, segfault when better-sqlite3's native
+ * module loads (verified through the latest 13.2.0).
  * Bun loads `bun:sqlite` instead and is unaffected.
  */
 export function unsupportedNodeMessage(
@@ -22,9 +22,10 @@ export function unsupportedNodeMessage(
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (m === null) return null;
   const [major, minor] = [m[1], m[2]].map(Number);
-  const tooOld = major < 22 || (major === 22 && minor < 14);
+  const tooOld =
+    major < 22 || (major === 22 && minor < 14) || (major === 23 && minor < 6);
   if (!tooOld) return null;
-  return `codemap needs Node >=22.14.0 (found ${version}) — Node 22.12 and 22.13 crash its SQLite module; upgrade Node or run with Bun.`;
+  return `codemap needs Node >=22.14.0, or >=23.6.0 on Node 23 (found ${version}): its SQLite module crashes on older versions. Upgrade Node or run with Bun.`;
 }
 
 /** Throw the one-line version error instead of segfaulting in the loader. */

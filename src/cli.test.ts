@@ -769,12 +769,14 @@ describe("unsupported Node versions (better-sqlite3 segfaults on 22.12/22.13)", 
     expect(unsupportedNodeMessage("22.12.0", false)).toContain("22.14.0");
     expect(unsupportedNodeMessage("22.13.1", false)).toContain("22.13.1");
     expect(unsupportedNodeMessage("20.19.0", false)).not.toBeNull();
+    expect(unsupportedNodeMessage("23.5.0", false)).toContain("23.6.0");
+    expect(unsupportedNodeMessage("23.6.0", false)).toBeNull();
     expect(unsupportedNodeMessage("22.14.0", false)).toBeNull();
     expect(unsupportedNodeMessage("22.24.0", false)).toBeNull();
     expect(unsupportedNodeMessage("24.22.3", false)).toBeNull();
     expect(unsupportedNodeMessage("22.12.0", true)).toBeNull();
     expect(() => assertSupportedNode("22.13.0", false)).toThrow(
-      "codemap needs Node >=22.14.0 (found 22.13.0)",
+      "codemap needs Node >=22.14.0, or >=23.6.0 on Node 23 (found 22.13.0)",
     );
     expect(() => assertSupportedNode("22.14.0", false)).not.toThrow();
     expect(() => assertSupportedNode("22.12.0", true)).not.toThrow();
@@ -929,9 +931,22 @@ describe("JSX in .js files and unreadable files (real CLI)", () => {
         expect(fullLocked.stderr).toContain(
           "Warning: 1 file(s) could not be read (permission denied): locked.ts",
         );
+        expect(fullLocked.stdout + fullLocked.stderr).not.toContain(
+          "parse failure",
+        );
         expect(
           count("SELECT COUNT(*) AS n FROM files WHERE path = 'locked.ts'"),
         ).toBe(0);
+        expect(
+          count(
+            "SELECT COUNT(*) AS n FROM dependencies WHERE to_path = 'locked.ts'",
+          ),
+        ).toBe(0);
+        const filesLocked = runCliInProject(dir, home, [
+          "--files",
+          "locked.ts",
+        ]);
+        expect(filesLocked.stderr).toContain("could not be read");
         chmodSync(locked, 0o644);
         const fullHeal = runCliInProject(dir, home, ["--full"]);
         expect(fullHeal.status, fullHeal.stderr).toBe(0);

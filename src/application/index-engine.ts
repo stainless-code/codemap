@@ -647,13 +647,7 @@ export function warnUnreadableFiles(failures: readonly UnreadableFile[]): void {
 function countParseFailures(results: readonly ParsedFile[]): number {
   let failures = 0;
   for (const parsed of results) {
-    if (
-      parsed.error &&
-      parsed.readError !== undefined &&
-      isVanishedReadError(parsed.readError)
-    ) {
-      continue;
-    }
+    if (parsed.readError !== undefined) continue;
     if (parsed.error || parsed.parseError || parsed.parseErrors?.length)
       failures++;
   }
@@ -1125,6 +1119,9 @@ export async function indexFiles(
         .sort((a, b) => b.parse_ms - a.parse_ms)
         .slice(0, 10);
     }
+    for (const parsed of results) {
+      if (parsed.error) indexedPaths.delete(parsed.relPath);
+    }
     const insertStart = performance.now();
     indexed = insertParsedResults(db, results, indexedPaths, context);
     insertMs = performance.now() - insertStart;
@@ -1134,6 +1131,7 @@ export async function indexFiles(
     const sourceCache = options?.sourceCache;
     const toParse: string[] = [];
     const readFailed: string[] = [];
+    const unreadable: UnreadableFile[] = [];
 
     const rejectedIndexedPaths = rejectedFilePaths.filter((path) =>
       existingHashes.has(path),
@@ -1148,8 +1146,12 @@ export async function indexFiles(
       } else {
         try {
           hash = hashContent(readFileSync(absPath, "utf-8"));
-        } catch {
+        } catch (err) {
           readFailed.push(relPath);
+          const reason = err instanceof Error ? err.message : String(err);
+          if (isUnreadableReason(reason)) {
+            unreadable.push({ file_path: relPath, reason });
+          }
           continue;
         }
       }
@@ -1160,6 +1162,8 @@ export async function indexFiles(
         toParse.push(relPath);
       }
     }
+
+    warnUnreadableFiles(unreadable);
 
     const parseStart = performance.now();
     const parsedResults = await parseFilesParallel(toParse, config);
