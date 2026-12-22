@@ -93,7 +93,7 @@ export function everydayJobs(options: {
       },
     });
     if (result.status !== 0) {
-      throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+      throw new JobFailure(`git ${args[0]} failed`, result.stderr);
     }
     return result.stdout;
   };
@@ -196,7 +196,8 @@ export function everydayJobs(options: {
     const pid = transport.pid;
     const memory = pid === null ? undefined : watchMemory(pid);
     stopProcess = () => {
-      if (pid !== null) process.kill(pid, "SIGKILL");
+      // SIGTERM: the server also ends the child that builds its index.
+      if (pid !== null) process.kill(pid, "SIGTERM");
     };
     const call = async (tool: string, args: object) => {
       const result = await client.callTool({
@@ -358,7 +359,11 @@ export function everydayJobs(options: {
 
   return {
     stop(): void {
-      stopProcess();
+      try {
+        stopProcess();
+      } catch {
+        // It has ended by itself.
+      }
       cleanClone();
     },
     async run(): Promise<EverydayResult> {
