@@ -18,7 +18,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { resolveCodemapConfig } from "../config";
-import { initCodemap } from "../runtime";
+import { configureResolver } from "../resolver";
+import { getProjectRoot, getTsconfigPath, initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import type { DecisionSurfaceDocument } from "./decision-surface";
 import { handleRequest } from "./http-server";
@@ -1373,6 +1374,7 @@ describe("decision_surface -> verify on a cold index", () => {
     // No CLI seed: no index exists, and nothing indexes the project before
     // the first tool call — auto-index must build what the calls need.
     initCodemap(resolveCodemapConfig(root, undefined));
+    configureResolver(getProjectRoot(), getTsconfigPath());
     _resetRecipesCacheForTests();
 
     const { client, server } = await makeMcpClient(root);
