@@ -226,29 +226,6 @@ function loadChurnPayload(
 }
 
 /**
- * Paths a configured `churn.file` payload would contribute as derived `config`
- * rows for `indexedPaths` — the read-only half of the config ingest, so a
- * legacy-upgrade gate can ask what the refresh would write without writing it.
- *
- * Empty when the file cannot be loaded or parsed, or when no row matches an
- * indexed path: the cases where the config branch writes no derived row either.
- */
-export function previewConfigChurnPaths(options: {
-  projectRoot: string;
-  churnFile: string | null;
-  indexedPaths: Set<string>;
-}): Set<string> {
-  if (!options.churnFile) return new Set();
-  const loaded = loadChurnPayload(options.projectRoot, options.churnFile);
-  if (!loaded.ok) return new Set();
-  return new Set(
-    loaded.normalized
-      .map((r) => r.file_path)
-      .filter((path) => options.indexedPaths.has(path)),
-  );
-}
-
-/**
  * Load churn rows from JSON and write them to `file_churn` (indexed paths only).
  *
  * `manual: true` (CLI `codemap ingest-churn`, MCP/HTTP `ingest_churn`) also
