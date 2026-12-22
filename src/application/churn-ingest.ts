@@ -272,13 +272,13 @@ export function churnConfigFingerprint(
   return `${halfLifeDays}|${since ?? ""}`;
 }
 
+/** `head` is from before the log: a commit in the meantime counts as new. */
 function stampChurnMeta(
   db: CodemapDatabase,
-  projectRoot: string,
+  head: string | null,
   halfLifeDays: number,
   since: string | null,
 ): void {
-  const head = resolveGitHead(projectRoot);
   if (head) setMeta(db, META_CHURN_INDEXED_COMMIT, head);
   setMeta(
     db,
@@ -388,6 +388,8 @@ function runGitLog(
       // A log of a few paths can't tell a rename from a new file. All logs have
       // to count it the same way.
       "--no-renames",
+      // Without it Git skips the side of a merge that ended with the same files.
+      "--full-history",
       ...args,
       // Windows allows 32,767 characters in a command.
       "--stdin",
@@ -469,6 +471,8 @@ export function ingestFileChurnFromGit(
     quiet?: boolean;
     /** When set, only these indexed paths are recomputed (merge, not full replace). */
     scopePaths?: string[];
+    /** The commit that `scopePaths` was made for. */
+    head?: string | null;
     /**
      * The refresh this call belongs to. Only `full` recomputed every derived
      * row, so only `full` may clear them (see the not-a-repository branch).
@@ -547,6 +551,7 @@ export function ingestFileChurnFromGit(
   const gitRoot = resolveRealPath(gitRootRaw);
   const projectPrefix = toPosix(relative(gitRoot, projectRoot));
 
+  const head = options.head ?? resolveGitHead(projectRoot);
   const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
   const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
   const log = runGitNumstatLog(
@@ -599,7 +604,7 @@ export function ingestFileChurnFromGit(
       `[churn] file_churn ${merge ? "merged" : "populated"}: ${rows.length} files (${rowCount} total)`,
     );
   }
-  stampChurnMeta(db, projectRoot, halfLife, since);
+  stampChurnMeta(db, head, halfLife, since);
   return finish({ ok: true, rowCount });
 }
 
@@ -700,7 +705,7 @@ export function refreshFileChurn(
   const storedFp = getMeta(db, META_CHURN_CONFIG_FINGERPRINT);
   if (mode === "deletions" && (storedFp === undefined || storedFp === fp)) {
     const rowCount = countFileChurn(db);
-    stampChurnMeta(db, projectRoot, halfLifeDays, since ?? null);
+    stampChurnMeta(db, head, halfLifeDays, since ?? null);
     return {
       ok: true,
       rowCount,
@@ -716,6 +721,7 @@ export function refreshFileChurn(
     churnFile: configChurnFile,
     quiet,
     mode,
+    head,
   };
 
   if (
@@ -740,7 +746,7 @@ export function refreshFileChurn(
       if (scopePaths.length > 0) {
         return finish(ingestFileChurnFromGit(db, { ...base, scopePaths }));
       }
-      stampChurnMeta(db, projectRoot, halfLifeDays, since ?? null);
+      stampChurnMeta(db, head, halfLifeDays, since ?? null);
       return finish({
         ok: true,
         rowCount: countFileChurn(db),

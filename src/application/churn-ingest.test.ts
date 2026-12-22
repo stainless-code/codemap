@@ -573,6 +573,19 @@ describe("refreshFileChurn", () => {
             git(["merge", "-q", "-s", "ours", "-m", "merge", "@{-1}"]);
           },
           "a dropped commit": () => git(["reset", "-q", "--hard", "HEAD~1"]),
+          "the same change on both sides of a merge": () => {
+            git(["checkout", "-q", "-b", "side"]);
+            write("src/a.ts", "same;\n");
+            write("src/b.ts", "side;\n");
+            commitAll("side");
+            git(["checkout", "-q", "-"]);
+            write("src/a.ts", "same;\n");
+            write("src/[id]/c.ts", "main;\n");
+            commitAll("main");
+          },
+          "their merge": () => {
+            git(["merge", "-q", "-m", "merge", "side"]);
+          },
           "no commit": () => {},
         };
         for (const [step, run] of Object.entries(steps)) {
