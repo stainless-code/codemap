@@ -155,9 +155,11 @@ function runMcpOnArm(
   prompt: string,
   sql: string,
   bindValues: ResolvedRecipeParamValue[],
+  recipeId?: string,
+  root?: string,
 ): ArmRunMetrics {
   const t0 = performance.now();
-  const rows = queryRows(sql, bindValues) as unknown[];
+  const rows = queryRows(sql, bindValues, { recipeId, root }) as unknown[];
   const wallMs = performance.now() - t0;
   const toolSequence = ["query"];
   return {
@@ -214,7 +216,7 @@ export function runProbeOnce(
     mcpOn = runLiveMcpArm(golden, fixtureRoot, prompt);
   } else {
     const { sql, bindValues } = resolveGoldenQuery(golden);
-    mcpOn = runMcpOnArm(prompt, sql, bindValues);
+    mcpOn = runMcpOnArm(prompt, sql, bindValues, golden.recipe, fixtureRoot);
   }
   const mcpOff = runMcpOffArm(prompt, probe);
   return {

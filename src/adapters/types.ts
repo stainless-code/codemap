@@ -18,6 +18,8 @@ export interface ParseContext {
    * Default off — no tokenisation, no `clone_token_streams` rows.
    */
   collectCloneTokens?: boolean;
+  /** Capture import span + specifier columns for edit recipes. */
+  captureEditPositions?: boolean;
 }
 
 /**

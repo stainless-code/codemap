@@ -152,7 +152,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `boundary-violations`           | Import edges matching a `boundaries.deny` rule in config                             |
 | `rule-violations`               | Imports and calls matching a config `rules` entry (file, line, rule, kind, match)    |
 | `untested-and-dead`             | Exported functions that look structurally dead and lack measured coverage            |
-| `stale-imports`                 | Diff-shape unused import specifiers (structural; not a formatter)                    |
+| `stale-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
 | `unused-type-members`           | Exported type members never directly imported                                        |
 | `components-touching-deprecated` | Components that hook or call `@deprecated` symbols                             |
 | `text-in-deprecated-functions`  | `@deprecated` functions in files with TODO/FIXME/HACK and low coverage               |
@@ -183,7 +183,7 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | `migrate-deprecated`   | Migrate call sites / usages of a deprecated symbol to a replacement          |
 | `migrate-import-source` | Exact-match import `source` path migration                                   |
 | `migrate-jsx-prop`     | JSX attribute name renames                                                   |
-| `add-jsdoc-deprecated` | Prepend `@deprecated` JSDoc above `export function <name>` definitions       |
+| `add-jsdoc-deprecated` | Prepend `@deprecated` JSDoc above function and generator declaration lines    |
 | `deprecated-usages`    | Rewrite the first line of an existing `@deprecated` block (docs sync)        |
 | `replace-marker-kind`  | Replace marker kind tokens on disk (e.g. `TODO` → `FIXME`)                   |
 
