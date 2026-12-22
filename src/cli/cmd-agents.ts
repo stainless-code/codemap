@@ -34,6 +34,7 @@ export type ParseAgentsInitRestResult =
       agents?: AgentsInitTarget[];
       dir?: string;
       all: boolean;
+      detect: boolean;
       linkMode?: AgentsInitLinkMode;
     }
   | { kind: "error"; message: string };
@@ -45,6 +46,7 @@ const INIT_FLAGS_NO_VALUE = new Set([
   "--mcp",
   "--write",
   "--all",
+  "--detect",
   "--git-hooks",
   "--no-git-hooks",
   "--help",
@@ -79,6 +81,7 @@ export function parseAgentsInitRest(
   let mcp: boolean | undefined;
   let write = false;
   let all = false;
+  let detect = false;
   let gitHooks: "install" | "uninstall" | undefined;
 
   for (let i = 0; i < initRest.length; i++) {
@@ -139,6 +142,7 @@ export function parseAgentsInitRest(
       else if (a === "--mcp") mcp = true;
       else if (a === "--write") write = true;
       else if (a === "--all") all = true;
+      else if (a === "--detect") detect = true;
       else if (a === "--git-hooks") gitHooks = "install";
       else if (a === "--no-git-hooks") gitHooks = "uninstall";
       continue;
@@ -174,6 +178,18 @@ export function parseAgentsInitRest(
   }
   if (interactive && all) {
     return combo("codemap: --all cannot be combined with --interactive.");
+  }
+  if (detect && targetsRaw.length > 0) {
+    return combo("codemap: --detect cannot be combined with --targets.");
+  }
+  if (detect && agentsRaw.length > 0) {
+    return combo("codemap: --detect cannot be combined with --agent.");
+  }
+  if (detect && all) {
+    return combo("codemap: --detect cannot be combined with --all.");
+  }
+  if (detect && interactive) {
+    return combo("codemap: --detect cannot be combined with --interactive.");
   }
   if (interactive && mcp === true) {
     return combo(
@@ -223,7 +239,7 @@ export function parseAgentsInitRest(
 
   if (linkMode !== undefined) {
     const explicitAll = [...(targets ?? []), ...(agents ?? [])];
-    const needLink = targetsNeedLinkMode(explicitAll) || all;
+    const needLink = targetsNeedLinkMode(explicitAll) || all || detect;
     if (!needLink) {
       const mirrorIds = "cursor, windsurf, continue, cline, amazon-q";
       const flagNames = [
@@ -249,6 +265,7 @@ export function parseAgentsInitRest(
     agents,
     dir,
     all,
+    detect,
     linkMode,
   };
 }
@@ -264,6 +281,7 @@ export interface RunAgentsInitCmdOptions {
   agents?: AgentsInitTarget[];
   dir?: string;
   all?: boolean;
+  detect?: boolean;
   linkMode?: AgentsInitLinkMode;
 }
 
@@ -301,6 +319,7 @@ export async function runAgentsInitCmd(
       agents: opts.agents,
       dir: opts.dir,
       all: opts.all,
+      detect: opts.detect,
       linkMode: opts.linkMode,
     });
   } catch (err) {
