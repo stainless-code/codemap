@@ -31,7 +31,11 @@ import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
 import { GRAPH_WARNING_MCP_PREFIX } from "./resolution-coverage";
-import { readResource, readResourceGuarded } from "./resource-handlers";
+import {
+  decodeEscapes,
+  readResource,
+  readResourceGuarded,
+} from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
 import {
   createManagedWatchSession,
@@ -680,26 +684,20 @@ function registerResources(server: McpServer): void {
     uri: URL,
     variables: { [key: string]: string | string[] },
   ) => {
-    // Template captures arrive raw (the SDK does not decode them): decode
-    // an encoded form once (`a%2Fb`, `%23hash`) and leave a raw one alone
-    // (`#hash`, a literal `%`), then re-encode for the resource reader.
-    const decodeCapture = (value: string): string => {
-      try {
-        return decodeURIComponent(value);
-      } catch {
-        return value;
-      }
-    };
-    const name = decodeCapture(
-      typeof variables.name === "string"
-        ? variables.name
-        : String(variables.name),
-    );
-    const inRaw = variables.in;
+    // The plain template also matches a query it can't split, such as `?in=`.
+    if (String(variables.name).includes("?")) {
+      return readTemplateResource(
+        uri.toString(),
+        await readResourceGuarded(uri.toString()),
+        "symbol",
+      );
+    }
+    // The SDK passes captures undecoded, and a client may send either form.
+    const name = decodeEscapes(String(variables.name));
     const inPath =
-      inRaw === undefined
+      variables.in === undefined
         ? undefined
-        : decodeCapture(typeof inRaw === "string" ? inRaw : String(inRaw));
+        : decodeEscapes(String(variables.in));
     const resourceUri =
       inPath !== undefined && inPath.length > 0
         ? `codemap://symbols/${encodeURIComponent(name)}?in=${encodeURIComponent(inPath)}`

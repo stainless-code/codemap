@@ -1608,6 +1608,10 @@ describe("MCP server — resources", () => {
           uri,
         ).toEqual(["src/routes/+page.ts"]);
       }
+      const all = await client.readResource({
+        uri: "codemap://symbols/load?in=",
+      });
+      expect(JSON.parse(readResourceText(all)).matches).toHaveLength(2);
     } finally {
       await server.close();
     }

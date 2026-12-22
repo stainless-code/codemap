@@ -454,6 +454,17 @@ export function buildSymbolLookup(
   }
 }
 
+/** Decodes each valid `%XX` run; any other `%` stays as it is. */
+export function decodeEscapes(value: string): string {
+  return value.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+}
+
 /**
  * Symbol lookup by exact name. Returns the same `{matches,
  * disambiguation?}` envelope as the `show` verb (per PR #39). Supports
@@ -470,16 +481,8 @@ function readSymbolsResource(uri: string): ResourcePayload | undefined {
     return undefined;
   }
   // pathname is `/<name>` — strip the leading slash. URI-decode the name
-  // since callers may have encoded reserved characters. A literal `%` not
-  // followed by two hex digits stays as-is instead of throwing.
-  const decode = (value: string): string => {
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      return value;
-    }
-  };
-  const name = decode(parsed.pathname.replace(/^\//, ""));
+  // since callers may have encoded reserved characters.
+  const name = decodeEscapes(parsed.pathname.replace(/^\//, ""));
   if (name.length === 0) return undefined;
 
   // Parse the query by hand: `URLSearchParams` would turn a raw `+` in a
@@ -492,7 +495,7 @@ function readSymbolsResource(uri: string): ResourcePayload | undefined {
     const eq = part.indexOf("=");
     const key = eq < 0 ? part : part.slice(0, eq);
     if (key === "in") {
-      inPath = decode(eq < 0 ? "" : part.slice(eq + 1));
+      inPath = decodeEscapes(eq < 0 ? "" : part.slice(eq + 1));
       break;
     }
   }
