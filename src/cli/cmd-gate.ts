@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 
-import { GATE_FORMATS } from "../application/gate-engine";
-import { handleGate } from "../application/tool-handlers";
+import { formatGateResult, GATE_FORMATS } from "../application/gate-engine";
+import { reportQueryFreshness } from "../application/query-freshness";
+import { runPreparedGate } from "../application/tool-handlers";
 import { getCodemapConfig } from "../runtime";
 import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
@@ -12,14 +13,16 @@ export async function runGateCmd(
   args: string[],
 ): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log(`Usage: codemap gate [--base <ref>] [--json | --format sarif|annotations|markdown] [--list]
+    console.log(`Usage: codemap gate [--base <ref>] [--no-auto-index] [--json | --format sarif|annotations|markdown] [--list]
 
 Evaluate recipe or SQL gates declared in config.
   --base <ref>  Compare introduced or changed gates against the merge base with HEAD.
+  --no-auto-index  Read the existing index without refreshing it; warns when stale.
   --json   Print the result as JSON.
   --format <format>  json (same as --json), sarif, annotations, or markdown.
   --list   List configured gates and their recipe ID or SQL without running them.
 
+Builds or refreshes the index before evaluating, like \`codemap query\`.
 An error-level gate exits 1 when its row count exceeds its max.`);
     return;
   }
@@ -39,6 +42,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         json: { type: "boolean" },
         list: { type: "boolean" },
         format: { type: "string" },
+        "no-auto-index": { type: "boolean" },
       },
     });
     if (values.base?.trim() === "")
@@ -74,15 +78,22 @@ An error-level gate exits 1 when its row count exceeds its max.`);
       return;
     }
 
-    const result = await handleGate({ base: values.base, format });
-    if (!result.ok) throw new Error(result.error);
-    if (result.format !== "json") {
-      if (result.payload !== "") console.log(result.payload);
-      if (result.status === "fail") process.exitCode = 1;
+    const outcome = await runPreparedGate(
+      { base: values.base },
+      {
+        noAutoIndex: values["no-auto-index"] === true,
+        noAutoIndexFlagName: "--no-auto-index",
+      },
+    );
+    reportQueryFreshness(outcome.freshness);
+    const envelope = outcome.envelope;
+    if (format !== undefined) {
+      const payload = formatGateResult(envelope, format);
+      if (payload !== "") console.log(payload);
+      if (envelope.status === "fail") process.exitCode = 1;
       return;
     }
 
-    const envelope = result.payload;
     if (json) {
       emitJsonPayload(envelope);
     } else {

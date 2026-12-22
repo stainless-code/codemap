@@ -62,7 +62,11 @@ mkdir -p .codemap
 echo 0.12.0 > .codemap/version
 ```
 
-Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache (`~/.cache/codemap/versions`, or `%LOCALAPPDATA%\codemap\versions` on Windows). `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
+Every `codemap` started in the project's root folder — CLI, `mcp`, or `serve` — then runs that version. If it isn't cached yet, codemap downloads the verified standalone archive once (it says so on stderr) and runs it from the per-user cache, separated by operating system and CPU: `~/.cache/codemap/versions/<os>-<arch>/<version>` (for example `~/.cache/codemap/versions/darwin-arm64/0.12.0`; `%LOCALAPPDATA%\codemap\versions\<os>-<arch>\<version>` on Windows). Old versions are not cleaned up automatically; remove folders you no longer need. `codemap --version` shows the pinned version. A project-local install in `node_modules` always runs itself. The pin file is tracked: codemap's `.codemap/.gitignore` ignores only generated files. Only versions with standalone archives can be pinned; a version without one fails with an install hint instead of silently running a different version.
+
+The pin wins over an explicit `npx @stainless-code/codemap@1.2.3` too: in a pinned project, change or remove `.codemap/version` to run another version. (The GitHub Action's `version` input is the exception — it wins over the pin; see the [GitHub Action guide](/guides/github-action).)
+
+Pinned downloads use Node's `fetch`, which reads `HTTP_PROXY` / `HTTPS_PROXY` (and `NO_PROXY`) only when the process starts with `NODE_USE_ENV_PROXY=1` (Node 22.21+ and the standalone archive's Node 24; Node 20 does not have it, and `ALL_PROXY` is not read). If a proxy setting applies to the download host and the request fails or times out, the error names the proxy setting, shows the underlying network cause, and suggests installing with npm (`npm i -D @stainless-code/codemap@<version>`) or extracting the release archive into the cache folder above.
 
 ## Index once
 
