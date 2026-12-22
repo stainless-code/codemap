@@ -93,7 +93,7 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   --agent <ids>  Exact scope: comma-separated or repeated agent ids (cursor, copilot, vscode, claude-code, gemini, …)
   --targets <ids> Comma-separated integrations (cursor, copilot, claude-md, …); wires IDE mirrors
   --dir <path>   Initialize exactly this directory instead of the project root
-  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf); cannot combine with --agent/--targets
+  --all          Every integration; with --mcp/--write, every MCP target (incl. user-global Windsurf); cannot combine with --agent/--targets/--detect/--interactive
   --detect       Only hosts that already have a setup in the project; cannot combine with --agent/--targets/--all/--interactive
   --mcp          Print PM-aware MCP config (all defaults, or subset when --agent/--targets/--detect is set); writes no MCP files, still sets up .agents/
   --write        With --mcp, write the MCP config (alone it implies --mcp --write)

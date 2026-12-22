@@ -226,7 +226,7 @@ describe("agents init scope part 1 (real CLI)", () => {
       const r = runCli(dir, home, ["--detect"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("Cursor");
-      expect(r.stdout).toContain(join(".cursor", "rules", "my-rule.mdc"));
+      expect(r.stdout).toContain(".cursor/rules/my-rule.mdc");
       expect(existsSync(join(dir, ".cursor", "rules", "codemap.mdc"))).toBe(
         true,
       );
@@ -394,6 +394,24 @@ describe("agents init scope part 1 (real CLI)", () => {
         expect(r.status).toBe(0);
         expect(r.stdout).toContain("Detected Claude Code — CLAUDE.md");
       }
+    } finally {
+      cleanup(dir, home);
+    }
+  });
+
+  it("--detect names and skips Cline when .clinerules is a file", () => {
+    const { dir, home } = makeProject();
+    try {
+      writeFileSync(join(dir, ".clinerules"), "Use tabs.\n", "utf-8");
+      mkdirSync(join(dir, ".cursor"));
+      writeFileSync(join(dir, ".cursor", "settings.json"), "{}", "utf-8");
+      const r = runCli(dir, home, ["--detect"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain("Skipped Cline — .clinerules is a file");
+      expect(r.stdout).toContain("Detected Cursor");
+      expect(readFileSync(join(dir, ".clinerules"), "utf-8")).toBe(
+        "Use tabs.\n",
+      );
     } finally {
       cleanup(dir, home);
     }

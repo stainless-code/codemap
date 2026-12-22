@@ -530,7 +530,10 @@ function detectHostEvidence(
     }
     case "cline": {
       if (regularFileSize(join(root, ".clinerules")) > 0) {
-        return ".clinerules";
+        console.log(
+          "  Skipped Cline — .clinerules is a file, and codemap puts its rule in a .clinerules/ folder.",
+        );
+        return null;
       }
       const hit = folderEvidence(
         root,
