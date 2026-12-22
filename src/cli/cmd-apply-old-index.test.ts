@@ -197,7 +197,7 @@ describe("apply and rename on an older index", () => {
     const diff = join(root, "change.diff");
     writeFileSync(
       diff,
-      "--- a/src/helper.ts\n+++ b/src/helper.ts\n@@ -2 +2 @@\n-  return 1;\n+  return 2;\n",
+      "--- a/src/helper.ts\n+++ b/src/helper.ts\n@@ -1,3 +1,3 @@\n export function helper(): number {\n-  return 1;\n+  return 2;\n }\n",
     );
     const result = await runCli(root, [
       "apply",
