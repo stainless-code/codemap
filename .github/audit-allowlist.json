@@ -76,5 +76,11 @@
     "reason": "Docs build-time only via Blume epub-gen-memory, node-html-parser and astro svgo. The fix is only in domutils 4, which they don't accept. No src or published tarball reach.",
     "expires": "2027-03-02",
     "package": "domutils"
+  },
+  {
+    "id": "GHSA-67qx-9g9r-35qr",
+    "reason": "Docs build-time only via Blume epub-gen-memory, node-html-parser and astro svgo. The fix is only in domutils 4, which they don't accept. No src or published tarball reach.",
+    "expires": "2027-03-02",
+    "package": "domutils"
   }
 ]
