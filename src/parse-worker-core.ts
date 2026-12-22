@@ -19,6 +19,8 @@ export interface WorkerInput {
   fts5Enabled?: boolean;
   /** Emits the normalised token stream for `clones.enabled` (default off). */
   clonesEnabled?: boolean;
+  /** Reads markers only, for a file whose own parser crashed. */
+  textOnly?: boolean;
 }
 
 export interface WorkerOutput {
@@ -37,7 +39,7 @@ function parseAsTextFallback(
 }
 
 export function parseWorkerInput(input: WorkerInput): WorkerOutput {
-  const { files, projectRoot, fts5Enabled, clonesEnabled } = input;
+  const { files, projectRoot, fts5Enabled, clonesEnabled, textOnly } = input;
   const results: ParsedFile[] = [];
 
   for (const relPath of files) {
@@ -98,7 +100,7 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
 
     const parseStart = performance.now();
     try {
-      const adapter = getAdapterForExtension(ext);
+      const adapter = textOnly ? undefined : getAdapterForExtension(ext);
       const payload = adapter
         ? adapter.parse(ctx)
         : parseAsTextFallback(source, relPath);

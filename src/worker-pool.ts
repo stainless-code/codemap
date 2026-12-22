@@ -1,10 +1,13 @@
+import { fork } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 import { cpus } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker as NodeWorker } from "node:worker_threads";
 
 import {
+  ParseCrashError,
   ParseTimeoutError,
   computeParseTimeoutMs,
   parseParseTimeoutMsOverride,
@@ -34,6 +37,8 @@ const RECYCLE_EVERY_RE = /^\d+$/;
 const DEFAULT_WORKER_RECYCLE_EVERY = 250;
 /** Avoid worker spawn tax on tiny targeted/incremental batches. */
 const INLINE_PARSE_MAX = 12;
+/** One child process handles this many stylesheets before a second one pays off. */
+const CSS_PROCESS_MIN_FILES = 250;
 /** Cap a single worker message budget so one hung file cannot block a huge chunk until sum(timeouts). */
 const CHUNK_TIMEOUT_CAP_MS = 120_000;
 
@@ -82,7 +87,7 @@ function resolveWorkerCount(): number {
 
 const WORKER_COUNT = resolveWorkerCount();
 const IS_BUN = typeof Bun !== "undefined";
-const NODE_WORKER_PATH = IS_BUN ? "" : fileURLToPath(WORKER_URL_NODE);
+const NODE_WORKER_PATH = fileURLToPath(WORKER_URL_NODE);
 
 interface ParseWorkerSession {
   parse(input: WorkerInput, timeoutMs: number): Promise<WorkerOutput>;
@@ -231,6 +236,53 @@ function createParseWorkerSession(): ParseWorkerSession {
   };
 }
 
+/**
+ * Lightning CSS aborts the whole process on a Rust panic or a native stack
+ * overflow, also from a worker thread, and neither can be caught. Stylesheets
+ * are therefore parsed in a child process, whose death is only an error here.
+ */
+function createCssProcessSession(): ParseWorkerSession {
+  let child: ChildProcess | undefined;
+  return {
+    parse(input, timeoutMs) {
+      const proc = (child ??= fork(NODE_WORKER_PATH, {
+        execArgv: [],
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+      }));
+      return new Promise<WorkerOutput>((resolve, reject) => {
+        const settle = (finish: () => void, stop: boolean): void => {
+          clearTimeout(timer);
+          proc.removeAllListeners().on("error", () => {});
+          if (stop) {
+            child = undefined;
+            proc.kill("SIGKILL");
+          }
+          finish();
+        };
+        const parseHere = () => resolve(parseWorkerInput(input));
+        const timer = setTimeout(() => {
+          settle(() => reject(new ParseTimeoutError(timeoutMs)), true);
+        }, timeoutMs);
+        proc.on("message", (output) => {
+          settle(() => resolve(output as WorkerOutput), false);
+        });
+        proc.on("error", () => settle(parseHere, true));
+        proc.on("exit", (code) => {
+          const failedToStart = code === 1;
+          settle(
+            failedToStart ? parseHere : () => reject(new ParseCrashError()),
+            true,
+          );
+        });
+        proc.send(input, () => {});
+      });
+    },
+    dispose() {
+      child?.kill();
+    },
+  };
+}
+
 function fileSizeBytes(projectRoot: string, relPath: string): number {
   try {
     return statSync(join(projectRoot, relPath)).size;
@@ -313,6 +365,13 @@ async function parseOneFile(
     if (err instanceof ParseTimeoutError) {
       return timeoutParsedFile(relPath, projectRoot, err.timeoutMs);
     }
+    if (err instanceof ParseCrashError) {
+      const [parsed] = parseWorkerInput({ ...input, textOnly: true }).results;
+      return {
+        ...parsed!,
+        parseError: "the CSS parser crashed on this file",
+      };
+    }
     throw err;
   }
 }
@@ -350,7 +409,9 @@ async function parseChunkFiles(
     const output = await session.parse(input, timeoutMs);
     return output.results;
   } catch (err) {
-    if (!(err instanceof ParseTimeoutError)) throw err;
+    if (!(err instanceof ParseTimeoutError || err instanceof ParseCrashError)) {
+      throw err;
+    }
     const mid = Math.ceil(files.length / 2);
     const left = await parseChunkFiles(
       session,
@@ -372,8 +433,18 @@ async function parseChunkFiles(
   }
 }
 
-function splitWorkerChunks(filePaths: readonly string[]): string[][] {
-  const chunkSize = Math.ceil(filePaths.length / WORKER_COUNT);
+function isStylesheet(path: string): boolean {
+  return extname(path).toLowerCase() === ".css";
+}
+
+function splitWorkerChunks(
+  filePaths: readonly string[],
+  minSize = 1,
+): string[][] {
+  const chunkSize = Math.max(
+    minSize,
+    Math.ceil(filePaths.length / WORKER_COUNT),
+  );
   const chunks: string[][] = [];
   for (let i = 0; i < filePaths.length; i += chunkSize) {
     chunks.push(filePaths.slice(i, i + chunkSize));
@@ -403,23 +474,16 @@ export function parseFilesParallel(
     );
   }
 
-  if (filePaths.length <= INLINE_PARSE_MAX) {
-    return Promise.resolve(
-      parseWorkerInput({
-        files: [...filePaths],
-        projectRoot,
-        fts5Enabled,
-        clonesEnabled,
-      }).results,
-    );
-  }
-
+  const css = filePaths.filter(isStylesheet);
+  const other = filePaths.filter((path) => !isStylesheet(path));
   const recycleEvery = parseWorkerRecycleEvery();
-  const chunks = splitWorkerChunks(filePaths);
 
-  return Promise.all(
+  const parseChunks = (
+    chunks: string[][],
+    createSession: () => ParseWorkerSession,
+  ): Promise<ParsedFile[]>[] =>
     chunks.map(async (chunk) => {
-      let session = createParseWorkerSession();
+      let session = createSession();
       let processed = 0;
       try {
         const results: ParsedFile[] = [];
@@ -440,7 +504,7 @@ export function parseFilesParallel(
           i = sliceEnd;
           if (processed >= recycleEvery && i < chunk.length) {
             session.dispose();
-            session = createParseWorkerSession();
+            session = createSession();
             processed = 0;
           }
         }
@@ -448,6 +512,27 @@ export function parseFilesParallel(
       } finally {
         session.dispose();
       }
-    }),
-  ).then((parts) => parts.flat());
+    });
+
+  const cssParts = parseChunks(
+    splitWorkerChunks(css, CSS_PROCESS_MIN_FILES),
+    createCssProcessSession,
+  );
+  const otherParts =
+    other.length <= INLINE_PARSE_MAX
+      ? [
+          Promise.resolve(
+            parseWorkerInput({
+              files: other,
+              projectRoot,
+              fts5Enabled,
+              clonesEnabled,
+            }).results,
+          ),
+        ]
+      : parseChunks(splitWorkerChunks(other), createParseWorkerSession);
+
+  return Promise.all([...otherParts, ...cssParts]).then((parts) =>
+    parts.flat(),
+  );
 }
