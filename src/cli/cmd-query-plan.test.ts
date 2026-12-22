@@ -149,7 +149,6 @@ describe("query --print-plan — symbol anchor", () => {
     expect(plan.mode).toBe("scoped");
     expect(plan.files).toEqual([
       "src/app/panel.ts",
-      "src/lib/helpers.ts",
       "src/lib/other.ts",
       "src/lib/permissions.ts",
     ]);
@@ -163,7 +162,7 @@ describe("query --print-plan — symbol anchor", () => {
     const result = runCli("query", ...SYMBOL_ARGS, "--print-plan");
     expect(result.exitCode).toBe(0);
     expect(result.out).toContain("anchor: symbol");
-    expect(result.out).toContain("mode: scoped (4 files)");
+    expect(result.out).toContain("mode: scoped (3 files)");
     expect(result.out).toContain("no index at the configured database path");
   });
 
@@ -305,7 +304,6 @@ describe("query --print-plan — symbol anchor", () => {
     );
     expect(plan.files).toEqual([
       "src/app/panel.ts",
-      "src/lib/helpers.ts",
       "src/lib/other.ts",
       "src/lib/permissions.ts",
     ]);
@@ -859,7 +857,7 @@ describe("query --print-plan — index state", () => {
     const text = printPlanText(...SYMBOL_ARGS);
     expect(text).toContain("has no planner tables");
     expect(text).not.toContain("no index at the configured database path");
-    expect(text).toContain("mode: scoped (4 files)");
+    expect(text).toContain("mode: scoped (3 files)");
   });
 
   it("probes the tables the selected plan reads, not just two of them", () => {
@@ -900,7 +898,7 @@ describe("query --print-plan — index state", () => {
       ),
     ).toEqual({ anchor: "symbol", mode: "full", files: [] });
     const oneHop = printPlanText(...SYMBOL_ARGS);
-    expect(oneHop).toContain("mode: scoped (4 files)");
+    expect(oneHop).toContain("mode: scoped (3 files)");
     expect(oneHop).not.toContain("has no planner tables");
   });
 
@@ -911,7 +909,7 @@ describe("query --print-plan — index state", () => {
     const text = printPlanText(...SYMBOL_ARGS);
     expect(text).toContain("could not be opened read-only");
     expect(text).not.toContain("no index at the configured database path");
-    expect(text).toContain("mode: scoped (4 files)");
+    expect(text).toContain("mode: scoped (3 files)");
   });
 });
 

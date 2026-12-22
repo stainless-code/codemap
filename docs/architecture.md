@@ -1077,6 +1077,31 @@ recipe's depth param. Repeating is what follows barrel files: a barrel imports
 the anchor, and the next hop resolves the barrel's own specifiers. `--print-plan`
 shows the same closure without writing anything.
 
+Symbol-anchored plans are scoped for the bundled recipes whose rows each come
+from parsing one file, matched by `<name column> = ?`: `find-symbol-definitions`,
+`find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`,
+`find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and
+`deprecated-usages` (`MENTIONS_ONLY_RECIPES` in
+`src/application/query-recipes.ts`). Nothing in another file can change such a
+row, so the files that contain the name as a whole word are the complete plan,
+with no import hop. Character escapes (`t\u0061rget`) are read as the character
+they stand for. Everything else indexes fully:
+
+- `find-symbol-references` and `migrate-deprecated` read bindings, which follow
+  imports. A file that imports an aliased re-export, or an `export *` barrel on
+  the way, never contains the name.
+- `symbol-neighborhood`, `type-ancestors`, and `type-descendants` walk a graph.
+- A project recipe has its own SQL, also when it reuses a bundled id.
+- `default` (`import x from "…"` is stored under that name without spelling it)
+  and names that are not plain identifiers.
+- A name that more than 200 files and more than a quarter of the repo mention:
+  a full index takes about as long and answers later runs too.
+
+A later symbol run on the partial index also checks every other file the index
+holds, so a file that dropped the name, or is gone, loses its old rows. When the
+index holds a file that still exists but is no longer included, the run indexes
+fully.
+
 An anchor deleted from disk before the first index has no `dependencies` edge to
 walk, and the resolver, which reads the filesystem, cannot confirm its importers.
 Those anchors still seed the importer walk: a relative specifier is compared with

@@ -8,9 +8,13 @@ import type {
 import {
   getQueryRecipeCatalogEntry,
   getQueryRecipeParams,
+  isMentionsOnlyRecipe,
   unknownQueryRecipeMessage,
 } from "../application/query-recipes";
-import type { RecipeParam } from "../application/query-recipes";
+import type {
+  QueryRecipeCatalogEntry,
+  RecipeParam,
+} from "../application/query-recipes";
 import {
   recipeParamValuesFromResolved,
   resolveRecipeParams,
@@ -61,6 +65,7 @@ export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
       params: values,
       sql: entry.sql,
       plan: entry.plan,
+      mentionsOnly: isMentionsOnlyRecipe(entry),
       databasePath: getDatabasePath(),
     });
     if (opts.json) {
@@ -74,7 +79,7 @@ export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
       return;
     }
     console.log(
-      formatPlanText(opts.recipeId, entry.anchor, declared, values, plan),
+      formatPlanText(opts.recipeId, declared, values, plan, scanNote(entry)),
     );
   } catch (err) {
     fail(
@@ -95,12 +100,12 @@ function fail(message: string, json: boolean): void {
 
 function formatPlanText(
   recipeId: string,
-  anchor: QueryPlan["anchor"],
   declared: readonly RecipeParam[] | undefined,
   values: RecipeParamValues,
   plan: QueryPlan,
+  scan: string,
 ): string {
-  const lines = [`recipe: ${recipeId}`, `anchor: ${anchor}`];
+  const lines = [`recipe: ${recipeId}`, `anchor: ${plan.anchor}`];
   const bound = (declared ?? [])
     .filter((param) => values[param.name] !== undefined)
     .map((param) => `${param.name}=${String(values[param.name])}`);
@@ -113,7 +118,7 @@ function formatPlanText(
   lines.push(
     `mode: scoped (${plan.files.length} file${plan.files.length === 1 ? "" : "s"})`,
   );
-  const indexNote = formatIndexNote(plan.index, anchor);
+  const indexNote = formatIndexNote(plan.index, scan);
   if (indexNote !== undefined) lines.push(indexNote);
   if (plan.files.length === 0) {
     lines.push(
@@ -162,6 +167,12 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
     case "name-predicate-not-exact": {
       return "mode: full — this recipe matches the name with a pattern rather than one exact value, so the files it reads cannot be enumerated from the anchor; run it against the whole repo.";
     }
+    case "name-not-searchable": {
+      return "mode: full — a text search cannot find every file that can hold this name (`default`, or a name that is not a plain identifier), so this run needs a complete index.";
+    }
+    case "name-too-common": {
+      return "mode: full — more than a quarter of the repo's files mention this name, so a full index is as fast as a scoped one.";
+    }
     case "calls-without-provenance": {
       return "mode: full — the index's `calls` table predates `provenance`, which this recipe's call walk filters on; re-index to add the column, or run the recipe against the whole repo.";
     }
@@ -169,6 +180,16 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
       return "mode: full — whole-repo recipe; it needs a complete index, not a scoped one.";
     }
   }
+}
+
+/** How the plan was worked out when no index could be read. */
+function scanNote(entry: QueryRecipeCatalogEntry): string {
+  if (isMentionsOnlyRecipe(entry)) {
+    return "the files came from a text search for the name.";
+  }
+  return entry.anchor === "symbol"
+    ? "symbol matches came from a text scan of the include set; one-hop neighbours were resolved on disk."
+    : "imports and importers were resolved from the files on disk.";
 }
 
 /**
@@ -180,12 +201,8 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
  */
 function formatIndexNote(
   status: PlannerIndexStatus,
-  anchor: QueryPlan["anchor"],
+  scan: string,
 ): string | undefined {
-  const scan =
-    anchor === "symbol"
-      ? "symbol matches came from a text scan of the include set; one-hop neighbours were resolved on disk."
-      : "imports and importers were resolved from the files on disk.";
   switch (status) {
     case "no-index": {
       return `note: no index at the configured database path — ${scan}`;
