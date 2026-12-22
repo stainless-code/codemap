@@ -227,29 +227,33 @@ export function resolveCalls(
   }
   const calls = db.query<CallRowDb>(sql).all(...params);
 
-  const unresolvedRows: UnresolvedCallRow[] = [];
-  let resolved = 0;
+  // One commit for all updates; a commit per call took a third of a full index.
+  const { resolved, unresolved } = db.transaction(() => {
+    const unresolvedRows: UnresolvedCallRow[] = [];
+    let resolved = 0;
 
-  for (const call of calls) {
-    const { resolved: ok, queue } = resolveOneCall(ctx, db, call);
-    if (ok) {
-      resolved++;
-    } else if (queue) {
-      unresolvedRows.push({
-        file_path: call.file_path,
-        caller_scope: call.caller_scope,
-        callee_name: call.callee_name,
-        line_start: call.line_start,
-        column_start: call.column_start,
-        reference_kind: "call",
-        created_at: createdAt,
-      });
+    for (const call of calls) {
+      const { resolved: ok, queue } = resolveOneCall(ctx, db, call);
+      if (ok) {
+        resolved++;
+      } else if (queue) {
+        unresolvedRows.push({
+          file_path: call.file_path,
+          caller_scope: call.caller_scope,
+          callee_name: call.callee_name,
+          line_start: call.line_start,
+          column_start: call.column_start,
+          reference_kind: "call",
+          created_at: createdAt,
+        });
+      }
     }
-  }
 
-  if (unresolvedRows.length > 0) {
-    insertUnresolvedCalls(db, unresolvedRows);
-  }
+    if (unresolvedRows.length > 0) {
+      insertUnresolvedCalls(db, unresolvedRows);
+    }
+    return { resolved, unresolved: unresolvedRows.length };
+  })();
 
   const residual = db
     .query<{ n: number }>("SELECT COUNT(*) AS n FROM unresolved_calls")
@@ -259,6 +263,6 @@ export function resolveCalls(
   return {
     total: calls.length,
     resolved,
-    unresolved: unresolvedRows.length,
+    unresolved,
   };
 }
