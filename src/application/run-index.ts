@@ -354,12 +354,6 @@ export interface RunIndexOptions {
    * would emit `fatal: not a git repository` and stamp an empty string.
    */
   commit?: string;
-  /**
-   * `--discard-legacy-churn`: on the first rebuild of a pre-#380 index whose
-   * churn rows the refresh cannot rewrite, drop them instead of keeping them.
-   * See `adoptLegacyIngestedChurn`.
-   */
-  discardLegacyChurn?: boolean;
 }
 
 let indexRunChain: Promise<unknown> = Promise.resolve();
@@ -866,7 +860,6 @@ async function refreshIndexTables(
           performance: wantPerformance,
           collectMs,
           commit,
-          discardLegacyChurn: options.discardLegacyChurn === true,
         },
         context,
       );
@@ -981,7 +974,6 @@ async function refreshIndexTables(
             performance: wantPerformance,
             collectMs: fallbackCollectMs,
             commit,
-            discardLegacyChurn: options.discardLegacyChurn === true,
           },
           context,
         );
