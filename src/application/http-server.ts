@@ -656,7 +656,7 @@ async function dispatchTool(
     case "apply_rows": {
       const r = validate(applyRowsArgsSchema, args, "apply_rows");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = handleApplyRows(r.value, opts.root);
+      result = await handleApplyRows(r.value, opts.root);
       break;
     }
     case "apply_diff_input": {

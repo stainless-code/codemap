@@ -358,14 +358,16 @@ async function runRecipeApply(opts: {
   if (opts.untilEmpty) {
     let loopYes = opts.yes;
     if (!opts.dryRun && !loopYes && canPrompt) {
-      const preview = runApplyFromRecipe({
-        projectRoot: opts.projectRoot,
-        recipeId: opts.recipeId,
-        params: opts.params,
-        dryRun: true,
-        force: opts.force,
-        yes: false,
-      }).payload;
+      const preview = (
+        await runApplyFromRecipe({
+          projectRoot: opts.projectRoot,
+          recipeId: opts.recipeId,
+          params: opts.params,
+          dryRun: true,
+          force: opts.force,
+          yes: false,
+        })
+      ).payload;
       if (preview.conflicts.length > 0 || preview.summary.rows === 0) {
         emitResult(preview, opts);
         return;
@@ -405,7 +407,7 @@ async function runRecipeApply(opts: {
   }
 
   if (opts.dryRun || opts.yes) {
-    const { payload } = runApplyFromRecipe({
+    const { payload } = await runApplyFromRecipe({
       projectRoot: opts.projectRoot,
       recipeId: opts.recipeId,
       params: opts.params,
@@ -417,14 +419,16 @@ async function runRecipeApply(opts: {
     return;
   }
 
-  const preview = runApplyFromRecipe({
-    projectRoot: opts.projectRoot,
-    recipeId: opts.recipeId,
-    params: opts.params,
-    dryRun: true,
-    force: opts.force,
-    yes: false,
-  }).payload;
+  const preview = (
+    await runApplyFromRecipe({
+      projectRoot: opts.projectRoot,
+      recipeId: opts.recipeId,
+      params: opts.params,
+      dryRun: true,
+      force: opts.force,
+      yes: false,
+    })
+  ).payload;
 
   if (preview.conflicts.length > 0 || preview.files.length === 0) {
     emitResult(preview, opts);
@@ -442,7 +446,7 @@ async function runRecipeApply(opts: {
     return;
   }
 
-  const { payload } = runApplyFromRecipe({
+  const { payload } = await runApplyFromRecipe({
     projectRoot: opts.projectRoot,
     recipeId: opts.recipeId,
     params: opts.params,
@@ -488,7 +492,7 @@ async function runRowsApply(opts: {
     return;
   }
 
-  const { payload } = runApplyFromRows({
+  const { payload } = await runApplyFromRows({
     projectRoot: opts.projectRoot,
     rows: rows as Record<string, unknown>[],
     dryRun: opts.dryRun,
@@ -520,7 +524,7 @@ async function runDiffApply(opts: {
     );
     return;
   }
-  const { payload } = runApplyFromDiffText({
+  const { payload } = await runApplyFromDiffText({
     projectRoot: opts.projectRoot,
     diffText,
     dryRun: opts.dryRun,

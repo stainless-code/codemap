@@ -23,6 +23,7 @@ import { drainWatchSync, getWatchSyncState } from "./watcher";
 export interface PreparedQueryOptions {
   noAutoIndex?: boolean | undefined;
   scope?: PreparedQueryScope | undefined;
+  label?: string | undefined;
 }
 
 function watcherHasWork(): boolean {
@@ -57,7 +58,7 @@ export async function readPreparedQuery<T>(
     // the flag promises no writes, not a rebuild.
     const allowPartial = planIsCovered(opts.scope);
     return withCompleteIndex(
-      "This query",
+      opts.label ?? "This query",
       () => {
         assertSchemaIsCurrent(config.databasePath);
         // An allowed run on a partial index still reports what it covers: the
