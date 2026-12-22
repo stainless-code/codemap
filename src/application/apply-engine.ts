@@ -165,7 +165,7 @@ function evidenceHint(conflicts: readonly ConflictRow[]): string | undefined {
   return `codemap apply: ${refused.length} row(s) are anchored to evidence that changed. Re-run the recipe (or \`codemap query --surface\`) against the current index and apply the fresh rows.`;
 }
 
-/** A possible use the recipe did not rename (`wrap(L).fn` may be another `fn`) — reported, never edited. */
+/** A possible use the rename left alone (`wrap(L).fn` may be another `fn`) — reported, never edited. */
 export interface SkippedUseRow {
   file_path: string;
   line_start: number;
@@ -179,8 +179,8 @@ export interface ApplyJsonPayload {
   files: ApplyFile[];
   conflicts: ConflictRow[];
   /**
-   * Possible uses of the renamed symbol that got no edit row (namespace-member
-   * spellings `rename-preview` deliberately skips). Set only by
+   * Possible uses of the renamed symbol that got no edit row (dynamic imports,
+   * nested namespaces, files with a syntax error, …). Set only by
    * `rename-preview` recipe runs, and only when non-empty. Reporting only —
    * a skipped use never fails the run.
    */

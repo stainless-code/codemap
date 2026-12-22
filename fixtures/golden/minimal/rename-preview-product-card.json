@@ -17,7 +17,7 @@
     "after_pattern": "ProductCardNext",
     "location_kind": "re_export",
     "chain_depth": 1,
-    "column_start": null
+    "column_start": 9
   },
   {
     "file_path": "src/consumer.ts",
@@ -34,7 +34,7 @@
     "line_start": 26,
     "line_end": 26,
     "before_pattern": "ProductCard",
-    "after_pattern": "ProductCardNext",
+    "after_pattern": "ProductCard: ProductCardNext",
     "location_kind": "reference",
     "chain_depth": 0,
     "column_start": 46

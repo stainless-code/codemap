@@ -1,14 +1,21 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { closeDb, openDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
+import {
+  canonicalFsPath,
+  canonicalizeProjectFilePath,
+  isWithinProjectRoot,
+} from "../path-containment";
 import { getApplyAutoApplyRecipes, getDatabasePath } from "../runtime";
 import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
 import type {
   ApplyDiffPayloadOpts,
   ApplyFile,
+  ApplyInputRow,
   ApplyJsonPayload,
   SkippedUseRow,
 } from "./apply-engine";
@@ -24,8 +31,14 @@ import {
   getQueryRecipeSql,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
-import type { RecipeParamValues } from "./recipe-params";
-import { findSkippedRenameUses } from "./rename-skipped";
+import type {
+  RecipeParamValues,
+  ResolvedRecipeParamValue,
+} from "./recipe-params";
+import { checkRename } from "./rename-check";
+import { createModuleLookup } from "./rename-modules";
+import { brokenFilesWithName, findSkippedRenameUses } from "./rename-skipped";
+import { createSourceReader } from "./rename-source";
 import { runCodemapIndex } from "./run-index";
 import { getIndexedContentHash } from "./show-engine";
 
@@ -45,6 +58,8 @@ export interface ApplyFromRecipeOpts {
   force: boolean;
   yes: boolean;
   ttyConfirmed?: boolean;
+  /** A later pass of the same run: the old name is gone when it worked. */
+  isRepeat?: boolean;
   /** When set, refuse before writing if a file to be edited has uncommitted changes. */
   commitMessage?: string;
   /** Files this run already wrote (until-empty passes); excluded from the clean-tree check. */
@@ -81,18 +96,20 @@ export async function runApplyFromRecipe(
     );
   }
 
-  const resolved = resolveRecipeParams({
-    recipeId: opts.recipeId,
-    declared: getQueryRecipeParams(opts.recipeId),
-    provided: opts.params,
-  });
-  if (!resolved.ok) throw new ApplyRunError(resolved.error);
-
   const isBundledRename =
     opts.recipeId === "rename-preview" &&
     getQueryRecipeCatalogEntry(opts.recipeId)?.source === "bundled";
 
-  return readPreparedQuery(
+  const resolved = resolveRecipeParams({
+    recipeId: opts.recipeId,
+    declared: getQueryRecipeParams(opts.recipeId),
+    provided: isBundledRename
+      ? withProjectPaths(opts.params, opts.projectRoot)
+      : opts.params,
+  });
+  if (!resolved.ok) throw new ApplyRunError(resolved.error);
+
+  const outcome = await readPreparedQuery<ApplyRunResult | RenameRefusal>(
     () =>
       withQueryRows(sql, resolved.values, (rows, db) => {
         const hydrated = hydrateEditRows(rows, db, {
@@ -101,8 +118,9 @@ export async function runApplyFromRecipe(
           root: opts.projectRoot,
         });
         const skippedUses = isBundledRename
-          ? findSkippedRenameUses(db, resolved.values, opts.projectRoot)
+          ? checkRenameRun(db, sql, resolved.values, rows, opts)
           : [];
+        if ("refusal" in skippedUses) return skippedUses;
         const result = applyWithIndex(
           {
             rows: hydrated,
@@ -124,6 +142,99 @@ export async function runApplyFromRecipe(
       }),
     { label: "This apply" },
   );
+  if ("refusal" in outcome) throw new ApplyRunError(outcome.refusal);
+  return outcome;
+}
+
+interface RenameRefusal {
+  refusal: string;
+}
+
+/** Paths as the index writes them: relative to the project, without `./`. */
+function withProjectPaths(
+  params: RecipeParamValues | undefined,
+  projectRoot: string,
+): RecipeParamValues | undefined {
+  if (params === undefined) return undefined;
+  const out = { ...params };
+  for (const key of ["define_in", "in_file"]) {
+    const path = out[key];
+    if (typeof path !== "string" || path === "") continue;
+    const inside = projectPath(projectRoot, path);
+    if (inside === undefined) {
+      throw new ApplyRunError(
+        `codemap rename: "${path}" is outside the project.`,
+      );
+    }
+    out[key] = inside && path.endsWith("/") ? `${inside}/` : inside;
+  }
+  return out;
+}
+
+function projectPath(projectRoot: string, path: string): string | undefined {
+  const root = resolve(projectRoot);
+  const absolute = resolve(root, path);
+  for (const [base, target] of [
+    [root, absolute],
+    [canonicalFsPath(root), canonicalFsPath(absolute)],
+  ] as const) {
+    if (isWithinProjectRoot(base, target)) {
+      return canonicalizeProjectFilePath(base, target);
+    }
+  }
+  return undefined;
+}
+
+/** Refuses a rename that can't be right, or returns the uses it leaves alone. */
+function checkRenameRun(
+  db: CodemapDatabase,
+  sql: string,
+  values: ResolvedRecipeParamValue[],
+  rows: Record<string, unknown>[],
+  opts: ApplyFromRecipeOpts,
+): SkippedUseRow[] | RenameRefusal {
+  const [oldName, newName, kind, inFile, tests, reExports, defineIn] = values;
+  const reader = createSourceReader(opts.projectRoot);
+  const context = {
+    db,
+    oldName: String(oldName),
+    reader,
+    lookup: createModuleLookup(db, opts.projectRoot, reader),
+    brokenFiles: brokenFilesWithName(db, String(oldName), reader),
+    rows: rows as ApplyInputRow[],
+  };
+  const check = checkRename(
+    db,
+    {
+      oldName: context.oldName,
+      newName: String(newName),
+      kind: kind === null ? null : String(kind),
+      includeTests: tests === null || Boolean(tests),
+      defineIn: defineIn === null ? null : String(defineIn),
+    },
+    context.rows,
+    { ...context, sourceOf: reader.sourceOf },
+  );
+  if ("refusal" in check) {
+    return opts.isRepeat && rows.length === 0 ? [] : check;
+  }
+  const skipped = findSkippedRenameUses({ ...context, exports: check.exports });
+  if (inFile === null && tests && reExports) return skipped;
+  const all = db
+    .query<SkippedUseRow>(sql)
+    .all(oldName, newName, kind, null, 1, 1, defineIn);
+  const seen = new Set(
+    [...rows, ...skipped].map((row) =>
+      JSON.stringify([row.file_path, row.line_start]),
+    ),
+  );
+  return [
+    ...skipped,
+    ...all.filter((row) => {
+      const key = JSON.stringify([row.file_path, row.line_start]);
+      return !seen.has(key) && seen.add(key);
+    }),
+  ].map(({ file_path, line_start }) => ({ file_path, line_start }));
 }
 
 export interface ApplyFromRowsOpts {
@@ -347,6 +458,7 @@ export async function runApplyUntilEmpty(opts: {
         commitMessage: opts.commitMessage,
         commitExcludeFiles: new Set(touchedAcrossPasses.keys()),
         commitDryRun: opts.dryRun,
+        isRepeat: touchedAcrossPasses.size > 0,
       });
     } catch (error) {
       // The guard's ApplyRunError may arrive re-wrapped (class lost) after

@@ -1057,11 +1057,14 @@ export async function indexFiles(
     const batchFiles = options?.batchFiles ?? REBUILD_BATCH_FILES;
     const workers = new ParseWorkers();
     const parseBatch = (start: number) => {
+      const parseStart = performance.now();
       const batch = parseFilesParallel(
         paths.slice(start, start + batchFiles),
         config,
         workers,
       );
+      // A handful of files is parsed right here, not in a worker.
+      parseMs += performance.now() - parseStart;
       // An insert that throws leaves this promise without a reader.
       batch.catch(() => {});
       return batch;

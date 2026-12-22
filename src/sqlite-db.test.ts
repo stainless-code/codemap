@@ -3,7 +3,11 @@ import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { openCodemapDatabase } from "./sqlite-db";
+import {
+  beginJoinedTransaction,
+  endJoinedTransaction,
+  openCodemapDatabase,
+} from "./sqlite-db";
 
 test.each(["INSERT INTO t VALUES (1)", "INSERT INTO t VALUES (1);"])(
   "retries %s under a held write lock",
@@ -86,5 +90,30 @@ test("reads a WAL index read-only from a directory nobody can write", () => {
   } finally {
     chmodSync(root, 0o755);
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a joined transaction whose commit fails can still be rolled back", () => {
+  const dir = mkdtempSync(join(tmpdir(), "codemap-joined-"));
+  const db = openCodemapDatabase(join(dir, "test.db"));
+  try {
+    db.run("PRAGMA foreign_keys = ON");
+    db.run("CREATE TABLE parent (id INTEGER PRIMARY KEY)");
+    db.run(
+      "CREATE TABLE child (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
+    );
+    beginJoinedTransaction(db);
+    db.run("INSERT INTO child VALUES (1)");
+    expect(() => endJoinedTransaction(db, "COMMIT")).toThrow();
+    endJoinedTransaction(db, "ROLLBACK");
+
+    beginJoinedTransaction(db);
+    db.run("INSERT INTO parent VALUES (2)");
+    endJoinedTransaction(db, "COMMIT");
+    expect(db.query("SELECT * FROM child").all()).toEqual([]);
+    expect(db.query("SELECT id FROM parent").all()).toEqual([{ id: 2 }]);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
