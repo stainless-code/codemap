@@ -56,7 +56,7 @@ What `"exhausted"` doesn't cover:
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
 | `terminated_by`     | `"depth"` when `max_depth` left files unvisited, else `"exhausted"`                       |
-| `coverage`          | `"partial"` on a scoped index, with indexed files, total files and the paths it was built for |
+| `coverage`          | How much of the repo is indexed: files indexed, files in total and the paths a scoped index was built for. The CLI answers from a scoped index and reports `"partial"`. MCP and HTTP build the full index first, so they report `"full"` |
 
 Over MCP the summary is the last content block, prefixed `@codemap/affected_summary`. Over HTTP it is the `X-Codemap-Affected-Summary` header. Both always send it, and the row array stays the same.
 
