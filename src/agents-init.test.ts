@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -29,6 +30,14 @@ import {
   buildHookBlock,
   isCodemapHookInstalled,
 } from "./application/git-hooks";
+import { installCleanGitEnv } from "./test/clean-git-env";
+
+installCleanGitEnv();
+
+function initGitRepo(dir: string): void {
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(init.stderr);
+}
 
 describe("runAgentsInit", () => {
   it("copies templates into .agents/", async () => {
@@ -154,6 +163,17 @@ describe("runAgentsInit", () => {
     }
   });
 
+  it("runAgentsInit({ mcp: true }) library call still writes MCP config", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
+    try {
+      expect(await runAgentsInit({ projectRoot: dir, mcp: true })).toBe(true);
+      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
+      expect(existsSync(join(dir, ".mcp.json"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("runAgentsInit --mcp on existing .agents/ without --force writes MCP only", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
@@ -173,7 +193,7 @@ describe("runAgentsInit", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(join(dir, ".agents", "USER.md"), "keep", "utf-8");
       expect(
         await runAgentsInit({ projectRoot: dir, gitHooks: "install" }),
@@ -181,9 +201,7 @@ describe("runAgentsInit", () => {
       expect(readFileSync(join(dir, ".agents", "USER.md"), "utf-8")).toBe(
         "keep",
       );
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -193,7 +211,7 @@ describe("runAgentsInit", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(join(dir, ".agents", "USER.md"), "keep", "utf-8");
       expect(
         await runAgentsInit({
@@ -205,9 +223,7 @@ describe("runAgentsInit", () => {
       expect(readFileSync(join(dir, ".agents", "USER.md"), "utf-8")).toBe(
         "keep",
       );
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
       expect(existsSync(join(dir, ".mcp.json"))).toBe(true);
     } finally {
@@ -222,7 +238,7 @@ describe("runAgentsInit", () => {
       mkdirSync(join(dir, ".agents", "skills", "codemap"), {
         recursive: true,
       });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(
         join(dir, ".agents", "rules", "codemap.md"),
         `${CODMAP_INIT_MANAGED}\n`,
@@ -240,9 +256,7 @@ describe("runAgentsInit", () => {
           targets: ["cursor"],
         }),
       ).toBe(true);
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
       expect(existsSync(join(dir, ".cursor", "rules", "codemap.mdc"))).toBe(
         true,
       );
@@ -288,7 +302,7 @@ describe("runAgentsInit", () => {
   it("runAgentsInit --no-git-hooks --mcp uninstalls hooks and writes MCP", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(
         join(dir, ".git", "hooks", "post-commit"),
         `echo keep\n${buildHookBlock()}`,
@@ -605,14 +619,28 @@ describe("runAgentsInit", () => {
         "# My team codemap override\n",
         "utf-8",
       );
-      await expect(
-        runAgentsInit({
+      // A refused target is named as failed and the run reports false
+      // (CLI exit 1) instead of throwing past the remaining targets.
+      const lines: string[] = [];
+      const originalLog = console.log;
+      console.log = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      let ok: boolean;
+      try {
+        ok = await runAgentsInit({
           projectRoot: dir,
           force: true,
           targets: ["cursor"],
           linkMode: "copy",
-        }),
-      ).rejects.toThrow(/not codemap-managed/);
+        });
+      } finally {
+        console.log = originalLog;
+      }
+      expect(ok).toBe(false);
+      expect(lines.join("\n")).toMatch(
+        /Failed \.cursor\/rules: .*not codemap-managed/,
+      );
       expect(
         readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
       ).toBe("# My team codemap override\n");
@@ -707,14 +735,29 @@ describe("runAgentsInit", () => {
         "# My team codemap override\n",
         "utf-8",
       );
-      await expect(
-        runAgentsInit({
+      const lines: string[] = [];
+      const originalLog = console.log;
+      console.log = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      let ok: boolean;
+      try {
+        ok = await runAgentsInit({
           projectRoot: dir,
           force: true,
           targets: ["cursor"],
           linkMode: "symlink",
-        }),
-      ).rejects.toThrow(/not codemap-managed/);
+        });
+      } finally {
+        console.log = originalLog;
+      }
+      expect(ok).toBe(false);
+      expect(lines.join("\n")).toMatch(
+        /Failed \.cursor\/rules: .*not codemap-managed/,
+      );
+      expect(
+        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
+      ).toBe("# My team codemap override\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

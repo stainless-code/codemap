@@ -5,7 +5,7 @@
  *
  * Env contract:
  *   PACKAGE_MANAGER     Override autodetect (npm|pnpm|yarn|yarn@berry|bun).
- *   VERSION             Pin codemap CLI version; empty → project-installed → dlx-latest.
+ *   VERSION             Pin codemap CLI version; empty → project-installed → package.json version → dlx-latest.
  *   WORKING_DIRECTORY   Lockfile + package.json walk root (default cwd).
  *
  * Outputs: `agent` / `exec` (shell-ready) / `install_method` (debug breadcrumb).

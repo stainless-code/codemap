@@ -29,6 +29,9 @@ import {
   runAgentsInit,
 } from "../src/agents-init.ts";
 import { isCodemapHookInstalled } from "../src/application/git-hooks.ts";
+import { installCleanGitEnv } from "../src/test/clean-git-env.ts";
+
+installCleanGitEnv();
 
 const REPO_ROOT = join(import.meta.dirname, "..");
 const FIXTURE = join(REPO_ROOT, "fixtures/minimal");
@@ -46,6 +49,11 @@ function copyDummyCorpus() {
     }
   }
   return dir;
+}
+
+function initGitRepo(dir) {
+  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
+  if (init.status !== 0) throw new Error(init.stderr);
 }
 
 function runCli(root, args) {
@@ -92,7 +100,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
   it("fresh init wires bundled templates, pointers, MCP, and git hooks (copy mode)", async () => {
     const dir = copyDummyCorpus();
     try {
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       expect(
         await runAgentsInit({
           projectRoot: dir,
@@ -130,9 +138,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         CODMAP_POINTER_BEGIN,
       );
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
 
       const mcp = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
@@ -230,14 +236,26 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         "user-owned codemap slot",
         "utf-8",
       );
-      await expect(
-        runAgentsInit({
+      // A refused target is named as failed and the run reports false
+      // (CLI exit 1) instead of throwing past the remaining targets.
+      const refusedLines = [];
+      const originalLog = console.log;
+      console.log = (...args) => refusedLines.push(args.join(" "));
+      let refusedOk;
+      try {
+        refusedOk = await runAgentsInit({
           projectRoot: dir,
           force: true,
           targets: ["cursor"],
           linkMode: "copy",
-        }),
-      ).rejects.toThrow(/not codemap-managed/);
+        });
+      } finally {
+        console.log = originalLog;
+      }
+      expect(refusedOk).toBe(false);
+      expect(refusedLines.join("\n")).toMatch(
+        /Failed \.cursor\/rules: .*not codemap-managed/,
+      );
       expect(
         readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
       ).toBe("user-owned codemap slot");
@@ -330,14 +348,27 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         "# My team codemap override\n",
         "utf-8",
       );
-      await expect(
-        runAgentsInit({
+      const refusedLines = [];
+      const originalLog = console.log;
+      console.log = (...args) => refusedLines.push(args.join(" "));
+      let refusedOk;
+      try {
+        refusedOk = await runAgentsInit({
           projectRoot: dir,
           force: true,
           targets: ["cursor"],
           linkMode: "symlink",
-        }),
-      ).rejects.toThrow(/not codemap-managed/);
+        });
+      } finally {
+        console.log = originalLog;
+      }
+      expect(refusedOk).toBe(false);
+      expect(refusedLines.join("\n")).toMatch(
+        /Failed \.cursor\/rules: .*not codemap-managed/,
+      );
+      expect(
+        readFileSync(join(dir, ".cursor", "rules", "codemap.mdc"), "utf-8"),
+      ).toBe("# My team codemap override\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -411,7 +442,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
           targets: ["cursor"],
           force: true,
         }),
-      ).rejects.toThrow(/mcpServers must be a JSON object/);
+      ).rejects.toThrow(/could not write MCP config for \.cursor\/mcp\.json/);
       parsed = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
       );
@@ -426,7 +457,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
     const dir = copyDummyCorpus();
     try {
       mkdirSync(join(dir, ".agents"), { recursive: true });
-      mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+      initGitRepo(dir);
       writeFileSync(join(dir, ".agents", "KEEP.md"), "fixture note", "utf-8");
 
       const mcpOnly = runCli(dir, ["agents", "init", "--mcp", "--write"]);
@@ -438,9 +469,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
 
       const hooksOnly = runCli(dir, ["agents", "init", "--git-hooks"]);
       expect(hooksOnly.exitCode).toBe(0);
-      expect(
-        isCodemapHookInstalled(join(dir, ".git", "hooks", "post-commit")),
-      ).toBe(true);
+      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

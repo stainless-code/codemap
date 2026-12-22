@@ -23,6 +23,9 @@ import { join, dirname } from "node:path";
 
 const SCRIPT = join(import.meta.dirname, "detect-pm.mjs");
 const REPO_NODE_MODULES = join(import.meta.dirname, "..", "node_modules");
+const INSTALLED = {
+  "node_modules/@stainless-code/codemap/package.json": "{}",
+};
 let workRoot;
 
 beforeAll(() => {
@@ -108,6 +111,7 @@ describe("scripts/detect-pm.mjs", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "package-lock.json": "{}",
     });
     const out = runDetect({ WORKING_DIRECTORY: dir });
@@ -123,6 +127,7 @@ describe("scripts/detect-pm.mjs", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "bun.lock": "",
     });
     const out = runDetect({
@@ -133,7 +138,7 @@ describe("scripts/detect-pm.mjs", () => {
     expect(out.exec).toBe("bunx codemap");
   });
 
-  it("uses execute-local when bare `codemap` key is set (workspace alias case)", () => {
+  it("does not count an unrelated `codemap` package", () => {
     const dir = makeFixture("bare-dev-dep-fixture", {
       "package.json": JSON.stringify({
         devDependencies: { codemap: "workspace:*" },
@@ -141,7 +146,7 @@ describe("scripts/detect-pm.mjs", () => {
       "package-lock.json": "{}",
     });
     const out = runDetect({ WORKING_DIRECTORY: dir });
-    expect(out.install_method).toBe("project-installed");
+    expect(out.install_method).toBe("dlx-latest");
   });
 
   it("uses dlx-pinned with scoped published name when version input is set", () => {
@@ -149,6 +154,7 @@ describe("scripts/detect-pm.mjs", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "package-lock.json": "{}",
     });
     const out = runDetect({ WORKING_DIRECTORY: dir, VERSION: "1.2.3" });
@@ -268,6 +274,7 @@ describe("scripts/detect-pm.mjs", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "package-lock.json": "{}",
     });
     const result = spawnSync("node", ["detect-pm.mjs"], {
@@ -293,6 +300,7 @@ describe("scripts/detect-pm.mjs", () => {
       "package.json": JSON.stringify({
         devDependencies: { "@stainless-code/codemap": "^1.0.0" },
       }),
+      ...INSTALLED,
       "package-lock.json": "{}",
       "apps/web/package.json": JSON.stringify({ name: "web" }),
     });

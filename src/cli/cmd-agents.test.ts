@@ -87,6 +87,34 @@ describe("parseAgentsInitRest", () => {
     }
   });
 
+  it("parses --mcp-invocation global/auto in both forms and rejects other values", () => {
+    for (const args of [
+      ["--mcp-invocation", "global"],
+      ["--mcp-invocation=global"],
+      ["--mcp-invocation", "auto"],
+      ["--mcp-invocation=auto"],
+    ]) {
+      const r = parseAgentsInitRest(args);
+      expect(r.kind, JSON.stringify(args)).toBe("run");
+      if (r.kind === "run") {
+        expect(r.mcpInvocation as string | undefined).toBe(
+          args.at(-1)?.split("=").at(-1),
+        );
+        expect(r.mcp).toBe(true);
+        expect(r.write).toBe(false);
+      }
+    }
+    const bad = parseAgentsInitRest(["--mcp-invocation", "bogus"]);
+    expect(bad.kind).toBe("error");
+    if (bad.kind === "error") {
+      expect(bad.message).toContain("--mcp-invocation");
+      expect(bad.message).toContain("global");
+      expect(bad.message).toContain("auto");
+    }
+    const missing = parseAgentsInitRest(["--mcp-invocation"]);
+    expect(missing.kind).toBe("error");
+  });
+
   it("refuses --all with --agent or --targets", () => {
     expect(parseAgentsInitRest(["--all", "--agent", "cursor"]).kind).toBe(
       "error",
@@ -94,6 +122,25 @@ describe("parseAgentsInitRest", () => {
     expect(parseAgentsInitRest(["--all", "--targets", "cursor"]).kind).toBe(
       "error",
     );
+  });
+
+  it("parses --detect and refuses it with --agent, --targets, --all and --interactive", () => {
+    const r = parseAgentsInitRest(["--detect", "--mcp"]);
+    expect(r.kind).toBe("run");
+    if (r.kind === "run") expect(r.detect).toBe(true);
+
+    for (const args of [
+      ["--detect", "--agent", "cursor"],
+      ["--detect", "--targets", "cursor"],
+      ["--detect", "--all"],
+      ["--detect", "--interactive"],
+    ]) {
+      const refused = parseAgentsInitRest(args);
+      expect(refused.kind).toBe("error");
+      if (refused.kind === "error") {
+        expect(refused.message).toContain("--detect cannot be combined");
+      }
+    }
   });
 
   it("rejects unknown --agent ids listing valid ones", () => {
