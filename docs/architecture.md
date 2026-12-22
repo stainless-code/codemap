@@ -1047,6 +1047,8 @@ Files without a specialized parser (`.md`, `.mdc`, `.mdx`, `.json`, `.yaml`, `.s
 
 Full index runs apply the configured include globs and excluded directory names. In a Git worktree, those matches must also be tracked by Git or be untracked files accepted by `git ls-files --exclude-standard`. Outside a worktree, including when indexing an audit archive, discovery uses the configured patterns alone.
 
+**Spelling.** `files.path` and every edge use the spelling on disk. On a disk that ignores case, Git keeps the old spelling after a rename that only changes case, and an import, the watcher or a user can write yet another one; Git also lists accents composed where the disk may store them decomposed. `createDiskSpelling` (`disk-spelling.ts`) maps all of these to the name on disk, and is absent on a case-sensitive disk, where another spelling is another file. It reads folders, so the change check only asks it about paths the index does not know and about folders that changed since `meta.files_listed_at`, the start of the last whole run.
+
 The indexer uses git to detect changes since the last indexed commit:
 
 1. **Stores `last_indexed_commit`** (HEAD SHA) in the `meta` table after each run

@@ -8,6 +8,7 @@ import { isAbsolute, resolve } from "node:path";
 
 import { appendRows } from "../append-rows";
 import { closeDb, openDb, openReadonlyDb } from "../db";
+import { createDiskSpelling } from "../disk-spelling";
 import { getFilesChangedSince } from "../git-changed";
 import {
   compileSqliteGlob,
@@ -117,6 +118,7 @@ export function projectRelativeChangedPaths(
   paths: Iterable<string>,
 ): string[] {
   const mapped: string[] = [];
+  const spell = createDiskSpelling(root) ?? ((path: string) => path);
   for (const raw of paths) {
     let path = raw
       .trim()
@@ -126,7 +128,7 @@ export function projectRelativeChangedPaths(
       const rel = projectRelativeOf(root, path);
       if (rel !== null && rel.length > 0) path = rel;
     }
-    mapped.push(path);
+    mapped.push(spell(path));
   }
   return normalizeChangedPathList(mapped);
 }

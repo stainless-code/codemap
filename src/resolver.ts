@@ -3,6 +3,8 @@ import { extname } from "node:path";
 import { ResolverFactory } from "oxc-resolver";
 
 import type { ImportKind, ImportRow, DependencyRow } from "./db";
+import { createDiskSpelling } from "./disk-spelling";
+import type { DiskSpelling } from "./disk-spelling";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -155,6 +157,7 @@ function resolverOptions(
 
 function resolveSpecifier(
   root: string,
+  spell: DiskSpelling,
   resolver: ResolverFactory,
   absoluteFilePath: string,
   source: string,
@@ -165,7 +168,8 @@ function resolveSpecifier(
   try {
     const result = resolver.resolveFileSync(absoluteFilePath, source);
     if (!result.path) return null;
-    return projectRelativePathFromResolved(root, result.path);
+    const relResolved = projectRelativePathFromResolved(root, result.path);
+    return relResolved && spell(relResolved);
   } catch {
     return null;
   }
@@ -180,6 +184,14 @@ export function createModuleResolver(
 ) {
   const root = canonicalFsPath(projectRoot);
   const resolvers: ResolverCache = {};
+  let diskSpelling: { spell?: DiskSpelling } | undefined;
+
+  /** An import can name a file in another case than the disk does. */
+  function spell(path: string): string {
+    if (/(?:^|\/)node_modules\//.test(path)) return path;
+    diskSpelling ??= { spell: createDiskSpelling(root) };
+    return diskSpelling.spell?.(path) ?? path;
+  }
   /** Fingerprint of the resolver inputs the cached factories were built from. */
   let inputsFingerprint: string | null = null;
 
@@ -210,11 +222,9 @@ export function createModuleResolver(
       try {
         const result = resolver.resolveFileSync(absoluteFilePath, imp.source);
         if (result.path) {
-          const relResolved = projectRelativePathFromResolved(
-            root,
-            result.path,
-          );
-          if (relResolved === null) continue;
+          const requested = projectRelativePathFromResolved(root, result.path);
+          if (requested === null) continue;
+          const relResolved = spell(requested);
 
           imp.resolved_path = relResolved;
 
@@ -238,6 +248,7 @@ export function createModuleResolver(
   ): string | null {
     return resolveSpecifier(
       root,
+      spell,
       getResolver(importerKind(absoluteFilePath)),
       absoluteFilePath,
       source,
@@ -256,6 +267,7 @@ export function createModuleResolver(
    * {@link createLocalModuleResolver} belong to a single run and are not kept.
    */
   function refreshModuleResolution(): void {
+    diskSpelling = undefined;
     for (const key of Object.keys(resolvers) as (keyof ResolverCache)[]) {
       delete resolvers[key];
     }
@@ -292,7 +304,7 @@ export function createModuleResolver(
         ...resolverOptions(kind, importKind, tsconfigPath),
         modules: [],
       }));
-      return resolveSpecifier(root, resolver, absoluteFilePath, source);
+      return resolveSpecifier(root, spell, resolver, absoluteFilePath, source);
     };
   }
 

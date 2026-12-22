@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 
+import { createDiskSpelling } from "./disk-spelling";
+
 /**
  * Files changed between `ref` and the working tree — union of:
  * - `git diff --name-only -z <ref>...HEAD` (committed deltas since the merge base)
@@ -94,7 +96,11 @@ export function getFilesChangedSince(
     .filter(Boolean)
     .map((line) => line.slice(3));
 
-  return { ok: true, files: new Set([...diffFiles, ...statusFiles]) };
+  const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  return {
+    ok: true,
+    files: new Set([...diffFiles, ...statusFiles].map(spell)),
+  };
 }
 
 /**

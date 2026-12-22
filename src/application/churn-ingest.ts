@@ -14,6 +14,7 @@ import {
   setMeta,
 } from "../db";
 import type { FileChurnRow } from "../db";
+import { createDiskSpelling, foldPath } from "../disk-spelling";
 import {
   getChurnFilePath,
   getChurnHalfLifeDays,
@@ -174,6 +175,8 @@ function parseGitNumstatLog(
     projectPrefix: string;
     halfLife: number;
     scopeFilter?: Set<string>;
+    /** Folded to indexed path, where the disk ignores case. */
+    respelled?: ReadonlyMap<string, string>;
   },
 ): Map<string, ChurnAcc> {
   const nowSec = Math.floor(Date.now() / 1000);
@@ -198,7 +201,10 @@ function parseGitNumstatLog(
     const gitPath = rest.slice(tab2 + 1);
     if (addedRaw === "-" || removedRaw === "-") continue;
 
-    const filePath = indexedPathFromGit(gitPath, options.projectPrefix);
+    const listedPath = indexedPathFromGit(gitPath, options.projectPrefix);
+    const filePath =
+      listedPath &&
+      (options.respelled?.get(foldPath(listedPath)) ?? listedPath);
     if (!filePath || !options.indexedPaths.has(filePath)) continue;
     if (options.scopeFilter && !options.scopeFilter.has(filePath)) continue;
 
@@ -328,10 +334,15 @@ function runGitNumstatLog(
   projectPrefix: string,
   since: string | null,
   scopePaths?: string[],
+  ignoresCase = false,
 ): { ok: true; stdout: string } | { ok: false; stderr: string } {
   const pathspecArgs =
     scopePaths !== undefined
-      ? scopePaths.map((p) => indexedToGitPath(p, projectPrefix))
+      ? scopePaths.map(
+          (p) =>
+            (ignoresCase ? ":(icase)" : "") +
+            indexedToGitPath(p, projectPrefix),
+        )
       : [projectPrefix === "" || projectPrefix === "." ? "." : projectPrefix];
   const logArgs = [
     "log",
@@ -445,11 +456,13 @@ export function ingestFileChurnFromGit(
   const projectPrefix = toPosix(relative(gitRoot, projectRoot));
 
   const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
+  const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
   const log = runGitNumstatLog(
     gitRootRaw,
     projectPrefix,
     since,
     merge ? scopePaths : undefined,
+    ignoresCase,
   );
   if (!log.ok) {
     const reason = `skipped: git log failed (${log.stderr})`;
@@ -475,6 +488,9 @@ export function ingestFileChurnFromGit(
     projectPrefix,
     halfLife,
     scopeFilter,
+    respelled: ignoresCase
+      ? new Map([...indexedPaths].map((path) => [foldPath(path), path]))
+      : undefined,
   });
   const rows = accsToRows(byFile, computedAt);
 

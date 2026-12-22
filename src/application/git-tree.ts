@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { join, posix } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
+import { createDiskSpelling } from "../disk-spelling";
 import { globSync } from "../glob-sync";
 import { indexablePathStat } from "../path-containment";
 import { isPathExcluded } from "../runtime";
@@ -154,14 +155,18 @@ function findManifests(
   const skip = new Set([...excludeDirNames, "node_modules"]);
   const ignore = [...skip].map((name) => `**/${name}/**`);
   const safeDirs = new Set<string>();
-  const manifests = files.filter(
+  const candidates = files.filter((path) => /package\.json$/i.test(path));
+  const spell = createDiskSpelling(root) ?? ((path: string) => path);
+  const manifests = [...new Set(candidates.map(spell))].filter(
     (path) =>
       posix.basename(path) === "package.json" &&
       !isPathExcluded(path, skip) &&
       indexablePathStat(root, path, safeDirs)?.isFile() === true,
   );
+  const spellFolder = (folder: string): string =>
+    folder === "" ? "" : `${spell(folder.slice(0, -1))}/`;
   try {
-    for (const folder of closedFolders) {
+    for (const folder of new Set(closedFolders.map(spellFolder))) {
       if (isPathExcluded(folder, skip)) continue;
       const isFolder =
         folder === "" ||
