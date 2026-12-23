@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
+import { createOwnPackages } from "../own-packages";
 import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
@@ -20,7 +21,7 @@ import { createTsconfigReader } from "../tsconfig";
  * count as `not_indexed`.
  *
  * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
- * aliases, and package self-references count as unresolved. Other bare
+ * aliases, and the project's own packages count as unresolved. Other bare
  * specifiers count as external. Aliases are the `paths` of the configured
  * tsconfig, or of every tsconfig above the importing file.
  *
@@ -81,6 +82,7 @@ export const GRAPH_UNRESOLVED_MIN_LOCAL_SPECIFIERS = 5;
 interface SpecifierClassifierContext {
   packageName: string | null;
   isAlias: (source: string) => boolean;
+  isOwnPackage: (source: string) => boolean;
 }
 
 /**
@@ -99,6 +101,7 @@ export function computeResolutionCoverage(
       : opts.tsconfigPath;
   const packageName = root === null ? null : readPackageName(root);
   const tsconfigs = createTsconfigReader(tsconfigPath);
+  const ownPackages = root === null ? undefined : createOwnPackages(root);
 
   const rows = db
     .query<
@@ -140,6 +143,8 @@ export function computeResolutionCoverage(
             packageName,
             isAlias: (source) =>
               tsconfigs.isAlias(join(root ?? "", row.file_path), source),
+            isOwnPackage: (source) =>
+              ownPackages?.packageOfImport(row.file_path, source) !== undefined,
           });
     if (isExternal) {
       external++;
@@ -330,7 +335,7 @@ export function isExternalImportSpecifier(
   if (name !== null && (source === name || source.startsWith(`${name}/`))) {
     return false;
   }
-  return true;
+  return !context.isOwnPackage(source);
 }
 
 function isExternalCssImport(source: string, importerPath: string): boolean {

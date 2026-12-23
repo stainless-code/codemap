@@ -6,7 +6,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -334,7 +333,7 @@ describe("imports of own packages that lead nowhere", () => {
   const project = createProject({
     "package.json": '{"name":"root","workspaces":["packages/*"]}',
     "packages/lib/package.json":
-      '{"name":"@acme/lib","exports":{".":"./src/index.ts"}}',
+      '{"name":"@acme/lib","exports":{".":"./dist/bundle.js"}}',
     "packages/lib/src/index.ts":
       "export function price() {}\nexport function spare() {}",
     "packages/web/package.json": '{"name":"@acme/web"}',
@@ -422,11 +421,9 @@ register(cost, z);`,
   });
 
   it("is silent once the imports lead to the source", () => {
-    mkdirSync(join(project.root, "node_modules/@acme"), { recursive: true });
-    symlinkSync(
-      join(project.root, "packages/lib"),
-      join(project.root, "node_modules/@acme/lib"),
-      "junction",
+    writeFileSync(
+      join(project.root, "packages/lib/package.json"),
+      '{"name":"@acme/lib","exports":{".":"./dist/index.js"}}',
     );
     project.run("--full");
     const { rows, stderr } = project.recipe("unimported-exports");

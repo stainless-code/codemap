@@ -15,6 +15,7 @@ import {
   globMatches,
   matchesDefaultTestSuffix,
 } from "../glob-match";
+import { createOwnPackages } from "../own-packages";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -24,7 +25,6 @@ import { answerActions } from "./answer-notes";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
-import { createOwnPackages } from "./own-packages";
 import {
   createPackageDependents,
   indexedGraph,

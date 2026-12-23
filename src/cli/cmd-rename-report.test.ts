@@ -734,8 +734,8 @@ describe("codemap rename lists what it leaves alone", () => {
       const root = project.root;
       const app = "packages/app/src";
       const built = {
-        "packages/lib/dist/index.js": "const fn = () => 1;\nexport { fn };\n",
-        "packages/other/dist/index.js": "export const fn = 1;\n",
+        "packages/lib/dist/bundle.js": "const fn = () => 1;\nexport { fn };\n",
+        "packages/other/dist/bundle.js": "export const fn = 1;\n",
       };
       const files = {
         ".gitignore": ["node_modules", ...ignored, ""].join("\n"),
@@ -744,10 +744,10 @@ describe("codemap rename lists what it leaves alone", () => {
           : {}),
         "package.json": '{ "private": true, "workspaces": ["packages/*"] }\n',
         "packages/lib/package.json":
-          '{ "name": "@me/lib", "main": "./dist/index.js" }\n',
+          '{ "name": "@me/lib", "main": "./dist/bundle.js" }\n',
         "packages/lib/src/index.ts": fnLib,
         "packages/other/package.json":
-          '{ "name": "@me/other", "main": "./dist/index.js" }\n',
+          '{ "name": "@me/other", "main": "./dist/bundle.js" }\n',
         "packages/other/src/index.ts": "export const other = 1;\n",
         ...built,
         [`${app}/a.test.ts`]:
@@ -773,9 +773,9 @@ describe("codemap rename lists what it leaves alone", () => {
           mkdirSync(join(link, "dist"), { recursive: true });
           writeFileSync(
             join(link, "package.json"),
-            `{ "name": "@me/${name}", "main": "./dist/index.js" }\n`,
+            `{ "name": "@me/${name}", "main": "./dist/bundle.js" }\n`,
           );
-          writeFileSync(join(link, "dist/index.js"), "export const fn = 1;\n");
+          writeFileSync(join(link, "dist/bundle.js"), "export const fn = 1;\n");
         } else {
           symlinkSync(join("../../packages", name), link, "junction");
         }
@@ -820,7 +820,7 @@ describe("codemap rename lists what it leaves alone", () => {
           ".codemap/config.json": '{ "include": ["**/*.ts"] }\n',
           "package.json": '{ "private": true, "workspaces": ["packages/*"] }\n',
           "packages/lib/package.json":
-            '{ "name": "@me/lib", "main": "dist/index.js" }\n',
+            '{ "name": "@me/lib", "main": "dist/bundle.js" }\n',
           "packages/lib/src/index.ts": fnLib,
           "packages/app/use.ts": 'import { fn } from "@me/lib";\nfn();\n',
         },
@@ -852,8 +852,11 @@ describe("codemap rename lists what it leaves alone", () => {
           "package.json": JSON.stringify({
             name: "own",
             exports: {
-              ".": { source: "./a.ts", default: "./dist/a.js" },
-              "./other": { source: "./other.ts", default: "./dist/other.js" },
+              ".": { source: "./a.ts", default: "./dist/a-bundle.js" },
+              "./other": {
+                source: "./other.ts",
+                default: "./dist/other-bundle.js",
+              },
             },
           }),
           "a.ts": fnLib,

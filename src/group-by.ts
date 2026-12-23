@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { PATH_COLUMNS } from "./git-changed";
+import { globSync } from "./glob-sync";
 
 /**
  * Modes accepted by `codemap query --group-by <mode>`. Order matters for the
@@ -183,34 +184,47 @@ export function codeownersGlobToRegex(pattern: string): RegExp {
  */
 export function discoverWorkspaceRoots(root: string): string[] {
   const out = new Set<string>();
-  const pkgPath = join(root, "package.json");
-  if (existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as {
-        workspaces?: string[] | { packages?: string[] };
-      };
-      const patterns = Array.isArray(pkg.workspaces)
-        ? pkg.workspaces
-        : pkg.workspaces?.packages;
-      if (Array.isArray(patterns)) {
-        for (const pat of patterns) {
-          for (const dir of expandWorkspaceGlob(root, pat)) out.add(dir);
-        }
-      }
-    } catch {
-      // ignore malformed package.json
+  const excluded = new Set<string>();
+  for (const pattern of [
+    ...readManifestPatterns(root),
+    ...readPnpmPatterns(root),
+  ]) {
+    const isExcluded = pattern.startsWith("!");
+    for (const dir of expandWorkspaceGlob(root, pattern.replace(/^!/, ""))) {
+      (isExcluded ? excluded : out).add(dir);
     }
   }
+  return [...out]
+    .filter((dir) => !excluded.has(dir))
+    .sort((a, b) => b.length - a.length);
+}
 
-  const pnpmPath = join(root, "pnpm-workspace.yaml");
-  if (existsSync(pnpmPath)) {
-    const body = readFileSync(pnpmPath, "utf-8");
-    for (const pat of parsePnpmPackages(body)) {
-      for (const dir of expandWorkspaceGlob(root, pat)) out.add(dir);
-    }
+function readManifestPatterns(root: string): string[] {
+  try {
+    const { workspaces } = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf-8"),
+    ) as { workspaces?: unknown[] | { packages?: unknown[] } };
+    const patterns = Array.isArray(workspaces)
+      ? workspaces
+      : workspaces?.packages;
+    return Array.isArray(patterns)
+      ? patterns.filter((pattern) => typeof pattern === "string")
+      : [];
+  } catch {
+    // Missing or malformed.
+    return [];
   }
+}
 
-  return [...out].sort((a, b) => b.length - a.length);
+/** The `packages:` of the `pnpm-workspace.yaml` in a folder, if there is one. */
+export function readPnpmPatterns(root: string): string[] {
+  try {
+    return parsePnpmPackages(
+      readFileSync(join(root, "pnpm-workspace.yaml"), "utf-8"),
+    );
+  } catch {
+    return [];
+  }
 }
 
 // Tiny YAML extractor — reads the `packages:` list from pnpm-workspace.yaml without
@@ -255,10 +269,14 @@ function parsePnpmPackages(body: string): string[] {
 }
 
 // Resolve a workspace pattern (`packages/*`, `apps/web`, …) to concrete dirs.
-// Only supports the trailing-`*` shape; literal dirs pass through. `**` is
-// treated as a literal — workspaces nested arbitrarily deep are rare and a
-// shallow pass keeps the implementation small.
-function expandWorkspaceGlob(root: string, pattern: string): string[] {
+// Wildcards elsewhere than in a trailing `/*` only find folders with a manifest.
+function expandWorkspaceGlob(root: string, text: string): string[] {
+  const pattern = text.replace(/^\.\//, "").replace(/\/+$/, "");
+  if (/[*?[{]/.test(pattern.replace(/\/\*$/, ""))) {
+    return globSync(`${pattern}/package.json`, root, {
+      ignore: ["**/node_modules/**"],
+    }).map((path) => posix.dirname(path));
+  }
   if (pattern.endsWith("/*")) {
     const base = pattern.slice(0, -2);
     const baseAbs = join(root, base);

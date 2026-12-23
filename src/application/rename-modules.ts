@@ -1,14 +1,14 @@
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
-import { resolveModuleSpecifier } from "../resolver";
 import {
   createOwnPackages,
   exportedFiles,
   ownImportLacksSourceEdge,
   packageNameOfSpecifier,
-} from "./own-packages";
-import type { OwnPackage, OwnPackages } from "./own-packages";
+} from "../own-packages";
+import type { OwnPackage, OwnPackages } from "../own-packages";
+import { resolveModuleSpecifier } from "../resolver";
 
 /** A module object: its indexed file, or null when it is ours but unknown. */
 export interface ModuleValue {

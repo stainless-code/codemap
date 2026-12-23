@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
-import { exportedFiles } from "./own-packages";
+import { exportedFiles } from "../own-packages";
 
 interface Manifest {
   name?: unknown;
