@@ -120,7 +120,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
-import { readRecipeNotices } from "./recipe-notices";
+import { readAnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
@@ -440,6 +440,10 @@ export interface QueryArgs {
 }
 
 export function handleQuery(args: QueryArgs, root: string): ToolResult {
+  return withNotices([{ sql: args.sql }], root, answerQuery(args, root));
+}
+
+function answerQuery(args: QueryArgs, root: string): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -531,34 +535,44 @@ export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
 ): ToolResult {
-  return withRecipeNotices(args, root, answerQueryRecipe(args, root));
+  return withNotices([args], root, answerQueryRecipe(args, root));
 }
 
-/** Adds what the rows of a recipe can't say to a successful answer. */
-function withRecipeNotices(
-  args: Pick<DecisionSurfaceArgs, "recipe" | "params" | "changed_since">,
+interface NoticeArgs {
+  recipe?: string | undefined;
+  sql?: string | undefined;
+  params?: RecipeParamValues | undefined;
+  changed_since?: string | undefined;
+}
+
+/** Adds what the rows can't say to a successful answer. */
+function withNotices(
+  queries: readonly NoticeArgs[],
   root: string,
   result: ToolResult,
 ): ToolResult {
-  const recipeId = args.recipe;
-  if (!result.ok || recipeId === undefined) return result;
-  const resolved = resolveRecipeParams({
-    recipeId,
-    declared: getQueryRecipeParams(recipeId),
-    provided: args.params,
-  });
-  if (!resolved.ok) return result;
-  const changedFiles = makeChangedFilesResolver(root)(args.changed_since);
-  if (changedFiles !== undefined && "error" in changedFiles) return result;
-  const notices = readRecipeNotices({
-    recipeId,
-    bindValues: resolved.values,
-    root,
-    changedFiles,
-  });
-  return notices.length === 0
+  if (!result.ok) return result;
+  const resolveChanged = makeChangedFilesResolver(root);
+  const messages = new Set<string>();
+  for (const { recipe, sql: ownSql, params, changed_since } of queries) {
+    const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
+    const resolved = resolveRecipeParams({
+      recipeId: recipe ?? "",
+      declared: recipe === undefined ? [] : getQueryRecipeParams(recipe),
+      provided: params,
+    });
+    const changedFiles = resolveChanged(changed_since);
+    if (sql === undefined || !resolved.ok) continue;
+    if (changedFiles !== undefined && "error" in changedFiles) continue;
+    const notices = readAnswerNotices(
+      { sql, recipeId: recipe, bindValues: resolved.values, changedFiles },
+      root,
+    );
+    for (const message of notices.messages) messages.add(message);
+  }
+  return messages.size === 0
     ? result
-    : { ...result, generalWarning: notices.join(" ") };
+    : { ...result, generalWarning: [...messages].join(" ") };
 }
 
 function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
@@ -679,7 +693,16 @@ export function handleQueryBatch(
         return { error: e instanceof Error ? e.message : String(e) };
       }
     });
-    return ok(results);
+    const answered = args.statements.filter(
+      (_, index) => !isEnginePayloadError(results[index]),
+    );
+    return withNotices(
+      answered.map((item) => ({
+        sql: typeof item === "string" ? item : item.sql,
+      })),
+      root,
+      ok(results),
+    );
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
@@ -756,7 +779,7 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
-  return withRecipeNotices(args, root, answerDecisionSurface(args, root));
+  return withNotices([args], root, answerDecisionSurface(args, root));
 }
 
 function answerDecisionSurface(

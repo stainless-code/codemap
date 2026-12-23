@@ -78,9 +78,14 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 `untested-and-dead` adds **`confidence`** on each row — **`high`** when static dead and ingested `coverage_pct = 0`; **`medium`** when static dead but the symbol has no ingested coverage row; **`low`** in an entry file of a framework (**`is_entry_file`**). Goldens: `untested-and-dead` (post-ingest mix) and `untested-and-dead-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `confidence: medium`). The entry-file rules stand in the SQL of both `untested-and-dead` and `unimported-exports`; `src/application/dead-code-recipes.test.ts` checks that they agree.
 
-### Notices (dead-code recipes)
+### Notices
 
-[`recipe-notices.ts`](../src/application/recipe-notices.ts) adds what rows can't say: `row_limit` cut the list, or imports of own packages can't be followed. The CLI prints it to stderr, MCP adds an `@codemap/warning` block, HTTP sets `X-Codemap-Warning`.
+[`recipe-notices.ts`](../src/application/recipe-notices.ts) adds what rows can't say. The CLI prints it to stderr, MCP adds an `@codemap/warning` block, HTTP sets `X-Codemap-Warning`.
+
+- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn. The tables after `FROM` / `JOIN` decide what a query needs; a `LEFT JOIN` is optional, except in the recipes of `COVERAGE_RECIPES`. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
+- **Dead-code recipes**: `row_limit` cut the list, or imports of own packages can't be followed.
+
+A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
 
 ### Churn / hotspot columns (`churn-complexity-hotspots` recipe)
 

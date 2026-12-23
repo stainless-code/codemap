@@ -79,6 +79,16 @@ The limit counts returned rows. This recipe returns at most 100 rows by default.
 
 This includes existing complex functions when their file changes. It does not mean the function itself changed. The projected `file_path` lets Codemap match rows to changed files. Rows without a recognized path column are excluded from `changed` scope.
 
+## Gates that can't see anything
+
+A gate fails with an error and exit code 1, whatever its `level`, when Codemap doesn't have what the query needs:
+
+- copied-code detection (`clones`) or full-text search (`fts5`) is off
+- no coverage data is loaded, or there is no Git history
+- a recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports
+
+`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A `LEFT JOIN coverage` counts as optional. The recipes `untested-and-dead` and `high-crap-score` also work without coverage data.
+
 ## Build a gate from a query
 
 Start with `codemap query --recipes-json` to find a recipe, then inspect its rows with `codemap query --recipe <id> --json`. A gate's `recipe` can also name a project-local recipe. Supply its declared parameters in `params`, for example `"params": { "name": "entry" }` for a recipe declaring a `name` parameter. See [config and local recipes](/guides/config).

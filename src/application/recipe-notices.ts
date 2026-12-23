@@ -4,12 +4,13 @@ import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { isDeclarationFile, isStylesheet } from "../resolver";
+import { findMissingData } from "./missing-data";
 import { createOwnPackages } from "./own-packages";
 import type { NamedImport, OwnPackage } from "./own-packages";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
 import type { QueryBindValue } from "./query-engine";
-import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
+import { getQueryRecipeParams } from "./query-recipes";
 import { topSpecifiers } from "./resolution-coverage";
 
 /** Recipes that call code unused because the index knows no import of it. */
@@ -18,29 +19,45 @@ const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "untested-and-dead",
 ]);
 
-/**
- * What a reader of a recipe's rows has to know and the rows can't say. The
- * index of the answer must be readable.
- */
-export function readRecipeNotices({
-  recipeId,
-  bindValues,
-  root,
-  changedFiles,
-}: {
+/** A query that was answered. */
+export interface AnsweredQuery {
+  sql: string;
   recipeId: string | undefined;
   bindValues: readonly QueryBindValue[];
-  root: string;
   /** The files that the answer was filtered by. */
   changedFiles: Set<string> | undefined;
-}): string[] {
-  if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
+}
+
+export interface AnswerNotices {
+  messages: string[];
+  /** The rows prove nothing, so CI must not pass on them. */
+  isBlind: boolean;
+}
+
+/**
+ * What a reader of an answer has to know and its rows can't say. The index of
+ * the answer must be readable.
+ */
+export function readAnswerNotices(
+  { sql, recipeId, bindValues, changedFiles }: AnsweredQuery,
+  root: string,
+): AnswerNotices {
   const db = openReadonlyDb();
   try {
-    return [
-      unfollowedImportsNotice(db, root, recipeId),
-      cutNotice(db, recipeId, bindValues, changedFiles),
-    ].filter((notice) => notice !== undefined);
+    const missing = findMissingData(db, sql, recipeId);
+    const notices = missing.map(({ message }) => message);
+    if (recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId)) {
+      notices.push(
+        ...[
+          unfollowedImportsNotice(db, root, recipeId),
+          cutNotice(db, sql, recipeId, bindValues, changedFiles),
+        ].filter((notice) => notice !== undefined),
+      );
+    }
+    return {
+      messages: notices,
+      isBlind: missing.some(({ isBlind }) => isBlind),
+    };
   } finally {
     closeDb(db, { readonly: true });
   }
@@ -48,17 +65,17 @@ export function readRecipeNotices({
 
 function cutNotice(
   db: CodemapDatabase,
+  sql: string,
   recipeId: string,
   bindValues: readonly QueryBindValue[],
   changedFiles: Set<string> | undefined,
 ): string | undefined {
-  const sql = getQueryRecipeSql(recipeId);
   const position = (getQueryRecipeParams(recipeId) ?? []).findIndex(
     ({ name }) => name === "row_limit",
   );
   const limit = bindValues[position];
   // A project can replace the recipe by one without this parameter.
-  if (sql === undefined || typeof limit !== "number" || limit < 0) {
+  if (typeof limit !== "number" || limit < 0) {
     return undefined;
   }
   const rows = `(${sql.replace(/;\s*$/, "")}\n)`;

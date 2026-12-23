@@ -36,6 +36,8 @@ Rows come in this order: unused everywhere, used in their own file, entry files.
 
 If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install: code that only these imports use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
 
+Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
+
 ```bash
 codemap query --recipe unimported-exports
 codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_limit=200
