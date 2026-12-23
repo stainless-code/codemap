@@ -6,9 +6,10 @@
 import type { BindingRow, CodemapDatabase, UnresolvedCallRow } from "../db";
 import { CALLS_AST_ONLY_SQL } from "../db";
 import {
-  clearAllCallResolutions,
-  clearCallResolutionsForFiles,
+  deleteUnresolvedCalls,
   insertUnresolvedCalls,
+  readCallSources,
+  replaceCallSources,
   setMeta,
   updateCallResolution,
 } from "../db";
@@ -20,8 +21,8 @@ import {
   resolveNamespaceValueMember,
 } from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
-import { createClassMembers } from "./class-members";
-import type { ClassMembers } from "./class-members";
+import { createMemberCalls } from "./member-calls";
+import type { MemberCalls } from "./member-calls";
 
 export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
 
@@ -36,7 +37,18 @@ interface CallRowDb {
   is_method_call: number;
   this_class_scope_id: number | null;
   this_is_static: number;
+  callee_symbol_id: number | null;
+  callee_resolution_kind: string | null;
 }
+
+/** Where a call leads; both `null` when nothing is known about it. */
+interface CallTarget {
+  symbolId: number | null;
+  kind: string | null;
+}
+
+const UNKNOWN: CallTarget = { symbolId: null, kind: null };
+const UNRESOLVED: CallTarget = { symbolId: null, kind: "unresolved" };
 
 /** Member / `this` chains: resolve the terminal identifier name. */
 export function calleeBindingName(calleeName: string): string {
@@ -161,22 +173,23 @@ function resolveOneCall(
   db: CodemapDatabase,
   call: CallRowDb,
   scopeLookup: CallScopeLookup,
-  classMembers: ClassMembers,
-): { resolved: boolean; queue: boolean } {
+  memberCalls: MemberCalls,
+): CallTarget {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
-    if (!receiver || !member || rest.length)
-      return { resolved: false, queue: false };
-    if (receiver === "this" || receiver === "super") {
-      const target = classMembers.calledThroughThis(call, receiver, member);
-      if (!target) return { resolved: false, queue: false };
-      updateCallResolution(
-        db,
-        call.id,
-        target.id,
-        target.file_path === call.file_path ? "same-file" : "imported",
+    if (!receiver || !member) return UNKNOWN;
+    const resolveMember = () => {
+      const target = memberCalls.resolve(call, () =>
+        scopeLookup.localIdFor(call),
       );
-      return { resolved: true, queue: false };
+      if (!target) return UNKNOWN;
+      return {
+        symbolId: target.id,
+        kind: target.file_path === call.file_path ? "same-file" : "imported",
+      };
+    };
+    if (rest.length || receiver === "this" || receiver === "super") {
+      return resolveMember();
     }
     const imported = ctx.importsByFile.get(call.file_path)?.get(receiver);
     if (imported?.imported_name === "*") {
@@ -187,7 +200,7 @@ function resolveOneCall(
          AND is_type_only = 0`,
         )
         .get(call.file_path, receiver);
-      if (!namespace) return { resolved: false, queue: false };
+      if (!namespace) return UNKNOWN;
 
       const binding = resolveNameAtSite(ctx, {
         file_path: call.file_path,
@@ -202,14 +215,7 @@ function resolveOneCall(
         binding.resolution_kind === "imported" && target
           ? resolveExportedSymbol(ctx, target, member)?.symbol
           : undefined;
-      if (!symbol) {
-        // Clear a target left by an earlier pass (e.g. the barrel gained a conflict).
-        updateCallResolution(db, call.id, null, "unresolved");
-        return { resolved: false, queue: false };
-      }
-
-      updateCallResolution(db, call.id, symbol.id, "imported");
-      return { resolved: true, queue: false };
+      return symbol ? { symbolId: symbol.id, kind: "imported" } : UNRESOLVED;
     }
 
     // `Outer.helper()` where `Outer` is a namespace declaration (same file or
@@ -226,8 +232,7 @@ function resolveOneCall(
     const receiverSymbol =
       boundSymbol &&
       (mergedNamespaceOfSignature(ctx, boundSymbol) ?? boundSymbol);
-    if (receiverSymbol?.kind !== "namespace")
-      return { resolved: false, queue: false };
+    if (receiverSymbol?.kind !== "namespace") return resolveMember();
     // A scoped run indexes the importer only; the namespace's declaring file
     // (and its merge groups) is outside the scope, so load it on demand.
     ctx.ensureNamespaceIndexForFile(receiverSymbol.file_path);
@@ -236,20 +241,15 @@ function resolveOneCall(
       receiverSymbol,
       member,
     );
-    if (!memberSymbol) {
-      updateCallResolution(db, call.id, null, "unresolved");
-      return { resolved: false, queue: false };
-    }
-    updateCallResolution(
-      db,
-      call.id,
-      memberSymbol.id,
-      binding.resolution_kind === "imported" ||
+    if (!memberSymbol) return UNRESOLVED;
+    return {
+      symbolId: memberSymbol.id,
+      kind:
+        binding.resolution_kind === "imported" ||
         binding.resolution_kind === "re-exported"
-        ? binding.resolution_kind
-        : "same-file",
-    );
-    return { resolved: true, queue: false };
+          ? binding.resolution_kind
+          : "same-file",
+    };
   }
 
   const bindingName = calleeBindingName(call.callee_name);
@@ -260,18 +260,9 @@ function resolveOneCall(
     kind: "value",
   });
 
-  if (isCallResolved(result)) {
-    updateCallResolution(
-      db,
-      call.id,
-      result.resolved_symbol_id,
-      result.resolution_kind,
-    );
-    return { resolved: true, queue: false };
-  }
-
-  updateCallResolution(db, call.id, null, "unresolved");
-  return { resolved: false, queue: true };
+  return isCallResolved(result)
+    ? { symbolId: result.resolved_symbol_id, kind: result.resolution_kind }
+    : UNRESOLVED;
 }
 
 export interface ResolveCallsResult {
@@ -282,8 +273,8 @@ export interface ResolveCallsResult {
 
 /**
  * Batch-resolve `calls` for all indexed rows or a scoped file set.
- * Clears prior resolution state for the scope, then repopulates
- * `unresolved_calls` for sites that stay unresolved.
+ * Writes the rows whose target changed, and repopulates `unresolved_calls`
+ * for sites that stay unresolved.
  */
 export function resolveCalls(
   db: CodemapDatabase,
@@ -321,19 +312,17 @@ function resolveCallsInTransaction(
   options?: { filePaths?: readonly string[] },
 ): ResolveCallsResult {
   const filePaths = options?.filePaths;
-  if (filePaths?.length) {
-    clearCallResolutionsForFiles(db, filePaths);
-  } else {
-    clearAllCallResolutions(db);
-  }
+  deleteUnresolvedCalls(db, filePaths?.length ? filePaths : undefined);
 
-  const ctx = loadBindingIndexContext(
-    db,
-    filePaths?.length ? filePaths : undefined,
-  );
+  // Following a type leads through files outside the scope; one load is faster
+  // than one for each.
+  const contextFiles = filePaths?.length
+    ? [...new Set([...filePaths, ...readCallSources(db, filePaths)])]
+    : undefined;
+  const ctx = loadBindingIndexContext(db, contextFiles);
   const createdAt = new Date().toISOString();
 
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static, callee_symbol_id, callee_resolution_kind FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
   if (filePaths?.length) {
     const placeholders = filePaths.map(() => "?").join(",");
@@ -348,18 +337,22 @@ function resolveCallsInTransaction(
   let resolved = 0;
 
   const scopeLookup = new CallScopeLookup(db);
-  const classMembers = createClassMembers(db);
+  const memberCalls = createMemberCalls(
+    db,
+    ctx,
+    contextFiles && new Set(contextFiles),
+  );
   for (const call of calls) {
-    const { resolved: ok, queue } = resolveOneCall(
-      ctx,
-      db,
-      call,
-      scopeLookup,
-      classMembers,
-    );
-    if (ok) {
+    const target = resolveOneCall(ctx, db, call, scopeLookup, memberCalls);
+    if (
+      target.symbolId !== call.callee_symbol_id ||
+      target.kind !== call.callee_resolution_kind
+    ) {
+      updateCallResolution(db, call.id, target.symbolId, target.kind);
+    }
+    if (target !== UNKNOWN && target !== UNRESOLVED) {
       resolved++;
-    } else if (queue) {
+    } else if (target === UNRESOLVED && !call.is_method_call) {
       unresolvedRows.push({
         file_path: call.file_path,
         caller_scope: call.caller_scope,
@@ -371,6 +364,12 @@ function resolveCallsInTransaction(
       });
     }
   }
+
+  replaceCallSources(
+    db,
+    filePaths?.length ? filePaths : undefined,
+    memberCalls.usedFiles(),
+  );
 
   if (unresolvedRows.length > 0) {
     insertUnresolvedCalls(db, unresolvedRows);

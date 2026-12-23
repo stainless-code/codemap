@@ -20,6 +20,7 @@ import {
   insertFile,
   insertParseErrors,
   countParseErrorFiles,
+  filesWithCallsThrough,
   firstSymbolIdAfter,
   insertSymbols,
   maxSymbolId,
@@ -105,7 +106,7 @@ import {
   persistTypeHeritageResolution,
   resolveTypeHeritage,
   expandHeritageResolveScope,
-  withDescendantFiles,
+  withBarrels,
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
@@ -1397,8 +1398,9 @@ export async function indexFiles(
     persistTypeHeritageResolution(db, heritageRows);
     callResolveScope = [
       ...new Set([
-        ...withDescendantFiles(db, scope),
+        ...scope,
         ...(bindingScopePaths ?? []),
+        ...filesWithCallsThrough(db, [...withBarrels(db, heritageScopePaths)]),
       ]),
     ];
   }

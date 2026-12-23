@@ -28,7 +28,7 @@ Budget-capped bidirectional survey around a symbol: callers and callees from `ca
 
 **Depth semantics:** `depth=0` → `[]`. `depth=1` → direct call neighbors plus file-import neighbors. `depth>1` → expands transitively through the call graph; rows at hop ≥ 2 use `edge=indirect`, and so does the link between a method of an object and the function that creates the object. A call neighbor is reported at its nearest depth only. File-dependency rows are always `depth=1` when included.
 
-**Homonyms:** joins `symbols` by `name` only — multiple definitions of the same name each appear as separate rows (same as `find-call-sites`).
+**Homonyms:** joins `symbols` by `name` only — multiple definitions of the same name each appear as separate rows (same as `find-call-sites`). Calls at the top level of a file have no symbol and are not listed; `codemap impact <name> --direction up` shows them as `<module>`.
 
 ```bash
 codemap query --recipe symbol-neighborhood --params name=createClient

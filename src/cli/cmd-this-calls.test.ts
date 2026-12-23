@@ -238,6 +238,7 @@ describe("impact", () => {
     ).toEqual([
       "1 flush base.ts",
       "2 save base.ts",
+      "2 stop base.ts",
       "2 flush store.ts",
       "3 load store.ts",
       "3 run store.ts",

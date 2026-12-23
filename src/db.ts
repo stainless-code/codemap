@@ -275,7 +275,8 @@ export function createTables(db: CodemapDatabase) {
       is_async INTEGER NOT NULL DEFAULT 0,
       is_generator INTEGER NOT NULL DEFAULT 0,
       body_hash TEXT,
-      class_scope_id INTEGER
+      class_scope_id INTEGER,
+      type_name TEXT
     ) STRICT;
 
     -- One row per indexed file. Pure counters from the AST walk.
@@ -428,6 +429,14 @@ export function createTables(db: CodemapDatabase) {
       this_class_scope_id INTEGER,
       this_is_static INTEGER NOT NULL DEFAULT 0
     ) STRICT;
+
+    -- Files that decide where calls of file_path lead and that it doesn't import
+    -- itself: the type of a field declared elsewhere, a class above a base class.
+    CREATE TABLE IF NOT EXISTS call_sources (
+      source_path TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      PRIMARY KEY (source_path, file_path)
+    ) STRICT, WITHOUT ROWID;
 
     -- Phase-1 staging queue for call sites pending cross-file callee resolution.
     CREATE TABLE IF NOT EXISTS unresolved_calls (
@@ -1107,6 +1116,7 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS file_metrics;
     DROP TABLE IF EXISTS file_churn;
     DROP TABLE IF EXISTS unresolved_calls;
+    DROP TABLE IF EXISTS call_sources;
     DROP TABLE IF EXISTS bindings;
     DROP TABLE IF EXISTS "references";
     DROP TABLE IF EXISTS calls;
@@ -1355,6 +1365,8 @@ export interface SymbolRow {
   scope_local_id?: number;
   /** A class and its members share the `scopes.local_id` of the class body. */
   class_scope_id?: number | null;
+  /** The one class or interface name that the value's type is written with. */
+  type_name?: string | null | undefined;
   /** Body line count (line_end - line_start + 1) for function-shaped symbols. NULL otherwise. */
   body_line_count?: number | null;
   /** Param count for function-shaped symbols. NULL otherwise. */
@@ -1476,8 +1488,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1506,6 +1518,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.is_generator ?? 0,
         s.body_hash ?? null,
         s.class_scope_id ?? null,
+        s.type_name ?? null,
       ),
   );
 }
@@ -2011,6 +2024,74 @@ export function deleteHeuristicCalls(
   db.run("DELETE FROM calls WHERE provenance = 'heuristic'");
 }
 
+/** Files that calls of `filePaths` depended on when they were last resolved. */
+export function readCallSources(
+  db: CodemapDatabase,
+  filePaths: readonly string[],
+): string[] {
+  return db
+    .query<{ source_path: string }>(
+      `SELECT DISTINCT source_path FROM call_sources
+       WHERE file_path IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(filePaths))
+    .map((row) => row.source_path);
+}
+
+/** Files with calls that depended on one of `sourcePaths`. */
+export function filesWithCallsThrough(
+  db: CodemapDatabase,
+  sourcePaths: readonly string[],
+): string[] {
+  return db
+    .query<{ file_path: string }>(
+      `SELECT DISTINCT c.file_path FROM json_each(?) source
+       CROSS JOIN call_sources c ON c.source_path = source.value`,
+    )
+    .all(JSON.stringify(sourcePaths))
+    .map((row) => row.file_path);
+}
+
+/** Direct imports are left out: an update already follows those. */
+export function replaceCallSources(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+  sources: ReadonlyMap<string, ReadonlySet<string>>,
+): void {
+  if (filePaths === undefined) db.run("DELETE FROM call_sources");
+  else {
+    db.run(
+      "DELETE FROM call_sources WHERE file_path IN (SELECT value FROM json_each(?))",
+      [JSON.stringify(filePaths)],
+    );
+  }
+  const importsOf = db.query<{ resolved_path: string }>(
+    "SELECT DISTINCT resolved_path FROM imports WHERE file_path = ? AND resolved_path IS NOT NULL",
+  );
+  const rows: { source_path: string; file_path: string }[] = [];
+  for (const [file_path, sourcePaths] of sources) {
+    const known = new Set([
+      file_path,
+      ...importsOf.all(file_path).map((row) => row.resolved_path),
+    ]);
+    for (const source_path of sourcePaths) {
+      if (!known.has(source_path)) rows.push({ source_path, file_path });
+    }
+  }
+  rows.sort(
+    (a, b) =>
+      a.source_path.localeCompare(b.source_path) ||
+      a.file_path.localeCompare(b.file_path),
+  );
+  batchInsert(
+    db,
+    rows,
+    "INSERT INTO call_sources (source_path, file_path)",
+    "(?,?)",
+    (row, v) => v.push(row.source_path, row.file_path),
+  );
+}
+
 /** Staging row for call sites that did not resolve to a symbol in phase 2. */
 export interface UnresolvedCallRow {
   file_path: string;
@@ -2044,33 +2125,24 @@ export function insertUnresolvedCalls(
   );
 }
 
-export function clearCallResolutionsForFiles(
+export function deleteUnresolvedCalls(
   db: CodemapDatabase,
-  filePaths: readonly string[],
+  filePaths: readonly string[] | undefined,
 ) {
-  if (filePaths.length === 0) return;
-  const placeholders = filePaths.map(() => "?").join(",");
-  db.run(
-    `UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL WHERE file_path IN (${placeholders})`,
-    [...filePaths],
-  );
-  db.run(`DELETE FROM unresolved_calls WHERE file_path IN (${placeholders})`, [
-    ...filePaths,
-  ]);
-}
-
-export function clearAllCallResolutions(db: CodemapDatabase) {
-  db.run(
-    "UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL",
-  );
-  db.run("DELETE FROM unresolved_calls");
+  if (filePaths === undefined) db.run("DELETE FROM unresolved_calls");
+  else {
+    db.run(
+      "DELETE FROM unresolved_calls WHERE file_path IN (SELECT value FROM json_each(?))",
+      [JSON.stringify(filePaths)],
+    );
+  }
 }
 
 export function updateCallResolution(
   db: CodemapDatabase,
   callId: number,
   calleeSymbolId: number | null,
-  calleeResolutionKind: string,
+  calleeResolutionKind: string | null,
 ) {
   db.run(
     "UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ? WHERE id = ?",

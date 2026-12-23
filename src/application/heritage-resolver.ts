@@ -675,18 +675,16 @@ function resolveHeritageRow(
   };
 }
 
-export function expandHeritageResolveScope(
+/**
+ * `changedPaths` and the barrels above them. Re-export edges point from a
+ * barrel at the file it re-exports, so following them backwards walks a barrel
+ * chain up to its outermost barrel.
+ */
+export function withBarrels(
   db: CodemapDatabase,
   changedPaths: readonly string[],
-): string[] {
-  if (changedPaths.length === 0) return [];
+): Set<string> {
   const scope = new Set(changedPaths);
-
-  // Re-export edges point from a barrel at the file it re-exports, so following
-  // them backwards walks a barrel chain up to its outermost barrel. An edit to
-  // the innermost barrel changes what every barrel above it publishes, and the
-  // consumer's recorded provider is the old terminal file — not the edited
-  // barrel — so one hop would leave that consumer out of the scoped pass.
   const barrelsByTarget = new Map<string, string[]>();
   for (const r of db
     .query<{ file_path: string; re_export_resolved_path: string }>(
@@ -697,15 +695,22 @@ export function expandHeritageResolveScope(
     if (barrels) barrels.push(r.file_path);
     else barrelsByTarget.set(r.re_export_resolved_path, [r.file_path]);
   }
-  const pending = [...changedPaths];
-  while (pending.length > 0) {
-    const path = pending.pop()!;
-    for (const barrel of barrelsByTarget.get(path) ?? []) {
-      if (scope.has(barrel)) continue;
-      scope.add(barrel);
-      pending.push(barrel);
-    }
+  for (const path of scope) {
+    for (const barrel of barrelsByTarget.get(path) ?? []) scope.add(barrel);
   }
+  return scope;
+}
+
+export function expandHeritageResolveScope(
+  db: CodemapDatabase,
+  changedPaths: readonly string[],
+): string[] {
+  if (changedPaths.length === 0) return [];
+  // An edit to the innermost barrel changes what every barrel above it
+  // publishes, and the consumer's recorded provider is the old terminal file —
+  // not the edited barrel — so one hop would leave that consumer out of the
+  // scoped pass.
+  const scope = withBarrels(db, changedPaths);
 
   // A file in scope rebinds the importers that read it and the heritage rows
   // that recorded it as their provider. The reverse-barrel closure makes the
@@ -725,32 +730,6 @@ export function expandHeritageResolveScope(
     paths,
   )) {
     scope.add(row.child_file_path);
-  }
-  return [...scope];
-}
-
-/**
- * `paths` and every file with a class below one of theirs, at any depth: calls
- * through `this` there can lead to a member of a class in `paths`.
- */
-export function withDescendantFiles(
-  db: CodemapDatabase,
-  paths: readonly string[],
-): string[] {
-  const children = new Map<string, string[]>();
-  for (const { base_file_path, child_file_path } of db
-    .query<{ base_file_path: string; child_file_path: string }>(
-      `SELECT DISTINCT base_file_path, child_file_path FROM type_heritage
-       WHERE relation = 'extends' AND base_file_path != child_file_path`,
-    )
-    .all()) {
-    const list = children.get(base_file_path);
-    if (list) list.push(child_file_path);
-    else children.set(base_file_path, [child_file_path]);
-  }
-  const scope = new Set(paths);
-  for (const path of scope) {
-    for (const child of children.get(path) ?? []) scope.add(child);
   }
   return [...scope];
 }

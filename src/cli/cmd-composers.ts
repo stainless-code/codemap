@@ -224,6 +224,8 @@ export function printExploreCmdHelp(): void {
 
 Multi-symbol neighborhood survey with budget-capped snippets. Same payload
 as the MCP \`explore\` tool / HTTP \`POST /tool/explore\`. Always emits JSON.
+Calls at the top level of a file are not listed;
+\`codemap impact <name> --direction up\` lists them.
 
 Args:
   <name>...             One or more symbol names (required).
@@ -374,6 +376,8 @@ export function printNodeCmdHelp(): void {
 
 One-hop symbol survey: show center + scoped depth-1 neighborhood. Same
 payload as the MCP \`node\` tool / HTTP \`POST /tool/node\`. Always emits JSON.
+Calls at the top level of a file are not listed;
+\`codemap impact <name> --direction up\` lists them.
 
 Args:
   <name>                Symbol name (required).

@@ -22,13 +22,13 @@ call_walk(sym, depth) AS (
   WHERE (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND cw.depth < p.max_depth
   UNION
-  -- `this.name()` and `super.name()` are stored as written; the symbol has the name.
+  -- `this.name()` and `store.name()` are stored as written; the symbol has the name.
   SELECT m.name, cw.depth + 1
   FROM call_walk cw
   CROSS JOIN params p
   CROSS JOIN calls c ON c.caller_name = cw.sym
   CROSS JOIN symbols m ON m.id = c.callee_symbol_id
-  WHERE c.this_class_scope_id IS NOT NULL
+  WHERE m.class_scope_id IS NOT NULL
     AND cw.depth < p.max_depth
   UNION
   SELECT c.caller_name, cw.depth + 1
@@ -36,7 +36,7 @@ call_walk(sym, depth) AS (
   CROSS JOIN params p
   CROSS JOIN symbols m ON m.name = cw.sym
   CROSS JOIN calls c ON c.callee_symbol_id = m.id
-  WHERE c.this_class_scope_id IS NOT NULL
+  WHERE m.class_scope_id IS NOT NULL
     AND cw.depth < p.max_depth
 ),
 -- The center symbol stays at depth 0 here, so call_neighbors leaves it out.
@@ -59,7 +59,7 @@ call_neighbors AS (
           AND c.caller_name = p.name
           AND (
             c.callee_name = cw.sym
-            OR (c.this_class_scope_id IS NOT NULL AND m.name = cw.sym)
+            OR (m.class_scope_id IS NOT NULL AND m.name = cw.sym)
           )
           AND cw.depth = 1
       ) THEN 'callee'
@@ -76,7 +76,7 @@ call_neighbors AS (
         FROM params p
         CROSS JOIN symbols m ON m.name = p.name
         CROSS JOIN calls c ON c.callee_symbol_id = m.id
-        WHERE c.this_class_scope_id IS NOT NULL
+        WHERE m.class_scope_id IS NOT NULL
           AND c.caller_name = cw.sym
           AND cw.depth = 1
       ) THEN 'caller'

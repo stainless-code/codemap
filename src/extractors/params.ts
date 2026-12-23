@@ -11,6 +11,7 @@ import type {
   BindingPattern,
   BindingIdentifier,
   BindingRestElement,
+  Expression,
   FormalParameterRest,
   ParamPattern,
   TSParameterProperty,
@@ -22,7 +23,7 @@ import type { SymbolRow } from "../db";
 import type { JsDocEntry } from "./jsdoc";
 import { findJsDoc } from "./jsdoc";
 import { offsetToLine } from "./offsets";
-import { stringifyTypeNode } from "./type-stringify";
+import { stringifyTypeNode, valueTypeName } from "./type-stringify";
 import type { ExtractContext } from "./types";
 
 interface PatternBinding {
@@ -172,6 +173,16 @@ function writtenType(
     .trim();
 }
 
+/** The default of `a = …`, also behind `private`; none for a pattern. */
+function defaultOf(param: ParamPattern | undefined): Expression | undefined {
+  const pattern =
+    param?.type === "TSParameterProperty" ? param.parameter : param;
+  return pattern?.type === "AssignmentPattern" &&
+    pattern.left.type === "Identifier"
+    ? pattern.right
+    : undefined;
+}
+
 export function pushParams(
   params: ParamPattern[] | undefined,
   scopeLocalId: number,
@@ -233,6 +244,9 @@ export function pushParams(
           p?.type === "TSParameterProperty"
             ? ctx.thisClass.current()?.scopeId
             : undefined,
+        type_name: isRest
+          ? undefined
+          : valueTypeName(typeAnnotation, defaultOf(p)),
       });
       if (parentName) {
         functionParams.push({
