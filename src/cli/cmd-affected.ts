@@ -89,7 +89,7 @@ Flags:
                         import of one of the project's packages that leads to a
                         build or nowhere: the test counts as dependent on that
                         package as a whole, or on its entry files if all are
-                        TypeScript.
+                        TypeScript. Actions come once, on stderr.
   --with-summary        With --json, emit {actions?, matches, summary}
                         instead: the same rows, plus {tests, max_depth_reached, terminated_by,
                         coverage}. terminated_by is "depth" when max_depth left

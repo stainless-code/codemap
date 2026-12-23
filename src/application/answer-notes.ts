@@ -85,15 +85,18 @@ function header(
   return value === undefined ? [] : [[name, asciiHeaderValue(value)]];
 }
 
-/** Long actions of a project recipe go without their descriptions, or as types. */
-function actionsHeader(actions: readonly RecipeAction[]): string {
+/** Long actions of a project recipe go without their descriptions, as types, or not at all. */
+function actionsHeader(actions: readonly RecipeAction[]): string | undefined {
   const full = JSON.stringify(actions);
   if (asciiHeaderValue(full).length <= HEADER_ACTIONS_MAX) return full;
   const short = JSON.stringify(
     actions.map(({ description: _description, ...action }) => action),
   );
   if (asciiHeaderValue(short).length <= HEADER_ACTIONS_MAX) return short;
-  return JSON.stringify(actions.map(({ type }) => ({ type })));
+  const types = JSON.stringify(actions.map(({ type }) => ({ type })));
+  return asciiHeaderValue(types).length <= HEADER_ACTIONS_MAX
+    ? types
+    : undefined;
 }
 
 // Escape unsafe characters and literal percent signs so the header can be decoded.
