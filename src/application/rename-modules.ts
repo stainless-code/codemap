@@ -1,9 +1,14 @@
-import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { resolveModuleSpecifier } from "../resolver";
-import type { SourceReader } from "./rename-source";
+import {
+  createOwnPackages,
+  exportedFiles,
+  ownImportLacksSourceEdge,
+  packageNameOfSpecifier,
+} from "./own-packages";
+import type { OwnPackage, OwnPackages } from "./own-packages";
 
 /** A module object: its indexed file, or null when it is ours but unknown. */
 export interface ModuleValue {
@@ -14,150 +19,37 @@ export interface ModuleValue {
 
 export type ModuleLookup = ReturnType<typeof createModuleLookup>;
 
-/** A project package: its root-relative directory (`"."` at the root). */
-export interface OwnPackage {
-  directory: string;
-  exports: unknown;
-}
-
-/** The project's own packages: imports of them may not resolve without a build. */
-export function ownPackages(
+/** The project's own packages by name: imports of them may need a build. */
+function ownPackagesByName(
   db: CodemapDatabase,
-  reader: SourceReader,
+  { packagesAround }: OwnPackages,
 ): Map<string, OwnPackage> {
   const packages = new Map<string, OwnPackage>();
   for (const { path } of db
-    .query<{ path: string }>(
-      "SELECT path FROM files WHERE path = 'package.json' OR path LIKE '%/package.json'",
-    )
+    .query<{ path: string }>("SELECT path FROM files ORDER BY path")
     .all()) {
-    try {
-      const manifest: unknown = JSON.parse(reader.textOf(path) ?? "");
-      if (typeof manifest !== "object" || manifest === null) continue;
-      const name = Reflect.get(manifest, "name");
-      if (typeof name !== "string") continue;
-      packages.set(name, {
-        directory: posix.dirname(path),
-        exports: Reflect.get(manifest, "exports"),
-      });
-    } catch {
-      continue;
+    for (const ownPackage of packagesAround(posix.dirname(path))) {
+      packages.set(ownPackage.name, ownPackage);
     }
   }
   return packages;
 }
 
-/**
- * The same own-package map from disk, for callers planning before any index
- * exists. `files` is the include list that the caller already collected.
- */
-export function ownPackagesOnDisk(
-  projectRoot: string,
-  files: readonly string[],
-): Map<string, OwnPackage> {
-  const packages = new Map<string, OwnPackage>();
-  for (const file of files) {
-    if (posix.basename(file) !== "package.json") continue;
-    try {
-      const manifest: unknown = JSON.parse(
-        readFileSync(join(projectRoot, file), "utf8"),
-      );
-      if (typeof manifest !== "object" || manifest === null) continue;
-      const name: unknown = Reflect.get(manifest, "name");
-      if (typeof name !== "string") continue;
-      packages.set(name, {
-        directory: posix.dirname(file),
-        exports: Reflect.get(manifest, "exports"),
-      });
-    } catch {
-      // An unreadable manifest is not a package anyone can import.
-    }
-  }
-  return packages;
-}
-
-/** First path segments that mark build output rather than source. */
-const BUILD_OUTPUT_SEGMENTS: ReadonlySet<string> = new Set([
-  "dist",
-  "build",
-  "out",
-]);
-
-/**
- * `true` when `subpath` (`"."`, `"./v4"`, …) is a real entry of the package:
- * named by `exports` (exact, pattern, or top-level conditions), or any file
- * of a package without `exports`. A specifier naming no entry is a broken
- * import, not a build-output gap.
- */
-function ownPackageHasEntry(pkg: OwnPackage, subpath: string): boolean {
-  const exp = pkg.exports;
-  // Without a map every file of the package can be imported.
-  if (exp === undefined || exp === null) return true;
-  if (typeof exp === "string" || Array.isArray(exp)) return subpath === ".";
-  if (typeof exp !== "object") return false;
-  const record = exp as Record<string, unknown>;
-  const keys = Object.keys(record);
-  if (!keys.some((key) => key.startsWith("."))) return subpath === ".";
-  if (subpath in record) return true;
-  return keys.some((pattern) => {
-    const star = pattern.indexOf("*");
-    if (star === -1) return false;
-    const prefix = pattern.slice(0, star);
-    const suffix = pattern.slice(star + 1);
-    return subpath.startsWith(prefix) && subpath.endsWith(suffix);
-  });
-}
-
-/**
- * `true` when an import of an own package does not reach its source: it is
- * unresolved (while naming a real entry), resolves outside the package (a
- * `node_modules` copy or link), or resolves to build output (`dist/…`)
- * instead of source.
- */
-export function ownImportLacksSourceEdge(
-  pkg: OwnPackage,
-  specifier: string,
-  resolvedPath: string | null,
-): boolean {
-  if (resolvedPath === null) {
-    const name = packageNameOfSpecifier(specifier);
-    return ownPackageHasEntry(pkg, `.${specifier.slice(name.length)}`);
-  }
-  const rel =
-    pkg.directory === "."
-      ? resolvedPath
-      : resolvedPath.startsWith(`${pkg.directory}/`)
-        ? resolvedPath.slice(pkg.directory.length + 1)
-        : null;
-  if (rel === null) return true;
-  if (rel === "node_modules" || rel.startsWith("node_modules/")) return true;
-  return BUILD_OUTPUT_SEGMENTS.has(rel.split("/")[0] ?? "");
-}
-
-/** Package name a bare specifier belongs to: `@scope/name` or one segment. */
-export function packageNameOfSpecifier(specifier: string): string {
-  return specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
-}
-
-/** Every file an entry of a package's `exports` names, for any condition. */
-function exportedFiles(entry: unknown): string[] {
-  if (typeof entry === "string") return [entry];
-  return typeof entry === "object" && entry !== null
-    ? Object.values(entry).flatMap(exportedFiles)
-    : [];
-}
-
-export function createModuleLookup(
-  db: CodemapDatabase,
-  projectRoot: string,
-  reader: SourceReader,
-) {
+export function createModuleLookup(db: CodemapDatabase, projectRoot: string) {
   const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
+  const ownPackages = createOwnPackages(projectRoot);
   let packages: Map<string, OwnPackage> | undefined;
-  let directories: Set<string> | undefined;
-  const ownPackageOf = (source: string): OwnPackage | undefined => {
-    packages ??= ownPackages(db, reader);
-    return packages.get(packageNameOfSpecifier(source));
+  const ownPackageOf = (
+    file: string,
+    specifier: string,
+    resolvedPath: string | null,
+  ): OwnPackage | undefined => {
+    packages ??= ownPackagesByName(db, ownPackages);
+    const meant = ownPackages.packagesMeantBy(
+      { file, specifier, resolvedPath },
+      (path) => Boolean(indexed.get(path)),
+    );
+    return meant?.at(-1) ?? packages.get(packageNameOfSpecifier(specifier));
   };
 
   /** The source behind an own package, when its `exports` names just one. */
@@ -173,8 +65,7 @@ export function createModuleLookup(
         .map((path) => posix.join(directory, path))
         .filter(
           (path) =>
-            indexed.get(path) &&
-            !ownImportLacksSourceEdge(ownPackage, source, path),
+            indexed.get(path) && !ownImportLacksSourceEdge(ownPackage, path),
         ),
     );
     const [target] = targets;
@@ -184,33 +75,28 @@ export function createModuleLookup(
   };
 
   /** Folder of the named package a file belongs to. */
-  const packageOf = (file: string): string | undefined => {
-    packages ??= ownPackages(db, reader);
-    directories ??= new Set(
-      [...packages.values()].map(({ directory }) => directory),
-    );
-    for (let at = posix.dirname(file); ; at = posix.dirname(at)) {
-      if (directories.has(at)) return at;
-      if (at === "." || at === "/") return undefined;
-    }
-  };
+  const packageOf = (file: string): string | undefined =>
+    ownPackages.packagesAround(posix.dirname(file))[0]?.directory;
 
   /**
    * The module behind a specifier, given the path it resolves to. A build or a
    * copy in `node_modules` stands for the source of our own package.
    */
   const follow = (
+    from: string,
     source: string,
     path: string | null,
   ): ModuleValue | undefined => {
     const isRelative = /^\.\.?(\/|$)/.test(source);
-    const ownPackage = isRelative ? undefined : ownPackageOf(source);
+    const ownPackage = isRelative
+      ? undefined
+      : ownPackageOf(from, source, path);
     if (path !== null && indexed.get(path)) {
       const directory = ownPackage?.directory;
       const isBuild =
         ownPackage !== undefined &&
         (directory === "." || path.startsWith(`${directory}/`)) &&
-        ownImportLacksSourceEdge(ownPackage, source, path);
+        ownImportLacksSourceEdge(ownPackage, path);
       return isBuild
         ? { file: path, packageDirectory: directory }
         : { file: path };
@@ -230,7 +116,11 @@ export function createModuleLookup(
   ): ModuleValue | undefined =>
     source === undefined
       ? undefined
-      : follow(source, resolveModuleSpecifier(join(projectRoot, from), source));
+      : follow(
+          from,
+          source,
+          resolveModuleSpecifier(join(projectRoot, from), source),
+        );
 
   return { resolve, follow, packageOf };
 }
@@ -264,11 +154,11 @@ function filesThatExpose(
   db: CodemapDatabase,
   definitionFiles: ReadonlySet<string>,
   { packageOf }: ModuleLookup,
-  moduleOf: (load: Omit<Load, "file_path">) => ModuleValue | undefined,
+  moduleOf: (load: Load) => ModuleValue | undefined,
 ): Exposure {
   const packageKey = (directory: string) => `package:${directory}`;
   const barrels = new Map<string, string[]>();
-  for (const { file_path, ...load } of db
+  for (const load of db
     .query<Load>(
       `SELECT file_path, re_export_source AS source,
               re_export_resolved_path AS resolved_path FROM exports
@@ -288,8 +178,8 @@ function filesThatExpose(
     ];
     for (const target of targets) {
       const files = barrels.get(target);
-      if (files) files.push(file_path);
-      else barrels.set(target, [file_path]);
+      if (files) files.push(load.file_path);
+      else barrels.set(target, [load.file_path]);
     }
   }
   const files = new Set(definitionFiles);
@@ -331,17 +221,17 @@ export function moduleObjectFiles(
   definitionFiles: ReadonlySet<string>,
   lookup: ModuleLookup,
 ): Map<string, boolean> {
-  const moduleOf = ({ source, resolved_path }: Omit<Load, "file_path">) =>
-    lookup.follow(source, resolved_path);
+  const moduleOf = ({ file_path, source, resolved_path }: Load) =>
+    lookup.follow(file_path, source, resolved_path);
   const exposed = filesThatExpose(db, definitionFiles, lookup, moduleOf);
   const files = new Map<string, boolean>();
   const addLoads = (loads: Load[]) => {
-    for (const { file_path, ...load } of loads) {
-      if (files.get(file_path)) continue;
+    for (const load of loads) {
+      if (files.get(load.file_path)) continue;
       const value = moduleOf(load);
       if (value && exposed.leadsTo(value)) {
         files.set(
-          file_path,
+          load.file_path,
           value.file !== null || value.packageDirectory !== undefined,
         );
       }

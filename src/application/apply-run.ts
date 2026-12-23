@@ -203,7 +203,7 @@ function checkRenameRun(
     db,
     oldName: String(oldName),
     reader,
-    lookup: createModuleLookup(db, opts.projectRoot, reader),
+    lookup: createModuleLookup(db, opts.projectRoot),
     brokenFiles: brokenFilesWithName(db, String(oldName), reader),
     rows: rows as ApplyInputRow[],
   };

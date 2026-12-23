@@ -9,6 +9,7 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "../application/affected-engine";
+import type { ImportGraph } from "../application/package-fallback";
 import {
   readPreparedQuery,
   reportQueryFreshness,
@@ -82,11 +83,18 @@ Flags:
                         A partial index answers only a plan it already covers;
                         anything else refuses with the \`codemap --full\` hint, and
                         a missing index is reported instead of created.
-  --json                Emit JSON array of {test_path, impact_depth, actions?}.
+  --json                Emit JSON array of {test_path, impact_depth,
+                        package_fallback?, actions?}. package_fallback names an
+                        import of one of the project's packages that leads to a
+                        build or nowhere: the test counts as dependent on that
+                        package as a whole, or on its entry files if all are
+                        TypeScript.
   --with-summary        With --json, emit {matches, summary} instead: the same
                         rows, plus {tests, max_depth_reached, terminated_by,
                         coverage}. terminated_by is "depth" when max_depth left
-                        files unvisited, else "exhausted".
+                        files unvisited, "unresolved" when an import could
+                        not be checked against a deleted file or a package.json
+                        could not be read, else "exhausted".
   --help, -h            Show this help.
 
 Examples:
@@ -301,7 +309,7 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
     await readPreparedQuery(
       (freshness) => {
         reportQueryFreshness(freshness);
-        runRecipeAndPrintRows(opts, scope?.ownPackageGaps);
+        runRecipeAndPrintRows(opts, scope?.scannedGraph);
       },
       {
         scope,
@@ -335,7 +343,7 @@ function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
 /** Execute `affected-tests` and render its rows (the body of `runAffectedCmd`). */
 function runRecipeAndPrintRows(
   opts: AffectedOpts,
-  ownPackageGaps?: readonly string[] | undefined,
+  scannedGraph?: ImportGraph,
 ): void {
   const result = executeAffectedTests({
     root: getProjectRoot(),
@@ -343,7 +351,7 @@ function runRecipeAndPrintRows(
     testGlob: opts.testGlob,
     maxDepth: opts.maxDepth,
     testGlobOnly: opts.testGlobOnly,
-    ownPackageGaps,
+    scannedGraph,
   });
   if (!result.ok) {
     throw new Error(result.error);
@@ -371,7 +379,7 @@ function runRecipeAndPrintRows(
               changedPaths: opts.changedPaths,
               maxDepth: opts.maxDepth,
               tests: rows.length,
-              ownPackageGaps,
+              scannedGraph,
             }),
           }
         : rows;
@@ -390,10 +398,18 @@ function runRecipeAndPrintRows(
 
   for (const row of rows) {
     if (typeof row === "object" && row !== null && "test_path" in row) {
-      const r = row as { test_path: string; impact_depth?: number };
+      const r = row as {
+        test_path: string;
+        impact_depth?: number;
+        package_fallback?: string;
+      };
       const depth =
         r.impact_depth === undefined ? "" : `\t(depth ${r.impact_depth})`;
-      console.log(`${r.test_path}${depth}`);
+      const fallback =
+        r.package_fallback === undefined
+          ? ""
+          : `\twhole package: ${r.package_fallback}`;
+      console.log(`${r.test_path}${depth}${fallback}`);
     }
   }
 }

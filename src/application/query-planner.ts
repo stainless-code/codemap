@@ -3,6 +3,7 @@ import { builtinModules } from "node:module";
 import { basename, dirname, extname, posix, resolve } from "node:path";
 
 import { NEAREST_TSCONFIG } from "../constants";
+import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { discoverWorkspaceRoots } from "../group-by";
 import {
@@ -31,11 +32,6 @@ import type {
   RecipePlanHints,
   RecipePlanScope,
 } from "./recipes-loader";
-import {
-  ownImportLacksSourceEdge,
-  ownPackagesOnDisk,
-  packageNameOfSpecifier,
-} from "./rename-modules";
 
 /**
  * How usable the planner found the configured index. Text output distinguishes
@@ -127,12 +123,8 @@ export interface QueryPlan {
    * exactly `{anchor, mode, files}`.
    */
   fullReason?: PlanFullReason | undefined;
-  /**
-   * Own-package imports the disk scan could not follow to source, as
-   * `specifier (importer)` entries. Carried on the scope so the run's
-   * summary can say `unresolved` without widening this plan to full.
-   */
-  ownPackageGaps?: string[] | undefined;
+  /** The import specifiers per file, when an `importers` plan read them. */
+  specifiers?: SpecifierIndex | undefined;
   /** Anchor values that were supplied but could not be planned. */
   notes: PlanNote[];
   /** What the planner found at the configured database path. */
@@ -169,6 +161,14 @@ export interface BuildQueryPlanOpts {
    */
   autoIndex?: boolean | undefined;
 }
+
+export interface ScannedImport {
+  specifier: string;
+  kind: ImportKind;
+}
+
+/** What looks like an import, per file of the include set. */
+export type SpecifierIndex = ReadonlyMap<string, readonly ScannedImport[]>;
 
 /** ASCII RS joins `changed_files` (`codemap affected` shape). */
 const FILE_LIST_SEPARATOR = "\u001e";
@@ -253,51 +253,6 @@ interface FileAnchorSelection {
   missing: { value: string; relPath: string }[];
 }
 
-/**
- * Imports of the project's own packages that do not reach their source,
- * as `specifier (importer)` entries, sorted. A relevant file is a seed or
- * a file the plan reached; an import the gone matcher already credits
- * (it expands to a deleted file) is not a gap.
- */
-function ownPackageGapEntries(
-  root: string,
-  relevantFiles: readonly string[],
-  specifierIndex: ReadonlyMap<string, readonly string[]>,
-  includedFiles: readonly string[],
-  matcher?: GonePathMatcher,
-): string[] {
-  const packages = ownPackagesOnDisk(root, includedFiles);
-  if (packages.size === 0) return [];
-  const inside = (directory: string, file: string): boolean =>
-    directory === "." || file === directory || file.startsWith(`${directory}/`);
-  const relevant = new Map(
-    [...packages].filter(([, pkg]) =>
-      relevantFiles.some((file) => inside(pkg.directory, file)),
-    ),
-  );
-  if (relevant.size === 0) return [];
-  const resolver = getRuntimeModuleResolver();
-  const resolved = new ResolutionCache();
-  const entries = new Set<string>();
-  for (const [file, specs] of specifierIndex) {
-    for (const specifier of specs) {
-      const pkg = relevant.get(packageNameOfSpecifier(specifier));
-      if (pkg === undefined) continue;
-      if (
-        matcher !== undefined &&
-        matcher.matchingAnchor(file, specifier) !== null
-      ) {
-        continue;
-      }
-      const rel = resolved.resolve(resolver, resolve(root, file), specifier);
-      if (ownImportLacksSourceEdge(pkg, specifier, rel)) {
-        entries.add(`${specifier} (${file})`);
-      }
-    }
-  }
-  return [...entries].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
 function buildFilePlan(
   root: string,
   databasePath: string,
@@ -360,12 +315,12 @@ function buildFilePlan(
       // importers (and the run's own scan would never see them).
       const goneMatcher =
         goneSet.size > 0 ? createGonePathMatcher(root, goneSet) : undefined;
-      let includedMemo: string[] | undefined;
-      const includedFiles = (): string[] =>
-        (includedMemo ??= collectFiles(runtimeIndexContext()));
-      let diskSpecifiers: ReadonlyMap<string, readonly string[]> | undefined;
-      const specifiers = (): ReadonlyMap<string, readonly string[]> =>
-        (diskSpecifiers ??= scanImportSpecifiers(root, includedFiles()));
+      let diskSpecifiers: SpecifierIndex | undefined;
+      const specifiers = (): SpecifierIndex =>
+        (diskSpecifiers ??= scanImportSpecifiers(
+          root,
+          collectFiles(runtimeIndexContext()),
+        ));
       const scope = plan?.scope ?? "neighbours";
       if (scope !== "neighbours") {
         if (db !== undefined) {
@@ -417,7 +372,7 @@ function buildFilePlan(
         // about every specifier on disk so an unmappable one widens the plan
         // instead of silently scoping the importer out.
         for (const [file, specs] of specifiers()) {
-          for (const specifier of specs)
+          for (const { specifier } of specs)
             goneMatcher.matchingAnchor(file, specifier);
         }
       }
@@ -429,16 +384,6 @@ function buildFilePlan(
           probe.status,
         );
       }
-      // Own-package imports that miss their source do not widen the plan: a
-      // full index cannot follow them either. They ride along on the plan
-      // so the summary says `unresolved` with the same words either way.
-      const ownPackageGaps = ownPackageGapEntries(
-        root,
-        [...walkSeeds, ...files],
-        specifiers(),
-        includedFiles(),
-        goneMatcher,
-      );
       if (rejected && files.size === 0) {
         // Every supplied value is a deleted path and nothing in the tree names
         // one: there is no file set to scope, so the run needs the whole repo.
@@ -455,7 +400,7 @@ function buildFilePlan(
         files: [...files].sort(),
         notes: anchors.notes,
         index: probe.status,
-        ...(ownPackageGaps.length > 0 ? { ownPackageGaps } : {}),
+        ...(scope === "importers" ? { specifiers: diskSpecifiers } : {}),
       };
     });
   } finally {
@@ -1426,7 +1371,7 @@ interface IncludeScan {
   /** Files matching at least one whole-word identifier pattern. */
   matched: Set<string>;
   /** Static import specifiers per include file, from the same single read. */
-  specifierIndex: Map<string, string[]>;
+  specifierIndex: Map<string, ScannedImport[]>;
 }
 
 /**
@@ -1441,7 +1386,7 @@ function scanIncludeSet(
 ): IncludeScan {
   const patterns = names.map(wholeWordPattern);
   const matched = new Set<string>();
-  const specifierIndex = new Map<string, string[]>();
+  const specifierIndex = new Map<string, ScannedImport[]>();
   for (const relPath of includeFiles) {
     const source = readTextFile(root, relPath);
     if (source === undefined) continue;
@@ -1455,7 +1400,7 @@ function scanIncludeSet(
 function scanImportSpecifiers(
   root: string,
   includeFiles: readonly string[],
-): Map<string, string[]> {
+): SpecifierIndex {
   return scanIncludeSet(root, includeFiles, []).specifierIndex;
 }
 
@@ -1470,25 +1415,25 @@ const SPECIFIER_TRIVIA = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![
 
 /**
  * Matches static/re-export `from "…"`, bare `import "…"`, `import("…")`,
- * `require("…")`, and the same with comments between the keyword, the call
- * parenthesis, and the string literal.
+ * `require("…")`, CSS `@import url("…")`, and the same with comments between the
+ * keyword, the call parenthesis, and the string literal.
  */
 const SPECIFIER_PATTERN = new RegExp(
-  String.raw`(?:\bfrom\b|\bimport\b|\brequire\b)` +
+  String.raw`\b(from|import|require)\b` +
     SPECIFIER_TRIVIA +
-    String.raw`\(?` +
+    String.raw`(?:url)?\(?` +
     SPECIFIER_TRIVIA +
     String.raw`["']([^"'\r\n]+)["']`,
   "g",
 );
 
-function importSpecifiers(source: string): string[] {
-  const out: string[] = [];
-  for (const match of source.matchAll(SPECIFIER_PATTERN)) {
-    const specifier = match[1];
-    if (specifier !== undefined) out.push(specifier);
-  }
-  return out;
+function importSpecifiers(source: string): ScannedImport[] {
+  return [...source.matchAll(SPECIFIER_PATTERN)].map(
+    ([, keyword, specifier = ""]) => ({
+      specifier,
+      kind: keyword === "require" ? "require" : "import",
+    }),
+  );
 }
 
 /**
@@ -1509,7 +1454,7 @@ function addResolverNeighbours(
   root: string,
   files: Set<string>,
   targets: readonly string[],
-  specifierIndex: ReadonlyMap<string, readonly string[]>,
+  specifierIndex: SpecifierIndex,
   gone: ReadonlySet<string> = NO_PATHS,
   matcher?: GonePathMatcher,
 ): void {
@@ -1519,8 +1464,12 @@ function addResolverNeighbours(
 
   for (const target of targets) {
     const absolute = resolve(root, target);
-    for (const specifier of specifiersOf(root, target, specifierIndex)) {
-      const path = resolved.resolve(resolver, absolute, specifier);
+    for (const { specifier, kind } of specifiersOf(
+      root,
+      target,
+      specifierIndex,
+    )) {
+      const path = resolved.resolve(resolver, absolute, specifier, kind);
       if (path !== null && specifierIndex.has(path)) files.add(path);
     }
   }
@@ -1548,7 +1497,7 @@ function addResolverImporters(
   root: string,
   files: Set<string>,
   targets: readonly string[],
-  specifierIndex: ReadonlyMap<string, readonly string[]>,
+  specifierIndex: SpecifierIndex,
   resolver: ReturnType<typeof getRuntimeModuleResolver>,
   resolved: ResolutionCache,
   gone: ReadonlySet<string> = NO_PATHS,
@@ -1562,9 +1511,9 @@ function addResolverImporters(
   for (const [candidate, specifiers] of specifierIndex) {
     if (targetSet.has(candidate)) continue;
     const absolute = resolve(root, candidate);
-    for (const specifier of specifiers) {
+    for (const { specifier, kind } of specifiers) {
       if (!isImportCandidate(specifier, hints)) continue;
-      const path = resolved.resolve(resolver, absolute, specifier);
+      const path = resolved.resolve(resolver, absolute, specifier, kind);
       if (path !== null && targetSet.has(path)) {
         files.add(candidate);
         break;
@@ -2206,7 +2155,7 @@ function reverseResolverClosure(
   files: Set<string>,
   seeds: readonly string[],
   depth: number,
-  specifierIndex: ReadonlyMap<string, readonly string[]>,
+  specifierIndex: SpecifierIndex,
   gone: ReadonlySet<string> = NO_PATHS,
   matcher?: GonePathMatcher,
 ): Set<string> {
@@ -2245,8 +2194,8 @@ function reverseResolverClosure(
 function specifiersOf(
   root: string,
   relPath: string,
-  specifierIndex: ReadonlyMap<string, readonly string[]>,
-): readonly string[] {
+  specifierIndex: SpecifierIndex,
+): readonly ScannedImport[] {
   const indexed = specifierIndex.get(relPath);
   if (indexed !== undefined) return indexed;
   const source = readTextFile(root, relPath);
@@ -2255,8 +2204,8 @@ function specifiersOf(
 
 /**
  * Lowercased name fragments a resolving specifier could carry for one of
- * `targets`: the file's own stem, and its parent directory name (for `./auth`
- * → `auth/index.ts`). Both sets are built once per plan, for every importer.
+ * `targets`: the file's own stem, and the names of its directories (for `./auth`
+ * → `auth/index.ts`, or `auth/src/main.ts` by its manifest). Both sets are built once per plan, for every importer.
  */
 interface CandidateHints {
   readonly stems: ReadonlySet<string>;
@@ -2269,8 +2218,9 @@ function candidateHints(targets: readonly string[]): CandidateHints {
   for (const target of targets) {
     const stem = basename(target, extname(target)).toLowerCase();
     if (stem.length > 0) stems.add(stem);
-    const directory = basename(dirname(target)).toLowerCase();
-    if (directory.length > 0) directories.add(directory);
+    for (const directory of dirname(target).toLowerCase().split("/")) {
+      directories.add(directory);
+    }
   }
   return { stems, directories };
 }
@@ -2286,9 +2236,9 @@ function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
     if (lowered.includes(stem)) return true;
   }
   // A directory import is the one relative form whose last segment need not
-  // mention the target: the specifier names the directory whose `index.*` is
-  // the target. Only `.`, `..`, a trailing slash, or a last segment equal to a
-  // target's parent-directory name can be one — any other extensionless
+  // mention the target: the specifier names the directory whose `index.*` or
+  // manifest entry is the target. Only `.`, `..`, a trailing slash, or a last segment equal to a
+  // target's directory name can be one — any other extensionless
   // specifier (`./permissions`) names a file the stem hint already ruled out,
   // so it is dropped instead of being resolved.
   if (specifier.endsWith("/")) return true;
@@ -2299,24 +2249,26 @@ function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   );
 }
 
-/** Resolution memo keyed by importer kind, importer directory, and specifier. */
-class ResolutionCache {
+/** Resolution memo keyed by import kind, importer kind, importer directory, and specifier. */
+export class ResolutionCache {
   private readonly cache = new Map<string, string | null>();
 
   resolve(
     resolver: ReturnType<typeof getRuntimeModuleResolver>,
     absoluteImporter: string,
     specifier: string,
+    kind: ImportKind,
   ): string | null {
     // `extensionAlias` is chosen from the importer's own extension
     // (`src/resolver.ts`), so a `.ts` and a `.js` importer in one directory
     // resolving the same specifier can land on different files.
-    const key = `${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
+    const key = `${kind}\u0000${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
     const cached = this.cache.get(key);
     if (cached !== undefined) return cached;
     const resolved = resolver.resolveModuleSpecifier(
       absoluteImporter,
       specifier,
+      kind,
     );
     this.cache.set(key, resolved);
     return resolved;

@@ -5,10 +5,12 @@ import { getEphemeralDatabase } from "../db";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
+import { scannedGraph } from "./import-scan";
 import { hasIndexTables, readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
 import { collectFiles, runtimeIndexContext } from "./index-engine";
 import { withCompleteIndex } from "./index-guard";
+import type { ImportGraph } from "./package-fallback";
 import { buildQueryPlan } from "./query-planner";
 import type { QueryPlan } from "./query-planner";
 import type { RecipeParamValues } from "./recipe-params";
@@ -39,12 +41,8 @@ export interface PreparedQueryScope {
    * files that mention the name are all the recipe needs.
    */
   mentionsOnly?: boolean | undefined;
-  /**
-   * Own-package imports the planner could not follow to source, filled in
-   * from the plan when the scoped index is applied (or the guard plans).
-   * The run reads it back to say `unresolved` without a full index.
-   */
-  ownPackageGaps?: string[] | undefined;
+  /** The imports on disk, for a run that needs more than the scoped index. */
+  scannedGraph?: ImportGraph | undefined;
 }
 
 /**
@@ -141,9 +139,8 @@ export async function applyScopedIndex(
     autoIndex: config.autoIndex,
   });
   if (plan.mode !== "scoped") return undefined;
-  if (plan.ownPackageGaps !== undefined) {
-    scope.ownPackageGaps = plan.ownPackageGaps;
-  }
+  scope.scannedGraph =
+    plan.specifiers && scannedGraph(config.root, plan.specifiers);
   // A deleted file under the prefix can leave rows in an index on disk, which
   // an empty write would keep; a new in-memory index has none.
   if (

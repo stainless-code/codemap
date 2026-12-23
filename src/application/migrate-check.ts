@@ -212,7 +212,7 @@ function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
     );
 
   const reader = createSourceReader(projectRoot);
-  const lookup = createModuleLookup(db, projectRoot, reader);
+  const lookup = createModuleLookup(db, projectRoot);
   const exports = loadRenameExports(
     db,
     symbol,
