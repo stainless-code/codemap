@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ResolvedCodemapConfig } from "../config";
@@ -20,13 +20,15 @@ export function isBundledFile(
   path: string,
 ): boolean {
   if (!skipBundledFiles) return false;
-  if (BUNDLED_PATH_RE.test(path)) return true;
+  // A path typed on Windows can arrive with backslashes.
+  if (BUNDLED_PATH_RE.test(path.replaceAll("\\", "/"))) return true;
   return MAY_BE_MINIFIED_RE.test(path) && hasVeryLongLines(join(root, path));
 }
 
 function hasVeryLongLines(file: string): boolean {
   let length: number;
   try {
+    if (statSync(file).size < MINIFIED_FROM_BYTES) return false;
     const fd = openSync(file, "r");
     try {
       length = readSync(fd, head, 0, HEAD_BYTES, 0);
@@ -37,9 +39,9 @@ function hasVeryLongLines(file: string): boolean {
     // The index run reports a file it cannot read.
     return false;
   }
-  if (length < MINIFIED_FROM_BYTES) return false;
   const text = head.subarray(0, length);
-  let lines = 1;
+  // A last line without a break counts too, the nothing after a break doesn't.
+  let lines = text[length - 1] === 10 ? 0 : 1;
   for (let at = text.indexOf(10); at !== -1; at = text.indexOf(10, at + 1)) {
     lines++;
   }
