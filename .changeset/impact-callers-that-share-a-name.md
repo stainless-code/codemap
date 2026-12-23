@@ -8,4 +8,4 @@
 - With `--in`, or when several files define the name, importers in other files are listed too, also under an import alias or `ns.name()`.
 - Caller matches carry `line_start`, which tells apart two methods with one name in one file.
 
-`call-path` and `trace` no longer join two functions that share a name into one path.
+`call-path` and `trace` no longer join two functions in different files that share a name into one path.

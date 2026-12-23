@@ -1258,10 +1258,10 @@ export async function indexFiles(
       [...parsedPaths].filter((path) => !existingHashes.has(path)),
     );
     const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
-    if (fileSetChanged) {
-      resolver.refreshModuleResolution();
-      for (const path of removedPaths) indexedPaths.delete(path);
-    }
+    // Files can come and go without this process noticing: in ignored folders,
+    // in `node_modules`, or indexed by another process.
+    resolver.refreshModuleResolution();
+    for (const path of removedPaths) indexedPaths.delete(path);
 
     const changedBindingPaths = [
       ...toParse,

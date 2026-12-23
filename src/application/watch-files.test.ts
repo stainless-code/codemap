@@ -517,6 +517,44 @@ describe("on Linux", () => {
   );
 });
 
+describe("an import of a file that the watcher doesn't report", () => {
+  const target = () => {
+    const db = openDb();
+    try {
+      return db
+        .query<{ resolved_path: string | null }>(
+          "SELECT resolved_path FROM imports WHERE file_path = 'src/user.ts'",
+        )
+        .get()?.resolved_path;
+    } finally {
+      closeDb(db);
+    }
+  };
+  const editUser = async () => {
+    write(
+      "src/user.ts",
+      `import { g } from "../gen/g";\nexport const user = g; // ${Math.random()}\n`,
+    );
+    await settled();
+  };
+
+  it("leads there after the next edit, and nowhere once it is gone", async () => {
+    Bun.spawnSync(["git", "init", "-q"], { cwd: root });
+    write(".gitignore", ".codemap/\ngen/\n");
+    await start();
+    await editUser();
+    expect(target()).toBeNull();
+
+    write("gen/g.ts", "export const g = 1;\n");
+    await editUser();
+    expect(target()).toBe("gen/g.ts");
+
+    rmSync(at("gen"), { recursive: true });
+    await editUser();
+    expect(target()).toBeNull();
+  }, 20_000);
+});
+
 describe("include", () => {
   it("is what a server watches, too", async () => {
     write(".codemap/config.json", '{"include":["src/**/*.ts","src/**/*.vue"]}');
