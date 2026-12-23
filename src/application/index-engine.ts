@@ -23,6 +23,7 @@ import {
   dropAll,
   getMeta,
   setMeta,
+  clearFileData,
   deleteFileData,
   deleteSourceFtsBatch,
   insertFile,
@@ -32,6 +33,7 @@ import {
   firstSymbolIdAfter,
   insertSymbols,
   maxSymbolId,
+  replaceSymbols,
   insertImports,
   insertImportsWithSpecifiers,
   insertScopes,
@@ -93,8 +95,11 @@ import {
 import { ParseWorkers, parseFilesParallel } from "../worker-pool";
 import { answerActions, stderrNotes } from "./answer-notes";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
+import type { StoredSymbols } from "./behavioral-persist";
 import {
+  canHideNames,
   createBindingResolveScope,
+  filesImportingNames,
   persistBindings,
   persistReExportChains,
   rebuildBindings,
@@ -111,6 +116,8 @@ import { persistModuleCycles } from "./cycles-engine";
 import { hydrateEditRows } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
+import { planReplacement } from "./file-surface";
+import type { FileReplacement } from "./file-surface";
 import {
   GIT_PATH_BUFFER_BYTES,
   extensionMatcher,
@@ -237,7 +244,7 @@ function persistTierSubstrate(
     | "decorators"
     | "jsdocTags"
   >,
-  symbolIdFloor: number,
+  stored: number | StoredSymbols,
 ) {
   if (data.jsxElements?.length || data.jsxAttributes?.length) {
     persistJsxElementsAndAttributes(
@@ -250,9 +257,9 @@ function persistTierSubstrate(
   if (data.eventedCalls?.length) insertEventedCalls(db, data.eventedCalls);
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length)
-    insertDecorators(db, relPath, data.decorators, symbolIdFloor);
+    insertDecorators(db, relPath, data.decorators, stored);
   if (data.jsdocTags?.length)
-    insertJsdocTags(db, relPath, data.jsdocTags, symbolIdFloor);
+    insertJsdocTags(db, relPath, data.jsdocTags, stored);
 }
 
 /**
@@ -951,6 +958,8 @@ function insertParsedResults(
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
   progress = { done: 0, total: results.length },
+  /** Files that keep their row and some symbols, see `clearFileData`. */
+  replacements?: ReadonlyMap<string, FileReplacement>,
 ) {
   let indexed = 0;
   const unreadable: UnreadableFile[] = [];
@@ -985,7 +994,8 @@ function insertParsedResults(
       parsed.fileRow.has_side_effects = parsed.hasSideEffects;
     }
 
-    insertFile(db, parsed.fileRow);
+    const replacement = replacements?.get(parsed.relPath);
+    insertFile(db, parsed.fileRow, replacement !== undefined);
     const diagnostics = parsed.parseErrors ?? [];
     if (diagnostics.length > 0) {
       reportParseError(
@@ -1051,8 +1061,15 @@ function insertParsedResults(
         }
       } else {
         const absPath = join(root, parsed.relPath);
-        const symbolIdFloor = maxSymbolId(db);
-        if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
+        let stored: number | StoredSymbols;
+        if (replacement !== undefined) {
+          const symbols = parsed.symbols ?? [];
+          const ids = replaceSymbols(db, symbols, replacement.keptIds);
+          stored = { symbols, ids };
+        } else {
+          stored = maxSymbolId(db);
+          if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
+        }
 
         const deps: DependencyRow[] = [];
         if (parsed.imports?.length || parsed.importSpecifiers?.length) {
@@ -1108,7 +1125,13 @@ function insertParsedResults(
           insertTypeHeritage(db, parsed.typeHeritage);
         }
         if (parsed.calls?.length) {
-          insertCalls(db, parsed.calls, firstSymbolIdAfter(db, symbolIdFloor));
+          insertCalls(
+            db,
+            parsed.calls,
+            typeof stored === "number"
+              ? firstSymbolIdAfter(db, stored)
+              : stored.ids,
+          );
         }
         const dynamicRows = persistDynamicImports(
           db,
@@ -1128,7 +1151,7 @@ function insertParsedResults(
           });
         }
         if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
-        persistTierSubstrate(db, parsed.relPath, parsed, symbolIdFloor);
+        persistTierSubstrate(db, parsed.relPath, parsed, stored);
       }
       if (parsed.suppressions?.length)
         insertSuppressions(db, parsed.suppressions);
@@ -1180,6 +1203,31 @@ export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
   return row as IndexTableStats;
 }
 
+/** What has to be resolved again after a partial run. */
+interface UpdateScope {
+  /** Files with new rows. */
+  parsed: string[];
+  /** Files whose references are bound again. */
+  bindings: string[];
+  /** Files whose base classes are looked up again. */
+  heritage: string[];
+  /** Calls that went through one of these may lead elsewhere. */
+  calls: string[];
+  /** Files that import one of them, which `call_sources` leaves out. */
+  callers: string[];
+  packages: boolean;
+  cycles: boolean;
+  reExports: boolean;
+  /** Imports, or the files that they can lead to. */
+  imports: boolean;
+}
+
+/** What {@link indexFiles} tells the run around it. */
+export interface IndexFilesResult extends IndexRunStats {
+  /** `false` when all imports lead where they led before. */
+  importsChanged: boolean;
+}
+
 export async function indexFiles(
   db: CodemapDatabase,
   filePaths: string[],
@@ -1202,7 +1250,7 @@ export async function indexFiles(
     batchFiles?: number;
   },
   context = runtimeIndexContext(),
-): Promise<IndexRunStats> {
+): Promise<IndexFilesResult> {
   const { config, resolver } = context;
   const { root, fts5 } = config;
   const quiet = options?.quiet ?? false;
@@ -1246,8 +1294,8 @@ export async function indexFiles(
   let indexed = 0;
   let skipped = 0;
   let parseFailures = 0;
-  let heritageScopePaths: string[] | undefined;
-  let bindingScopePaths: string[] | undefined;
+  /** What a partial run has to resolve again; a rebuild resolves everything. */
+  let update: UpdateScope | undefined;
 
   if (fullRebuild) {
     // Inserting in path order keeps B-tree pages local (architecture.md §
@@ -1302,7 +1350,6 @@ export async function indexFiles(
     phases?.enter("other");
     if (indexed < total) dropEdgesToMissingFiles(db);
     warnUnreadableFiles(unreadable);
-    heritageScopePaths = undefined;
   } else {
     const existingHashes = options?.existingHashes ?? getAllFileHashes(db);
     const sourceCache = options?.sourceCache;
@@ -1383,10 +1430,31 @@ export async function indexFiles(
       ...(options?.deletedPaths ?? []),
       ...rejectedIndexedPaths,
     ];
+    const replacements = new Map<string, FileReplacement>();
+    for (const {
+      relPath,
+      error,
+      symbols,
+      scopes,
+      typeHeritage,
+    } of parsedResults) {
+      if (error || !existingHashes.has(relPath)) continue;
+      replacements.set(
+        relPath,
+        planReplacement(db, relPath, {
+          symbols: symbols ?? [],
+          scopes: scopes ?? [],
+          bases: typeHeritage ?? [],
+        }),
+      );
+    }
+    const comeOrGone = changedBindingPaths.filter(
+      (path) => !replacements.has(path),
+    );
     const bindingScope = changedBindingPaths.length
       ? createBindingResolveScope(db)
       : undefined;
-    const oldBindingPaths = bindingScope?.expand(changedBindingPaths) ?? [];
+    const oldBindingPaths = bindingScope?.expand(comeOrGone) ?? [];
     const transaction = db.transaction(() => {
       const deleted = [
         ...new Set([...(options?.deletedPaths ?? []), ...rejectedIndexedPaths]),
@@ -1397,8 +1465,16 @@ export async function indexFiles(
       for (const relPath of readFailed) {
         deleteFileData(db, relPath);
       }
-      for (const parsed of parsedResults) {
-        deleteFileData(db, parsed.relPath);
+      for (const { relPath } of parsedResults) {
+        const kept = replacements.get(relPath)?.keptIds;
+        if (kept === undefined) deleteFileData(db, relPath);
+        else {
+          clearFileData(
+            db,
+            relPath,
+            kept.filter((id) => id !== undefined),
+          );
+        }
       }
       phases?.enter("insert");
       const inserted = insertParsedResults(
@@ -1406,6 +1482,8 @@ export async function indexFiles(
         parsedResults,
         indexedPaths,
         context,
+        undefined,
+        replacements,
       );
       phases?.enter("other");
       indexed += inserted.indexed;
@@ -1430,21 +1508,53 @@ export async function indexFiles(
       ...refreshedModulePaths,
     ];
     bindingScope?.refresh(changedModulePaths);
-    bindingScopePaths = [
-      ...new Set([
-        ...oldBindingPaths,
-        ...(bindingScope?.expand(changedModulePaths) ?? []),
-      ]),
-    ];
-    heritageScopePaths = [
-      ...new Set([
-        ...safeFilePaths,
-        ...rejectedIndexedPaths,
-        ...refreshedModulePaths,
-        ...parsedResults.map((p) => p.relPath),
-        ...(options?.deletedPaths ?? []),
-      ]),
-    ];
+    const changes = [...replacements].map(([path, { compare }]) => ({
+      path,
+      ...compare(),
+    }));
+    const filesMoved =
+      fileSetChanged ||
+      comeOrGone.length > 0 ||
+      refreshedModulePaths.length > 0;
+    const seenByAll = [...comeOrGone, ...refreshedModulePaths];
+    const seenByName = new Map<string, ReadonlySet<string>>();
+    const seenByCalls: string[] = [];
+    for (const { path, names, movedNames, typesChanged } of changes) {
+      // The callback edges are matched by name across files.
+      if (names === "all" || config.synthesis.heuristicCalls) {
+        seenByAll.push(path);
+        continue;
+      }
+      seenByName.set(path, names);
+      if (typesChanged || canHideNames(db, path, movedNames)) {
+        seenByCalls.push(path);
+      }
+    }
+    const expand = (paths: readonly string[]): string[] =>
+      bindingScope?.expand(paths) ?? [];
+    const own = [...changedModulePaths, ...filesImportingNames(db, seenByName)];
+    update = {
+      parsed: [...parsedPaths],
+      bindings: [
+        ...new Set([...oldBindingPaths, ...own, ...expand(seenByAll)]),
+      ],
+      heritage: [
+        ...new Set([...own, ...expandHeritageResolveScope(db, seenByAll)]),
+      ],
+      calls: [...seenByAll, ...seenByCalls],
+      callers: seenByCalls.length > 0 ? expand(seenByCalls) : [],
+      packages:
+        filesMoved ||
+        changedModulePaths.some(
+          (path) => posix.basename(path) === "package.json",
+        ),
+      cycles: filesMoved || changes.some(({ edgesChanged }) => edgesChanged),
+      reExports:
+        filesMoved || changes.some(({ movedNames }) => movedNames.size > 0),
+      imports:
+        filesMoved ||
+        changes.some(({ specifiersChanged }) => specifiersChanged),
+    };
   }
 
   if (fullRebuild) {
@@ -1466,43 +1576,41 @@ export async function indexFiles(
   setMeta(db, "file_count", String(fileCount));
   setMeta(db, "project_root", root);
 
-  persistFileBarrelFlags(db);
-  persistPackageEntries(db, root);
+  persistFileBarrelFlags(db, update?.parsed);
+  if (update?.packages !== false) persistPackageEntries(db, root);
 
-  // Refresh both old and new consumers after replacing the source rows.
-  if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
+  if (update === undefined) {
     phases?.enter("bindings");
-    if (bindingScopePaths === undefined) rebuildBindings(db);
-    else {
-      persistBindings(
-        db,
-        resolveBindings(db, bindingScopePaths),
-        bindingScopePaths,
-      );
-    }
-
+    rebuildBindings(db);
+  } else if (update.bindings.length > 0) {
+    phases?.enter("bindings");
+    persistBindings(db, resolveBindings(db, update.bindings), update.bindings);
+  }
+  if (update?.cycles !== false) {
     phases?.enter("module_cycles");
     persistModuleCycles(db);
-
+  }
+  if (update?.reExports !== false) {
     phases?.enter("re_export_chains");
     persistReExportChains(db);
   }
 
   let callResolveScope: string[] | undefined;
-  if (fullRebuild) {
+  if (update === undefined) {
     phases?.enter("heritage");
-    const heritageRows = resolveTypeHeritage(db);
-    persistTypeHeritageResolution(db, heritageRows);
-  } else if (heritageScopePaths && heritageScopePaths.length > 0) {
+    persistTypeHeritageResolution(db, resolveTypeHeritage(db));
+  } else if (update.heritage.length > 0) {
     phases?.enter("heritage");
-    const scope = expandHeritageResolveScope(db, heritageScopePaths);
-    const heritageRows = resolveTypeHeritage(db, scope);
-    persistTypeHeritageResolution(db, heritageRows);
+    const { bindings, heritage, calls, callers } = update;
+    persistTypeHeritageResolution(db, resolveTypeHeritage(db, heritage));
     callResolveScope = [
       ...new Set([
-        ...scope,
-        ...(bindingScopePaths ?? []),
-        ...filesWithCallsThrough(db, [...withBarrels(db, heritageScopePaths)]),
+        ...heritage,
+        ...bindings,
+        ...callers,
+        ...(calls.length > 0
+          ? filesWithCallsThrough(db, [...withBarrels(db, calls)])
+          : []),
       ]),
     ];
   }
@@ -1580,6 +1688,7 @@ export async function indexFiles(
     elapsedMs: elapsed,
     fullRebuild,
     stats,
+    importsChanged: update?.imports !== false,
   };
 }
 

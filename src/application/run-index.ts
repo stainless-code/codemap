@@ -64,6 +64,7 @@ import { PhaseRecorder, printPerformanceReport } from "./phase-recorder";
 import {
   computeResolutionCoverage,
   persistResolutionCoverage,
+  readResolutionCoverage,
 } from "./resolution-coverage";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import {
@@ -619,6 +620,11 @@ function endIndexRebuild(
   db.run("PRAGMA foreign_keys = ON");
 }
 
+function countFileChurn(db: CodemapDatabase): number {
+  return db.query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn").get()!
+    .n;
+}
+
 interface IndexBodyOptions extends RunIndexOptions {
   /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
@@ -725,6 +731,7 @@ async function refreshIndexTables(
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
   let runFailed = false;
+  let importsChanged = true;
   /** The left-out files of a run that looked at the whole tree. */
   let leftOut: string[] = [];
   let isWholeTree = false;
@@ -794,6 +801,7 @@ async function refreshIndexTables(
           context,
           phases,
         );
+        importsChanged = run.importsChanged;
         result = {
           mode: "files",
           indexed: run.indexed,
@@ -858,6 +866,7 @@ async function refreshIndexTables(
             },
             context,
           );
+          importsChanged = run.importsChanged;
           result = {
             mode: "incremental",
             indexed: run.indexed,
@@ -869,6 +878,7 @@ async function refreshIndexTables(
         } else {
           churnMode = "idle";
           churnChangedPaths = [];
+          importsChanged = false;
           if (!quiet) console.log("  Index is up to date");
           result = {
             mode: "incremental",
@@ -946,9 +956,16 @@ async function refreshIndexTables(
     churnCurrent = churn.ok || (head === "" && config.churn.file === null);
   }
   phases?.enter("stats");
-  const resolutionCoverage = computeResolutionCoverage(db, config);
+  // The settings that decide it are the same: otherwise this run is a full one.
+  const resolutionCoverage = importsChanged
+    ? computeResolutionCoverage(db, config)
+    : readResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
-  const stats = fetchTableStats(db);
+  // Only the churn has new rows since `indexFiles` counted.
+  const stats =
+    result.idle === true
+      ? fetchTableStats(db)
+      : { ...result.stats, file_churn: countFileChurn(db) };
   phases?.enter("other");
   db.transaction(() => {
     // A targeted run cannot certify discovery or extraction of legacy rows.
