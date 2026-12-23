@@ -478,12 +478,12 @@ function indexById(
 
 /**
  * A function, class or class field with calls named like the symbol `s`, or an
- * export of that name.
+ * export of that name. A method is not one: a bare call never reaches it.
  */
 const offersName = (module: string): string =>
   `(EXISTS (SELECT 1 FROM symbols m
             WHERE m.file_path = ${module} AND m.name = s.name
-              AND (m.kind IN ('function', 'method', 'class')
+              AND (m.kind IN ('function', 'class')
                 OR m.kind = 'property' AND EXISTS (
                   SELECT 1 FROM calls body
                   WHERE body.file_path = m.file_path AND body.caller_name = m.name)))
@@ -494,10 +494,12 @@ const offersName = (module: string): string =>
 
 /**
  * A parameter or constant of the calling file whose value nothing points to, so
- * that going on by its name would be a guess: no `require` or `import()` on its
- * line, no function of that name here or in an imported module, and no call
- * filed under it. A destructured name is a member of something, so it also
- * leads on when one function in the project has it.
+ * that going on by its name would be a guess: no function of that name here, no
+ * `require` or `import()` on its line, and for a constant no import of that
+ * name. A parameter stands for no import, except the one of an `import()`
+ * callback, at most two lines below it. A destructured name is a member of
+ * something, so any import from a module with that name counts for it, and it
+ * also leads on when one function in the project has it.
  */
 const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
   AND s.file_path = c.file_path
@@ -507,19 +509,28 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
     OR (SELECT COUNT(*) FROM symbols o WHERE o.name = s.name
           AND o.kind IN ('function', 'method', 'class')) != 1)
   AND NOT EXISTS (
-    SELECT 1 FROM imports i
-    WHERE i.file_path = s.file_path
-      AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
-        OR ${offersName("i.resolved_path")}))
+    SELECT 1 FROM symbols here
+    WHERE here.file_path = s.file_path AND here.name = s.name
+      AND here.kind IN ('function', 'class'))
   AND NOT EXISTS (
     SELECT 1 FROM dynamic_imports d
     WHERE d.file_path = s.file_path
       AND (d.line_start BETWEEN s.line_start AND s.line_end
-        OR ${offersName("d.resolved_path")}))
-  AND NOT ${offersName("s.file_path")}
-  AND NOT EXISTS (
-    SELECT 1 FROM calls own
-    WHERE own.file_path = s.file_path AND own.caller_name = s.name)`;
+        OR (s.kind != 'param'
+              OR d.line_start BETWEEN s.line_start - 2 AND s.line_start)
+          AND ${offersName("d.resolved_path")}))
+  AND (s.kind = 'param' OR NOT EXISTS (
+    SELECT 1 FROM imports i
+    WHERE i.file_path = s.file_path
+      AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
+        OR EXISTS (
+            SELECT 1 FROM import_specifiers p
+            WHERE p.import_id = i.id AND p.is_type_only = 0
+              AND (p.kind = 'namespace'
+                -- A destructured name may be a member of what an import returns.
+                OR s.signature NOT LIKE s.kind || ' %'
+                OR s.name IN (p.imported_name, p.local_name)))
+          AND ${offersName("i.resolved_path")})))`;
 
 /** Calls and `creates` links whose `column` is one of `values`. */
 function findCallSites(

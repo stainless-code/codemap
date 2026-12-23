@@ -41,6 +41,26 @@ function down(target: string): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
+function up(target: string, file: string): string[] {
+  const proc = Bun.spawnSync(
+    [
+      process.execPath,
+      indexTs,
+      "impact",
+      target,
+      "--in",
+      file,
+      "--direction",
+      "up",
+      "--json",
+    ],
+    { env: { ...fixtureGitEnv(), CODEMAP_ROOT: root }, stdout: "pipe" },
+  );
+  return (JSON.parse(proc.stdout.toString()) as ImpactResult).matches
+    .map((m) => `${m.name} ${m.file_path}`)
+    .sort((a, b) => a.localeCompare(b));
+}
+
 const FILES: Record<string, string> = {
   "n1.ts": `export function next() { return stepOne(); }
 export function onSave() { return stepOne(); }
@@ -84,6 +104,57 @@ export = config;
   "use.ts": `import renamed from "./raw";
 export function w() { renamed("z"); }
 `,
+  "use-ns.ts": `import * as ns from "./raw";
+export function callNs() { ns("c"); }
+`,
+  "use-cjs.js": `const cjs = require("./raw");
+export function callCjs() { cjs("d"); }
+export function callInside() {
+  const local = require("./raw");
+  local("e");
+}
+const member = require("./raw").inside;
+export function callMember() { member("f"); }
+const made = wrap(require("./raw"));
+export function callWrapped() { made("g"); }
+`,
+  "use-equals.ts": `import tsReq = require("./raw");
+export function callEquals() { tsReq("b"); }
+`,
+  "mixed.ts": `import { stepOne } from "./n1";
+export function middleware(next: () => void) { stepOne(); next(); }
+export class Router { reset() { stepLocal(); } }
+export function stepLocal() {}
+export function withMethodName(reset: () => void) { reset(); }
+export function constMethodName() { const reset = useReset(); reset(); }
+export function unimported() { const next = makeNext(); next(); }
+`,
+  "shadow.ts": `import { next } from "./n1";
+export function shadowed(next: () => void) { next(); }
+`,
+  "renamed-import.ts": `import { load as original } from "./n1";
+export function retry() { const load = withRetry(original); load(); }
+`,
+  "namespace.ts": `import * as one from "./n1";
+export function fromNamespace() { const { next } = one; next(); }
+`,
+  "hook.ts": `export function useCopy() {
+  const onCopy = () => copied();
+  return { onCopy };
+}
+export function copied() {}
+`,
+  "other-copy.ts": `export function onCopy() {}
+`,
+  "view.ts": `import { useCopy } from "./hook";
+export function view() { const { onCopy } = useCopy(); onCopy(); }
+`,
+  "lines.ts": `export function fromThenLines() {
+  return import("./n1").then(
+    ({ load }) => load(),
+  );
+}
+`,
 };
 
 beforeAll(() => {
@@ -125,7 +196,27 @@ describe("impact down: a call to a value the index doesn't know", () => {
     expect(down("onlyOne")).toEqual(["1 onSave", "2 stepOne"]);
   });
 
-  it.each(["fromRequire", "fromImport", "fromThen"])(
+  it("takes no import for a parameter", () => {
+    expect(down("middleware")).toEqual(["1 next", "1 stepOne"]);
+    expect(down("shadowed")).toEqual(["1 next"]);
+  });
+
+  it("takes no method for a bare call", () => {
+    expect(down("withMethodName")).toEqual(["1 reset"]);
+    expect(down("constMethodName")).toEqual(["1 reset", "1 useReset"]);
+  });
+
+  it("takes only the names that the file imports for a constant", () => {
+    expect(down("unimported")).toEqual(["1 makeNext", "1 next"]);
+    expect(down("retry")).toContain("2 stepOne");
+    expect(down("fromNamespace")).toContain("2 stepOne");
+  });
+
+  it("goes on from a destructured name whose module the file imports", () => {
+    expect(down("view")).toContain("2 copied");
+  });
+
+  it.each(["fromRequire", "fromImport", "fromThen", "fromThenLines"])(
     "goes on when %s loads the value",
     (name) => {
       expect(down(name)).toContain("2 stepOne");
@@ -135,25 +226,39 @@ describe("impact down: a call to a value the index doesn't know", () => {
 
 describe("impact: an export = function under another name", () => {
   it("finds its callers, and its callees from them", () => {
-    const callers = Bun.spawnSync(
+    expect(up("config", "src/raw.ts")).toEqual([
+      "callCjs src/use-cjs.js",
+      "callEquals src/use-equals.ts",
+      "callInside src/use-cjs.js",
+      "callNs src/use-ns.ts",
+      "w src/use.ts",
+    ]);
+    for (const [caller, name] of [
+      ["w", "renamed"],
+      ["callNs", "ns"],
+      ["callCjs", "cjs"],
+      ["callEquals", "tsReq"],
+    ]) {
+      expect(down(caller!)).toEqual([`1 ${name}`, "2 inside"]);
+    }
+  });
+
+  it("renames the function without its other names", () => {
+    const proc = Bun.spawnSync(
       [
         process.execPath,
         indexTs,
-        "impact",
+        "rename",
         "config",
-        "--in",
-        "src/raw.ts",
-        "--direction",
-        "up",
+        "settings",
+        "--dry-run",
         "--json",
       ],
       { env: { ...fixtureGitEnv(), CODEMAP_ROOT: root }, stdout: "pipe" },
     );
-    expect(
-      (JSON.parse(callers.stdout.toString()) as ImpactResult).matches.map(
-        (m) => [m.name, m.file_path],
-      ),
-    ).toEqual([["w", "src/use.ts"]]);
-    expect(down("w")).toEqual(["1 renamed", "2 inside"]);
+    const files = JSON.parse(proc.stdout.toString()).files as {
+      file_path: string;
+    }[];
+    expect(files.map((file) => file.file_path)).toEqual(["src/raw.ts"]);
   });
 });
