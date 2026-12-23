@@ -154,19 +154,6 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("refuses earlier v43 indexes without type-only exports", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      expect(schemaNeedsRebuild(db)).toBe(false);
-      db.run("ALTER TABLE exports DROP COLUMN is_type_only");
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-    } finally {
-      closeDb(db);
-    }
-  });
-
   it("repairs earlier v41 indexes missing the config rule-pack tables in place", () => {
     const db = openCodemapDatabase(":memory:");
     try {

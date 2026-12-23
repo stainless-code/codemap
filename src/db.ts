@@ -1208,13 +1208,6 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_qualifier'",
       )
       .get(),
-  // Earlier v43 builds lack type-only re-exports and the paths of cycles.
-  (db) =>
-    !db
-      .query(
-        "SELECT name FROM pragma_table_info('exports') WHERE name = 'is_type_only'",
-      )
-      .get(),
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
