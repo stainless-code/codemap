@@ -135,7 +135,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `type-ancestors`            | Transitive `extends` + direct `implements` for a class / interface                               |
 | `type-descendants`          | Symbols that `extends` / `implements` a type (pass `file_path` on homonyms)                      |
 | `symbol-neighborhood`       | Callers, callees, and one-hop file dependencies around a symbol                                  |
-| `circular-imports`          | Files in import cycles, grouped by `cycle_id`                                                    |
+| `circular-imports`          | Files in import cycles with the shortest `path` back; type-only imports only on request          |
 | `calls-including-heuristic` | Heuristic callback-synthesis edges (`provenance = 'heuristic'`) — needs `synthesis.heuristicCalls: true` |
 | `unresolved-call-sites`     | Call sites that did not resolve after the call-resolution pass                                   |
 | `barrel-chains`             | Resolved re-export chains to terminal definitions                                                |

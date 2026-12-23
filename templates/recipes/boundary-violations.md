@@ -47,11 +47,10 @@ SARIF / annotations / codeclimate / badge consume the `file_path` location colum
 
 ## What v1 covers
 
-- Resolved import edges in the `dependencies` table.
+- Resolved import edges in the `dependencies` table. Type-only imports (`import type { X }`) and re-exports are edges too, so a rule also reports them.
 - SQLite `GLOB` matching — `*`, `?`, `[abc]`. **Important:** SQLite's `*` is not filesystem-aware — it matches any sequence of characters **including `/`**, so `src/ui/*` matches everything under `src/ui/` at any depth (`src/ui/Button.tsx`, `src/ui/forms/Input.tsx`, `src/ui/forms/internal/util.ts`, …). There is no single-segment wildcard: `[^/]` consumes one character and a following `*` crosses `/` again, so `src/ui/[^/]*.tsx` still matches `src/ui/forms/Input.tsx`. There is no `**` glob in SQLite either; a rule that must stay at one directory level needs one entry per directory, and ad-hoc queries filter twice — `GLOB 'src/ui/*' AND NOT GLOB 'src/ui/*/*'`.
 
 ## What v1 does not cover
 
 - Bare specifiers that don't resolve to a project file (`import x from "lodash"`) — those don't appear in `dependencies` at all.
-- Type-only imports (`import type { X }`) appear in `imports.is_type_only` but not in `dependencies` (no resolved edge); deliberate to avoid noise on type-only crossings.
 - Layer ordering, element-type rules, "allow within own glob" sugar — current shape is two-glob deny lists. Promote to richer shapes only when a real recipe demands it.

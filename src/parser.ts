@@ -636,5 +636,6 @@ function exportEntryToRow(
       ? offsetToLine(lineMap, statementStart)
       : null,
     is_re_export: entry.moduleRequest ? 1 : 0,
+    is_type_only: entry.isType ? 1 : 0,
   };
 }

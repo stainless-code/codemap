@@ -143,7 +143,7 @@ CLI subcommand comparing on-disk SHA-256 against `files.content_hash`. Statuses:
 
 ### `module_cycles` (table) / circular imports
 
-Strongly-connected components of the import dependency graph computed via Tarjan after the full index pass. Only cyclic files appear (SCC size ≥ 2, or size-1 with a self-edge). Powers `circular-imports` recipe.
+Strongly-connected components of the import dependency graph computed via Tarjan after the full index pass. Only cyclic files appear (SCC size ≥ 2). `kind` says if the cycle needs a `lazy` or a `type`-only import, `path` is the shortest way back. Powers `circular-imports` recipe.
 
 ### `re_export_chains` (table)
 
