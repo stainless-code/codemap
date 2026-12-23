@@ -6,6 +6,8 @@ actions:
     description: "Files this large are typical refactor candidates. Look for cohesive sub-modules to extract."
 ---
 
-Files ranked by line count when looking for large modules to split.
+Code files ranked by line count when looking for large modules to split.
 
 Files this large are typical refactor candidates. Look for cohesive sub-modules to extract — each split should reduce coupling, not just shuffle lines.
+
+Code means TypeScript, JavaScript, CSS and shell files. Docs, JSON, YAML, text files and Yarn's `.yarn/` folder are left out.

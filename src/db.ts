@@ -533,6 +533,7 @@ export function createTables(db: CodemapDatabase) {
       is_skipped INTEGER NOT NULL DEFAULT 0,
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
+      is_conditional INTEGER NOT NULL DEFAULT 0,
       framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','unknown'))
     ) STRICT;
 
@@ -661,6 +662,7 @@ export function createTables(db: CodemapDatabase) {
       catch_param TEXT,
       catch_rethrows INTEGER NOT NULL DEFAULT 0,
       catch_logs_only INTEGER NOT NULL DEFAULT 0,
+      catch_is_empty INTEGER NOT NULL DEFAULT 0,
       has_finally INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
@@ -2202,6 +2204,7 @@ export interface TryCatchRow {
   catch_param: string | null;
   catch_rethrows: number;
   catch_logs_only: number;
+  catch_is_empty: number;
   has_finally: number;
 }
 
@@ -2209,8 +2212,8 @@ export function insertTryCatchRows(db: CodemapDatabase, rows: TryCatchRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO try_catch (file_path, containing_scope_local_id, try_line_start, try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, has_finally)",
-    "(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO try_catch (file_path, containing_scope_local_id, try_line_start, try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, catch_is_empty, has_finally)",
+    "(?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2221,6 +2224,7 @@ export function insertTryCatchRows(db: CodemapDatabase, rows: TryCatchRow[]) {
         r.catch_param,
         r.catch_rethrows,
         r.catch_logs_only,
+        r.catch_is_empty,
         r.has_finally,
       ),
   );
@@ -2679,6 +2683,7 @@ export interface TestSuiteRow {
   is_skipped: number;
   is_only: number;
   is_todo: number;
+  is_conditional: number;
   framework: "vitest" | "jest" | "bun-test" | "node-test" | "mocha" | "unknown";
 }
 
@@ -2695,8 +2700,8 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO test_suites (file_path, name, kind, line_start, line_end, parent_suite_id, is_skipped, is_only, is_todo, framework)",
-    "(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO test_suites (file_path, name, kind, line_start, line_end, parent_suite_id, is_skipped, is_only, is_todo, is_conditional, framework)",
+    "(?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2708,6 +2713,7 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
         r.is_skipped,
         r.is_only,
         r.is_todo,
+        r.is_conditional,
         r.framework,
       ),
   );

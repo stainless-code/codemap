@@ -1695,6 +1695,7 @@
         "catch_param": "error",
         "catch_rethrows": 0,
         "catch_logs_only": 1,
+        "catch_is_empty": 0,
         "has_finally": 0
       }
     ],
@@ -2831,6 +2832,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2843,6 +2845,7 @@
         "is_skipped": 1,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2855,6 +2858,7 @@
         "is_skipped": 0,
         "is_only": 1,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2867,6 +2871,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 1,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2879,6 +2884,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2891,6 +2897,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2903,6 +2910,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       }
     ],
@@ -5293,6 +5301,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "unknown"
       },
       {
@@ -5305,6 +5314,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "unknown"
       }
     ],
@@ -15955,6 +15965,7 @@
         "catch_param": "err",
         "catch_rethrows": 0,
         "catch_logs_only": 1,
+        "catch_is_empty": 0,
         "has_finally": 0
       }
     ],
@@ -18036,6 +18047,7 @@
         "catch_param": "err",
         "catch_rethrows": 0,
         "catch_logs_only": 0,
+        "catch_is_empty": 0,
         "has_finally": 0
       },
       {
@@ -18047,6 +18059,7 @@
         "catch_param": "err",
         "catch_rethrows": 1,
         "catch_logs_only": 0,
+        "catch_is_empty": 0,
         "has_finally": 0
       }
     ],

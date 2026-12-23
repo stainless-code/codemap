@@ -9,10 +9,10 @@ actions:
 
 Exported functions ranked by lowest coverage when choosing public functions to test.
 
-`COALESCE(c.coverage_pct, 0) = 0` treats "no coverage row" and "0% coverage" identically. To distinguish them (e.g. if you want to know which uncovered symbols have _some_ callers), join `calls` on `callee_name = s.name`.
+Only files that the coverage report contains are listed. Test files are left out: files with `describe` / `it` / `test` calls, `*.test.*`, `*.spec.*` and `__tests__/` folders. In a listed file, a function without its own coverage row counts as 0%.
 
 Functions without a body, such as `declare function`, are left out: there is nothing to cover.
 
 Pair with [`untested-and-dead`](./untested-and-dead.md) to split the result set: low-coverage symbols _with_ callers are refactor-risk; low-coverage symbols _without_ callers are dead-code candidates.
 
-Empty until you run `codemap ingest-coverage <path>`.
+Empty until you run `codemap ingest-coverage <path>`. An empty answer without coverage says nothing about your tests.

@@ -739,12 +739,12 @@ Statically resolvable `on` / `addListener` / `once` / `prependListener` registra
 
 ### `async_calls` / `try_catch` / `decorators` / `jsdoc_tags` — Behavioral substrate (`STRICT`)
 
-| Table         | Flagship signal                                                        |
-| ------------- | ---------------------------------------------------------------------- |
-| `async_calls` | `AwaitExpression` sites with `in_loop` / `in_try` context stack        |
-| `try_catch`   | `TryStatement` shape + `catch_logs_only` / `catch_rethrows` heuristics |
-| `decorators`  | Decorator name + `target_kind`; `target_symbol_id` linked post-insert  |
-| `jsdoc_tags`  | Structured tags (`@param`, `@throws`, …) per symbol from `doc_comment` |
+| Table         | Flagship signal                                                                |
+| ------------- | ------------------------------------------------------------------------------ |
+| `async_calls` | `AwaitExpression` sites with `in_loop` / `in_try` context stack                |
+| `try_catch`   | `TryStatement` shape + `catch_is_empty` / `catch_logs_only` / `catch_rethrows` |
+| `decorators`  | Decorator name + `target_kind`; `target_symbol_id` linked post-insert          |
+| `jsdoc_tags`  | Structured tags (`@param`, `@throws`, …) per symbol from `doc_comment`         |
 
 ### `runtime_markers` — Operational signals (`STRICT`)
 
@@ -765,19 +765,20 @@ Every `console.*` call, `debugger` statement, `throw` statement, and `process.en
 
 Per-block extraction with skip/only/todo flags + framework detection from imports.
 
-| Column          | Type       | Description                                                                                |
-| --------------- | ---------- | ------------------------------------------------------------------------------------------ |
-| id              | INTEGER PK | Auto-increment row id                                                                      |
-| file_path       | TEXT FK    | Containing file                                                                            |
-| name            | TEXT       | Block name (from first string-literal / template arg)                                      |
-| kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                           |
-| line_start      | INTEGER    | 1-based                                                                                    |
-| line_end        | INTEGER    | 1-based                                                                                    |
-| parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                     |
-| is_skipped      | INTEGER    | 1 for `.skip` modifier                                                                     |
-| is_only         | INTEGER    | 1 for `.only` modifier                                                                     |
-| is_todo         | INTEGER    | 1 for `.todo` modifier                                                                     |
-| framework       | TEXT       | `vitest` / `jest` / `bun-test` / `node-test` / `mocha` / `unknown` (detected from imports) |
+| Column          | Type       | Description                                                                                  |
+| --------------- | ---------- | -------------------------------------------------------------------------------------------- |
+| id              | INTEGER PK | Auto-increment row id                                                                        |
+| file_path       | TEXT FK    | Containing file                                                                              |
+| name            | TEXT       | Title; its source text when not a string (then only in a test file, by function or modifier) |
+| kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                             |
+| line_start      | INTEGER    | 1-based                                                                                      |
+| line_end        | INTEGER    | 1-based                                                                                      |
+| parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                       |
+| is_skipped      | INTEGER    | 1 for `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`                                         |
+| is_only         | INTEGER    | 1 for `.only` modifier                                                                       |
+| is_todo         | INTEGER    | 1 for `.todo` modifier                                                                       |
+| is_conditional  | INTEGER    | 1 for `.skipIf` / `.runIf`: the condition decides whether it runs                            |
+| framework       | TEXT       | `vitest` / `jest` / `bun-test` / `node-test` / `mocha` / `unknown` (detected from imports)   |
 
 ### `css_variables` — CSS custom properties (design tokens) (`STRICT`)
 
@@ -1385,6 +1386,8 @@ The `meta` table stores `schema_version`. The canonical version is `SCHEMA_VERSI
 When `SCHEMA_VERSION` changes, the indexer auto-detects the mismatch and triggers a full rebuild — no manual intervention needed.
 
 **Additive tables (clone detection).** `clone_token_streams`, `clone_groups` and `clone_instances` are created with `CREATE TABLE IF NOT EXISTS`, so they need no `SCHEMA_VERSION` bump: an older index gains empty tables on the next `createSchema()` and fills them on the next run with `clones.enabled` (the toggle check in `run-index.ts` upgrades that run to a full rebuild).
+
+**Columns added to an unreleased version.** No bump and no rebuild check: no released version wrote such an index. Rebuild an index from a development build by hand with `codemap --full`.
 
 ### Boundary verification — `recipe_recency` write path
 

@@ -257,7 +257,7 @@ GROUP BY detail ORDER BY uses DESC;
 
 -- Skipped / only / todo tests (any modifier)
 SELECT file_path, name, kind, framework FROM test_suites
-WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1;
+WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1 OR is_conditional = 1;
 
 -- Files participating in an import cycle
 -- (kind 'type' exists only through type-only imports; path is the shortest cycle)

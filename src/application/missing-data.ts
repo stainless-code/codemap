@@ -11,11 +11,6 @@ export interface MissingData {
   isBlind: boolean;
 }
 
-/** Recipes that read coverage, but give rows without it that look measured. */
-const COVERAGE_RECIPES: ReadonlySet<string> = new Set([
-  "worst-covered-exports",
-]);
-
 /** Recipes that answer from the exports of a file. */
 export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
   "barrel-files",
@@ -100,9 +95,6 @@ export function findMissingData(
       .filter(({ isOptional }) => !isOptional)
       .map(({ table }) => table),
   );
-  if (recipeId !== undefined && COVERAGE_RECIPES.has(recipeId)) {
-    tables.add("coverage");
-  }
   const missing: MissingData[] = SOURCES.filter(
     (source) =>
       source.tables.some((table) => tables.has(table)) && source.isMissing(db),
