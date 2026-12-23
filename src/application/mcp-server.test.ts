@@ -2551,7 +2551,7 @@ describe("MCP server — trace / explore / node tools", () => {
     }
   });
 
-  it("explore sets truncation.rows on large index without row transport override", async () => {
+  it("explore keeps to budget_chars and sets truncation.rows", async () => {
     seedWideExploreGraph(130);
     const db = openDb();
     try {
@@ -2567,11 +2567,11 @@ describe("MCP server — trace / explore / node tools", () => {
       });
       const json = readJson(r) as {
         rows: unknown[];
-        truncation?: { rows?: boolean; snippets?: boolean };
+        truncation?: { rows?: boolean };
       };
-      expect(json.rows.length).toBeLessThanOrEqual(125);
+      expect(JSON.stringify(json).length).toBeLessThan(16_000);
+      expect(json.rows.length).toBeLessThan(130);
       expect(json.truncation?.rows).toBe(true);
-      expect(json.truncation?.snippets).toBeUndefined();
     } finally {
       await server.close();
     }
@@ -2658,17 +2658,13 @@ describe("MCP server — trace / explore / node tools", () => {
     }
   }
 
-  it("records recipe recency after trace and explore", async () => {
+  it("records recipe recency after trace", async () => {
     seedTraceGraph();
     const { client, server } = await makeClient();
     try {
       await client.callTool({
         name: "trace",
         arguments: { from: "foo", to: "bar" },
-      });
-      await client.callTool({
-        name: "explore",
-        arguments: { names: ["foo"] },
       });
       const db = openDb();
       try {
@@ -2677,13 +2673,7 @@ describe("MCP server — trace / explore / node tools", () => {
             "SELECT run_count FROM recipe_recency WHERE recipe_id = 'call-path'",
           )
           .get();
-        const neighborhood = db
-          .query<{ run_count: number }>(
-            "SELECT run_count FROM recipe_recency WHERE recipe_id = 'symbol-neighborhood'",
-          )
-          .get();
         expect(callPath?.run_count).toBeGreaterThanOrEqual(1);
-        expect(neighborhood?.run_count).toBeGreaterThanOrEqual(1);
       } finally {
         closeDb(db);
       }

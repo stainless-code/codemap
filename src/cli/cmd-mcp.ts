@@ -109,8 +109,8 @@ Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
   impact               Blast-radius walker; homonym symbols accept in scope.
   affected             Reverse-dependency walk to test paths.
   trace                Shortest call path + budget-capped snippets.
-  explore              Multi-name neighborhood survey.
-  node                 One-hop symbol card (show + depth-1 neighborhood).
+  explore              Callers and callees of several symbols, with source.
+  node                 One symbol: definition, callers, callees, files.
   apply                Apply recipe diff rows to disk (confirmation gated).
   apply_rows           Apply explicit diff rows (no recipe SQL).
   apply_diff_input     Apply unified diff text (no recipe SQL).

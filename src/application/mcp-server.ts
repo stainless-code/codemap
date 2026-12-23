@@ -546,7 +546,7 @@ function registerExploreTool(server: McpServer, opts: ServerOpts): void {
     "explore",
     withToolAnnotations("explore", {
       description:
-        "Multi-symbol neighborhood survey with budget-capped snippets. Composes `symbol-neighborhood` (once per deduped name) + disk reads. Args: names (non-empty array), depth?, kind?, budget_chars (adaptive default 15k/10k/6k snippet chars when omitted). Returns {names, rows, snippets, truncated, truncation?} — `truncation.rows` when adaptive row cap hit (500/250/125 by repo size), `truncation.snippets` when budget hit. Fall back to `query_recipe` symbol-neighborhood.",
+        "Callers, callees and neighbouring files of several symbols, with source. Same walk as `impact`. Args: names (non-empty array), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
       inputSchema: exploreArgsSchema,
     }),
     async (args) => wrapToolResult(await handleExplore(args, opts.root)),
@@ -558,7 +558,7 @@ function registerNodeTool(server: McpServer, opts: ServerOpts): void {
     "node",
     withToolAnnotations("node", {
       description:
-        "One-hop symbol survey: `show` center + scoped depth-1 `symbol-neighborhood` + optional inline snippets. When center is unique (`in` or single match), neighborhood filters to that instance's connected files. Args: name, kind?, in?, include_snippets (default false), budget_chars? (adaptive default 15k/10k/6k when snippets enabled and omitted; snippet source only). Returns {center, neighborhood, snippets, truncated, truncation?}. `truncated` only when `include_snippets: true` and snippet budget hit.",
+        "One symbol: its definition (`center`, as in `show`), direct callers and callees (same walk as `impact`), the files around it, and optional source. Args: name, kind? (of the definition), in? (file or folder of the definition), include_snippets (default false), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {center, neighborhood, snippets, truncated, truncation?, warning?}. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
       inputSchema: nodeArgsSchema,
     }),
     async (args) => wrapToolResult(await handleNode(args, opts.root)),

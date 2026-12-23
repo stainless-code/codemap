@@ -3,35 +3,13 @@ import type { CodemapDatabase } from "../db";
 /** Default char budget for trace/explore/node snippet payloads (plan L.3). */
 export const DEFAULT_OUTPUT_CHAR_BUDGET = 15_000;
 
-/** Default row cap for explore before `truncation.rows` (structural payload guard). */
-export const DEFAULT_EXPLORE_ROW_LIMIT = 500;
+/** How much larger a whole explore/node answer may be than trace snippets. */
+const ANSWER_TO_SNIPPET_RATIO = 3;
 
-export interface OutputBudget {
-  snippet_char_budget: number;
-  explore_row_limit: number;
-}
-
-/**
- * Scale trace/explore/node snippet and row caps from indexed file count — same
- * tier boundaries as {@link resolveContextBudget} in context-engine.
- */
-export function resolveOutputBudget(fileCount: number): OutputBudget {
-  if (fileCount <= 500) {
-    return {
-      snippet_char_budget: DEFAULT_OUTPUT_CHAR_BUDGET,
-      explore_row_limit: DEFAULT_EXPLORE_ROW_LIMIT,
-    };
-  }
-  if (fileCount <= 5000) {
-    return {
-      snippet_char_budget: 10_000,
-      explore_row_limit: 250,
-    };
-  }
-  return {
-    snippet_char_budget: 6_000,
-    explore_row_limit: 125,
-  };
+/** Default char budget for source snippets, tightened for large repos. */
+export function resolveSnippetBudget(fileCount: number): number {
+  if (fileCount <= 500) return DEFAULT_OUTPUT_CHAR_BUDGET;
+  return fileCount <= 5000 ? 10_000 : 6_000;
 }
 
 export function readIndexedFileCount(db: CodemapDatabase): number {
@@ -41,25 +19,23 @@ export function readIndexedFileCount(db: CodemapDatabase): number {
   return row.n;
 }
 
-/** Resolve snippet + explore caps with one indexed file count read. */
-export function resolveEffectiveOutputBudget(
-  db: CodemapDatabase,
-  opts?: { budgetChars?: number; rowLimit?: number },
-): OutputBudget {
-  const adaptive = resolveOutputBudget(readIndexedFileCount(db));
-  return {
-    snippet_char_budget: opts?.budgetChars ?? adaptive.snippet_char_budget,
-    explore_row_limit: opts?.rowLimit ?? adaptive.explore_row_limit,
-  };
-}
-
 /** Explicit `budget_chars` wins; otherwise adaptive cap from indexed file count. */
 export function resolveEffectiveSnippetBudget(
   db: CodemapDatabase,
   budgetChars?: number,
 ): number {
-  if (budgetChars !== undefined) return budgetChars;
-  return resolveOutputBudget(readIndexedFileCount(db)).snippet_char_budget;
+  return budgetChars ?? resolveSnippetBudget(readIndexedFileCount(db));
+}
+
+/** Char budget for a whole `explore` / `node` answer: lists and source. */
+export function resolveEffectiveAnswerBudget(
+  db: CodemapDatabase,
+  budgetChars?: number,
+): number {
+  return (
+    budgetChars ??
+    ANSWER_TO_SNIPPET_RATIO * resolveSnippetBudget(readIndexedFileCount(db))
+  );
 }
 
 export interface SourceCharBudgetResult<
@@ -102,4 +78,20 @@ export function applySourceCharBudget<
     used += len;
   }
   return { items: out, truncated: false };
+}
+
+/** Items in order while their JSON fits, and always the first one. */
+export function takeWithinBudget<T>(
+  items: readonly T[],
+  budget: number,
+): { items: T[]; chars: number } {
+  const taken: T[] = [];
+  let chars = 0;
+  for (const item of items) {
+    const length = JSON.stringify(item).length + 1;
+    if (taken.length > 0 && chars + length > budget) break;
+    taken.push(item);
+    chars += length;
+  }
+  return { items: taken, chars };
 }

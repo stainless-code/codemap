@@ -1682,21 +1682,15 @@ export function handleExplore(
   root: string,
 ): Promise<PreparedToolResult> {
   return withFreshLookup("codemap explore", () => {
-    const composed = composeExploreResult({
-      root,
-      names: args.names,
-      depth: args.depth,
-      kind: args.kind,
-      budgetChars: args.budget_chars,
-    });
-    if (!composed.ok) {
-      return err(
-        composed.error,
-        composed.kind === "internal" ? 500 : undefined,
-      );
-    }
-    tryRecordRecipeRun("symbol-neighborhood");
-    return ok(composed.result);
+    return ok(
+      composeExploreResult({
+        root,
+        names: args.names,
+        depth: args.depth,
+        kind: args.kind,
+        budgetChars: args.budget_chars,
+      }),
+    );
   });
 }
 
@@ -1725,22 +1719,16 @@ export function handleNode(
       args.in !== undefined && args.in.length > 0
         ? toProjectRelative(root, args.in)
         : undefined;
-    const composed = composeNodeResult({
-      root,
-      name: args.name,
-      kind: args.kind,
-      inPath,
-      includeSnippets: args.include_snippets,
-      budgetChars: args.budget_chars,
-    });
-    if (!composed.ok) {
-      return err(
-        composed.error,
-        composed.kind === "internal" ? 500 : undefined,
-      );
-    }
-    tryRecordRecipeRun("symbol-neighborhood");
-    return ok(composed.result);
+    return ok(
+      composeNodeResult({
+        root,
+        name: args.name,
+        kind: args.kind,
+        inPath,
+        includeSnippets: args.include_snippets,
+        budgetChars: args.budget_chars,
+      }),
+    );
   });
 }
 

@@ -222,16 +222,17 @@ export async function runTraceCmd(
 export function printExploreCmdHelp(): void {
   console.log(`Usage: codemap explore <name>... [--depth <N>] [--kind <k>] [--budget-chars <N>] [--compact]
 
-Multi-symbol neighborhood survey with budget-capped snippets. Same payload
-as the MCP \`explore\` tool / HTTP \`POST /tool/explore\`. Always emits JSON.
+Callers, callees and neighbouring files of several symbols, with source.
+Finds the same callers and callees as codemap impact. Same payload as the MCP \`explore\` tool / HTTP \`POST /tool/explore\`. Always emits JSON.
 
 Args:
   <name>...             One or more symbol names (required).
 
 Flags:
-  --depth <N>           Neighborhood depth (non-negative integer).
-  --kind <k>            Filter neighborhood rows by symbol kind.
-  --budget-chars <N>    Snippet char budget (adaptive when omitted).
+  --depth <N>           How many calls to follow (default 1; 0 = unbounded).
+  --kind <k>            Only neighbours of this kind (function, file, …).
+  --budget-chars <N>    Size limit of the answer in characters (default 18000 to
+                        45000, by project size). A cut answer says so.
   --compact             Minify JSON.
   --help, -h            Show this help.
 
@@ -372,8 +373,8 @@ export async function runExploreCmd(
 export function printNodeCmdHelp(): void {
   console.log(`Usage: codemap node <name> [--kind <k>] [--in <path>] [--include-snippets] [--budget-chars <N>] [--compact]
 
-One-hop symbol survey: show center + scoped depth-1 neighborhood. Same
-payload as the MCP \`node\` tool / HTTP \`POST /tool/node\`. Always emits JSON.
+One symbol: its definition, direct callers and callees (as in codemap impact)
+and the files around it. Same payload as the MCP \`node\` tool / HTTP \`POST /tool/node\`. Always emits JSON.
 
 Args:
   <name>                Symbol name (required).
@@ -381,8 +382,9 @@ Args:
 Flags:
   --kind <k>            Disambiguate by kind.
   --in <path>           Disambiguate by file path prefix.
-  --include-snippets    Attach budget-capped source snippets.
-  --budget-chars <N>    Snippet budget when --include-snippets (adaptive when omitted).
+  --include-snippets    Attach source, as far as the size limit allows.
+  --budget-chars <N>    Size limit of the answer in characters (default 18000 to
+                        45000, by project size). A cut answer says so.
   --compact             Minify JSON.
   --help, -h            Show this help.
 

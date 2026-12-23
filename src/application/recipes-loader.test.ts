@@ -860,11 +860,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       depthParam: "max_depth",
       prefixParams: [],
     });
-    expect(plan("symbol-neighborhood")).toEqual({
-      scope: "calls",
-      depthParam: "depth",
-      prefixParams: [],
-    });
     expect(plan("type-ancestors")?.scope).toBe("ancestors");
     expect(plan("type-descendants")?.scope).toBe("descendants");
     // `in_file` is `LIKE in_file || '%'`, a prefix, not one path.
