@@ -947,7 +947,6 @@ export function clearSourceFts(db: CodemapDatabase) {
 export function createIndexes(db: CodemapDatabase) {
   db.run(`
     -- Covering indexes: include columns returned by common queries to avoid table lookups
-    CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name, kind, file_path, line_start, line_end, signature, is_exported);
     CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file_path, line_start, line_end, signature, is_exported, parent_name, visibility);
     CREATE INDEX IF NOT EXISTS idx_symbols_kind ON symbols(kind, is_exported, name, file_path);
     CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
@@ -955,8 +954,6 @@ export function createIndexes(db: CodemapDatabase) {
     -- Partial indexes: subset indexes for common filtered AI agent queries
     CREATE INDEX IF NOT EXISTS idx_symbols_exported ON symbols(name, kind, file_path, signature)
       WHERE is_exported = 1;
-    CREATE INDEX IF NOT EXISTS idx_symbols_functions ON symbols(name, file_path, line_start, line_end, signature)
-      WHERE kind = 'function';
     CREATE INDEX IF NOT EXISTS idx_symbols_visibility ON symbols(visibility, file_path, name, line_start)
       WHERE visibility IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_symbols_async ON symbols(file_path, name, return_type)
@@ -969,7 +966,6 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
 
     CREATE INDEX IF NOT EXISTS idx_exports_name ON exports(name, file_path, kind, is_default);
-    CREATE INDEX IF NOT EXISTS idx_exports_file ON exports(file_path);
     CREATE INDEX IF NOT EXISTS idx_exports_position ON exports(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_exports_re_export ON exports(is_re_export, file_path);
 
@@ -999,13 +995,10 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_type_heritage_base ON type_heritage(base_simple_name, base_file_path);
     CREATE INDEX IF NOT EXISTS idx_type_heritage_base_symbol ON type_heritage(base_symbol_id);
 
-    CREATE INDEX IF NOT EXISTS idx_scopes_parent ON scopes(file_path, parent_local_id);
     CREATE INDEX IF NOT EXISTS idx_scopes_kind ON scopes(kind, file_path);
-    CREATE INDEX IF NOT EXISTS idx_scopes_owner ON scopes(owner_symbol_name, file_path);
 
     CREATE INDEX IF NOT EXISTS idx_references_name ON "references"(name, file_path);
     CREATE INDEX IF NOT EXISTS idx_references_file ON "references"(file_path, line_start);
-    CREATE INDEX IF NOT EXISTS idx_references_kind ON "references"(kind, file_path);
     CREATE INDEX IF NOT EXISTS idx_references_writes ON "references"(name, is_write) WHERE is_write = 1;
 
     CREATE INDEX IF NOT EXISTS idx_bindings_resolved ON bindings(resolved_symbol_id);
@@ -1023,14 +1016,11 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_jsx_attrs_name ON jsx_attributes(name);
     CREATE INDEX IF NOT EXISTS idx_jsx_attrs_element ON jsx_attributes(element_id);
 
-    CREATE INDEX IF NOT EXISTS idx_async_calls_callee ON async_calls(awaited_callee_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_async_calls_file ON async_calls(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_async_calls_loop ON async_calls(in_loop) WHERE in_loop = 1;
 
     CREATE INDEX IF NOT EXISTS idx_evented_calls_event ON evented_calls(event_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_evented_calls_file ON evented_calls(file_path, line_start);
-    CREATE INDEX IF NOT EXISTS idx_evented_calls_receiver ON evented_calls(receiver, event_name);
-    CREATE INDEX IF NOT EXISTS idx_evented_calls_key ON evented_calls(receiver_key, event_name);
 
     CREATE INDEX IF NOT EXISTS idx_try_catch_file ON try_catch(file_path, try_line_start);
     CREATE INDEX IF NOT EXISTS idx_try_catch_logs ON try_catch(catch_logs_only) WHERE catch_logs_only = 1;
@@ -1045,29 +1035,23 @@ export function createIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_re_export_chains_truncated ON re_export_chains(truncated) WHERE truncated = 1;
 
     CREATE INDEX IF NOT EXISTS idx_function_params_owner ON function_params(file_path, owner_name);
-    CREATE INDEX IF NOT EXISTS idx_function_params_name ON function_params(name);
     CREATE INDEX IF NOT EXISTS idx_function_params_type ON function_params(type_text) WHERE type_text IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS idx_runtime_markers_kind ON runtime_markers(kind);
     CREATE INDEX IF NOT EXISTS idx_runtime_markers_file ON runtime_markers(file_path);
-    CREATE INDEX IF NOT EXISTS idx_runtime_markers_detail ON runtime_markers(detail) WHERE detail IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS idx_test_suites_file ON test_suites(file_path);
-    CREATE INDEX IF NOT EXISTS idx_test_suites_kind ON test_suites(kind);
     CREATE INDEX IF NOT EXISTS idx_test_suites_parent ON test_suites(parent_suite_id);
     CREATE INDEX IF NOT EXISTS idx_test_suites_skipped ON test_suites(is_skipped) WHERE is_skipped = 1;
 
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_imported ON import_specifiers(imported_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_local ON import_specifiers(local_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_file ON import_specifiers(file_path, line);
-    CREATE INDEX IF NOT EXISTS idx_import_specifiers_source ON import_specifiers(source, file_path);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_import ON import_specifiers(import_id) WHERE import_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_kind ON import_specifiers(kind, file_path);
 
     CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_calls_scope ON calls(caller_scope, file_path, callee_name);
     CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_calls_file ON calls(file_path);
     CREATE INDEX IF NOT EXISTS idx_calls_position ON calls(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_calls_callee_symbol ON calls(callee_symbol_id)
       WHERE callee_symbol_id IS NOT NULL;
@@ -1075,12 +1059,6 @@ export function createIndexes(db: CodemapDatabase) {
       WHERE callee_resolution_kind IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS idx_unresolved_calls_file ON unresolved_calls(file_path, line_start);
-    CREATE INDEX IF NOT EXISTS idx_unresolved_calls_callee ON unresolved_calls(callee_name, file_path);
-
-    -- Mirrors the typical join shape symbols.(file_path, name, line_start).
-    -- The (file_path, name) prefix also covers GROUP BY file_path scans
-    -- used by the bundled files-by-coverage recipe (D2 + D13).
-    CREATE INDEX IF NOT EXISTS idx_coverage_file_name ON coverage(file_path, name);
 
     -- Powers the lazy 90-day prune (DELETE WHERE last_run_at < cutoff) inside
     -- loadRecipeRecency. Tiny table (one row per known recipe id) — index keeps
