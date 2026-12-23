@@ -15,7 +15,7 @@ export interface SymbolMatch {
   line_start: number;
   line_end: number;
   signature: string;
-  /** Columns of the name in `line_start`, from 0; the end is exclusive. */
+  /** Offsets of the name from the start of `line_start`; the end is exclusive. */
   name_column_start: number;
   name_column_end: number;
   is_exported: number;
