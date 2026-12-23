@@ -279,6 +279,7 @@ describe("rule-violations recipe", () => {
           rule_name: "no-local-log",
           kind: "banned-import",
           matched_value: "src/lib/log.ts",
+          matched_via: "import",
           message: null,
           reason: "banned_import_match",
           evidence_json:
@@ -291,6 +292,7 @@ describe("rule-violations recipe", () => {
           rule_name: "no-lodash",
           kind: "banned-import",
           matched_value: "lodash/fp",
+          matched_via: "import",
           message: "Use native helpers.",
           reason: "banned_import_match",
           evidence_json:
@@ -420,6 +422,7 @@ describe("rule-violations recipe", () => {
           rule_name: "no-console-debug",
           kind: "banned-call",
           matched_value: "console.debug",
+          matched_via: null,
           message: "Strip debug logging.",
           reason: "banned_call_match",
           evidence_json:
@@ -458,6 +461,7 @@ describe("rule-violations recipe", () => {
           rule_name: "no-banned",
           kind: "banned-import",
           matched_value: "banned",
+          matched_via: "re-export",
           message: null,
           reason: "banned_import_match",
           evidence_json:

@@ -1,5 +1,5 @@
 /**
- * `call-path`, `trace`, `symbol-neighborhood` and `explore` on graphs with far
+ * `call-path`, `trace` and `explore` on graphs with far
  * more paths than nodes (#439). Each run is a child process, so a walk that
  * follows every path is killed at the limit and fails the test instead of
  * hanging the suite.
@@ -19,7 +19,6 @@ import { join } from "node:path";
 import type {
   CallPathHop,
   ExploreComposeResult,
-  SymbolNeighborhoodRow,
   TraceComposeResult,
 } from "../application/trace-engine";
 
@@ -61,8 +60,6 @@ function recipe<T>(id: string, params: string): T[] {
 }
 
 const callPath = (params: string) => recipe<CallPathHop>("call-path", params);
-const neighborhood = (params: string) =>
-  recipe<SymbolNeighborhoodRow>("symbol-neighborhood", params);
 
 /** `a → b → c`, after checking that each hop starts where the last one ended. */
 function route(rows: CallPathHop[]): string {
@@ -205,39 +202,44 @@ describe("call-path route choice", () => {
   );
 });
 
-describe("symbol-neighborhood on a dense graph", () => {
-  const depths = (rows: { name: string; depth: number; via: string }[]) =>
-    Object.fromEntries(
-      rows.filter((r) => r.via === "calls").map((r) => [r.name, r.depth]),
-    );
+describe("explore on a dense graph", () => {
+  const calls = (name: string) =>
+    (
+      JSON.parse(
+        codemap(["explore", name, "--depth", "8", "--budget-chars", "100000"]),
+      ) as ExploreComposeResult
+    ).rows.filter((row) => row.kind !== "file");
 
   it(
     "returns each call neighbor once, at its nearest depth",
     () => {
-      const rows = neighborhood("name=layer5_0,depth=8").filter(
-        (r) => r.via === "calls",
-      );
       const expected: Record<string, number> = {};
       for (let l = 0; l < LAYERS; l++) {
-        for (const name of layer(l)) expected[name] = Math.abs(l - 5) || 2;
+        if (l === 5) continue;
+        for (const name of layer(l)) expected[name] = Math.abs(l - 5);
       }
-      delete expected.layer5_0;
-      expect(depths(rows)).toEqual(expected);
+      const rows = calls("layer5_0");
+      expect(
+        Object.fromEntries(rows.map((row) => [row.name, row.depth])),
+      ).toEqual(expected);
       expect(rows).toHaveLength(Object.keys(expected).length);
     },
     TEST_LIMIT_MS,
   );
 
   it(
-    "explore finishes at the same depth",
+    "finishes on a graph where everything calls everything",
     () => {
-      const { rows } = JSON.parse(
-        codemap(["explore", "ring0", "--depth", "8"]),
-      ) as ExploreComposeResult;
-      expect(depths(rows)).toEqual(
-        Object.fromEntries(ring.slice(1).map((name) => [name, 1])),
-      );
+      const names = ring.slice(1).toSorted();
+      for (const edge of ["called_by", "calls"]) {
+        expect(
+          calls("ring0")
+            .filter((row) => row.edge === edge && row.depth === 1)
+            .map((row) => row.name)
+            .toSorted(),
+        ).toEqual(names);
+      }
     },
-    TEST_LIMIT_MS,
+    2 * TEST_LIMIT_MS,
   );
 });

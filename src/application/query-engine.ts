@@ -9,9 +9,11 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
+import { answerActions } from "./answer-notes";
 import { hydrateEditRows } from "./edit-rows";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
+import type { RecipeAction } from "./recipes-loader";
 
 /**
  * SQLite bind value — the union accepted by `db.query(sql).all(...values)`
@@ -46,7 +48,8 @@ export interface ExecuteQueryOpts {
    */
   changedFiles?: Set<string> | undefined;
   groupBy?: GroupByMode | undefined;
-  recipeActions?: ReadonlyArray<unknown> | undefined;
+  /** For a grouped answer. Next to a plain list they are the caller's to send. */
+  recipeActions?: readonly RecipeAction[] | undefined;
   /** Present only for recipe runs; ties edit-row hydration to the recipe that ran. */
   recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
@@ -65,7 +68,11 @@ export interface ExecuteQueryOpts {
 export type QueryResultPayload =
   | unknown[]
   | { count: number }
-  | { group_by: GroupByMode; groups: unknown[] }
+  | {
+      group_by: GroupByMode;
+      actions?: readonly RecipeAction[];
+      groups: unknown[];
+    }
   | {
       group_by: GroupByMode;
       groups: Array<{ key: string; count: number }>;
@@ -132,13 +139,9 @@ function executeQueryOnDb(
       const bucketize = resolveBucketizer(opts.groupBy, opts.root);
       if ("error" in bucketize) return bucketize;
 
-      const enriched =
-        opts.recipeActions !== undefined && opts.recipeActions.length > 0
-          ? rows.map((row) => attachActions(row, opts.recipeActions!))
-          : rows;
       const noBucketLabel =
         opts.groupBy === "owner" ? "<no-owner>" : "<unknown>";
-      const grouped = groupRowsBy(enriched, bucketize.fn, noBucketLabel);
+      const grouped = groupRowsBy(rows, bucketize.fn, noBucketLabel);
 
       if (opts.summary) {
         return {
@@ -146,16 +149,17 @@ function executeQueryOnDb(
           groups: grouped.map((g) => ({ key: g.key, count: g.count })),
         };
       }
-      return { group_by: opts.groupBy, groups: grouped };
+      return {
+        group_by: opts.groupBy,
+        ...answerActions(rows, opts.recipeActions),
+        groups: grouped,
+      };
     }
 
     if (opts.summary) {
       return { count: rows.length };
     }
 
-    if (opts.recipeActions !== undefined && opts.recipeActions.length > 0) {
-      return rows.map((row) => attachActions(row, opts.recipeActions!));
-    }
     return rows;
   } catch (err) {
     return {
@@ -226,15 +230,4 @@ function resolveBucketizer(
     return { fn: makePackageBucketizer(discoverWorkspaceRoots(root)) };
   }
   return { fn: (path: string) => firstDirectory(path) };
-}
-
-/** Attach recipe `actions` when absent — shared by query, baseline diff, grouped output. */
-export function attachActions(
-  row: unknown,
-  actions: ReadonlyArray<unknown>,
-): unknown {
-  if (typeof row !== "object" || row === null) return row;
-  const obj = row as Record<string, unknown>;
-  if ("actions" in obj) return obj;
-  return { ...obj, actions };
 }

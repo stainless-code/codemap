@@ -2,14 +2,8 @@
   {
     "path": "src/lib/complexity-fixture.ts",
     "line_count": 105,
-    "size": 1857,
+    "size": 1832,
     "language": "ts"
-  },
-  {
-    "path": "README.md",
-    "line_count": 62,
-    "size": 10537,
-    "language": "md"
   },
   {
     "path": "src/api/client.ts",
@@ -22,18 +16,6 @@
     "line_count": 40,
     "size": 1090,
     "language": "ts"
-  },
-  {
-    "path": ".codemap/config.json",
-    "line_count": 39,
-    "size": 770,
-    "language": "json"
-  },
-  {
-    "path": "file-churn-seed.json",
-    "line_count": 33,
-    "size": 819,
-    "language": "json"
   },
   {
     "path": "src/bench/clone-block-a.ts",
@@ -66,15 +48,15 @@
     "language": "ts"
   },
   {
-    "path": "src/components/shop/ProductCard.tsx",
-    "line_count": 24,
-    "size": 748,
+    "path": "src/bench/call-attribution/usage.tsx",
+    "line_count": 25,
+    "size": 541,
     "language": "tsx"
   },
   {
-    "path": "src/bench/call-attribution/usage.tsx",
-    "line_count": 23,
-    "size": 455,
+    "path": "src/components/shop/ProductCard.tsx",
+    "line_count": 24,
+    "size": 748,
     "language": "tsx"
   },
   {
@@ -82,12 +64,6 @@
     "line_count": 20,
     "size": 338,
     "language": "ts"
-  },
-  {
-    "path": "tsconfig.json",
-    "line_count": 18,
-    "size": 363,
-    "language": "json"
   },
   {
     "path": "src/components/shop/ShopButton.tsx",
@@ -117,6 +93,30 @@
     "path": "src/bench/clone-under-threshold.ts",
     "line_count": 14,
     "size": 498,
+    "language": "ts"
+  },
+  {
+    "path": "src/types/heritage-qualified.ts",
+    "line_count": 14,
+    "size": 249,
+    "language": "ts"
+  },
+  {
+    "path": "src/bench/rename-complete/lib.ts",
+    "line_count": 13,
+    "size": 405,
+    "language": "ts"
+  },
+  {
+    "path": "src/orphan.ts",
+    "line_count": 13,
+    "size": 347,
+    "language": "ts"
+  },
+  {
+    "path": "src/bench/rename-complete/consumer.ts",
+    "line_count": 12,
+    "size": 405,
     "language": "ts"
   }
 ]

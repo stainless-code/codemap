@@ -9,6 +9,7 @@ import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
+import { createBusyPaths } from "./busy-paths";
 import { findOuterIgnoreFiles, includeExtensionMatcher } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
@@ -489,7 +490,10 @@ export interface WatchBackend {
     onEvent: (kind: WatchEventKind, absPath: string) => void;
     onError: (err: Error) => void;
   }): void;
-  /** Whether a change to such a path was seen, but not emitted yet. */
+  /**
+   * Whether a change to such a path was seen, but not emitted yet. Leaves out
+   * a file that is written all the time: waiting for it would never end.
+   */
   holdsChange?(isRelevant: (absPath: string) => boolean): boolean;
   /** Async to mirror chokidar's `.close()`. */
   stop(): Promise<void>;
@@ -707,6 +711,7 @@ function createChokidarBackend(
 ): WatchBackend {
   let watcher: FSWatcher | undefined;
   const heldSince = new Map<string, number>();
+  const busyPaths = createBusyPaths();
   return {
     start({ root, onEvent, onError }) {
       watcher = chokidar.watch(root, {
@@ -733,6 +738,7 @@ function createChokidarBackend(
         const isOwnName =
           !name || name === watchedPath || posix.basename(watchedPath) === name;
         const path = isOwnName ? watchedPath : join(watchedPath, name);
+        busyPaths.sawChange(path);
         heldSince.set(path, performance.now());
       });
     },
@@ -741,7 +747,7 @@ function createChokidarBackend(
         performance.now() - CHOKIDAR_STABLE_MS - 2 * CHOKIDAR_POLL_MS;
       for (const [path, since] of heldSince) {
         if (since < emittedBefore) heldSince.delete(path);
-        else if (isRelevant(path)) return true;
+        else if (!busyPaths.isBusy(path) && isRelevant(path)) return true;
       }
       return false;
     },

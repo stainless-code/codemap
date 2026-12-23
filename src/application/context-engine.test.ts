@@ -246,7 +246,7 @@ describe("composeStartHere", () => {
         "churn-complexity-hotspots",
         "fan-in",
         "fan-out",
-        "barrel-files",
+        "find-barrel-files",
       ]);
       expect(start.index_summary.files).toBe(3);
       expect(start.recipes[0]?.tool).toBe("query_recipe");
@@ -669,7 +669,7 @@ describe("buildContextEnvelope", () => {
           "churn-complexity-hotspots",
           "fan-in",
           "fan-out",
-          "barrel-files",
+          "find-barrel-files",
         ]);
         expect(envelope.intent?.classified_as).toBe("refactor");
       });

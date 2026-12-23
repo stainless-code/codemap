@@ -5,6 +5,7 @@
     "line_end": 1,
     "source": "./stale-multi-helpers",
     "unused_names": "[\"dropMe\"]",
+    "link_only_names": "[]",
     "location_kind": "import_specifier",
     "chain_depth": 0,
     "before_pattern": "import { keepMe, dropMe } from \"./stale-multi-helpers\";",

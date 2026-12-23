@@ -116,7 +116,7 @@ The build leaves out native modules for other platforms and the C sources of `be
 3. ~~**`scripts/install.ps1`**~~ — done (#310): Windows x64 (ARM64 emulated), mandatory checksum, member allowlist before unpacking, staged version folders with the `codemap.cmd` shim switched last by one atomic replace, receipt before the switch, user `PATH` kept as `REG_EXPAND_SZ`, `-Archive`/`-Version`/`-Install`/`-DownloadUrl`/`-NoModifyPath`/`-Uninstall`/`-Help` plus the `CODEMAP_*` env knobs for `iex`, rollback on failure before the switch, and hermetic tests in `scripts/install-ps1.test.mjs`.
 4. ~~**Release workflow**~~ — done: after a publish, `release.yml` builds, smoke-tests and attaches every archive.
 5. **Root `README.md`** — curl one-liner (consumer surface; no implementation paths).
-6. **Smoke test** — fresh container runs `curl | sh` then `codemap --version` + `codemap query --recipe files-hashes --json` on a tiny fixture.
+6. **Smoke test** — fresh container runs `curl | sh` then `codemap --version` + `codemap query --recipe files-largest --json` on a tiny fixture.
 7. **Docs** — `packaging.md` § Shell installer; `architecture.md` one line under Distribution if warranted.
 
 ---

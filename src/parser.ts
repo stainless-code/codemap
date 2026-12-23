@@ -54,6 +54,10 @@ import { runtimeMarkersExtractor } from "./extractors/runtime-markers";
 import { createScopeTracker, scopesExtractor } from "./extractors/scopes";
 import { symbolsExtractor } from "./extractors/symbols";
 import { testsExtractor } from "./extractors/tests";
+import {
+  createThisClassTracker,
+  thisClassExtractor,
+} from "./extractors/this-class";
 import type { ExtractContext, TierExtractor } from "./extractors/types";
 
 // Re-export for parser.test.ts compatibility — implementation in extractors/jsdoc.ts.
@@ -147,6 +151,7 @@ export function buildMultiplexedVisitor(
 // `symbolsExtractor` first so its pushes + tracker setup precede everything else.
 const EXTRACTORS: readonly TierExtractor[] = [
   symbolsExtractor,
+  thisClassExtractor,
   scopesExtractor,
   complexityExtractor,
   bodyHashExtractor,
@@ -282,6 +287,18 @@ export function extractFileData(
       exports.push(row);
     }
   }
+  // `export = name` hands out `name` as `export default name` does.
+  for (const node of result.program.body) {
+    if (
+      node.type === "TSExportAssignment" &&
+      node.expression.type === "Identifier"
+    ) {
+      defaultExportedNames.add(node.expression.name);
+      exports.push(
+        exportAssignmentRow(relPath, node.start, node.expression, lineMap),
+      );
+    }
+  }
 
   const ctx: ExtractContext = {
     filePath,
@@ -315,6 +332,7 @@ export function extractFileData(
     decorators,
     jsdocTags,
     scopes: createScopeTracker(relPath),
+    thisClass: createThisClassTracker(),
     complexity: createComplexityTracker(symbols),
     componentDetector: createComponentDetector(),
     claimedScopeNodes: new WeakSet(),
@@ -573,6 +591,33 @@ function staticImportSpecifierRows(
     });
   }
   return rows;
+}
+
+function exportAssignmentRow(
+  filePath: string,
+  statementStart: number,
+  local: { name: string; start: number },
+  lineMap: number[],
+): ExportRow {
+  const lineStart = offsetToLine(lineMap, statementStart);
+  const columnStart = statementStart - lineMap[lineStart - 1]!;
+  const localLine = offsetToLine(lineMap, local.start);
+  return {
+    file_path: filePath,
+    name: "default",
+    kind: "value",
+    is_default: 1,
+    re_export_source: null,
+    re_export_imported_name: local.name,
+    line_start: lineStart,
+    line_end: lineStart,
+    column_start: columnStart,
+    column_end: columnStart + "export".length,
+    local_line: localLine,
+    local_column: local.start - lineMap[localLine - 1]!,
+    is_re_export: 0,
+    statement_line_start: null,
+  };
 }
 
 function exportEntryToRow(

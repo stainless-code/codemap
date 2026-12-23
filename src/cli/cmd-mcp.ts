@@ -89,8 +89,8 @@ Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
   query                One read-only SQL statement (optional \`baseline\` for row diff;
                        incompatible with non-json \`format\` / \`group_by\`).
   query_batch          N statements in one round-trip (CLI: codemap query batch).
-  query_recipe         Recipe by id (bundled or project-local); per-row \`actions\` hints;
-                       optional \`baseline\` for row diff (\`actions\` on \`added\` only;
+  query_recipe         Recipe by id (bundled or project-local); \`actions\` once, next to the rows;
+                       optional \`baseline\` for row diff (\`actions\` for \`added\`;
                        incompatible with non-json \`format\` / \`group_by\`).
   audit                Structural-drift audit ({head, deltas} envelope).
   gate                 Evaluate the gates defined in project config.
@@ -109,8 +109,8 @@ Tools (24; snake_case — mirrors CLI verbs where a shell twin exists):
   impact               Blast-radius walker; homonym symbols accept in scope.
   affected             Reverse-dependency walk to test paths.
   trace                Shortest call path + budget-capped snippets.
-  explore              Multi-name neighborhood survey.
-  node                 One-hop symbol card (show + depth-1 neighborhood).
+  explore              Callers and callees of several symbols, with source.
+  node                 One symbol: definition, callers, callees, files.
   apply                Apply recipe diff rows to disk (confirmation gated).
   apply_rows           Apply explicit diff rows (no recipe SQL).
   apply_diff_input     Apply unified diff text (no recipe SQL).

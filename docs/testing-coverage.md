@@ -37,14 +37,11 @@ Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/sce
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `rename-preview`        | `rename-preview`, `rename-preview-product-card`, `rename-preview-jsx-member`, `rename-preview-homonym-scoped`, `rename-preview-homonym-unscoped` | dry-run, `--yes` disk apply, member JSX tag, homonym `define_in` scoped/unscoped |
 | `migrate-import-source` | `migrate-import-source`                                                                                                                          | dry-run; exact columns in `cmd-migrate.test.ts`                                  |
-| `replace-marker-kind`   | `replace-marker-kind`                                                                                                                            | `--yes` disk apply; comments only in `cmd-migrate.test.ts`                       |
-| `add-jsdoc-deprecated`  | `add-jsdoc-deprecated`                                                                                                                           | — (query golden only; writes need `--force`)                                     |
 | `stale-imports`         | `stale-imports`, `stale-imports-multi-specifier`                                                                                                 | dry-run + sole/multi `--force --yes` apply                                       |
 | `migrate-jsx-prop`      | `migrate-jsx-prop-product-card`                                                                                                                  | `--force --yes` disk apply; exact names in `cmd-migrate.test.ts`                 |
 | `migrate-deprecated`    | `migrate-deprecated`                                                                                                                             | dry-run + `--force --yes` disk apply; all shapes in `cmd-migrate.test.ts`        |
-| `deprecated-usages`     | `deprecated-usages`                                                                                                                              | `--force --yes` disk apply (JSDoc line)                                          |
 
-**Read→apply (C.6):** `deprecated-symbols`, `find-symbol-references`, `find-symbol-definitions`, `find-jsx-usages`, `find-import-sites`, `markers-by-kind` frontmatter `actions[].command` → apply twins; `cmd-query.test.ts` rendered-command cases.
+**Read→apply (C.6):** `deprecated-symbols`, `find-symbol-references`, `find-jsx-usages`, `find-import-sites` frontmatter `actions[].command` → apply twins; `cmd-query.test.ts` rendered-command cases.
 
 **Input modes:** recipe id (above); `--rows` JSON file; `--diff-input` / `--until-empty` / `--commit` — all e2e in `cmd-apply.test.ts`. **`define_in`** homonym scope: goldens `rename-preview-homonym-scoped` / `rename-preview-homonym-unscoped` + `cmd-apply.test.ts`; **`codemap rename`** alias: `rename-alias.test.ts` + homonym e2e in `cmd-apply.test.ts`; exact edits in `cmd-rename.test.ts`, refusals and `skipped_uses` in `cmd-rename-report.test.ts`. MCP/HTTP: `apply` / `apply_rows` / `apply_diff_input` e2e in `mcp-server.test.ts` and `http-server.test.ts`; transport writes/consent/fixpoint in `tool-handlers.test.ts`.
 
@@ -52,12 +49,12 @@ Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/sce
 
 ## Substrate tables — SQL pin-down scenarios
 
-Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on the minimal corpus. Pin-down ids enforced in CI: `SUBSTRATE_SCENARIO_BY_TABLE` in `scripts/query-golden-coverage-matrix.test.mjs` (plus every bundled recipe id). `index-table-stats` and `call-resolution-stats` are additional aggregate/residual scenarios on the same corpus.
+Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on the minimal corpus. Pin-down ids enforced in CI: `SUBSTRATE_SCENARIO_BY_TABLE` in `scripts/query-golden-coverage-matrix.test.mjs` (plus every bundled recipe id). `index-table-stats` and `index-summary` are additional aggregate scenarios on the same corpus.
 
 | Table                                 | Scenario id                                              |
 | ------------------------------------- | -------------------------------------------------------- |
 | Aggregate counts (all indexed tables) | `index-table-stats`                                      |
-| `meta`                                | `meta-fts5-enabled`, `call-resolution-stats` (residual)  |
+| `meta`                                | `meta-fts5-enabled`                                      |
 | `source_fts`                          | `source-fts-row-count`                                   |
 | `clone_groups` / `clone_instances`    | `clones`, `clone-hotspots`                               |
 | `file_metrics`                        | `file-metrics-complexity-fixture`                        |
@@ -76,7 +73,7 @@ Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on
 | `boundary_rules`                      | `boundary-rules-ui-no-api`                               |
 | `banned_import_rules`                 | `rule-violations`                                        |
 | `banned_call_rules`                   | `rule-violations`                                        |
-| `unresolved_calls`                    | `unresolved-call-sites`                                  |
+| `unresolved_calls`                    | `unresolved-calls-rows`                                  |
 | `calls` (resolution)                  | `calls-createClient-resolved`                            |
 | `try_catch`                           | `try-catch-rethrow-heuristics`                           |
 | `jsdoc_tags`                          | `jsdoc-tags-createClient`                                |

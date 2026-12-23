@@ -204,6 +204,9 @@ describe("buildShowResult — disambiguation envelope (Q-2)", () => {
       line_start: line,
       line_end: line,
       signature: `${kind} ${name}`,
+      name_line: 1,
+      name_column_start: 0,
+      name_column_end: 0,
       is_exported: 1,
       parent_name: null,
       visibility: null,
@@ -286,6 +289,35 @@ describe("runShowCmd — query zero-match JSON envelope", () => {
     expect(r.out).toContain("kind = 'function'");
     expect(r.out).toContain("name LIKE '%entry%'");
     expect(r.out).toContain("ORDER BY file_path ASC, line_start ASC");
+  });
+});
+
+describe("show: where the name stands", () => {
+  it.each([
+    ["by name", ["entryFn"]],
+    ["by query", ["--query", "kind:function name:entry"]],
+  ])("gives the columns of the name %s", async (_, args) => {
+    for (const verb of ["show", "snippet"]) {
+      const result = await runCli([verb, ...args, "--json"], {
+        CODEMAP_ROOT: projectRoot,
+      });
+      expect(JSON.parse(result.out).matches).toMatchObject([
+        { name_column_start: 16, name_column_end: 23 },
+      ]);
+    }
+  });
+
+  it("names the line of a name that stands on a later line", async () => {
+    writeFileSync(
+      join(projectRoot, "src", "decorated.ts"),
+      "export function\nDecorated() {}\n",
+    );
+    const result = await runCli(["show", "Decorated", "--json"], {
+      CODEMAP_ROOT: projectRoot,
+    });
+    expect(JSON.parse(result.out).matches).toMatchObject([
+      { line_start: 1, name_line: 2, name_column_start: 0 },
+    ]);
   });
 });
 

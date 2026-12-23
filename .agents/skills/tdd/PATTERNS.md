@@ -71,7 +71,7 @@ Test recipe **output shape**, not implementation:
 
 ```ts
 // GOOD: behavior through declared golden scenario
-// scenarios.json expects row count + key columns for find-symbol-definitions
+// scenarios.json expects row count + key columns for find-references
 
 // BAD: asserts on internal SQL string assembly in recipes-loader
 expect(loader.__compiled.get("fan-in")).toContain("WITH RECURSIVE");

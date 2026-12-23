@@ -1,3 +1,4 @@
+import { answerActions, stderrNotes } from "../application/answer-notes";
 import {
   DECISION_SURFACE_VERSION,
   writeDecisionSurfaceForQuery,
@@ -27,7 +28,6 @@ import {
   noLocatableFindingsWarning,
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
-import { attachActions } from "../application/query-engine";
 import { assertSingleQueryStatement } from "../application/query-errors";
 import {
   formatCoverageLine,
@@ -44,6 +44,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "../application/query-recipes";
+import { readAnswerNotices } from "../application/recipe-notices";
 import {
   mergeParams,
   parseParamsCli,
@@ -55,6 +56,7 @@ import type {
 } from "../application/recipe-params";
 import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { assertAdHocSqlAllowed } from "../application/recipes-loader";
+import type { RecipeAction } from "../application/recipes-loader";
 import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
@@ -501,7 +503,7 @@ export function parseQueryRest(rest: string[]):
       return {
         kind: "error",
         message:
-          "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-symbol-definitions --params name=foo --print-plan",
+          "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-references --params name=foo --print-plan",
       };
     }
     if (
@@ -880,8 +882,8 @@ Flags:
                           from source and git history; rows ingested out of band
                           (\`codemap ingest-churn\`, \`codemap ingest-coverage\`) are
                           absent, so coverage recipes report no measured
-                          coverage (e.g. \`worst-covered-exports\` lists exports
-                          at 0%).
+                          coverage (e.g. \`worst-covered-exports\` lists
+                          nothing).
                           Never reads the persistent index. A recipe that needs
                           only some files indexes just those; every other query
                           indexes the whole project in memory. Reports the work on
@@ -892,7 +894,10 @@ Flags:
                           array of row objects (or {"count": N} with --summary,
                           {group_by, groups} with --group-by, baseline diff
                           envelope with --baseline). On error, prints
-                          {"error":"<message>"} to stdout.
+                          {"error":"<message>"} to stdout. The actions of a
+                          recipe come once: for the array as one stderr line
+                          that starts with "@codemap/actions", for a --group-by
+                          or --baseline object as its key "actions".
   --format <fmt>          One of: ${OUTPUT_FORMATS.join(" | ")}. Overrides --json when both are passed
                           (so --format text + --json prints text). Default = text.
                             text         Terminal table via console.table (default).
@@ -953,15 +958,15 @@ Flags:
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
                           JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
-                          stale-imports and add-jsdoc-deprecated compare what the finding is, so
-                          moved lines don't count; baselines of these two from 0.11 must be saved
-                          again. Recipe actions, when defined, attach to the added rows only.
+                          stale-imports compares what the finding is, so moved
+                          lines don't count; a baseline of it from 0.11 must be saved
+                          again. The key actions, when the recipe has them, is for the added rows.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
   --params <k=v[,k=v]>    Bind params for a parametrised recipe. May be repeated;
                           last value wins on duplicate keys. Example:
-                          --params kind=function,name_pattern=%Query%
+                          --params min_crap=15,min_complexity=5
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
   --print-plan            With --recipe and --params: print the project files a scoped index would
                           need for this run (symbol/file anchors) or "full" (global recipes).
@@ -981,7 +986,7 @@ Examples:
 
   # Answer without leaving anything in <state-dir> (npx mode)
   codemap query --json --ephemeral "SELECT COUNT(*) AS n FROM symbols"
-  codemap query --ephemeral --recipe find-symbol-definitions --params name=usePermissions
+  codemap query --ephemeral --recipe find-references --params name=usePermissions
 
   # Bundled recipe (full flag and short alias)
   codemap query --recipe fan-out
@@ -1014,8 +1019,8 @@ Examples:
   # Inspect recipes without touching the DB
   codemap recipes --json
   codemap query --print-sql fan-out
-  codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
-  codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan --json
+  codemap query --recipe find-references --params name=usePermissions --print-plan
+  codemap query --recipe find-references --params name=usePermissions --print-plan --json
 
   # Decision surface: rows an agent can cite, and codemap verify can re-check
   codemap query --json -r fan-out --surface .codemap/surfaces/fan-out.json
@@ -1082,7 +1087,7 @@ export async function runQueryCmd(opts: {
   // Recency tracker reads this in finally. Don't use process.exitCode:
   // --ci sets it to 1 on findings (success, not failure); exitCode also
   // poisons across calls when this helper runs multiple times per process.
-  let recipeQuerySucceeded = false;
+  let querySucceeded = false;
   // The mode is known before the bootstrap when the caller passes the flag, and
   // after it when the process was already booted ephemeral — so both feed the
   // refusals below and the handle-ownership test in finally.
@@ -1173,16 +1178,14 @@ export async function runQueryCmd(opts: {
           keyedRows = rows;
         }
         console.log(
-          JSON.stringify(
-            keyedRows.map((row) => {
-              const keyed = withRowKey(row, identity);
-              return recipeActions?.length
-                ? attachActions(keyed, recipeActions)
-                : keyed;
-            }),
-          ),
+          JSON.stringify(keyedRows.map((row) => withRowKey(row, identity))),
         );
-        recipeQuerySucceeded = true;
+        for (const line of stderrNotes(
+          answerActions(keyedRows, recipeActions),
+        )) {
+          console.error(line);
+        }
+        querySucceeded = true;
         return;
       }
 
@@ -1198,7 +1201,7 @@ export async function runQueryCmd(opts: {
         });
         if (result.ok) {
           // exitCode=1 here is the --ci gating signal, not a failure.
-          recipeQuerySucceeded = true;
+          querySucceeded = true;
           if (result.exitCode !== 0) process.exitCode = result.exitCode;
         } else {
           process.exitCode = 1;
@@ -1217,13 +1220,32 @@ export async function runQueryCmd(opts: {
         adHoc: opts.recipeId === undefined,
         rows,
       });
-      if (code === 0) recipeQuerySucceeded = true;
+      if (code === 0) querySucceeded = true;
       if (code !== 0) process.exitCode = code;
     };
 
     const readAndPrint = (freshness: IndexFreshness | null): void => {
       reportQueryFreshness(freshness);
+      printAnswer();
+      if (!querySucceeded) return;
+      const { messages, isBlind } = readAnswerNotices(
+        {
+          sql: opts.sql,
+          recipeId: opts.recipeId,
+          bindValues: bindValues.values,
+          changedFiles,
+        },
+        getProjectRoot(),
+      );
+      for (const line of messages.flatMap((generalWarning) =>
+        stderrNotes({ generalWarning }),
+      )) {
+        console.error(line);
+      }
+      if (opts.ci === true && isBlind) process.exitCode = 1;
+    };
 
+    const printAnswer = (): void => {
       // `--surface` reads the query exactly once and feeds both the artifact and
       // stdout from those rows. A second execution could see a refreshed index,
       // or return different rows for a non-deterministic statement, and leave
@@ -1282,7 +1304,7 @@ export async function runQueryCmd(opts: {
           changedFiles,
           bindValues: bindValues.values,
         });
-        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
       }
       if (opts.baseline !== undefined) {
@@ -1299,7 +1321,7 @@ export async function runQueryCmd(opts: {
           bindValues: bindValues.values,
           adHoc: opts.recipeId === undefined,
         });
-        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
       }
 
@@ -1316,7 +1338,7 @@ export async function runQueryCmd(opts: {
           bindValues: bindValues.values,
           root: getProjectRoot(),
         });
-        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
       }
 
@@ -1369,11 +1391,7 @@ export async function runQueryCmd(opts: {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, structuredErrors);
   } finally {
-    if (
-      opts.recipeId !== undefined &&
-      recipeQuerySucceeded &&
-      !isEphemeralMode()
-    ) {
+    if (opts.recipeId !== undefined && querySucceeded && !isEphemeralMode()) {
       tryRecordRecipeRun(opts.recipeId);
     }
     // Discard the in-memory database this run created: an ephemeral run leaves
@@ -1601,7 +1619,7 @@ function runGroupedQuery(opts: {
   summary: boolean;
   groupBy: GroupByMode;
   changedFiles: Set<string> | undefined;
-  recipeActions: ReadonlyArray<unknown> | undefined;
+  recipeActions: readonly RecipeAction[] | undefined;
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   root: string;
@@ -1639,13 +1657,8 @@ function runGroupedQuery(opts: {
     return;
   }
 
-  const enriched =
-    opts.recipeActions !== undefined && opts.recipeActions.length > 0
-      ? rows.map((row) => attachActions(row, opts.recipeActions!))
-      : rows;
-
   const noBucketLabel = opts.groupBy === "owner" ? "<no-owner>" : "<unknown>";
-  const grouped = groupRowsBy(enriched, bucketize, noBucketLabel);
+  const grouped = groupRowsBy(rows, bucketize, noBucketLabel);
 
   if (opts.json) {
     if (opts.summary) {
@@ -1659,6 +1672,7 @@ function runGroupedQuery(opts: {
       console.log(
         JSON.stringify({
           group_by: opts.groupBy,
+          ...answerActions(rows, opts.recipeActions),
           groups: grouped,
         }),
       );
@@ -1758,7 +1772,7 @@ function runBaselineDiff(opts: {
   summary: boolean;
   baselineName: string;
   changedFiles: Set<string> | undefined;
-  recipeActions: ReadonlyArray<unknown> | undefined;
+  recipeActions: readonly RecipeAction[] | undefined;
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   adHoc?: boolean;

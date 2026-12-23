@@ -7,7 +7,7 @@
  * `from_path`, in that priority); `line_start` (+ optional `line_end`) for
  * the SARIF region. Recipes without a location column emit `results: []`
  * (SARIF) or no output (annotations) plus a stderr warning — they're
- * aggregates (`index-summary`, `markers-by-kind`), not findings. See
+ * aggregates (`index-summary`), not findings. See
  * [`docs/architecture.md` § Output formatters](../../docs/architecture.md#cli-usage).
  *
  * Formatters are pure: take rows + recipe metadata, return a string.
@@ -112,7 +112,7 @@ export function noLocatableFindingsWarning(
   if (opts?.ci === true) return undefined;
   if (format === "mermaid") return undefined;
   if (rows.length === 0 || hasLocatableRows(rows)) return undefined;
-  return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary / markers-by-kind don't map to ${format} v1.)`;
+  return `codemap: --format ${format}: recipe / SQL emitted ${rows.length} row(s) with no file_path / path / to_path / from_path column — these aren't findings, skipping. (Aggregate recipes like index-summary don't map to ${format} v1.)`;
 }
 
 /**
@@ -273,7 +273,7 @@ export function formatCodeClimate(opts: FormatOpts): string {
       typeof lineStartRaw === "number" && lineStartRaw > 0
         ? lineStartRaw
         : undefined;
-    // GitLab requires location.lines.begin — file-level rows (e.g. boundary-violations)
+    // GitLab requires location.lines.begin — file-level rows (e.g. fan-in)
     // fall back to 1 when the recipe has no line_start column.
     const begin = lineStart ?? 1;
     const location: { path: string; lines: { begin: number } } = {

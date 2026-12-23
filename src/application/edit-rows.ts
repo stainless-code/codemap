@@ -5,6 +5,7 @@ import { getProjectRoot } from "../runtime";
 import { getQueryRecipeCatalogEntry } from "./query-recipes";
 import { childNodes, isAstNode, parseSource } from "./rename-source";
 import type { AstNode } from "./rename-source";
+import { createImportUses, removeFromStatement } from "./stale-import-rows";
 
 export interface HydrateEditRowsOpts {
   recipeId?: string | null | undefined;
@@ -12,13 +13,10 @@ export interface HydrateEditRowsOpts {
   root?: string;
 }
 
-type EditRecipe =
-  | "stale-imports"
-  | "add-jsdoc-deprecated"
-  | "migrate-import-source"
-  | "replace-marker-kind";
+type EditRecipe = "stale-imports" | "migrate-import-source";
 
 interface ImportSpecifier {
+  name: string;
   kind: "named" | "default";
   start: number;
   end: number;
@@ -32,16 +30,12 @@ interface LineInfo {
 
 const EDIT_RECIPES: ReadonlySet<string> = new Set([
   "stale-imports",
-  "add-jsdoc-deprecated",
   "migrate-import-source",
-  "replace-marker-kind",
 ]);
 
 const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
   "stale-imports": ["edit_kind", "edit_payload"],
-  "add-jsdoc-deprecated": ["edit_kind", "edit_column_start", "edit_prefix"],
   "migrate-import-source": ["before_pattern"],
-  "replace-marker-kind": ["column_start"],
 };
 
 const STALE_BEFORE = "\u0000codemap-stale-row";
@@ -88,18 +82,6 @@ function nonEditColumns(row: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-function hydratedRow(
-  row: Record<string, unknown>,
-  before: string,
-  after: string,
-): Record<string, unknown> {
-  return {
-    ...nonEditColumns(row),
-    before_pattern: before,
-    after_pattern: after,
-  };
-}
-
 function conflictRow(
   row: Record<string, unknown>,
   lineStart: number,
@@ -133,47 +115,10 @@ function lineAt(source: string, lineNumber: number): LineInfo | undefined {
   return { text: raw, eol: fileEol(source) };
 }
 
-function jsdocAfter(
-  lineInfo: LineInfo,
-  row: Record<string, unknown>,
-): string | null {
-  if (row.edit_kind !== "jsdoc") return null;
-  const prefix = row.edit_prefix;
-  const column = row.edit_column_start;
-  if (
-    typeof prefix !== "string" ||
-    prefix.length === 0 ||
-    /[\r\n]/.test(prefix) ||
-    (prefix.endsWith(" */") ? prefix.slice(0, -3) : prefix).includes("*/") ||
-    typeof column !== "number" ||
-    !Number.isInteger(column) ||
-    column < 0 ||
-    column > lineInfo.text.length
-  ) {
-    return null;
-  }
-  const bom = lineInfo.text.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const content = bom === "" ? lineInfo.text : lineInfo.text.slice(1);
-  const contentColumn = column - bom.length;
-  if (contentColumn < 0 || contentColumn > content.length) return null;
-  const beforeName = content
-    .slice(0, contentColumn)
-    .replace(/^[ \t]*/, "")
-    .trimEnd();
-  if (
-    !/^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*$/.test(
-      beforeName,
-    )
-  ) {
-    return null;
-  }
-  const indent = /^[ \t]*/.exec(content)?.[0] ?? "";
-  return `${bom}${indent}${prefix}${lineInfo.eol}${content}`;
-}
-
 function parseSpecifiers(
   value: unknown,
   lineLength: number,
+  spansLines: boolean,
 ): ImportSpecifier[] | null {
   if (typeof value !== "string") return null;
   let parsed: unknown;
@@ -185,7 +130,8 @@ function parseSpecifiers(
   if (!Array.isArray(parsed) || parsed.length === 0) return null;
   const specs: ImportSpecifier[] = [];
   for (const item of parsed) {
-    if (!isRecord(item)) return null;
+    if (!isRecord(item) || typeof item.name !== "string") return null;
+    const name = item.name;
     const kind = item.kind;
     const start = item.start;
     const end = item.end;
@@ -205,8 +151,15 @@ function parseSpecifiers(
     if (unused !== 0 && unused !== 1 && unused !== true && unused !== false) {
       return null;
     }
-    specs.push({ kind, start, end, unused: unused === 1 || unused === true });
+    specs.push({
+      name,
+      kind,
+      start,
+      end,
+      unused: unused === 1 || unused === true,
+    });
   }
+  if (spansLines) return specs;
   specs.sort((a, b) => a.start - b.start);
   for (let i = 1; i < specs.length; i++) {
     if (specs[i]!.start < specs[i - 1]!.end) return null;
@@ -397,26 +350,86 @@ function removeImportSpecifiers(
 }
 
 function staleImportsAfter(
-  lineInfo: LineInfo,
-  row: Record<string, unknown>,
+  line: string,
+  specs: readonly ImportSpecifier[],
 ): string | null {
-  const kind = row.edit_kind;
-  if (kind !== "line" && kind !== "import") return null;
-  const line = lineInfo.text;
-  const specs = parseSpecifiers(row.edit_payload, line.length);
-  if (specs === null) return null;
   if (!importStatementAloneOnLine(line)) return null;
-  const unused = specs.filter((spec) => spec.unused);
-  const kept = specs.filter((spec) => !spec.unused);
-  if (unused.length === 0) return null;
-  if (kind === "line") {
-    if (kept.length !== 0) return null;
+  if (specs.every((spec) => spec.unused)) {
     return line.startsWith("\uFEFF") ? "\uFEFF" : "";
   }
-  if (kept.length === 0) return null;
   const after = removeImportSpecifiers(line, specs);
-  if (after === null || after === line) return null;
-  return after;
+  return after === line ? null : after;
+}
+
+/**
+ * The rows of one import statement. A name that only a `{@link}` uses stays in
+ * the statement; with nothing else to remove, the row reports it and has no
+ * edit, so apply passes it by.
+ */
+function staleImportRows(
+  row: Record<string, unknown>,
+  lineStart: number,
+  text: string,
+  filePath: string,
+  uses: ReturnType<typeof createImportUses>,
+): Record<string, unknown>[] {
+  const lineEnd = positiveInteger(row.line_end);
+  const lineInfo = lineAt(text, lineStart);
+  if (lineEnd === undefined || lineInfo === undefined) return [];
+  const isStatement = row.edit_kind === "statement";
+  const specs = parseSpecifiers(
+    row.edit_payload,
+    isStatement ? Number.MAX_SAFE_INTEGER : lineInfo.text.length,
+    isStatement,
+  );
+  if (specs === null) return [];
+
+  const forJsx = uses.jsxNames(filePath, text);
+  const linked = uses.linkedNames(filePath, text);
+  const unused = specs.filter((spec) => spec.unused && !forJsx.has(spec.name));
+  if (unused.length === 0) return [];
+  const names = (list: readonly ImportSpecifier[]) =>
+    JSON.stringify(list.map((spec) => spec.name).sort());
+  const base = {
+    ...nonEditColumns(row),
+    unused_names: names(unused),
+    link_only_names: names(unused.filter((spec) => linked.has(spec.name))),
+  };
+  const removed = new Set(
+    unused.filter((spec) => !linked.has(spec.name)).map((spec) => spec.name),
+  );
+  if (removed.size === 0) return [base];
+  const location = (isWholeLine: boolean) =>
+    isWholeLine ? "import_line" : "import_specifier";
+
+  if (!isStatement) {
+    const marked = specs.map((spec) => ({
+      ...spec,
+      unused: removed.has(spec.name),
+    }));
+    const after = staleImportsAfter(lineInfo.text, marked);
+    if (after === null) return [];
+    return [
+      {
+        ...base,
+        location_kind: location(removed.size === specs.length),
+        before_pattern: lineInfo.text,
+        after_pattern: after,
+      },
+    ];
+  }
+  const parsed = uses.parsedOf(filePath, text);
+  const edits =
+    parsed &&
+    removeFromStatement(filePath, parsed, [lineStart, lineEnd], removed);
+  return (edits ?? []).map((edit) => ({
+    ...base,
+    line_start: edit.line,
+    line_end: edit.line,
+    location_kind: location(edit.after.trim() === ""),
+    before_pattern: edit.before,
+    after_pattern: edit.after,
+  }));
 }
 
 interface SourcePlace {
@@ -424,7 +437,7 @@ interface SourcePlace {
   column: number;
 }
 
-/** Module names of `import` and `require`, by the line of the statement. */
+/** Module names of `import`, `export … from` and `require`, by statement line. */
 function findImportSources(
   filePath: string,
   text: string,
@@ -440,7 +453,13 @@ function findImportSources(
     places.set(key, [...(places.get(key) ?? []), place]);
   };
   const visit = (node: AstNode) => {
-    if (node.type === "ImportDeclaration") add(node, node.source);
+    if (
+      node.type === "ImportDeclaration" ||
+      node.type === "ExportNamedDeclaration" ||
+      node.type === "ExportAllDeclaration"
+    ) {
+      add(node, node.source);
+    }
     if (
       node.type === "CallExpression" &&
       isAstNode(node.callee) &&
@@ -474,18 +493,6 @@ function findStylesheetSource(
     : undefined;
 }
 
-/** In code only a comment holds a marker: `const TODO = 1` is a name. */
-function createMarkerFilter(filePath: string, text: string) {
-  const source = parseSource(filePath, text);
-  return (line: number, column: number): boolean => {
-    if (!source) return true;
-    const offset = source.offsetOf(line, column);
-    return source.comments.some(
-      (comment) => comment.start <= offset && offset < comment.end,
-    );
-  };
-}
-
 /** Fill hydrated edit rows from indexed files and current disk source, keyed by recipe. */
 export function hydrateEditRows<T>(
   rows: T[],
@@ -502,10 +509,8 @@ export function hydrateEditRows<T>(
     { kind: "source"; source: string; hash: string } | { kind: "other" }
   >();
   const importSources = new Map<string, Map<string, SourcePlace[]>>();
-  const markerFilters = new Map<
-    string,
-    ReturnType<typeof createMarkerFilter>
-  >();
+  const importUses =
+    recipe === "stale-imports" ? createImportUses(db, root) : undefined;
   const out: T[] = [];
 
   for (const entry of rows) {
@@ -555,13 +560,16 @@ export function hydrateEditRows<T>(
       }
       continue;
     }
-    if (recipe === "replace-marker-kind") {
-      let isMarker = markerFilters.get(filePath);
-      if (!isMarker) {
-        isMarker = createMarkerFilter(filePath, file.source);
-        markerFilters.set(filePath, isMarker);
-      }
-      if (isMarker(lineStart, Number(row.column_start))) out.push(entry);
+    if (importUses) {
+      out.push(
+        ...(staleImportRows(
+          row,
+          lineStart,
+          file.source,
+          filePath,
+          importUses,
+        ) as T[]),
+      );
       continue;
     }
     if (recipe === "migrate-import-source") {
@@ -571,30 +579,24 @@ export function hydrateEditRows<T>(
         importSources.set(filePath, sources);
       }
       const name = String(row.before_pattern);
-      const place =
-        sources.get(`${lineStart}:${name}`)?.shift() ??
-        findStylesheetSource(file.source, lineStart, name);
-      out.push({
-        ...row,
-        line_start: place?.line ?? lineStart,
-        line_end: place?.line ?? lineStart,
-        // Column 0 never holds a module name, so apply refuses the row.
-        column_start: place?.column ?? 0,
-      } as T);
+      const found = sources.get(`${lineStart}:${name}`);
+      // Statements on one line share their `export … from` row.
+      const places =
+        row.location_kind === "export_source"
+          ? (found?.splice(0) ?? [])
+          : [found?.shift()];
+      for (const place of places.length > 0 ? places : [undefined]) {
+        const at = place ?? findStylesheetSource(file.source, lineStart, name);
+        out.push({
+          ...row,
+          line_start: at?.line ?? lineStart,
+          line_end: at?.line ?? lineStart,
+          // Column 0 never holds a module name, so apply refuses the row.
+          column_start: at?.column ?? 0,
+        } as T);
+      }
       continue;
     }
-    const lineInfo = lineAt(file.source, lineStart);
-    if (lineInfo === undefined || lineInfo.text.length === 0) {
-      if (mode === "apply")
-        out.push(conflictRow(row, lineStart, undefined) as T);
-      continue;
-    }
-    const after =
-      recipe === "add-jsdoc-deprecated"
-        ? jsdocAfter(lineInfo, row)
-        : staleImportsAfter(lineInfo, row);
-    if (after === null) continue;
-    out.push(hydratedRow(row, lineInfo.text, after) as T);
   }
   return out;
 }

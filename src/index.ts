@@ -25,6 +25,7 @@ export type {
 } from "./application/resolution-coverage";
 export type { ParsedFile } from "./parsed-types";
 export type { CssImportRow } from "./css-parser";
+export type { RecipeAction } from "./application/recipes-loader";
 export { CODEMAP_VERSION } from "./version";
 
 function isMainModule(): boolean {

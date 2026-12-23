@@ -12,7 +12,7 @@ params:
     description: Project-relative file path of the symbol DEFINITION (`src/parser.ts`, `src/components/Button.tsx`).
 actions:
   - type: navigate-to-reference
-    description: "Bindings-precise per R.12 — every row's `resolved_symbol_id` matches the named symbol at the given file (not just same-name elsewhere). Pair with `find-symbol-definitions` to anchor a rename across an entire app. Drops same-name refs that shadow in inner scopes or come from different imports."
+    description: "Bindings-precise per R.12 — every row's `resolved_symbol_id` matches the named symbol at the given file (not just same-name elsewhere). Pair with `codemap show` to anchor a rename across an entire app. Drops same-name refs that shadow in inner scopes or come from different imports."
   - type: apply-rename-preview
     description: "App-wide rename diff — uses query param `name` as `old`; replace NEW with the new identifier before apply."
     command: codemap apply rename-preview --params old={{name}},new=NEW,define_in={{file_path}} --dry-run
@@ -20,7 +20,7 @@ actions:
 
 References bound to a specific definition when distinguishing uses from same-name shadows.
 
-Every reference that resolves to a specific symbol — name + definition file. Unlike `find-references` (which is name-keyed), this is **bindings-precise**: same-name shadows and different-source imports are filtered out.
+Every reference that resolves to a specific symbol — name + definition file. Unlike `find-references` (which is name-keyed), this is **bindings-precise**: same-name shadows and different-source imports are filtered out. For a member of a class or interface it lists the calls whose class is known from the code (`this.save()`, `store.save()` with `store: Store`); other calls and uses without a call (`this.count + 1`) are not tied to it. For a `#private` member, `scope_kind` and `scope_owner` name the calling function, not a callback inside it.
 
 ```bash
 codemap query --recipe find-symbol-references \
@@ -29,7 +29,7 @@ codemap query --recipe find-symbol-references \
 
 Workflow for app-wide rename:
 
-1. `find-symbol-definitions --params name=Foo` → pick the definition file.
+1. `codemap show Foo` → pick the definition file.
 2. `find-symbol-references --params name=Foo,file_path=<that file>` → every use to rewrite.
 3. Combine `(file_path, line_start, column_start, column_end)` from both into TextEdit coordinates.
 

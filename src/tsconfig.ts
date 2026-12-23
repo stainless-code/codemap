@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
@@ -133,7 +133,7 @@ export function createTsconfigReader(setting: string | null) {
       merged[key] = file[key]?.map(absolute) ?? merged[key];
     }
     Object.assign(merged.options, file.options);
-    for (const key of OUTPUT_OPTIONS) {
+    for (const key of [...OUTPUT_OPTIONS, "rootDir"]) {
       const output = file.options[key];
       if (typeof output === "string") merged.options[key] = absolute(output);
     }
@@ -312,6 +312,23 @@ export function createTsconfigReader(setting: string | null) {
     );
   }
 
+  /** `compilerOptions` of the tsconfig that compiles a file. */
+  function optionsFor(file: string): Readonly<Record<string, unknown>> {
+    if (setting === null) return {};
+    if (setting !== NEAREST_TSCONFIG) return mergedOf(setting).options;
+    const path = nearestTo(dirname(file));
+    if (path === undefined) return {};
+    const owner = projectsFrom(path).find((project) =>
+      includes(project.path, file),
+    );
+    const configs = owner ? [owner.path] : withSiblings(path);
+    return (
+      configs
+        .map((config) => mergedOf(config).options)
+        .find((options) => options.jsx !== undefined) ?? {}
+    );
+  }
+
   /**
    * `true` when `specifier` matches a `paths` pattern of a tsconfig above
    * `file`. A bare `*` matches every package name, so it says nothing.
@@ -342,11 +359,57 @@ export function createTsconfigReader(setting: string | null) {
     return inputs;
   }
 
-  return { mappingsFor, conditionsFor, isAlias, inputsOf };
+  /**
+   * Paths without extension that the tsconfig files of a folder compile to
+   * `output`, also a path without extension. Only `outDir` with a `rootDir`
+   * says it for certain.
+   */
+  function sourcesOf(folder: string, output: string): string[] {
+    const path = setting === NEAREST_TSCONFIG ? nearestTo(folder) : setting;
+    if (path === null || path === undefined) return [];
+    const configs =
+      setting === NEAREST_TSCONFIG
+        ? projectsFrom(path).map((project) => project.path)
+        : [path];
+    return configs.flatMap((config) => {
+      const { options } = mergedOf(config);
+      const fill = (option: unknown): string | undefined =>
+        typeof option === "string"
+          ? resolve(option.replace("${configDir}", () => dirname(config)))
+          : undefined;
+      const rootDir =
+        fill(options.rootDir) ??
+        (options.composite === true ? dirname(config) : undefined);
+      if (rootDir === undefined) return [];
+      return OUTPUT_OPTIONS.flatMap((key) => {
+        const directory = fill(options[key]);
+        if (directory === undefined) return [];
+        const inside = relative(directory, output);
+        return inside.startsWith("..") || isAbsolute(inside)
+          ? []
+          : [join(rootDir, inside)];
+      });
+    });
+  }
+
+  return {
+    mappingsFor,
+    conditionsFor,
+    optionsFor,
+    isAlias,
+    inputsOf,
+    sourcesOf,
+  };
 }
 
 const NO_CONDITIONS: readonly string[] = [];
 const FILE_LISTS = ["files", "include", "exclude"] as const;
+const JSX_OPTIONS = [
+  "jsx",
+  "jsxFactory",
+  "jsxFragmentFactory",
+  "reactNamespace",
+] as const;
 const OUTPUT_OPTIONS = ["outDir", "declarationDir"] as const;
 
 const NOT_A_PACKAGE_FOLDER =
@@ -465,7 +528,14 @@ function readTsconfig(path: string): TsconfigFile | undefined {
     ),
     exclude: slashed(list(config.exclude))?.filter(isValidPattern),
     options: Object.fromEntries(
-      ["allowJs", "checkJs", ...OUTPUT_OPTIONS]
+      [
+        "allowJs",
+        "checkJs",
+        "composite",
+        "rootDir",
+        ...JSX_OPTIONS,
+        ...OUTPUT_OPTIONS,
+      ]
         .filter((key) => key in options)
         .map((key) => [key, options[key]]),
     ),

@@ -199,7 +199,7 @@ describe("createCodemap", () => {
       input: "synthesis.heuristicCalls",
       config: { synthesis: { heuristicCalls: true } },
       mode: "full",
-      sql: getQueryRecipeSql("call-resolution-stats"),
+      sql: getQueryRecipeSql("index-summary"),
     },
     {
       input: "boundaries",
@@ -209,7 +209,7 @@ describe("createCodemap", () => {
         ],
       },
       mode: "incremental",
-      sql: getQueryRecipeSql("boundary-violations"),
+      sql: getQueryRecipeSql("rule-violations"),
     },
     {
       input: "churn.halfLifeDays",

@@ -36,7 +36,8 @@ export function resolveExactNameFromParsedQuery(
 }
 
 const EXACT_NAME_LOOKUP_SQL = `SELECT name, kind, file_path, line_start, line_end, signature,
-                      is_exported, parent_name, visibility
+                      name_line, name_column_start, name_column_end, is_exported, parent_name,
+                      visibility
                FROM symbols
                WHERE name = ?
                ORDER BY file_path ASC, line_start ASC`;

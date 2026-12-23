@@ -1,5 +1,5 @@
 /**
- * Shared `affected-tests` preprocessor + recipe executor — used by
+ * Shared preprocessor and query run — used by
  * `codemap affected` (CLI) and the MCP/HTTP `affected` tool.
  */
 
@@ -15,15 +15,21 @@ import {
   globMatches,
   matchesDefaultTestSuffix,
 } from "../glob-match";
+import { createOwnPackages } from "../own-packages";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
 } from "../path-containment";
 import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
+import {
+  AFFECTED_DEFAULT_MAX_DEPTH,
+  AFFECTED_TEST_ACTIONS,
+  AFFECTED_TESTS_SQL,
+} from "./affected-tests-query";
+import { answerActions } from "./answer-notes";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
-import { createOwnPackages } from "./own-packages";
 import {
   createPackageDependents,
   indexedGraph,
@@ -35,23 +41,15 @@ import {
   createGonePathMatcher,
   reverseDependencyClosure,
 } from "./query-planner";
-import {
-  getQueryRecipeActions,
-  getQueryRecipeParams,
-  getQueryRecipeSql,
-} from "./query-recipes";
-import { resolveRecipeParams } from "./recipe-params";
+import type { RecipeAction } from "./recipes-loader";
 import {
   graphEmptyWarning,
   readResolutionCoverage,
 } from "./resolution-coverage";
 import { readCoverageAt } from "./scoped-index";
 
-/** Delimiter for `affected-tests.changed_files` (ASCII RS). */
+/** Delimiter for the changed paths the query binds (ASCII RS). */
 export const CHANGED_PATH_DELIM = "\u001e";
-
-/** MCP content-block prefix for the {@link AffectedSummary}. */
-export const AFFECTED_SUMMARY_MCP_PREFIX = "@codemap/affected_summary\n";
 
 /** Whether an `affected` answer is complete. */
 export interface AffectedSummary {
@@ -74,8 +72,6 @@ function summaryCoverage(coverage: IndexCoverage): AffectedSummary["coverage"] {
   const { anchors, ...rest } = coverage;
   return { ...rest, anchor_count: anchors.length };
 }
-
-export type AffectedTestsFailureKind = "param" | "query" | "internal";
 
 /** Trim, drop `./`, dedupe; preserve first-occurrence order. */
 export function normalizeChangedPathList(paths: Iterable<string>): string[] {
@@ -134,7 +130,7 @@ export function projectRelativeChangedPaths(
   return normalizeChangedPathList(mapped);
 }
 
-/** Join project-relative paths for the `affected-tests` recipe param. */
+/** Join project-relative paths for the query. */
 export function joinChangedPaths(paths: Iterable<string>): string {
   return normalizeChangedPathList(paths).join(CHANGED_PATH_DELIM);
 }
@@ -654,8 +650,9 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       warning?: string;
       /** General warnings: unmappable imports and broken `testReads` entries. */
       generalWarning?: string;
+      actions?: readonly RecipeAction[];
     }
-  | { ok: false; error: string; kind: AffectedTestsFailureKind } {
+  | { ok: false; error: string } {
   const changedPaths = projectRelativeChangedPaths(
     opts.root,
     opts.changedPaths,
@@ -670,42 +667,19 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       : { ok: true, rows: [], generalWarning: assessment.warnings.join("; ") };
   }
 
-  const sql = getQueryRecipeSql("affected-tests");
-  if (sql === undefined) {
-    return {
-      ok: false,
-      error: 'codemap affected: bundled recipe "affected-tests" missing',
-      kind: "internal",
-    };
-  }
-
-  const declared = getQueryRecipeParams("affected-tests");
-  const runRecipe = (
+  const runQuery = (
     changedPaths: string[],
     maxDepth: number | undefined,
-  ):
-    | { ok: true; rows: unknown[] }
-    | { ok: false; error: string; kind: "param" | "query" } => {
-    const resolved = resolveRecipeParams({
-      recipeId: "affected-tests",
-      declared,
-      provided: {
-        changed_files: joinChangedPaths(changedPaths),
-        ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
-        ...(maxDepth !== undefined ? { max_depth: maxDepth } : {}),
-        ...(opts.testGlobOnly !== undefined
-          ? { test_glob_only: opts.testGlobOnly }
-          : {}),
-      },
-    });
-    if (!resolved.ok) {
-      return { ok: false, error: resolved.error, kind: "param" };
-    }
+  ): { ok: true; rows: unknown[] } | { ok: false; error: string } => {
     const payload = executeQuery({
-      sql,
-      bindValues: resolved.values,
+      sql: AFFECTED_TESTS_SQL,
+      bindValues: [
+        joinChangedPaths(changedPaths),
+        opts.testGlob ?? null,
+        affectedMaxDepth(maxDepth),
+        opts.testGlobOnly === true ? 1 : 0,
+      ],
       root: opts.root,
-      recipeActions: getQueryRecipeActions("affected-tests"),
     });
     if (
       payload !== null &&
@@ -713,16 +687,12 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       !Array.isArray(payload) &&
       "error" in payload
     ) {
-      return {
-        ok: false,
-        error: String((payload as { error: string }).error),
-        kind: "query",
-      };
+      return { ok: false, error: String((payload as { error: string }).error) };
     }
     return { ok: true, rows: payload as unknown[] };
   };
 
-  const main = runRecipe(changedPaths, opts.maxDepth);
+  const main = runQuery(changedPaths, opts.maxDepth);
   if (!main.ok) return main;
   let rows = main.rows;
 
@@ -730,19 +700,17 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   const importers = [...new Set([...scan.byAnchor.values()].flat())];
   const depth = affectedMaxDepth(opts.maxDepth);
   if (importers.length > 0 && depth > 0) {
-    const extra = runRecipe(importers, depth - 1);
+    const extra = runQuery(importers, depth - 1);
     if (!extra.ok) return extra;
     rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  const actions = getQueryRecipeActions("affected-tests");
   if (assessment.selected.length > 0 && depth >= 1) {
     rows = mergeAffectedRows(
       rows,
       assessment.selected.map((link) => ({
         test_path: link.test,
         impact_depth: 1,
-        ...(actions !== undefined ? { actions } : {}),
       })),
       0,
     );
@@ -764,7 +732,6 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       test_path,
       impact_depth: depth,
       package_fallback: unfollowedImport,
-      ...(actions !== undefined ? { actions } : {}),
     })),
     0,
   );
@@ -785,17 +752,15 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   return {
     ok: true,
     rows,
+    ...answerActions(rows, AFFECTED_TEST_ACTIONS),
     ...(graphWarning !== undefined ? { warning: graphWarning } : {}),
     ...(warnings.length > 0 ? { generalWarning: warnings.join("\n") } : {}),
   };
 }
 
-/** `max_depth` of a run: the caller's value, else the recipe's default. */
+/** `max_depth` of a run: the caller's value, else the default. */
 export function affectedMaxDepth(maxDepth: number | undefined): number {
-  const declared = getQueryRecipeParams("affected-tests")?.find(
-    (param) => param.name === "max_depth",
-  );
-  return maxDepth ?? Number(declared?.default ?? 50);
+  return maxDepth ?? AFFECTED_DEFAULT_MAX_DEPTH;
 }
 
 /**

@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
-import { isAbsolute, join, normalize, posix, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  posix,
+  sep,
+} from "node:path";
 
-import { DEFAULT_INCLUDE_PATTERNS } from "../config";
+import { DEFAULT_INCLUDE_PATTERNS, isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
@@ -20,6 +28,7 @@ import {
   insertFile,
   insertParseErrors,
   countParseErrorFiles,
+  filesWithCallsThrough,
   firstSymbolIdAfter,
   insertSymbols,
   maxSymbolId,
@@ -65,8 +74,13 @@ import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
 import type { ParsedFile } from "../parse-worker";
-import { indexablePathStat } from "../path-containment";
+import {
+  canonicalFsPath,
+  indexablePathStat,
+  projectRelativePathFromResolved,
+} from "../path-containment";
 import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
@@ -77,6 +91,7 @@ import {
   isPathExcluded,
 } from "../runtime";
 import { ParseWorkers, parseFilesParallel } from "../worker-pool";
+import { answerActions, stderrNotes } from "./answer-notes";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
   createBindingResolveScope,
@@ -85,6 +100,7 @@ import {
   rebuildBindings,
   resolveBindings,
 } from "./bindings-engine";
+import { isBundledFile } from "./bundled-files";
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
 import {
@@ -105,14 +121,17 @@ import {
   persistTypeHeritageResolution,
   resolveTypeHeritage,
   expandHeritageResolveScope,
+  withBarrels,
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
-import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
+import { persistPackageEntries } from "./package-entries";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
+import type { RecipeAction } from "./recipes-loader";
+import { haveTestGlobalsChanged } from "./test-globals";
 import type { IndexRunStats, IndexTableStats } from "./types";
 
 export interface IndexContext {
@@ -129,9 +148,13 @@ export function runtimeIndexContext(): IndexContext {
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
 
 /** Normalize a targeted path to the stored POSIX project-relative form, or null when it escapes. */
-export function normalizeProjectPath(path: string): string | null {
-  if (isAbsolute(path)) return null;
-  const normalized = normalize(path).split(sep).join("/");
+export function normalizeProjectPath(
+  root: string,
+  path: string,
+): string | null {
+  const relativePath = isAbsolute(path) ? pathBelow(root, path) : path;
+  if (relativePath === null) return null;
+  const normalized = normalize(relativePath).split(sep).join("/");
   if (
     normalized === "" ||
     normalized === "." ||
@@ -141,6 +164,17 @@ export function normalizeProjectPath(path: string): string | null {
     return null;
   }
   return normalized;
+}
+
+/** Also when one of the two goes through a link, such as `/tmp` on macOS. */
+function pathBelow(root: string, path: string): string | null {
+  return (
+    projectRelativePathFromResolved(root, path) ??
+    projectRelativePathFromResolved(
+      canonicalFsPath(root),
+      join(canonicalFsPath(dirname(path)), basename(path)),
+    )
+  );
 }
 
 /**
@@ -253,6 +287,11 @@ function listGitFiles(root: string): Set<string> | undefined {
   );
 }
 
+/** `ts` as `[tT][sS]`: ignoring case in the glob library would also skip `Build`. */
+export const DEFAULT_INCLUDE_GLOBS = DEFAULT_INCLUDE_PATTERNS.map((pattern) =>
+  pattern.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+);
+
 /**
  * tinyglobby skips the links it meets, but starts in the folder that all
  * include patterns share, even when that folder is reached through a link.
@@ -276,7 +315,11 @@ function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
 export function collectFiles({
   config,
   fromArchive,
-}: Pick<IndexContext, "config" | "fromArchive">): string[] {
+  bundled,
+}: Pick<IndexContext, "config" | "fromArchive"> & {
+  /** Filled with the files left out as bundled or minified. */
+  bundled?: string[];
+}): string[] {
   const { root, include, excludeDirNames } = config;
   const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
@@ -285,12 +328,18 @@ export function collectFiles({
   // somehow slip through (e.g. a future glob backend that ignores `ignore`).
   const ignore: string[] = [];
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
-  const matches = globSync([...include], root, { ignore });
+  const patterns = isDefaultInclude(include) ? DEFAULT_INCLUDE_GLOBS : include;
+  const matches = globSync(patterns, root, { ignore });
   if (sharedFolderIsLinked(root, matches)) return [];
   const files = matches.filter(
     (path) => !isPathExcluded(path, excludeDirNames),
   );
-  return [...new Set(keepGitFiles(root, files, gitFiles))].sort();
+  const kept = new Set<string>();
+  for (const path of new Set(keepGitFiles(root, files, gitFiles))) {
+    if (isBundledFile(config, path)) bundled?.push(path);
+    else kept.add(path);
+  }
+  return [...kept].sort();
 }
 
 /** The `paths` in {@link listGitFiles}; all of them outside a Git work tree. */
@@ -322,7 +371,11 @@ export function keepIncludedFiles(
   const { root, include } = config;
   const isIncluded = extensionMatcher(include);
   if (isIncluded !== undefined) {
-    return keepGitFiles(root, paths.filter(isIncluded), listGitFiles(root));
+    return keepGitFiles(
+      root,
+      paths.filter(isIncluded),
+      listGitFiles(root),
+    ).filter((path) => !isBundledFile(config, path));
   }
   const all = new Set(collectFiles({ config }));
   return normalizeTargets(root, paths).filter((path) => all.has(path));
@@ -337,13 +390,15 @@ export function normalizeTargets(
   return [
     ...new Set(
       paths
-        .map(normalizeProjectPath)
+        .map((path) => normalizeProjectPath(root, path))
         .filter((path) => path !== null)
         .map(spell),
     ),
   ];
 }
 
+/** `meta` key: the bundled and minified files that were on disk, as JSON. */
+export const META_LEFT_OUT_FILES = "left_out_files";
 /** `meta` key: when the last whole run started to look at the files. */
 export const META_FILES_LISTED_AT = "files_listed_at";
 /** Some file systems store times in steps of two seconds. */
@@ -393,20 +448,26 @@ function findNewFiles(
   config: ResolvedCodemapConfig,
   tree: GitTree,
   indexed: ReadonlyMap<string, string>,
+  leftOut: string[],
 ): string[] {
   const { root, include, excludeDirNames } = config;
   const safeDirs = new Set<string>();
   const isIncluded = extensionMatcher(include);
   if (isIncluded === undefined) {
-    return collectFiles({ config }).filter((path) => !indexed.has(path));
+    return collectFiles({ config, bundled: leftOut }).filter(
+      (path) => !indexed.has(path),
+    );
   }
-  return [...tree.files].filter(
-    (path) =>
+  return [...tree.files].filter((path) => {
+    const isNew =
       !indexed.has(path) &&
       isIncluded(path) &&
       !isPathExcluded(path, excludeDirNames) &&
-      indexablePathStat(root, path, safeDirs)?.isFile() === true,
-  );
+      indexablePathStat(root, path, safeDirs)?.isFile() === true;
+    if (!isNew || !isBundledFile(config, path)) return isNew;
+    leftOut.push(path);
+    return false;
+  });
 }
 
 /** Reused between {@link getChangedFiles} and {@link indexFiles} so the incremental path reads + hashes each file once, not twice. */
@@ -448,6 +509,8 @@ export function getChangedFiles(
   sourceCache: ChangedSourceCache;
   /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call. */
   existingHashes: Map<string, string>;
+  /** Files on disk that are not indexed because they are bundled or minified. */
+  leftOut?: string[];
   unreadable?: UnreadableFile[];
 } | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
@@ -459,9 +522,12 @@ export function getChangedFiles(
     const diffDeletedFromCommit: string[] = [];
     let diffFiles: string[] = [];
     let snapshotPaths: Set<string> | undefined;
+    const leftOut: string[] = [];
     if (lastCommit === "") {
       if (getCurrentCommit(root) !== "") return null;
-      snapshotPaths = new Set(collectFiles({ config: resolved }));
+      snapshotPaths = new Set(
+        collectFiles({ config: resolved, bundled: leftOut }),
+      );
     } else {
       tree ??= readGitTree(resolved);
       if (tree === undefined) return null;
@@ -530,11 +596,7 @@ export function getChangedFiles(
       tree = { ...tree, files };
       diffFiles = diffFiles.map(spell);
     }
-    const defaultIncludes =
-      resolved.include.length === DEFAULT_INCLUDE_PATTERNS.length &&
-      DEFAULT_INCLUDE_PATTERNS.every(
-        (pattern, i) => resolved.include[i] === pattern,
-      );
+    const defaultIncludes = isDefaultInclude(resolved.include);
     const isIncluded = extensionMatcher(resolved.include);
     const candidates =
       snapshotPaths ??
@@ -543,7 +605,7 @@ export function getChangedFiles(
           if (isPathExcluded(path, excludeDirNames)) return false;
           return (
             existingHashes.has(path) ||
-            (defaultIncludes && isIncluded?.(path.toLowerCase()) === true)
+            (defaultIncludes && isIncluded?.(path) === true)
           );
         }),
       );
@@ -555,7 +617,12 @@ export function getChangedFiles(
     if (tree !== undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
-      for (const path of findNewFiles(resolved, tree, existingHashes)) {
+      for (const path of findNewFiles(
+        resolved,
+        tree,
+        existingHashes,
+        leftOut,
+      )) {
         candidates.add(path);
       }
       for (const path of [...existingHashes.keys(), ...candidates]) {
@@ -596,7 +663,10 @@ export function getChangedFiles(
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
-      if (snapshotPaths === undefined && statSafe(f) === null) {
+      if (
+        (snapshotPaths === undefined && statSafe(f) === null) ||
+        isBundledFile(resolved, f)
+      ) {
         deleted.add(f);
         continue;
       }
@@ -634,6 +704,7 @@ export function getChangedFiles(
       existingPaths,
       sourceCache,
       existingHashes,
+      leftOut,
       unreadable,
     };
   } catch {
@@ -706,13 +777,21 @@ function refreshUnchangedModuleEdges(
   removedPaths: string[],
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
-  { config: { root }, resolver }: IndexContext,
+  leftOutAdded: ReadonlySet<string>,
+  { config, resolver }: IndexContext,
 ): string[] {
+  const { root } = config;
   const changed = new Set<string>();
   for (const path of removedPaths) {
+    // An import of a file that is only left out still resolves to it.
+    const onDisk = existsSync(join(root, path)) && isBundledFile(config, path);
     for (const sql of [
-      "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
-      "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      ...(onDisk
+        ? []
+        : [
+            "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+            "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+          ]),
       "DELETE FROM dependencies WHERE to_path = ? RETURNING from_path AS file_path",
     ]) {
       for (const row of db.query<{ file_path: string }>(sql).all(path)) {
@@ -732,14 +811,13 @@ function refreshUnchangedModuleEdges(
   const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
   for (const { candidates, update, resolve } of [
     {
-      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
-                   WHERE resolved_path IS NULL OR ? OR lower(file_path) LIKE '%.css'`,
+      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
-                   WHERE source_kind = 'literal' AND source_text <> '' AND (resolved_path IS NULL OR ?)`,
+                   WHERE source_kind = 'literal' AND source_text <> ''`,
       update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
       resolve: resolver.resolveModuleSpecifier,
     },
@@ -752,16 +830,27 @@ function refreshUnchangedModuleEdges(
         resolved_path: string | null;
         kind: ImportKind;
       }>(candidates)
-      .all(Number(addedPaths.size > 0));
+      .all();
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
+      const canMove =
+        row.resolved_path === null ||
+        addedPaths.size > 0 ||
+        leftOutAdded.size > 0 ||
+        isStylesheet(row.file_path) ||
+        isChangedPackage(row.source);
+      if (!canMove) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
       if (isStylesheet(row.file_path) || isChangedPackage(row.source)) {
         const isNewEdge = target !== null && addedPaths.has(target);
         if (target === row.resolved_path && !isNewEdge) continue;
       } else if (
         !target ||
-        !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
+        !(
+          (row.resolved_path === null ? indexedPaths : addedPaths).has(
+            target,
+          ) || leftOutAdded.has(target)
+        )
       ) {
         continue;
       }
@@ -1107,6 +1196,8 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
+    /** Left-out files that appeared or went away: imports can lead to them. */
+    leftOut?: { added: readonly string[]; gone: readonly string[] };
     /** Test hook for the batch size of a full rebuild. */
     batchFiles?: number;
   },
@@ -1142,7 +1233,10 @@ export async function indexFiles(
   if (!fullRebuild) {
     const safeDirs = new Set<string>();
     for (const path of filePaths) {
-      if (isIndexableProjectPath(root, path, safeDirs))
+      if (
+        isIndexableProjectPath(root, path, safeDirs) &&
+        !isBundledFile(config, path)
+      )
         safeFilePaths.push(path);
       else rejectedFilePaths.push(path);
     }
@@ -1266,10 +1360,18 @@ export async function indexFiles(
           .map((parsed) => parsed.relPath),
       ]),
     ].filter((path) => existingHashes.has(path) && !parsedPaths.has(path));
+    // One that is indexed again is gone from the left-out files, not from disk.
+    removedPaths.push(
+      ...(options?.leftOut?.gone ?? []).filter(
+        (path) => !parsedPaths.has(path),
+      ),
+    );
+    const leftOutAdded = new Set(options?.leftOut?.added);
     const addedPaths = new Set(
       [...parsedPaths].filter((path) => !existingHashes.has(path)),
     );
-    const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
+    const fileSetChanged =
+      removedPaths.length > 0 || addedPaths.size > 0 || leftOutAdded.size > 0;
     // Files can come and go without this process noticing: in ignored folders,
     // in `node_modules`, or indexed by another process.
     resolver.refreshModuleResolution();
@@ -1315,6 +1417,7 @@ export async function indexFiles(
             removedPaths,
             addedPaths,
             indexedPaths,
+            leftOutAdded,
             context,
           )
         : [];
@@ -1364,6 +1467,7 @@ export async function indexFiles(
   setMeta(db, "project_root", root);
 
   persistFileBarrelFlags(db);
+  persistPackageEntries(db, root);
 
   // Refresh both old and new consumers after replacing the source rows.
   if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
@@ -1392,14 +1496,21 @@ export async function indexFiles(
   } else if (heritageScopePaths && heritageScopePaths.length > 0) {
     phases?.enter("heritage");
     const scope = expandHeritageResolveScope(db, heritageScopePaths);
-    callResolveScope = [...new Set([...scope, ...(bindingScopePaths ?? [])])];
     const heritageRows = resolveTypeHeritage(db, scope);
     persistTypeHeritageResolution(db, heritageRows);
+    callResolveScope = [
+      ...new Set([
+        ...scope,
+        ...(bindingScopePaths ?? []),
+        ...filesWithCallsThrough(db, [...withBarrels(db, heritageScopePaths)]),
+      ]),
+    ];
   }
 
-  if (fullRebuild || (callResolveScope && callResolveScope.length > 0)) {
+  const resolvesAllCalls = fullRebuild || haveTestGlobalsChanged(db);
+  if (resolvesAllCalls || (callResolveScope && callResolveScope.length > 0)) {
     phases?.enter("calls");
-    const callScopePaths = callResolveScope ? callResolveScope : undefined;
+    const callScopePaths = resolvesAllCalls ? undefined : callResolveScope;
     runCallResolveAndSynthesis(
       db,
       callScopePaths,
@@ -1569,9 +1680,8 @@ export async function targetedReindex(
  * Rows with no recognised path column pass through (the filter cannot decide; pair with `--summary`
  * if the count of changed-touching rows is what's wanted).
  *
- * When `opts.recipeActions` is provided AND `opts.json` is true, each row gets an `actions`
- * key set to the same template (recipe-only feature; ad-hoc SQL never carries actions).
- * Rows that already define their own `actions` column are not overwritten.
+ * With `opts.json`, `opts.recipeActions` go to stderr once, so that stdout stays a plain list
+ * (recipe-only feature; ad-hoc SQL never carries actions).
  *
  * When `opts.rows` is provided, the statement is **not** executed: the caller already read those
  * rows (from the same snapshot) and owns `--changed-since` filtering, so nothing can change
@@ -1585,7 +1695,7 @@ export function printQueryResult(
     json?: boolean;
     summary?: boolean;
     changedFiles?: Set<string> | undefined;
-    recipeActions?: ReadonlyArray<unknown> | undefined;
+    recipeActions?: readonly RecipeAction[] | undefined;
     bindValues?: QueryBindValue[] | undefined;
     recipeId?: string | null | undefined;
     root?: string | undefined;
@@ -1626,11 +1736,10 @@ export function printQueryResult(
         console.log(`count: ${rows.length}`);
       }
     } else if (json) {
-      const enriched =
-        recipeActions !== undefined && recipeActions.length > 0
-          ? rows.map((row) => attachRecipeActions(row, recipeActions))
-          : rows;
-      console.log(JSON.stringify(enriched));
+      console.log(JSON.stringify(rows));
+      for (const line of stderrNotes(answerActions(rows, recipeActions))) {
+        console.error(line);
+      }
     } else if (rows.length === 0) {
       console.log("(no results)");
     } else {
@@ -1653,19 +1762,6 @@ export function printQueryResult(
   } finally {
     if (db !== undefined) closeDb(db, { readonly: true });
   }
-}
-
-// Append the recipe's action template to a row without overwriting a pre-existing
-// `actions` column from the SQL itself (recipe authors should never collide, but
-// defensive: keep the SQL output authoritative).
-function attachRecipeActions(
-  row: unknown,
-  actions: ReadonlyArray<unknown>,
-): unknown {
-  if (typeof row !== "object" || row === null) return row;
-  const obj = row as Record<string, unknown>;
-  if ("actions" in obj) return obj;
-  return { ...obj, actions };
 }
 
 /**

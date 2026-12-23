@@ -31,7 +31,7 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   boundary_rules: "boundary-rules-ui-no-api",
   banned_import_rules: "rule-violations",
   banned_call_rules: "rule-violations",
-  unresolved_calls: "unresolved-call-sites",
+  unresolved_calls: "unresolved-calls-rows",
   calls: "calls-createClient-resolved",
   coverage: "coverage-rows-after-ingest",
   jsx_elements: "index-table-stats",
@@ -42,6 +42,7 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   source_fts: "source-fts-row-count",
   meta: "meta-fts5-enabled",
   clone_groups: "clones",
+  package_entries: "package-usage",
   clone_instances: "clones",
 };
 

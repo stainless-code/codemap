@@ -68,7 +68,7 @@ Scenarios live in **`fixtures/golden/scenarios.json`** (Tier A) or optional **`s
 
 ### Evidence columns (high-judgment recipes)
 
-Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (TEXT, JSON array) columns on each row — factual detection path for agents, not engine verdicts (Moat A — not pass/fail verdicts). Bounded subqueries cap evidence at three hops; list caps append `{"truncated":true}`. `unimported-exports` reasons: `no_direct_import`, `reexport_chain_possible`, `unresolved_import_blind_spot`. Goldens assert these columns when the recipe ships evidence (`boundary-violations`, `rule-violations`, `deprecated-symbols`, `unimported-exports`).
+Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (TEXT, JSON array) columns on each row — factual detection path for agents, not engine verdicts (Moat A — not pass/fail verdicts). Bounded subqueries cap evidence at three hops; list caps append `{"truncated":true}`. `unimported-exports` reasons: `no_direct_import`, `reexport_chain_possible`, `unresolved_import_blind_spot`. Goldens assert these columns when the recipe ships evidence (`rule-violations`, `unimported-exports`).
 
 ### Coverage columns (CRAP / enrichment recipes)
 
@@ -76,7 +76,17 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 ### Confidence columns (deletion-confidence recipes)
 
-`coverage-confirmed-dead` adds **`confidence`** (`high` \| `medium`) on each row — **`high`** when static dead and ingested `coverage_pct = 0`; **`medium`** when static dead but the symbol has no ingested coverage row. Also **`reason`**, **`caller_count`**. Goldens: `coverage-confirmed-dead` (post-ingest mix) and `coverage-confirmed-dead-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `confidence: medium`).
+`untested-and-dead` adds **`confidence`** on each row — **`high`** when static dead and ingested `coverage_pct = 0`; **`medium`** when static dead but the symbol has no ingested coverage row; **`low`** in an entry file of a framework (**`is_entry_file`**). Goldens: `untested-and-dead` (post-ingest mix) and `untested-and-dead-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `confidence: medium`). The entry-file rules stand in the SQL of both `untested-and-dead` and `unimported-exports`; `src/application/dead-code-recipes.test.ts` checks that they agree.
+
+### Notices
+
+[`recipe-notices.ts`](../src/application/recipe-notices.ts) adds what rows can't say. The CLI prints it to stderr, MCP adds an `@codemap/warning` block, HTTP sets `X-Codemap-Warning`.
+
+- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
+- **Dead-code recipes**: `row_limit` cut the list, or imports of own packages can't be followed.
+- **Copied code** (`clones`, `duplicates`): `group_limit` cut the list. The column that names a group is in `GROUP_COLUMNS`.
+
+A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
 
 ### Churn / hotspot columns (`churn-complexity-hotspots` recipe)
 
@@ -84,11 +94,11 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 ### Duplication columns (`duplicates` recipe)
 
-`duplicates` returns one row per function-shaped symbol in a **`body_hash`** collision group: **`name`**, **`kind`**, **`file_path`**, **`line_start`**, **`line_end`**, **`body_hash`**, **`body_line_count`**, **`duplicate_count`** (in-scope group size after `path_prefix` / `min_body_lines`). Substrate column **`symbols.body_hash`** is populated at index for function-shaped symbols (`function`, `method`, `getter`, `setter`) when `body_line_count >= 2`. Goldens: `duplicates` (includes `src/bench/duplicate-body-{a,b}.ts` pair). False positives possible when unrelated functions share control-flow skeleton or sync vs async/generator bodies match — triage with `snippet`. Recipe caps at **50 rows** (no truncation marker).
+`duplicates` returns one row per function-shaped symbol in a **`body_hash`** collision group: **`name`**, **`kind`**, **`file_path`**, **`line_start`**, **`line_end`**, **`body_hash`**, **`body_line_count`**, **`duplicate_count`** (in-scope group size after `path_prefix` / `min_body_lines` / `include_tests`). Substrate column **`symbols.body_hash`** is populated at index for function-shaped symbols (`function`, `method`, `getter`, `setter`) when `body_line_count >= 2`. Goldens: `duplicates` (includes `src/bench/duplicate-body-{a,b}.ts` pair). False positives possible when unrelated functions share control-flow skeleton or sync vs async/generator bodies match — triage with `snippet`. Recipe caps at **20 groups** (`group_limit`) of 10 places each, most repeated lines first. The golden passes `min_body_lines=2`, because the fixture bodies are shorter than the default of 6.
 
 ### Clone columns (`clones` recipe)
 
-`clones` returns one row per **instance** of a token-level clone group: **`group_id`**, **`mode`**, **`token_length`**, **`instance_count`** (in-scope group size after `path_prefix`), **`file_path`**, **`line_start`**, **`line_end`**. Substrate tables **`clone_groups`** / **`clone_instances`** are populated only when **`clones.enabled`** is on (`--with-clones` at index time; `fixtures/minimal` opts in via `.codemap/config.json`) — off by default, empty otherwise. Every instance is a run of at least **`clones.minTokens`** code tokens (default 40) found by a suffix array over the cached token streams, so **spans under the threshold never appear** and the recipe's `min_tokens` param can only narrow further. Goldens: `clones` (includes the `src/bench/clone-block-{a,b}.ts` pair, where `b.ts` holds the same block inside a larger function — a span `duplicates` cannot see — plus `src/bench/clone-under-threshold.ts`, whose short repeats must not surface). Recipe caps at **50 rows** (no truncation marker).
+`clones` returns one row per **instance** of a token-level clone group: **`group_id`**, **`mode`**, **`token_length`**, **`instance_count`** (in-scope group size after `path_prefix`), **`file_path`**, **`line_start`**, **`line_end`**. Substrate tables **`clone_groups`** / **`clone_instances`** are populated only when **`clones.enabled`** is on (`--with-clones` at index time; `fixtures/minimal` opts in via `.codemap/config.json`) — off by default, empty otherwise. Every instance is a run of at least **`clones.minTokens`** code tokens (default 40) found by a suffix array over the cached token streams, so **spans under the threshold never appear** and the recipe's `min_tokens` param can only narrow further. Goldens: `clones` (includes the `src/bench/clone-block-{a,b}.ts` pair, where `b.ts` holds the same block inside a larger function — a span `duplicates` cannot see — plus `src/bench/clone-under-threshold.ts`, whose short repeats must not surface). Recipe caps at **50 groups** (`group_limit`).
 
 `clone-hotspots` ranks files by the same spans, one row per file: **`file_path`**, **`duplicated_tokens`** (distinct code tokens in the union of the file's instance code spans — overlapping spans count once, and for index data detection produces never exceed **`total_tokens`**, the file's total code tokens), **`total_tokens`**, **`clone_count`**, **`group_count`**, **`shared_with_files`**. Goldens: `clone-hotspots` (both `clone-block` files share the same duplicated tokens). Recipe keeps **20 files** (`row_limit`).
 

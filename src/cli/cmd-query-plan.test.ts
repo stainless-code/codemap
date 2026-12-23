@@ -11,6 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { AFFECTED_TESTS_SQL } from "../application/affected-tests-query";
+
 const entry = join(import.meta.dir, "../index.ts");
 let root: string;
 
@@ -113,6 +115,31 @@ function writeProjectRecipe(
   write(`state/recipes/${id}.md`, `---\n${frontmatter}\n---\n\nTeam recipe.\n`);
 }
 
+/** The `affected` query as a project recipe, for the importer walk. */
+function writeImportersRecipe(): void {
+  writeProjectRecipe(
+    "walk-importers",
+    [
+      "anchor: file",
+      "plan_scope: importers",
+      "plan_depth_param: max_depth",
+      "params:",
+      "  - name: changed_files",
+      "    type: string",
+      "    required: true",
+      "  - name: test_glob",
+      "    type: string",
+      "  - name: max_depth",
+      "    type: number",
+      "    default: 50",
+      "  - name: test_glob_only",
+      "    type: boolean",
+      "    default: false",
+    ].join("\n"),
+    AFFECTED_TESTS_SQL,
+  );
+}
+
 /** Exact-path file anchor, for the cases `in_file` prefix semantics cannot show. */
 function writeExactFileRecipe(id = "team-exact-file"): void {
   writeProjectRecipe(
@@ -129,7 +156,7 @@ function writeExactFileRecipe(id = "team-exact-file"): void {
 
 const SYMBOL_ARGS = [
   "--recipe",
-  "find-symbol-definitions",
+  "find-references",
   "--params",
   "name=usePermissions",
 ];
@@ -140,6 +167,36 @@ const FILE_ARGS = [
   "--params",
   "in_file=src/lib/permissions.ts",
 ];
+
+/** A project recipe that walks `calls` in both directions. */
+function writeCallWalkRecipe(defaultDepth: number): void {
+  writeProjectRecipe(
+    "team-call-walk",
+    [
+      "anchor: symbol",
+      "plan_scope: calls",
+      "plan_depth_param: depth",
+      "params:",
+      "  - name: name",
+      "    type: string",
+      "    required: true",
+      "  - name: depth",
+      "    type: number",
+      "    required: false",
+      `    default: ${defaultDepth}`,
+    ].join("\n"),
+    [
+      "WITH RECURSIVE walk(sym, depth) AS (",
+      "  SELECT ?1, 0",
+      "  UNION ALL",
+      "  SELECT c.callee_name, w.depth + 1 FROM calls c JOIN walk w ON c.caller_name = w.sym WHERE w.depth < ?2",
+      "  UNION ALL",
+      "  SELECT c.caller_name, w.depth + 1 FROM calls c JOIN walk w ON c.callee_name = w.sym WHERE w.depth < ?2",
+      ")",
+      "SELECT DISTINCT c.file_path FROM calls c JOIN walk w ON c.caller_name = w.sym OR c.callee_name = w.sym",
+    ].join("\n"),
+  );
+}
 
 describe("query --print-plan — symbol anchor", () => {
   it("text-scans the include set when no index exists", () => {
@@ -187,7 +244,7 @@ describe("query --print-plan — symbol anchor", () => {
     const result = runCli(
       "query",
       "--recipe",
-      "find-symbol-definitions",
+      "find-references",
       "--print-plan",
     );
     expect(result.exitCode).toBe(1);
@@ -298,7 +355,7 @@ describe("query --print-plan — symbol anchor", () => {
   it("ignores an empty dotted segment instead of matching everything", () => {
     const plan = printPlanJson(
       "--recipe",
-      "find-symbol-definitions",
+      "find-references",
       "--params",
       "name=usePermissions.",
     );
@@ -379,7 +436,7 @@ describe("query --print-plan — symbol anchor", () => {
     expect(text).toContain("mode: scoped (0 files)");
   });
 
-  it("plans the call closure symbol-neighborhood walks at its depth", () => {
+  it("plans the call closure a recipe walks at its depth", () => {
     // alpha → beta → gamma, each in its own file: `depth` (default 1) decides
     // whether gamma's file is in the plan.
     write(
@@ -406,10 +463,11 @@ describe("query --print-plan — symbol anchor", () => {
       "src/calls/gamma.ts",
       ["export function gamma(): void {}", ""].join("\n"),
     );
+    writeCallWalkRecipe(1);
     index();
     const shallow = printPlanJson(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=alpha",
     );
@@ -417,7 +475,7 @@ describe("query --print-plan — symbol anchor", () => {
     expect(shallow.files).not.toContain("src/calls/gamma.ts");
     const deep = printPlanJson(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=alpha,depth=2",
     );
@@ -462,16 +520,17 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("reports full when a transitive symbol recipe has no index", () => {
+    writeCallWalkRecipe(1);
     const text = printPlanText(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=usePermissions",
     );
     expect(text).toContain("walks a graph past the anchor's one hop");
     const plan = printPlanJson(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=usePermissions",
     );
@@ -624,7 +683,8 @@ describe("query --print-plan — file anchor", () => {
   });
 
   it("plans a deleted changed file from the index's persisted edges", () => {
-    // `affected-tests` answers from the persisted `dependencies` rows, so a
+    writeImportersRecipe();
+    // The walk answers from the persisted `dependencies` rows, so a
     // source deleted since the last index is still a valid seed — dropping it
     // would plan nothing for a run that still returns the test.
     write(
@@ -655,7 +715,7 @@ describe("query --print-plan — file anchor", () => {
     rmSync(join(root, "src/lib/base.ts"));
     const plan = printPlanJson(
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       "changed_files=src/lib/base.ts",
     );
@@ -740,7 +800,8 @@ describe("query --print-plan — file anchor", () => {
     expect(text).toContain("mode: full");
   });
 
-  it("plans the transitive importer closure affected-tests reads", () => {
+  it("plans the transitive importer closure", () => {
+    writeImportersRecipe();
     // changed file ← middle ← test: the test file is two `dependencies` hops
     // away, and the recipe's reverse BFS (max_depth default 50) returns it.
     write(
@@ -766,7 +827,7 @@ describe("query --print-plan — file anchor", () => {
     index();
     const plan = printPlanJson(
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       "changed_files=src/lib/base.ts",
     );
@@ -775,7 +836,8 @@ describe("query --print-plan — file anchor", () => {
     expect(plan.files).toContain("tests/deep.test.ts");
   });
 
-  it("honours affected-tests max_depth instead of the declared default", () => {
+  it("honours max_depth instead of the declared default", () => {
+    writeImportersRecipe();
     write(
       "src/lib/base.ts",
       'export function base(): string {\n  return "b";\n}\n',
@@ -799,7 +861,7 @@ describe("query --print-plan — file anchor", () => {
     index();
     const plan = printPlanJson(
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       "changed_files=src/lib/base.ts,max_depth=1",
     );
@@ -808,7 +870,7 @@ describe("query --print-plan — file anchor", () => {
     // The same run at two hops: the depth param reaches the planner.
     const deeper = printPlanJson(
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       "changed_files=src/lib/base.ts,max_depth=2",
     );
@@ -816,13 +878,14 @@ describe("query --print-plan — file anchor", () => {
   });
 
   it("walks the importer closure on disk when no index exists", () => {
+    writeImportersRecipe();
     // The reverse walk repeats the importer prefilter and resolver per hop, so
     // a scoped index can cover it before any persisted edge exists.
     expect(existsSync(join(root, "state", "index.db"))).toBe(false);
     const params = "changed_files=src/lib/permissions.ts";
     const plan = printPlanJson(
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       params,
     );
@@ -835,7 +898,7 @@ describe("query --print-plan — file anchor", () => {
     ]);
     const text = printPlanText(
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       params,
     );
@@ -881,10 +944,11 @@ describe("query --print-plan — index state", () => {
   });
 
   it("reports a walk the index cannot answer, without dropping the rest", () => {
-    // `symbol-neighborhood` walks `calls`; an index without it cannot plan the
+    // `team-call-walk` walks `calls`; an index without it cannot plan the
     // walk at all, so the plan is full rather than a one-hop under-coverage.
     // A one-hop symbol plan reads only `symbols` / `dependencies` and still
     // uses the same index.
+    writeCallWalkRecipe(1);
     index();
     const db = new Database(join(root, "state", "index.db"));
     db.run("DROP TABLE calls");
@@ -892,7 +956,7 @@ describe("query --print-plan — index state", () => {
     expect(
       printPlanJson(
         "--recipe",
-        "symbol-neighborhood",
+        "team-call-walk",
         "--params",
         "name=usePermissions",
       ),
@@ -1131,12 +1195,7 @@ describe("query --print-plan — stale index", () => {
   it("text-scans instead of trusting an index that predates an added symbol", () => {
     index();
     write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
-    const args = [
-      "--recipe",
-      "find-symbol-definitions",
-      "--params",
-      "name=newcomerFn",
-    ];
+    const args = ["--recipe", "find-references", "--params", "name=newcomerFn"];
     const plan = printPlanJson(...args);
     // The index has no `newcomerFn` row; the disk scan does.
     expect(plan.files).toContain("src/lib/newcomer.ts");
@@ -1185,12 +1244,7 @@ describe("query --print-plan — stale index", () => {
     write("state/config.json", JSON.stringify({ autoIndex: false }));
     index();
     write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
-    const args = [
-      "--recipe",
-      "find-symbol-definitions",
-      "--params",
-      "name=newcomerFn",
-    ];
+    const args = ["--recipe", "find-references", "--params", "name=newcomerFn"];
     // The run with `autoIndex: false` reads the same stale index, so the plan
     // must match it rather than scan files the run would never see.
     const plan = printPlanJson(...args);
@@ -1458,32 +1512,7 @@ describe("query --print-plan — call walk files", () => {
       "src/calls/m.ts",
       ['import { beta } from "./b";', "beta();", ""].join("\n"),
     );
-    writeProjectRecipe(
-      "team-call-walk",
-      [
-        "anchor: symbol",
-        "plan_scope: calls",
-        "plan_depth_param: depth",
-        "params:",
-        "  - name: name",
-        "    type: string",
-        "    required: true",
-        "  - name: depth",
-        "    type: number",
-        "    required: false",
-        "    default: 2",
-      ].join("\n"),
-      [
-        "WITH RECURSIVE walk(sym, depth) AS (",
-        "  SELECT ?1, 0",
-        "  UNION ALL",
-        "  SELECT c.callee_name, w.depth + 1 FROM calls c JOIN walk w ON c.caller_name = w.sym WHERE w.depth < ?2",
-        "  UNION ALL",
-        "  SELECT c.caller_name, w.depth + 1 FROM calls c JOIN walk w ON c.callee_name = w.sym WHERE w.depth < ?2",
-        ")",
-        "SELECT DISTINCT c.file_path FROM calls c JOIN walk w ON c.caller_name = w.sym OR c.callee_name = w.sym",
-      ].join("\n"),
-    );
+    writeCallWalkRecipe(2);
     index();
     const args = [
       "--recipe",
@@ -1528,6 +1557,7 @@ describe("query --print-plan — legacy calls table", () => {
 
 describe("query --print-plan — read snapshot", () => {
   it("covers every file a multi-hop recipe run reads", () => {
+    writeImportersRecipe();
     write(
       "src/lib/base.ts",
       'export function base(): string {\n  return "b";\n}\n',
@@ -1551,7 +1581,7 @@ describe("query --print-plan — read snapshot", () => {
     index();
     const args = [
       "--recipe",
-      "affected-tests",
+      "walk-importers",
       "--params",
       "changed_files=src/lib/base.ts",
     ];

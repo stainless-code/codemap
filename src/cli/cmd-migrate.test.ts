@@ -61,6 +61,7 @@ describe("migrate-deprecated", () => {
         "/** @deprecated */",
         "export function now() { return 1; }",
         "export function nowish() { return 2; }",
+        "export function clock() { return 3; }",
       ),
       "b.ts": lines(
         'import { nowish, now } from "./a";',
@@ -346,7 +347,7 @@ describe("migrate-import-source", () => {
     );
     expect(run).toMatchObject({
       exitCode: 0,
-      listed: ["a.tsx:7", "a.tsx:8"],
+      listed: ["a.tsx:8"],
     });
     expect(run.changed).toEqual({
       "a.tsx": lines(
@@ -356,39 +357,11 @@ describe("migrate-import-source", () => {
         "} from 'preact';",
         'import dom from "react-dom";',
         'const again = require("preact");',
-        'export { useState } from "react";',
+        'export { useState } from "preact";',
         'export const later = () => import("react");',
       ),
       "b.js": 'import react from "preact";\nexport const a = <b />;\n',
       "c.css": '/* react */ @import "preact";\n@import "./react";\n',
-    });
-  });
-});
-
-describe("replace-marker-kind", () => {
-  it("changes the marker, not a name or a string", async () => {
-    const run = await apply(
-      "replace-marker-kind",
-      "from_kind=TODO,to_kind=FIXME",
-      {
-        "a.ts": lines(
-          "const TODO = 1;",
-          'export const s = "TODO: text";',
-          "export const MY_TODO = TODO; // TODO: one",
-          "/* TODO two */",
-        ),
-        "b.md": "TODOS and TODO: three\n",
-      },
-    );
-    expect(run.exitCode).toBe(0);
-    expect(run.changed).toEqual({
-      "a.ts": lines(
-        "const TODO = 1;",
-        'export const s = "TODO: text";',
-        "export const MY_TODO = TODO; // FIXME: one",
-        "/* FIXME two */",
-      ),
-      "b.md": "TODOS and FIXME: three\n",
     });
   });
 });

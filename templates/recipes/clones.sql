@@ -1,5 +1,5 @@
-WITH params(min_tokens, min_count, path_prefix) AS (
-  SELECT ?, ?, ?
+WITH params(min_tokens, min_count, path_prefix, include_tests, group_limit) AS (
+  SELECT ?, ?, ?, ?, ?
 ),
 filtered AS (
   SELECT
@@ -14,6 +14,7 @@ filtered AS (
   CROSS JOIN params p
   WHERE g.token_length >= p.min_tokens
     AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
+    AND (p.include_tests OR i.file_path NOT IN (SELECT path FROM test_files))
 ),
 scoped AS (
   SELECT
@@ -30,7 +31,7 @@ top_groups AS (
   CROSS JOIN params p
   WHERE instance_count >= p.min_count
   ORDER BY token_length DESC, instance_count DESC, group_id
-  LIMIT 50
+  LIMIT (SELECT group_limit FROM params)
 )
 SELECT
   s.group_id,

@@ -1,6 +1,6 @@
 ---
 title: Recipes
-description: Bundled query recipes — find symbols, fan-in, affected tests, and more.
+description: Bundled query recipes — find references, call sites, fan-in, and more.
 search:
   tags: ["recipe"]
   boost: 2
@@ -13,9 +13,9 @@ Hand-rolling joins across `symbols`, `calls`, and `dependencies` is slow. Recipe
 
 | Recipe                                                      | Outcome                                          |
 | ----------------------------------------------------------- | ------------------------------------------------ |
-| [find-symbol-definitions](/recipes/find-symbol-definitions) | Exact-name definition rows (file + column range) |
-| [affected-tests](/recipes/affected-tests)                   | Tests that transitively import changed sources   |
-| [fan-in](/recipes/fan-in)                                   | Top files by how many others depend on them      |
+| [fan-in](/recipes/fan-in) | Top files by how many others depend on them |
+
+A definition by name is `codemap show <name>`; the tests to run after a change are [`codemap affected`](/guides/affected).
 
 ## Catalog truth
 
@@ -30,7 +30,27 @@ Search by a fragment of the ID or description, then copy an example command and 
 
 CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 
-Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, per-row actions, and an anchor. On an ID collision, the project recipe takes precedence.
+Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On an ID collision, the project recipe takes precedence.
+
+## Actions
+
+Many recipes say what to do with a row: open it, review it, or run a command on it. These `actions` come once per answer, and only when the answer has rows:
+
+| Answer | Where the actions are |
+| --- | --- |
+| `codemap query --recipe <id> --json`, `codemap affected --json` | One line on stderr: `@codemap/actions [...]`. Stdout stays a plain array of rows |
+| MCP `query_recipe`, `affected` | A content block after the rows that starts with `@codemap/actions` |
+| HTTP `query_recipe`, `affected` | The header `X-Codemap-Actions`, percent-encoded JSON. Above 8 KiB it leaves out the descriptions |
+| `--group-by`, `--baseline`, `gate --json`, `affected --json --with-summary` | The key `actions` of the object. With `--baseline` they are for the `added` rows |
+
+```bash
+codemap query --recipe find-import-sites --params imported_name=useState --json 2> notes.txt | jq '.[].file_path'
+sed -n 's/^@codemap\/actions //p' notes.txt | jq '.[].command'
+```
+
+In a `command`, codemap has already filled in the params of the run. `{{row.source}}` stands for the column `source` of the row you act on. Words in capitals such as `NEW_SOURCE` are yours to choose.
+
+If your recipe has a column named `actions`, each row keeps its own.
 
 ## Anchors and `--print-plan`
 
@@ -59,8 +79,8 @@ plan_prefix: in_file # file param whose value is a path PREFIX
 ---
 ```
 
-- `plan_scope: importers` — reverse `dependencies` closure: every file that transitively imports the anchor, within `plan_depth_param` hops (`affected-tests`).
-- `plan_scope: calls` — bidirectional `calls` closure to `plan_depth_param` hops, mapped back to the files declaring each reached name, plus one import hop from the declarations (`symbol-neighborhood`).
+- `plan_scope: importers` — reverse `dependencies` closure: every file that transitively imports the anchor, within `plan_depth_param` hops.
+- `plan_scope: calls` — bidirectional `calls` closure to `plan_depth_param` hops, mapped back to the files declaring each reached name, plus one import hop from the declarations.
 - `plan_scope: ancestors` / `descendants` — the `type_heritage` base/subtype chain to `plan_depth_param` hops (`type-ancestors`, `type-descendants`).
 - `plan_prefix` — the SQL treats that param as `file_path LIKE <value> || '%'`, so the plan expands it to every included file the same `LIKE` matches, ASCII case folding and `%` / `_` wildcards included (`stale-imports` `in_file`). Without it a file anchor is one exact path, and a value that names a directory is reported and dropped rather than planned as a file.
 - `plan_depth_param` is optional: without it the walk is one hop. A graph scope needs the anchor it walks from — `importers` requires a `file` anchor, `calls` / `ancestors` / `descendants` require a `symbol` anchor — and an unknown scope, a scope on the wrong anchor, a depth cap without a multi-hop scope, a `plan_prefix` on a non-`file` anchor, or a depth/prefix naming an undeclared param fails the catalog load instead of planning silently wrong.
@@ -68,7 +88,7 @@ plan_prefix: in_file # file param whose value is a path PREFIX
 `codemap query --recipe <id> --params … --print-plan` shows the files a scoped index would cover, without indexing or running the query:
 
 ```bash
-codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
+codemap query --recipe find-references --params name=usePermissions --print-plan
 codemap query --recipe stale-imports --params in_file=src/lib/permissions.ts --print-plan --json
 ```
 
@@ -86,15 +106,15 @@ A recipe whose `plan_scope` walks a graph needs the persisted edges: without a u
 
 ### Answers without a full index
 
-On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-symbol-definitions`, `find-references`, `find-write-sites`, `find-call-sites`, `find-import-sites` (without `module`), `find-jsx-usages`, `add-jsdoc-deprecated`, and `deprecated-usages`.
+On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-references`, `find-call-sites`, `find-import-sites` (without `module`), and `find-jsx-usages`.
 
 ```bash
-codemap query --json --recipe find-symbol-definitions --params name=usePermissions
+codemap query --json --recipe find-references --params name=usePermissions
 # stderr: Auto-indexed (scoped) 3 file(s) in 41ms.
 # stderr: Index coverage: partial — 3 of 5210 files indexed (scoped to usePermissions).
 ```
 
-`affected-tests`, and `stale-imports` with `in_file`, do the same with the files around the paths you pass. Add `--ephemeral` to get the answer without writing an index to disk. `codemap show <name>` and `codemap snippet <name>` also index only the files that contain the name.
+`codemap affected`, and `stale-imports` with `in_file`, do the same with the files around the paths you pass. Add `--ephemeral` to get the answer without writing an index to disk. `codemap show <name>` and `codemap snippet <name>` also index only the files that contain the name.
 
 The next name adds its files to the same index. The first recipe that needs the whole repo builds the full index. The other symbol recipes always do, because they follow imports or walk a graph, and so do your project recipes by name and every recipe that reads Git churn. Codemap also builds the full index for the name `default`, for names that are not plain identifiers, and in larger repos for a name that more than a quarter of the files mention.
 
@@ -102,24 +122,16 @@ The next name adds its files to the same index. The first recipe that needs the 
 
 | Id                         | Outcome                                                                 |
 | -------------------------- | ----------------------------------------------------------------------- |
-| `find-symbol-definitions`  | Exact-name definitions (`WHERE name = ?` — same tier as `codemap show`) |
-| `find-symbol-by-kind`      | Symbols by `kind` + `name_pattern` (`LIKE`)                             |
 | `find-symbol-references`   | Binding-resolved references to a definition (name + defining file)      |
-| `find-references`          | Every identifier use matching a name (write flag + enclosing scope)     |
+| `find-references`          | Every identifier use matching a name; `writes_only=true` lists only the writes |
 | `find-call-sites`          | Parse-resolved call sites of a named function (AST provenance only)     |
 | `find-export-sites`        | Exports and re-exports of a name, and where each re-export ends |
 | `find-import-sites`        | Import sites of a named binding, optionally from one module |
 | `find-jsx-usages`          | JSX element rows for a component / tag name                             |
 | `find-by-param-type`       | Parameters whose type annotation mentions a type |
 | `find-decorator-usage`     | Decorators with their target and arguments |
-| `find-async-functions`     | Async functions with stringified return type                            |
-| `find-throws-jsdoc`        | Structured `@throws` tags from JSDoc                                    |
-| `find-write-sites`         | Writes to an identifier (assignments, mutations, declarations)          |
-| `find-re-exported-bindings` | Identifier refs resolved via a re-export chain                          |
 | `find-dynamic-imports`     | Dynamic `import()` sites (literal specs may resolve to a path)          |
-| `markers-by-kind`          | Marker counts by kind (`TODO`, `FIXME`, …)                              |
 | `visibility-tags`          | Symbols with JSDoc visibility tags (`public` / `private` / …)           |
-| `components-by-hooks`      | React components ranked by hook count                                   |
 | `tests-by-file`            | Test counts per test file                                               |
 | `env-var-audit`            | Distinct `process.env.X` accesses with use count and file fan-out       |
 
@@ -128,35 +140,25 @@ The next name adds its files to the same index. The first recipe that needs the 
 | Id                          | Outcome                                                                                          |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
 | `call-path`                 | Shortest path between two symbols on `calls` (optional import fallback; AST provenance)          |
-| `fan-in`                    | Top files by how many others depend on them                                                      |
-| `fan-out`                   | Top files by dependency edge count                                                               |
-| `fan-out-sample`            | Fan-out leaders plus sample dependency targets                                                   |
-| `fan-out-sample-json`       | Same as `fan-out-sample` with `sample_targets` as a JSON array                                   |
+| `fan-in`                    | Top files by how many others depend on them, with coverage; `without_barrels` to skip barrels |
+| `fan-out`                   | Top files by dependency edge count, with sample targets |
 | `type-ancestors`            | Transitive `extends` + direct `implements` for a class / interface                               |
 | `type-descendants`          | Symbols that `extends` / `implements` a type (pass `file_path` to choose the base) |
-| `symbol-neighborhood`       | Callers, callees, and one-hop file dependencies around a symbol                                  |
 | `circular-imports`          | Files in import cycles with the shortest `path` back; type-only imports only on request          |
-| `calls-including-heuristic` | Heuristic callback-synthesis edges (`provenance = 'heuristic'`) — needs `synthesis.heuristicCalls: true` |
-| `unresolved-call-sites`     | Call sites that did not resolve after the call-resolution pass                                   |
-| `barrel-files`              | Top files by export count (barrel / public-API candidates)                                       |
 | `find-barrel-files`         | Files flagged `is_barrel = 1`                                                                    |
-| `affected-tests`            | Tests that transitively import changed sources (also `codemap affected`)                         |
+| `public-api`                | What a file or a package exports, through every re-export                                        |
+| `package-usage`             | Which libraries are used, or which names of one                                                  |
+| `importers-of-file`         | Who imports a file, and which names                                                              |
 
 ## CI / dead code / boundaries
 
 | Id                              | Outcome                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
-| `deprecated-symbols`            | Symbols with `@deprecated` JSDoc (`reason` / `evidence_json` on rows)                |
-| `unimported-exports`            | Exports with no import row for that file + name                                      |
-| `boundary-violations`           | Import edges matching a `boundaries.deny` rule in config                             |
-| `rule-violations`               | Imports and calls matching a config `rules` entry (file, line, rule, kind, match)    |
-| `untested-and-dead`             | Exported functions that look structurally dead and lack measured coverage            |
+| `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
+| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
+| `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
+| `untested-and-dead`             | Exported functions without callers or coverage, with a `confidence`                  |
 | `stale-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
-| `unused-type-members`           | Exported type members never directly imported                                        |
-| `components-touching-deprecated` | Components that hook or call `@deprecated` symbols                             |
-| `text-in-deprecated-functions`  | `@deprecated` functions in files with TODO/FIXME/HACK and low coverage               |
-| `find-side-effect-files`        | Files with module-level side effects (`has_side_effects = 1`)                        |
-| `find-side-effect-imports`      | Side-effect-only imports (`import "./mod"` with no bindings)                         |
 
 ## Coverage & churn risk
 
@@ -166,10 +168,8 @@ Needs coverage and/or churn data in the index — see [Coverage & churn](/guides
 | ---------------------------- | ----------------------------------------------------------------------------------------------- |
 | `worst-covered-exports`      | Worst-covered exported functions (test-writing targets)                                         |
 | `files-by-coverage`          | Files ranked ascending by statement coverage                                                    |
-| `coverage-confirmed-dead`    | Structurally dead exports with an explicit coverage `confidence` column                         |
 | `high-crap-score`            | Symbols ranked by CRAP (`CC² × (1 − coverage/100)³ + CC`) — check `coverage_source`; filter with `min_complexity` and `max_coverage` |
 | `churn-complexity-hotspots`  | Files/symbols by churn × cyclomatic complexity (not the `hotspots` alias → `fan-in`)            |
-| `refactor-risk-ranking`      | Files by `(fan_in + 1) × (100 − avg_coverage_pct)`                                              |
 
 ## Apply / migrate
 
@@ -181,9 +181,6 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | `migrate-deprecated`   | Migrate imports and uses of a deprecated symbol to a replacement             |
 | `migrate-import-source` | Exact-match import `source` path migration                                   |
 | `migrate-jsx-prop`     | JSX attribute name renames                                                   |
-| `add-jsdoc-deprecated` | Prepend `@deprecated` JSDoc above function and generator declaration lines    |
-| `deprecated-usages`    | Rewrite the first line of an existing `@deprecated` block (docs sync)        |
-| `replace-marker-kind`  | Replace marker kind tokens on disk (e.g. `TODO` → `FIXME`)                   |
 
 ## Smells & quality
 
@@ -192,6 +189,7 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | `duplicates`               | Symbols whose `body_hash` collides (identical function bodies)       |
 | `clones`                   | Copy-pasted token spans grouped across files (opt-in `clones.enabled`) |
 | `clone-hotspots`           | Files ranked by duplicated code tokens (opt-in `clones.enabled`)       |
+| `copies-of-file`           | Where else the code of a file is (opt-in `clones.enabled`)             |
 | `large-functions`          | Functions / methods with `body_line_count` ≥ 50                      |
 | `high-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15); `min_nesting` for deeply nested ones |
 | `find-await-in-loop`       | `await` sites inside loop bodies                                     |
@@ -204,6 +202,4 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 
 | Id                      | Outcome                                                                  |
 | ----------------------- | ------------------------------------------------------------------------ |
-| `index-summary`         | Single row: counts for files, symbols, imports, components, dependencies |
-| `files-hashes`          | Indexed files with `content_hash` (staleness inputs)                     |
-| `call-resolution-stats` | Counts from the call-resolution phase (AST vs unresolved, …)             |
+| `index-summary`         | Single row: counts for files, symbols, imports, components, dependencies, calls |

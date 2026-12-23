@@ -1,10 +1,34 @@
 -- Honors `// codemap-ignore-{next-line,file} untested-and-dead` via the suppressions LEFT JOIN.
+WITH params(path_prefix, row_limit) AS (
+  SELECT ?, ?
+),
+lazily_loaded AS (
+  SELECT s.id
+  FROM dynamic_imports d
+  JOIN symbols s ON s.file_path = d.resolved_path
+  UNION
+  SELECT s.id
+  FROM dynamic_imports d
+  JOIN re_export_chains r ON r.from_file = d.resolved_path
+  JOIN symbols s ON s.file_path = r.to_file
+   AND (s.name = r.to_name OR (s.is_default_export = 1 AND r.to_name = 'default'))
+),
+entry_files AS MATERIALIZED (
+  SELECT path FROM framework_entry_files
+)
 SELECT
   s.name,
   s.file_path,
   s.line_start,
-  COALESCE(c.coverage_pct, 0) AS coverage_pct
+  COALESCE(c.coverage_pct, 0) AS coverage_pct,
+  CASE
+    WHEN s.file_path IN (SELECT path FROM entry_files) THEN 'low'
+    WHEN c.coverage_pct = 0 THEN 'high'
+    ELSE 'medium'
+  END AS confidence,
+  s.file_path IN (SELECT path FROM entry_files) AS is_entry_file
 FROM symbols s
+CROSS JOIN params p
 LEFT JOIN coverage c
   ON  c.file_path  = s.file_path
   AND c.name       = s.name
@@ -16,6 +40,8 @@ LEFT JOIN suppressions sup
 WHERE s.kind = 'function'
   AND s.body_line_count IS NOT NULL
   AND s.is_exported = 1
+  AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
+  AND s.id NOT IN (SELECT id FROM lazily_loaded)
   AND NOT EXISTS (
     SELECT 1 FROM calls
     WHERE (provenance IS NULL OR provenance = 'ast')
@@ -25,6 +51,7 @@ WHERE s.kind = 'function'
     SELECT 1 FROM calls
     WHERE callee_name = s.name
       AND (provenance IS NULL OR provenance = 'ast')
+      AND callee_resolution_kind IS NOT 'library'
   )
   AND NOT EXISTS (
     SELECT 1
@@ -62,5 +89,8 @@ WHERE s.kind = 'function'
   )
   AND COALESCE(c.coverage_pct, 0) = 0
   AND sup.id IS NULL
-ORDER BY s.file_path ASC, s.line_start ASC
-LIMIT 100
+ORDER BY
+  CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+  s.file_path ASC,
+  s.line_start ASC
+LIMIT (SELECT row_limit FROM params)

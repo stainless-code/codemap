@@ -141,8 +141,7 @@ This document measures **indexed SQL vs traditional glob/read** on an existing d
 
 **`codemap query --recipe <id>`** expands to the same SQL as pasting that string after **`codemap query`** ([README § CLI](../README.md#cli) — **`--print-sql`**). There is no extra query cost beyond parsing argv — **recipe vs hand-written SQL is not a separate benchmark**.
 
-- **`fan-out-sample`** uses **`GROUP_CONCAT`** for sample targets (portable).
-- **`fan-out-sample-json`** uses **`json_group_array`** in the same shape (requires SQLite JSON1). Prefer **`fan-out-sample`** when JSON1 is unavailable.
+- **`fan-out`** uses **`GROUP_CONCAT`** for sample targets (portable).
 
 ### Results
 
@@ -239,7 +238,7 @@ bun run measure cal.com --build 0.12.0 --build dist/index.mjs   # compare two bu
 - **Builds:** a built `dist/index.mjs` or a version from npm. With two, the one that goes first alternates.
 - **Output:** a Markdown table for each repository with the median, and the lowest and highest value in brackets. In a single run the phases add up to the total exactly; medians can differ a little. `--out <file>` chooses where the JSON with every run goes.
 - **Total** is the time from the start of the process to its end. `other` is what no phase covers, for example the start of Node and closing the database.
-- **Memory** is the resident memory of codemap and its child processes together, sampled every 100 ms. Worker threads are part of the main process. Child processes need a usable `ps`, as on macOS and most Linux systems. Without one (Windows, BusyBox) the phases count the main process only, and a build without a memory report shows `–`. Memory that two processes share is counted twice, and a peak shorter than 100 ms can be missed.
+- **Memory** is the resident memory of codemap and its child processes together. Codemap’s own memory is sampled every 100 ms, and child processes are added every 500 ms. Worker threads are part of the main process. Child processes need a usable `ps`, as on macOS and most Linux systems. Without one (Windows, BusyBox) the phases count the main process only, and a build without a memory report shows `–`. Memory that two processes share is counted twice, and a peak shorter than 100 ms (500 ms for child processes) can be missed.
 - **Older builds:** up to 0.12.0 the report has no memory and fewer phases. The peak of the whole run is still measured, from outside, and the missing phases are in `other`.
 - **A run that fails** is listed with its reason and phase, for example `out of memory, phase: insert`, and the command ends with exit code 1. Builds up to 0.12.0 can't name the phase.
 - **Shared machine:** `--max-load 10` waits before each run until the load average is below 10. The JSON has the load at the start of each run.
@@ -292,7 +291,7 @@ bun run measure n8n --everyday --build 0.12.0 --build dist/index.mjs   # compare
 
 One run does these jobs, in this order:
 
-1. **First lookup without an index:** a function by its name, with the recipe `find-symbol-definitions` and then, again without an index, with `codemap show`.
+1. **First lookup without an index:** a function by its name, with the recipe `find-call-sites` for its callers and then, again without an index, with `codemap show`.
 2. **On the finished index:** `show`, `impact` (direct callers) and the recipe `fan-in`, which reads the whole repository. First from the command line, then from one running MCP server. The server's time to its first answer counts from the start of its process.
 3. **Updates:** `codemap` after one edited file, a query after that edit was committed, and `codemap` after 200 more edited files.
 4. **The MCP server without an index,** from its start to the first right answer.
@@ -599,7 +598,7 @@ Exploratory runs on the **codemap repo** index (not `fixtures/minimal`) — four
 
 1. **Naive discovery vs skilled grep** — harness MCP-off models glob→read→grep. Skilled targeted grep can tie MCP on tool count for simple symbol/import/call-site lookups.
 2. **Graph questions favor MCP** — transitive deps, impact, trace, rename-preview: indexed answers in 1–2 calls; grep chains cost more and often report medium confidence.
-3. **Token estimate nuance** — recipe payloads with `actions` metadata can make MCP **larger** than grep on simple tasks; MCP still wins on correctness (resolved edges, column-precise call sites, binding kinds).
+3. **Token estimate nuance** — recipe payloads with `actions` metadata (on every row when this was measured) can make MCP **larger** than grep on simple tasks; MCP still wins on correctness (resolved edges, column-precise call sites, binding kinds).
 4. **Dual-agent > simulation** — hand-waving grep token math understates real agent cost (re-reads, shell graph scripts, scope ambiguity).
 5. **Not an LLM eval** — layers measure **structural tool cost** and answer alignment with the index, not model reasoning quality or task success rate.
 

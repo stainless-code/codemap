@@ -101,9 +101,11 @@ SELECT name, kind, signature FROM symbols
 WHERE scope_local_id = 0 AND file_path LIKE '%utils%';
 
 -- Who calls function X? (fan-in)
+-- 'library' marks calls of a package's function or a test framework's global with that name.
 SELECT DISTINCT caller_name, file_path FROM calls
 WHERE callee_name = 'fetchUser'
-  AND (provenance IS NULL OR provenance = 'ast');
+  AND (provenance IS NULL OR provenance = 'ast')
+  AND callee_resolution_kind IS NOT 'library';
 
 -- What does function X call? (fan-out)
 SELECT DISTINCT callee_name FROM calls
@@ -111,12 +113,12 @@ WHERE caller_name = 'processUser'
   AND (provenance IS NULL OR provenance = 'ast');
 
 -- Most-called functions (import/call fan-in — not churn×complexity; use recipe churn-complexity-hotspots for that)
-SELECT callee_name, COUNT(*) as fan_in FROM calls
+SELECT callee_name, COUNT(DISTINCT file_path || ' ' || caller_scope) as fan_in FROM calls
 WHERE (provenance IS NULL OR provenance = 'ast')
+  AND callee_resolution_kind IS NOT 'library'
 GROUP BY callee_name ORDER BY fan_in DESC LIMIT 10;
 
 -- Callback-synthesis edges (opt-in; not type-checked — enable synthesis.heuristicCalls in config first)
--- codemap query --recipe calls-including-heuristic
 SELECT file_path, caller_name, callee_name, line_start, provenance
 FROM calls WHERE provenance = 'heuristic' ORDER BY file_path, line_start;
 
@@ -183,8 +185,6 @@ SELECT name, file_path, hooks_used
 FROM components WHERE hooks_used LIKE '%useTheme%';
 
 -- Components with most hooks (complexity indicator)
--- `json_array_length` requires SQLite JSON1. For a portable ranking, use
--- `codemap query --json --recipe components-by-hooks` (comma-based count on the stored JSON array).
 SELECT name, file_path,
   json_array_length(hooks_used) as hook_count
 FROM components ORDER BY hook_count DESC LIMIT 15;
@@ -227,7 +227,7 @@ GROUP BY prefix ORDER BY count DESC;
 SELECT file_path, line_start, column_start, kind, is_write
 FROM "references" WHERE name = 'fetchUser';
 
--- Only the write-sites of a name (assignment / update / declaration-with-init)
+-- Only the writes of a name, also as a property (assignment / update / delete / declaration-with-init / loop variable)
 SELECT file_path, line_start FROM "references"
 WHERE name = 'currentUser' AND is_write = 1;
 
@@ -257,7 +257,7 @@ GROUP BY detail ORDER BY uses DESC;
 
 -- Skipped / only / todo tests (any modifier)
 SELECT file_path, name, kind, framework FROM test_suites
-WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1;
+WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1 OR is_conditional = 1;
 
 -- Files participating in an import cycle
 -- (kind 'type' exists only through type-only imports; path is the shortest cycle)

@@ -23,18 +23,39 @@ test_files(path) AS (
     OR f.path GLOB '*.test.jsx'
     OR f.path GLOB '*.spec.jsx'
 ),
--- UNION keeps one row per file and depth. A column that differs per path would
--- make this follow every path again.
-reachable_files(file_path, depth) AS (
-  SELECT path, 0
-  FROM test_files
-  UNION
+-- One row per depth, so an import cycle costs nothing extra. `files` lists every
+-- file found so far; those from index `known` on were found at this depth.
+levels(depth, known, files) AS (
+  SELECT 0, 0, (SELECT json_group_array(path) FROM test_files)
+  UNION ALL
   SELECT
-    d.to_path,
-    rf.depth + 1
-  FROM dependencies d
-  JOIN reachable_files rf ON d.from_path = rf.file_path
-  WHERE rf.depth < 50
+    l.depth + 1,
+    json_array_length(l.files),
+    (
+      SELECT json_group_array(path)
+      FROM (
+        SELECT value AS path FROM json_each(l.files)
+        UNION ALL
+        SELECT path
+        FROM (
+          SELECT d.to_path AS path
+          FROM json_each(l.files) f
+          CROSS JOIN dependencies d ON d.from_path = f.value
+          WHERE f.key >= l.known
+          EXCEPT
+          SELECT value FROM json_each(l.files)
+        )
+      )
+    )
+  FROM levels l
+  WHERE l.depth < 50
+    AND l.known < json_array_length(l.files)
+),
+reachable_files(file_path) AS MATERIALIZED (
+  SELECT f.value
+  FROM levels l
+  CROSS JOIN json_each(l.files) f
+  WHERE f.key >= l.known
 ),
 effective AS (
   SELECT

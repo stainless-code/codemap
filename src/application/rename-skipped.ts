@@ -3,7 +3,7 @@ import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { RenameExports } from "./rename-exports";
 import { moduleObjectFiles, namespaceExportNames } from "./rename-modules";
 import type { ModuleLookup, ModuleValue } from "./rename-modules";
-import { childNodes, isAstNode } from "./rename-source";
+import { childNodes, isAstNode, isModuleSource } from "./rename-source";
 import type { AstNode, RenameSource, SourceReader } from "./rename-source";
 
 interface SkippedContext {
@@ -72,7 +72,7 @@ function loadBoundNames(db: CodemapDatabase, file: string, oldName: string) {
       .all(file),
     ...db
       .query<BoundName>(
-        `SELECT name, line_start, name_column_start AS column_start,
+        `SELECT name, name_line AS line_start, name_column_start AS column_start,
                 NULL AS resolution_kind, scope_local_id AS scope
          FROM symbols WHERE file_path = ?`,
       )
@@ -543,6 +543,8 @@ export function findSkippedRenameUses(
   context: SkippedContext & {
     rows: readonly ApplyInputRow[];
     brokenFiles: readonly string[];
+    /** `.vue`, `.svelte`, `.mdx`: they can import, and codemap reads none of them. */
+    unreadFiles: readonly string[];
   },
 ): SkippedUseRow[] {
   const { db, oldName, reader, rows, exports, lookup } = context;
@@ -628,6 +630,23 @@ export function findSkippedRenameUses(
     add(use.file_path, use.line_start);
   }
   for (const file of context.brokenFiles) addUnchecked(file);
+  const isModuleFile = db.query(
+    `SELECT 1 FROM imports WHERE file_path = ?
+     UNION ALL SELECT 1 FROM exports WHERE file_path = ?`,
+  );
+  const isSeenOutside = [...definitionFiles].some((file) => {
+    if (exports.publishes(file)) return true;
+    if (isModuleFile.get(file, file)) return false;
+    const source = reader.sourceOf(file);
+    return !source || !isModuleSource(source);
+  });
+  if (isSeenOutside) {
+    for (const file of context.unreadFiles) {
+      for (const line of nameLines(reader.textOf(file) ?? "", name)) {
+        add(file, line);
+      }
+    }
+  }
   return [...places.values()].sort(
     (a, b) =>
       (a.file_path < b.file_path ? -1 : a.file_path > b.file_path ? 1 : 0) ||

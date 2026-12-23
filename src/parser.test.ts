@@ -666,10 +666,10 @@ describe("extractFileData", () => {
       expect(names).toContain("arr.push");
     });
 
-    it("deduplicates calls within same caller", () => {
+    it("gives every call its own row", () => {
       const src = `function process() { save(); save(); save(); }\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");
-      expect(d.calls).toHaveLength(1);
+      expect(d.calls.map((c) => c.column_start)).toEqual([21, 29, 37]);
       expect(d.calls[0]).toMatchObject({
         caller_name: "process",
         callee_name: "save",
@@ -779,9 +779,9 @@ export default (xs: number[]) => xs.map((x) => helper(x));
     });
 
     it("attributes calls in a function only a call receives at module scope to <module>", () => {
-      const src = `declare function memo(f: unknown): unknown;
+      const src = `declare function wrap(f: unknown): unknown;
 function helper() { return 1; }
-export const Card = memo(function Card() { return helper(); });
+export const Card = wrap(function Card() { return helper(); });
 `;
       const d = extractFileData("/proj/x.tsx", src, "x.tsx");
       const fromModule = d.calls.filter((c) => c.callee_name === "helper");
@@ -836,6 +836,7 @@ export class C extends mixin(Base) {
       expect(decs).toEqual(["C", "method"]);
       const computes = d.calls.filter((c) => c.callee_name === "compute");
       expect(computes.map((c) => c.caller_name).sort()).toEqual([
+        "C",
         "C",
         "method",
       ]);

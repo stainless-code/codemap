@@ -112,7 +112,7 @@ describe("classifyIntent", () => {
   it("classifies cleanup / dead-code intent", () => {
     const r = classifyIntent("delete dead code with coverage confirmed");
     expect(r.classified_as).toBe("cleanup");
-    expect(r.matched_recipes).toContain("coverage-confirmed-dead");
+    expect(r.matched_recipes).toContain("untested-and-dead");
   });
 
   it("classifies test intent", () => {

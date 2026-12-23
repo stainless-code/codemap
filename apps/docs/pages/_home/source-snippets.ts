@@ -6,7 +6,7 @@ export interface CliSnippet {
 
 /** Single hero CLI example — no live demo islands. */
 export const cliSnippet: CliSnippet = {
-  id: "find-symbol-definitions",
+  id: "find-references",
   lang: "bash",
-  code: "codemap query --recipe find-symbol-definitions --params name=createCodemap",
+  code: "codemap query --recipe find-references --params name=createCodemap",
 };

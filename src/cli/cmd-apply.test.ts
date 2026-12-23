@@ -35,6 +35,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { gitSpawnEnv } from "../application/audit-worktree";
+import { writeRenameMarkerRecipe } from "../test-helpers/project-recipe";
 
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
@@ -519,42 +520,11 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     });
   });
 
-  describe("replace-marker-kind", () => {
-    beforeEach(async () => {
-      writeFileSync(
-        join(projectRoot, "src", "notes.md"),
-        "# Notes\n\nTODO: fix later\n",
-        "utf8",
-      );
-      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
-      expect(idx.exitCode).toBe(0);
-    });
-
-    it("writes FIXME on disk when applied with --yes", async () => {
-      const r = await runCli(
-        [
-          "apply",
-          "replace-marker-kind",
-          "--params",
-          "from_kind=TODO,to_kind=FIXME",
-          "--yes",
-          "--json",
-        ],
-        { CODEMAP_ROOT: projectRoot },
-      );
-      expect(r.exitCode).toBe(0);
-      const env = JSON.parse(r.out);
-      expect(env.applied).toBe(true);
-      expect(readFile("src/notes.md")).toContain("FIXME:");
-      expect(readFile("src/notes.md")).not.toMatch(/\bTODO:/);
-    });
-  });
-
   describe("migrate-deprecated", () => {
     beforeEach(async () => {
       writeFileSync(
         join(projectRoot, "src", "legacy.ts"),
-        "/**\n * @deprecated Use newHelper instead.\n */\nexport function oldHelper(): void {}\n",
+        "/**\n * @deprecated Use newHelper instead.\n */\nexport function oldHelper(): void {}\nexport function newHelper(): void {}\n",
         "utf8",
       );
       writeFileSync(
@@ -602,37 +572,6 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
       expect(body).toContain("import { newHelper }");
       expect(body).toContain("return newHelper()");
       expect(body).not.toMatch(/\boldHelper\b/);
-    });
-  });
-
-  describe("deprecated-usages", () => {
-    beforeEach(async () => {
-      writeFileSync(
-        join(projectRoot, "src", "legacy.ts"),
-        "/**\n * @deprecated Use newHelper instead.\n */\nexport function oldHelper(): void {}\n",
-        "utf8",
-      );
-      const idx = await runCli(["--full"], { CODEMAP_ROOT: projectRoot });
-      expect(idx.exitCode).toBe(0);
-    });
-
-    it("rewrites the @deprecated JSDoc line on disk", async () => {
-      const r = await runCli(
-        [
-          "apply",
-          "deprecated-usages",
-          "--params",
-          "symbol=oldHelper,replacement_message=Prefer newHelper.",
-          "--force",
-          "--yes",
-          "--json",
-        ],
-        { CODEMAP_ROOT: projectRoot },
-      );
-      expect(r.exitCode).toBe(0);
-      const body = readFile("src/legacy.ts");
-      expect(body).toContain("@deprecated Prefer newHelper.");
-      expect(body).not.toContain("Use newHelper instead");
     });
   });
 
@@ -2524,6 +2463,7 @@ ${"-- "}
 
   describe("--until-empty", () => {
     beforeEach(async () => {
+      writeRenameMarkerRecipe(projectRoot);
       writeFileSync(
         join(projectRoot, "src", "marked.ts"),
         "// FIXME: todo item\nexport const MARKED = 1;\n",
@@ -2537,7 +2477,7 @@ ${"-- "}
       const r = await runCli(
         [
           "apply",
-          "replace-marker-kind",
+          "rename-marker",
           "--params",
           "from_kind=FIXME,to_kind=XXX",
           "--until-empty",
@@ -2557,6 +2497,7 @@ ${"-- "}
 
   describe("--commit", () => {
     beforeEach(() => {
+      writeRenameMarkerRecipe(projectRoot);
       execSync("git init", {
         cwd: projectRoot,
         env: gitSpawnEnv(),
@@ -2596,7 +2537,7 @@ ${"-- "}
       const r = await runCli(
         [
           "apply",
-          "replace-marker-kind",
+          "rename-marker",
           "--params",
           "from_kind=FIXME,to_kind=XXX",
           "--until-empty",
@@ -2624,7 +2565,7 @@ ${"-- "}
       const r = await runCli(
         [
           "apply",
-          "replace-marker-kind",
+          "rename-marker",
           "--params",
           "from_kind=FIXME,to_kind=XXX",
           "--until-empty",
@@ -2661,7 +2602,7 @@ ${"-- "}
       const r = await runCli(
         [
           "apply",
-          "replace-marker-kind",
+          "rename-marker",
           "--params",
           "from_kind=FIXME,to_kind=XXX",
           "--until-empty",
@@ -2918,7 +2859,7 @@ ${"-- "}
       const r = await runCli(
         [
           "apply",
-          "replace-marker-kind",
+          "rename-marker",
           "--params",
           "from_kind=FIXME,to_kind=XXX",
           "--until-empty",

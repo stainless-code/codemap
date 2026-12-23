@@ -9,13 +9,13 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "../application/affected-engine";
+import { affectedTestsScope } from "../application/affected-tests-query";
+import { stderrNotes } from "../application/answer-notes";
 import type { ImportGraph } from "../application/package-fallback";
 import {
   readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
-import { buildRecipeScope } from "../application/query-recipes";
-import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -84,13 +84,13 @@ Flags:
                         anything else refuses with the \`codemap --full\` hint, and
                         a missing index is reported instead of created.
   --json                Emit JSON array of {test_path, impact_depth,
-                        package_fallback?, actions?}. package_fallback names an
+                        package_fallback?}. package_fallback names an
                         import of one of the project's packages that leads to a
                         build or nowhere: the test counts as dependent on that
                         package as a whole, or on its entry files if all are
-                        TypeScript.
-  --with-summary        With --json, emit {matches, summary} instead: the same
-                        rows, plus {tests, max_depth_reached, terminated_by,
+                        TypeScript. Actions come once, on stderr.
+  --with-summary        With --json, emit {actions?, matches, summary}
+                        instead: the same rows, plus {tests, max_depth_reached, terminated_by,
                         coverage}. terminated_by is "depth" when max_depth left
                         files unvisited, "unresolved" when an import could
                         not be checked against a deleted file or a package.json
@@ -278,7 +278,7 @@ async function resolveChangedPaths(opts: {
 }
 
 /**
- * Run `codemap affected`. Bootstraps, then executes the `affected-tests` recipe
+ * Run `codemap affected`. Bootstraps, then runs the affected query
  * against a prepared index: with no usable index the run is answered from a
  * scoped index of the changed files' importer closure, so the first call in an
  * unindexed repo succeeds instead of erroring. `--no-auto-index` keeps the run
@@ -295,21 +295,19 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
     assertIndexExistsForReadOnlyRun(opts);
     // The summary looks one hop past the cap, so a scoped index covers it too.
     const planDepth =
-      opts.withSummary === true
-        ? affectedMaxDepth(opts.maxDepth) + 1
-        : opts.maxDepth;
-    const scope = buildRecipeScope("affected-tests", {
+      affectedMaxDepth(opts.maxDepth) + (opts.withSummary === true ? 1 : 0);
+    const scope = affectedTestsScope({
       changed_files: joinChangedPaths(opts.changedPaths),
       ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
       ...(opts.testGlobOnly !== undefined
         ? { test_glob_only: opts.testGlobOnly }
         : {}),
-      ...(planDepth !== undefined ? { max_depth: planDepth } : {}),
+      max_depth: planDepth,
     });
     await readPreparedQuery(
       (freshness) => {
         reportQueryFreshness(freshness);
-        runRecipeAndPrintRows(opts, scope?.scannedGraph);
+        runRecipeAndPrintRows(opts, scope.scannedGraph);
       },
       {
         scope,
@@ -340,7 +338,7 @@ function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
   );
 }
 
-/** Execute `affected-tests` and render its rows (the body of `runAffectedCmd`). */
+/** Run the affected query and render its rows (the body of `runAffectedCmd`). */
 function runRecipeAndPrintRows(
   opts: AffectedOpts,
   scannedGraph?: ImportGraph,
@@ -357,23 +355,18 @@ function runRecipeAndPrintRows(
     throw new Error(result.error);
   }
 
-  if (opts.changedPaths.length > 0 && opts.noAutoIndex !== true) {
-    // Recency is a write; a read-only run must not attempt one.
-    tryRecordRecipeRun("affected-tests");
-  }
-
   const rows = result.rows;
-  if (result.warning !== undefined) {
-    console.error(result.warning);
-  }
-  if (result.generalWarning !== undefined) {
-    console.error(result.generalWarning);
+  const { actions, ...warnings } = result;
+  const isList = opts.json && opts.withSummary !== true;
+  for (const line of stderrNotes(isList ? result : warnings)) {
+    console.error(line);
   }
 
   if (opts.json) {
     const payload =
       opts.withSummary === true
         ? {
+            ...(actions === undefined ? {} : { actions }),
             matches: rows,
             summary: summarizeAffected({
               changedPaths: opts.changedPaths,

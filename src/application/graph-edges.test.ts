@@ -138,10 +138,15 @@ describe("#272 resolved dynamic import() creates dependency edges", () => {
     await indexProject();
     const sql = getQueryRecipeSql("fan-in");
     expect(sql).toBeDefined();
-    const rows = query<{ to_path: string; fan_in: number }>(sql!);
+    const rows = query<{
+      to_path: string;
+      fan_in: number;
+      coverage_pct: number | null;
+    }>(sql!, [0]);
     expect(rows.find((r) => r.to_path === "src/lazy-child.ts")).toEqual({
       to_path: "src/lazy-child.ts",
       fan_in: 3,
+      coverage_pct: null,
     });
   });
 });
@@ -1270,25 +1275,19 @@ describe("#366 barrel and import aliases", () => {
     }
   });
 
-  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
-    "%s ignores import tokens and keeps reads before them",
-    async (recipe) => {
-      write(
-        "work.ts",
-        "export function work() {}\nexport function unused() {}",
-      );
-      write(
-        "consumer.ts",
-        'consume(work); import { work as alias, work, unused\nas unusedAlias } from "./work";',
-      );
-      await indexProject();
-      const sql = getQueryRecipeSql(recipe);
-      if (!sql) throw new Error(`Unknown recipe: ${recipe}`);
-      expect(query<{ name: string }>(sql).map((row) => row.name)).toEqual([
-        "unused",
-      ]);
-    },
-  );
+  it("untested-and-dead ignores import tokens and keeps reads before them", async () => {
+    write("work.ts", "export function work() {}\nexport function unused() {}");
+    write(
+      "consumer.ts",
+      'consume(work); import { work as alias, work, unused\nas unusedAlias } from "./work";',
+    );
+    await indexProject();
+    const sql = getQueryRecipeSql("untested-and-dead");
+    if (!sql) throw new Error("Unknown recipe");
+    expect(
+      query<{ name: string }>(sql, ["", 100]).map((row) => row.name),
+    ).toEqual(["unused"]);
+  });
 });
 
 describe("#276 namespace member calls bind to their member symbol", () => {
@@ -1316,19 +1315,16 @@ describe("#276 namespace member calls bind to their member symbol", () => {
     );
   });
 
-  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
-    "%s keeps called namespace members out of the dead list",
-    async (recipe) => {
-      await indexProject();
-      const sql = getQueryRecipeSql(recipe);
-      if (!sql) throw new Error(`Unknown recipe: ${recipe}`);
-      expect(
-        query<{ name: string }>(sql)
-          .map((row) => row.name)
-          .sort(),
-      ).toEqual(["never", "uncalled"]);
-    },
-  );
+  it("untested-and-dead keeps called namespace members out of the dead list", async () => {
+    await indexProject();
+    const sql = getQueryRecipeSql("untested-and-dead");
+    if (!sql) throw new Error("Unknown recipe");
+    expect(
+      query<{ name: string }>(sql, ["", 100])
+        .map((row) => row.name)
+        .sort(),
+    ).toEqual(["never", "uncalled"]);
+  });
 
   it("binds imported and same-file member calls to the member symbol", async () => {
     await indexProject();

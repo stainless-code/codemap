@@ -132,13 +132,13 @@ describe("computeSignalId", () => {
 
   it("is stable for identical recipe, params and row identity", () => {
     const a = computeSignalId({
-      recipeId: "find-symbol-definitions",
+      recipeId: "find-references",
       sql: "SELECT 1",
       params: { name: "alpha" },
       rowKey,
     });
     const b = computeSignalId({
-      recipeId: "find-symbol-definitions",
+      recipeId: "find-references",
       sql: "SELECT 1",
       params: { name: "alpha" },
       rowKey,
@@ -302,7 +302,7 @@ describe("buildDecisionSurface", () => {
 
   const build = (input: typeof rows) =>
     buildDecisionSurface({
-      recipeId: "find-symbol-definitions",
+      recipeId: "find-references",
       sql: "SELECT file_path, name, kind, line_start, line_end FROM symbols",
       identity: undefined,
       params: { name: "alpha" },
@@ -316,7 +316,7 @@ describe("buildDecisionSurface", () => {
     const doc = build(rows);
     expect(doc.version).toBe(DECISION_SURFACE_VERSION);
     expect(doc.recipe).toEqual({
-      id: "find-symbol-definitions",
+      id: "find-references",
       sql: "SELECT file_path, name, kind, line_start, line_end FROM symbols",
       identity: null,
     });

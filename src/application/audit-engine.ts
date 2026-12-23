@@ -103,6 +103,42 @@ export interface AuditDeltaSpec {
   recipeIdHint: string;
 }
 
+const deprecatedTag = `doc_comment LIKE '%@deprecated%'
+  AND (' ' || replace(replace(doc_comment, char(10), ' '), char(9), ' ') || ' ')
+  GLOB '* @deprecated[^A-Za-z0-9_]*'`;
+
+// The things the `deprecated-symbols` recipe lists, so its rows work as a baseline.
+const deprecatedSql = `WITH tagged AS (
+  SELECT
+    s.name, s.kind, s.file_path, s.parent_name, s.scope_local_id, s.line_start,
+    s.kind IN ('method', 'property', 'getter', 'setter')
+      OR EXISTS (
+        SELECT 1 FROM symbols n
+        WHERE n.file_path = s.file_path AND n.kind = 'namespace' AND n.name = s.parent_name
+      ) AS is_member
+  FROM symbols s
+  WHERE ${deprecatedTag} AND s.kind NOT IN ('param', 'type-param')
+)
+SELECT name, kind, file_path FROM tagged t
+WHERE NOT is_member AND NOT EXISTS (
+  SELECT 1 FROM tagged first
+  WHERE first.file_path = t.file_path AND first.name = t.name
+    AND first.scope_local_id = t.scope_local_id AND first.kind = t.kind
+    AND first.line_start < t.line_start
+)
+UNION ALL
+SELECT CASE WHEN parent_name IS NULL THEN name ELSE parent_name || '.' || name END, kind, file_path
+FROM tagged WHERE is_member
+UNION ALL
+SELECT symbol_name || '.' || name, 'member', file_path FROM type_members WHERE ${deprecatedTag}
+  AND NOT EXISTS (
+    SELECT 1 FROM symbols s
+    WHERE s.name = type_members.name AND s.file_path = type_members.file_path
+      AND s.line_start = type_members.line_start
+      AND s.parent_name = type_members.symbol_name
+  )
+ORDER BY file_path, name`;
+
 /**
  * v1 delta registry — three deltas per plan §4. Adding a delta later is one
  * entry here + one entry in `requireColumns()`-tested fixtures. Removing one
@@ -114,7 +150,7 @@ export const V1_DELTAS: readonly AuditDeltaSpec[] = [
     sql: "SELECT path FROM files ORDER BY path",
     requiredColumns: ["path"],
     recipeIdHint:
-      'a query that returns `path` (e.g. `--recipe files-hashes` or `"SELECT path FROM files"`)',
+      'a query that returns `path` (e.g. `"SELECT path FROM files"`)',
   },
   {
     key: "dependencies",
@@ -125,7 +161,7 @@ export const V1_DELTAS: readonly AuditDeltaSpec[] = [
   },
   {
     key: "deprecated",
-    sql: "SELECT name, kind, file_path FROM symbols WHERE doc_comment LIKE '%@deprecated%' ORDER BY file_path, name",
+    sql: deprecatedSql,
     requiredColumns: ["name", "kind", "file_path"],
     recipeIdHint:
       "the `deprecated-symbols` recipe (`--recipe deprecated-symbols`)",

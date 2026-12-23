@@ -1,4 +1,4 @@
-import { extname } from "node:path";
+import { extname, join } from "node:path";
 
 import { ResolverFactory } from "oxc-resolver";
 
@@ -6,6 +6,13 @@ import { NEAREST_TSCONFIG } from "./constants";
 import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import { createDiskSpelling } from "./disk-spelling";
 import type { DiskSpelling } from "./disk-spelling";
+import {
+  createOwnPackages,
+  isDeclarationFile,
+  packageNameOfSpecifier,
+} from "./own-packages";
+import type { OwnPackage, OwnPackages } from "./own-packages";
+import { createSourceFinder } from "./own-source";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -69,9 +76,9 @@ function isCssFileSpecifier(source: string): boolean {
   return /^(?:\.\.?\/|[^@/#~:][^:]*\.css(?:[?#]|$))/i.test(source);
 }
 
-/** `true` for `x.d.ts`, `x.d.mts` and `x.d.cts`. */
-export function isDeclarationFile(path: string): boolean {
-  return /\.d\.[cm]?ts$/.test(path);
+/** `true` for `lib/a` and `@scope/lib`, not for paths, `#a`, `node:fs` or URLs. */
+function isPackageSpecifier(source: string): boolean {
+  return /^(?:@[^/]+\/)?[^./#@:][^/:]*(?:\/|$)/.test(source);
 }
 
 /** Which rules a file's own imports are resolved with. */
@@ -197,8 +204,18 @@ export function createModuleResolver(
   const root = canonicalFsPath(projectRoot);
   let diskSpelling: { spell?: DiskSpelling } | undefined;
   let tsconfigs: TsconfigReader | undefined;
+  let ownPackages: OwnPackages | undefined;
   const tsconfigReader = (): TsconfigReader =>
     (tsconfigs ??= createTsconfigReader(tsconfigPath));
+  const { isBuilt, sourceOf } = createSourceFinder(root, tsconfigReader);
+
+  function ownPackageOf(file: string, source: string): OwnPackage | undefined {
+    if (!isPackageSpecifier(source)) return undefined;
+    const path = projectRelativePathFromResolved(root, file);
+    if (path === null) return undefined;
+    ownPackages ??= createOwnPackages(root);
+    return ownPackages.packageOfImport(path, source);
+  }
 
   /** An import can name a file in another case than the disk does. */
   function spell(path: string): string {
@@ -274,11 +291,63 @@ export function createModuleResolver(
         : findWithoutProject(query, source, error);
     }
 
+    /**
+     * An import of an own package by name leads to its source: also without an
+     * install, and where the manifest only names the build.
+     */
+    function findOwn(
+      query: Query,
+      source: string,
+      ownPackage: OwnPackage,
+      found: string | null,
+    ): string | null {
+      if (found !== null && !isBuilt(ownPackage, found)) return found;
+      const { importKind, conditions } = query;
+      const { directory, exports } = ownPackage;
+      const subpath = `.${source.slice(packageNameOfSpecifier(source).length)}`;
+      const folder = join(root, directory);
+      // Inside the package its name leads through `exports`, without a link.
+      const search = (options: Partial<Query>): string | null =>
+        (exports
+          ? find(
+              {
+                ...query,
+                ...options,
+                file: join(folder, `index${extname(query.file)}`),
+              },
+              source,
+              null,
+            )
+          : find({ ...query, ...options }, join(folder, subpath), null)
+        ).path ?? null;
+      const linked =
+        found ??
+        (conditions.length > 0 ? search({}) : null) ??
+        search({ conditions: [] });
+      if (linked !== null && !isBuilt(ownPackage, linked)) return linked;
+      for (const names of new Set([conditions, []])) {
+        const path = sourceOf(ownPackage, subpath, [
+          "node",
+          importKind,
+          ...names,
+        ]);
+        if (path !== undefined) return spell(path);
+      }
+      return (
+        search({
+          conditions: ["types", ...conditions],
+          onlyDeclarations: true,
+        }) ?? linked
+      );
+    }
+
     return (
       file: string,
-      source: string,
+      specifier: string,
       importKind: ImportKind = "import",
     ): string | null => {
+      // `./icon.svg?raw` and `./worker?worker` use the file before the `?`.
+      const source = specifier.replace(/\?.*$/, "");
       const query = {
         file,
         importKind,
@@ -291,12 +360,17 @@ export function createModuleResolver(
       const conditions = /^\.\.?(?:\/|$)/.test(source)
         ? []
         : tsconfigReader().conditionsFor(file);
-      return (
+      const found =
         (conditions.length > 0
           ? findInProject({ ...query, conditions }, source)
           : null) ??
         // A package can name a source for a condition and not contain it.
-        findInProject(query, source) ??
+        findInProject(query, source);
+      const ownPackage = ownPackageOf(file, source);
+      return (
+        (ownPackage === undefined
+          ? found
+          : findOwn({ ...query, conditions }, source, ownPackage, found)) ??
         findInProject({ ...query, conditions, onlyDeclarations: true }, source)
       );
     };
@@ -356,6 +430,7 @@ export function createModuleResolver(
   function refreshModuleResolution(): void {
     diskSpelling = undefined;
     tsconfigs = undefined;
+    ownPackages = undefined;
     lookup = createLookup();
   }
 

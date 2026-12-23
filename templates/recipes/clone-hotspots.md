@@ -19,6 +19,11 @@ params:
     required: false
     default: 20
     description: Maximum files to return (default 20)
+  - name: include_tests
+    type: boolean
+    required: false
+    default: false
+    description: Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
 actions:
   - type: review-clone-span
     auto_fixable: false
@@ -27,7 +32,7 @@ actions:
 
 Files ranked by duplicated code tokens: where copied code is concentrated.
 
-One row per file that contains duplicated code: `file_path`, `duplicated_tokens` (the ranking count), `total_tokens`, `clone_count`, `group_count`, and `shared_with_files`. Ties sort by `file_path`. Empty when the detector is off, which is the default: turn it on with `clones: { enabled: true }` or `--with-clones`. TS/JS only today.
+One row per file that contains duplicated code: `file_path`, `duplicated_tokens` (the ranking count), `total_tokens`, `clone_count`, `group_count`, and `shared_with_files`. Ties sort by `file_path`. Empty when the detector is off, which is the default; then a message says so, and a gate on this recipe fails. To use it, turn it on with `clones: { enabled: true }` in the config, or run `codemap --with-clones`. TS/JS only today.
 
 - `duplicated_tokens`: distinct code tokens covered by the file's clone spans. A token counts once, however many groups cover it.
 - `total_tokens`: all code tokens in the file. Structure markers do not count in either number.
@@ -42,4 +47,4 @@ codemap query --recipe clone-hotspots --params min_tokens=80,row_limit=10
 
 **`clone-hotspots` vs `clones` vs `duplicates`:** `clone-hotspots` ranks files, `clones` lists each copied span, and `duplicates` compares whole function bodies without the opt-in.
 
-The index stores at most 500 clone groups, longest first, and drops groups repeated more than 100 times as boilerplate. Code under those cuts is not counted, so a very repetitive project can hold more duplication than this shows.
+Tests are left out unless `include_tests=true`. The index drops runs repeated more than 100 times as boilerplate, so a very repetitive project can hold more duplication than this shows.

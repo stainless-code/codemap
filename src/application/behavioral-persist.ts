@@ -5,7 +5,8 @@ import type { ParsedDecorator, ParsedJsdocTag } from "../extractors/behavioral";
 const TARGET_SYMBOL_KINDS: Record<ParsedDecorator["target_kind"], string[]> = {
   class: ["class"],
   method: ["method"],
-  property: ["property"],
+  // A field that holds a function is a `method` row.
+  property: ["property", "method"],
   accessor: ["getter", "setter"],
   parameter: ["param"],
 };

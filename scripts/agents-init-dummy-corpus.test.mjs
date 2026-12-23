@@ -442,14 +442,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         targets: ["cursor"],
         mcp: true,
       });
-      const query = runCli(dir, [
-        "query",
-        "--recipe",
-        "find-symbol-definitions",
-        "--params",
-        "name=ShopButton",
-        "--json",
-      ]);
+      const query = runCli(dir, ["show", "ShopButton", "--json"]);
       expect(query.exitCode).toBe(0);
       expect(query.out).toMatch(/ShopButton/);
     } finally {

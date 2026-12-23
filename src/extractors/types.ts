@@ -25,6 +25,7 @@ import type {
 } from "./behavioral";
 import type { ParsedEventedCall } from "./evented-calls";
 import type { ParsedJsxAttribute, ParsedJsxElement } from "./jsx";
+import type { ThisClassTracker } from "./this-class";
 
 /**
  * Tier opt-out config key per [R.15](../../docs/plans/substrate-extraction.md).
@@ -171,6 +172,7 @@ export interface ExtractContext {
   moduleHasSideEffects: boolean;
 
   readonly scopes: ScopeTracker;
+  readonly thisClass: ThisClassTracker;
   readonly complexity: ComplexityTracker;
   // Named `componentDetector` (not `components`) to avoid clashing with
   // the `components: ComponentRow[]` output array.
@@ -193,6 +195,8 @@ export interface NamedFunction {
   symbolIndex: number;
   /** Set for an object property, a class field and `x.y = function`. */
   memberKind?: "method" | "getter" | "setter";
+  /** A call such as `memo(…)` stands between the name and the function. */
+  wrapped?: boolean;
 }
 
 /**

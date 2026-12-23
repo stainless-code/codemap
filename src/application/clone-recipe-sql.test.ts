@@ -57,7 +57,9 @@ function runRecipe(
   minCount: number,
   pathPrefix: string,
 ): RecipeRow[] {
-  return db.query<RecipeRow>(recipeSql()).all(minTokens, minCount, pathPrefix);
+  return db
+    .query<RecipeRow>(recipeSql())
+    .all(minTokens, minCount, pathPrefix, 0, 50);
 }
 
 describe("clones recipe SQL", () => {

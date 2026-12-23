@@ -274,15 +274,24 @@ export function real() {}
     });
     mkdirSync(join(root, ".codemap"));
     writeFileSync(join(root, ".codemap", "config.json"), '{"fts5":true}\n');
+    const uncovered = (file: string) => ({
+      path: file,
+      statementMap: {
+        "0": { start: { line: 3, column: 0 }, end: { line: 3, column: 1 } },
+      },
+      s: { "0": 0 },
+    });
+    writeFileSync(
+      join(root, "coverage.json"),
+      JSON.stringify({
+        "src/ambient.d.ts": uncovered("src/ambient.d.ts"),
+        "src/real.ts": uncovered("src/real.ts"),
+      }),
+    );
     codemap("--full");
+    codemap("ingest-coverage", "coverage.json");
 
-    for (const recipe of [
-      "untested-and-dead",
-      "coverage-confirmed-dead",
-      "worst-covered-exports",
-      "text-in-deprecated-functions",
-      "refactor-risk-ranking",
-    ]) {
+    for (const recipe of ["untested-and-dead", "worst-covered-exports"]) {
       const rows = JSON.parse(
         codemap("query", "--json", "--recipe", recipe),
       ) as { file_path: string }[];

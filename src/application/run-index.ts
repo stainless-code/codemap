@@ -16,11 +16,8 @@ import {
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
-import { CLONE_TOKEN_VERSION } from "../extractors/clone-tokens";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
-
-/** `meta` key recording the clone settings the derived pass was built with. */
-const META_CLONES_SETTINGS_KEY = "clones_settings";
+import { isBundledFile } from "./bundled-files";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { readGitTree } from "./git-tree";
@@ -38,6 +35,7 @@ import {
   indexFiles,
   isIndexableProjectPath,
   META_FILES_LISTED_AT,
+  META_LEFT_OUT_FILES,
   normalizeTargets,
   runtimeIndexContext,
   targetedReindex,
@@ -47,7 +45,6 @@ import type { IndexContext } from "./index-engine";
 import {
   computeIndexFingerprint,
   computeResolverInputFingerprint,
-  invalidateIndexFingerprint,
   persistIndexFingerprint,
   readIndexFingerprint,
 } from "./index-fingerprint";
@@ -57,6 +54,12 @@ import {
   PATIENT_LOCK_WAIT_MS,
   waitForIndexLock,
 } from "./index-lock";
+import {
+  haveClonesSettingsChanged,
+  persistClonesSettings,
+  persistIndexSettings,
+  withIndexSettings,
+} from "./index-settings";
 import { PhaseRecorder, printPerformanceReport } from "./phase-recorder";
 import {
   computeResolutionCoverage,
@@ -111,50 +114,6 @@ function detectClonesToggleChange(
   if (lastEnabled === wantEnabled) return false;
   console.error(
     `[clones] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so clone_token_streams covers every file.`,
-  );
-  return true;
-}
-
-/**
- * `meta` value for {@link META_CLONES_SETTINGS_KEY}: the clone settings the
- * cached stream table + derived groups were built with — `[enabled, minTokens,
- * mode, tokenVersion]`. The version is part of the value so a stream-format
- * change forces a rebuild and old and new streams never mix (#420). Kept in
- * `run-index` (not `db.ts`) to stay within the clone-toggle scope; a later
- * cleanup may move it next to `META_CLONES_ENABLED_KEY`.
- */
-function clonesSettingsValue(config: IndexContext["config"]): string {
-  return JSON.stringify([
-    config.clones.enabled,
-    config.clones.minTokens,
-    config.clones.mode,
-    CLONE_TOKEN_VERSION,
-  ]);
-}
-
-/**
- * Clone settings that change results (`enabled`, `minTokens`, `mode`) must
- * invalidate the derived pass: an `minTokens` edit leaves the extraction
- * fingerprint untouched, so an unchanged tree would go idle and keep stale
- * groups. A missing settings record means the index predates it (legacy or
- * first run) — with clones enabled the stream cache may be partial, so force
- * a full rebuild instead of seeding silently.
- *
- * Scoped (`files`) runs are deliberately out of scope: they claim partial
- * coverage by construction and re-derive the clone pass over the cached
- * streams, so promoting them would defeat scoping (the call site gates on
- * `mode === "incremental"`).
- */
-function detectClonesSettingsChange(
-  db: CodemapDatabase,
-  config: IndexContext["config"],
-): boolean {
-  const want = clonesSettingsValue(config);
-  const last = getMeta(db, META_CLONES_SETTINGS_KEY);
-  if (last === undefined) return config.clones.enabled;
-  if (last === want) return false;
-  console.error(
-    `[clones] settings change detected; upgrading this run to a full rebuild so clone groups are recomputed.`,
   );
   return true;
 }
@@ -360,25 +319,20 @@ export async function runCodemapIndex(
           beginPartialCoverage(db, { anchors: [], includeSetFiles });
         }
       }
-      const result = await runCodemapIndexBody(
+      return runCodemapIndexBody(
         db,
-        normalizedOptions,
+        prior === undefined || prior === "full"
+          ? normalizedOptions
+          : {
+              ...normalizedOptions,
+              partialCoverage: {
+                anchors: [],
+                files: normalizedOptions.files ?? [],
+                includeSetFiles,
+              },
+            },
         indexContext,
       );
-      if (
-        targeted &&
-        prior !== undefined &&
-        prior !== "full" &&
-        result.mode === "files"
-      ) {
-        markPartialCoverage(db, {
-          anchors: [],
-          files: normalizedOptions.files ?? [],
-          includeSetFiles,
-        });
-        deleteMeta(db, "last_indexed_commit");
-      }
-      return result;
     });
   });
 }
@@ -530,37 +484,21 @@ export async function runScopedIndexFilesLocked(options: {
       includeSetFiles: options.includeSetFiles,
     });
     const files = normalizeTargets(context.config.root, options.files);
-    const result = await runCodemapIndexBody(
+    return await runCodemapIndexBody(
       db,
       {
         mode: "files",
         files,
         quiet: options.quiet ?? true,
         skipChurn: true,
+        partialCoverage: {
+          anchors: options.anchors,
+          files,
+          includeSetFiles: options.includeSetFiles,
+        },
       },
       context,
     );
-    // The body promotes a `mode: "files"` run to a full rebuild when the schema
-    // changed, the fts5 toggle flipped, or the extraction fingerprint moved. It
-    // has already marked full coverage and stamped the commit inside that run;
-    // partial bookkeeping here would relabel a complete index `partial` with
-    // `indexed_files == include_set_files`, and dropping the stamp would force
-    // a whole-tree rebuild on every later whole-repo run.
-    if (result.mode === "full") return result;
-    markPartialCoverage(db, {
-      anchors: options.anchors,
-      // What the run actually wrote, not what it was asked to write: an
-      // unreadable file — or one whose parse failed — has no `files` row, so
-      // claiming it would let a later run answer from nothing.
-      files,
-      includeSetFiles: options.includeSetFiles,
-    });
-    // A targeted write stamps `last_indexed_commit` with HEAD, which would
-    // make the scoped index look complete-at-HEAD. Drop the stamp: the marker,
-    // not the commit, is what says how much is indexed, and an absent stamp is
-    // what makes a whole-repo run rebuild first.
-    deleteMeta(db, "last_indexed_commit");
-    return result;
   } finally {
     closeDb(db);
   }
@@ -571,11 +509,7 @@ export function refreshStaleIndex(): Promise<IndexResult | null> {
   // The check and an incremental run are synchronous and would block requests.
   if (isServerIndexing()) return enqueueIndexRun(refreshIndexInChild);
   return runCodemapIndexIfNeeded(
-    (db, context) => {
-      const mode = inspectIndex(db, context);
-      if (mode === "full") return mode;
-      return detectClonesSettingsChange(db, context.config) ? "full" : mode;
-    },
+    inspectIndex,
     (result) => result,
     PATIENT_LOCK_WAIT_MS,
   );
@@ -584,11 +518,7 @@ export function refreshStaleIndex(): Promise<IndexResult | null> {
 /** Rebuild an index that a targeted run could only promote to a full one. */
 export async function rebuildOutdatedIndex(): Promise<boolean> {
   return runCodemapIndexIfNeeded(
-    (db, context) =>
-      needsFullRebuild(db, context) ||
-      detectClonesSettingsChange(db, context.config)
-        ? "full"
-        : undefined,
+    (db, context) => (needsFullRebuild(db, context) ? "full" : undefined),
     (result) => result !== null,
     PATIENT_LOCK_WAIT_MS,
   );
@@ -631,14 +561,6 @@ export function runCodemapIndexIfNeeded<T>(
         let hasWritten = false;
         try {
           mode = selectMode(db, context);
-          // The run itself would turn into a full rebuild, in this process.
-          if (
-            useChild &&
-            mode === "incremental" &&
-            detectClonesSettingsChange(db, context.config)
-          ) {
-            mode = "full";
-          }
           if (mode !== undefined && !(mode === "full" && useChild)) {
             hasWritten = true;
             result = await runCodemapIndexBody(
@@ -677,6 +599,16 @@ function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
   else beginJoinedTransaction(db);
 }
 
+/**
+ * One transaction for everything an update writes, like
+ * {@link beginIndexRebuild}: an update that is killed halfway leaves the
+ * previous index. An in-memory index can't roll back, because a rebuild turned
+ * its journal off.
+ */
+function beginIndexUpdate(db: CodemapDatabase, ephemeral?: boolean): void {
+  if (ephemeral !== true) beginJoinedTransaction(db);
+}
+
 /** Publish the rebuilt index to every reader, or go back to the previous one. */
 function endIndexRebuild(
   db: CodemapDatabase,
@@ -690,6 +622,8 @@ function endIndexRebuild(
 interface IndexBodyOptions extends RunIndexOptions {
   /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
+  /** What a partial index covers after this run, unless it becomes a full one. */
+  partialCoverage?: Parameters<typeof markPartialCoverage>[1] | undefined;
 }
 
 async function runCodemapIndexBody(
@@ -712,19 +646,34 @@ async function runCodemapIndexBody(
   }
 }
 
+function collectForRebuild(
+  context: IndexContext,
+  quiet: boolean,
+  bundled: string[],
+): string[] {
+  const files = collectFiles({ ...context, bundled });
+  if (!quiet && bundled.length > 0) {
+    console.log(
+      `  Left out ${bundled.length} bundled or minified files. To index them, set skipBundledFiles to false.`,
+    );
+  }
+  return files;
+}
+
 async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
-  context: IndexContext,
+  given: IndexContext,
   phases?: PhaseRecorder,
 ): Promise<IndexResult> {
-  const { config } = context;
   const quiet = options.quiet ?? false;
   const startedAt = performance.now();
   const listedAt = Date.now();
   let mode: IndexMode = options.mode ?? "incremental";
 
   const needsSchemaRebuild = schemaNeedsRebuild(db);
+  const context = withIndexSettings(db, given);
+  const { config } = context;
   const tree =
     mode === "incremental" && !needsSchemaRebuild && !context.fromArchive
       ? readGitTree(config)
@@ -751,8 +700,12 @@ async function refreshIndexTables(
     if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
     // Only whole-tree incremental runs: a scoped (`files`) run declares partial
     // coverage and re-derives the clone pass anyway, so it must not promote.
-    if (mode === "incremental" && detectClonesSettingsChange(db, config))
+    if (mode === "incremental" && haveClonesSettingsChanged(db, config)) {
+      console.error(
+        `[clones] settings change detected; upgrading this run to a full rebuild so clone groups are recomputed.`,
+      );
       mode = "full";
+    }
     if (
       previous === undefined
         ? mode === "incremental" &&
@@ -761,9 +714,6 @@ async function refreshIndexTables(
     ) {
       mode = "full";
     }
-    // Incremental and targeted writes may commit before derived tables finish.
-    // Publish the fingerprint again only after a complete run.
-    if (previous !== undefined) invalidateIndexFingerprint(db);
   }
 
   // Boundary rules and rule packs track the resolved config exactly. The
@@ -775,19 +725,23 @@ async function refreshIndexTables(
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
   let runFailed = false;
+  /** The left-out files of a run that looked at the whole tree. */
+  let leftOut: string[] = [];
+  let isWholeTree = false;
   try {
     if (mode === "full") {
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       phases?.enter("collect");
-      const files = collectFiles(context);
+      const files = collectForRebuild(context, quiet, leftOut);
       if (options.mode === "files") {
         const discovered = new Set(files);
         for (const path of options.files ?? []) {
           if (
             discovered.has(path) ||
             !existsSync(resolve(config.root, path)) ||
-            !isIndexableProjectPath(config.root, path)
+            !isIndexableProjectPath(config.root, path) ||
+            isBundledFile(config, path)
           ) {
             continue;
           }
@@ -818,6 +772,7 @@ async function refreshIndexTables(
       };
     } else if (mode === "files") {
       const targetFiles = options.files ?? [];
+      beginIndexUpdate(db, config.ephemeral);
       if (targetFiles.length === 0) {
         churnMode = "idle";
         churnChangedPaths = [];
@@ -851,13 +806,37 @@ async function refreshIndexTables(
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
       const diff = getChangedFiles(db, config, tree);
       if (diff) {
+        beginIndexUpdate(db, config.ephemeral);
         warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {
           console.log(
             `  Incremental: ${diff.changed.length} changed, ${diff.deleted.length} deleted`,
           );
         }
-        if (diff.changed.length > 0 || diff.deleted.length > 0) {
+        const before = new Set<string>(
+          JSON.parse(getMeta(db, META_LEFT_OUT_FILES) ?? "[]") as string[],
+        );
+        // A file that this run stops indexing is left out from now on.
+        leftOut = [
+          ...(diff.leftOut ?? []),
+          ...diff.deleted.filter(
+            (path) =>
+              existsSync(resolve(config.root, path)) &&
+              isBundledFile(config, path),
+          ),
+        ];
+        isWholeTree = true;
+        const now = new Set(leftOut);
+        const leftOutChange = {
+          added: (diff.leftOut ?? []).filter((path) => !before.has(path)),
+          gone: [...before].filter((path) => !now.has(path)),
+        };
+        if (
+          diff.changed.length > 0 ||
+          diff.deleted.length > 0 ||
+          leftOutChange.added.length > 0 ||
+          leftOutChange.gone.length > 0
+        ) {
           churnMode = diff.changed.length === 0 ? "deletions" : "incremental";
           churnChangedPaths = diff.changed;
           deletedCount = diff.deleted.length;
@@ -874,6 +853,7 @@ async function refreshIndexTables(
               existingHashes: diff.existingHashes,
               phases,
               deletedPaths: diff.deleted,
+              leftOut: leftOutChange,
               commit,
             },
             context,
@@ -907,7 +887,7 @@ async function refreshIndexTables(
           );
         }
         phases?.enter("collect");
-        const files = collectFiles(context);
+        const files = collectForRebuild(context, quiet, leftOut);
         phases?.enter("other");
         beginIndexRebuild(db, config.ephemeral);
         const run = await indexFiles(
@@ -976,6 +956,8 @@ async function refreshIndexTables(
       setMeta(db, "last_indexed_commit", commit);
     if (result.mode !== "files")
       setMeta(db, META_FILES_LISTED_AT, String(listedAt));
+    if (result.mode === "full" || isWholeTree)
+      setMeta(db, META_LEFT_OUT_FILES, JSON.stringify(leftOut));
     // Every run that wrote rows records what it extracted from, a scoped
     // (`files`) run included: without it a later run cannot see that the
     // resolver inputs moved, and hash-based skipping keeps the stale edges.
@@ -989,27 +971,21 @@ async function refreshIndexTables(
         churn: churnCurrent ? fingerprint.churn : "",
       });
     }
-    // Record the settings this run's clone pass used, so the next run can
-    // see a later settings edit (and a full rebuild's dropAll wipe is healed
-    // here, after indexFiles reseeded the other clone meta). Only a full
-    // rebuild recomputes clones over the whole tree: a scoped (`files`), idle
-    // or partial pass must never certify settings, or the next incremental
-    // run would see a matching value and keep stale/partial groups.
-    // A partial pass under different settings does rewrite the derived groups,
-    // so it drops the record: reverting the edit must still force a rebuild.
-    const clonesSettings = clonesSettingsValue(config);
-    if (result.mode === "full") {
-      setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettings);
-    } else if (getMeta(db, META_CLONES_SETTINGS_KEY) !== clonesSettings) {
-      deleteMeta(db, META_CLONES_SETTINGS_KEY);
-    }
+    persistIndexSettings(db, config);
+    persistClonesSettings(db, config, result.mode === "full");
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
-    if (result.mode === "full") markFullCoverage(db);
+    if (result.mode === "full") {
+      markFullCoverage(db);
+    } else if (options.partialCoverage !== undefined) {
+      markPartialCoverage(db, options.partialCoverage);
+      // A scoped index is not complete at HEAD: without the stamp, a run that
+      // reads the whole index rebuilds it first.
+      deleteMeta(db, "last_indexed_commit");
+    }
   })();
-  if (result.mode === "full") {
-    phases?.enter("commit");
-    endIndexRebuild(db, "COMMIT");
-  }
+  phases?.enter("commit");
+  if (result.mode === "full") endIndexRebuild(db, "COMMIT");
+  else endJoinedTransaction(db, "COMMIT");
   const performanceReport = phases?.finish(result.elapsedMs);
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);

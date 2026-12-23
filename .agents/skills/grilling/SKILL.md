@@ -32,13 +32,13 @@ Don't number the questions in chat — the conversation IS the order. Number the
 
 Reach for these before asking the human:
 
-| Question shape                                  | Tool                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------ |
-| "Where is X defined?" / "Who imports X?"        | [`codemap query`](../codemap/SKILL.md) · `Glob` (file paths)       |
-| "What does file X export?"                      | `codemap query --recipe find-symbol-definitions` · `Read` the file |
-| "What's the blast radius of X?"                 | `codemap impact` / `query_recipe fan-in`                           |
-| "What conventions apply to this layer?"         | `Read` the relevant rule under `.agents/rules/`                    |
-| "How does the existing similar module do this?" | `codemap query` for the pattern, then `Read`                       |
+| Question shape                                  | Tool                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| "Where is X defined?" / "Who imports X?"        | [`codemap query`](../codemap/SKILL.md) · `Glob` (file paths) |
+| "What does file X export?"                      | `codemap query --recipe find-export-sites` · `Read` the file |
+| "What's the blast radius of X?"                 | `codemap impact` / `query_recipe fan-in`                     |
+| "What conventions apply to this layer?"         | `Read` the relevant rule under `.agents/rules/`              |
+| "How does the existing similar module do this?" | `codemap query` for the pattern, then `Read`                 |
 
 ## Anti-patterns
 

@@ -19,7 +19,7 @@ import type {
   TSTypeName,
 } from "oxc-parser";
 
-import { offsetToLine } from "./offsets";
+import { identifierEnd, offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
 
@@ -57,11 +57,30 @@ export const referencesExtractor: TierExtractor = {
         | AssignmentTargetRest
         | BindingPattern
         | BindingRestElement
+        | Expression
         | null
         | undefined,
       suppressRead: boolean,
     ): void {
       if (!node) return;
+      if (
+        node.type === "ParenthesizedExpression" ||
+        node.type === "ChainExpression" ||
+        node.type === "TSAsExpression" ||
+        node.type === "TSSatisfiesExpression" ||
+        node.type === "TSNonNullExpression" ||
+        node.type === "TSTypeAssertion"
+      ) {
+        markPatternWrites(node.expression, suppressRead);
+        return;
+      }
+      // Only the last name of `a.b.c` is written; the object is read.
+      if (node.type === "MemberExpression") {
+        if (!node.computed && node.property.type === "Identifier") {
+          markPatternWrites(node.property, suppressRead);
+        }
+        return;
+      }
       if (node.type === "Identifier") {
         writePositions.add(node.start);
         if (suppressRead) suppressedReads.add(node.start);
@@ -89,6 +108,16 @@ export const referencesExtractor: TierExtractor = {
       if (node.type === "RestElement") {
         markPatternWrites(node.argument, suppressRead);
       }
+    }
+
+    function markLoopWrites({
+      left,
+    }: VisitorNode<"ForOfStatement"> | VisitorNode<"ForInStatement">) {
+      if (left.type !== "VariableDeclaration") {
+        markPatternWrites(left, true);
+        return;
+      }
+      for (const { id } of left.declarations) markPatternWrites(id, true);
     }
     // JSX identifiers that are NOT bindings: lowercase native HTML tag
     // names (`div`, `span`) + attribute names (`className`, `onClick`) +
@@ -148,17 +177,10 @@ export const referencesExtractor: TierExtractor = {
         markPatternWrites(node.left, isSimple);
       },
       UpdateExpression(node: VisitorNode<"UpdateExpression">) {
-        if (node.argument?.type === "Identifier") {
-          writePositions.add(node.argument.start);
-        }
+        markPatternWrites(node.argument, false);
       },
       UnaryExpression(node: VisitorNode<"UnaryExpression">) {
-        if (
-          node.operator === "delete" &&
-          node.argument?.type === "Identifier"
-        ) {
-          writePositions.add(node.argument.start);
-        }
+        if (node.operator === "delete") markPatternWrites(node.argument, false);
       },
       VariableDeclarator(node: VisitorNode<"VariableDeclarator">) {
         if (node.id?.type === "Identifier") {
@@ -174,30 +196,8 @@ export const referencesExtractor: TierExtractor = {
           markPatternWrites(node.id, false);
         }
       },
-      ForOfStatement(node: VisitorNode<"ForOfStatement">) {
-        if (node.left?.type === "VariableDeclaration") {
-          for (const decl of node.left.declarations ?? []) {
-            if (decl.init) markPatternWrites(decl.id, true);
-            else if (decl.id?.type === "Identifier")
-              suppressedReads.add(decl.id.start);
-            else markPatternWrites(decl.id, true);
-          }
-        } else if (node.left?.type === "Identifier") {
-          writePositions.add(node.left.start);
-        }
-      },
-      ForInStatement(node: VisitorNode<"ForInStatement">) {
-        if (node.left?.type === "VariableDeclaration") {
-          for (const decl of node.left.declarations ?? []) {
-            if (decl.init) markPatternWrites(decl.id, true);
-            else if (decl.id?.type === "Identifier")
-              suppressedReads.add(decl.id.start);
-            else markPatternWrites(decl.id, true);
-          }
-        } else if (node.left?.type === "Identifier") {
-          writePositions.add(node.left.start);
-        }
-      },
+      ForOfStatement: markLoopWrites,
+      ForInStatement: markLoopWrites,
       AssignmentPattern(node: VisitorNode<"AssignmentPattern">) {
         if (node.left?.type === "Identifier") {
           writePositions.add(node.left.start);
@@ -240,7 +240,7 @@ export const referencesExtractor: TierExtractor = {
         const name = node.name;
         if (typeof name !== "string" || name.length === 0) return;
         const start = node.start;
-        const end = node.end;
+        const end = identifierEnd(node);
         const isWriteFlag = writePositions.has(start);
         const suppressRead = suppressedReads.has(start);
         if (!suppressRead) {
@@ -371,8 +371,14 @@ export const referencesExtractor: TierExtractor = {
       MemberExpression(node: VisitorNode<"MemberExpression">) {
         if (node.computed || node.property?.type !== "Identifier") return;
         const p = node.property;
-        suppressedReads.add(p.start);
-        pushRef(p.name, p.start, p.end, "member", 0, node.optional ? 1 : 0);
+        const isOptional = node.optional ? 1 : 0;
+        if (!suppressedReads.has(p.start)) {
+          suppressedReads.add(p.start);
+          pushRef(p.name, p.start, p.end, "member", 0, isOptional);
+        }
+        if (writePositions.delete(p.start)) {
+          pushRef(p.name, p.start, p.end, "member", 1, isOptional);
+        }
       },
       // Object-literal property keys (`{ foo: 1 }`). Skip shorthand
       // (`{ foo }`) — there the key IS the binding ref. Also skip

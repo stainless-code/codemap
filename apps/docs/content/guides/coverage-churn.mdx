@@ -36,8 +36,8 @@ Config `churn.file` can replace git-derived churn. Manually ingested rows are pr
 
 | After ingest                         | Recipe ids                                                                 |
 | ------------------------------------ | -------------------------------------------------------------------------- |
-| Coverage                             | `worst-covered-exports`, `files-by-coverage`, `coverage-confirmed-dead`, `untested-and-dead`, `text-in-deprecated-functions` |
-| Coverage (improves / overrides)      | `high-crap-score`, `refactor-risk-ranking`                                 |
+| Coverage                             | `worst-covered-exports`, `files-by-coverage`, `untested-and-dead` |
+| Coverage (improves / overrides)      | `high-crap-score`, `fan-in`                                 |
 | Churn (git default or ingest/config) | `churn-complexity-hotspots`                                                |
 
 Empty `file_churn` → check `context` / `churn_hint`. Full catalog: [Recipes](/recipes).

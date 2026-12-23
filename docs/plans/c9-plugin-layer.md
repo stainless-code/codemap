@@ -2,7 +2,7 @@
 
 > **Status:** open · ships last in the impact-vs-cadence sequence after boundary / parametrised-recipe / recency / type-member picks — orthogonal to those items (none query reachability). **Closed-dead-subgraph caveat:** N-file packs with sibling imports but no real entry point; `fan-in` / `fan-out` rank hotspots, they do not detect unreachable files.
 >
-> **Motivator:** **closed-dead-subgraph case** — N-file packs where every file imports a sibling (non-zero `dependencies` fan-in for all) but none is reachable from a real entry point. Today's `untested-and-dead` recipe false-positives Next.js `app/**/page.tsx` files for the same reason: framework entry points aren't recognized as live without per-framework awareness. This plan proposes the smallest plugin contract that closes the gap.
+> **Motivator:** **closed-dead-subgraph case** — N-file packs where every file imports a sibling (non-zero `dependencies` fan-in for all) but none is reachable from a real entry point. Today's `untested-and-dead` recipe marks Next.js `app/**/page.tsx` and similar files with `is_entry_file` by rules in its SQL, but still lists what only they reach: framework entry points aren't recognized as live without per-framework awareness. This plan proposes the smallest plugin contract that closes the gap.
 >
 > **Tier:** XL effort. Ships last in the impact-vs-cadence sequence — parallel iteration unblocks impl before the slot opens.
 >
@@ -113,7 +113,7 @@ Per the 2026-05 errata pass: the original framing claimed C.9 "sharpens every sh
 
 **C.9 sharpens (recipe layer):**
 
-- `untested-and-dead` — currently false-positives Next.js `app/**/page.tsx` and similar framework files. Reachability sweep from `is_entry = 1` files closes the gap.
+- `untested-and-dead` — marks Next.js `app/**/page.tsx` and similar framework files, but doesn't follow what they reach. Reachability sweep from `is_entry = 1` files closes the gap.
 - `unimported-exports` — false-positives barrel-only consumption + framework-only-imported exports. Same reachability path closes a subset of the gap (re-export chain following is a separate axis tracked in the recipe's own `.md`).
 - One hypothetical future recipe — `dead-files-by-reachability` (Slice 2 below) — closes the closed-dead-subgraph case directly.
 
@@ -155,14 +155,14 @@ Per [`tracer-bullets`](../../.agents/rules/tracer-bullets.md) — ship one verti
 
 ## Risks / non-goals
 
-| Item                                                     | Mitigation                                                                                                                                                                                                                          |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Non-goal:** edge injection via plugins (v2).           | Per L.5; deferred. If demand emerges, additive in v2.                                                                                                                                                                               |
-| **Non-goal:** verdict-shaped CLI verb.                   | Per L.3; recipe + `--format sarif` already covers CI gating.                                                                                                                                                                        |
-| **Risk:** plugin contract over-engineered.               | Slice 3 ships the smallest contract; iterate based on real plugin-author feedback (community plugins are the leverage signal).                                                                                                      |
-| **Risk:** bundled starter-plugin maintenance.            | Limit v1 to 1-2 plugins; document community-plugin path clearly so contributors take over framework-specific knowledge. Mirrors community-adapter discipline.                                                                       |
-| **Risk:** false-positives from misdeclared entry points. | Plugins are opt-in (project lists them in config or installs as peerDep); reachability recipe output is advisory until users verify. Same advisory pattern as [`unused-type-members`](../templates/recipes/unused-type-members.md). |
-| **Risk:** plan abandoned mid-iteration.                  | Per [`docs/README.md` Rule 8](../README.md), close as `Status: Rejected (YYYY-MM-DD) — <reason>`. Design surface captured either way.                                                                                               |
+| Item                                                     | Mitigation                                                                                                                                                                                                                           |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Non-goal:** edge injection via plugins (v2).           | Per L.5; deferred. If demand emerges, additive in v2.                                                                                                                                                                                |
+| **Non-goal:** verdict-shaped CLI verb.                   | Per L.3; recipe + `--format sarif` already covers CI gating.                                                                                                                                                                         |
+| **Risk:** plugin contract over-engineered.               | Slice 3 ships the smallest contract; iterate based on real plugin-author feedback (community plugins are the leverage signal).                                                                                                       |
+| **Risk:** bundled starter-plugin maintenance.            | Limit v1 to 1-2 plugins; document community-plugin path clearly so contributors take over framework-specific knowledge. Mirrors community-adapter discipline.                                                                        |
+| **Risk:** false-positives from misdeclared entry points. | Plugins are opt-in (project lists them in config or installs as peerDep); reachability recipe output is advisory until users verify. Same advisory pattern as [`unimported-exports`](../../templates/recipes/unimported-exports.md). |
+| **Risk:** plan abandoned mid-iteration.                  | Per [`docs/README.md` Rule 8](../README.md), close as `Status: Rejected (YYYY-MM-DD) — <reason>`. Design surface captured either way.                                                                                                |
 
 ---
 

@@ -1,6 +1,6 @@
 /**
  * Structural metrics fixtures — `large-functions`, `high-cognitive-complexity`,
- * `high-crap-score`, and `refactor-risk-ranking`.
+ * and `high-crap-score`.
  */
 
 export function deeplyNested(level: number): number {

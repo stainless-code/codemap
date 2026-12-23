@@ -3,14 +3,16 @@ import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { matchesDefaultTestSuffix } from "../glob-match";
-import { isDeclarationFile, resolveModuleSpecifier } from "../resolver";
 import {
+  entryOf,
   exportedFiles,
+  isDeclarationFile,
   isInFolder,
   ownImportLacksSourceEdge,
   packageNameOfSpecifier,
-} from "./own-packages";
-import type { NamedImport, OwnPackage, OwnPackages } from "./own-packages";
+} from "../own-packages";
+import type { NamedImport, OwnPackage, OwnPackages } from "../own-packages";
+import { resolveModuleSpecifier } from "../resolver";
 
 /** The imports between the project's files. */
 export interface ImportGraph {
@@ -32,19 +34,12 @@ interface Dependents {
   importers: Map<string, string>;
 }
 
-/**
- * Finds the files that depend on a whole own package, because their import of
- * it can't be followed to its source. Returns the same groups for every file of
- * a package, so that a walk can visit each group once.
- */
-export function createPackageDependents(
+/** Lists the imports of an own package that can't be followed to its source. */
+export function createUnfollowedImports(
   root: string,
-  { packagesAround, packagesMeantBy }: OwnPackages,
+  { packagesMeantBy }: OwnPackages,
   { importsOfPackage, isProjectFile }: ImportGraph,
 ) {
-  const known = new Map<string, Dependents[]>();
-  const innermost = (folder: string) => packagesAround(folder)[0]?.directory;
-
   /** Whether an import can mean this package without leading to its source. */
   function isOpen(
     ownPackage: OwnPackage,
@@ -96,6 +91,30 @@ export function createPackageDependents(
     };
   }
 
+  return (ownPackage: OwnPackage): NamedImport[] => {
+    const isCommittedBuild = createBuildCheck(ownPackage);
+    return [...importsOfPackage(ownPackage.name)].filter((entry) =>
+      isOpen(ownPackage, entry, isCommittedBuild),
+    );
+  };
+}
+
+/**
+ * Finds the files that depend on a whole own package, because their import of
+ * it can't be followed to its source. Returns the same groups for every file of
+ * a package, so that a walk can visit each group once.
+ */
+export function createPackageDependents(
+  root: string,
+  ownPackages: OwnPackages,
+  graph: ImportGraph,
+) {
+  const { packagesAround } = ownPackages;
+  const { isProjectFile } = graph;
+  const unfollowedImports = createUnfollowedImports(root, ownPackages, graph);
+  const known = new Map<string, Dependents[]>();
+  const innermost = (folder: string) => packagesAround(folder)[0]?.directory;
+
   /**
    * What an import can depend on, as far as the manifest says it for certain:
    * the source files of an entry without a build, the folder of the source that
@@ -127,10 +146,7 @@ export function createPackageDependents(
     if (cached !== undefined) return cached;
     const groups = new Map<string, Dependents>();
     const sourcesBySpecifier = new Map<string, string[]>();
-    const isCommittedBuild = createBuildCheck(ownPackage);
-    for (const entry of importsOfPackage(ownPackage.name)) {
-      if (!isOpen(ownPackage, entry, isCommittedBuild)) continue;
-      const { file, specifier } = entry;
+    for (const { file, specifier } of unfollowedImports(ownPackage)) {
       let sources = sourcesBySpecifier.get(specifier);
       if (sources === undefined) {
         sources = [...new Set(sourcesOf(ownPackage, specifier))].sort();
@@ -250,39 +266,13 @@ function addSmallest(
 }
 
 /** The files that a manifest names for a subpath (`"."`, `"./v4"`). */
-function entryTargets(
-  { exports, main, module }: OwnPackage,
-  subpath: string,
-): string[] {
+function entryTargets(ownPackage: OwnPackage, subpath: string): string[] {
+  const { exports, main, module } = ownPackage;
   if (exports === undefined || exports === null) {
     return subpath === "." ? exportedFiles([main, module]) : [subpath];
   }
-  const keys = typeof exports === "object" ? Object.keys(exports) : [];
-  if (!keys.some((key) => key.startsWith("."))) {
-    return subpath === "." ? exportedFiles(exports) : [];
-  }
-  const entries = exports as Record<string, unknown>;
-  if (subpath in entries) return exportedFiles(entries[subpath]);
-  let longest = "";
-  let targets: string[] = [];
-  for (const key of keys) {
-    const [prefix = "", suffix] = key.split("*");
-    if (
-      suffix === undefined ||
-      prefix.length <= longest.length ||
-      subpath.length < prefix.length + suffix.length ||
-      !subpath.startsWith(prefix) ||
-      !subpath.endsWith(suffix)
-    ) {
-      continue;
-    }
-    longest = prefix;
-    const rest = subpath.slice(prefix.length, subpath.length - suffix.length);
-    targets = exportedFiles(entries[key]).map((target) =>
-      target.replaceAll("*", rest),
-    );
-  }
-  return targets;
+  const { entry, rest } = entryOf(exports, subpath);
+  return exportedFiles(entry).map((target) => target.replaceAll("*", rest));
 }
 
 /** The graph of a full index. */
@@ -298,24 +288,22 @@ export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
     importersOf: (targets) => targets.flatMap((target) => edges.all(target)),
     importsOfPackage(name) {
       byPackage ??= groupByPackage(indexedImports(db));
-      return (byPackage.get(name) ?? []).map((entry) =>
-        entry.isReExport && entry.resolvedPath === null
-          ? {
-              ...entry,
-              resolvedPath: resolveModuleSpecifier(
-                join(root, entry.file),
-                entry.specifier,
-              ),
-            }
-          : entry,
-      );
+      return (byPackage.get(name) ?? []).map((entry) => ({
+        ...entry,
+        isTypeOnly: entry.isTypeOnly === 1,
+        resolvedPath:
+          entry.isReExport && entry.resolvedPath === null
+            ? resolveModuleSpecifier(join(root, entry.file), entry.specifier)
+            : entry.resolvedPath,
+      }));
     },
     isProjectFile: (path) => Boolean(indexed.get(path)),
     hasTestSuite: (file) => Boolean(suites.get(file)),
   };
 }
 
-interface IndexedImport extends NamedImport {
+interface IndexedImport extends Omit<NamedImport, "isTypeOnly"> {
+  isTypeOnly: number;
   /** The index keeps the target of a re-export only if it holds that file. */
   isReExport: number;
 }
@@ -324,13 +312,14 @@ function indexedImports(db: CodemapDatabase): IndexedImport[] {
   return db
     .query<IndexedImport>(
       `SELECT file_path AS file, source AS specifier,
-              resolved_path AS resolvedPath, 0 AS isReExport
+              resolved_path AS resolvedPath, 0 AS isReExport,
+              is_type_only AS isTypeOnly
        FROM imports
        UNION ALL
-       SELECT file_path, re_export_source, re_export_resolved_path, 1
+       SELECT file_path, re_export_source, re_export_resolved_path, 1, 0
        FROM exports WHERE re_export_source IS NOT NULL
        UNION ALL
-       SELECT file_path, source_text, resolved_path, 0
+       SELECT file_path, source_text, resolved_path, 0, 0
        FROM dynamic_imports
        WHERE source_kind = 'literal' AND source_text IS NOT NULL`,
     )

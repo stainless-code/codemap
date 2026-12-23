@@ -781,7 +781,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
   const bundled = readRecipesFromDir(bundledDir, "bundled");
 
   it("loads the bundled catalog", () => {
-    expect(bundled.length).toBeGreaterThan(50);
+    expect(bundled.length).toBeGreaterThan(40);
   });
 
   it("declares an anchor in every bundled `<id>.md` frontmatter", () => {
@@ -800,9 +800,9 @@ describe("bundled recipes — every recipe declares an anchor", () => {
   it("anchors symbol lookups on the symbol and whole-repo recipes on global", () => {
     const anchor = (id: string) =>
       bundled.find((recipe) => recipe.id === id)?.anchor;
-    expect(anchor("find-symbol-definitions")).toBe("symbol");
+    expect(anchor("find-references")).toBe("symbol");
     expect(anchor("find-call-sites")).toBe("symbol");
-    expect(anchor("affected-tests")).toBe("file");
+    expect(anchor("stale-imports")).toBe("file");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
     // Scans `jsx_attributes` repo-wide and none of its params is a symbol,
@@ -855,16 +855,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
   it("declares the walk each transitive recipe actually performs", () => {
     const plan = (id: string) =>
       bundled.find((recipe) => recipe.id === id)?.plan;
-    expect(plan("affected-tests")).toEqual({
-      scope: "importers",
-      depthParam: "max_depth",
-      prefixParams: [],
-    });
-    expect(plan("symbol-neighborhood")).toEqual({
-      scope: "calls",
-      depthParam: "depth",
-      prefixParams: [],
-    });
     expect(plan("type-ancestors")?.scope).toBe("ancestors");
     expect(plan("type-descendants")?.scope).toBe("descendants");
     // `in_file` is `LIKE in_file || '%'`, a prefix, not one path.

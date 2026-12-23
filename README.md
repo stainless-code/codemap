@@ -49,7 +49,7 @@ Pin a version with `CODEMAP_VERSION=0.12.0` on `sh`, after the pipe (`curl -fsSL
 Or try it on any project without installing or writing anything:
 
 ```bash
-npx @stainless-code/codemap query --ephemeral --recipe find-symbol-definitions --params name=foo
+npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=foo
 ```
 
 The npm package `codemap` and the Homebrew formula `codemap` without the `stainless-code` prefix are other projects.
@@ -62,7 +62,7 @@ The npm package `codemap` and the Homebrew formula `codemap` without the `stainl
 
 ```bash
 codemap                                                      # incremental index
-codemap query --json --recipe find-symbol-definitions --params name=foo
+codemap query --json --recipe find-references --params name=foo
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
 codemap query --json --ephemeral "SELECT COUNT(*) FROM symbols"  # in-memory, writes nothing
 codemap gate --json                                          # evaluate configured gates

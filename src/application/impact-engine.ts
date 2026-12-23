@@ -1,5 +1,6 @@
 import { CALL_GRAPH_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
+import { createClassMembers, memberNameOf } from "./class-members";
 import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
@@ -24,6 +25,7 @@ export interface ImpactNode {
   direction: "up" | "down";
   edge:
     | "called_by"
+    | "called_via_base"
     | "calls"
     | "created_by"
     | "creates"
@@ -35,6 +37,11 @@ export interface ImpactNode {
   name?: string;
   file_path: string;
   line_start?: number;
+}
+
+/** A node with the definition that the walk reached, when it knows which. */
+export interface WalkedNode extends ImpactNode {
+  symbolId?: number | undefined;
 }
 
 /**
@@ -57,12 +64,12 @@ export interface ImpactSummary {
   terminated_by: ImpactTermination;
 }
 
-export interface ImpactResult {
+export interface ImpactResult<Node extends ImpactNode = ImpactNode> {
   target: ImpactTarget;
   direction: ImpactDirection;
   via: Array<"dependencies" | "calls" | "imports">;
   depth_limit: number;
-  matches: ImpactNode[];
+  matches: Node[];
   summary: ImpactSummary;
   /**
    * Set when `--via <backend>` couldn't apply to the resolved target kind
@@ -79,6 +86,17 @@ export interface ImpactResult {
    * Matches are empty; tells the agent why the scope filter yielded no graph.
    */
   skipped_scope?: { reason: string };
+  /**
+   * Members of a base class or interface that the target overrides or
+   * implements. A call to one of them may run the target; such callers have the
+   * edge `called_via_base`.
+   */
+  via_base?: { member: string; file_path: string; line_start: number }[];
+  /**
+   * For a class or interface member: calls with the same last name (`*.save`)
+   * whose class isn't known, so any of them may call the target.
+   */
+  possible_calls?: { name: string; count: number };
   /**
    * Set on an empty walk when the index's unresolved import ratio is high
    * enough to explain it. Omitted for non-empty results and healthy graphs.
@@ -122,10 +140,30 @@ export function findImpact(
   db: CodemapDatabase,
   opts: FindImpactOpts,
 ): ImpactResult {
+  const result = findWalkedImpact(db, opts);
+  return {
+    ...result,
+    matches: result.matches.map(({ symbolId: _, ...node }) => node),
+  };
+}
+
+interface WalkedImpactOpts extends FindImpactOpts {
+  /** Only the definitions of the target in these files. */
+  files?: readonly string[] | undefined;
+}
+
+/** {@link findImpact} for callers that go on with the definitions it reached. */
+export function findWalkedImpact(
+  db: CodemapDatabase,
+  opts: WalkedImpactOpts,
+): ImpactResult<WalkedNode> {
   return readSnapshot(db, () => answerImpact(db, opts));
 }
 
-function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
+function answerImpact(
+  db: CodemapDatabase,
+  opts: WalkedImpactOpts,
+): ImpactResult<WalkedNode> {
   const direction: ImpactDirection = opts.direction ?? "both";
   const viaOpt: ImpactBackend = opts.via ?? "all";
   const depthRaw = opts.depth ?? DEFAULT_DEPTH;
@@ -161,14 +199,23 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
     }
     target = { ...target, matched_in: scoped };
   }
+  if (opts.files !== undefined) {
+    const files = new Set(opts.files);
+    target = {
+      ...target,
+      matched_in: target.matched_in.filter((file) => files.has(file)),
+    };
+  }
   const directions: Array<"up" | "down"> =
     direction === "both" ? ["up", "down"] : [direction];
 
-  const allNodes: ImpactNode[] = [];
+  const allNodes: WalkedNode[] = [];
   let maxDepth = 0;
   let depthCapped = false;
 
-  const scoped = opts.inPath !== undefined && opts.inPath.length > 0;
+  const scoped =
+    opts.files !== undefined ||
+    (opts.inPath !== undefined && opts.inPath.length > 0);
 
   for (const dir of directions) {
     for (const backend of backends) {
@@ -192,7 +239,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
 
   // A file that both file backends reach is one row, at its shallowest depth.
   // Edge label kept from the first hit (deterministic per `walk()` ordering).
-  const dedupedMap = new Map<string, ImpactNode>();
+  const dedupedMap = new Map<string, WalkedNode>();
   for (const n of allNodes) {
     const key = `${n.direction}|${n.kind}|${n.name ?? ""}|${n.file_path}|${n.line_start ?? ""}`;
     const existing = dedupedMap.get(key);
@@ -216,7 +263,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
   const byKind: Record<string, number> = {};
   for (const n of matches) byKind[n.kind] = (byKind[n.kind] ?? 0) + 1;
 
-  const result: ImpactResult = {
+  const result: ImpactResult<WalkedNode> = {
     target,
     direction,
     via: backends,
@@ -230,11 +277,55 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
     },
   };
   if (skipped.length > 0) result.skipped_backends = skipped;
+  if (directions.includes("up") && backends.includes("calls")) {
+    Object.assign(result, describeMember(db, target));
+  }
   if (matches.length === 0) {
     const warning = graphEmptyWarning(readResolutionCoverage(db));
     if (warning !== null) result.warning = warning;
   }
   return result;
+}
+
+/** What a list of callers can't show for a member of a class or interface. */
+function describeMember(
+  db: CodemapDatabase,
+  target: ImpactTarget,
+): Pick<ImpactResult, "via_base" | "possible_calls"> {
+  const files = new Set(target.matched_in);
+  const members = (
+    findDefinitions(db, [target.name]).get(target.name) ?? []
+  ).filter(({ file_path, kind }) => files.has(file_path) && isMemberKind(kind));
+  if (members.length === 0) return {};
+
+  const { replacedBy } = createClassMembers(db);
+  const bases = new Map(
+    members
+      .flatMap(({ file_path, id }) => replacedBy(file_path, id))
+      .map((base) => [base.id, base]),
+  );
+  const { count } = db
+    .query<{ count: number }>(
+      `SELECT COUNT(DISTINCT c.id) AS count
+       FROM "references" r
+       CROSS JOIN calls c ON c.file_path = r.file_path
+         AND c.line_start = r.line_start AND c.column_start = r.column_start
+       WHERE r.name = ? AND r.kind = 'member'
+         AND c.callee_symbol_id IS NULL AND c.provenance = 'ast'`,
+    )
+    .get(target.name)!;
+  return {
+    ...(bases.size > 0 && {
+      via_base: [...bases.values()].map((base) => ({
+        member: `${base.parent_name}.${base.name}`,
+        file_path: base.file_path,
+        line_start: base.line_start,
+      })),
+    }),
+    ...(count > 0 && {
+      possible_calls: { name: `*.${target.name}`, count },
+    }),
+  };
 }
 
 /**
@@ -337,7 +428,7 @@ interface WalkOpts {
 /**
  * One breadth-first walk per backend × direction, in depth then name order.
  */
-function walk(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walk(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   if (opts.backend !== "calls") return walkFileGraph(db, opts);
   return opts.direction === "up"
     ? walkCallers(db, opts)
@@ -391,10 +482,18 @@ interface Definition {
   scope_local_id: number;
   /** Stored under a member name, with its own scope as `scope_local_id`. */
   is_member: number;
+  name_column_start: number;
+  name_column_end: number;
+  signature: string;
 }
 
-const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, s.kind, s.line_start,
-              s.line_end, s.scope_local_id,
+/** `constructor(private save: () => void)` declares a property. */
+const KIND_SQL = `CASE WHEN s.kind = 'param' AND s.class_scope_id IS NOT NULL
+                THEN 'property' ELSE s.kind END`;
+
+const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, ${KIND_SQL} AS kind,
+              s.line_start, s.line_end, s.scope_local_id,
+              s.name_column_start, s.name_column_end, s.signature,
               s.kind IN ('method', 'getter', 'setter', 'property') AND EXISTS (
                 SELECT 1 FROM scopes own
                 WHERE own.file_path = s.file_path
@@ -405,13 +504,15 @@ interface CallSite {
   file_path: string;
   line_start: number;
   caller_name: string;
-  /** Null for the file's top level and for methods of class expressions. */
+  /** Null for the file's top level and for methods of an unnamed default class. */
   caller_symbol_id: number | null;
   callee_name: string;
   callee_symbol_id: number | null;
   /** Kind of the symbol the callee resolved to. */
   callee_kind: string | null;
   callee_resolution_kind: string | null;
+  /** {@link UNKNOWN_VALUE_SQL} */
+  callee_is_value: number;
   /** Not a call: the caller creates the object that holds the callee. */
   creates: number;
 }
@@ -422,7 +523,7 @@ interface Caller {
   name: string;
   file_path: string;
   symbolId: number | null;
-  creates: boolean;
+  edge: "called_by" | "called_via_base" | "created_by";
 }
 
 interface Callee {
@@ -474,6 +575,66 @@ function indexById(
   return new Map([...byName.values()].flat().map((d) => [d.id, d]));
 }
 
+/**
+ * A function, class or class field with calls named like the symbol `s`, or an
+ * export of that name. A method is not one: a bare call never reaches it.
+ */
+const offersName = (module: string): string =>
+  `(EXISTS (SELECT 1 FROM symbols m
+            WHERE m.file_path = ${module} AND m.name = s.name
+              AND (m.kind IN ('function', 'class')
+                OR m.kind = 'property' AND EXISTS (
+                  SELECT 1 FROM calls body
+                  WHERE body.file_path = m.file_path AND body.caller_name = m.name)))
+    OR EXISTS (SELECT 1 FROM exports x
+               WHERE x.file_path = ${module} AND x.name = s.name)
+    OR EXISTS (SELECT 1 FROM re_export_chains r
+               WHERE r.from_file = ${module} AND r.from_name = s.name))`;
+
+/**
+ * A parameter or constant of the calling file whose value nothing points to, so
+ * that going on by its name would be a guess: no function of that name here, no
+ * `require` or `import()` on its line, and for a constant no import of that
+ * name. A parameter stands for no import, except the one of an `import()`
+ * callback, at most two lines below it. A destructured name is a member of
+ * something, so any import from a module with that name counts for it, and it
+ * also leads on when one function in the project has it.
+ */
+const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
+  AND s.file_path = c.file_path
+  AND (s.kind = 'param'
+    -- The signature of a destructured name has no 'const'.
+    OR s.signature LIKE s.kind || ' %'
+    OR (SELECT COUNT(*) FROM symbols o WHERE o.name = s.name
+          AND o.kind IN ('function', 'method', 'class')
+          -- An abstract method has no body to go on from.
+          AND NOT (o.kind = 'method' AND o.body_line_count IS NULL)) != 1)
+  AND NOT EXISTS (
+    SELECT 1 FROM symbols here
+    WHERE here.file_path = s.file_path AND here.name = s.name
+      AND here.kind IN ('function', 'class'))
+  AND NOT EXISTS (
+    SELECT 1 FROM dynamic_imports d
+    WHERE d.file_path = s.file_path
+      AND (d.line_start BETWEEN s.line_start AND s.line_end
+        OR (s.kind != 'param'
+              OR d.line_start BETWEEN s.line_start - 2 AND s.line_start)
+          AND ${offersName("d.resolved_path")}))
+  AND (s.kind = 'param' OR NOT EXISTS (
+    SELECT 1 FROM imports i
+    WHERE i.file_path = s.file_path
+      AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
+        -- A require can end lines below the name, and has no import_specifiers.
+        OR (i.kind = 'require' AND s.signature NOT LIKE s.kind || ' %'
+          OR EXISTS (
+            SELECT 1 FROM import_specifiers p
+            WHERE p.import_id = i.id AND p.is_type_only = 0
+              AND (p.kind = 'namespace'
+                -- A destructured name may be a member of what an import returns.
+                OR s.signature NOT LIKE s.kind || ' %'
+                OR s.name IN (p.imported_name, p.local_name))))
+          AND ${offersName("i.resolved_path")})))`;
+
 /** Calls and `creates` links whose `column` is one of `values`. */
 function findCallSites(
   db: CodemapDatabase,
@@ -486,7 +647,8 @@ function findCallSites(
       `SELECT c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind,
               COALESCE(c.provenance = 'creates', 0) AS creates,
-              s.kind AS callee_kind
+              ${KIND_SQL} AS callee_kind,
+              COALESCE(${UNKNOWN_VALUE_SQL}, 0) AS callee_is_value
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
        LEFT JOIN symbols s ON s.id = c.callee_symbol_id
@@ -503,13 +665,33 @@ function isAnotherCallable(kind: string | null): boolean {
   return kind === "function" || kind === "class";
 }
 
-/** Imported from somewhere the index can't follow, a package for example. */
+/** A call that resolved to one of these leads there and nowhere else. */
+function isDefinition(kind: string | null): boolean {
+  return isAnotherCallable(kind) || isMemberKind(kind);
+}
+
+/** Written `this.name` or `super.name`, never the bare name. */
+function isMemberKind(kind: string | null): boolean {
+  return (
+    kind === "method" ||
+    kind === "getter" ||
+    kind === "setter" ||
+    kind === "property"
+  );
+}
+
+/** Imported from somewhere the index can't follow, a build for example. */
 function isUnfollowedImport(call: CallSite): boolean {
   const kind = call.callee_resolution_kind;
   return (
     call.callee_symbol_id === null &&
     (kind === "imported" || kind === "re-exported")
   );
+}
+
+/** Calls a name that was imported from a library, so nothing in the project. */
+function isLibraryCall(call: CallSite): boolean {
+  return call.callee_resolution_kind === "library";
 }
 
 /** A bare name rarely means a member, so members count only among themselves. */
@@ -526,16 +708,30 @@ function isShared(definitions: Definition[]): boolean {
   return places.size > 1;
 }
 
-function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
-  const targets = namesakes.filter((definition) =>
+  const inTargetFiles = namesakes.filter((definition) =>
     targetFiles.has(definition.file_path),
   );
+  const required = new Set(
+    findCallSites(db, "callee_name", [targetName])
+      .filter(isLibraryCall)
+      .map((call) => call.callee_symbol_id),
+  );
+  // A parameter, or a constant that holds something from a library, is only
+  // meant when nothing else has the name.
+  const isOwn = ({ id, kind }: Definition): boolean =>
+    kind !== "param" && !required.has(id);
+  const own = inTargetFiles.filter(isOwn);
+  const targets = own.length > 0 ? own : inTargetFiles;
   const targetIds = new Set(targets.map((definition) => definition.id));
+  const isDefined = namesakes.some(isOwn);
+  const { replacedBy } = createClassMembers(db);
   const hop = (frontier: Caller[], depth: number): Caller[] => {
     const ids = new Set<number>();
+    const members: Definition[] = [];
     /** Names whose unresolved calls count from every file. */
     const anywhere = new Set<string>();
     /** `name\0file` for names whose unresolved calls count from that file only. */
@@ -547,6 +743,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       names.add(targetName);
       importable.add(targetName);
       for (const definition of targets) ids.add(definition.id);
+      members.push(...targets);
       if (!opts.scoped || !isShared(namesakes)) anywhere.add(targetName);
       else for (const file of targetFiles) inFile.add(`${targetName}\0${file}`);
     } else {
@@ -563,6 +760,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
         for (const definition of definitions.get(name) ?? []) {
           if (own && definitionNode(own) === definitionNode(definition)) {
             ids.add(definition.id);
+            members.push(definition);
           }
         }
         if (!own?.is_member) importable.add(name);
@@ -572,14 +770,28 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       }
     }
 
-    const calls = findCallSites(db, "callee_name", names).concat(
-      findCallSites(db, "callee_symbol_id", ids),
+    const baseIds = new Set(
+      members
+        .filter(({ kind }) => isMemberKind(kind))
+        .flatMap(({ file_path, id }) => replacedBy(file_path, id))
+        .map((base) => base.id),
     );
+    const calls = [
+      ...findCallSites(db, "callee_name", names),
+      ...findCallSites(db, "callee_symbol_id", ids),
+      ...findCallSites(db, "callee_symbol_id", baseIds),
+    ];
     const callers = new Map<string, Caller>();
     for (const call of calls) {
+      const id = call.callee_symbol_id;
+      const isDirect = id !== null && ids.has(id);
+      const isViaBase = id !== null && !isDirect && baseIds.has(id);
       const isCalled =
-        (call.callee_symbol_id !== null && ids.has(call.callee_symbol_id)) ||
+        isDirect ||
+        isViaBase ||
         (!call.creates &&
+          !(isDefined && isLibraryCall(call)) &&
+          !call.callee_is_value &&
           !isAnotherCallable(call.callee_kind) &&
           (anywhere.has(call.callee_name) ||
             inFile.has(`${call.callee_name}\0${call.file_path}`) ||
@@ -587,30 +799,36 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       if (!isCalled) continue;
       const { caller_name: name, caller_symbol_id: symbolId, file_path } = call;
       if (symbolId !== null && targetIds.has(symbolId)) continue;
-      const caller = {
+      const caller: Caller = {
         node: `${file_path}\0${symbolId ?? name}`,
         name,
         file_path,
         symbolId,
-        creates: call.creates === 1,
+        edge: call.creates
+          ? "created_by"
+          : isViaBase
+            ? "called_via_base"
+            : "called_by",
       };
-      if (caller.creates && callers.has(caller.node)) continue;
+      if (caller.edge !== "called_by" && callers.has(caller.node)) continue;
       callers.set(caller.node, caller);
     }
     return [...callers.values()].sort(
       (a, b) =>
+        Number(a.edge === "called_via_base") -
+          Number(b.edge === "called_via_base") ||
         a.name.localeCompare(b.name) ||
         a.file_path.localeCompare(b.file_path) ||
         (a.symbolId ?? 0) - (b.symbolId ?? 0),
     );
   };
 
-  const seed = {
+  const seed: Caller = {
     node: "",
     name: targetName,
     file_path: "",
     symbolId: null,
-    creates: false,
+    edge: "called_by",
   };
   const rows = breadthFirst(
     { nodes: [seed], visited: [] },
@@ -625,26 +843,37 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     ),
   );
   return rows.map((row) => {
-    const node: ImpactNode = {
+    const node: WalkedNode = {
       depth: row.depth,
       direction: "up",
-      edge: row.creates ? "created_by" : "called_by",
+      edge: row.edge,
       kind: "symbol",
       name: row.name,
       file_path: row.file_path,
     };
     const definition = byId.get(row.symbolId);
-    if (definition !== undefined) node.line_start = definition.line_start;
+    if (definition !== undefined) {
+      node.line_start = definition.line_start;
+      node.symbolId = definition.id;
+    }
     return node;
   });
 }
 
 function definitionNode(definition: Definition): string {
-  const { file_path, scope_local_id, parent_name, name } = definition;
-  return `${file_path}\0${scope_local_id}\0${parent_name ?? ""}\0${name}`;
+  const { file_path, scope_local_id, parent_name } = definition;
+  const { name, isStatic, isPrivate } = memberNameOf(definition);
+  return [
+    file_path,
+    scope_local_id,
+    parent_name ?? "",
+    isStatic,
+    isPrivate,
+    name,
+  ].join("\0");
 }
 
-function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const targets = (
@@ -708,7 +937,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     // A resolved alias or `ns.fn` names a symbol that the written name does not.
     const unknownIds = calls.flatMap(({ callee_symbol_id, callee_kind }) =>
       callee_symbol_id !== null &&
-      isAnotherCallable(callee_kind) &&
+      isDefinition(callee_kind) &&
       !byId.has(callee_symbol_id)
         ? [callee_symbol_id]
         : [],
@@ -741,9 +970,21 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       let byName = false;
       if (
         callee_symbol_id !== null &&
-        (call.creates || isAnotherCallable(call.callee_kind))
+        (call.creates || isDefinition(call.callee_kind))
       ) {
         definition = byId.get(callee_symbol_id);
+      } else if (call.callee_is_value || isLibraryCall(call)) {
+        // Listed under a node of its own, so the walk ends here without
+        // hiding the same name where another call can be followed.
+        return {
+          node: isLibraryCall(call)
+            ? `library\0${name}`
+            : `${file_path}\0${callee_symbol_id}`,
+          name,
+          file_path,
+          byName: false,
+          created: false,
+        };
       } else {
         const named = callables.get(name);
         const local = named?.byFile.get(file_path);
@@ -754,7 +995,10 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       }
       return {
         node: definition === undefined ? name : definitionNode(definition),
-        name,
+        name:
+          definition !== undefined && isMemberKind(call.callee_kind)
+            ? definition.name
+            : name,
         file_path,
         definition,
         byName,
@@ -787,6 +1031,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     ...(definition?.file_path === file_path && {
       line_start: definition.line_start,
     }),
+    symbolId: definition?.id,
   }));
 }
 

@@ -296,9 +296,9 @@ describe("formatSarif", () => {
 
 describe("formatCodeClimate", () => {
   it("emits [] for empty rows", () => {
-    expect(
-      formatCodeClimate({ rows: [], recipeId: "boundary-violations" }),
-    ).toBe("[]");
+    expect(formatCodeClimate({ rows: [], recipeId: "rule-violations" })).toBe(
+      "[]",
+    );
   });
 
   it("emits one issue per locatable row with flat minor severity", () => {
@@ -310,12 +310,12 @@ describe("formatCodeClimate", () => {
           rule_name: "ui-cant-touch-server",
         },
       ],
-      recipeId: "boundary-violations",
+      recipeId: "rule-violations",
     });
     const issues = JSON.parse(out);
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({
-      check_name: "boundary-violations",
+      check_name: "rule-violations",
       severity: "minor",
       location: {
         path: "src/ui/App.tsx",
@@ -325,10 +325,10 @@ describe("formatCodeClimate", () => {
     });
     expect(issues[0].fingerprint).toBe(
       buildCodeClimateFingerprint(
-        "boundary-violations",
+        "rule-violations",
         "src/ui/App.tsx",
         3,
-        "boundary-violations",
+        "rule-violations",
         "rule_name=ui-cant-touch-server",
       ),
     );
@@ -401,7 +401,7 @@ describe("formatCodeClimate", () => {
           rule_name: "ui-cant-touch-server",
         },
       ],
-      recipeId: "boundary-violations",
+      recipeId: "rule-violations",
     });
     const issues = JSON.parse(out);
     expect(issues[0].location.lines.begin).toBe(1);
@@ -428,10 +428,10 @@ describe("formatCodeClimate", () => {
       rule_name: "rule-b",
     };
     const fpA = JSON.parse(
-      formatCodeClimate({ rows: [rowA], recipeId: "boundary-violations" }),
+      formatCodeClimate({ rows: [rowA], recipeId: "rule-violations" }),
     )[0].fingerprint;
     const fpB = JSON.parse(
-      formatCodeClimate({ rows: [rowB], recipeId: "boundary-violations" }),
+      formatCodeClimate({ rows: [rowB], recipeId: "rule-violations" }),
     )[0].fingerprint;
     expect(fpA).not.toBe(fpB);
   });

@@ -1,0 +1,14 @@
+[
+  {
+    "package": "@codemap-fixture/unresolved-orphan",
+    "name": null,
+    "files": 1,
+    "type_only_files": 0
+  },
+  {
+    "package": "vitest",
+    "name": null,
+    "files": 1,
+    "type_only_files": 0
+  }
+]

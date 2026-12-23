@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
+import { createOwnPackages } from "../own-packages";
 import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
@@ -20,7 +21,7 @@ import { createTsconfigReader } from "../tsconfig";
  * count as `not_indexed`.
  *
  * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
- * aliases, and package self-references count as unresolved. Other bare
+ * aliases, and the project's own packages count as unresolved. Other bare
  * specifiers count as external. Aliases are the `paths` of the configured
  * tsconfig, or of every tsconfig above the importing file.
  *
@@ -63,12 +64,6 @@ export interface ResolutionCoverageContext {
 /** `meta` key holding the JSON snapshot written at the end of every index run. */
 export const RESOLUTION_COVERAGE_META_KEY = "resolution_coverage";
 
-/** MCP content-block prefix for out-of-band graph warnings (array payloads). */
-export const GRAPH_WARNING_MCP_PREFIX = "@codemap/graph_warning\n";
-
-/** MCP content-block prefix for general warnings that are not about the graph. */
-export const WARNING_MCP_PREFIX = "@codemap/warning\n";
-
 /** How many unresolved specifiers the summary retains. */
 export const TOP_UNRESOLVED_LIMIT = 5;
 
@@ -87,6 +82,7 @@ export const GRAPH_UNRESOLVED_MIN_LOCAL_SPECIFIERS = 5;
 interface SpecifierClassifierContext {
   packageName: string | null;
   isAlias: (source: string) => boolean;
+  isOwnPackage: (source: string) => boolean;
 }
 
 /**
@@ -98,20 +94,10 @@ export function computeResolutionCoverage(
   db: CodemapDatabase,
   opts: ResolutionCoverageContext = {},
 ): ResolutionCoverage {
-  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
-  const tsconfigPath =
-    opts.tsconfigPath === undefined
-      ? optionalRuntimeTsconfig()
-      : opts.tsconfigPath;
-  const packageName = root === null ? null : readPackageName(root);
-  const tsconfigs = createTsconfigReader(tsconfigPath);
+  const isExternal = createExternalImportCheck(opts);
 
   const rows = db
-    .query<
-      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & {
-        indexed: number;
-      }
-    >(
+    .query<ImportTarget & { indexed: number }>(
       `SELECT i.file_path AS file_path, i.source AS source,
               i.resolved_path AS resolved_path,
               CASE WHEN f.path IS NULL THEN 0 ELSE 1 END AS indexed
@@ -128,31 +114,17 @@ export function computeResolutionCoverage(
   const notIndexedBySpecifier = new Map<string, number>();
 
   for (const row of rows) {
-    if (row.resolved_path !== null) {
-      if (isDependencyInstallPath(row.resolved_path)) {
-        external++;
-      } else if (row.indexed === 1) {
-        resolved++;
-      } else {
-        notIndexed++;
-        increment(notIndexedBySpecifier, row.source);
-      }
-      continue;
-    }
-    const isExternal =
-      root !== null && isStylesheet(row.file_path)
-        ? isExternalCssImport(row.source, join(root, row.file_path))
-        : isExternalImportSpecifier(row.source, {
-            packageName,
-            isAlias: (source) =>
-              tsconfigs.isAlias(join(root ?? "", row.file_path), source),
-          });
-    if (isExternal) {
+    if (isExternal(row)) {
       external++;
-      continue;
+    } else if (row.resolved_path === null) {
+      unresolved++;
+      increment(unresolvedBySpecifier, row.source);
+    } else if (row.indexed === 1) {
+      resolved++;
+    } else {
+      notIndexed++;
+      increment(notIndexedBySpecifier, row.source);
     }
-    unresolved++;
-    increment(unresolvedBySpecifier, row.source);
   }
 
   const local = resolved + unresolved + notIndexed;
@@ -166,16 +138,54 @@ export function computeResolutionCoverage(
       local === 0
         ? 0
         : Math.round(((unresolved + notIndexed) / local) * 1000) / 1000,
-    top_unresolved: topSpecifiers(unresolvedBySpecifier),
-    top_not_indexed: topSpecifiers(notIndexedBySpecifier),
+    top_unresolved: topCounts(unresolvedBySpecifier),
+    top_not_indexed: topCounts(notIndexedBySpecifier),
   };
+}
+
+type ImportTarget = Pick<ImportRow, "file_path" | "source" | "resolved_path">;
+
+/** Tells whether an import counts as external, by the rules above. */
+export function createExternalImportCheck(
+  opts: ResolutionCoverageContext = {},
+): (row: ImportTarget) => boolean {
+  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
+  const tsconfigPath =
+    opts.tsconfigPath === undefined
+      ? optionalRuntimeTsconfig()
+      : opts.tsconfigPath;
+  const packageName = root === null ? null : readPackageName(root);
+  const tsconfigs = createTsconfigReader(tsconfigPath);
+  const ownPackages = root === null ? undefined : createOwnPackages(root);
+
+  return ({ file_path, source, resolved_path }) => {
+    if (resolved_path !== null) return isDependencyInstallPath(resolved_path);
+    return root !== null && isStylesheet(file_path)
+      ? isExternalCssImport(source, join(root, file_path))
+      : isExternalImportSpecifier(source, {
+          packageName,
+          isAlias: (specifier) =>
+            tsconfigs.isAlias(join(root ?? "", file_path), specifier),
+          isOwnPackage: (specifier) =>
+            ownPackages?.packageOfImport(file_path, specifier) !== undefined,
+        });
+  };
+}
+
+/** The most frequent specifiers, `count` desc then `specifier` asc. */
+export function topSpecifiers(
+  specifiers: Iterable<string>,
+): UnresolvedSpecifier[] {
+  const counts = new Map<string, number>();
+  for (const specifier of specifiers) increment(counts, specifier);
+  return topCounts(counts);
 }
 
 function increment(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
-function topSpecifiers(counts: Map<string, number>): UnresolvedSpecifier[] {
+function topCounts(counts: Map<string, number>): UnresolvedSpecifier[] {
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, TOP_UNRESOLVED_LIMIT)
@@ -327,7 +337,7 @@ export function isExternalImportSpecifier(
   if (name !== null && (source === name || source.startsWith(`${name}/`))) {
     return false;
   }
-  return true;
+  return !context.isOwnPackage(source);
 }
 
 function isExternalCssImport(source: string, importerPath: string): boolean {

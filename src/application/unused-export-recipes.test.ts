@@ -48,10 +48,7 @@ type Used = [N.ViaNamespace, Alias, Star, Named, B.ViaBarrelNamespace];`,
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it.each([
-    ["unimported-exports", "name"],
-    ["unused-type-members", "owner_type"],
-  ])(
+  it.each([["unimported-exports", "name"]])(
     "%s reports only exports without a resolved consumer",
     (recipe, nameKey) => {
       const rows: Record<string, string>[] = JSON.parse(

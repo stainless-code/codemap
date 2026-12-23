@@ -73,7 +73,9 @@ function runRecipe(
   pathPrefix: string,
   rowLimit: number,
 ): RecipeRow[] {
-  return db.query<RecipeRow>(recipeSql()).all(minTokens, pathPrefix, rowLimit);
+  return db
+    .query<RecipeRow>(recipeSql())
+    .all(minTokens, pathPrefix, rowLimit, 0);
 }
 
 function sqlIsMarker(db: CodemapDatabase, token: string): boolean {
@@ -275,6 +277,44 @@ describe("clone-hotspots recipe SQL", () => {
           shared_with_files: 1,
         },
       ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("drops a file whose only other copy is in a test", () => {
+    const { db } = recipeDb();
+    try {
+      const paths = ["src/a.ts", "src/a.test.ts", "lib/b.ts", "src/c.ts"];
+      seedFiles(db, paths);
+      for (const path of paths) seedStream(db, path, codeStream(100));
+      insertCloneGroups(db, [
+        { id: 1, mode: "strict", token_length: 50, instance_count: 2 },
+        { id: 2, mode: "strict", token_length: 40, instance_count: 2 },
+      ]);
+      const at = (group_id: number, file_path: string, length: number) => ({
+        group_id,
+        file_path,
+        line_start: 1,
+        line_end: length,
+        token_start: 0,
+        token_length: length,
+      });
+      insertCloneInstances(db, [
+        at(1, "src/a.ts", 50),
+        at(1, "src/a.test.ts", 50),
+        at(2, "lib/b.ts", 40),
+        at(2, "src/c.ts", 40),
+      ]);
+      const files = (prefix: string, tests: number) =>
+        db
+          .query<RecipeRow>(recipeSql())
+          .all(40, prefix, 20, tests)
+          .map((r) => r.file_path);
+      expect(files("", 0)).toEqual(["lib/b.ts", "src/c.ts"]);
+      expect(files("", 1)).toHaveLength(4);
+      // The other copy lies outside the prefix and still counts.
+      expect(files("src/", 0)).toEqual(["src/c.ts"]);
     } finally {
       db.close();
     }

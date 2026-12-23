@@ -1,5 +1,6 @@
 /**
- * Calls are deduped by lexical scope ID, callee name, and call kind per file.
+ * Every call site gets a row. A receiver that is a result is named by its last
+ * call (`get().then`, `new Foo().run`), any other expression is `*`.
  * The CallExpression handler is chained with hook detection in
  * `componentsExtractor`.
  *
@@ -32,12 +33,46 @@ function argsCount(
   return args.length;
 }
 
-function calleeFromNode(callee: Expression): {
+/** `x!`, `(x)` and `(a?.b)` name what they wrap. */
+function unwrap(node: Expression): Expression {
+  let cursor = node;
+  while (
+    cursor.type === "TSNonNullExpression" ||
+    cursor.type === "ParenthesizedExpression" ||
+    cursor.type === "ChainExpression"
+  ) {
+    cursor = cursor.expression as Expression;
+  }
+  return cursor;
+}
+
+function receiverName(node: Expression): string {
+  if (node.type === "Identifier") return node.name;
+  if (node.type === "ThisExpression") return "this";
+  if (node.type === "Super") return "super";
+  if (node.type === "NewExpression") {
+    return node.callee.type === "Identifier"
+      ? `new ${node.callee.name}()`
+      : "new *()";
+  }
+  if (node.type === "CallExpression") {
+    const callee = unwrap(node.callee);
+    if (callee.type === "Identifier") return `${callee.name}()`;
+    if (callee.type === "MemberExpression" && !callee.computed) {
+      return `${callee.property.name}()`;
+    }
+    return "*()";
+  }
+  return "*";
+}
+
+function calleeFromNode(expression: Expression): {
   calleeName: string | null;
   tokenStart: number | undefined;
   tokenEnd: number | undefined;
   isMethodCall: boolean;
 } {
+  const callee = unwrap(expression);
   let calleeName: string | null = null;
   let tokenStart: number | undefined;
   let tokenEnd: number | undefined;
@@ -54,22 +89,17 @@ function calleeFromNode(callee: Expression): {
   ) {
     isMethodCall = true;
     const segments: string[] = [callee.property.name];
-    let cursor: Expression = callee.object;
+    let cursor = unwrap(callee.object);
     while (
-      cursor?.type === "MemberExpression" &&
+      cursor.type === "MemberExpression" &&
       !cursor.computed &&
       cursor.property?.name
     ) {
       segments.unshift(cursor.property.name);
-      cursor = cursor.object;
+      cursor = unwrap(cursor.object);
     }
-    if (cursor?.type === "Identifier") {
-      segments.unshift(cursor.name);
-      calleeName = segments.join(".");
-    } else if (cursor?.type === "ThisExpression") {
-      segments.unshift("this");
-      calleeName = segments.join(".");
-    }
+    segments.unshift(receiverName(cursor));
+    calleeName = segments.join(".");
     tokenStart = callee.property.start;
     tokenEnd = callee.property.end;
   }
@@ -95,7 +125,6 @@ export const callsExtractor: TierExtractor = {
   tierId: "calls",
   register(visitor, ctx) {
     const { scopes, calls, relPath, lineMap } = ctx;
-    const seenCalls = new Set<string>();
     const anonymousExpressions = new WeakSet<object>();
     const jsDocComments = buildJsDocIndex(ctx.comments);
 
@@ -108,31 +137,29 @@ export const callsExtractor: TierExtractor = {
       const { calleeName, tokenStart, tokenEnd, isMethodCall } =
         calleeFromNode(callee);
       if (calleeName && tokenStart !== undefined && tokenEnd !== undefined) {
-        const callKind = isConstructorCall ? "new" : "call";
-        const key = `${scopes.currentLocalId()}>>${calleeName}>>${callKind}`;
-        if (!seenCalls.has(key)) {
-          seenCalls.add(key);
-          const caller = scopes.currentCallerName();
-          const callerScope = scopes.currentScope() || "<module>";
-          const lineStart = offsetToLine(lineMap, tokenStart);
-          const lineStartOffset = lineMap[lineStart - 1]!;
-          calls.push({
-            file_path: relPath,
-            caller_name: caller,
-            caller_scope: callerScope,
-            callee_name: calleeName,
-            line_start: lineStart,
-            column_start: tokenStart - lineStartOffset,
-            column_end: tokenEnd - lineStartOffset,
-            args_count: argsCount(args),
-            is_method_call: isMethodCall ? 1 : 0,
-            is_constructor_call: isConstructorCall ? 1 : 0,
-            is_optional_chain: isOptionalChain(node, callee) ? 1 : 0,
-            is_optional_member: isOptionalMember(callee) ? 1 : 0,
-            provenance: "ast",
-            caller_symbol_index: scopes.currentCallerSymbol(),
-          });
-        }
+        const caller = scopes.currentCallerName();
+        const callerScope = scopes.currentScope() || "<module>";
+        const lineStart = offsetToLine(lineMap, tokenStart);
+        const lineStartOffset = lineMap[lineStart - 1]!;
+        calls.push({
+          file_path: relPath,
+          caller_name: caller,
+          caller_scope: callerScope,
+          callee_name: calleeName,
+          line_start: lineStart,
+          column_start: tokenStart - lineStartOffset,
+          column_end: tokenEnd - lineStartOffset,
+          args_count: argsCount(args),
+          is_method_call: isMethodCall ? 1 : 0,
+          is_constructor_call: isConstructorCall ? 1 : 0,
+          is_optional_chain: isOptionalChain(node, callee) ? 1 : 0,
+          is_optional_member: isOptionalMember(callee) ? 1 : 0,
+          provenance: "ast",
+          caller_symbol_index: scopes.currentCallerSymbol(),
+          this_class: /^(this|super)\./.test(calleeName)
+            ? ctx.thisClass.current()
+            : undefined,
+        });
       }
     };
 

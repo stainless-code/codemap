@@ -99,9 +99,7 @@ export async function readFreshLookup<T>(
       return withCompleteIndex(label, () => read(null));
     }
     if (autoIndex) return readPreparedQuery(read, { label, scope });
-    return withCompleteIndex(label, () =>
-      read(existsSync(databasePath) ? readCheckedFreshness() : null),
-    );
+    return withCompleteIndex(label, () => read(readCheckedFreshness()));
   });
 }
 

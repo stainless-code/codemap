@@ -249,7 +249,7 @@ interface FileAnchorSelection {
   /**
    * Exact paths absent from disk, kept with the value as supplied: the
    * persisted index can still hold their edges (a file deleted after the last
-   * index), and `affected-tests` reads those edges.
+   * index), and `codemap affected` reads those edges.
    */
   missing: { value: string; relPath: string }[];
 }
@@ -424,7 +424,7 @@ function filePlanTables(anchors: FileAnchorSelection): string[] {
 /**
  * Re-admit a supplied path that is gone from disk but still in the index. Its
  * edges are what the recipe walks, so dropping the seed would under-cover the
- * run `affected-tests` answers from those same persisted rows.
+ * run `codemap affected` answers from those same persisted rows.
  */
 function keepPersistedSeeds(
   db: CodemapDatabase,
@@ -708,8 +708,8 @@ function buildSymbolPlan(
       const depth = planDepth(plan, params);
       if (scope === "calls") {
         for (const file of callClosureFiles(db, names, depth)) files.add(file);
-        // `symbol-neighborhood` also reports one-hop file dependencies of the
-        // declaring files; the call walk does not cover those.
+        // The scope also covers one-hop file dependencies of the declaring
+        // files; the call walk does not reach those.
         addIndexNeighbours(db, files, [...declarations]);
       } else if (scope === "ancestors" || scope === "descendants") {
         for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {
@@ -720,6 +720,9 @@ function buildSymbolPlan(
         // tables already list every file that mentions it, so hopping from
         // those too would only pull in unrelated neighbours of call sites.
         addIndexNeighbours(db, files, [...declarations]);
+      }
+      if (sql !== undefined && readsTable(sql, "calls")) {
+        addMemberCallSources(db, files, names);
       }
       return {
         anchor: "symbol",
@@ -821,6 +824,7 @@ function symbolPlanTables(
     if (scope === "calls") tables.add("calls");
     tables.add("dependencies");
   }
+  if (tables.has("calls")) tables.add("call_sources");
   return [...tables];
 }
 
@@ -992,9 +996,26 @@ function namePredicatesAreExact(sql: string): boolean {
   const sources = [{ table: "symbols", column: "name" }, ...NAME_KEYED_SOURCES];
   for (const source of sources) {
     if (!readsTable(sql, source.table)) continue;
-    if (!namePredicateIsExact(sql, source.column)) return false;
+    const predicates =
+      "dotted" in source ? withoutDottedSuffix(sql, source.column) : sql;
+    if (!namePredicateIsExact(predicates, source.column)) return false;
   }
   return true;
+}
+
+/**
+ * `substr(column, -length(x) - 1) = '.' || x` matches the names that end in
+ * `.x`, which the lookup for dotted names already reads.
+ */
+function withoutDottedSuffix(sql: string, column: string): string {
+  const name = String.raw`(?:\w+\.)?\w+`;
+  return sql.replace(
+    new RegExp(
+      String.raw`substr\(\s*(?:\w+\.)?${column}\s*,\s*-length\((${name})\)\s*-\s*1\s*\)\s*=\s*'\.'\s*\|\|\s*\1(?![\w.])`,
+      "gi",
+    ),
+    "0",
+  );
 }
 
 /**
@@ -1176,7 +1197,7 @@ function addIndexNeighbours(
 
 /**
  * Reverse `dependencies` closure: every file that transitively imports one of
- * `seeds`, within `depth` hops — the walk `affected-tests` performs. Breadth
+ * `seeds`, within `depth` hops — the walk `codemap affected` performs. Breadth
  * first in JS (one `IN` query per level) rather than a recursive CTE. It keeps
  * each file once; the recipe's SQL keeps one row per file and depth. Both reach
  * the same files within the depth cap. Returns each file's shortest depth.
@@ -1216,6 +1237,33 @@ export function reverseDependencyClosure(
     frontier = next;
   }
   return seen;
+}
+
+/**
+ * Files that decide where calls of members called `names` lead: the types and
+ * base classes on the way. Without them a partial index can't tie the call.
+ */
+function addMemberCallSources(
+  db: CodemapDatabase,
+  files: Set<string>,
+  names: Iterable<string>,
+): void {
+  for (const { path } of db
+    .query<{ path: string }>(
+      `WITH callers(file_path) AS (
+         SELECT DISTINCT c.file_path
+         FROM json_each(?) wanted
+         CROSS JOIN symbols m ON m.name = wanted.value AND m.class_scope_id IS NOT NULL
+         CROSS JOIN calls c ON c.callee_symbol_id = m.id
+       )
+       SELECT source_path AS path FROM callers JOIN call_sources USING (file_path)
+       UNION
+       SELECT resolved_path FROM callers JOIN imports USING (file_path)
+       WHERE resolved_path IS NOT NULL`,
+    )
+    .all(JSON.stringify([...names]))) {
+    files.add(path);
+  }
 }
 
 /** Files declaring `names`, and the names first discovered by this call. */
@@ -1271,9 +1319,19 @@ function callClosureFiles(
            UNION
            SELECT DISTINCT caller_name AS name, file_path FROM calls
              WHERE callee_name IN (${placeholders})
-               AND ${CALL_GRAPH_SQL}`,
+               AND ${CALL_GRAPH_SQL}
+           UNION
+           SELECT DISTINCT m.name, c.file_path FROM calls c
+             JOIN symbols m ON m.id = c.callee_symbol_id
+             WHERE c.caller_name IN (${placeholders})
+               AND m.class_scope_id IS NOT NULL
+           UNION
+           SELECT DISTINCT c.caller_name, c.file_path FROM symbols m
+             JOIN calls c ON c.callee_symbol_id = m.id
+             WHERE m.name IN (${placeholders})
+               AND m.class_scope_id IS NOT NULL`,
         )
-        .all(...chunk, ...chunk);
+        .all(...chunk, ...chunk, ...chunk, ...chunk);
       for (const row of rows) {
         discovered.push(row.name);
         files.add(row.file_path);
@@ -1281,6 +1339,7 @@ function callClosureFiles(
     }
     frontier = collectSymbolFiles(db, discovered, seen, files);
   }
+  addMemberCallSources(db, files, seen);
   return files;
 }
 
@@ -2141,7 +2200,7 @@ function workspaceExportTarget(
 
 /**
  * Reverse closure without an index: repeat the importer prefilter and resolver
- * confirmation one hop at a time, to `depth` hops — the walk `affected-tests`
+ * confirmation one hop at a time, to `depth` hops — the walk `codemap affected`
  * performs on `dependencies`. Mirrors {@link reverseDependencyClosure}: the
  * seeds are depth 0, and every importer of a reached file is one hop further.
  * Repeating is what follows barrel files: a barrel imports the anchor, and the

@@ -6,6 +6,7 @@
     "rule_name": "no-console-debug",
     "kind": "banned-call",
     "matched_value": "console.debug",
+    "matched_via": null,
     "message": null,
     "reason": "banned_call_match",
     "evidence_json": "[{\"rule_name\":\"no-console-debug\",\"kind\":\"banned-call\",\"callee_glob\":\"console.debug\",\"matched_value\":\"console.debug\"}]"
@@ -17,6 +18,7 @@
     "rule_name": "components-no-date-util",
     "kind": "banned-import",
     "matched_value": "../../utils/date",
+    "matched_via": "import",
     "message": "Use the shared clock instead of the date util.",
     "reason": "banned_import_match",
     "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\",\"matched_via\":\"import\"}]"
@@ -28,8 +30,21 @@
     "rule_name": "components-no-date-util",
     "kind": "banned-import",
     "matched_value": "../../utils/date",
+    "matched_via": "import",
     "message": "Use the shared clock instead of the date util.",
     "reason": "banned_import_match",
     "evidence_json": "[{\"rule_name\":\"components-no-date-util\",\"kind\":\"banned-import\",\"source_glob\":\"*utils/date*\",\"matched_value\":\"../../utils/date\",\"matched_via\":\"import\"}]"
+  },
+  {
+    "file_path": "src/components/shop/ApiBridge.tsx",
+    "line": 1,
+    "line_start": 1,
+    "rule_name": "ui-no-api",
+    "kind": "boundary",
+    "matched_value": "src/api/client.ts",
+    "matched_via": "import",
+    "message": "src/components/** must not import src/api/**",
+    "reason": "boundary_deny_match",
+    "evidence_json": "[{\"rule_name\":\"ui-no-api\",\"kind\":\"boundary\",\"from_glob\":\"src/components/**\",\"to_glob\":\"src/api/**\",\"matched_value\":\"src/api/client.ts\",\"matched_via\":\"import\"}]"
   }
 ]

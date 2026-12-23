@@ -44,6 +44,16 @@ export interface RenameSource {
     line: number,
     column: number,
   ) => "parameter-property" | "global" | undefined;
+  /**
+   * The block that alone sees the `let`, `const`, class or function declared at
+   * this place. The index has no scope for a block.
+   */
+  blockOf: (line: number, column: number) => TextRange | undefined;
+}
+
+export interface TextRange {
+  start: number;
+  end: number;
 }
 
 const PARSED_EXTENSIONS = /\.[cm]?[jt]sx?$/;
@@ -62,6 +72,28 @@ function parseProgram(file: string, text: string) {
   return jsx.errors.length === 0 ? jsx : plain;
 }
 
+const BLOCKS = new Set([
+  "BlockStatement",
+  "StaticBlock",
+  "SwitchStatement",
+  // `for (let i = 0; …)`: the index has a scope for `for of` and `for in` only.
+  "ForStatement",
+]);
+
+const MODULE_STATEMENTS = new Set([
+  "ImportDeclaration",
+  "ExportNamedDeclaration",
+  "ExportDefaultDeclaration",
+  "ExportAllDeclaration",
+  "TSExportAssignment",
+  "TSImportEqualsDeclaration",
+]);
+
+/** Whether a file has its own scope. `export {}` is enough, and has no row. */
+export function isModuleSource({ program }: RenameSource): boolean {
+  return program.body.some((node) => MODULE_STATEMENTS.has(node.type));
+}
+
 export function parseSource(
   file: string,
   text: string,
@@ -71,6 +103,18 @@ export function parseSource(
   const lineMap = buildLineMap(text);
   const offsetOf = (line: number, column: number) =>
     (lineMap[line - 1] ?? 0) + column;
+  /** From the program down to the innermost node at `offset`. */
+  const pathTo = (offset: number) => {
+    const path: AstNode[] = [];
+    let node: AstNode | undefined = isAstNode(program) ? program : undefined;
+    while (node) {
+      path.push(node);
+      node = childNodes(node).find(
+        (child) => child.start <= offset && offset < child.end,
+      );
+    }
+    return path;
+  };
   return {
     text,
     program,
@@ -80,8 +124,7 @@ export function parseSource(
     offsetOf,
     declarationContext(line, column) {
       const offset = offsetOf(line, column);
-      let node: AstNode | undefined = isAstNode(program) ? program : undefined;
-      while (node) {
+      for (const node of pathTo(offset)) {
         if (
           node.type === "TSParameterProperty" &&
           isAstNode(node.parameter) &&
@@ -92,11 +135,16 @@ export function parseSource(
         if (node.type === "TSModuleDeclaration" && node.kind === "global") {
           return "global";
         }
-        node = childNodes(node).find(
-          (child) => child.start <= offset && offset < child.end,
-        );
       }
       return undefined;
+    },
+    blockOf(line, column) {
+      const path = pathTo(offsetOf(line, column));
+      if (
+        path.some((n) => n.type === "VariableDeclaration" && n.kind === "var")
+      )
+        return undefined;
+      return path.findLast((n) => BLOCKS.has(n.type));
     },
   };
 }

@@ -161,90 +161,6 @@ async function recipeRows(
 }
 
 describe("recipe edit rows match source text", () => {
-  it("add-jsdoc-deprecated emits exact declaration lines for all function forms", async () => {
-    const root = project("jsdoc-rows");
-    const source = [
-      "export function exportedOk() { return 1; }",
-      "function notExported() { return 2; }",
-      "async function laterAsync() { return 3; }",
-      "export { laterAsync };",
-      "export async function exportedAsync() { return 4; }",
-      "export default function defaultFn() { return 5; }",
-      "const arrow = () => 6;",
-      "export const exprFn = function innerExpr() { return 7; };",
-      "",
-    ].join("\n");
-    write(root, "mod.ts", source);
-    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
-
-    const lines = source.split("\n");
-    for (const [name, lineIndex] of [
-      ["exportedOk", 1],
-      ["notExported", 2],
-      ["laterAsync", 3],
-      ["exportedAsync", 5],
-      ["defaultFn", 6],
-    ] as const) {
-      const rows = await recipeRows(
-        root,
-        "add-jsdoc-deprecated",
-        `name=${name},replacement=${name}Next`,
-      );
-      expect(rows).toHaveLength(1);
-      expect(rows[0]?.line_start).toBe(lineIndex);
-      expect(rows[0]?.before_pattern).toBe(lines[lineIndex - 1]);
-      expect(rows[0]?.after_pattern).toContain("@deprecated Use");
-      expect(rows[0]?.after_pattern).toContain(name);
-
-      const dry = await runCli(root, [
-        "apply",
-        "add-jsdoc-deprecated",
-        "--params",
-        `name=${name},replacement=${name}Next`,
-        "--dry-run",
-        "--force",
-        "--json",
-      ]);
-      expect(dry.exitCode).toBe(0);
-      const payload = parseJson<{
-        conflicts: unknown[];
-        summary: { rows: number };
-      }>(dry);
-      expect(payload.conflicts).toEqual([]);
-      expect(payload.summary.rows).toBe(1);
-    }
-
-    for (const name of ["arrow", "exprFn"]) {
-      const rows = await recipeRows(
-        root,
-        "add-jsdoc-deprecated",
-        `name=${name},replacement=x`,
-      );
-      expect(rows).toEqual([]);
-    }
-
-    const apply = await runCli(root, [
-      "apply",
-      "add-jsdoc-deprecated",
-      "--params",
-      "name=laterAsync,replacement=nextAsync",
-      "--force",
-      "--yes",
-      "--json",
-    ]);
-    expect(apply.exitCode).toBe(0);
-    const applied = parseJson<{ applied: boolean; conflicts: unknown[] }>(
-      apply,
-    );
-    expect(applied.conflicts).toEqual([]);
-    expect(applied.applied).toBe(true);
-    const updated = read(root, "mod.ts");
-    expect(updated).toContain(
-      "/** @deprecated Use nextAsync */\nasync function laterAsync()",
-    );
-    assertParses("mod.ts", updated);
-  }, 120_000);
-
   it("stale-imports rows match quotes, spacing, import type, and default + named", async () => {
     const root = project("stale-rows");
     write(
@@ -338,7 +254,11 @@ describe("recipe edit rows match source text", () => {
     expect(
       byFile.get("src/all-unused.ts")?.map((r) => r.after_pattern),
     ).toEqual([""]);
-    expect(byFile.get("src/multi-line.ts")).toBeUndefined();
+    expect(
+      byFile
+        .get("src/multi-line.ts")
+        ?.map((r) => [r.line_start, r.before_pattern, r.after_pattern]),
+    ).toEqual([[3, "  unused", ""]]);
 
     const dry = await runCli(root, [
       "apply",
@@ -386,7 +306,9 @@ describe("recipe edit rows match source text", () => {
       'import def from "./default-lib";',
     );
     expect(read(root, "src/all-unused.ts")).not.toContain("./lib");
-    expect(read(root, "src/multi-line.ts")).toContain('} from "./lib";');
+    expect(read(root, "src/multi-line.ts")).toBe(
+      'import {\n  used,\n\n} from "./lib";\nexport const ml = used;\n',
+    );
     for (const rel of [
       "src/quotes.ts",
       "src/single-quote.ts",
@@ -685,131 +607,6 @@ describe("recipe edit rows match source text", () => {
     }
   }, 120_000);
 
-  it("add-jsdoc-deprecated handles generators, BOM, CRLF, tabs, and combined lines", async () => {
-    const root = project("jsdoc-edges");
-    const generators = [
-      "function *genA() { return 1; }",
-      "export async function * genB() { return 2; }",
-      "export const x = 1; function hidden() {}",
-      "",
-    ].join("\n");
-    write(root, "src/generators.ts", generators);
-    write(root, "src/bom.ts", "\uFEFFexport function first() { return 1; }\n");
-    const crlfSource =
-      "export function crlfFn() { return 1; }\r\nexport const y = crlfFn;\r\n";
-    write(root, "src/crlf.ts", crlfSource);
-    write(
-      root,
-      "src/tabs.ts",
-      "\texport function tabbed() { return 1; }\n\texport const tabbedValue = tabbed;\n",
-    );
-    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
-
-    for (const name of ["genA", "genB"]) {
-      const rows = await recipeRows(
-        root,
-        "add-jsdoc-deprecated",
-        `name=${name},replacement=next`,
-      );
-      expect(rows).toHaveLength(1);
-      const applied = await runCli(root, [
-        "apply",
-        "add-jsdoc-deprecated",
-        "--params",
-        `name=${name},replacement=next`,
-        "--force",
-        "--yes",
-        "--json",
-      ]);
-      expect(applied.exitCode).toBe(0);
-    }
-    expect(
-      parseJson<{ conflicts: unknown[] }>(
-        await runCli(root, [
-          "apply",
-          "add-jsdoc-deprecated",
-          "--params",
-          "name=hidden,replacement=next",
-          "--force",
-          "--yes",
-          "--json",
-        ]),
-      ).conflicts,
-    ).toEqual([]);
-    expect(read(root, "src/generators.ts")).toContain(
-      "/** @deprecated Use next */\nfunction *genA()",
-    );
-    expect(read(root, "src/generators.ts")).toContain(
-      "/** @deprecated Use next */\nexport async function * genB()",
-    );
-    expect(read(root, "src/generators.ts")).toContain(
-      "export const x = 1; function hidden() {}",
-    );
-
-    expect(
-      (
-        await runCli(root, [
-          "apply",
-          "add-jsdoc-deprecated",
-          "--params",
-          "name=first,replacement=next",
-          "--force",
-          "--yes",
-          "--json",
-        ])
-      ).exitCode,
-    ).toBe(0);
-    const bom = read(root, "src/bom.ts");
-    expect(bom.startsWith("\uFEFF/** @deprecated Use next */\n")).toBe(true);
-    expect(bom).toContain("\nexport function first()");
-    expect(bom.match(/\uFEFF/g)?.length).toBe(1);
-
-    expect(
-      (
-        await runCli(root, [
-          "apply",
-          "add-jsdoc-deprecated",
-          "--params",
-          "name=crlfFn,replacement=next",
-          "--force",
-          "--yes",
-          "--json",
-        ])
-      ).exitCode,
-    ).toBe(0);
-    const crlf = read(root, "src/crlf.ts");
-    expect(crlf).toContain(
-      "/** @deprecated Use next */\r\nexport function crlfFn()",
-    );
-    expect(crlf.replaceAll("\r\n", "")).not.toContain("\n");
-
-    expect(
-      (
-        await runCli(root, [
-          "apply",
-          "add-jsdoc-deprecated",
-          "--params",
-          "name=tabbed,replacement=next",
-          "--force",
-          "--yes",
-          "--json",
-        ])
-      ).exitCode,
-    ).toBe(0);
-    expect(read(root, "src/tabs.ts")).toContain(
-      "\t/** @deprecated Use next */\n\texport function tabbed()",
-    );
-
-    for (const rel of [
-      "src/generators.ts",
-      "src/bom.ts",
-      "src/crlf.ts",
-      "src/tabs.ts",
-    ]) {
-      assertParses(rel, read(root, rel));
-    }
-  }, 120_000);
-
   it("query omits stale rows while apply reports missing and changed files", async () => {
     const root = project("edit-stale-apply");
     write(
@@ -832,21 +629,11 @@ describe("recipe edit rows match source text", () => {
       "src/changed.ts",
       'import { changed, unused } from "./lib";\nexport const changedValue = changed;\n',
     );
-    write(
-      root,
-      "src/jsdoc-target.ts",
-      "export function targetFn() { return 1; }\n",
-    );
     expect((await runCli(root, ["--full"])).exitCode).toBe(0);
     write(root, ".codemap/config.json", JSON.stringify({ autoIndex: false }));
 
     rmSync(join(root, "src", "gone.ts"));
     write(root, "src/changed.ts", `// moved\n${read(root, "src/changed.ts")}`);
-    write(
-      root,
-      "src/jsdoc-target.ts",
-      `// moved\n${read(root, "src/jsdoc-target.ts")}`,
-    );
 
     const query = await runCli(root, [
       "query",
@@ -888,29 +675,6 @@ describe("recipe edit rows match source text", () => {
       ]),
     );
     expect(read(root, "src/clean.ts")).toContain("unused");
-
-    const jsdocApply = await runCli(root, [
-      "apply",
-      "add-jsdoc-deprecated",
-      "--params",
-      "name=targetFn,replacement=next",
-      "--force",
-      "--yes",
-      "--json",
-    ]);
-    expect(jsdocApply.exitCode).toBe(1);
-    expect(
-      parseJson<{ conflicts: Array<{ reason: string }> }>(jsdocApply).conflicts,
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          reason: "file content changed since rows were computed",
-        }),
-      ]),
-    );
-    expect(read(root, "src/jsdoc-target.ts")).toContain(
-      "// moved\nexport function targetFn",
-    );
   }, 120_000);
 
   it("ad-hoc and overridden recipes never hydrate or read outside the project", async () => {
@@ -1480,94 +1244,6 @@ describe("recipe edit rows match source text", () => {
     ]) {
       assertParses(rel, read(root, rel));
     }
-  }, 120_000);
-
-  it("add-jsdoc-deprecated identity, invalid replacement and trailing CRLF line", async () => {
-    const root = project("jsdoc-identity");
-    write(root, "src/a.ts", "export function alpha() { return 1; }\n");
-    write(
-      root,
-      "src/crlf.ts",
-      "const x = 1;\r\nexport function lastFn() { return x; }",
-    );
-    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
-
-    const rowsWithKeys = async (
-      name: string,
-      replacement = "next",
-    ): Promise<Array<Record<string, any>>> => {
-      const result = await runCli(root, [
-        "query",
-        "--json",
-        "--with-row-keys",
-        "--recipe",
-        "add-jsdoc-deprecated",
-        "--params",
-        `name=${name},replacement=${replacement}`,
-      ]);
-      expect(result.exitCode).toBe(0);
-      return parseJson(result);
-    };
-
-    const original = (await rowsWithKeys("alpha"))[0]!;
-    expect(original).toMatchObject({
-      file_path: "src/a.ts",
-      name: "alpha",
-      line_start: 1,
-    });
-    expect(JSON.parse(original.row_key)).toEqual({
-      file_path: "src/a.ts",
-      name: "alpha",
-    });
-    expect(Object.keys(original).some((key) => key.startsWith("edit_"))).toBe(
-      false,
-    );
-
-    write(
-      root,
-      "src/a.ts",
-      "const pad = 1;\n\nexport function alpha() { return 1; }\n",
-    );
-    expect((await runCli(root, ["--full"])).exitCode).toBe(0);
-    const moved = (await rowsWithKeys("alpha"))[0]!;
-    expect(moved.line_start).toBe(3);
-    expect(moved.row_key).toBe(original.row_key);
-
-    const invalid = await rowsWithKeys("alpha", "bad */ code");
-    expect(invalid).toEqual([]);
-    const invalidApply = await runCli(root, [
-      "apply",
-      "add-jsdoc-deprecated",
-      "--params",
-      "name=alpha,replacement=bad */ code",
-      "--force",
-      "--yes",
-      "--json",
-    ]);
-    expect(invalidApply.exitCode).toBe(0);
-    expect(
-      parseJson<{ summary: { rows: number }; conflicts: unknown[] }>(
-        invalidApply,
-      ),
-    ).toMatchObject({ summary: { rows: 0 }, conflicts: [] });
-    expect(read(root, "src/a.ts")).not.toContain("@deprecated");
-
-    const crlfApply = await runCli(root, [
-      "apply",
-      "add-jsdoc-deprecated",
-      "--params",
-      "name=lastFn,replacement=next",
-      "--force",
-      "--yes",
-      "--json",
-    ]);
-    expect(crlfApply.exitCode).toBe(0);
-    const crlf = read(root, "src/crlf.ts");
-    expect(crlf).toBe(
-      "const x = 1;\r\n/** @deprecated Use next */\r\nexport function lastFn() { return x; }",
-    );
-    expect(crlf.replaceAll("\r\n", "")).not.toContain("\n");
-    assertParses("src/crlf.ts", crlf);
   }, 120_000);
 
   it("baselines of other recipes still show a changed value", async () => {

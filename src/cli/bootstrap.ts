@@ -22,7 +22,7 @@ Query:
 Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flags):
   codemap dead-code         # query --recipe untested-and-dead
   codemap deprecated        # query --recipe deprecated-symbols
-  codemap boundaries        # query --recipe boundary-violations
+  codemap boundaries        # query --recipe rule-violations --params kind=boundary
   codemap hotspots          # query --recipe fan-in
   codemap coverage-gaps     # query --recipe worst-covered-exports
 
@@ -82,7 +82,7 @@ Affected tests (reverse dep walk → test files to run):
 Apply (substrate-shaped fix executor; diff-json row contract):
   codemap apply <recipe-id> [--params k=v[,k=v]] [--dry-run] [--yes] [--json]
   codemap apply --rows -|<file.json>   codemap apply --diff-input <file>
-  codemap rename <old> <new> [--define-in <file_path>] [--in-file <prefix>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
+  codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]   # or: rename --params old=…,new=… — alias → apply rename-preview
   (see codemap apply --help for --force, --until-empty, --commit; codemap rename --help)
 
 Coverage ingest (Istanbul JSON or LCOV from any test runner):

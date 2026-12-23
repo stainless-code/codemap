@@ -81,6 +81,21 @@ export interface EnsureStateGitignoreResult {
   written: boolean;
 }
 
+/** Runs `write`, and says what to do when the state directory is read-only. */
+export function writeToStateDir<T>(stateDir: string, write: () => T): T {
+  try {
+    return write();
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    // Windows reports a read-only folder as EPERM.
+    if (code !== "EACCES" && code !== "EROFS" && code !== "EPERM") throw error;
+    throw new Error(
+      `codemap can't write to ${stateDir}. Make this folder writable, or choose another one with \`--state-dir <folder>\`.`,
+      { cause: error },
+    );
+  }
+}
+
 /**
  * Self-healing reconciler for `<state-dir>/.gitignore` (D11). Idempotent:
  * read → compare to {@link STATE_GITIGNORE_BODY} → write only on drift.

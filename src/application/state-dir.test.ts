@@ -12,6 +12,7 @@ import {
   STATE_DIR_DEFAULT,
   STATE_GITIGNORE_BODY,
   STATE_GITIGNORE_NAME,
+  writeToStateDir,
 } from "./state-dir";
 
 const tempDir = tempDirs();
@@ -137,5 +138,15 @@ describe("ensureStateGitignore — self-healing reconciler (D11)", () => {
   it("returned `after` matches the file on disk", () => {
     const r = ensureStateGitignore(stateDir);
     expect(r.after).toBe(readFileSync(join(stateDir, ".gitignore"), "utf-8"));
+  });
+});
+
+describe("writeToStateDir", () => {
+  it.each(["EACCES", "EROFS", "EPERM"])("says what to do on %s", (code) => {
+    expect(() =>
+      writeToStateDir("state", () => {
+        throw Object.assign(new Error(code), { code });
+      }),
+    ).toThrow("choose another one with `--state-dir <folder>`");
   });
 });

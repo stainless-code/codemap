@@ -24,6 +24,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { affectedTestsScope } from "./affected-tests-query";
 import { readResourceGuarded } from "./resource-handlers";
 
 installCodemapTestTeardown();
@@ -49,7 +50,6 @@ import { withCompleteIndex } from "./index-guard";
 import { acquireIndexLock } from "./index-lock";
 import { createMcpServer } from "./mcp-server";
 import { readPreparedQuery } from "./query-freshness";
-import { buildRecipeScope } from "./query-recipes";
 import * as resolutionCoverage from "./resolution-coverage";
 import { runCodemapIndex, runScopedIndexFiles } from "./run-index";
 import {
@@ -295,6 +295,9 @@ describe("index guard — the bypass", () => {
 
   it("answers a full index without indexing again", async () => {
     init({ autoIndex: false });
+    const db = openDb();
+    await runCodemapIndex(db, { mode: "full", quiet: true });
+    closeDb(db);
     const value = await withCompleteIndex("codemap show", () => "answered");
     expect(value).toBe("answered");
   });
@@ -319,7 +322,8 @@ describe("index guard — the bypass", () => {
 
   it("still answers a scoped recipe run from a covering partial index", async () => {
     init({ autoIndex: true });
-    const scope = buildRecipeScope("affected-tests", {
+    const scope = affectedTestsScope({
+      max_depth: 50,
       changed_files: ANCHOR,
     });
     expect(scope).toBeDefined();
@@ -483,7 +487,8 @@ describe("stale importer edges", () => {
     };
     const run = () =>
       readPreparedQuery((freshness) => freshness, {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: "src/lib/anchor.ts",
         }),
       });
@@ -655,13 +660,6 @@ describe("MCP transports", () => {
       {
         test_path: "test/b.test.ts",
         impact_depth: 2,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
@@ -784,13 +782,6 @@ describe("MCP transports", () => {
       {
         test_path: "test/source-scan.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     const summary = affectedSummary(result.blocks);
@@ -873,10 +864,10 @@ describe("MCP transports", () => {
     );
     write(
       "packages/lib/package.json",
-      JSON.stringify({ name: "@me/lib", main: "./dist/index.js" }),
+      JSON.stringify({ name: "@me/lib", main: "./dist/bundle.js" }),
     );
     write("packages/lib/src/index.ts", "export const hello = 1;\n");
-    write("packages/lib/dist/index.js", "export const hello = 1;\n");
+    write("packages/lib/dist/bundle.js", "export const hello = 1;\n");
     write(
       "packages/app/package.json",
       JSON.stringify({

@@ -1,6 +1,16 @@
 WITH
-params(min_tokens, path_prefix, row_limit) AS (
-  SELECT ?, ?, ?
+params(min_tokens, path_prefix, row_limit, include_tests) AS (
+  SELECT ?, ?, ?, ?
+),
+-- With the tests left out, one place alone is no copy. A copy outside
+-- path_prefix still makes a file inside it a hotspot.
+copied_groups AS MATERIALIZED (
+  SELECT i.group_id
+  FROM clone_instances i
+  CROSS JOIN params p
+  WHERE p.include_tests OR i.file_path NOT IN (SELECT path FROM test_files)
+  GROUP BY i.group_id
+  HAVING COUNT(*) > 1
 ),
 filtered AS (
   SELECT
@@ -14,6 +24,8 @@ filtered AS (
   CROSS JOIN params p
   WHERE g.token_length >= p.min_tokens
     AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
+    AND (p.include_tests OR i.file_path NOT IN (SELECT path FROM test_files))
+    AND g.id IN (SELECT group_id FROM copied_groups)
 ),
 file_hash AS (
   SELECT DISTINCT flt.file_path, f.content_hash, flt.mode

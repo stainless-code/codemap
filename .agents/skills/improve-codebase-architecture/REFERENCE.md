@@ -59,7 +59,7 @@ Codemap enforces architecture at two complementary layers:
 
 ### Index-backed boundaries (`boundaries` config)
 
-Users declare `boundaries: [{name, from_glob, to_glob, action?}]` in `<state-dir>/config.{ts,js,json}`. Every index pass reconciles `boundary_rules` in `src/db.ts`; the bundled **`boundary-violations`** recipe joins `dependencies` × `boundary_rules` and surfaces forbidden import edges. Plans that propose a new seam should include the exact config block **and** a `codemap query --recipe boundary-violations` dry-run expectation.
+Users declare `boundaries: [{name, from_glob, to_glob, action?}]` in `<state-dir>/config.{ts,js,json}`. Every index pass reconciles `boundary_rules` in `src/db.ts`; **`codemap boundaries`** (the recipe `rule-violations` with `kind=boundary`) lists every import that breaks one, with its line. Plans that propose a new seam should include the exact config block **and** a `codemap boundaries` dry-run expectation.
 
 Canonical layering to respect (see [`docs/architecture.md` § Layering](../../../docs/architecture.md#layering)):
 
@@ -96,7 +96,7 @@ Example leaf for an application-layer gate:
 }
 ```
 
-Prefer **`boundary-violations`** for cross-folder import policy that should appear in CI/SARIF alongside other recipes; prefer **oxlint** for compile-time gates on known bad import shapes.
+Prefer **`boundaries`** for cross-folder import policy that should appear in CI/SARIF alongside other recipes; prefer **oxlint** for compile-time gates on known bad import shapes.
 
 ## Plan Template
 

@@ -20,9 +20,6 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
 
-import { resolveCodemapConfig } from "../config";
-import { closeDb, openDb } from "../db";
-import { initCodemap } from "../runtime";
 import { parseAffectedRest } from "./cmd-affected";
 
 const repoRoot = join(import.meta.dir, "..", "..");
@@ -197,19 +194,11 @@ describe("codemap affected — fixtures/minimal e2e", () => {
     const rows = JSON.parse(r.out) as Array<{
       test_path: string;
       impact_depth: number;
-      actions?: unknown[];
     }>;
     expect(rows).toEqual([
       {
         test_path: "src/__tests__/smoke.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
   });
@@ -233,59 +222,6 @@ describe("codemap affected — fixtures/minimal e2e", () => {
     });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.out)).toEqual([]);
-  });
-
-  it("records recipe recency after a successful run", async () => {
-    const r = await runCli(
-      ["affected", "src/lib/complexity-fixture.ts", "--json"],
-      { env: { CODEMAP_ROOT: minimalRoot } },
-    );
-    expect(r.exitCode).toBe(0);
-    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
-    const db = openDb();
-    try {
-      const row = db
-        .query<{ run_count: number }>(
-          "SELECT run_count FROM recipe_recency WHERE recipe_id = 'affected-tests'",
-        )
-        .get();
-      expect(row?.run_count).toBeGreaterThanOrEqual(1);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("does not record recency when stdin has no paths", async () => {
-    initCodemap(resolveCodemapConfig(minimalRoot, undefined));
-    let before = 0;
-    const dbBefore = openDb();
-    try {
-      before =
-        dbBefore
-          .query<{ run_count: number }>(
-            "SELECT run_count FROM recipe_recency WHERE recipe_id = 'affected-tests'",
-          )
-          .get()?.run_count ?? 0;
-    } finally {
-      closeDb(dbBefore);
-    }
-    const r = await runCli(["affected", "--stdin", "--json"], {
-      env: { CODEMAP_ROOT: minimalRoot },
-      stdin: "\n\n",
-    });
-    expect(r.exitCode).toBe(0);
-    const dbAfter = openDb();
-    try {
-      const after =
-        dbAfter
-          .query<{ run_count: number }>(
-            "SELECT run_count FROM recipe_recency WHERE recipe_id = 'affected-tests'",
-          )
-          .get()?.run_count ?? 0;
-      expect(after).toBe(before);
-    } finally {
-      closeDb(dbAfter);
-    }
   });
 });
 
@@ -407,7 +343,7 @@ describe("codemap affected — --no-auto-index", () => {
         ["affected", changed, "--json", "--no-auto-index"],
         { env: { CODEMAP_ROOT: root } },
       );
-      expect(r.err).toBe("");
+      expect(r.err).toMatch(/^@codemap\/actions .+\n$/);
       expect(r.exitCode).toBe(0);
       const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
       expect(rows.map((row) => row.test_path)).toEqual([
@@ -455,22 +391,14 @@ describe("codemap affected — --no-auto-index", () => {
   }, 120_000);
 });
 
-describe("codemap query --recipe — unindexed repo (scoped indexing)", () => {
+describe("codemap affected — unindexed repo (scoped indexing)", () => {
   const queryRoot = isolatedMinimalFixture();
   const changed = "src/lib/complexity-fixture.ts";
 
-  it("runs a file-anchored recipe from a scoped index", async () => {
-    const r = await runCli(
-      [
-        "query",
-        "--recipe",
-        "affected-tests",
-        "--params",
-        `changed_files=${changed}`,
-        "--json",
-      ],
-      { env: { CODEMAP_ROOT: queryRoot } },
-    );
+  it("runs affected from a scoped index", async () => {
+    const r = await runCli(["affected", changed, "--json"], {
+      env: { CODEMAP_ROOT: queryRoot },
+    });
     expect(r.exitCode).toBe(0);
     const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
     expect(rows.map((row) => row.test_path)).toEqual([
@@ -567,13 +495,6 @@ describe("codemap affected — deleted file still imported", () => {
       {
         test_path: "test/b.test.ts",
         impact_depth: 2,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
 
@@ -587,7 +508,6 @@ describe("codemap affected — deleted file still imported", () => {
       matches: Array<{
         test_path: string;
         impact_depth: number;
-        actions?: unknown;
       }>;
       summary: {
         tests: number;
@@ -600,13 +520,6 @@ describe("codemap affected — deleted file still imported", () => {
       {
         test_path: "test/b.test.ts",
         impact_depth: 2,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     expect(payload.summary.tests).toBe(1);
@@ -1403,26 +1316,6 @@ describe("codemap affected — test_glob_only", () => {
     expect(globOnly).toContain("test/plain.test.mjs");
     expect(globOnly).toContain("test/plain.test.ts");
   }, 180_000);
-
-  it("honours test_glob_only as a bare recipe param", async () => {
-    const root = priceRoot();
-    const idx = await runCli(["--full"], { env: { CODEMAP_ROOT: root } });
-    expect(idx.exitCode).toBe(0);
-    const r = await runCli(
-      [
-        "query",
-        "--recipe",
-        "affected-tests",
-        "--params",
-        "changed_files=src/price.ts,test_glob_only=true",
-        "--json",
-      ],
-      { env: { CODEMAP_ROOT: root } },
-    );
-    expect(r.exitCode).toBe(0);
-    const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
-    expect(rows.map((row) => row.test_path)).toEqual(["test/price.test.ts"]);
-  }, 180_000);
 });
 
 describe("codemap affected — own-package name imports", () => {
@@ -1445,7 +1338,7 @@ describe("codemap affected — own-package name imports", () => {
     );
     write("packages/lib/package.json", libPackageJson);
     write("packages/lib/src/index.ts", "export const hello = 1;\n");
-    write("packages/lib/dist/index.js", "export const hello = 1;\n");
+    write("packages/lib/dist/bundle.js", "export const hello = 1;\n");
     write(
       "packages/app/package.json",
       JSON.stringify({
@@ -1470,7 +1363,7 @@ describe("codemap affected — own-package name imports", () => {
 
   const DIST_LIB = JSON.stringify({
     name: "@me/lib",
-    main: "./dist/index.js",
+    main: "./dist/bundle.js",
   });
 
   const APP_TEST = "packages/app/src/a.test.ts";
@@ -1542,7 +1435,7 @@ describe("codemap affected — own-package name imports", () => {
       JSON.stringify({
         name: "@me/lib",
         exports: {
-          ".": { custom: "./src/index.ts", default: "./dist/index.js" },
+          ".": { custom: "./src/index.ts", default: "./dist/bundle.js" },
         },
       }),
       true,
@@ -1591,11 +1484,11 @@ describe("codemap affected — own-package name imports", () => {
       "package.json",
       JSON.stringify({
         name: "selfpkg",
-        exports: { "./sub": "./dist/sub.js" },
+        exports: { "./sub": "./dist/sub-bundle.js" },
       }),
     );
     write("src/sub.ts", "export const sub = 1;\n");
-    write("dist/sub.js", "export const sub = 1;\n");
+    write("dist/sub-bundle.js", "export const sub = 1;\n");
     write(
       "src/uses.ts",
       'import { sub } from "selfpkg/sub";\nexport const uses = sub;\n',
@@ -1660,13 +1553,6 @@ describe("codemap affected — testReads", () => {
   const SCAN_ROW = {
     test_path: "test/source-scan.test.ts",
     impact_depth: 1,
-    actions: [
-      {
-        type: "run-affected-tests",
-        description:
-          "Test file paths only — CI composes the exit policy and runner command.",
-      },
-    ],
   };
 
   function readsRoot(testReads: unknown): string {
@@ -1966,28 +1852,18 @@ describe("codemap affected — testReads", () => {
   }, 240_000);
 });
 
-describe("codemap query --recipe — partial index coverage", () => {
+describe("codemap affected — partial index coverage", () => {
   const chainA = "src/lib/base.ts";
   const chainB = "src/lib/other.ts";
 
-  /** Run `affected-tests` through `codemap query` with the given flags. */
   async function queryAffected(
     root: string,
     changed: string,
     extraArgs: string[] = [],
   ): Promise<{ exitCode: number; out: string; err: string }> {
-    return runCli(
-      [
-        "query",
-        "--recipe",
-        "affected-tests",
-        "--params",
-        `changed_files=${changed}`,
-        "--json",
-        ...extraArgs,
-      ],
-      { env: { CODEMAP_ROOT: root } },
-    );
+    return runCli(["affected", changed, "--json", ...extraArgs], {
+      env: { CODEMAP_ROOT: root },
+    });
   }
 
   it("extends the partial index for a second anchor", async () => {

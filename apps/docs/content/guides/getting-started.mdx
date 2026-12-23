@@ -20,10 +20,10 @@ Experimental — the API may change between minor releases. Pin your version.
 Run one query on any JavaScript or TypeScript project. Nothing is installed in the project, and nothing is written to it:
 
 ```bash
-npx @stainless-code/codemap query --ephemeral --recipe find-symbol-definitions --params name=createCodemap
+npx @stainless-code/codemap query --ephemeral --recipe find-references --params name=createCodemap
 ```
 
-`--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups, `affected-tests`, and `stale-imports` with `in_file` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
+`--ephemeral` keeps the index in memory and drops it after the answer. The common name lookups and `stale-imports` with `in_file` index only [the files they need](/recipes#answers-without-a-full-index), and say how many. Any other query first says that it needs the full index, and then indexes the whole project in memory. To ask more than a few questions, install Codemap and keep the index on disk.
 
 ## Install
 
@@ -98,7 +98,7 @@ codemap query --json "SELECT name, kind, file_path, line_start FROM symbols WHER
 Or a bundled recipe (no SQL to invent):
 
 ```bash
-codemap query --json --recipe find-symbol-definitions --params name=createCodemap
+codemap show createCodemap --json
 ```
 
 `--json` is what agents and automation want; omit it for `console.table` in a terminal.

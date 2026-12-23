@@ -29,7 +29,7 @@ State lives under `.codemap/` by default (`--state-dir` / `CODEMAP_STATE_DIR` ov
 ```bash
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
 codemap query --json --recipe fan-in
-codemap query --json --recipe find-symbol-definitions --params name=usePermissions
+codemap query --json --recipe find-references --params name=usePermissions
 codemap recipes --json          # full catalog (bundled + project-local)
 codemap query --print-sql fan-in      # SQL only — no DB required
 ```
@@ -47,7 +47,7 @@ Outcome aliases are thin wrappers over `query --recipe` (every query flag passes
 codemap dead-code --json              # → untested-and-dead
 codemap deprecated --ci               # → deprecated-symbols --ci
 codemap hotspots --json               # → fan-in (import hubs — not churn×complexity)
-codemap boundaries --format sarif     # → boundary-violations
+codemap boundaries --format sarif     # → rule-violations --params kind=boundary
 ```
 
 ## Lookups & graphs
@@ -103,7 +103,7 @@ Opt out of the embedded watcher: `codemap mcp --no-watch` or `CODEMAP_WATCH=0`.
 
 ```bash
 codemap query --recipe deprecated-symbols --format sarif
-codemap query --recipe boundary-violations --ci
+codemap query --recipe rule-violations --ci
 codemap audit --base origin/main --json
 ```
 

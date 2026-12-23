@@ -265,6 +265,7 @@ export function createTables(db: CodemapDatabase) {
       visibility TEXT,
       complexity REAL,
       cognitive_complexity INTEGER,
+      name_line INTEGER NOT NULL DEFAULT 0,
       name_column_start INTEGER NOT NULL DEFAULT 0,
       name_column_end INTEGER NOT NULL DEFAULT 0,
       scope_local_id INTEGER NOT NULL DEFAULT 0,
@@ -274,7 +275,9 @@ export function createTables(db: CodemapDatabase) {
       return_type TEXT,
       is_async INTEGER NOT NULL DEFAULT 0,
       is_generator INTEGER NOT NULL DEFAULT 0,
-      body_hash TEXT
+      body_hash TEXT,
+      class_scope_id INTEGER,
+      type_name TEXT
     ) STRICT;
 
     -- One row per indexed file. Pure counters from the AST walk.
@@ -415,7 +418,8 @@ export function createTables(db: CodemapDatabase) {
       callee_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
       callee_resolution_kind TEXT CHECK (
         callee_resolution_kind IS NULL OR callee_resolution_kind IN (
-          'same-file', 'imported', 're-exported', 'global', 'unresolved'
+          'same-file', 'imported', 're-exported', 'library', 'global',
+          'unresolved'
         )
       ),
       provenance TEXT CHECK (
@@ -423,8 +427,18 @@ export function createTables(db: CodemapDatabase) {
       ),
       -- Same file as the call, so both are always replaced together. A foreign
       -- key would need an index.
-      caller_symbol_id INTEGER
+      caller_symbol_id INTEGER,
+      this_class_scope_id INTEGER,
+      this_is_static INTEGER NOT NULL DEFAULT 0
     ) STRICT;
+
+    -- Files that decide where calls of file_path lead and that it doesn't import
+    -- itself: the type of a field declared elsewhere, a class above a base class.
+    CREATE TABLE IF NOT EXISTS call_sources (
+      source_path TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      PRIMARY KEY (source_path, file_path)
+    ) STRICT, WITHOUT ROWID;
 
     -- Phase-1 staging queue for call sites pending cross-file callee resolution.
     CREATE TABLE IF NOT EXISTS unresolved_calls (
@@ -445,7 +459,9 @@ export function createTables(db: CodemapDatabase) {
       name TEXT NOT NULL,
       type TEXT,
       is_optional INTEGER NOT NULL DEFAULT 0,
-      is_readonly INTEGER NOT NULL DEFAULT 0
+      is_readonly INTEGER NOT NULL DEFAULT 0,
+      doc_comment TEXT,
+      line_start INTEGER NOT NULL
     ) STRICT;
 
     -- Class/interface extends + implements edges (one row per base).
@@ -528,6 +544,7 @@ export function createTables(db: CodemapDatabase) {
       is_skipped INTEGER NOT NULL DEFAULT 0,
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
+      is_conditional INTEGER NOT NULL DEFAULT 0,
       framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','unknown'))
     ) STRICT;
 
@@ -656,6 +673,7 @@ export function createTables(db: CodemapDatabase) {
       catch_param TEXT,
       catch_rethrows INTEGER NOT NULL DEFAULT 0,
       catch_logs_only INTEGER NOT NULL DEFAULT 0,
+      catch_is_empty INTEGER NOT NULL DEFAULT 0,
       has_finally INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
@@ -811,8 +829,8 @@ export function createTables(db: CodemapDatabase) {
     -- Config-derived: reconcileBoundaryRules clears and re-fills from
     -- .codemap/config boundaries on every index pass. Dropped on --full
     -- like the other index tables (unlike query_baselines / coverage /
-    -- file_churn_ingest which are user data and persist). Joined against
-    -- dependencies by the bundled boundary-violations recipe.
+    -- file_churn_ingest which are user data and persist). Joined by the
+    -- bundled rule-violations recipe.
     CREATE TABLE IF NOT EXISTS boundary_rules (
       name      TEXT PRIMARY KEY,
       from_glob TEXT NOT NULL,
@@ -873,11 +891,133 @@ export function createTables(db: CodemapDatabase) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS idx_clone_instances_file ON clone_instances(file_path);
     CREATE INDEX IF NOT EXISTS idx_clone_instances_group ON clone_instances(group_id);
+
+    -- What each package.json of the project names: its own name and the files
+    -- that exports, main, module and types lead to.
+    CREATE TABLE IF NOT EXISTS package_entries (
+      declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      package_name  TEXT,
+      kind          TEXT NOT NULL CHECK (kind IN ('package','export')),
+      subpath       TEXT,
+      file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
+    ) STRICT;
+
+    -- Files that a framework loads by their place, so no import names them.
+    CREATE VIEW IF NOT EXISTS framework_entry_files AS
+    WITH
+framework_folders(config, folder, stems) AS (
+  VALUES
+    ('docusaurus.config.*', 'src/pages/', NULL),
+    ('docusaurus.config.*', 'src/theme/', NULL),
+    ('next.config.*', 'pages/', NULL),
+    ('next.config.*', 'src/pages/', NULL),
+    ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
+    ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
+    ('astro.config.*', 'src/pages/', NULL),
+    ('nuxt.config.*', 'server/api/', NULL),
+    ('nuxt.config.*', 'server/routes/', NULL),
+    ('react-router.config.*', 'app/routes/', NULL),
+    ('remix.config.*', 'app/routes/', NULL)
+),
+code_files AS MATERIALIZED (
+  SELECT
+    path,
+    dir,
+    substr(path, length(dir) + 1) AS name
+  FROM (
+    SELECT path, rtrim(path, replace(path, '/', '')) AS dir
+    FROM files
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+  )
+),
+package_folders AS MATERIALIZED (
+  SELECT substr(path, 1, length(path) - length('package.json')) AS dir
+  FROM files
+  WHERE path = 'package.json' OR path GLOB '*/package.json'
+),
+next_apps AS MATERIALIZED (
+  SELECT DISTINCT COALESCE(
+    (
+      SELECT m.dir
+      FROM package_folders m
+      WHERE substr(i.file_path, 1, length(m.dir)) = m.dir
+      ORDER BY length(m.dir) DESC
+      LIMIT 1
+    ),
+    ''
+  ) AS dir
+  FROM (
+    SELECT file_path FROM imports WHERE source = 'next'
+    UNION
+    SELECT file_path FROM imports WHERE source GLOB 'next/*'
+  ) i
+),
+framework_roots AS MATERIALIZED (
+  SELECT c.dir || ff.folder AS folder, ff.stems
+  FROM code_files c
+  JOIN framework_folders ff ON c.name GLOB ff.config
+  UNION
+  SELECT a.dir || ff.folder, ff.stems
+  FROM next_apps a
+  JOIN framework_folders ff ON ff.config = 'next.config.*'
+),
+entry_files AS MATERIALIZED (
+  SELECT path
+  FROM code_files
+  WHERE name IN (
+      '+page.ts', '+page.js', '+page.server.ts', '+page.server.js',
+      '+layout.ts', '+layout.js', '+layout.server.ts', '+layout.server.js',
+      '+server.ts', '+server.js', '+error.ts', '+error.js'
+    )
+    OR (
+      (dir GLOB 'app/*' OR dir GLOB '*/app/*')
+      AND name IN (
+        'page.tsx', 'page.ts', 'page.jsx', 'page.js',
+        'layout.tsx', 'layout.ts', 'layout.jsx', 'layout.js',
+        'route.ts', 'route.js'
+      )
+    )
+  UNION
+  SELECT f.path
+  FROM framework_roots fr
+  -- The paths in a folder sort between "folder/" and "folder0".
+  CROSS JOIN files p
+    ON p.path > fr.folder AND p.path < rtrim(fr.folder, '/') || '0'
+  CROSS JOIN code_files f ON f.path = p.path
+  WHERE fr.stems IS NULL
+    OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
+)
+    SELECT path FROM entry_files
+    UNION
+    -- Next.js runs these from the root of an app, or from its src folder.
+    SELECT path FROM code_files
+    WHERE substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+      AND CASE
+          WHEN dir = 'src/' OR dir GLOB '*/src/' THEN substr(dir, 1, length(dir) - 4)
+          ELSE dir
+        END IN (
+          SELECT dir FROM code_files WHERE name GLOB 'next.config.*'
+          UNION
+          SELECT dir FROM next_apps
+        );
+
+    CREATE VIEW IF NOT EXISTS test_files AS
+    SELECT f.path
+    FROM files f
+    WHERE '/' || f.path GLOB '*/__tests__/*'
+      OR '/' || f.path GLOB '*/__mocks__/*'
+      OR '/' || f.path GLOB '*/test/*'
+      OR '/' || f.path GLOB '*/tests/*'
+      OR f.path GLOB '*.test.*'
+      OR f.path GLOB '*.test-d.*'
+      OR f.path GLOB '*.spec.*'
+      OR f.path GLOB '*.e2e.*'
+      OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
   `);
 
   // Separate statement: FTS5 virtual-table CREATE doesn't accept STRICT and
   // can't live inside the createTables block above. Always-create (empty when
-  // disabled) so toggling fts5: false → true needs only a --full, not a
+  // disabled) so toggling fts5: false → true needs only a rebuild, not a
   // schema bump. Tokeniser per `docs/plans/fts5-mermaid.md` Q1.
   db.run(
     `CREATE VIRTUAL TABLE IF NOT EXISTS source_fts USING fts5(
@@ -1087,6 +1227,9 @@ export function stampSchemaVersion(db: CodemapDatabase): void {
 
 export function dropAll(db: CodemapDatabase) {
   db.run(`
+    DROP VIEW IF EXISTS framework_entry_files;
+    DROP VIEW IF EXISTS test_files;
+    DROP TABLE IF EXISTS package_entries;
     DROP TABLE IF EXISTS parse_errors;
     DROP TABLE IF EXISTS jsdoc_tags;
     DROP TABLE IF EXISTS decorators;
@@ -1104,6 +1247,7 @@ export function dropAll(db: CodemapDatabase) {
     DROP TABLE IF EXISTS file_metrics;
     DROP TABLE IF EXISTS file_churn;
     DROP TABLE IF EXISTS unresolved_calls;
+    DROP TABLE IF EXISTS call_sources;
     DROP TABLE IF EXISTS bindings;
     DROP TABLE IF EXISTS "references";
     DROP TABLE IF EXISTS calls;
@@ -1238,7 +1382,7 @@ export function deleteFileData(db: CodemapDatabase, filePath: string) {
 /**
  * Header row for every indexed file; all other rows FK `file_path` here with
  * `ON DELETE CASCADE`. `content_hash` is SHA-256 hex (see `src/hash.ts`) and
- * drives incremental staleness detection + the `files-hashes` recipe.
+ * drives incremental staleness detection.
  */
 export interface FileRow {
   path: string;
@@ -1344,12 +1488,18 @@ export interface SymbolRow {
    * rules as `complexity`). Optional for back-compat; absence binds as `null`.
    */
   cognitive_complexity?: number | null;
-  /** 0-based byte column of the symbol-name token start on `line_start` (per [R.6]). Optional for back-compat; defaults to 0. */
+  /** Line of the symbol-name token, when it is not `line_start` (a decorator above, for example). */
+  name_line?: number;
+  /** 0-based byte column of the symbol-name token start on `name_line` (per [R.6]). Optional for back-compat; defaults to 0. */
   name_column_start?: number;
   /** 0-based byte column one past the symbol-name token end. Optional for back-compat; defaults to 0. */
   name_column_end?: number;
   /** Scope where the NAME is declared (parent of the body's own scope). Joins scopes.local_id. Defaults to 0 (module). */
   scope_local_id?: number;
+  /** A class and its members share the `scopes.local_id` of the class body. */
+  class_scope_id?: number | null;
+  /** The one class or interface name that the value's type is written with. */
+  type_name?: string | null | undefined;
   /** Body line count (line_end - line_start + 1) for function-shaped symbols. NULL otherwise. */
   body_line_count?: number | null;
   /** Param count for function-shaped symbols. NULL otherwise. */
@@ -1471,8 +1621,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1490,6 +1640,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.visibility,
         s.complexity ?? null,
         s.cognitive_complexity ?? null,
+        s.name_line ?? s.line_start,
         s.name_column_start ?? 0,
         s.name_column_end ?? 0,
         s.scope_local_id ?? 0,
@@ -1500,6 +1651,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.is_async ?? 0,
         s.is_generator ?? 0,
         s.body_hash ?? null,
+        s.class_scope_id ?? null,
+        s.type_name ?? null,
       ),
   );
 }
@@ -1918,8 +2071,7 @@ export function pruneCloneTokenStreams(db: CodemapDatabase) {
 }
 
 /**
- * Function-scoped call edge, deduped per `(caller_scope, callee_name)` per
- * file. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
+ * One call site. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
  * so same-named methods in different classes stay distinct. A call inside
  * an unnamed callback carries the nearest enclosing named owner as
  * `caller_name` (`<module>` at top level); `caller_scope` keeps the
@@ -1950,6 +2102,8 @@ export interface CallRow {
   provenance?: "ast" | "heuristic" | "creates" | null;
   /** Index of the caller in the file's `symbols[]`; `caller_symbol_id` at insert. */
   caller_symbol_index?: number;
+  /** For calls through `this` or `super`: the scope of that class. */
+  this_class?: { scopeId: number; isStatic: boolean } | undefined;
 }
 
 /** `firstSymbolId` is the row ID of the file's first symbol. */
@@ -1961,8 +2115,8 @@ export function insertCalls(
   batchInsert(
     db,
     calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id, this_class_scope_id, this_is_static)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (c, v) =>
       v.push(
         c.file_path,
@@ -1981,6 +2135,8 @@ export function insertCalls(
         firstSymbolId === undefined || c.caller_symbol_index === undefined
           ? null
           : firstSymbolId + c.caller_symbol_index,
+        c.this_class?.scopeId ?? null,
+        c.this_class?.isStatic ? 1 : 0,
       ),
   );
 }
@@ -1999,6 +2155,74 @@ export function deleteHeuristicCalls(
     return;
   }
   db.run("DELETE FROM calls WHERE provenance = 'heuristic'");
+}
+
+/** Files that calls of `filePaths` depended on when they were last resolved. */
+export function readCallSources(
+  db: CodemapDatabase,
+  filePaths: readonly string[],
+): string[] {
+  return db
+    .query<{ source_path: string }>(
+      `SELECT DISTINCT source_path FROM call_sources
+       WHERE file_path IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(filePaths))
+    .map((row) => row.source_path);
+}
+
+/** Files with calls that depended on one of `sourcePaths`. */
+export function filesWithCallsThrough(
+  db: CodemapDatabase,
+  sourcePaths: readonly string[],
+): string[] {
+  return db
+    .query<{ file_path: string }>(
+      `SELECT DISTINCT c.file_path FROM json_each(?) source
+       CROSS JOIN call_sources c ON c.source_path = source.value`,
+    )
+    .all(JSON.stringify(sourcePaths))
+    .map((row) => row.file_path);
+}
+
+/** Direct imports are left out: an update already follows those. */
+export function replaceCallSources(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+  sources: ReadonlyMap<string, ReadonlySet<string>>,
+): void {
+  if (filePaths === undefined) db.run("DELETE FROM call_sources");
+  else {
+    db.run(
+      "DELETE FROM call_sources WHERE file_path IN (SELECT value FROM json_each(?))",
+      [JSON.stringify(filePaths)],
+    );
+  }
+  const importsOf = db.query<{ resolved_path: string }>(
+    "SELECT DISTINCT resolved_path FROM imports WHERE file_path = ? AND resolved_path IS NOT NULL",
+  );
+  const rows: { source_path: string; file_path: string }[] = [];
+  for (const [file_path, sourcePaths] of sources) {
+    const known = new Set([
+      file_path,
+      ...importsOf.all(file_path).map((row) => row.resolved_path),
+    ]);
+    for (const source_path of sourcePaths) {
+      if (!known.has(source_path)) rows.push({ source_path, file_path });
+    }
+  }
+  rows.sort(
+    (a, b) =>
+      a.source_path.localeCompare(b.source_path) ||
+      a.file_path.localeCompare(b.file_path),
+  );
+  batchInsert(
+    db,
+    rows,
+    "INSERT INTO call_sources (source_path, file_path)",
+    "(?,?)",
+    (row, v) => v.push(row.source_path, row.file_path),
+  );
 }
 
 /** Staging row for call sites that did not resolve to a symbol in phase 2. */
@@ -2034,33 +2258,24 @@ export function insertUnresolvedCalls(
   );
 }
 
-export function clearCallResolutionsForFiles(
+export function deleteUnresolvedCalls(
   db: CodemapDatabase,
-  filePaths: readonly string[],
+  filePaths: readonly string[] | undefined,
 ) {
-  if (filePaths.length === 0) return;
-  const placeholders = filePaths.map(() => "?").join(",");
-  db.run(
-    `UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL WHERE file_path IN (${placeholders})`,
-    [...filePaths],
-  );
-  db.run(`DELETE FROM unresolved_calls WHERE file_path IN (${placeholders})`, [
-    ...filePaths,
-  ]);
-}
-
-export function clearAllCallResolutions(db: CodemapDatabase) {
-  db.run(
-    "UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL",
-  );
-  db.run("DELETE FROM unresolved_calls");
+  if (filePaths === undefined) db.run("DELETE FROM unresolved_calls");
+  else {
+    db.run(
+      "DELETE FROM unresolved_calls WHERE file_path IN (SELECT value FROM json_each(?))",
+      [JSON.stringify(filePaths)],
+    );
+  }
 }
 
 export function updateCallResolution(
   db: CodemapDatabase,
   callId: number,
   calleeSymbolId: number | null,
-  calleeResolutionKind: string,
+  calleeResolutionKind: string | null,
 ) {
   db.run(
     "UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ? WHERE id = ?",
@@ -2198,6 +2413,7 @@ export interface TryCatchRow {
   catch_param: string | null;
   catch_rethrows: number;
   catch_logs_only: number;
+  catch_is_empty: number;
   has_finally: number;
 }
 
@@ -2205,8 +2421,8 @@ export function insertTryCatchRows(db: CodemapDatabase, rows: TryCatchRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO try_catch (file_path, containing_scope_local_id, try_line_start, try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, has_finally)",
-    "(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO try_catch (file_path, containing_scope_local_id, try_line_start, try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, catch_is_empty, has_finally)",
+    "(?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2217,6 +2433,7 @@ export function insertTryCatchRows(db: CodemapDatabase, rows: TryCatchRow[]) {
         r.catch_param,
         r.catch_rethrows,
         r.catch_logs_only,
+        r.catch_is_empty,
         r.has_finally,
       ),
   );
@@ -2290,7 +2507,7 @@ export interface ReferenceRow {
   /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
-  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
+  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence. */
   is_optional_member?: number;
   /** 1 when the token is both key and value: `{ size }`, `const { size } = o`. */
   is_shorthand?: number;
@@ -2675,6 +2892,7 @@ export interface TestSuiteRow {
   is_skipped: number;
   is_only: number;
   is_todo: number;
+  is_conditional: number;
   framework: "vitest" | "jest" | "bun-test" | "node-test" | "mocha" | "unknown";
 }
 
@@ -2691,8 +2909,8 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO test_suites (file_path, name, kind, line_start, line_end, parent_suite_id, is_skipped, is_only, is_todo, framework)",
-    "(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO test_suites (file_path, name, kind, line_start, line_end, parent_suite_id, is_skipped, is_only, is_todo, is_conditional, framework)",
+    "(?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2704,6 +2922,7 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
         r.is_skipped,
         r.is_only,
         r.is_todo,
+        r.is_conditional,
         r.framework,
       ),
   );
@@ -2927,6 +3146,8 @@ export interface TypeMemberRow {
   type: string | null;
   is_optional: number;
   is_readonly: number;
+  doc_comment: string | null;
+  line_start: number;
 }
 
 export function insertTypeMembers(
@@ -2936,8 +3157,8 @@ export function insertTypeMembers(
   batchInsert(
     db,
     members,
-    "INSERT INTO type_members (file_path, symbol_name, name, type, is_optional, is_readonly)",
-    "(?,?,?,?,?,?)",
+    "INSERT INTO type_members (file_path, symbol_name, name, type, is_optional, is_readonly, doc_comment, line_start)",
+    "(?,?,?,?,?,?,?,?)",
     (m, v) =>
       v.push(
         m.file_path,
@@ -2946,6 +3167,8 @@ export function insertTypeMembers(
         m.type,
         m.is_optional,
         m.is_readonly,
+        m.doc_comment,
+        m.line_start,
       ),
   );
 }

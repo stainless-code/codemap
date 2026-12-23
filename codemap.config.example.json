@@ -9,11 +9,7 @@
     "minTokens": 40
   },
   "apply": {
-    "autoApplyRecipes": [
-      "migrate-import-source",
-      "replace-marker-kind",
-      "rename-preview"
-    ]
+    "autoApplyRecipes": ["migrate-import-source", "rename-preview"]
   },
   "boundaries": [
     {

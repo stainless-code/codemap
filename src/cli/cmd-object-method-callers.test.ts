@@ -146,6 +146,14 @@ const FILES: Record<string, string> = {
     "}",
     "export function open() { return new Panel(); }",
   ].join("\n"),
+  "decorated.ts": [
+    "function bound(..._: unknown[]) {}",
+    "function chirp() {}",
+    "export class Bird {",
+    "  @bound",
+    "  sing = () => { chirp(); };",
+    "}",
+  ].join("\n"),
   "assigned.js": [
     'const { helper } = require("./helper");',
     "function Foo() {}",
@@ -208,6 +216,19 @@ describe("the caller of a call in a function with a fixed member name", () => {
 });
 
 describe("impact", () => {
+  it("goes from a decorated class field to its class", () => {
+    expect(matches("chirp", "up")).toEqual([
+      "1 called_by sing src/decorated.ts:4",
+      "2 created_by Bird src/decorated.ts:3",
+    ]);
+    expect(
+      query(
+        `SELECT c.line_start, s.name FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id
+         WHERE c.provenance = 'creates' AND c.file_path = 'src/decorated.ts'`,
+      ),
+    ).toEqual([{ line_start: 5, name: "sing" }]);
+  });
+
   it("names the method and goes on to the function that creates it", () => {
     const up = matches("helper", "up");
     expect(up).toContain("1 called_by Rule src/rule.ts:4");
@@ -358,28 +379,41 @@ describe("the other answers about a method", () => {
     expect(lines("run", "blue")).toEqual(["run:5", "blue:2"]);
   });
 
-  it("find-symbol-definitions points at the name, also on a later line", () => {
-    expect(recipe("find-symbol-definitions", "name=late")).toMatchObject([
-      { line_start: 6, name_column_start: 3, name_column_end: 7 },
-    ]);
+  it("show points at the name, also on a later line", () => {
+    expect(JSON.parse(codemap("show", "late", "--json")).matches).toMatchObject(
+      [{ line_start: 6, name_column_start: 3, name_column_end: 7 }],
+    );
   });
 
-  it("a class field is a property, with quotes and without", () => {
+  it("a class field that holds a function is a method, with quotes and without", () => {
     expect(
       query(
-        `SELECT name, kind, complexity, body_hash, signature, parent_name FROM symbols
+        `SELECT name, kind, complexity, signature, parent_name FROM symbols
          WHERE file_path = 'src/odd.ts' AND name IN ('quoted', 'plain', 'inner') ORDER BY line_start`,
       ),
-    ).toEqual(
-      ["quoted", "plain", "inner"].map((name) => ({
-        name,
-        kind: "property",
-        complexity: null,
-        body_hash: null,
-        signature: name,
-        parent_name: name === "inner" ? null : "Quoted",
-      })),
-    );
+    ).toEqual([
+      {
+        name: "quoted",
+        kind: "method",
+        complexity: 2,
+        signature: "quoted(n)",
+        parent_name: "Quoted",
+      },
+      {
+        name: "plain",
+        kind: "method",
+        complexity: 2,
+        signature: "plain(n)",
+        parent_name: "Quoted",
+      },
+      {
+        name: "inner",
+        kind: "method",
+        complexity: 1,
+        signature: "inner()",
+        parent_name: "Expression",
+      },
+    ]);
   });
 
   it("show finds it with the function that creates it", () => {
@@ -395,19 +429,17 @@ describe("the other answers about a method", () => {
     ]);
   });
 
-  it("symbol-neighborhood lists it as a caller, and its creator as indirect", () => {
-    const edges = (params: string) =>
-      recipe<{ name: string; edge: string; via: string }>(
-        "symbol-neighborhood",
-        params,
-      )
-        .filter((row) => row.via === "calls")
+  it("node lists it as a caller, and the function that creates it", () => {
+    const edges = (name: string) =>
+      (
+        JSON.parse(codemap("node", name)) as {
+          neighborhood: { name?: string; edge: string; kind?: string }[];
+        }
+      ).neighborhood
+        .filter((row) => row.kind !== "file")
         .map((row) => `${row.edge} ${row.name}`);
-    expect(edges("name=helper")).toContain("caller save");
-    expect([...new Set(edges("name=save"))].toSorted()).toEqual([
-      "callee helper",
-      "indirect makeStore",
-    ]);
+    expect(edges("helper")).toContain("called_by save");
+    expect(edges("save")).toEqual(["created_by makeStore", "calls helper"]);
   });
 
   it("a name lookup never takes it for a variable or a top-level symbol", () => {

@@ -1,3 +1,6 @@
+WITH params(min_lines, path_prefix) AS (
+  SELECT ?, ?
+)
 SELECT
   name,
   kind,
@@ -9,7 +12,9 @@ SELECT
   complexity,
   nesting_depth
 FROM symbols
+CROSS JOIN params p
 WHERE body_line_count IS NOT NULL
-  AND body_line_count >= 50
+  AND body_line_count >= p.min_lines
+  AND (p.path_prefix = '' OR substr(file_path, 1, length(p.path_prefix)) = p.path_prefix)
 ORDER BY body_line_count DESC
 LIMIT 50;

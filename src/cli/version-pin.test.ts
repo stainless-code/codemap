@@ -9,7 +9,6 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -18,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { removeTree } from "../test-helpers/remove-tree";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -42,7 +42,7 @@ function tmp(prefix: string): string {
   return dir;
 }
 
-afterEach(() => {
+afterEach(async () => {
   for (const p of procs.splice(0)) {
     try {
       p.kill("SIGKILL");
@@ -50,8 +50,7 @@ afterEach(() => {
       // already exited
     }
   }
-  for (const dir of tmpDirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
+  for (const dir of tmpDirs.splice(0)) await removeTree(dir);
 });
 
 beforeAll(() => {
@@ -78,7 +77,13 @@ function platformFile(version: string) {
 
 const fakeEntry = `
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+if (process.env.FAKE_HELD_FOLDER === "1" && import.meta.url.includes("/.stage-")) {
+  const held = new URL("../../../held/", import.meta.url);
+  mkdirSync(held);
+  writeFileSync(new URL("file", held), "");
+  chmodSync(held, 0o555);
+}
 const guarded = process.env.CODEMAP_PIN_RESOLVED !== undefined;
 if (guarded) delete process.env.CODEMAP_PIN_RESOLVED;
 const v = "${pinVersion}";
@@ -673,6 +678,28 @@ describe("codemap version pin", () => {
     }
     expect(existsSync(cacheEntryPath(cache, pinVersion))).toBe(true);
   }, 60000);
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a temporary folder that can't be removed stops nothing",
+    async () => {
+      const cache = tmp("codemap-pin-cache-");
+      const server = await startServer(makeReleaseDir());
+      const { exitCode, out, err } = await runCli(["--version"], {
+        cwd: makeProject(pinVersion),
+        env: cliEnv({
+          ...cacheEnv(cache),
+          CODEMAP_DOWNLOAD_URL: server.url,
+          FAKE_HELD_FOLDER: "1",
+        }),
+      });
+      server.stop();
+      const [stage] = cacheLeftovers(cache);
+      chmodSync(join(platformVersionsDir(cache), stage!, "held"), 0o755);
+      expect(exitCode, err).toBe(0);
+      expect(out.trim()).toBe(pinVersion);
+    },
+    60000,
+  );
 
   it("wrong checksum and missing archive exit 1 with no fallback", async () => {
     const badCache = tmp("codemap-pin-cache-");

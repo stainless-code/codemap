@@ -16,7 +16,6 @@ import {
   composeTraceResult,
   dedupeNames,
   executeCallPath,
-  executeSymbolNeighborhood,
 } from "./trace-engine";
 
 let benchDir: string;
@@ -84,22 +83,6 @@ describe("executeCallPath", () => {
   });
 });
 
-describe("executeSymbolNeighborhood", () => {
-  it("returns direct callees and callers", () => {
-    seedCallGraph();
-    const r = executeSymbolNeighborhood({
-      root: benchDir,
-      name: "foo",
-      depth: 1,
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(
-      r.rows.some((row) => row.name === "bar" && row.edge === "callee"),
-    ).toBe(true);
-  });
-});
-
 describe("composeTraceResult", () => {
   it("attaches snippets for call hops", () => {
     seedCallGraph();
@@ -123,10 +106,8 @@ describe("composeExploreResult", () => {
   it("merges neighborhoods for multiple names", () => {
     seedCallGraph();
     const r = composeExploreResult({ root: benchDir, names: ["foo", "bar"] });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.names).toEqual(["foo", "bar"]);
-    expect(r.result.rows.length).toBeGreaterThan(0);
+    expect(r.names).toEqual(["foo", "bar"]);
+    expect(r.rows.length).toBeGreaterThan(0);
   });
 });
 
@@ -168,11 +149,9 @@ describe("composeNodeResult", () => {
   it("returns show envelope and one-hop neighborhood", () => {
     seedCallGraph();
     const r = composeNodeResult({ root: benchDir, name: "foo" });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.center.matches[0]?.name).toBe("foo");
-    expect(r.result.neighborhood.some((row) => row.name === "bar")).toBe(true);
-    expect(r.result.snippets).toEqual([]);
+    expect(r.center.matches[0]?.name).toBe("foo");
+    expect(r.neighborhood.some((row) => row.name === "bar")).toBe(true);
+    expect(r.snippets).toEqual([]);
   });
 
   it("includes snippets when requested", () => {
@@ -182,10 +161,8 @@ describe("composeNodeResult", () => {
       name: "foo",
       includeSnippets: true,
     });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.snippets.length).toBeGreaterThan(0);
-    expect(r.result.snippets.some((s) => s.name === "foo")).toBe(true);
+    expect(r.snippets.length).toBeGreaterThan(0);
+    expect(r.snippets.some((s) => s.name === "foo")).toBe(true);
   });
 
   it("scopes neighborhood to inPath when center is unique", () => {
@@ -195,16 +172,10 @@ describe("composeNodeResult", () => {
       name: "helper",
       inPath: "src/a.ts",
     });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.center.matches).toHaveLength(1);
-    expect(r.result.center.matches[0]?.file_path).toBe("src/a.ts");
-    expect(r.result.neighborhood.some((row) => row.name === "onlyA")).toBe(
-      true,
-    );
-    expect(r.result.neighborhood.some((row) => row.name === "onlyB")).toBe(
-      false,
-    );
+    expect(r.center.matches).toHaveLength(1);
+    expect(r.center.matches[0]?.file_path).toBe("src/a.ts");
+    expect(r.neighborhood.some((row) => row.name === "onlyA")).toBe(true);
+    expect(r.neighborhood.some((row) => row.name === "onlyB")).toBe(false);
   });
 });
 
@@ -285,73 +256,26 @@ describe("composeExploreResult dedupe", () => {
   it("dedupes duplicate seed names", () => {
     seedCallGraph();
     const r = composeExploreResult({ root: benchDir, names: ["foo", "foo"] });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.names).toEqual(["foo"]);
+    expect(r.names).toEqual(["foo"]);
   });
 
-  it("sets truncation.rows when rowLimit exceeded", () => {
-    seedCallGraph();
-    const r = composeExploreResult({
-      root: benchDir,
-      names: ["foo", "bar"],
-      rowLimit: 1,
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.rows).toHaveLength(1);
-    expect(r.result.truncated).toBe(true);
-    expect(r.result.truncation?.rows).toBe(true);
-  });
-
-  it("applies adaptive explore row limit when rowLimit omitted on large index", () => {
-    seedWideCallGraph(130);
+  it.each([
+    [0, 45_000],
+    [500, 30_000],
+    [5000, 18_000],
+  ])("limits the whole answer with %i more files", (files, limit) => {
+    seedWideCallGraph(400);
     const db = openDb();
     try {
-      seedBulkFiles(db, 5000);
+      seedBulkFiles(db, files);
     } finally {
       closeDb(db);
     }
     const r = composeExploreResult({ root: benchDir, names: ["hub"] });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.rows.length).toBeLessThanOrEqual(125);
-    expect(r.result.truncation?.rows).toBe(true);
-  });
-
-  it("applies mid-tier explore row limit when rowLimit omitted", () => {
-    seedWideCallGraph(260);
-    const db = openDb();
-    try {
-      seedBulkFiles(db, 500);
-    } finally {
-      closeDb(db);
-    }
-    const r = composeExploreResult({ root: benchDir, names: ["hub"] });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.rows.length).toBeLessThanOrEqual(250);
-    expect(r.result.truncation?.rows).toBe(true);
-  });
-
-  it("keeps adaptive explore row limit when budget_chars is explicit", () => {
-    seedWideCallGraph(130);
-    const db = openDb();
-    try {
-      seedBulkFiles(db, 5000);
-    } finally {
-      closeDb(db);
-    }
-    const r = composeExploreResult({
-      root: benchDir,
-      names: ["hub"],
-      budgetChars: 15_000,
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.result.rows.length).toBeLessThanOrEqual(125);
-    expect(r.result.truncation?.rows).toBe(true);
-    expect(r.result.truncation?.snippets).toBeUndefined();
+    const { length } = JSON.stringify(r);
+    expect(length).toBeGreaterThan(limit / 2);
+    expect(length).toBeLessThan(limit + 1_000);
+    expect(r.truncation?.rows).toBe(true);
   });
 });
 
@@ -442,8 +366,8 @@ describe("adaptive output budgets", () => {
     expect(explicit.truncated).toBe(false);
   });
 
-  it("composeNodeResult uses adaptive snippet budget when budgetChars omitted", () => {
-    seedLongSnippetCallGraph();
+  it("composeNodeResult uses adaptive budget when budgetChars omitted", () => {
+    seedLongSnippetCallGraph(10_000);
     const db = openDb();
     try {
       seedBulkFiles(db, 5999);
@@ -459,17 +383,14 @@ describe("adaptive output budgets", () => {
       root: benchDir,
       name: "foo",
       includeSnippets: true,
-      budgetChars: 15_000,
+      budgetChars: 45_000,
     });
-    expect(adaptive.ok).toBe(true);
-    expect(explicit.ok).toBe(true);
-    if (!adaptive.ok || !explicit.ok) return;
-    expect(adaptive.result.truncated).toBe(true);
-    expect(explicit.result.truncated).toBe(false);
+    expect(adaptive.truncated).toBe(true);
+    expect(explicit.truncated).toBe(false);
   });
 
-  it("composeExploreResult uses adaptive snippet budget when budgetChars omitted", () => {
-    seedLongSnippetCallGraph();
+  it("composeExploreResult uses adaptive budget when budgetChars omitted", () => {
+    seedLongSnippetCallGraph(20_000);
     const db = openDb();
     try {
       seedBulkFiles(db, 5999);
@@ -483,18 +404,15 @@ describe("adaptive output budgets", () => {
     const explicit = composeExploreResult({
       root: benchDir,
       names: ["foo", "bar"],
-      budgetChars: 15_000,
+      budgetChars: 45_000,
     });
-    expect(adaptive.ok).toBe(true);
-    expect(explicit.ok).toBe(true);
-    if (!adaptive.ok || !explicit.ok) return;
-    expect(adaptive.result.truncation?.snippets).toBe(true);
-    expect(explicit.result.truncation?.snippets).toBeUndefined();
+    expect(adaptive.truncation?.snippets).toBe(true);
+    expect(explicit.truncation?.snippets).toBeUndefined();
   });
 });
 
-function seedLongSnippetCallGraph(): void {
-  const pad = (label: string) => `  // ${label}${"x".repeat(4000)}\n`;
+function seedLongSnippetCallGraph(padding = 4000): void {
+  const pad = (label: string) => `  // ${label}${"x".repeat(padding)}\n`;
   writeFileSync(
     join(benchDir, "src", "a.ts"),
     `export function foo() {\n${pad("foo")}  return bar();\n}\nexport function bar() {\n${pad("bar")}  return 1;\n}\n`,

@@ -11,6 +11,7 @@ import type {
   BindingPattern,
   BindingIdentifier,
   BindingRestElement,
+  Expression,
   FormalParameterRest,
   ParamPattern,
   TSParameterProperty,
@@ -21,8 +22,8 @@ import type {
 import type { SymbolRow } from "../db";
 import type { JsDocEntry } from "./jsdoc";
 import { findJsDoc } from "./jsdoc";
-import { offsetToLine } from "./offsets";
-import { stringifyTypeNode } from "./type-stringify";
+import { identifierEnd, offsetToLine } from "./offsets";
+import { stringifyTypeNode, valueTypeName } from "./type-stringify";
 import type { ExtractContext } from "./types";
 
 interface PatternBinding {
@@ -172,6 +173,16 @@ function writtenType(
     .trim();
 }
 
+/** The default of `a = …`, also behind `private`; none for a pattern. */
+function defaultOf(param: ParamPattern | undefined): Expression | undefined {
+  const pattern =
+    param?.type === "TSParameterProperty" ? param.parameter : param;
+  return pattern?.type === "AssignmentPattern" &&
+    pattern.left.type === "Identifier"
+    ? pattern.right
+    : undefined;
+}
+
 export function pushParams(
   params: ParamPattern[] | undefined,
   scopeLocalId: number,
@@ -227,8 +238,15 @@ export function pushParams(
         parent_name: parentName,
         visibility: null,
         name_column_start: id.start - lineStartOffset,
-        name_column_end: id.end - lineStartOffset,
+        name_column_end: identifierEnd(id) - lineStartOffset,
         scope_local_id: scopeLocalId,
+        class_scope_id:
+          p?.type === "TSParameterProperty"
+            ? ctx.thisClass.current()?.scopeId
+            : undefined,
+        type_name: isRest
+          ? undefined
+          : valueTypeName(typeAnnotation, defaultOf(p)),
       });
       if (parentName) {
         functionParams.push({
@@ -245,7 +263,7 @@ export function pushParams(
           is_optional: isOptional ? 1 : 0,
           line_start: lineStart,
           column_start: id.start - lineStartOffset,
-          column_end: id.end - lineStartOffset,
+          column_end: identifierEnd(id) - lineStartOffset,
         });
       }
     }
@@ -295,7 +313,7 @@ export function pushDestructuredVars(
       parent_name: parentName,
       visibility: null,
       name_column_start: id.start - lineStartOffset,
-      name_column_end: id.end - lineStartOffset,
+      name_column_end: identifierEnd(id) - lineStartOffset,
       scope_local_id: scopeLocalId,
     });
   }
