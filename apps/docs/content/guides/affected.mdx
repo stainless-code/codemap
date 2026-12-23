@@ -1,13 +1,11 @@
 ---
-title: affected-tests
+title: Affected tests
 description: Find tests likely affected by changed source paths.
-search:
-  tags: ["recipe"]
 ---
 
 Reverse dependency walk from changed sources → test files that import them (or match test detection). Not a verdict — CI composes the runner and exit policy.
 
-Prefer the CLI/MCP convenience verb (builds `changed_files` for you):
+Use `codemap affected`, or the `affected` tool over MCP and HTTP:
 
 ```bash
 codemap affected --json
@@ -87,8 +85,6 @@ A test that only this rule finds has a `package_fallback` field. It names the im
 
 The rule can select many more tests than needed when most packages depend on one that exports a build. Let the import lead to the source, for example with `customConditions` or `paths` in `tsconfig.json`, and Codemap follows it file by file.
 
-The [recipe form](#recipe-form) doesn't have this rule.
-
 ## Declare tests that read files
 
 The import walk can't see a test that reads a file instead of importing it — source scans, snapshot comparisons, SQL or JSON fixtures. Declare the link in `.codemap/config.json`:
@@ -99,25 +95,15 @@ The import walk can't see a test that reads a file instead of importing it — s
 
 When a changed file matches a glob, the test is selected at depth 1 — also when the changed file is deleted or was never indexed. Globs use SQLite `GLOB` syntax (`*` matches `/` too). The links are used by `affected` only; no dependency edges are written, so cycles, boundary rules and fan-in stay the same. An entry whose test file or glob matches nothing warns — on stderr, in the MCP/HTTP warning and in the summary `warnings` — but never fails the run.
 
-## Recipe form
+## Options
 
-When you already have paths:
-
-```bash
-codemap query --json --recipe affected-tests --params changed_files=src/lib/cache.ts
-```
-
-Multiple paths for `query_recipe` / recipe params are joined with ASCII RS (char 30) — the `affected` verb handles that.
-
-## Params
-
-| Param           | Required | Default | Notes                                                                 |
-| --------------- | -------- | ------- | --------------------------------------------------------------------- |
-| `changed_files` | yes      | —       | Project-relative paths (RS-delimited when multiple)                   |
-| `test_glob`     | no       | —       | SQLite `GLOB` on `files.path`; **replaces** default `*.test.*` / `*.spec.*` suffix globs when set. Empty string keeps `test_suites` only (nothing when `test_glob_only` is true). |
-| `test_glob_only` | no      | `false` | Return only files matching `test_glob` (or the default suffixes when omitted), excluding files the index knows only as test suites. CLI: `--test-glob-only` or `--params test_glob_only=true` |
-| `max_depth`     | no       | `50`    | Max reverse-dependency hops (`0` = only directly-changed test files)  |
+| CLI                              | MCP / HTTP       | Default | Notes                                                                 |
+| -------------------------------- | ---------------- | ------- | --------------------------------------------------------------------- |
+| paths, `--stdin`, `--changed-since` | `paths`, `changed_since` | `HEAD`  | The changed files                                        |
+| `--params test_glob=<glob>`      | `test_glob`      | —       | SQLite `GLOB` on the file path; **replaces** the default `*.test.*` / `*.spec.*` suffixes. An empty string keeps test suites only (nothing with `test_glob_only`) |
+| `--test-glob-only`               | `test_glob_only` | off     | Return only files matching `test_glob` (or the default suffixes), not files the index knows only as test suites |
+| `--params max_depth=<n>`         | `max_depth`      | `50`    | Max reverse-dependency hops (`0` = only test files that changed)      |
 
 ## Rows
 
-Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed), and `package_fallback` only from `codemap affected` and only on a test that [a whole package](#packages-that-export-a-build) selects. Catalog: `codemap recipes --json`.
+Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed), and `package_fallback` only on a test that [a whole package](#packages-that-export-a-build) selects.

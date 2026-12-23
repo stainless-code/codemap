@@ -29,7 +29,7 @@ State lives under `.codemap/` by default (`--state-dir` / `CODEMAP_STATE_DIR` ov
 ```bash
 codemap query --json "SELECT name, file_path FROM symbols WHERE name = 'foo'"
 codemap query --json --recipe fan-in
-codemap query --json --recipe find-symbol-definitions --params name=usePermissions
+codemap query --json --recipe find-references --params name=usePermissions
 codemap recipes --json          # full catalog (bundled + project-local)
 codemap query --print-sql fan-in      # SQL only — no DB required
 ```

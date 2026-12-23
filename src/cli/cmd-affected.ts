@@ -277,7 +277,7 @@ async function resolveChangedPaths(opts: {
 }
 
 /**
- * Run `codemap affected`. Bootstraps, then runs the affected-tests query
+ * Run `codemap affected`. Bootstraps, then runs the affected query
  * against a prepared index: with no usable index the run is answered from a
  * scoped index of the changed files' importer closure, so the first call in an
  * unindexed repo succeeds instead of erroring. `--no-auto-index` keeps the run
@@ -337,7 +337,7 @@ function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
   );
 }
 
-/** Run the affected-tests query and render its rows (the body of `runAffectedCmd`). */
+/** Run the affected query and render its rows (the body of `runAffectedCmd`). */
 function runRecipeAndPrintRows(
   opts: AffectedOpts,
   scannedGraph?: ImportGraph,

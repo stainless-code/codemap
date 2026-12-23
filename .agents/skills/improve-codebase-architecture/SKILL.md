@@ -39,7 +39,7 @@ Then walk the codebase via [`codemap`](../codemap/SKILL.md) — the structural S
 ```bash
 codemap query --json "SELECT name, signature, file_path FROM symbols WHERE file_path LIKE 'src/cli/%' AND kind = 'function'"
 codemap query --json "SELECT from_path, COUNT(*) AS deps FROM dependencies GROUP BY from_path ORDER BY deps DESC LIMIT 10"
-codemap query --json -r barrel-files
+codemap query --json -r find-barrel-files
 ```
 
 Don't follow rigid heuristics — explore organically and note where you experience friction:

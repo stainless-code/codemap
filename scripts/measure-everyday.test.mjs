@@ -147,7 +147,7 @@ it("measures every job and leaves the clone clean", () => {
 }, 120_000);
 
 it.each([
-  ["a lookup", { line: 3 }, "First lookup without an index, recipe"],
+  ["a lookup", { line: 3 }, "First lookup without an index, `show`"],
   [
     "a recipe",
     { imported: { file: "src/greet.ts", by: 6 } },

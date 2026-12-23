@@ -283,7 +283,7 @@ export function everydayJobs(options: {
     await cliJob(
       "First lookup without an index, recipe",
       [...recipe, "find-call-sites", "--params", `callee=${known.symbol}`],
-      (answer) => rowsOf(answer).length > 0,
+      isImpact,
     );
     forget();
     await cliJob("First lookup without an index, `show`", show, isLookup);
