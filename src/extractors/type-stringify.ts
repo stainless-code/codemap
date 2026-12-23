@@ -197,8 +197,13 @@ export function valueTypeName(
   init: Expression | null | undefined,
 ): string | undefined {
   if (annotation) return typeNameOf(annotation);
-  return init?.type === "NewExpression" && init.callee.type === "Identifier"
-    ? init.callee.name
+  if (init?.type !== "NewExpression") return undefined;
+  const { callee } = init;
+  if (callee.type === "Identifier") return callee.name;
+  return callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier"
+    ? `${callee.object.name}.${callee.property.name}`
     : undefined;
 }
 

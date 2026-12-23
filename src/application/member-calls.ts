@@ -1,5 +1,9 @@
 import type { CodemapDatabase } from "../db";
-import { loadBindingIndexContext, resolveNameAtSite } from "./bindings-engine";
+import {
+  loadBindingIndexContext,
+  resolveExportedSymbol,
+  resolveNameAtSite,
+} from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
 import { createClassMembers, isPrivateName } from "./class-members";
 import type { Member, Owner } from "./class-members";
@@ -96,6 +100,25 @@ export function createMemberCalls(
       : context.symbolsById(resolved_symbol_id);
   };
 
+  /** `lib.Store` behind `import * as lib`. */
+  const namespaceExport = (file: string, written: string, scope: number) => {
+    const [root = "", name = ""] = written.split(".");
+    const context = contextOf(file);
+    const spec = context.importsByFile.get(file)?.get(root);
+    const target = importedFrom(file, root);
+    if (spec?.imported_name !== "*" || target === undefined) return undefined;
+    reading.add(target);
+    const { resolution_kind } = resolveNameAtSite(context, {
+      file_path: file,
+      name: root,
+      scope_local_id: scope,
+      kind: "value",
+    });
+    if (resolution_kind !== "imported") return undefined;
+    const exported = resolveExportedSymbol(context, target, name)?.symbol;
+    return exported && context.symbolsById(exported.id);
+  };
+
   /** Blocks have no scope of their own, so a second `const s` hides which one is meant. */
   const isOnlyDeclaration = (symbol: {
     file_path: string;
@@ -116,7 +139,9 @@ export function createMemberCalls(
     typeName: string,
     scope: number,
   ): Owner | undefined => {
-    const symbol = declaration(file, typeName, scope, "type");
+    const symbol = typeName.includes(".")
+      ? namespaceExport(file, typeName, scope)
+      : declaration(file, typeName, scope, "type");
     if (symbol === undefined) return undefined;
     return symbol.kind === "class" || symbol.kind === "interface"
       ? classMembers.ownerOf(symbol.file_path, symbol.id)
