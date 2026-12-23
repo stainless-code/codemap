@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 
 import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
+import { PackageLoadError } from "../lazy-packages";
 import { getCodemapConfig, getDatabasePath } from "../runtime";
 import { scannedGraph } from "./import-scan";
 import type { IndexCoverage } from "./index-coverage";
@@ -337,7 +338,8 @@ function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
     scope.scannedGraph =
       plan.specifiers && scannedGraph(getCodemapConfig().root, plan.specifiers);
     return plan.files;
-  } catch {
+  } catch (error) {
+    if (error instanceof PackageLoadError) throw error;
     return undefined;
   }
 }

@@ -8,6 +8,7 @@ import {
 import { IndexLockHeldError } from "../application/index-lock";
 import { runCodemapIndex } from "../application/run-index";
 import { closeDb, openDb } from "../db";
+import { PackageLoadError } from "../lazy-packages";
 import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { parseIndexFilesArgs } from "./bootstrap.js";
@@ -68,7 +69,7 @@ export async function runIndexCmd(opts: {
       });
     }
   } catch (err) {
-    if (err instanceof IndexLockHeldError) {
+    if (err instanceof IndexLockHeldError || err instanceof PackageLoadError) {
       console.error(err.message);
       process.exit(1);
     }

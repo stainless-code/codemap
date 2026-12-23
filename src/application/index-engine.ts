@@ -74,6 +74,7 @@ import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
 import type { ParsedFile } from "../parse-worker";
 import {
@@ -1192,6 +1193,7 @@ function insertParsedResults(
       if (parsed.suppressions?.length)
         insertSuppressions(db, parsed.suppressions);
     } catch (err) {
+      if (err instanceof PackageLoadError) throw err;
       reportParseError(
         stateDir,
         parsed.relPath,

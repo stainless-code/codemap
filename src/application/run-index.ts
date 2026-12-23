@@ -16,6 +16,7 @@ import {
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
+import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
 import { refreshFileChurn } from "./churn-ingest";
@@ -629,6 +630,12 @@ async function runCodemapIndexBody(
       endIndexRebuild(db, "ROLLBACK");
     } catch {
       // SQLite already rolled back, for example because the disk is full.
+    }
+    if (error instanceof PackageLoadError) {
+      throw new PackageLoadError(
+        `The index was not updated. ${error.message}`,
+        { cause: error },
+      );
     }
     throw error;
   } finally {
