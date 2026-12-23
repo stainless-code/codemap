@@ -50,7 +50,7 @@ An auto-indexing query waits up to 30 seconds for pending watcher work. Set `wat
 
 `boundaries` and `rules` are config-derived tables, reconciled on every index pass. Both resolved sets are part of the index fingerprint, so editing them in a gitignored `.codemap/` is enough to make the next auto-indexing query refresh the tables before it reads — no `codemap --full` and no source change required.
 
-Each file is resolved with its nearest `tsconfig.json`, so in a monorepo `@/` can mean something else in every app. Set `tsconfigPath` to use one tsconfig for all files instead.
+Each file is resolved with its nearest `tsconfig.json`, so in a monorepo `@/` can mean something else in every app. Set `tsconfigPath` to use one tsconfig for all files instead. Its `references` are not followed then, neither for aliases nor for `customConditions`, so don't point it to a file that only references others.
 
 `customConditions` in the tsconfig that includes a file apply to its imports. With `"exports": { ".": { "my-source": "./src/index.ts", "default": "./dist/index.js" } }` in a package and `"customConditions": ["my-source"]` in `tsconfig.json`, an import of the package leads to its source. Conditions that only a bundler or test runner sets, such as `browser` in a Vite config, are not read.
 

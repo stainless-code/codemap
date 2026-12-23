@@ -147,6 +147,35 @@ describe("customConditions come from the tsconfig of the importing file", () => 
       SOURCE,
     ],
     [
+      "a list that only looks like another one",
+      {
+        "tsconfig.json": {
+          files: [],
+          references: [{ path: ".\\tsconfig.app.json" }],
+          ...conditions("acme,other"),
+        },
+        "tsconfig.app.json": conditions("acme", "other"),
+      },
+      SOURCE,
+    ],
+    [
+      "its own, next to a pattern that TypeScript can't use either",
+      {
+        "tsconfig.json": conditions("acme"),
+        "app/tsconfig.json": { include: ["**/**/x", "(", "", "**"] },
+      },
+      SOURCE,
+    ],
+    [
+      "none, when the configured one only references others",
+      {
+        "tsconfig.json": conditions("acme"),
+        "tsconfig.all.json": { references: [{ path: "./tsconfig.json" }] },
+        ".codemap/config.json": { tsconfigPath: "tsconfig.all.json" },
+      },
+      BUILD,
+    ],
+    [
       "the configured one",
       {
         "tsconfig.json": {},
@@ -208,12 +237,55 @@ describe("customConditions in `exports`", () => {
     ["nested", { import: { acme: "./src/index.ts" } }, SOURCE],
     ["for `require` only", { require: { acme: "./src/index.ts" } }, BUILD],
     ["without its file", { acme: "./src/gone.ts" }, BUILD],
+    [
+      "after `default`",
+      { default: "./dist/index.js", acme: "./src/index.ts" },
+      BUILD,
+    ],
   ] as const) {
     it(
       `${name}`,
       async () => {
         workspace(entry);
         expect((await targets())["app/use.ts"]).toBe(target);
+      },
+      LIMIT_MS,
+    );
+  }
+
+  for (const [name, entry] of [
+    ["whose condition has no file", { acme: "./src/gone.ts" }],
+    ["that stands before the condition", {}],
+  ] as const) {
+    it(
+      `find the tests of a deleted \`default\` ${name}`,
+      async () => {
+        const target = {
+          ...entry,
+          default: "./src/real.ts",
+          ...("acme" in entry ? {} : { acme: "./src/other.ts" }),
+        };
+        write({
+          "package.json": { private: true, imports: { "#real": target } },
+          "packages/lib/package.json": { name: "@me/lib", exports: target },
+          "src/real.ts": "export const x = 1;\n",
+          "packages/lib/src/real.ts": "export const x = 1;\n",
+          "test/imports.test.ts": 'import { x } from "#real";\nx;\n',
+          "test/exports.test.ts": 'import { x } from "@me/lib";\nx;\n',
+        });
+        link("@me/lib", "packages/lib");
+        for (const [path, test] of [
+          ["src/real.ts", "test/imports.test.ts"],
+          ["packages/lib/src/real.ts", "test/exports.test.ts"],
+        ] as const) {
+          await full();
+          const before = await json("affected", path);
+          expect(before).toMatchObject([{ test_path: test }]);
+          rmSync(join(project.root, path));
+          expect(await json("affected", path)).toEqual(before);
+          rmSync(join(project.root, ".codemap/index.db"));
+          expect(await json("affected", path)).toEqual(before);
+        }
       },
       LIMIT_MS,
     );

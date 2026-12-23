@@ -20,21 +20,13 @@ interface TsconfigFile {
   files: string[] | undefined;
   include: string[] | undefined;
   exclude: string[] | undefined;
-  outputs: string[] | undefined;
-  allowJs: boolean | undefined;
+  /** Options where `null` removes what an extended config says. */
+  options: Record<string, unknown>;
 }
 
-/** Absolute paths and patterns that say which files belong to a tsconfig. */
-type FileSet = Pick<
-  TsconfigFile,
-  "files" | "include" | "exclude" | "outputs" | "allowJs"
->;
-
-interface MergedTsconfig extends FileSet {
-  paths: TsconfigFile["paths"];
+/** Paths and file patterns are absolute here. */
+interface MergedTsconfig extends Omit<TsconfigFile, "extends" | "references"> {
   pathsDirectory: string;
-  baseUrl: string | undefined;
-  conditions: string[] | undefined;
 }
 
 /** A tsconfig that can hold a file, with its `customConditions`. */
@@ -115,8 +107,7 @@ export function createTsconfigReader(setting: string | null) {
       files: undefined,
       include: undefined,
       exclude: undefined,
-      outputs: undefined,
-      allowJs: undefined,
+      options: {},
     };
     const identity = realPath(path);
     const file = read(path);
@@ -129,7 +120,7 @@ export function createTsconfigReader(setting: string | null) {
         merged.pathsDirectory = inherited.pathsDirectory;
       }
       merged.conditions = inherited.conditions ?? merged.conditions;
-      merged.allowJs = inherited.allowJs ?? merged.allowJs;
+      Object.assign(merged.options, inherited.options);
       for (const key of FILE_LISTS) {
         merged[key] = inherited[key] ?? merged[key];
       }
@@ -138,9 +129,13 @@ export function createTsconfigReader(setting: string | null) {
       target.startsWith("${configDir}") ? target : resolve(directory, target);
     if (file.baseUrl !== undefined) merged.baseUrl = absolute(file.baseUrl);
     merged.conditions = file.conditions ?? merged.conditions;
-    merged.allowJs = file.allowJs ?? merged.allowJs;
     for (const key of FILE_LISTS) {
       merged[key] = file[key]?.map(absolute) ?? merged[key];
+    }
+    Object.assign(merged.options, file.options);
+    for (const key of OUTPUT_OPTIONS) {
+      const output = file.options[key];
+      if (typeof output === "string") merged.options[key] = absolute(output);
     }
     // TypeScript replaces the entire paths map, including with an empty map.
     if (file.paths !== undefined) {
@@ -273,7 +268,9 @@ export function createTsconfigReader(setting: string | null) {
       const candidates = projectsFrom(path);
       const [first] = candidates;
       const isSame = candidates.every(
-        (project) => project.conditions.join() === first!.conditions.join(),
+        ({ conditions }) =>
+          conditions.length === first!.conditions.length &&
+          conditions.every((name, i) => name === first!.conditions[i]),
       );
       conditions = isSame ? first!.conditions : conditionsOfOwner(file, path);
       conditionsOf.set(isSame ? path : file, conditions);
@@ -295,20 +292,23 @@ export function createTsconfigReader(setting: string | null) {
   }
 
   function includes(config: string, file: string): boolean {
-    const { files, include, exclude, outputs = [], allowJs } = mergedOf(config);
+    const { files, include, exclude, options } = mergedOf(config);
     const directory = dirname(config);
     const fill = (target: string): string =>
       resolve(target.replace("${configDir}", () => directory));
     if (files?.some((target) => fill(target) === file)) return true;
     if (files !== undefined && include === undefined) return false;
+    const allowJs = options.allowJs ?? options.checkJs;
     if (/\.[cm]?jsx?$/i.test(file) && allowJs !== true) return false;
+    const path = file.replaceAll("\\", "/");
     const matches = (patterns: string[], isExclude: boolean): boolean =>
       patterns.some((pattern) =>
-        filePattern(fill(pattern), isExclude).test(file.replaceAll("\\", "/")),
+        filePattern(fill(pattern), isExclude)?.test(path),
       );
+    const outputs = strings(OUTPUT_OPTIONS.map((key) => options[key]));
     return (
       matches(include ?? [join(directory, "**/*")], false) &&
-      !matches(exclude ?? [join(directory, "node_modules"), ...outputs], true)
+      !matches(exclude ?? outputs, true)
     );
   }
 
@@ -346,26 +346,46 @@ export function createTsconfigReader(setting: string | null) {
 }
 
 const NO_CONDITIONS: readonly string[] = [];
-const FILE_LISTS = ["files", "include", "exclude", "outputs"] as const;
+const FILE_LISTS = ["files", "include", "exclude"] as const;
+const OUTPUT_OPTIONS = ["outDir", "declarationDir"] as const;
 
-/** A TypeScript file pattern; a folder stands for everything in it. */
-function filePattern(pattern: string, isExclude: boolean): RegExp {
-  const path = pattern.replaceAll("\\", "/");
-  const source = path
-    .split("/")
-    .map((segment) =>
-      segment === "**"
-        ? "**"
-        : segment
-            .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-            .replaceAll("*", "[^/]*")
-            .replaceAll("?", "[^/]"),
-    )
-    .join("/")
-    .replaceAll("/**/", "/(?:.*/)?")
-    .replace(/\/\*\*$/, "/.*");
-  const isFolder = isExclude || !/[*?.]/.test(path.split("/").at(-1)!);
-  return new RegExp(`^${source}${isFolder ? "(?:/.*)?" : ""}$`);
+const NOT_A_PACKAGE_FOLDER =
+  "(?!(?:node_modules|bower_components|jspm_packages)(?:/|$))";
+
+/**
+ * An absolute `include` or `exclude` pattern by TypeScript's rules
+ * (`getSubPatternFromSpec`): a folder stands for everything in it, and in
+ * `include` a wildcard matches no leading dot, package folder or `.min.js`.
+ */
+function filePattern(pattern: string, isExclude: boolean): RegExp | undefined {
+  // Only the root of a disk still ends with a slash here.
+  const segments = pattern.replaceAll("\\", "/").replace(/\/$/, "").split("/");
+  const last = segments.at(-1)!;
+  if (!isExclude && last === "**") return undefined;
+  if (!/[.*?]/.test(last)) segments.push("**", "*");
+  const anyName = isExclude ? "[^/]*" : "(?:[^./]|\\.(?!min\\.js$))*";
+  const anyFolders = isExclude
+    ? "(?:/.+?)?"
+    : `(?:/${NOT_A_PACKAGE_FOLDER}[^/.][^/]*)*?`;
+  const translate = (text: string): string =>
+    text
+      .replace(/\*+/g, "*")
+      .replace(/[^\w\s]/g, (char) =>
+        char === "*" ? anyName : char === "?" ? "[^/]" : `\\${char}`,
+      );
+  const source = segments
+    .map((segment, index) => {
+      if (segment === "**") return anyFolders;
+      const slash = index === 0 ? "" : "/";
+      if (isExclude) return slash + translate(segment);
+      const first = segment[0];
+      const start =
+        first === "*" ? `(?:[^./]${anyName})?` : first === "?" ? "[^./]" : "";
+      const name = start + translate(start ? segment.slice(1) : segment);
+      return slash + (name === segment ? "" : NOT_A_PACKAGE_FOLDER) + name;
+    })
+    .join("");
+  return new RegExp(`^${source}${isExclude ? "(?:$|/)" : "$"}`);
 }
 
 /** Absolute paths that `paths`, then `baseUrl`, give for a module name. */
@@ -425,24 +445,29 @@ function readTsconfig(path: string): TsconfigFile | undefined {
   const options = record(config.compilerOptions);
   const list = (value: unknown): string[] | undefined =>
     Array.isArray(value) ? strings(value) : undefined;
-  const outputs = strings([options.outDir, options.declarationDir]);
+  const slashed = (paths: string[] | undefined): string[] | undefined =>
+    paths?.map((path) => path.replaceAll("\\", "/"));
   return {
     extends: strings([config.extends].flat()),
-    references: strings(
-      Array.isArray(config.references)
-        ? config.references.map((reference) => record(reference).path)
-        : [],
-    ),
+    references:
+      slashed(
+        Array.isArray(config.references)
+          ? strings(config.references.map((entry) => record(entry).path))
+          : [],
+      ) ?? [],
     baseUrl: strings([options.baseUrl])[0],
     // `null` removes what an extended config says.
     conditions:
       options.customConditions === null ? [] : list(options.customConditions),
-    files: list(config.files),
-    include: list(config.include),
-    exclude: list(config.exclude),
-    outputs: outputs.length > 0 ? outputs : undefined,
-    allowJs: [options.allowJs, options.checkJs].find(
-      (value) => typeof value === "boolean",
+    files: slashed(list(config.files)),
+    include: slashed(list(config.include))?.filter(
+      (pattern) => isValidPattern(pattern) && !/(?:^|\/)\*\*\/?$/.test(pattern),
+    ),
+    exclude: slashed(list(config.exclude))?.filter(isValidPattern),
+    options: Object.fromEntries(
+      ["allowJs", "checkJs", ...OUTPUT_OPTIONS]
+        .filter((key) => key in options)
+        .map((key) => [key, options[key]]),
     ),
     paths:
       options.paths === undefined
@@ -454,6 +479,11 @@ function readTsconfig(path: string): TsconfigFile | undefined {
             ]),
           ),
   };
+}
+
+/** TypeScript skips an empty pattern and one with `..` after `**`. */
+function isValidPattern(pattern: string): boolean {
+  return pattern !== "" && !/(?:^|\/)\*\*\/(?:.*\/)?\.\.(?:\/|$)/.test(pattern);
 }
 
 function record(value: unknown): Record<string, unknown> {

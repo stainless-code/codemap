@@ -2028,9 +2028,9 @@ interface WorkspacePackage {
 }
 
 /**
- * Targets a condition map selects, in declared order: the ones for `conditions`
- * first, `default` only when none is present.
- * Every selected target is returned — for matching, a superset is safe.
+ * Every target that a condition map can select for `conditions` or `default`.
+ * Which one it is depends on their order and on the files that exist; for
+ * matching, a superset is safe.
  */
 function conditionTargets(
   value: unknown,
@@ -2042,16 +2042,9 @@ function conditionTargets(
   }
   if (typeof value === "object" && value !== null) {
     const record = value as Record<string, unknown>;
-    const out: string[] = [];
-    for (const key of Object.keys(record)) {
-      if (conditions.has(key)) {
-        out.push(...conditionTargets(record[key], conditions));
-      }
-    }
-    if (out.length === 0 && "default" in record) {
-      out.push(...conditionTargets(record.default, conditions));
-    }
-    return out;
+    return Object.keys(record)
+      .filter((key) => key === "default" || conditions.has(key))
+      .flatMap((key) => conditionTargets(record[key], conditions));
   }
   return [];
 }
