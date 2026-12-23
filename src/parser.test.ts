@@ -779,9 +779,9 @@ export default (xs: number[]) => xs.map((x) => helper(x));
     });
 
     it("attributes calls in a function only a call receives at module scope to <module>", () => {
-      const src = `declare function memo(f: unknown): unknown;
+      const src = `declare function wrap(f: unknown): unknown;
 function helper() { return 1; }
-export const Card = memo(function Card() { return helper(); });
+export const Card = wrap(function Card() { return helper(); });
 `;
       const d = extractFileData("/proj/x.tsx", src, "x.tsx");
       const fromModule = d.calls.filter((c) => c.callee_name === "helper");

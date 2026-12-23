@@ -81,7 +81,7 @@ export const thisClassExtractor: TierExtractor = {
         thisClass.enterClass(classScope(node, scopes));
       },
       "ClassDeclaration:exit": () => thisClass.exitClass(),
-      ClassExpression: () => thisClass.enterClass(undefined),
+      ClassExpression: () => thisClass.enterClass(scopes.currentLocalId()),
       "ClassExpression:exit": () => thisClass.exitClass(),
       MethodDefinition: enterMember,
       "MethodDefinition:exit": exit,
