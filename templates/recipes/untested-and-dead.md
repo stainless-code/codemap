@@ -35,7 +35,7 @@ Functions that a lazy import (`import("./module")`) can load are left out, also 
 
 The surest rows come first. Without coverage data no row is `high`: run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner).
 
-If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install: code that only these imports use can then be listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
 
 ```bash
 codemap query --recipe untested-and-dead
@@ -46,8 +46,8 @@ codemap query --recipe untested-and-dead --params path_prefix=apps/web/,row_limi
 
 `is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
 
-- `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout` and `+server` files.
-- Next to a `next.config.*`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
+- `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 
 ## Evidence of use

@@ -37,15 +37,43 @@ code_files AS MATERIALIZED (
     WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
   )
 ),
+-- An app without a config file: the package of a file that imports Next.js.
+next_apps AS MATERIALIZED (
+  SELECT DISTINCT COALESCE(
+    (
+      SELECT substr(m.path, 1, length(m.path) - length('package.json'))
+      FROM files m
+      WHERE (m.path = 'package.json' OR m.path GLOB '*/package.json')
+        AND substr(i.file_path, 1, length(m.path) - length('package.json'))
+          = substr(m.path, 1, length(m.path) - length('package.json'))
+      ORDER BY length(m.path) DESC
+      LIMIT 1
+    ),
+    ''
+  ) AS dir
+  FROM (
+    SELECT file_path FROM imports WHERE source = 'next'
+    UNION
+    SELECT file_path FROM imports WHERE source GLOB 'next/*'
+  ) i
+),
 framework_roots AS MATERIALIZED (
   SELECT c.dir || ff.folder AS folder, ff.stems
   FROM code_files c
   JOIN framework_folders ff ON c.name GLOB ff.config
+  UNION
+  SELECT a.dir || ff.folder, ff.stems
+  FROM next_apps a
+  JOIN framework_folders ff ON ff.config = 'next.config.*'
 ),
 entry_files AS MATERIALIZED (
   SELECT path
   FROM code_files
-  WHERE name GLOB '+*'
+  WHERE name IN (
+      '+page.ts', '+page.js', '+page.server.ts', '+page.server.js',
+      '+layout.ts', '+layout.js', '+layout.server.ts', '+layout.server.js',
+      '+server.ts', '+server.js', '+error.ts', '+error.js'
+    )
     OR (
       (dir GLOB 'app/*' OR dir GLOB '*/app/*')
       AND name IN (

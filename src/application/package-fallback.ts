@@ -312,24 +312,22 @@ export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
     importersOf: (targets) => targets.flatMap((target) => edges.all(target)),
     importsOfPackage(name) {
       byPackage ??= groupByPackage(indexedImports(db));
-      return (byPackage.get(name) ?? []).map((entry) =>
-        entry.isReExport && entry.resolvedPath === null
-          ? {
-              ...entry,
-              resolvedPath: resolveModuleSpecifier(
-                join(root, entry.file),
-                entry.specifier,
-              ),
-            }
-          : entry,
-      );
+      return (byPackage.get(name) ?? []).map((entry) => ({
+        ...entry,
+        isTypeOnly: entry.isTypeOnly === 1,
+        resolvedPath:
+          entry.isReExport && entry.resolvedPath === null
+            ? resolveModuleSpecifier(join(root, entry.file), entry.specifier)
+            : entry.resolvedPath,
+      }));
     },
     isProjectFile: (path) => Boolean(indexed.get(path)),
     hasTestSuite: (file) => Boolean(suites.get(file)),
   };
 }
 
-interface IndexedImport extends NamedImport {
+interface IndexedImport extends Omit<NamedImport, "isTypeOnly"> {
+  isTypeOnly: number;
   /** The index keeps the target of a re-export only if it holds that file. */
   isReExport: number;
 }
@@ -338,13 +336,14 @@ function indexedImports(db: CodemapDatabase): IndexedImport[] {
   return db
     .query<IndexedImport>(
       `SELECT file_path AS file, source AS specifier,
-              resolved_path AS resolvedPath, 0 AS isReExport
+              resolved_path AS resolvedPath, 0 AS isReExport,
+              is_type_only AS isTypeOnly
        FROM imports
        UNION ALL
-       SELECT file_path, re_export_source, re_export_resolved_path, 1
+       SELECT file_path, re_export_source, re_export_resolved_path, 1, 0
        FROM exports WHERE re_export_source IS NOT NULL
        UNION ALL
-       SELECT file_path, source_text, resolved_path, 0
+       SELECT file_path, source_text, resolved_path, 0, 0
        FROM dynamic_imports
        WHERE source_kind = 'literal' AND source_text IS NOT NULL`,
     )

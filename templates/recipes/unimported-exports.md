@@ -45,8 +45,8 @@ codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_lim
 
 `is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
 
-- `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout` and `+server` files.
-- Next to a `next.config.*`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
+- `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
 - Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 
 ## Tuning axes for project-local overrides

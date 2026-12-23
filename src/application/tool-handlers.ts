@@ -531,29 +531,31 @@ export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
 ): ToolResult {
-  return withRecipeNotices(
-    args.recipe,
-    args.params,
-    root,
-    answerQueryRecipe(args, root),
-  );
+  return withRecipeNotices(args, root, answerQueryRecipe(args, root));
 }
 
 /** Adds what the rows of a recipe can't say to a successful answer. */
 function withRecipeNotices(
-  recipeId: string | undefined,
-  params: RecipeParamValues | undefined,
+  args: Pick<DecisionSurfaceArgs, "recipe" | "params" | "changed_since">,
   root: string,
   result: ToolResult,
 ): ToolResult {
+  const recipeId = args.recipe;
   if (!result.ok || recipeId === undefined) return result;
   const resolved = resolveRecipeParams({
     recipeId,
     declared: getQueryRecipeParams(recipeId),
-    provided: params,
+    provided: args.params,
   });
   if (!resolved.ok) return result;
-  const notices = readRecipeNotices(recipeId, resolved.values, root);
+  const changedFiles = makeChangedFilesResolver(root)(args.changed_since);
+  if (changedFiles !== undefined && "error" in changedFiles) return result;
+  const notices = readRecipeNotices({
+    recipeId,
+    bindValues: resolved.values,
+    root,
+    changedFiles,
+  });
   return notices.length === 0
     ? result
     : { ...result, generalWarning: notices.join(" ") };
@@ -754,12 +756,7 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
-  return withRecipeNotices(
-    args.recipe,
-    args.params,
-    root,
-    answerDecisionSurface(args, root),
-  );
+  return withRecipeNotices(args, root, answerDecisionSurface(args, root));
 }
 
 function answerDecisionSurface(

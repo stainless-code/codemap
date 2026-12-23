@@ -5,7 +5,7 @@ WITH params(path_prefix, row_limit) AS (
   SELECT ?, ?
 ),
 resolved_specifiers AS (
-  SELECT DISTINCT i.resolved_path, s.imported_name, s.kind
+  SELECT i.resolved_path, s.imported_name, s.kind
   FROM imports i
   JOIN import_specifiers s ON s.import_id = i.id
   WHERE i.resolved_path IS NOT NULL
@@ -35,7 +35,7 @@ used_exports AS (
    AND e.is_re_export = 0
    AND (s.kind != 'lazy' OR e.kind != 'type')
 ),
-unresolved_specifiers AS (
+unresolved_specifiers AS MATERIALIZED (
   SELECT i.file_path, i.source, s.imported_name
   FROM imports i
   JOIN import_specifiers s ON s.import_id = i.id
@@ -66,15 +66,43 @@ code_files AS MATERIALIZED (
     WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
   )
 ),
+-- An app without a config file: the package of a file that imports Next.js.
+next_apps AS MATERIALIZED (
+  SELECT DISTINCT COALESCE(
+    (
+      SELECT substr(m.path, 1, length(m.path) - length('package.json'))
+      FROM files m
+      WHERE (m.path = 'package.json' OR m.path GLOB '*/package.json')
+        AND substr(i.file_path, 1, length(m.path) - length('package.json'))
+          = substr(m.path, 1, length(m.path) - length('package.json'))
+      ORDER BY length(m.path) DESC
+      LIMIT 1
+    ),
+    ''
+  ) AS dir
+  FROM (
+    SELECT file_path FROM imports WHERE source = 'next'
+    UNION
+    SELECT file_path FROM imports WHERE source GLOB 'next/*'
+  ) i
+),
 framework_roots AS MATERIALIZED (
   SELECT c.dir || ff.folder AS folder, ff.stems
   FROM code_files c
   JOIN framework_folders ff ON c.name GLOB ff.config
+  UNION
+  SELECT a.dir || ff.folder, ff.stems
+  FROM next_apps a
+  JOIN framework_folders ff ON ff.config = 'next.config.*'
 ),
 entry_files AS MATERIALIZED (
   SELECT path
   FROM code_files
-  WHERE name GLOB '+*'
+  WHERE name IN (
+      '+page.ts', '+page.js', '+page.server.ts', '+page.server.js',
+      '+layout.ts', '+layout.js', '+layout.server.ts', '+layout.server.js',
+      '+server.ts', '+server.js', '+error.ts', '+error.js'
+    )
     OR (
       (dir GLOB 'app/*' OR dir GLOB '*/app/*')
       AND name IN (
@@ -110,6 +138,36 @@ unimported AS (
     AND e.kind != 're-export'
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix
+),
+-- Cut the list before the costly evidence of each row.
+listed AS MATERIALIZED (
+  SELECT
+    u.*,
+    EXISTS (
+      SELECT 1
+      FROM symbols s
+      JOIN bindings b ON b.resolved_symbol_id = s.id
+      JOIN "references" r ON r.id = b.reference_id
+      WHERE s.file_path = u.file_path
+        AND s.name = u.local_name
+        AND s.parent_name IS NULL
+        AND r.file_path = s.file_path
+        AND r.is_write = 0
+        AND r.line_start NOT BETWEEN s.line_start AND s.line_end
+        AND NOT EXISTS (
+          SELECT 1 FROM exports e
+          WHERE e.file_path = r.file_path
+            AND e.is_re_export = 0
+            AND (
+              (e.local_line = r.line_start AND e.local_column = r.column_start)
+              OR (e.line_start = r.line_start AND e.column_start = r.column_start)
+            )
+        )
+    ) AS used_in_file,
+    u.file_path IN (SELECT path FROM entry_files) AS is_entry_file
+  FROM unimported u
+  ORDER BY is_entry_file, used_in_file, u.file_path, u.name
+  LIMIT (SELECT row_limit FROM params)
 )
 SELECT
   u.name,
@@ -117,28 +175,8 @@ SELECT
   u.file_path,
   u.is_default,
   u.re_export_source,
-  EXISTS (
-    SELECT 1
-    FROM symbols s
-    JOIN bindings b ON b.resolved_symbol_id = s.id
-    JOIN "references" r ON r.id = b.reference_id
-    WHERE s.file_path = u.file_path
-      AND s.name = u.local_name
-      AND s.parent_name IS NULL
-      AND r.file_path = s.file_path
-      AND r.is_write = 0
-      AND r.line_start NOT BETWEEN s.line_start AND s.line_end
-      AND NOT EXISTS (
-        SELECT 1 FROM exports e
-        WHERE e.file_path = r.file_path
-          AND e.is_re_export = 0
-          AND (
-            (e.local_line = r.line_start AND e.local_column = r.column_start)
-            OR (e.line_start = r.line_start AND e.column_start = r.column_start)
-          )
-      )
-  ) AS used_in_file,
-  u.file_path IN (SELECT path FROM entry_files) AS is_entry_file,
+  u.used_in_file,
+  u.is_entry_file,
   CASE
     WHEN EXISTS (
       SELECT 1
@@ -259,6 +297,5 @@ SELECT
     )
     ELSE '[]'
   END AS evidence_json
-FROM unimported u
-ORDER BY is_entry_file, used_in_file, u.file_path, u.name
-LIMIT (SELECT row_limit FROM params)
+FROM listed u
+ORDER BY u.is_entry_file, u.used_in_file, u.file_path, u.name

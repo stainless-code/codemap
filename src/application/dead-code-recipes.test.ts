@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -137,6 +138,8 @@ export function named${name}() {}`;
     "apps/shop/pages/api/hook.ts": component("Hook"),
     "apps/blog/src/pages/feed.ts": component("Feed"),
     "apps/kit/src/routes/+page.server.ts": component("Load"),
+    "apps/plain/pages/about.tsx": component("About"),
+    "apps/plain/src/app/not-found.tsx": component("NotFound"),
     "apps/remix/app/routes/users.tsx": component("Users"),
     "apps/nuxt/server/api/ping.ts": component("Ping"),
     "standalone/app/page.tsx": component("Standalone"),
@@ -146,6 +149,7 @@ export function named${name}() {}`;
     "apps/shop/app/page.test.tsx": component("PageTest"),
     "apps/shop/components/page.tsx": component("NotAPage"),
     "apps/shop/lib/pages/list.ts": component("List"),
+    "apps/kit/src/routes/+notes.ts": component("Notes"),
     "apps/vite/src/pages/home.tsx": component("ViteHome"),
     "apps/vite/src/app/loading.tsx": component("ViteLoading"),
   };
@@ -153,6 +157,9 @@ export function named${name}() {}`;
     ...entries,
     ...others,
     "apps/shop/next.config.ts": "export default {};",
+    "apps/plain/package.json": '{"name":"plain"}',
+    "apps/plain/src/nav.ts": 'import Link from "next/link";\nregister(Link);',
+    "apps/vite/package.json": '{"name":"vite-app"}',
     "apps/blog/astro.config.mjs": "export default {};",
     "apps/remix/react-router.config.ts": "export default {};",
     "apps/nuxt/nuxt.config.ts": "export default {};",
@@ -232,6 +239,74 @@ describe("path_prefix and row_limit", () => {
 
   it("leaves other recipes alone", () => {
     expect(project.recipe("fan-in").stderr).not.toContain("row_limit");
+  });
+});
+
+describe("the cut under --changed-since", () => {
+  const project = createProject({
+    "a.ts": "export function a1() {}\nexport function a2() {}",
+    "z.ts": "export function z1() {}\nexport function z2() {}",
+  });
+  const git = (...args: string[]) =>
+    expect(spawnSync("git", args, { cwd: project.root }).status).toBe(0);
+  const changedRows = (id: string, limit: number) =>
+    project.recipe(
+      id,
+      "--changed-since",
+      "HEAD",
+      "--params",
+      `row_limit=${limit}`,
+    );
+  beforeAll(() => {
+    git("init", "-q");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "base",
+    );
+  });
+  afterAll(() => rmSync(project.root, { recursive: true, force: true }));
+
+  it.each(RECIPES)("%s counts what the filter leaves", (id) => {
+    const change = (file: string) =>
+      writeFileSync(
+        join(project.root, file),
+        `${readFileSync(join(project.root, file), "utf8")}// changed\n`,
+      );
+    change("z.ts");
+    const cut = changedRows(id, 3);
+    expect(cut.rows.map((row) => row["name"])).toEqual(["z1"]);
+    expect(cut.stderr).toContain(`${id} shows 1 of 2 rows in changed files`);
+    git("checkout", "z.ts");
+    change("a.ts");
+    const whole = changedRows(id, 2);
+    expect(whole.rows.map((row) => row["name"])).toEqual(["a1", "a2"]);
+    expect(whole.stderr).not.toContain("row_limit");
+    git("checkout", "a.ts");
+  });
+});
+
+describe("type-only imports of own packages that lead nowhere", () => {
+  const project = createProject({
+    "packages/lib/package.json": '{"name":"@acme/lib"}',
+    "packages/lib/src/index.ts":
+      "export type Price = number;\nexport function spare() {}",
+    "packages/web/src/shop.ts": `import type { Price } from "@acme/lib";
+register(1 as Price);`,
+  });
+  beforeAll(() => void project.run("--full"));
+  afterAll(() => rmSync(project.root, { recursive: true, force: true }));
+
+  it("can hide the use of a type, not of a function", () => {
+    expect(project.recipe("unimported-exports").stderr).toContain("unsafe");
+    expect(project.recipe("untested-and-dead").stderr).not.toContain("unsafe");
   });
 });
 

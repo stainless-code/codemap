@@ -2,6 +2,7 @@ import { posix } from "node:path";
 
 import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
+import { filterRowsByChangedFiles } from "../git-changed";
 import { isDeclarationFile, isStylesheet } from "../resolver";
 import { createOwnPackages } from "./own-packages";
 import type { NamedImport, OwnPackage } from "./own-packages";
@@ -21,17 +22,24 @@ const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
  * What a reader of a recipe's rows has to know and the rows can't say. The
  * index of the answer must be readable.
  */
-export function readRecipeNotices(
-  recipeId: string | null | undefined,
-  bindValues: readonly QueryBindValue[],
-  root: string,
-): string[] {
-  if (recipeId == null || !DEAD_CODE_RECIPES.has(recipeId)) return [];
+export function readRecipeNotices({
+  recipeId,
+  bindValues,
+  root,
+  changedFiles,
+}: {
+  recipeId: string | undefined;
+  bindValues: readonly QueryBindValue[];
+  root: string;
+  /** The files that the answer was filtered by. */
+  changedFiles: Set<string> | undefined;
+}): string[] {
+  if (recipeId === undefined || !DEAD_CODE_RECIPES.has(recipeId)) return [];
   const db = openReadonlyDb();
   try {
     return [
-      unfollowedImportsNotice(db, root),
-      cutNotice(db, recipeId, bindValues),
+      unfollowedImportsNotice(db, root, recipeId),
+      cutNotice(db, recipeId, bindValues, changedFiles),
     ].filter((notice) => notice !== undefined);
   } finally {
     closeDb(db, { readonly: true });
@@ -42,6 +50,7 @@ function cutNotice(
   db: CodemapDatabase,
   recipeId: string,
   bindValues: readonly QueryBindValue[],
+  changedFiles: Set<string> | undefined,
 ): string | undefined {
   const sql = getQueryRecipeSql(recipeId);
   const position = (getQueryRecipeParams(recipeId) ?? []).findIndex(
@@ -52,20 +61,30 @@ function cutNotice(
   if (sql === undefined || typeof limit !== "number" || limit < 0) {
     return undefined;
   }
-  const total =
-    db
-      .query<{ total: number }>(
-        `SELECT COUNT(*) AS total FROM (${sql.replace(/;\s*$/, "")}\n)`,
-      )
-      .get(...bindValues.with(position, -1))?.total ?? 0;
-  return total > limit
-    ? `${recipeId} shows ${limit} of ${total} rows. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.`
+  const rows = `(${sql.replace(/;\s*$/, "")}\n)`;
+  const countRows = (rowLimit: number): number => {
+    const values = bindValues.with(position, rowLimit);
+    return changedFiles === undefined
+      ? (db
+          .query<{ rows: number }>(`SELECT COUNT(*) AS rows FROM ${rows}`)
+          .get(...values)?.rows ?? 0)
+      : filterRowsByChangedFiles(
+          db.query(`SELECT file_path FROM ${rows}`).all(...values),
+          changedFiles,
+        ).length;
+  };
+  const total = countRows(-1);
+  // The limit cuts the list before the filter sees it.
+  const shown = changedFiles === undefined ? limit : countRows(limit);
+  return total > shown
+    ? `${recipeId} shows ${shown} of ${total} rows${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.`
     : undefined;
 }
 
 function unfollowedImportsNotice(
   db: CodemapDatabase,
   root: string,
+  recipeId: string,
 ): string | undefined {
   const graph = indexedGraph(db, root);
   const ownPackages = createOwnPackages(root);
@@ -81,7 +100,8 @@ function unfollowedImportsNotice(
   const specifiers = new Map<string, string>();
   for (const own of packages.values()) {
     for (const entry of unfollowedImports(own)) {
-      const { file, specifier } = entry;
+      const { file, specifier, isTypeOnly } = entry;
+      if (isTypeOnly && recipeId === "untested-and-dead") continue;
       if (canUseCode(entry, graph)) {
         specifiers.set(`${file}\0${specifier}`, specifier);
       }

@@ -1259,11 +1259,12 @@ export async function runQueryCmd(opts: {
       reportQueryFreshness(freshness);
       printAnswer();
       if (!recipeQuerySucceeded) return;
-      for (const notice of readRecipeNotices(
-        opts.recipeId,
-        bindValues.values,
-        getProjectRoot(),
-      )) {
+      for (const notice of readRecipeNotices({
+        recipeId: opts.recipeId,
+        bindValues: bindValues.values,
+        root: getProjectRoot(),
+        changedFiles,
+      })) {
         console.error(notice);
       }
     };
