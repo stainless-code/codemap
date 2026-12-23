@@ -100,6 +100,21 @@ describe("codemap --files", () => {
     expect(result.stderr).toContain('"src" is a folder, not a file');
   });
 
+  it.skipIf(process.platform === "win32")(
+    "says that a file named like a folder can't be read",
+    () => {
+      const root = repository({ "src/a.ts": "export function before() {}" });
+      expect(codemap(root, "--full").exitCode).toBe(0);
+
+      const result = codemap(root, "--files", "src/a.ts/");
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.trim()).toBe(
+        'codemap: "src/a.ts/" can\'t be read (ENOTDIR). Name the files to index.',
+      );
+    },
+  );
+
   it("indexes a changed file once when it is given twice", () => {
     const root = repository({ "src/a.ts": "export function before() {}" });
     expect(codemap(root, "--full").exitCode).toBe(0);

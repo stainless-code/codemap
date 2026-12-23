@@ -31,12 +31,17 @@ export async function runIndexCmd(opts: {
     if (inProject === null) {
       return `"${path}" is not a file inside the project ${getProjectRoot()}`;
     }
-    const stat = statSync(join(getProjectRoot(), inProject), {
-      throwIfNoEntry: false,
-    });
-    return stat?.isDirectory()
-      ? `"${path}" is a folder, not a file. Name the files to index.`
-      : [];
+    try {
+      const stat = statSync(join(getProjectRoot(), inProject), {
+        throwIfNoEntry: false,
+      });
+      return stat?.isDirectory()
+        ? `"${path}" is a folder, not a file. Name the files to index.`
+        : [];
+    } catch (error) {
+      // Such as `src/a.ts/`, which names a file as if it were a folder.
+      return `"${path}" can't be read (${(error as NodeJS.ErrnoException).code}). Name the files to index.`;
+    }
   });
   if (refused.length > 0) {
     for (const reason of refused) console.error(`codemap: ${reason}`);
