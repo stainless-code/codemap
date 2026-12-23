@@ -623,6 +623,10 @@ describe("codemap version pin", () => {
     const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
     utimesSync(join(seededVersions, ".stage-old"), twoDaysAgo, twoDaysAgo);
     mkdirSync(join(seededVersions, ".stage-fresh"), { recursive: true });
+    const stopped = Bun.spawn(["git", "--version"], { stdout: "ignore" });
+    await stopped.exited;
+    const orphan = join(seededVersions, `.stage-${stopped.pid}`);
+    mkdirSync(orphan);
     const server = await startServer(makeReleaseDir());
     const env = cliEnv({
       ...cacheEnv(cache),
@@ -637,6 +641,7 @@ describe("codemap version pin", () => {
     expect(server.requests()).toContain(platformFile(pinVersion).file);
     expect(existsSync(join(seededVersions, ".stage-old"))).toBe(false);
     expect(existsSync(join(seededVersions, ".stage-fresh"))).toBe(true);
+    expect(existsSync(orphan)).toBe(false);
     expect(cacheLeftovers(cache)).toEqual([".stage-fresh"]);
     expect(cacheEntryPath(cache, pinVersion)).toContain(platformCacheKey());
     expect(existsSync(join(cache, "codemap", "versions", pinVersion))).toBe(

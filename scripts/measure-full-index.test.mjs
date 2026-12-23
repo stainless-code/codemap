@@ -54,7 +54,10 @@ function measureWith(env, ...args) {
   const result = spawnSync(
     "bun",
     [SCRIPT, join(folder, "project"), "--out", out, ...args],
-    { encoding: "utf8", env: { ...process.env, ...env } },
+    {
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: folder, TEMP: folder, ...env },
+    },
   );
   return {
     status: result.status,

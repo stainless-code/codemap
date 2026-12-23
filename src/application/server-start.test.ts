@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -12,7 +11,6 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -39,6 +37,7 @@ import {
   initCodemap,
   resetCodemapForTest,
 } from "../runtime";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { handleRequest } from "./http-server";
 import {
   acquireIndexLock,
@@ -81,6 +80,8 @@ import {
 } from "./tool-handlers";
 import { createPrimeIndex, createReindexOnChange } from "./watcher";
 
+const tempDir = tempDirs();
+
 const CLI = join(import.meta.dir, "../index.ts");
 
 let root: string;
@@ -88,7 +89,7 @@ let stateDir: string;
 let releases: Array<() => void>;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "codemap-server-start-"));
+  root = tempDir("codemap-server-start-");
   stateDir = join(root, ".codemap");
   releases = [];
   mkdirSync(join(root, "src"));

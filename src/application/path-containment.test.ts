@@ -1,12 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -18,18 +11,21 @@ import {
   rejectUnsafeProjectRelativePath,
   resolvePathWithinRoot,
 } from "../path-containment";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { canCreateSymlinks } from "../test/symlink-capable";
+
+const tempDir = tempDirs();
 
 describe("projectRelativePathFromResolved", () => {
   it("rejects sibling paths that only share a string prefix with the root", () => {
-    const base = mkdtempSync(join(tmpdir(), "codemap-root-"));
+    const base = tempDir("codemap-root-");
     const root = join(base, "app");
     const outside = join(base, "application", "x.ts");
     expect(projectRelativePathFromResolved(root, outside)).toBeNull();
   });
 
   it("returns a project-relative path for files inside the root", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-in-"));
+    const root = tempDir("codemap-in-");
     const inside = join(root, "src", "a.ts");
     expect(projectRelativePathFromResolved(root, inside)).toBe("src/a.ts");
   });
@@ -41,7 +37,7 @@ describe("pathTraversesSymlinkOutsideRoot", () => {
   it.skipIf(!symlinkCapable)(
     "returns false for symlinks that stay inside the project root",
     () => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-symlink-in-"));
+      const root = tempDir("codemap-symlink-in-");
       writeFileSync(join(root, "real.ts"), "export const x = 1;\n");
       symlinkSync(join(root, "real.ts"), join(root, "link.ts"));
       expect(pathTraversesSymlinkOutsideRoot(root, join(root, "link.ts"))).toBe(
@@ -53,7 +49,7 @@ describe("pathTraversesSymlinkOutsideRoot", () => {
   it.skipIf(!symlinkCapable)(
     "returns true when a path component symlinks outside the project root",
     () => {
-      const base = mkdtempSync(join(tmpdir(), "codemap-symlink-out-"));
+      const base = tempDir("codemap-symlink-out-");
       const root = join(base, "proj");
       const outside = join(base, "outside");
       mkdirSync(root, { recursive: true });
@@ -69,7 +65,7 @@ describe("pathTraversesSymlinkOutsideRoot", () => {
   it.skipIf(!symlinkCapable)(
     "returns true when an intermediate directory symlinks outside the root",
     () => {
-      const base = mkdtempSync(join(tmpdir(), "codemap-symlink-dir-"));
+      const base = tempDir("codemap-symlink-dir-");
       const root = join(base, "proj");
       const outside = join(base, "outside");
       mkdirSync(root, { recursive: true });
@@ -91,7 +87,7 @@ describe("pathTraversesSymlinkOutsideRoot", () => {
   it.skipIf(!symlinkCapable)(
     "returns true for a broken symlink in the path chain",
     () => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-symlink-broken-"));
+      const root = tempDir("codemap-symlink-broken-");
       symlinkSync(join(root, "missing-target.ts"), join(root, "broken.ts"));
       expect(
         pathTraversesSymlinkOutsideRoot(root, join(root, "broken.ts")),
@@ -104,7 +100,7 @@ describe("pathRealpathEscapesProjectRoot", () => {
   it.skipIf(!symlinkCapable)(
     "returns true when realpath follows a symlink outside the project root",
     () => {
-      const base = mkdtempSync(join(tmpdir(), "codemap-realpath-out-"));
+      const base = tempDir("codemap-realpath-out-");
       const root = join(base, "proj");
       const outside = join(base, "outside");
       mkdirSync(root, { recursive: true });
@@ -123,14 +119,14 @@ describe("pathRealpathEscapesProjectRoot", () => {
 
 describe("readUtf8WithinProjectRoot", () => {
   it("reads safe files via realpath", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-read-safe-"));
+    const root = tempDir("codemap-read-safe-");
     writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
     const result = readUtf8WithinProjectRoot(root, "a.ts");
     expect(result).toEqual({ ok: true, content: "export const a = 1;\n" });
   });
 
   it("returns missing for paths that do not exist", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-read-missing-"));
+    const root = tempDir("codemap-read-missing-");
     expect(readUtf8WithinProjectRoot(root, "gone.ts")).toEqual({
       ok: false,
       status: "missing",
@@ -138,7 +134,7 @@ describe("readUtf8WithinProjectRoot", () => {
   });
 
   it.skipIf(!symlinkCapable)("rejects broken symlinks before read", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-read-broken-"));
+    const root = tempDir("codemap-read-broken-");
     symlinkSync(join(root, "missing.ts"), join(root, "broken.ts"));
     expect(readUtf8WithinProjectRoot(root, "broken.ts")).toEqual({
       ok: false,
@@ -148,7 +144,7 @@ describe("readUtf8WithinProjectRoot", () => {
   });
 
   it.skipIf(!symlinkCapable)("rejects symlink escapes before read", () => {
-    const base = mkdtempSync(join(tmpdir(), "codemap-read-escape-"));
+    const base = tempDir("codemap-read-escape-");
     const root = join(base, "proj");
     const outside = join(base, "outside");
     mkdirSync(root, { recursive: true });
@@ -165,7 +161,7 @@ describe("readUtf8WithinProjectRoot", () => {
 
 describe("resolvePathWithinRoot", () => {
   it("returns the resolved absolute path for safe relative paths", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-resolve-"));
+    const root = tempDir("codemap-resolve-");
     mkdirSync(join(root, "src"), { recursive: true });
     expect(resolvePathWithinRoot(root, "src/a.ts")).toBe(
       join(root, "src", "a.ts"),
@@ -173,14 +169,14 @@ describe("resolvePathWithinRoot", () => {
   });
 
   it("returns null when a relative path escapes via ..", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-resolve-escape-"));
+    const root = tempDir("codemap-resolve-escape-");
     expect(resolvePathWithinRoot(root, "../../../etc/passwd")).toBeNull();
   });
 
   it.skipIf(!symlinkCapable)(
     "returns null when a symlink target resolves outside the root",
     () => {
-      const base = mkdtempSync(join(tmpdir(), "codemap-resolve-symlink-"));
+      const base = tempDir("codemap-resolve-symlink-");
       const root = join(base, "proj");
       const outside = join(base, "outside");
       mkdirSync(root, { recursive: true });
@@ -196,7 +192,7 @@ describe("canonicalFsPath", () => {
   it.skipIf(!canCreateSymlinks())(
     "resolves an existing path and a not-yet-created child through a symlinked ancestor to the same real path",
     () => {
-      const base = realpathSync(mkdtempSync(join(tmpdir(), "codemap-canon-")));
+      const base = realpathSync(tempDir("codemap-canon-"));
       mkdirSync(join(base, "real"));
       symlinkSync(join(base, "real"), join(base, "alias"), "dir");
       expect(canonicalFsPath(join(base, "alias"))).toBe(join(base, "real"));

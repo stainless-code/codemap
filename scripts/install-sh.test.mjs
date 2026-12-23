@@ -13,13 +13,16 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { createServer } from "node:http";
 
-const { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync } = fs;
+const { chmodSync, existsSync, lstatSync, mkdirSync } = fs;
 const { readFileSync, readdirSync, readlinkSync, rmSync } = fs;
 const { symlinkSync, writeFileSync } = fs;
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import contract from "../release/contract.json" with { type: "json" };
+import { tempDirs } from "../src/test-helpers/temp-dirs";
+
+const tempDir = tempDirs();
 
 const isWindows = process.platform === "win32";
 const it = isWindows ? anyIt.skip : anyIt;
@@ -143,7 +146,7 @@ function serveRelease(version, name, bytes, checksums) {
 function publish(version, opts = {}) {
   const { corrupt, missingEntry, members } = opts;
   const { os = "linux", arch = "amd64" } = opts;
-  const dir = mkdtempSync(join(tmpdir(), "codemap-fake-release-"));
+  const dir = tempDir("codemap-fake-release-");
   const name = archiveNameFor(version, os, arch);
   const archivePath = join(dir, name);
   if (members) {
@@ -166,7 +169,7 @@ function publish(version, opts = {}) {
 
 beforeAll(async () => {
   if (isWindows) return;
-  serveRoot = mkdtempSync(join(tmpdir(), "codemap-fake-serve-"));
+  serveRoot = tempDir("codemap-fake-serve-");
   fakeBin = join(serveRoot, "fakebin");
   fakeTool(
     fakeBin,
@@ -233,13 +236,14 @@ beforeEach(async () => {
 afterAll(() => serverProcess?.kill());
 
 function makeHome(prefix = "codemap-home-") {
-  const home = mkdtempSync(join(tmpdir(), prefix));
+  const home = tempDir(prefix);
   writeFileSync(join(home, ".bashrc"), "# user rc\nexport EDITOR=vim\n");
   return home;
 }
 function runInstaller(o = {}) {
   const home = o.home ?? makeHome();
   const env = { HOME: home, PATH: o.path ?? `${fakeBin}:${SYSTEM_PATH}` };
+  env.TMPDIR = tmpdir();
   env.SHELL = "/bin/bash";
   env.CODEMAP_DOWNLOAD_URL = downloadBase;
   if (o.install !== undefined) env.CODEMAP_INSTALL = o.install;
@@ -461,7 +465,7 @@ it("updates, keeps previous, drops older and stale stages, one PATH line", () =>
 });
 
 function fakeMvFailing(test) {
-  const dir = mkdtempSync(join(tmpdir(), "codemap-fake-mv-"));
+  const dir = tempDir("codemap-fake-mv-");
   const body = 'for a in "$@"; do last="$a"; done';
   fakeTool(
     dir,
@@ -486,7 +490,7 @@ const cases = [
     "fake ln fails",
     () => {
       publish("2.0.0");
-      const dir = mkdtempSync(join(tmpdir(), "codemap-fake-ln-"));
+      const dir = tempDir("codemap-fake-ln-");
       fakeTool(dir, "ln", "exit 1");
       return { path: `${dir}:${fakeBin}:${SYSTEM_PATH}` };
     },
@@ -528,7 +532,7 @@ it("profile folder is read-only", () => {
   publish("1.2.3");
   publish("2.0.0");
   const home = makeHome();
-  const elsewhere = mkdtempSync(join(tmpdir(), "codemap-install-elsewhere-"));
+  const elsewhere = tempDir("codemap-install-elsewhere-");
   const install = join(elsewhere, ".codemap-cli");
   ok(runV(home, "1.2.3", { install }));
   writeFileSync(join(home, ".bashrc"), "# user rc\nexport EDITOR=vim\n");
@@ -582,7 +586,7 @@ it.each(interruptions)("%s: %s %s, and nothing changed", (start, step, how) => {
   }
   const before = snapshot(home);
   const [tool, pattern] = steps[step];
-  const dir = mkdtempSync(join(tmpdir(), "codemap-interrupt-"));
+  const dir = tempDir("codemap-interrupt-");
   const act =
     how === "fails"
       ? "exit 1"
