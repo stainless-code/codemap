@@ -879,12 +879,11 @@ export function createTables(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_clone_instances_group ON clone_instances(group_id);
 
     -- What each package.json of the project names: its own name and the files
-    -- that exports, main and bin lead to. Also the files that scripts, config
-    -- files and CI workflows run.
+    -- that exports, main, module and types lead to.
     CREATE TABLE IF NOT EXISTS package_entries (
       declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       package_name  TEXT,
-      kind          TEXT NOT NULL CHECK (kind IN ('package','export','bin','script')),
+      kind          TEXT NOT NULL CHECK (kind IN ('package','export')),
       subpath       TEXT,
       file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
     ) STRICT;

@@ -42,7 +42,7 @@ const SUBSTRATE_SCENARIO_BY_TABLE = {
   source_fts: "source-fts-row-count",
   meta: "meta-fts5-enabled",
   clone_groups: "clones",
-  package_entries: "unused-files",
+  package_entries: "package-usage",
   clone_instances: "clones",
 };
 

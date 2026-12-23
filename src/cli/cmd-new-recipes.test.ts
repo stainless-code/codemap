@@ -48,8 +48,6 @@ beforeAll(() => {
     "package.json",
     JSON.stringify({
       name: "app",
-      main: "./dist/server.js",
-      scripts: { build: "node scripts/build.js" },
     }),
   );
   write(
@@ -88,36 +86,6 @@ beforeAll(() => {
   );
   write("src/lazy.ts", "export const lazy = 1;");
   write("src/orphan.ts", "export const orphan = 1;");
-  write("src/orphan.test.ts", "export const t = 1;");
-  write("src/types.d.ts", "declare const x: number;");
-  write("vite.config.ts", "export default {};");
-  write("index.html", '<script type="module" src="/src/page.ts"></script>');
-  write("src/page.ts", "export const page = 1;");
-  write("src/kinds.test-d.ts", "export const k = 1;");
-  write("public/worker.js", "self.onmessage = () => {};");
-  write("test-setup.ts", "export {};");
-  write("eslint.config.js", 'export default [{ files: ["./src/**/*.ts"] }];');
-  write(
-    "vitest.config.ts",
-    'export default { setupFiles: "./test-setup.ts" };',
-  );
-  write("ci/release.js", "console.log(3);");
-  write(
-    ".github/workflows/ci.yml",
-    "jobs:",
-    "  a:",
-    "    run: node ci/release.js",
-  );
-  write(
-    "packages/kit/package.json",
-    JSON.stringify({
-      name: "@scope/kit",
-      exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" },
-      scripts: { check: "node ../../scripts/check.js" },
-    }),
-  );
-  write("scripts/check.js", "console.log(2);");
-  write("scripts/build.js", "console.log(1);");
   write(
     "src/first.ts",
     "export function first(input: number) {",
@@ -232,6 +200,20 @@ describe("copies-of-file", () => {
   });
 });
 
+describe("instrumentation files of Next.js", () => {
+  it("are entry files at the root of the app and in src", () => {
+    const { rows } = recipe("unimported-exports", "row_limit=-1");
+    const entry = (file: string) =>
+      rows.find((row) => row["file_path"] === file)?.["is_entry_file"];
+
+    expect([
+      entry("instrumentation.ts"),
+      entry("src/instrumentation-client.ts"),
+      entry("src/lib/instrumentation.ts"),
+    ]).toEqual([1, 1, 0]);
+  });
+});
+
 describe("an import with a query", () => {
   it("leads to the file", () => {
     for (const file of ["sheet", "thread", "queries-again"]) {
@@ -250,11 +232,7 @@ describe("files that codemap does not read", () => {
     write("docs/page.mdx", 'import { a } from "../src/a";', "# Page");
     write("docs/plain.mdx", "# No imports");
     try {
-      for (const id of [
-        "unused-files",
-        "unimported-exports",
-        "untested-and-dead",
-      ]) {
+      for (const id of ["unimported-exports", "untested-and-dead"]) {
         const { err } = recipe(id);
         expect(err).toContain("This list is unsafe");
         expect(err).toContain("1 .mdx file and 1 .vue file aren't read");
@@ -263,21 +241,6 @@ describe("files that codemap does not read", () => {
       rmSync(join(root, "src/App.vue"));
       rmSync(join(root, "docs"), { recursive: true });
     }
-    expect(recipe("unused-files").err).not.toContain("aren't read");
-  });
-});
-
-describe("unused-files", () => {
-  it("leaves out entry files, tests, declarations and configs", () => {
-    const { rows } = recipe("unused-files");
-
-    expect(column(rows, "file_path").sort()).toEqual([
-      "src/first.ts",
-      "src/lib/instrumentation.ts",
-      "src/orphan.ts",
-      "src/second.ts",
-      "src/server-queries.ts",
-      "src/uses.ts",
-    ]);
+    expect(recipe("unimported-exports").err).not.toContain("aren't read");
   });
 });

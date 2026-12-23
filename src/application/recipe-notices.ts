@@ -19,7 +19,6 @@ import { topSpecifiers } from "./resolution-coverage";
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
   "untested-and-dead",
-  "unused-files",
 ]);
 
 /** Recipes that say so when `row_limit` cuts their list. */
@@ -60,7 +59,7 @@ export function readRecipeNotices({
   try {
     return [
       isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
-      isDeadCode ? unreadFilesNotice(recipeId) : undefined,
+      isDeadCode ? unreadFilesNotice() : undefined,
       recipeId === "copies-of-file" ? clonesOffNotice(db) : undefined,
       cutNotice(db, recipeId, bindValues, changedFiles),
     ].filter((notice) => notice !== undefined);
@@ -72,7 +71,7 @@ export function readRecipeNotices({
 /** Kinds of files that can import code and whose imports are not read. */
 const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
 
-function unreadFilesNotice(recipeId: string): string | undefined {
+function unreadFilesNotice(): string | undefined {
   const config = getCodemapConfig();
   const files = collectFiles({
     config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
@@ -88,12 +87,8 @@ function unreadFilesNotice(recipeId: string): string | undefined {
       : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
   });
   if (counts.length === 0) return undefined;
-  const listed =
-    recipeId === "unused-files"
-      ? "files that only they import are listed as unused"
-      : "code that only they use is listed as unused";
   const verb = files.length === 1 ? "isn't" : "aren't";
-  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so ${listed}.`;
+  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so code that only they use is listed as unused.`;
 }
 
 function hasImport(file: string): boolean {

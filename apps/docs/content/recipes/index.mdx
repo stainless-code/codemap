@@ -152,7 +152,6 @@ The next name adds its files to the same index. The first recipe that needs the 
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | Symbols with `@deprecated` JSDoc (`reason` / `evidence_json` on rows)                |
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
-| `unused-files`                  | Code files that nothing imports                                                               |
 | `boundary-violations`           | Import edges matching a `boundaries.deny` rule in config                             |
 | `rule-violations`               | Imports and calls matching a config `rules` entry (file, line, rule, kind, match)    |
 | `untested-and-dead`             | Exported functions without callers or coverage, with a `confidence`                  |

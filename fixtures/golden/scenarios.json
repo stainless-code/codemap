@@ -491,11 +491,6 @@
       "params": { "target": "src/bench/clone-block-a.ts" }
     },
     {
-      "id": "unused-files",
-      "prompt": "Which files does nothing import?",
-      "recipe": "unused-files"
-    },
-    {
       "id": "duplicates",
       "prompt": "Function-shaped symbols with identical structural body_hash across files.",
       "recipe": "duplicates",
