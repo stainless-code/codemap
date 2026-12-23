@@ -83,6 +83,7 @@ const DECORATED = [
   "    /** @internal */ @Inject(forwardRef(() => Service)) private a: Service,",
   "    @Inject() b: Service",
   "  ) {}",
+  "  run(/** @internal */ @Inject(forwardRef(() => Service)) c = make()) {}",
   "}",
 ].join("\n");
 
@@ -146,6 +147,7 @@ describe("a doc comment belongs to the declaration right after it", () => {
   it("keeps a parameter comment above a decorator with nested brackets", () => {
     expect(tagged("decorated.ts")).toEqual([
       { name: "a", line_start: 3, visibility: "internal" },
+      { name: "c", line_start: 6, visibility: "internal" },
     ]);
   });
 });
