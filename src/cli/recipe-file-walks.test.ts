@@ -258,6 +258,33 @@ describe("a chain with a shortcut", () => {
   );
 });
 
+describe("a ring of 1500 files, each importing the next 8", () => {
+  const COUNT = 1500;
+  let root: string;
+
+  beforeAll(() => {
+    const files: Record<string, string> = {
+      "test/ring.test.ts": importing("../src/f0"),
+    };
+    for (let i = 0; i < COUNT; i++) {
+      files[`src/f${i}.ts`] = importing(
+        ...Array.from({ length: 8 }, (_, k) => `./f${(i + k + 1) % COUNT}`),
+      );
+    }
+    root = indexedRepo(files);
+  }, INDEX_LIMIT_MS);
+
+  it(
+    "affected visits a file once, also without a useful max_depth",
+    () => {
+      expect(affected(root, "src/f800.ts", 1_000_000_000)).toEqual([
+        ["test/ring.test.ts", 101],
+      ]);
+    },
+    TEST_LIMIT_MS,
+  );
+});
+
 describe("a chain longer than 50 imports", () => {
   let root: string;
 

@@ -993,7 +993,7 @@ Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.
 
 ### `package_entries` — What each `package.json` names (derived) (`STRICT`)
 
-Rewritten by `persistPackageEntries` (`src/application/package-entries.ts`) on every index run that changes something. `declared_in` is a `package.json`. `kind` is `package` (one row per manifest, for its name) or `export` (a file that `exports`, `main`, `module` or `types` leads to, in `file_path`; a subpath with `*` has one row for each file, with its real subpath).
+Rewritten by `persistPackageEntries` (`src/application/package-entries.ts`) on every index run that changes something. `declared_in` is a `package.json`. `kind` is `package` (one row per manifest, with its name in `package_name`) or `export` (a file that `exports`, `main`, `module` or `types` leads to, in `file_path`; a subpath with `*` has one row for each file, with its real subpath).
 
 Two views go with it: `test_files` and `framework_entry_files`, which the dead-code and copied-code recipes share.
 

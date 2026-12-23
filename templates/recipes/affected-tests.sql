@@ -1,8 +1,6 @@
 WITH RECURSIVE
 params(changed_raw, test_glob, max_depth, test_glob_only) AS (
-  -- No shortest path has more hops than there are files. Without this cap, a
-  -- large max_depth would keep walking an import cycle.
-  SELECT ?, ?, MIN(COALESCE(?, 50), (SELECT COUNT(*) FROM files)), ?
+  SELECT ?, ?, COALESCE(?, 50), ?
 ),
 split(value, remainder) AS (
   SELECT
@@ -47,19 +45,40 @@ changed_files(path) AS (
   FROM split
   WHERE length(trim(value)) > 0
 ),
--- UNION keeps one row per file and depth. A column that differs per path would
--- make this follow every path again.
-impact_walk(file_path, depth) AS (
-  SELECT cf.path, 0
-  FROM changed_files cf
-  UNION
+-- One row per depth, so an import cycle costs nothing extra. `files` lists every
+-- file found so far; those from index `known` on were found at this depth.
+levels(depth, known, files) AS (
+  SELECT 0, 0, (SELECT json_group_array(path) FROM changed_files)
+  UNION ALL
   SELECT
-    d.from_path,
-    iw.depth + 1
-  FROM dependencies d
-  JOIN impact_walk iw ON d.to_path = iw.file_path
+    l.depth + 1,
+    json_array_length(l.files),
+    (
+      SELECT json_group_array(path)
+      FROM (
+        SELECT value AS path FROM json_each(l.files)
+        UNION ALL
+        SELECT path
+        FROM (
+          SELECT d.from_path AS path
+          FROM json_each(l.files) f
+          CROSS JOIN dependencies d ON d.to_path = f.value
+          WHERE f.key >= l.known
+          EXCEPT
+          SELECT value FROM json_each(l.files)
+        )
+      )
+    )
+  FROM levels l
   CROSS JOIN params p
-  WHERE iw.depth < p.max_depth
+  WHERE l.depth < p.max_depth
+    AND l.known < json_array_length(l.files)
+),
+impact_walk(file_path, depth) AS MATERIALIZED (
+  SELECT f.value, l.depth
+  FROM levels l
+  CROSS JOIN json_each(l.files) f
+  WHERE f.key >= l.known
 ),
 test_files(path) AS (
   SELECT DISTINCT f.path
@@ -118,8 +137,7 @@ test_files(path) AS (
 )
 SELECT
   tf.path AS test_path,
-  MIN(iw.depth) AS impact_depth
+  iw.depth AS impact_depth
 FROM impact_walk iw
 JOIN test_files tf ON tf.path = iw.file_path
-GROUP BY tf.path
 ORDER BY impact_depth ASC, tf.path ASC;
