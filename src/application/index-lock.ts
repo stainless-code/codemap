@@ -11,6 +11,8 @@ import {
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { writeToStateDir } from "./state-dir";
+
 /** Cross-process index lock filename inside `<state-dir>/`. */
 export const INDEX_LOCK_NAME = "index.lock";
 
@@ -97,6 +99,10 @@ function releaseIndexLock(lockPath: string, pid: number): void {
  * live, non-stale lock exists. Auto-steals stale locks with a stderr warning.
  */
 export function acquireIndexLock(stateDir: string): () => void {
+  return writeToStateDir(stateDir, () => createIndexLock(stateDir));
+}
+
+function createIndexLock(stateDir: string): () => void {
   mkdirSync(stateDir, { recursive: true });
   const lockPath = indexLockPath(stateDir);
   const payload: IndexLockPayload = {

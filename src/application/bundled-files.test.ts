@@ -26,6 +26,11 @@ describe("isBundledFile", () => {
     expect(rule("ends-without.js", lines.slice(0, -1))).toBe(true);
   });
 
+  it("knows upper-case extensions, which are indexed too", () => {
+    expect(isBundledFile(config, "lib/jquery.MIN.JS")).toBe(true);
+    expect(rule("LEGACY.JS", "x".repeat(5000))).toBe(true);
+  });
+
   it("knows a path with backslashes", () => {
     expect(isBundledFile(config, ".yarn\\releases\\yarn.cjs")).toBe(true);
     expect(isBundledFile(config, "sub\\.pnp.cjs")).toBe(true);

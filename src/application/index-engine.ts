@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
-import { isAbsolute, join, normalize, posix, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  posix,
+  sep,
+} from "node:path";
 
-import { DEFAULT_INCLUDE_PATTERNS } from "../config";
+import { DEFAULT_INCLUDE_PATTERNS, isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { LANG_MAP } from "../constants";
 import {
@@ -66,7 +74,11 @@ import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import type { ParsedFile } from "../parse-worker";
-import { indexablePathStat } from "../path-containment";
+import {
+  canonicalFsPath,
+  indexablePathStat,
+  projectRelativePathFromResolved,
+} from "../path-containment";
 import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
 import type { ModuleResolver } from "../resolver";
 import {
@@ -131,9 +143,13 @@ export function runtimeIndexContext(): IndexContext {
 export const VALID_EXTENSIONS = new Set(Object.keys(LANG_MAP));
 
 /** Normalize a targeted path to the stored POSIX project-relative form, or null when it escapes. */
-export function normalizeProjectPath(path: string): string | null {
-  if (isAbsolute(path)) return null;
-  const normalized = normalize(path).split(sep).join("/");
+export function normalizeProjectPath(
+  root: string,
+  path: string,
+): string | null {
+  const relativePath = isAbsolute(path) ? pathBelow(root, path) : path;
+  if (relativePath === null) return null;
+  const normalized = normalize(relativePath).split(sep).join("/");
   if (
     normalized === "" ||
     normalized === "." ||
@@ -143,6 +159,17 @@ export function normalizeProjectPath(path: string): string | null {
     return null;
   }
   return normalized;
+}
+
+/** Also when one of the two goes through a link, such as `/tmp` on macOS. */
+function pathBelow(root: string, path: string): string | null {
+  return (
+    projectRelativePathFromResolved(root, path) ??
+    projectRelativePathFromResolved(
+      canonicalFsPath(root),
+      join(canonicalFsPath(dirname(path)), basename(path)),
+    )
+  );
 }
 
 /**
@@ -255,6 +282,11 @@ function listGitFiles(root: string): Set<string> | undefined {
   );
 }
 
+/** `ts` as `[tT][sS]`: ignoring case in the glob library would also skip `Build`. */
+const DEFAULT_INCLUDE_GLOBS = DEFAULT_INCLUDE_PATTERNS.map((pattern) =>
+  pattern.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+);
+
 /**
  * tinyglobby skips the links it meets, but starts in the folder that all
  * include patterns share, even when that folder is reached through a link.
@@ -291,7 +323,8 @@ export function collectFiles({
   // somehow slip through (e.g. a future glob backend that ignores `ignore`).
   const ignore: string[] = [];
   for (const name of excludeDirNames) ignore.push(`**/${name}/**`);
-  const matches = globSync([...include], root, { ignore });
+  const patterns = isDefaultInclude(include) ? DEFAULT_INCLUDE_GLOBS : include;
+  const matches = globSync(patterns, root, { ignore });
   if (sharedFolderIsLinked(root, matches)) return [];
   const files = matches.filter(
     (path) => !isPathExcluded(path, excludeDirNames),
@@ -352,7 +385,7 @@ export function normalizeTargets(
   return [
     ...new Set(
       paths
-        .map(normalizeProjectPath)
+        .map((path) => normalizeProjectPath(root, path))
         .filter((path) => path !== null)
         .map(spell),
     ),
@@ -546,11 +579,7 @@ export function getChangedFiles(
       tree = { ...tree, files };
       diffFiles = diffFiles.map(spell);
     }
-    const defaultIncludes =
-      resolved.include.length === DEFAULT_INCLUDE_PATTERNS.length &&
-      DEFAULT_INCLUDE_PATTERNS.every(
-        (pattern, i) => resolved.include[i] === pattern,
-      );
+    const defaultIncludes = isDefaultInclude(resolved.include);
     const isIncluded = extensionMatcher(resolved.include);
     const candidates =
       snapshotPaths ??
@@ -559,7 +588,7 @@ export function getChangedFiles(
           if (isPathExcluded(path, excludeDirNames)) return false;
           return (
             existingHashes.has(path) ||
-            (defaultIncludes && isIncluded?.(path.toLowerCase()) === true)
+            (defaultIncludes && isIncluded?.(path) === true)
           );
         }),
       );

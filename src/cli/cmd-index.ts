@@ -1,9 +1,14 @@
-import { extname } from "node:path";
+import { statSync } from "node:fs";
+import { extname, join } from "node:path";
 
-import { VALID_EXTENSIONS } from "../application/index-engine";
+import {
+  normalizeProjectPath,
+  VALID_EXTENSIONS,
+} from "../application/index-engine";
 import { IndexLockHeldError } from "../application/index-lock";
 import { runCodemapIndex } from "../application/run-index";
 import { closeDb, openDb } from "../db";
+import { getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { parseIndexFilesArgs } from "./bootstrap.js";
 
@@ -21,11 +26,27 @@ export async function runIndexCmd(opts: {
 
   const args = opts.rest;
   const targetFiles = parseIndexFilesArgs(args);
+  const refused = (targetFiles ?? []).flatMap((path) => {
+    const inProject = normalizeProjectPath(getProjectRoot(), path);
+    if (inProject === null) {
+      return `"${path}" is not a file inside the project ${getProjectRoot()}`;
+    }
+    const stat = statSync(join(getProjectRoot(), inProject), {
+      throwIfNoEntry: false,
+    });
+    return stat?.isDirectory()
+      ? `"${path}" is a folder, not a file. Name the files to index.`
+      : [];
+  });
+  if (refused.length > 0) {
+    for (const reason of refused) console.error(`codemap: ${reason}`);
+    process.exit(1);
+  }
   const db = openDb();
   try {
     if (targetFiles !== null) {
       for (const f of targetFiles) {
-        if (!VALID_EXTENSIONS.has(extname(f))) {
+        if (!VALID_EXTENSIONS.has(extname(f).toLowerCase())) {
           console.warn(`  ${f}: non-standard extension, indexing as text`);
         }
       }

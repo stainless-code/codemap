@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, watch } from "node:fs";
 import type { FSWatcher, Stats } from "node:fs";
 import { join, relative, sep } from "node:path";
 
+import { createBusyPaths } from "./busy-paths";
 import type { WatchBackend } from "./watcher";
 
 /** A file counts as written once its size and time stay the same this long. */
@@ -30,6 +31,7 @@ export function createNativeBackend(
   let settleTimer: ReturnType<typeof setInterval> | undefined;
   let burstTimer: ReturnType<typeof setTimeout> | undefined;
   const settling = new Map<string, { since: number; state: string }>();
+  const busyPaths = createBusyPaths();
 
   const stop = () => {
     watcher?.close();
@@ -71,6 +73,7 @@ export function createNativeBackend(
             if (!isIgnored(toRel(child))) observe(child, true);
           }
         }
+        busyPaths.sawChange(path);
         settling.set(path, { since: performance.now(), state: stateOf(stats) });
         settleTimer ??= setInterval(settle, SETTLE_CHECK_MS);
       };
@@ -110,7 +113,10 @@ export function createNativeBackend(
         fail(error);
       }
     },
-    holdsChange: (isRelevant) => [...settling.keys()].some(isRelevant),
+    holdsChange: (isRelevant) =>
+      [...settling.keys()].some(
+        (path) => !busyPaths.isBusy(path) && isRelevant(path),
+      ),
     async stop() {
       stop();
     },

@@ -5,8 +5,8 @@ import type { ResolvedCodemapConfig } from "../config";
 
 /** Yarn's own releases, Plug'n'Play files and files named as minified. */
 const BUNDLED_PATH_RE =
-  /(?:^|\/)(?:\.yarn\/releases\/[^/]+\.[cm]?js|\.pnp\.[^/]*)$|\.min\.(?:[cm]?js|css)$/;
-const MAY_BE_MINIFIED_RE = /\.(?:[cm]?js|css)$/;
+  /(?:^|\/)(?:\.yarn\/releases\/[^/]+\.[cm]?js|\.pnp\.[^/]*)$|\.min\.(?:[cm]?js|css)$/i;
+const MAY_BE_MINIFIED_RE = /\.(?:[cm]?js|css)$/i;
 const HEAD_BYTES = 64 * 1024;
 // Smaller files add next to nothing, and one long line is normal in them.
 const MINIFIED_FROM_BYTES = 4 * 1024;
