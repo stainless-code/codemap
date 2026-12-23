@@ -1,11 +1,16 @@
 import { existsSync } from "node:fs";
 
 import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
+import type { CodemapDatabase } from "../db";
 import { getCodemapConfig, getDatabasePath } from "../runtime";
 import { scannedGraph } from "./import-scan";
 import type { IndexCoverage } from "./index-coverage";
 import { readCoveredFiles, readIndexCoverage } from "./index-coverage";
-import { readCheapIndexFreshness } from "./index-freshness";
+import { runtimeIndexContext } from "./index-engine";
+import {
+  computeIndexFreshness,
+  readCheapIndexFreshness,
+} from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import {
   OLD_INDEX_MESSAGE,
@@ -17,10 +22,15 @@ import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
 import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
-import { withinIndexWait } from "./server-indexing";
+import { withinIndexWait, withOneIndexWait } from "./server-indexing";
 import type { IndexWait } from "./server-indexing";
 import type { IndexResult } from "./types";
-import { drainWatchSync, getWatchSyncState } from "./watcher";
+import {
+  awaitSeenChanges,
+  drainWatchSync,
+  getWatchSyncState,
+  isWatchActive,
+} from "./watcher";
 
 /**
  * What the run is anchored on, when the caller knows. A recipe run passes its
@@ -66,6 +76,76 @@ export function readPreparedQuery<T>(
       wait,
     ),
   );
+}
+
+/**
+ * {@link readPreparedQuery} for lookups (`show`, `impact`, `context`, …). They
+ * trust a running watcher instead of checking the whole project themselves, and
+ * say that the index is outdated when they may not refresh it.
+ */
+export async function readFreshLookup<T>(
+  label: string,
+  read: (freshness: IndexFreshness | null) => T | Promise<T>,
+  scope?: PreparedQueryScope,
+): Promise<T> {
+  const { autoIndex, databasePath } = getCodemapConfig();
+  if (databasePath === ":memory:") return read(null);
+  return withOneIndexWait(async () => {
+    if (isWatchActive()) {
+      await withinIndexWait(async () => {
+        await awaitSeenChanges();
+        await settleWatcher();
+      });
+      return withCompleteIndex(label, () => read(null));
+    }
+    if (autoIndex) return readPreparedQuery(read, { label, scope });
+    return withCompleteIndex(label, () =>
+      read(existsSync(databasePath) ? readCheckedFreshness() : null),
+    );
+  });
+}
+
+function readCheckedFreshness(): IndexFreshness {
+  const db = openReadonlyDb();
+  try {
+    return checkIndexFreshness(db, "answers");
+  } finally {
+    closeDb(db, { readonly: true });
+  }
+}
+
+/** Freshness with the check a refresh makes, for a run that may not refresh. */
+export function checkIndexFreshness(
+  db: CodemapDatabase,
+  results: string,
+): IndexFreshness {
+  const wouldRefresh = inspectIndex(db, runtimeIndexContext()) !== undefined;
+  const cheap = computeIndexFreshness(db);
+  if (!wouldRefresh && !cheap.pending_sync) {
+    // The refresh decision says the index is current; a commit-only drift
+    // stamp is not evidence that an answer is old.
+    return { ...cheap, warning: null };
+  }
+  if (cheap.warning !== null) return cheap;
+  const withDisk = computeIndexFreshness(db, { include_disk_drift: true });
+  if (withDisk.warning !== null) return withDisk;
+  return {
+    ...cheap,
+    warning: `Index is stale; run \`codemap\` to refresh it before trusting ${results}.`,
+  };
+}
+
+/** Wait for the changes a watcher already queued. */
+async function settleWatcher(
+  deadline = performance.now() + getCodemapConfig().watchSyncTimeoutMs,
+): Promise<void> {
+  if (!watcherHasWork()) return;
+  await drainWatchSync(deadline - performance.now());
+  if (watcherHasWork()) {
+    throw new Error(
+      `Timed out waiting for index sync after ${getCodemapConfig().watchSyncTimeoutMs} ms. Retry after the watcher finishes.`,
+    );
+  }
 }
 
 async function refreshAndRead<T>(
@@ -124,12 +204,7 @@ async function refreshAndRead<T>(
   for (;;) {
     if (watcherHasWork()) {
       watchDeadline ??= performance.now() + config.watchSyncTimeoutMs;
-      await drainWatchSync(watchDeadline - performance.now());
-      if (watcherHasWork()) {
-        throw new Error(
-          `Timed out waiting for index sync after ${config.watchSyncTimeoutMs} ms. Retry after the watcher finishes.`,
-        );
-      }
+      await settleWatcher(watchDeadline);
     }
 
     let watcherPending = false;

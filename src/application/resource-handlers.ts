@@ -22,6 +22,7 @@ import {
   listSkillTopics,
 } from "./agent-content";
 import { withCompleteIndex } from "./index-guard";
+import { readFreshLookup, withQueryFreshness } from "./query-freshness";
 import {
   getQueryRecipeCatalogEntry,
   listQueryRecipeCatalog,
@@ -112,10 +113,10 @@ export async function readResourceGuarded(
   uri: string,
 ): Promise<ResourcePayload | undefined> {
   if (uri.startsWith("codemap://files/")) {
-    return withCompleteIndex("codemap://files", () => readResource(uri));
+    return readFreshResource("codemap://files", uri);
   }
   if (uri.startsWith("codemap://symbols/")) {
-    return withCompleteIndex("codemap://symbols", () => readResource(uri));
+    return readFreshResource("codemap://symbols", uri);
   }
   if (uri === "codemap://schema") {
     return withCompleteIndex("codemap://schema", () => readResource(uri), {
@@ -123,6 +124,22 @@ export async function readResourceGuarded(
     });
   }
   return readResource(uri);
+}
+
+/** A resource that answers from index rows, with a hint when they are outdated. */
+function readFreshResource(
+  label: string,
+  uri: string,
+): Promise<ResourcePayload | undefined> {
+  return readFreshLookup(label, (freshness) => {
+    const resource = readResource(uri);
+    if (resource === undefined || !freshness?.warning) return resource;
+    const payload: unknown = JSON.parse(resource.text);
+    return {
+      ...resource,
+      text: JSON.stringify(withQueryFreshness(payload, freshness)),
+    };
+  });
 }
 
 export function listResources(): { uri: string; description: string }[] {

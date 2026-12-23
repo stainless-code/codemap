@@ -1,7 +1,12 @@
-import { withCompleteIndex } from "../application/index-guard";
+import type { IndexFreshness } from "../application/index-freshness";
+import {
+  readFreshLookup,
+  reportQueryFreshness,
+} from "../application/query-freshness";
 import { buildSnippetResult } from "../application/show-engine";
 import type { SnippetResult } from "../application/show-engine";
 import {
+  exactLookupScope,
   executeShowLookup,
   resolveShowLookupMode,
 } from "../application/show-search-mode";
@@ -103,8 +108,8 @@ export async function runSnippetCmd(opts: SnippetOpts): Promise<void> {
       return;
     }
 
-    // Same guard as `show`: a scoped index cannot answer a whole-tree lookup.
-    await withCompleteIndex("codemap snippet", () => {
+    const answer = (freshness: IndexFreshness | null) => {
+      reportQueryFreshness(freshness);
       const db = openDb();
       try {
         const { matches, warning } = executeShowLookup(db, mode, {
@@ -153,7 +158,8 @@ export async function runSnippetCmd(opts: SnippetOpts): Promise<void> {
       } finally {
         closeDb(db, { readonly: true });
       }
-    });
+    };
+    await readFreshLookup("codemap snippet", answer, exactLookupScope(mode));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, opts.json);

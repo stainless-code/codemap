@@ -1188,6 +1188,21 @@ Coverage is recorded, never implied:
   fresh or stale — never pays for a plan it would throw away; it keeps the
   ordinary incremental refresh. `autoIndex: false` and `--no-auto-index` turn
   automatic indexing off entirely, the scoped increment included.
+- **Lookups.** `show`, `snippet`, `impact`, `trace`, `explore`, `node`,
+  `context`, and `file` / `symbols` with their `codemap://` resources read
+  through `readFreshLookup` (`query-freshness.ts`), on the CLI, MCP and HTTP.
+  Without a watcher it is `readPreparedQuery`, so they refresh like `query`.
+  With a running watcher they skip the check for changes, which takes seconds on
+  a repository with 100,000 files, and wait for the changes the watcher has seen:
+  those a backend still holds back until the file is written completely
+  (`holdsChange`, at most 1 s) and those it queued. A change the system has not
+  reported yet, usually for some 10 ms, is missed. With automatic indexing off
+  they answer from the index as it is and run the same check only to say that it
+  is outdated (`checkIndexFreshness`): on stderr, or as
+  `index_freshness.warning`. `show` and `snippet` by exact name have a scope
+  (`exactLookupScope`), so without a full index they index only the files that
+  mention the name. `query` still checks when a watcher runs: churn changes with
+  a commit, which a watcher doesn't see.
 - **Whole-index readers.** One guard, `withCompleteIndex` in
   `src/application/index-guard.ts`, stands between a partial index and every
   reader that answers over the whole tree: `gate` (`evaluateGate` →
@@ -1199,7 +1214,8 @@ Coverage is recorded, never implied:
   the coverage marker and then either runs the ordinary full-index path first
   (automatic indexing on, serialized in the queue under `<state-dir>/index.lock`)
   or refuses with the `codemap --full` hint (automatic indexing off, or a caller
-  that forbade writes such as `audit --no-index`). An index of another schema
+  that forbade writes such as `audit --no-index`). Lookups come here only with a
+  watcher or with automatic indexing off; otherwise the refresh covers it. An index of another schema
   version, one whose first full run never finished (no `index_coverage` in
   `meta`), and an absent one are treated the same way. `codemap://schema` /
   `codemap schema` accept a partial index, but not those. It fails closed: only an

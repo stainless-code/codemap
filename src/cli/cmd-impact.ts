@@ -4,7 +4,10 @@ import type {
   ImpactDirection,
   ImpactResult,
 } from "../application/impact-engine";
-import { withCompleteIndex } from "../application/index-guard";
+import {
+  readFreshLookup,
+  reportQueryFreshness,
+} from "../application/query-freshness";
 import { toProjectRelative } from "../application/validate-engine";
 import { closeDb, openReadonlyDb } from "../db";
 import { getProjectRoot } from "../runtime";
@@ -266,9 +269,10 @@ export async function runImpactCmd(opts: ImpactOpts): Promise<void> {
 
     // The walk needs the tree's edges, which a scoped index never wrote for
     // most files; the shared guard upgrades or refuses.
-    const result: ImpactResult = await withCompleteIndex(
+    const result: ImpactResult = await readFreshLookup(
       "codemap impact",
-      () => {
+      (freshness) => {
+        reportQueryFreshness(freshness);
         const db = openReadonlyDb();
         try {
           const inPath =

@@ -1,5 +1,9 @@
 import { withCompleteIndex } from "../application/index-guard";
 import {
+  readFreshLookup,
+  reportQueryFreshness,
+} from "../application/query-freshness";
+import {
   buildFileRollup,
   buildSchemaCatalog,
   buildSymbolLookup,
@@ -88,9 +92,10 @@ export async function runFileCmd(
     await bootstrapCodemap(opts);
     // Same guard as the `codemap://files/{path}` resource: a partial index
     // would answer "unknown file" for a file it simply did not index.
-    const payload = await withCompleteIndex("codemap file", () =>
-      buildFileRollup(opts.path),
-    );
+    const payload = await readFreshLookup("codemap file", (freshness) => {
+      reportQueryFreshness(freshness);
+      return buildFileRollup(opts.path);
+    });
     if (payload === undefined) {
       emitJsonError(unknownFileResourceError(opts.path));
       return;
@@ -248,9 +253,10 @@ export async function runSymbolsCmd(
   try {
     await bootstrapCodemap(opts);
     // Same guard as the `codemap://symbols/{name}` resource (see `codemap file`).
-    const payload = await withCompleteIndex("codemap symbols", () =>
-      buildSymbolLookup(opts.name, opts.inPath),
-    );
+    const payload = await readFreshLookup("codemap symbols", (freshness) => {
+      reportQueryFreshness(freshness);
+      return buildSymbolLookup(opts.name, opts.inPath);
+    });
     if (payload === undefined) {
       emitJsonError(unknownSymbolResourceError(opts.name, opts.inPath));
       return;

@@ -110,6 +110,7 @@ export function createNativeBackend(
         fail(error);
       }
     },
+    holdsChange: (isRelevant) => [...settling.keys()].some(isRelevant),
     async stop() {
       stop();
     },
