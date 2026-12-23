@@ -312,6 +312,23 @@ export function createTsconfigReader(setting: string | null) {
     );
   }
 
+  /** `compilerOptions` of the tsconfig that compiles a file. */
+  function optionsFor(file: string): Readonly<Record<string, unknown>> {
+    if (setting === null) return {};
+    if (setting !== NEAREST_TSCONFIG) return mergedOf(setting).options;
+    const path = nearestTo(dirname(file));
+    if (path === undefined) return {};
+    const owner = projectsFrom(path).find((project) =>
+      includes(project.path, file),
+    );
+    const configs = owner ? [owner.path] : withSiblings(path);
+    return (
+      configs
+        .map((config) => mergedOf(config).options)
+        .find((options) => options.jsx !== undefined) ?? {}
+    );
+  }
+
   /**
    * `true` when `specifier` matches a `paths` pattern of a tsconfig above
    * `file`. A bare `*` matches every package name, so it says nothing.
@@ -342,11 +359,18 @@ export function createTsconfigReader(setting: string | null) {
     return inputs;
   }
 
-  return { mappingsFor, conditionsFor, isAlias, inputsOf };
+  return { mappingsFor, conditionsFor, optionsFor, isAlias, inputsOf };
 }
 
 const NO_CONDITIONS: readonly string[] = [];
 const FILE_LISTS = ["files", "include", "exclude"] as const;
+const JSX_OPTIONS = [
+  "jsx",
+  "jsxFactory",
+  "jsxFragmentFactory",
+  "jsxImportSource",
+  "reactNamespace",
+] as const;
 const OUTPUT_OPTIONS = ["outDir", "declarationDir"] as const;
 
 const NOT_A_PACKAGE_FOLDER =
@@ -465,7 +489,7 @@ function readTsconfig(path: string): TsconfigFile | undefined {
     ),
     exclude: slashed(list(config.exclude))?.filter(isValidPattern),
     options: Object.fromEntries(
-      ["allowJs", "checkJs", ...OUTPUT_OPTIONS]
+      ["allowJs", "checkJs", ...JSX_OPTIONS, ...OUTPUT_OPTIONS]
         .filter((key) => key in options)
         .map((key) => [key, options[key]]),
     ),

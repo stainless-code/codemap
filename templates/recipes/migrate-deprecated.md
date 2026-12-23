@@ -42,7 +42,7 @@ codemap apply migrate-deprecated --params symbol=now,replacement=Date.now,requir
 
 Each row names an exact column and a whole name, so `nowish` stays as it is when you migrate `now`.
 
-- **A plain name** (`replacement=clock`): the import, and every use behind it. `import { now as n }` becomes `import { clock as n }`, `{ now }` becomes `{ now: clock }`, `L.now()` becomes `L.clock()`. Your replacement must be exported from the same file as the old symbol. codemap doesn't check that, your compiler does.
+- **A plain name** (`replacement=clock`): the import, and every use behind it. `import { now as n }` becomes `import { clock as n }`, `{ now }` becomes `{ now: clock }`, `L.now()` becomes `L.clock()`. Your replacement must be exported by every module that the changed imports name, directly or with `export *`.
 - **A path** (`replacement=Date.now`): every use, also behind an alias, a default import or a namespace. The import stays. Remove it with [`stale-imports`](./stale-imports.md).
 - If a file already imports the replacement, only the uses change, and the old import stays.
 
@@ -63,6 +63,7 @@ The deprecated declaration, the uses inside it and its exports stay. The replace
 `codemap apply` changes nothing and says why when
 
 - the replacement is not a name (`clock`) or a path (`Date.now`);
+- a changed import, or a member of `import * as`, would take a plain-name replacement from a module that doesn't export it;
 - no top-level symbol with this name is `@deprecated`. With `require_deprecated=false` every exported symbol with this name counts;
 - another declaration with the same name in the same file is not `@deprecated` (`const T` + `type T`). One import names both. `require_deprecated=false` migrates both;
 - it is a class member. codemap can't find every use of those.

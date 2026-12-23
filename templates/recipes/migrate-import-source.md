@@ -23,9 +23,9 @@ actions:
 
 Import source edit rows when moving consumers to a different module path.
 
-Changes the module name of each `import` and `require("…")` that matches exactly, at its exact column: `import react from "react"` keeps the name `react`. Imports over several lines and `@import` in CSS work too.
+Changes the module name of each `import`, `export … from` and `require("…")` that matches exactly, at its exact column: `import react from "react"` keeps the name `react`. Statements over several lines and `@import` in CSS work too.
 
-`export … from "…"` and `import("…")` stay as they are. `codemap apply` lists them in `skipped_uses`.
+`import("…")` stays as it is. `codemap apply` lists it in `skipped_uses`.
 
 ```bash
 codemap apply migrate-import-source --params old_source=~/api/client,new_source=~/api/client-v2 --dry-run
