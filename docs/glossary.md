@@ -65,7 +65,7 @@ Row metadata on `deltas[<key>].added[]` when `base.source` is `"ref"` (`audit --
 
 ### `async_calls` (table)
 
-One row per `AwaitExpression`. Captures `awaited_expression` source text, optional `awaited_callee_name`, and loop/try context flags (`in_loop`, `in_try`) from a visitor context stack. Joins `scopes.local_id` via `scope_local_id`. Powers `find-await-in-loop`.
+One row per `AwaitExpression`. Captures `awaited_expression` source text, optional `awaited_callee_name`, and loop/try context flags (`in_loop`, `in_try`) from a visitor context stack. `in_loop` means that a loop of the same function repeats the `await`. Joins `scopes.local_id` via `scope_local_id`. Powers `find-await-in-loop`.
 
 ---
 
@@ -651,11 +651,11 @@ TS shape for one row of the `symbols` table.
 
 ### `try_catch` (table)
 
-One row per `TryStatement`. Heuristic flags include `catch_logs_only` (catch body only calls `console.*`) and `catch_rethrows`. Powers `find-swallowed-errors`.
+One row per `TryStatement`. Flags include `catch_is_empty` (no statement in the catch body), `catch_logs_only` (catch body only calls `console.*`) and `catch_rethrows`. Powers `find-swallowed-errors`.
 
 ### `test_suites` (table)
 
-Test metadata — describe / it / test / suite / context blocks with skip/only/todo flags and detected `framework` in `{vitest, jest, bun-test, node-test, mocha, unknown}`. Framework detection is per-file from imports (mixed-framework codebases handled automatically). `parent_suite_id` resolves nested describes. Powers `find-skipped-tests` + `tests-by-file` recipes.
+Test metadata — describe / it / test / suite / context blocks with skip/only/todo/conditional flags and detected `framework` in `{vitest, jest, bun-test, node-test, mocha, unknown}`. Framework detection is per-file from imports (mixed-framework codebases handled automatically). `parent_suite_id` resolves nested describes. Powers `find-skipped-tests` + `tests-by-file` recipes.
 
 ### targeted reindex
 

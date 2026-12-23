@@ -913,8 +913,8 @@ Flags:
                           from source and git history; rows ingested out of band
                           (\`codemap ingest-churn\`, \`codemap ingest-coverage\`) are
                           absent, so coverage recipes report no measured
-                          coverage (e.g. \`worst-covered-exports\` lists exports
-                          at 0%).
+                          coverage (e.g. \`worst-covered-exports\` lists
+                          nothing).
                           Never reads the persistent index. A recipe that needs
                           only some files indexes just those; every other query
                           indexes the whole project in memory. Reports the work on

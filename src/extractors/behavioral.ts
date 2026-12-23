@@ -39,6 +39,7 @@ export interface ParsedTryCatch {
   catch_param: string | null;
   catch_rethrows: number;
   catch_logs_only: number;
+  catch_is_empty: number;
   has_finally: number;
 }
 
@@ -187,16 +188,6 @@ function isLogsOnlyCatch(body: BlockStatement | null | undefined): boolean {
   return body.body.length > 0;
 }
 
-function isLoopNode(type: string): boolean {
-  return (
-    type === "ForStatement" ||
-    type === "ForInStatement" ||
-    type === "ForOfStatement" ||
-    type === "WhileStatement" ||
-    type === "DoWhileStatement"
-  );
-}
-
 export function parseJsDocTags(doc: string): Array<{
   tag: string;
   name: string | null;
@@ -262,7 +253,10 @@ export const behavioralExtractor: TierExtractor = {
     const asyncCalls = ctx.asyncCalls;
     const tryCatchRows = ctx.tryCatchRows;
     const decorators = ctx.decorators;
-    let loopDepth = 0;
+    // The loops of the current function around the current node, each with the
+    // part that it evaluates only once.
+    let loops: ({ start: number; end: number } | null)[] = [];
+    const outerLoops: (typeof loops)[] = [];
     let tryDepth = 0;
 
     const enterLoop = (
@@ -273,17 +267,19 @@ export const behavioralExtractor: TierExtractor = {
         | VisitorNode<"WhileStatement">
         | VisitorNode<"DoWhileStatement">,
     ) => {
-      if (isLoopNode(node.type)) loopDepth++;
+      if (node.type === "ForStatement") loops.push(node.init);
+      else if ("right" in node) loops.push(node.right);
+      else loops.push(null);
     };
-    const exitLoop = (
-      node:
-        | VisitorNode<"ForStatement">
-        | VisitorNode<"ForInStatement">
-        | VisitorNode<"ForOfStatement">
-        | VisitorNode<"WhileStatement">
-        | VisitorNode<"DoWhileStatement">,
-    ) => {
-      if (isLoopNode(node.type)) loopDepth--;
+    const exitLoop = () => {
+      loops.pop();
+    };
+    const enterFunction = () => {
+      outerLoops.push(loops);
+      loops = [];
+    };
+    const exitFunction = () => {
+      loops = outerLoops.pop() ?? [];
     };
 
     function recordDecorator(
@@ -322,6 +318,12 @@ export const behavioralExtractor: TierExtractor = {
       "WhileStatement:exit": exitLoop,
       DoWhileStatement: enterLoop,
       "DoWhileStatement:exit": exitLoop,
+      FunctionDeclaration: enterFunction,
+      "FunctionDeclaration:exit": exitFunction,
+      FunctionExpression: enterFunction,
+      "FunctionExpression:exit": exitFunction,
+      ArrowFunctionExpression: enterFunction,
+      "ArrowFunctionExpression:exit": exitFunction,
 
       TryStatement(node: VisitorNode<"TryStatement">) {
         tryDepth++;
@@ -338,6 +340,7 @@ export const behavioralExtractor: TierExtractor = {
           catch_rethrows:
             catchBody && bodyHasThrow(catchBody, catchParam) ? 1 : 0,
           catch_logs_only: catchBody && isLogsOnlyCatch(catchBody) ? 1 : 0,
+          catch_is_empty: catchBody?.body.length === 0 ? 1 : 0,
           has_finally: node.finalizer ? 1 : 0,
         });
       },
@@ -355,7 +358,11 @@ export const behavioralExtractor: TierExtractor = {
           awaited_callee_name: calleeNameFromExpression(node.argument),
           line_start: lineStart,
           column_start: node.start - lineStartOffset,
-          in_loop: loopDepth > 0 ? 1 : 0,
+          in_loop: loops.some(
+            (once) => !once || node.start < once.start || node.end > once.end,
+          )
+            ? 1
+            : 0,
           in_try: tryDepth > 0 ? 1 : 0,
           scope_local_id: scopes.currentLocalId(),
         });

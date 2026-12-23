@@ -730,12 +730,12 @@ Statically resolvable `on` / `addListener` / `once` / `prependListener` registra
 
 ### `async_calls` / `try_catch` / `decorators` / `jsdoc_tags` — Behavioral substrate (`STRICT`)
 
-| Table         | Flagship signal                                                        |
-| ------------- | ---------------------------------------------------------------------- |
-| `async_calls` | `AwaitExpression` sites with `in_loop` / `in_try` context stack        |
-| `try_catch`   | `TryStatement` shape + `catch_logs_only` / `catch_rethrows` heuristics |
-| `decorators`  | Decorator name + `target_kind`; `target_symbol_id` linked post-insert  |
-| `jsdoc_tags`  | Structured tags (`@param`, `@throws`, …) per symbol from `doc_comment` |
+| Table         | Flagship signal                                                                |
+| ------------- | ------------------------------------------------------------------------------ |
+| `async_calls` | `AwaitExpression` sites with `in_loop` / `in_try` context stack                |
+| `try_catch`   | `TryStatement` shape + `catch_is_empty` / `catch_logs_only` / `catch_rethrows` |
+| `decorators`  | Decorator name + `target_kind`; `target_symbol_id` linked post-insert          |
+| `jsdoc_tags`  | Structured tags (`@param`, `@throws`, …) per symbol from `doc_comment`         |
 
 ### `runtime_markers` — Operational signals (`STRICT`)
 
@@ -760,14 +760,15 @@ Per-block extraction with skip/only/todo flags + framework detection from import
 | --------------- | ---------- | ------------------------------------------------------------------------------------------ |
 | id              | INTEGER PK | Auto-increment row id                                                                      |
 | file_path       | TEXT FK    | Containing file                                                                            |
-| name            | TEXT       | Block name (from first string-literal / template arg)                                      |
+| name            | TEXT       | Title; its source text when not a string (then only listed next to a function argument)    |
 | kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                           |
 | line_start      | INTEGER    | 1-based                                                                                    |
 | line_end        | INTEGER    | 1-based                                                                                    |
 | parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                     |
-| is_skipped      | INTEGER    | 1 for `.skip` modifier                                                                     |
+| is_skipped      | INTEGER    | 1 for `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`                                       |
 | is_only         | INTEGER    | 1 for `.only` modifier                                                                     |
 | is_todo         | INTEGER    | 1 for `.todo` modifier                                                                     |
+| is_conditional  | INTEGER    | 1 for `.skipIf` / `.runIf`: the condition decides whether it runs                          |
 | framework       | TEXT       | `vitest` / `jest` / `bun-test` / `node-test` / `mocha` / `unknown` (detected from imports) |
 
 ### `css_variables` — CSS custom properties (design tokens) (`STRICT`)
@@ -1375,7 +1376,7 @@ When `SCHEMA_VERSION` changes, the indexer auto-detects the mismatch and trigger
 
 **Additive tables (clone detection).** `clone_token_streams`, `clone_groups` and `clone_instances` landed in the unreleased v41 with `CREATE TABLE IF NOT EXISTS`, so they need neither a `SCHEMA_VERSION` bump nor a same-version rebuild check: an older v41 index gains empty tables on the next `createSchema()` and fills them on the next run with `clones.enabled` (the toggle check in `run-index.ts` upgrades that run to a full rebuild).
 
-**Unreleased additive-but-rebuild-forcing DDL.** A column that is additive yet cannot land via `CREATE … IF NOT EXISTS` (`file_churn.source`, `calls.is_optional_member`, `references.is_optional_member`, `references.is_shorthand`, `references.unindexed_scope_local_id` and `references.is_qualifier`, all added in the unreleased v41) registers a same-version check in `schemaRebuildChecks` (`src/db.ts`) instead of bumping a version nobody has shipped. An index built before the column exists rebuilds once, then the check is satisfied. Bump the real `SCHEMA_VERSION` instead once the version is released.
+**Unreleased additive-but-rebuild-forcing DDL.** A column that is additive yet cannot land via `CREATE … IF NOT EXISTS` (`file_churn.source`, `calls.is_optional_member`, `references.is_optional_member`, `references.is_shorthand`, `references.unindexed_scope_local_id` and `references.is_qualifier`, all added in the unreleased v41; `test_suites.is_conditional` and `try_catch.catch_is_empty`, added in the unreleased v43) registers a same-version check in `schemaRebuildChecks` (`src/db.ts`) instead of bumping a version nobody has shipped. An index built before the column exists rebuilds once, then the check is satisfied. Bump the real `SCHEMA_VERSION` instead once the version is released.
 
 ### Boundary verification — `recipe_recency` write path
 

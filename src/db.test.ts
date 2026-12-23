@@ -154,6 +154,26 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it.each([
+    ["test_suites", "is_conditional"],
+    ["try_catch", "catch_is_empty"],
+  ])("refuses earlier v43 indexes without %s.%s", (table, column) => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createSchema(db);
+      db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+
+      expect(schemaNeedsRebuild(db)).toBe(true);
+      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
+
+      dropAll(db);
+      createSchema(db);
+      expect(schemaNeedsRebuild(db)).toBe(false);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("repairs earlier v41 indexes missing the config rule-pack tables in place", () => {
     const db = openCodemapDatabase(":memory:");
     try {
