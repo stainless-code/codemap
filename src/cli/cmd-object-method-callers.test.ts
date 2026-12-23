@@ -395,19 +395,17 @@ describe("the other answers about a method", () => {
     ]);
   });
 
-  it("symbol-neighborhood lists it as a caller, and its creator as indirect", () => {
-    const edges = (params: string) =>
-      recipe<{ name: string; edge: string; via: string }>(
-        "symbol-neighborhood",
-        params,
-      )
-        .filter((row) => row.via === "calls")
+  it("node lists it as a caller, and the function that creates it", () => {
+    const edges = (name: string) =>
+      (
+        JSON.parse(codemap("node", name)) as {
+          neighborhood: { name?: string; edge: string; kind?: string }[];
+        }
+      ).neighborhood
+        .filter((row) => row.kind !== "file")
         .map((row) => `${row.edge} ${row.name}`);
-    expect(edges("name=helper")).toContain("caller save");
-    expect([...new Set(edges("name=save"))].toSorted()).toEqual([
-      "callee helper",
-      "indirect makeStore",
-    ]);
+    expect(edges("helper")).toContain("called_by save");
+    expect(edges("save")).toEqual(["created_by makeStore", "calls helper"]);
   });
 
   it("a name lookup never takes it for a variable or a top-level symbol", () => {

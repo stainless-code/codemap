@@ -60,7 +60,7 @@ plan_prefix: in_file # file param whose value is a path PREFIX
 ```
 
 - `plan_scope: importers` — reverse `dependencies` closure: every file that transitively imports the anchor, within `plan_depth_param` hops (`affected-tests`).
-- `plan_scope: calls` — bidirectional `calls` closure to `plan_depth_param` hops, mapped back to the files declaring each reached name, plus one import hop from the declarations (`symbol-neighborhood`).
+- `plan_scope: calls` — bidirectional `calls` closure to `plan_depth_param` hops, mapped back to the files declaring each reached name, plus one import hop from the declarations.
 - `plan_scope: ancestors` / `descendants` — the `type_heritage` base/subtype chain to `plan_depth_param` hops (`type-ancestors`, `type-descendants`).
 - `plan_prefix` — the SQL treats that param as `file_path LIKE <value> || '%'`, so the plan expands it to every included file the same `LIKE` matches, ASCII case folding and `%` / `_` wildcards included (`stale-imports` `in_file`). Without it a file anchor is one exact path, and a value that names a directory is reported and dropped rather than planned as a file.
 - `plan_depth_param` is optional: without it the walk is one hop. A graph scope needs the anchor it walks from — `importers` requires a `file` anchor, `calls` / `ancestors` / `descendants` require a `symbol` anchor — and an unknown scope, a scope on the wrong anchor, a depth cap without a multi-hop scope, a `plan_prefix` on a non-`file` anchor, or a depth/prefix naming an undeclared param fails the catalog load instead of planning silently wrong.
@@ -134,7 +134,6 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `fan-out-sample-json`       | Same as `fan-out-sample` with `sample_targets` as a JSON array                                   |
 | `type-ancestors`            | Transitive `extends` + direct `implements` for a class / interface                               |
 | `type-descendants`          | Symbols that `extends` / `implements` a type (pass `file_path` to choose the base) |
-| `symbol-neighborhood`       | Callers, callees, and one-hop file dependencies around a symbol                                  |
 | `circular-imports`          | Files in import cycles with the shortest `path` back; type-only imports only on request          |
 | `calls-including-heuristic` | Heuristic callback-synthesis edges (`provenance = 'heuristic'`) — needs `synthesis.heuristicCalls: true` |
 | `unresolved-call-sites`     | Call sites that did not resolve after the call-resolution pass                                   |

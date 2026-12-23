@@ -203,7 +203,7 @@ export function buildCliEntryHints(): ContextCliEntryHint[] {
     show: "exact symbol lookup",
     query_recipe: "bundled SQL recipes",
     trace: "call path + snippets",
-    explore: "multi-symbol neighborhood",
+    explore: "callers and callees of several symbols",
     node: "one-hop symbol card",
     validate: "per-file index drift",
   };

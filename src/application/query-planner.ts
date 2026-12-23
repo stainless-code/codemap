@@ -708,8 +708,8 @@ function buildSymbolPlan(
       const depth = planDepth(plan, params);
       if (scope === "calls") {
         for (const file of callClosureFiles(db, names, depth)) files.add(file);
-        // `symbol-neighborhood` also reports one-hop file dependencies of the
-        // declaring files; the call walk does not cover those.
+        // The scope also covers one-hop file dependencies of the declaring
+        // files; the call walk does not reach those.
         addIndexNeighbours(db, files, [...declarations]);
       } else if (scope === "ancestors" || scope === "descendants") {
         for (const file of typeHeritageClosureFiles(db, names, depth, scope)) {

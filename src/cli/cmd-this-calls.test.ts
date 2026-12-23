@@ -11,10 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ImpactResult } from "../application/impact-engine";
-import type {
-  CallPathHop,
-  SymbolNeighborhoodRow,
-} from "../application/trace-engine";
+import type { CallPathHop, Neighbour } from "../application/trace-engine";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 const LIMIT_MS = 60_000;
@@ -84,7 +81,7 @@ const trace = (from: string, to: string) =>
 const neighbors = (command: "explore" | "node", name: string) =>
   Object.values(json<Record<string, unknown>>(command, name))
     .flatMap((value) => (Array.isArray(value) ? value : []))
-    .filter((row: SymbolNeighborhoodRow) => row.via === "calls")
+    .filter((row: Neighbour) => /^(called_by|calls)$/.test(row.edge))
     .map((row) => `${row.edge} ${row.name}`);
 
 const FILES: Record<string, string> = {
@@ -271,8 +268,8 @@ describe("trace, explore, node and find-symbol-references", () => {
 
   it("explore and node name callers and callees", () => {
     for (const command of ["explore", "node"] as const) {
-      expect(neighbors(command, "boot")).toContain("caller run");
-      expect(neighbors(command, "load")).toContain("callee flush");
+      expect(neighbors(command, "boot")).toContain("called_by run");
+      expect(neighbors(command, "load")).toContain("calls flush");
     }
   });
 

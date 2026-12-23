@@ -37,6 +37,11 @@ export interface ImpactNode {
   line_start?: number;
 }
 
+/** A node with the definition that the walk reached, when it knows which. */
+export interface WalkedNode extends ImpactNode {
+  symbolId?: number | undefined;
+}
+
 /**
  * `matched_in`: file targets → `[file_path]`; symbol targets → every file
  * declaring a matching symbol (multi-match still single envelope).
@@ -57,12 +62,12 @@ export interface ImpactSummary {
   terminated_by: ImpactTermination;
 }
 
-export interface ImpactResult {
+export interface ImpactResult<Node extends ImpactNode = ImpactNode> {
   target: ImpactTarget;
   direction: ImpactDirection;
   via: Array<"dependencies" | "calls" | "imports">;
   depth_limit: number;
-  matches: ImpactNode[];
+  matches: Node[];
   summary: ImpactSummary;
   /**
    * Set when `--via <backend>` couldn't apply to the resolved target kind
@@ -122,10 +127,25 @@ export function findImpact(
   db: CodemapDatabase,
   opts: FindImpactOpts,
 ): ImpactResult {
+  const result = findWalkedImpact(db, opts);
+  return {
+    ...result,
+    matches: result.matches.map(({ symbolId: _, ...node }) => node),
+  };
+}
+
+/** {@link findImpact} for callers that go on with the definitions it reached. */
+export function findWalkedImpact(
+  db: CodemapDatabase,
+  opts: FindImpactOpts,
+): ImpactResult<WalkedNode> {
   return readSnapshot(db, () => answerImpact(db, opts));
 }
 
-function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
+function answerImpact(
+  db: CodemapDatabase,
+  opts: FindImpactOpts,
+): ImpactResult<WalkedNode> {
   const direction: ImpactDirection = opts.direction ?? "both";
   const viaOpt: ImpactBackend = opts.via ?? "all";
   const depthRaw = opts.depth ?? DEFAULT_DEPTH;
@@ -164,7 +184,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
   const directions: Array<"up" | "down"> =
     direction === "both" ? ["up", "down"] : [direction];
 
-  const allNodes: ImpactNode[] = [];
+  const allNodes: WalkedNode[] = [];
   let maxDepth = 0;
   let depthCapped = false;
 
@@ -192,7 +212,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
 
   // A file that both file backends reach is one row, at its shallowest depth.
   // Edge label kept from the first hit (deterministic per `walk()` ordering).
-  const dedupedMap = new Map<string, ImpactNode>();
+  const dedupedMap = new Map<string, WalkedNode>();
   for (const n of allNodes) {
     const key = `${n.direction}|${n.kind}|${n.name ?? ""}|${n.file_path}|${n.line_start ?? ""}`;
     const existing = dedupedMap.get(key);
@@ -216,7 +236,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
   const byKind: Record<string, number> = {};
   for (const n of matches) byKind[n.kind] = (byKind[n.kind] ?? 0) + 1;
 
-  const result: ImpactResult = {
+  const result: ImpactResult<WalkedNode> = {
     target,
     direction,
     via: backends,
@@ -337,7 +357,7 @@ interface WalkOpts {
 /**
  * One breadth-first walk per backend × direction, in depth then name order.
  */
-function walk(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walk(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   if (opts.backend !== "calls") return walkFileGraph(db, opts);
   return opts.direction === "up"
     ? walkCallers(db, opts)
@@ -541,7 +561,7 @@ function isShared(definitions: Definition[]): boolean {
   return places.size > 1;
 }
 
-function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
@@ -640,7 +660,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     ),
   );
   return rows.map((row) => {
-    const node: ImpactNode = {
+    const node: WalkedNode = {
       depth: row.depth,
       direction: "up",
       edge: row.creates ? "created_by" : "called_by",
@@ -649,7 +669,10 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       file_path: row.file_path,
     };
     const definition = byId.get(row.symbolId);
-    if (definition !== undefined) node.line_start = definition.line_start;
+    if (definition !== undefined) {
+      node.line_start = definition.line_start;
+      node.symbolId = definition.id;
+    }
     return node;
   });
 }
@@ -659,7 +682,7 @@ function definitionNode(definition: Definition): string {
   return `${file_path}\0${scope_local_id}\0${parent_name ?? ""}\0${name}`;
 }
 
-function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const targets = (
@@ -805,6 +828,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     ...(definition?.file_path === file_path && {
       line_start: definition.line_start,
     }),
+    symbolId: definition?.id,
   }));
 }
 

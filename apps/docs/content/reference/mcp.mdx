@@ -28,7 +28,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | `snippet`           | Same rows as `show` + disk text                                      |
 | `impact`            | Blast radius (callers / dependents)                                  |
 | `trace`             | Call path + snippets                                                 |
-| `explore`           | Multi-symbol neighborhood survey                                     |
+| `explore`           | Callers, callees and files around several symbols, with source        |
 | `node`              | One-hop symbol card                                                  |
 | `affected`          | Changed sources → tests                                              |
 | `audit`             | Drift vs git `base` and/or baseline prefix / per-delta baselines     |
@@ -53,7 +53,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Named pattern                | `query_recipe`               | any catalog id                       |
 | Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |
 | Call path                    | `trace`                      | `call-path`                          |
-| Neighborhood                 | `explore` / `node`           | `symbol-neighborhood`                |
+| Callers and callees with source | `explore` / `node` | none (`impact` for a complete list) |
 | Tests to run                 | `affected`                   | `affected-tests`                     |
 | Drift vs baseline / base     | `audit`                      | —                                    |
 | Cite and check findings      | `decision_surface` / `verify` | —                                   |
