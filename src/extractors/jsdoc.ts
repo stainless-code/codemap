@@ -29,12 +29,12 @@ export function cleanJsDoc(raw: string): string {
     .trim();
 }
 
-/**
- * Binary-search the doc immediately preceding `nodeStart`, then reject
- * the match if any of `;`, `{`, `}` appears between the doc end and the
- * node start — those terminate a previous declaration and break the
- * "doc attaches to next declaration" invariant.
- */
+// What may stand between a doc comment and the name it documents: blanks,
+// comments, `export` and parameter modifiers. One token, matched in place.
+const BEFORE_DECLARATION_RE =
+  /\s+|\/\/[^\n]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|(?:export|default|public|private|protected|readonly|override)\b|\.\.\./y;
+
+/** The doc comment right before `nodeStart`, with or without semicolons. */
 export function findJsDoc(
   docs: JsDocEntry[],
   nodeStart: number,
@@ -55,9 +55,11 @@ export function findJsDoc(
   }
   if (best < 0) return null;
   const doc = docs[best];
-  for (let i = doc.end; i < nodeStart; i++) {
-    const ch = source.charCodeAt(i);
-    if (ch === 59 || ch === 123 || ch === 125) return null; // ; { }
+  let at = doc.end;
+  while (at < nodeStart) {
+    BEFORE_DECLARATION_RE.lastIndex = at;
+    if (!BEFORE_DECLARATION_RE.test(source)) return null;
+    at = BEFORE_DECLARATION_RE.lastIndex;
   }
   return doc.text || null;
 }

@@ -458,14 +458,15 @@
       "recipe": "large-functions"
     },
     {
-      "id": "deeply-nested-functions",
-      "prompt": "Functions with nesting_depth >= 4, ranked by depth/complexity.",
-      "recipe": "deeply-nested-functions"
-    },
-    {
       "id": "high-cognitive-complexity",
       "prompt": "Functions with cognitive complexity >= default threshold (15).",
       "recipe": "high-cognitive-complexity"
+    },
+    {
+      "id": "high-cognitive-complexity-min-nesting",
+      "prompt": "Every function nested 4 levels or deeper, whatever its cognitive score.",
+      "recipe": "high-cognitive-complexity",
+      "params": { "min_score": 0, "min_nesting": 4 }
     },
     {
       "id": "duplicates",
@@ -686,15 +687,16 @@
       "recipe": "refactor-risk-ranking"
     },
     {
-      "id": "high-complexity-untested",
-      "prompt": "High cyclomatic complexity + low coverage",
-      "recipe": "high-complexity-untested"
-    },
-    {
       "id": "high-crap-score",
       "prompt": "High CRAP score with graph-estimated coverage tiers (min_crap=15)",
       "recipe": "high-crap-score",
       "params": { "min_crap": 15 }
+    },
+    {
+      "id": "high-crap-score-complex-untested",
+      "prompt": "Cyclomatic complexity >= 5 and coverage at most 50 %, whatever the score.",
+      "recipe": "high-crap-score",
+      "params": { "min_crap": 0, "min_complexity": 5, "max_coverage": 50 }
     },
     {
       "id": "text-in-deprecated-functions",

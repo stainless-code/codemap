@@ -1,4 +1,4 @@
-import type { Comment, VisitorObject } from "oxc-parser";
+import type { Comment, Span, VisitorObject } from "oxc-parser";
 
 import type {
   CallRow,
@@ -73,12 +73,12 @@ export interface ComplexityTracker {
   exitNest(): void;
   markArrowSymbol(node: object, symbolIndex: number): void;
   getArrowSymbol(node: object): number | undefined;
-  /** Sonar structural break (+1 + current cognitive nesting). */
-  cognitiveStructural(opts?: { elseIf?: boolean }): void;
-  /** Flat +1 (switch case, boolean operator) — no nesting penalty. */
+  /** Sonar structural break at `position`: +1 and the nesting around it. */
+  cognitiveStructural(position: number): void;
+  /** Flat +1 (`else`, labelled jump, operator run) — no nesting penalty. */
   cognitiveFlat(): void;
-  /** Enter cognitive nesting scope (paired with exitCognitiveNest). */
-  enterCognitiveNest(): void;
+  /** Code in `parts` is one level deeper until the paired exit. */
+  enterCognitiveNest(parts: Span[]): void;
   /** Exit cognitive nesting scope. */
   exitCognitiveNest(): void;
 }

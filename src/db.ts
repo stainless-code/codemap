@@ -1336,7 +1336,7 @@ export interface SymbolRow {
    */
   complexity?: number | null;
   /**
-   * SonarSource cognitive complexity for function-shaped symbols (same NULL
+   * Cognitive complexity by Sonar's rules, per function (same NULL
    * rules as `complexity`). Optional for back-compat; absence binds as `null`.
    */
   cognitive_complexity?: number | null;

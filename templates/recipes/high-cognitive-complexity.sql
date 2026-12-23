@@ -10,5 +10,6 @@ SELECT
 FROM symbols
 WHERE cognitive_complexity IS NOT NULL
   AND cognitive_complexity >= ?
+  AND nesting_depth >= ?
 ORDER BY cognitive_complexity DESC, complexity DESC, file_path, name
 LIMIT 50;
