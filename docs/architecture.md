@@ -209,7 +209,7 @@ Three **mutually exclusive** CLI entry shapes; all converge on `applyDiffPayload
 
 **Backlog (not rejected):** `organize-imports` diff-shape recipe; `codemap-to-tsmorph` Path B adapter — tracked in [roadmap.md § Backlog](./roadmap.md#backlog). **Tracked elsewhere:** C.9 entry-point integration — [`plans/c9-plugin-layer.md`](./plans/c9-plugin-layer.md).
 
-**Show / snippet wiring:** **`src/cli/show-snippet-args.ts`** (shared argv parser) + **`src/cli/show-snippet-render.ts`** (shared terminal/JSON error helpers) + **`src/cli/cmd-show.ts`** + **`src/cli/cmd-snippet.ts`** — sibling CLI verbs sharing the same parser shape (`<name>` or **`--query '<field:value …>'`** + **`--with-fts`** + `--kind` + `--in <path>` + `--json`; show adds **`--print-sql`**) and the pure engines **`src/application/show-engine.ts`** (exact lookup + envelope builders), **`src/application/search-query-parser.ts`** + **`src/application/search-engine.ts`** (field-qualified search → parameterized SQL on `symbols`, optional `source_fts` join), and **`src/application/show-search-mode.ts`** (shared parse/normalize + FTS resolution + tiered routing via **`resolveExactNameFromParsedQuery`** / **`isExactNamePattern`** + **`executeShowLookup`** + **`formatShowSearchSqlForQuery`** for CLI/MCP/HTTP). **Fast tier:** positional `<name>` or lone `name:Token` without `%`/`_` wildcards (no `kind`/`path`/`in`/free text) → `findSymbolsByName` (`name = ?`, **`idx_symbols_name_covering`**). **Slow tier:** `name LIKE` substring, multi-field query, or FTS free-text → `searchSymbols`. Exact lookup with filters: `findSymbolsByName({db, name, kind?, inPath?})`. Snippet FS read: `readSymbolSource({match, projectRoot, indexedContentHash?})` + `getIndexedContentHash(db, filePath)`. **`buildShowResult`** + **`buildSnippetResult`** envelope builders — same engines the MCP show/snippet tools call. Both verbs return the same `{matches, disambiguation?, warning?}` envelope — single match → `{matches: [{...}]}`; multi-match adds `{n, by_kind, files, hint}`; optional **`warning`** when FTS was requested but `source_fts` is empty. Snippet matches add `source` / `stale` / `missing` fields (additive — no shape divergence). **`--in <path>`** and **`path:`** inside **`--query`** normalize through `toProjectRelative(projectRoot, p)` (from **`src/application/validate-engine.ts`**). Stale-file behavior on `snippet`: `hashContent` (from **`src/hash.ts`**) compares on-disk content against `files.content_hash`; mismatch sets `stale: true` but source IS still returned. MCP tools `show` and `snippet` register parallel to the CLI surface (see [§ MCP wiring](#cli-usage)).
+**Show / snippet wiring:** **`src/cli/show-snippet-args.ts`** (shared argv parser) + **`src/cli/show-snippet-render.ts`** (shared terminal/JSON error helpers) + **`src/cli/cmd-show.ts`** + **`src/cli/cmd-snippet.ts`** — sibling CLI verbs sharing the same parser shape (`<name>` or **`--query '<field:value …>'`** + **`--with-fts`** + `--kind` + `--in <path>` + `--json`; show adds **`--print-sql`**) and the pure engines **`src/application/show-engine.ts`** (exact lookup + envelope builders), **`src/application/search-query-parser.ts`** + **`src/application/search-engine.ts`** (field-qualified search → parameterized SQL on `symbols`, optional `source_fts` join), and **`src/application/show-search-mode.ts`** (shared parse/normalize + FTS resolution + tiered routing via **`resolveExactNameFromParsedQuery`** + **`executeShowLookup`** + **`formatShowSearchSqlForQuery`** for CLI/MCP/HTTP). **Fast tier:** positional `<name>` or lone `name:Token` without a `%` wildcard (no `kind`/`path`/`in`/free text) → `findSymbolsByName` (`name = ?`, **`idx_symbols_name_covering`**). **Slow tier:** `name LIKE` (`%` is the wildcard; without one it matches anywhere in the name), multi-field query, or FTS free-text → `searchSymbols`. Exact lookup with filters: `findSymbolsByName({db, name, kind?, inPath?})`. Snippet FS read: `readSymbolSource({match, projectRoot, indexedContentHash?})` + `getIndexedContentHash(db, filePath)`. **`buildShowResult`** + **`buildSnippetResult`** envelope builders — same engines the MCP show/snippet tools call. Both verbs return the same `{matches, disambiguation?, warning?}` envelope — single match → `{matches: [{...}]}`; multi-match adds `{n, by_kind, files, hint}`; optional **`warning`** when FTS was requested but `source_fts` is empty. Snippet matches add `source` / `stale` / `missing` fields (additive — no shape divergence). **`--in <path>`** and **`path:`** inside **`--query`** normalize through `toProjectRelative(projectRoot, p)` (from **`src/application/validate-engine.ts`**). Stale-file behavior on `snippet`: `hashContent` (from **`src/hash.ts`**) compares on-disk content against `files.content_hash`; mismatch sets `stale: true` but source IS still returned. MCP tools `show` and `snippet` register parallel to the CLI surface (see [§ MCP wiring](#cli-usage)).
 
 **Evidence columns (high-judgment recipes):** Some bundled recipes add optional **`reason`** and **`evidence_json`** TEXT columns on each result row — factual detection path for agents, not pass/fail verdicts. Contract: [golden-queries.md § Evidence columns](./golden-queries.md#evidence-columns-high-judgment-recipes).
 
@@ -1486,14 +1486,19 @@ Tables with a TEXT PRIMARY KEY and no auto-increment benefit from `WITHOUT ROWID
 
 All base tables use `STRICT` mode (`source_fts` is a virtual table and exempt), which enforces column types at insert time — an INTEGER column rejects TEXT values and vice versa. Catches data corruption bugs immediately rather than silently coercing types. Combined with `WITHOUT ROWID` on applicable tables: `STRICT, WITHOUT ROWID`.
 
+### Which indexes exist
+
+Indexes are more than half of a large database, and building them takes a large part of a full index. So a new index on a big table needs a user: a query of the CLI, the servers, an update or a recipe, or a cascade. An index whose columns another index or the primary key already starts with is left out; a test in `src/db.test.ts` checks that. On vscode, 17 indexes without such a use were 1.4 GB (22 % of the database).
+
+Without them, own SQL that filters or groups by these columns scans the table or another index: `references.kind`, `calls.caller_scope`, `scopes.owner_symbol_name`, `import_specifiers.source`, `async_calls.awaited_callee_name`, `function_params.name`.
+
 ### Partial indexes
 
 Subset indexes for the most common AI agent query patterns — smaller B-trees that only index rows matching a WHERE filter:
 
-| Index                   | Filter                  | Purpose                                    |
-| ----------------------- | ----------------------- | ------------------------------------------ |
-| `idx_symbols_exported`  | `WHERE is_exported=1`   | "What does this module export?" queries    |
-| `idx_symbols_functions` | `WHERE kind='function'` | "Find function X" — the most common lookup |
+| Index                  | Filter                | Purpose                                 |
+| ---------------------- | --------------------- | --------------------------------------- |
+| `idx_symbols_exported` | `WHERE is_exported=1` | "What does this module export?" queries |
 
 ### Covering indexes
 
@@ -1501,17 +1506,16 @@ A covering index includes all columns needed by a query, so SQLite never touches
 
 Key covering indexes:
 
-| Index                       | Columns                                                                                        | Covers                                               |
-| --------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `idx_symbols_name`          | `name, kind, file_path, line_start, line_end, signature, is_exported`                          | Symbol lookup by name                                |
-| `idx_symbols_name_covering` | `name, kind, file_path, line_start, line_end, signature, is_exported, parent_name, visibility` | Full `findSymbolsByName` SELECT without table lookup |
-| `idx_imports_source`        | `source, file_path`                                                                            | "Who imports X?" queries                             |
-| `idx_imports_resolved`      | `resolved_path, file_path`                                                                     | Resolved path lookups                                |
-| `idx_exports_name`          | `name, file_path, kind, is_default`                                                            | Export lookup by name                                |
-| `idx_components_name`       | `name, file_path, props_type, hooks_used`                                                      | Component search by name                             |
-| `idx_components_file`       | `file_path, name`                                                                              | Components in a directory                            |
-| `idx_dependencies_to`       | `to_path, from_path`                                                                           | Reverse dependency lookups                           |
-| `idx_markers_kind`          | `kind, file_path, line_number, content`                                                        | Marker listing by kind                               |
-| `idx_css_variables_name`    | `name, value, scope, file_path`                                                                | CSS token lookup by name                             |
-| `idx_css_classes_name`      | `name, file_path, is_module`                                                                   | CSS class lookup                                     |
-| `idx_css_keyframes_name`    | `name, file_path`                                                                              | Keyframe lookup                                      |
+| Index                       | Columns                                                                                        | Covers                                              |
+| --------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `idx_symbols_name_covering` | `name, kind, file_path, line_start, line_end, signature, is_exported, parent_name, visibility` | Symbol lookup by name, `findSymbolsByName` included |
+| `idx_imports_source`        | `source, file_path`                                                                            | "Who imports X?" queries                            |
+| `idx_imports_resolved`      | `resolved_path, file_path`                                                                     | Resolved path lookups                               |
+| `idx_exports_name`          | `name, file_path, kind, is_default`                                                            | Export lookup by name                               |
+| `idx_components_name`       | `name, file_path, props_type, hooks_used`                                                      | Component search by name                            |
+| `idx_components_file`       | `file_path, name`                                                                              | Components in a directory                           |
+| `idx_dependencies_to`       | `to_path, from_path`                                                                           | Reverse dependency lookups                          |
+| `idx_markers_kind`          | `kind, file_path, line_number, content`                                                        | Marker listing by kind                              |
+| `idx_css_variables_name`    | `name, value, scope, file_path`                                                                | CSS token lookup by name                            |
+| `idx_css_classes_name`      | `name, file_path, is_module`                                                                   | CSS class lookup                                    |
+| `idx_css_keyframes_name`    | `name, file_path`                                                                              | Keyframe lookup                                     |

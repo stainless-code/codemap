@@ -133,6 +133,43 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
+  it("has no index that another index or a primary key already starts with", () => {
+    const db = openCodemapDatabase(":memory:");
+    try {
+      createTables(db);
+      createIndexes(db);
+      const indexes = db
+        .query<{ name: string; tbl_name: string; is_partial: number }>(
+          `SELECT l.name, m.name AS tbl_name, l.partial AS is_partial
+           FROM sqlite_schema m, pragma_index_list(m.name) l
+           WHERE m.type = 'table'`,
+        )
+        .all()
+        .map((index) => ({
+          ...index,
+          columns: db
+            .query<{ name: string }>(
+              "SELECT name FROM pragma_index_info(?) ORDER BY seqno",
+            )
+            .all(index.name)
+            .map((column) => column.name),
+        }));
+      expect(indexes.length).toBeGreaterThan(50);
+      const repeated = indexes.filter((index) =>
+        indexes.some(
+          (other) =>
+            other !== index &&
+            other.tbl_name === index.tbl_name &&
+            other.is_partial === 0 &&
+            index.columns.every((column, i) => other.columns[i] === column),
+        ),
+      );
+      expect(repeated.map((index) => index.name)).toEqual([]);
+    } finally {
+      closeDb(db);
+    }
+  });
+
   it("createIndexes adds idx_symbols_name_covering", () => {
     const db = openCodemapDatabase(":memory:");
     try {

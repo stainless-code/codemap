@@ -82,10 +82,9 @@ export const FILE_REFERENCES_SQL = `SELECT line_start, column_start, kind, scope
  * Scope lookup with a single-entry cache: calls arrive grouped by file
  * (insertion order), so one file's references and scopes serve every
  * call in it and are dropped when the file changes. This replaces a
- * database round-trip per call; the old SQL deliberately avoided
- * `idx_references_kind` (no statistics on a full index, #491), which
- * made each lookup scan the file's references — quadratic on a
- * minified file with tens of thousands of calls on one line.
+ * database round-trip per call, which scanned the file's references
+ * each time — quadratic on a minified file with tens of thousands of
+ * calls on one line (#491).
  */
 class CallScopeLookup {
   private filePath: string | undefined;

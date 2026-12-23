@@ -6,7 +6,6 @@ import { openCodemapDatabase } from "../sqlite-db";
 import {
   executeShowLookup,
   formatShowSearchSqlForQuery,
-  isExactNamePattern,
   normalizeSearchInGlob,
   parseAndNormalizeSearchQuery,
   resolveExactNameFromParsedQuery,
@@ -120,23 +119,7 @@ describe("formatShowSearchSqlForQuery", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.sql).toContain("name LIKE '%\\%Sym\\%%'");
-  });
-});
-
-describe("isExactNamePattern", () => {
-  it("accepts literal tokens", () => {
-    expect(isExactNamePattern("hashContent")).toBe(true);
-    expect(isExactNamePattern("runShowCmd")).toBe(true);
-  });
-
-  it("rejects unescaped wildcards", () => {
-    expect(isExactNamePattern("%foo%")).toBe(false);
-    expect(isExactNamePattern("foo_bar")).toBe(false);
-  });
-
-  it("allows escaped wildcards", () => {
-    expect(isExactNamePattern("foo\\%bar")).toBe(true);
+    expect(result.sql).toContain("name LIKE '%Sym%'");
   });
 });
 
