@@ -405,7 +405,7 @@ interface CallSite {
   file_path: string;
   line_start: number;
   caller_name: string;
-  /** Null for the file's top level and for methods of class expressions. */
+  /** Null for the file's top level and for methods of an unnamed default class. */
   caller_symbol_id: number | null;
   callee_name: string;
   callee_symbol_id: number | null;

@@ -516,8 +516,13 @@ const Service2 = class {
     ]);
     // The class declaration's constructor sits under the class scope…
     expect(scopeOf(paramScopes[0]?.parent_local_id ?? 0)?.kind).toBe("class");
-    // …the class expression's constructor has no class scope of its own.
-    expect(paramScopes[1]?.parent_local_id).toBe(0);
+    // …and the class expression's under a class scope of its own, without name.
+    const own = scopeOf(paramScopes[1]?.parent_local_id ?? 0);
+    expect([own?.kind, own?.owner_symbol_name, own?.parent_local_id]).toEqual([
+      "class",
+      null,
+      0,
+    ]);
     // `function_params` keeps the per-class owner it always had.
     expect(
       data.functionParams.find(

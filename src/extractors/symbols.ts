@@ -67,7 +67,7 @@ function propertyKeyName(key: PropertyKey): string | number | null {
 }
 
 /** The name a member always has: `a`, `#a`, `"a"` and `["a"]`, but not `[a]`. */
-function memberName(key: PropertyKey, computed: boolean): string | null {
+export function memberName(key: PropertyKey, computed: boolean): string | null {
   if (computed && key.type !== "Literal") return null;
   return propertyKeyName(key)?.toString() || null;
 }
@@ -202,6 +202,11 @@ function registerSymbolHandlers(
     componentDetector,
   } = ctx;
 
+  const classHolders = new WeakMap<object, string>();
+  const noteClassHolder = (value: Expression, name: string) => {
+    const node = unwrapTypes(value);
+    if (node.type === "ClassExpression") classHolders.set(node, name);
+  };
   const directlyExported = new WeakSet<object>();
   const moduleSignatures = new WeakSet<object>();
   // Overload signatures have no row, so their comment is the function's.
@@ -446,6 +451,7 @@ function registerSymbolHandlers(
         const lineEnd = offsetToLine(lineMap, decl.end);
 
         const fn = heldFunction(init);
+        if (init) noteClassHolder(init, name);
 
         const symbolIndex = symbols.length;
         symbols.push({
@@ -495,6 +501,7 @@ function registerSymbolHandlers(
     },
     PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
       const name = memberName(node.key, node.computed);
+      if (name && node.value) noteClassHolder(node.value, name);
       const value = heldFunction(node.value);
       if (!name || !value || ctx.namedFunctions.has(value)) return;
       const parent = scopes.currentParent();
@@ -772,6 +779,37 @@ function registerSymbolHandlers(
       });
     },
 
+    // A class expression has no row of its own, but its methods do. Its scope
+    // has no name, and keeps them apart from the functions around it.
+    ClassExpression(node: VisitorNode<"ClassExpression">) {
+      const owner =
+        classHolders.get(node) ?? node.id?.name ?? scopes.currentParent();
+      scopes.push(
+        "",
+        "class",
+        offsetToLine(lineMap, node.start),
+        offsetToLine(lineMap, node.end),
+      );
+      extractClassMembers(
+        node.body.body.filter(
+          (m) =>
+            m.type === "MethodDefinition" ||
+            (m.type === "PropertyDefinition" && heldFunction(m.value)),
+        ),
+        relPath,
+        owner,
+        scopes.currentLocalId(),
+        lineMap,
+        symbols,
+        jsDocComments,
+        source,
+        ctx,
+      );
+    },
+    "ClassExpression:exit"() {
+      scopes.pop();
+    },
+
     ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
@@ -864,7 +902,7 @@ function registerSymbolHandlers(
 function extractClassMembers(
   members: ClassElement[] | undefined,
   filePath: string,
-  className: string,
+  className: string | null,
   classScopeLocalId: number,
   lineMap: number[],
   out: SymbolRow[],
@@ -879,7 +917,7 @@ function extractClassMembers(
   for (const m of members) {
     if (m.type !== "MethodDefinition" && m.type !== "PropertyDefinition")
       continue;
-    const name = identifierKeyName(m.key);
+    const name = memberName(m.key, m.computed);
     if (!name) continue;
 
     if (m.type === "MethodDefinition") {
@@ -917,7 +955,7 @@ function extractClassMembers(
         value: null,
         parent_name: className,
         visibility: null,
-        ...nameTokenColumns(m.key, methodLineStart, lineMap),
+        ...nameTokenColumns(keyToken(m.key), methodLineStart, lineMap),
         scope_local_id: classScopeLocalId,
         body_line_count: methodLineEnd - methodLineStart + 1,
         param_count: fn?.params?.length ?? 0,
@@ -931,7 +969,7 @@ function extractClassMembers(
     } else if (m.type === "PropertyDefinition") {
       const symbol = classFieldRow(ctx, jsDocComments, m, name, className);
       symbol.scope_local_id = classScopeLocalId;
-      const fn = m.computed ? null : heldFunction(m.value);
+      const fn = heldFunction(m.value);
       if (fn) {
         complexity.markArrowSymbol(fn, out.length);
         namedFunctions.set(fn, {
@@ -979,9 +1017,8 @@ function classFieldRow(
     visibility: null,
     ...nameTokenColumns(keyToken(field.key), lineStart, lineMap),
   };
-  const computed = field.computed && field.key.type !== "Literal";
-  const fn = computed ? null : heldFunction(field.value);
-  if (!fn) return row;
+  const fn = heldFunction(field.value);
+  if (!fn || !memberName(field.key, field.computed)) return row;
   return {
     ...row,
     kind: "method",

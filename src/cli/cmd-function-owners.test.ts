@@ -271,3 +271,111 @@ export const slice = createSlice({
     ]);
   });
 });
+
+describe("a method of a class expression", () => {
+  const source = `import { leaf, other } from "./b";
+export const A = class {
+  save() { leaf(); }
+};
+export const B = class Named {
+  save() { leaf(); }
+  "a.b"(): void { leaf(); }
+  static load = async () => { leaf(); };
+  count = 0;
+};
+export function make() { return class { run() { other(); } }; }
+export function save() { return 1; }
+export class C {
+  "c.d"() { leaf(); }
+  [other]() { leaf(); }
+  [other.name] = () => {};
+  ["e"]() {}
+}
+`;
+  const files = {
+    "src/a.ts": source,
+    "src/b.ts": "export function leaf() {}\nexport function other() {}\n",
+  };
+
+  it("has a symbol named after the class that holds it", () => {
+    const { rows } = project(files);
+    expect(
+      rows(
+        `SELECT name, kind, parent_name, line_start, signature FROM symbols
+         WHERE file_path = 'src/a.ts' AND kind IN ('method', 'property')
+         ORDER BY line_start`,
+      ),
+    ).toEqual(
+      [
+        ["save", "A", 3, "save()"],
+        ["save", "B", 6, "save()"],
+        ["a.b", "B", 7, "a.b(): void"],
+        ["load", "B", 8, "static async load()"],
+        ["run", "make", 11, "run()"],
+        ["c.d", "C", 14, "c.d()"],
+        ["e", "C", 17, "e()"],
+      ].map(([name, parent_name, line_start, signature]) => ({
+        name,
+        kind: "method",
+        parent_name,
+        line_start,
+        signature,
+      })),
+    );
+  });
+
+  it("is the caller of the calls in it, each on its own line", () => {
+    const { codemap, rows } = project(files);
+    expect(
+      rows(
+        `SELECT c.caller_name, c.callee_name, s.parent_name, s.line_start
+         FROM calls c LEFT JOIN symbols s ON s.id = c.caller_symbol_id
+         WHERE c.file_path = 'src/a.ts' AND c.provenance = 'ast'
+         ORDER BY c.line_start`,
+      ),
+    ).toEqual(
+      [
+        ["save", "leaf", "A", 3],
+        ["save", "leaf", "B", 6],
+        ["a.b", "leaf", "B", 7],
+        ["load", "leaf", "B", 8],
+        ["run", "other", "make", 11],
+        ["c.d", "leaf", "C", 14],
+        // A computed name is no name: the class owns the call.
+        ["C", "leaf", null, 13],
+      ].map(([caller_name, callee_name, parent_name, line_start]) => ({
+        caller_name,
+        callee_name,
+        parent_name,
+        line_start,
+      })),
+    );
+    const up = JSON.parse(
+      codemap("impact", "leaf", "--direction", "up", "--json"),
+    ) as { matches: { name: string; line_start?: number }[] };
+    expect(
+      up.matches.filter((m) => m.name === "save").map((m) => m.line_start),
+    ).toEqual([3, 6]);
+  });
+
+  it("isn't the function that an import of the same name means", () => {
+    const { rows } = project({
+      "src/c.ts": `export const X = class {
+  run() {}
+};
+function run() {}
+export { run };
+`,
+      "src/d.ts": `import { run } from "./c";
+export function use() { run(); }
+`,
+    });
+    expect(
+      rows(
+        `SELECT s.kind, s.line_start FROM calls c
+         JOIN symbols s ON s.id = c.callee_symbol_id
+         WHERE c.callee_name = 'run'`,
+      ),
+    ).toEqual([{ kind: "function", line_start: 4 }]);
+  });
+});

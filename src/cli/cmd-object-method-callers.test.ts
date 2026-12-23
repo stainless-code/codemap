@@ -390,7 +390,7 @@ describe("the other answers about a method", () => {
         kind: "method",
         complexity: 1,
         signature: "inner()",
-        parent_name: null,
+        parent_name: "Expression",
       },
     ]);
   });
