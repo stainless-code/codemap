@@ -515,11 +515,6 @@
       "recipe": "circular-imports"
     },
     {
-      "id": "barrel-chains",
-      "prompt": "Resolved re-export chains — every export-from terminal site.",
-      "recipe": "barrel-chains"
-    },
-    {
       "id": "re-export-forms",
       "prompt": "Barrel export rows: star `*`, named, and default-as source names.",
       "sql": "SELECT name, re_export_source, re_export_imported_name, is_re_export FROM exports WHERE file_path = 'src/components/shop/index.ts' ORDER BY name, re_export_source"

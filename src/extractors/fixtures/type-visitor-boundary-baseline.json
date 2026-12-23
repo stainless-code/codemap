@@ -8785,7 +8785,7 @@
     "jsxElements": [
       {
         "file_path": "src/bench/jsx-member-gap.tsx",
-        "component_name": "UiPanel",
+        "component_name": "UI.UiPanel",
         "line_start": 4,
         "line_end": 4,
         "column_start": 10,
@@ -9442,7 +9442,7 @@
         "owner_kind": "function",
         "position": 0,
         "name": "props",
-        "type_text": null,
+        "type_text": "{ title: string }",
         "default_text": null,
         "is_rest": 0,
         "is_optional": 0,
@@ -14262,7 +14262,7 @@
         "owner_kind": "function",
         "position": 0,
         "name": "target",
-        "type_text": null,
+        "type_text": "{ ping?: () => void }",
         "default_text": null,
         "is_rest": 0,
         "is_optional": 1,

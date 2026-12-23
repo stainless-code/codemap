@@ -549,7 +549,7 @@ export function createTables(db: CodemapDatabase) {
     -- First-class parameter rows: one row per leaf parameter binding,
     -- ordered by position. Keyed by (file_path, owner_name, owner_kind)
     -- to disambiguate same-name functions vs methods in the same file.
-    -- type_text is the stringified annotation. default_text is the raw
+    -- type_text is the annotation as written, on one line. default_text is the raw
     -- default expression source (NULL when there is no default).
     CREATE TABLE IF NOT EXISTS function_params (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

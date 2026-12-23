@@ -86,7 +86,7 @@ A recipe whose `plan_scope` walks a graph needs the persisted edges: without a u
 
 ### Answers without a full index
 
-On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-symbol-definitions`, `find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`, `find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and `deprecated-usages`.
+On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-symbol-definitions`, `find-references`, `find-write-sites`, `find-call-sites`, `find-import-sites` (without `module`), `find-jsx-usages`, `add-jsdoc-deprecated`, and `deprecated-usages`.
 
 ```bash
 codemap query --json --recipe find-symbol-definitions --params name=usePermissions
@@ -107,11 +107,11 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `find-symbol-references`   | Binding-resolved references to a definition (name + defining file)      |
 | `find-references`          | Every identifier use matching a name (write flag + enclosing scope)     |
 | `find-call-sites`          | Parse-resolved call sites of a named function (AST provenance only)     |
-| `find-export-sites`        | Direct exports and re-exports of a named binding                        |
-| `find-import-sites`        | Import sites of a named binding across files                            |
+| `find-export-sites`        | Exports and re-exports of a name, and where each re-export ends |
+| `find-import-sites`        | Import sites of a named binding, optionally from one module |
 | `find-jsx-usages`          | JSX element rows for a component / tag name                             |
-| `find-by-param-type`       | Parameters whose type annotation exactly matches a string               |
-| `find-decorator-usage`     | Decorator sites linked to decorated symbols when resolvable             |
+| `find-by-param-type`       | Parameters whose type annotation mentions a type |
+| `find-decorator-usage`     | Decorators with their target and arguments |
 | `find-async-functions`     | Async functions with stringified return type                            |
 | `find-throws-jsdoc`        | Structured `@throws` tags from JSDoc                                    |
 | `find-write-sites`         | Writes to an identifier (assignments, mutations, declarations)          |
@@ -133,12 +133,11 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `fan-out-sample`            | Fan-out leaders plus sample dependency targets                                                   |
 | `fan-out-sample-json`       | Same as `fan-out-sample` with `sample_targets` as a JSON array                                   |
 | `type-ancestors`            | Transitive `extends` + direct `implements` for a class / interface                               |
-| `type-descendants`          | Symbols that `extends` / `implements` a type (pass `file_path` on homonyms)                      |
+| `type-descendants`          | Symbols that `extends` / `implements` a type (pass `file_path` to choose the base) |
 | `symbol-neighborhood`       | Callers, callees, and one-hop file dependencies around a symbol                                  |
 | `circular-imports`          | Files in import cycles with the shortest `path` back; type-only imports only on request          |
 | `calls-including-heuristic` | Heuristic callback-synthesis edges (`provenance = 'heuristic'`) — needs `synthesis.heuristicCalls: true` |
 | `unresolved-call-sites`     | Call sites that did not resolve after the call-resolution pass                                   |
-| `barrel-chains`             | Resolved re-export chains to terminal definitions                                                |
 | `barrel-files`              | Top files by export count (barrel / public-API candidates)                                       |
 | `find-barrel-files`         | Files flagged `is_barrel = 1`                                                                    |
 | `affected-tests`            | Tests that transitively import changed sources (also `codemap affected`)                         |
