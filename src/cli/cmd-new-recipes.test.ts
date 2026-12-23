@@ -130,6 +130,23 @@ beforeAll(() => {
     ...copied,
     "}",
   );
+  write("next.config.js", "module.exports = {};");
+  write("instrumentation.ts", "export function register() {}");
+  write("src/instrumentation-client.ts", "export const client = 1;");
+  write("src/lib/instrumentation.ts", "export const helper = 1;");
+  write("src/text.html", "<p></p>");
+  write("src/sheet.ts", "export const sheet = 1;");
+  write("src/thread.ts", "export const thread = 1;");
+  write(
+    "src/queries.ts",
+    'import text from "./text.html?raw";',
+    'import source from "./sheet?raw";',
+    'export const load = () => import("./thread?worker");',
+    'export * from "./queries-again?url";',
+    "[text, source];",
+  );
+  write("src/queries-again.ts", "export const again = 1;");
+  write("src/server-queries.ts", 'import "./queries";');
   codemap("--full", "--with-clones");
 }, 60_000);
 
@@ -215,14 +232,51 @@ describe("copies-of-file", () => {
   });
 });
 
+describe("an import with a query", () => {
+  it("leads to the file", () => {
+    for (const file of ["sheet", "thread", "queries-again"]) {
+      const { rows } = recipe("importers-of-file", `target=src/${file}.ts`);
+      expect({ file, found: column(rows, "file_path") }).toEqual({
+        file,
+        found: ["src/queries.ts"],
+      });
+    }
+  });
+});
+
+describe("files that codemap does not read", () => {
+  it("make every dead-code list say that it is unsafe", () => {
+    write("src/App.vue", '<script setup>import "./orphan";</script>');
+    write("docs/page.mdx", 'import { a } from "../src/a";', "# Page");
+    write("docs/plain.mdx", "# No imports");
+    try {
+      for (const id of [
+        "unused-files",
+        "unimported-exports",
+        "untested-and-dead",
+      ]) {
+        const { err } = recipe(id);
+        expect(err).toContain("This list is unsafe");
+        expect(err).toContain("1 .mdx file and 1 .vue file aren't read");
+      }
+    } finally {
+      rmSync(join(root, "src/App.vue"));
+      rmSync(join(root, "docs"), { recursive: true });
+    }
+    expect(recipe("unused-files").err).not.toContain("aren't read");
+  });
+});
+
 describe("unused-files", () => {
   it("leaves out entry files, tests, declarations and configs", () => {
     const { rows } = recipe("unused-files");
 
     expect(column(rows, "file_path").sort()).toEqual([
       "src/first.ts",
+      "src/lib/instrumentation.ts",
       "src/orphan.ts",
       "src/second.ts",
+      "src/server-queries.ts",
       "src/uses.ts",
     ]);
   });

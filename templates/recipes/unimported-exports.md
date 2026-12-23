@@ -34,7 +34,7 @@ Named imports count by their exported name, including when the consumer uses an 
 
 Rows come in this order: unused everywhere, used in their own file, entry files. Default exports are excluded because frameworks often load them without a visible import.
 
-If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install: code that only these imports use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+If the list is cut at `row_limit`, a message names the total. Other messages say that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install, or when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read: code that only these use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
 
 ```bash
 codemap query --recipe unimported-exports

@@ -968,7 +968,19 @@ entry_files AS MATERIALIZED (
   WHERE fr.stems IS NULL
     OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
 )
-    SELECT path FROM entry_files;
+    SELECT path FROM entry_files
+    UNION
+    -- Next.js runs these from the root of an app, or from its src folder.
+    SELECT path FROM code_files
+    WHERE substr(name, 1, instr(name, '.') - 1) IN ('instrumentation', 'instrumentation-client')
+      AND CASE
+          WHEN dir = 'src/' OR dir GLOB '*/src/' THEN substr(dir, 1, length(dir) - 4)
+          ELSE dir
+        END IN (
+          SELECT dir FROM code_files WHERE name GLOB 'next.config.*'
+          UNION
+          SELECT dir FROM next_apps
+        );
 
     CREATE VIEW IF NOT EXISTS test_files AS
     SELECT f.path

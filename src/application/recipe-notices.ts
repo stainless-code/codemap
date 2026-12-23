@@ -1,9 +1,12 @@
-import { posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 
 import { closeDb, getMeta, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { isDeclarationFile, isStylesheet } from "../resolver";
+import { getCodemapConfig } from "../runtime";
+import { collectFiles } from "./index-engine";
 import { createOwnPackages } from "./own-packages";
 import type { NamedImport, OwnPackage } from "./own-packages";
 import { createUnfollowedImports, indexedGraph } from "./package-fallback";
@@ -57,11 +60,47 @@ export function readRecipeNotices({
   try {
     return [
       isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
+      isDeadCode ? unreadFilesNotice(recipeId) : undefined,
       recipeId === "copies-of-file" ? clonesOffNotice(db) : undefined,
       cutNotice(db, recipeId, bindValues, changedFiles),
     ].filter((notice) => notice !== undefined);
   } finally {
     closeDb(db, { readonly: true });
+  }
+}
+
+/** Kinds of files that can import code and whose imports are not read. */
+const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
+
+function unreadFilesNotice(recipeId: string): string | undefined {
+  const config = getCodemapConfig();
+  const files = collectFiles({
+    config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
+  }).filter(
+    (path) =>
+      // Most MDX pages are prose and import nothing.
+      !path.endsWith(".mdx") || hasImport(join(config.root, path)),
+  );
+  const counts = UNREAD_KINDS.flatMap((kind) => {
+    const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
+    return n === 0
+      ? []
+      : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
+  });
+  if (counts.length === 0) return undefined;
+  const listed =
+    recipeId === "unused-files"
+      ? "files that only they import are listed as unused"
+      : "code that only they use is listed as unused";
+  const verb = files.length === 1 ? "isn't" : "aren't";
+  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so ${listed}.`;
+}
+
+function hasImport(file: string): boolean {
+  try {
+    return /^import\s/m.test(readFileSync(file, "utf8"));
+  } catch {
+    return false;
   }
 }
 
