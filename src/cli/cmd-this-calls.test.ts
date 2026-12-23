@@ -220,7 +220,7 @@ describe("calls through this and super", () => {
       "8 this.own > odd.ts:8",
       "8 this.save > ?",
       "12 this.save > ?",
-      "16 this.save > ?",
+      "16 this.save > odd.ts:16",
       "17 this.save > odd.ts:17",
       "20 this.nothing > ?",
       "22 this.save > odd.ts:22",

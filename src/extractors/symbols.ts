@@ -12,6 +12,7 @@
 import type {
   ArrowFunctionExpression,
   ClassElement,
+  Expression,
   Function,
   MethodDefinition,
   ParamPattern,
@@ -67,7 +68,7 @@ function propertyKeyName(key: PropertyKey): string | number | null {
 }
 
 /** The name a member always has: `a`, `#a`, `"a"` and `["a"]`, but not `[a]`. */
-function memberName(key: PropertyKey, computed: boolean): string | null {
+export function memberName(key: PropertyKey, computed: boolean): string | null {
   if (computed && key.type !== "Literal") return null;
   return propertyKeyName(key)?.toString() || null;
 }
@@ -96,6 +97,63 @@ function isFunctionInit(
     init?.type === "FunctionExpression" ||
     init?.type === "ArrowFunctionExpression"
   );
+}
+
+/** Calls that hand back the function they get, as a function. */
+const WRAPPERS = new Set([
+  "debounce",
+  "forwardRef",
+  "memo",
+  "observer",
+  "throttle",
+  "useCallback",
+  "useEvent",
+  "useStableCallback",
+]);
+
+function isWrapper(callee: Expression): boolean {
+  if (callee.type === "Identifier") return WRAPPERS.has(callee.name);
+  return (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "React" &&
+    WRAPPERS.has(callee.property.name)
+  );
+}
+
+/** Past parentheses and type assertions, which change no value. */
+function unwrapTypes(node: Expression): Expression {
+  while (
+    node.type === "ParenthesizedExpression" ||
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSNonNullExpression" ||
+    node.type === "TSTypeAssertion"
+  ) {
+    node = node.expression;
+  }
+  return node;
+}
+
+/**
+ * The function that a variable or class field holds: the value itself, or the
+ * first argument of a wrapper call, as in `memo(forwardRef(() => …))`.
+ */
+function heldFunction(
+  value: Expression | null | undefined,
+): Function | ArrowFunctionExpression | null {
+  if (!value) return null;
+  if (isFunctionInit(value)) return value;
+  let node = unwrapTypes(value);
+  let wrapped = false;
+  while (node.type === "CallExpression" && isWrapper(node.callee)) {
+    const first = node.arguments[0];
+    if (!first || first.type === "SpreadElement") return null;
+    node = unwrapTypes(first);
+    wrapped = true;
+  }
+  return wrapped && isFunctionInit(node) ? node : null;
 }
 
 export const symbolsExtractor: TierExtractor = {
@@ -147,6 +205,11 @@ function registerSymbolHandlers(
     componentDetector,
   } = ctx;
 
+  const classHolders = new WeakMap<object, string>();
+  const noteClassHolder = (value: Expression, name: string) => {
+    const node = unwrapTypes(value);
+    if (node.type === "ClassExpression") classHolders.set(node, name);
+  };
   const directlyExported = new WeakSet<object>();
   const moduleSignatures = new WeakSet<object>();
   // Overload signatures have no row, so their comment is the function's.
@@ -256,6 +319,7 @@ function registerSymbolHandlers(
   ): number {
     const symbolIndex = symbols.length;
     symbols.push(symbol);
+    complexity.markArrowSymbol(value, symbolIndex);
     ctx.claimedScopeNodes.add(value);
     ctx.namedFunctions.set(value, {
       name: symbol.name,
@@ -279,7 +343,7 @@ function registerSymbolHandlers(
     // The name can stand below the start: `registry\n  .save = () => {}`.
     const lineStart = offsetToLine(lineMap, key.start);
     const lineEnd = offsetToLine(lineMap, node.end);
-    const symbolIndex = addMember(value, memberKind, {
+    addMember(value, memberKind, {
       file_path: relPath,
       name,
       kind: memberKind,
@@ -298,7 +362,6 @@ function registerSymbolHandlers(
       param_count: value.params?.length ?? 0,
       ...functionShapeColumns(value),
     });
-    complexity.markArrowSymbol(value, symbolIndex);
   }
 
   function collectModuleSignatures(program: Program) {
@@ -390,52 +453,48 @@ function registerSymbolHandlers(
         const lineStart = offsetToLine(lineMap, decl.start);
         const lineEnd = offsetToLine(lineMap, decl.end);
 
-        const isArrowOrFn = isFunctionInit(init);
+        const fn = heldFunction(init);
+        if (init) noteClassHolder(init, name);
 
         const symbolIndex = symbols.length;
         symbols.push({
           file_path: relPath,
           name,
-          kind: isArrowOrFn ? "function" : varKind,
+          kind: fn ? "function" : varKind,
           line_start: lineStart,
           line_end: lineEnd,
-          signature: isArrowOrFn
-            ? buildFunctionSignature(name, init)
+          signature: fn
+            ? buildFunctionSignature(name, fn)
             : `${varKind} ${name}`,
           ...exportFlags(node, name),
           members: null,
           doc_comment: findJsDoc(jsDocComments, node.start, source),
-          value: isArrowOrFn ? null : extractLiteralValue(init),
+          value: fn ? null : extractLiteralValue(init),
           parent_name: scopes.currentParent(),
           visibility: null,
           ...nameTokenColumns(decl.id, lineStart, lineMap),
           scope_local_id: scopes.currentLocalId(),
-          body_line_count: isArrowOrFn ? lineEnd - lineStart + 1 : null,
-          param_count: isArrowOrFn ? (init.params?.length ?? 0) : null,
-          ...(isArrowOrFn ? functionShapeColumns(init) : {}),
+          body_line_count: fn ? lineEnd - lineStart + 1 : null,
+          param_count: fn ? (fn.params?.length ?? 0) : null,
+          ...(fn ? functionShapeColumns(fn) : {}),
         });
 
-        if (init?.type === "ArrowFunctionExpression") {
-          ctx.namedFunctions.set(init, {
+        if (fn) {
+          const wrapped = fn !== init;
+          ctx.namedFunctions.set(fn, {
             name,
             lineStart,
             lineEnd,
             symbolIndex,
+            wrapped,
           });
-          ctx.claimedScopeNodes.add(init);
-          complexity.markArrowSymbol(init, symbolIndex);
-        } else if (init?.type === "FunctionExpression") {
-          ctx.namedFunctions.set(init, {
-            name,
-            lineStart,
-            lineEnd,
-            symbolIndex,
-          });
-          ctx.claimedScopeNodes.add(init);
-          complexity.markArrowSymbol(init, symbolIndex);
-        }
-        if (isArrowOrFn && isComponentCandidate(name, isTsx)) {
-          componentDetector.enter(name);
+          ctx.claimedScopeNodes.add(fn);
+          complexity.markArrowSymbol(fn, symbolIndex);
+          // A wrapped component starts at the function, so that a hook which
+          // wraps it stays with the function around it.
+          if (!wrapped && isComponentCandidate(name, isTsx)) {
+            componentDetector.enter(name);
+          }
         }
       }
     },
@@ -444,11 +503,10 @@ function registerSymbolHandlers(
       addMethod(node, node.key, node.computed, node.value, kind[node.kind]);
     },
     PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
-      const { value } = node;
       const name = memberName(node.key, node.computed);
-      if (!name || !isFunctionInit(value) || ctx.namedFunctions.has(value)) {
-        return;
-      }
+      if (name && node.value) noteClassHolder(node.value, name);
+      const value = heldFunction(node.value);
+      if (!name || !value || ctx.namedFunctions.has(value)) return;
       const parent = scopes.currentParent();
       addMember(
         value,
@@ -723,6 +781,37 @@ function registerSymbolHandlers(
       });
     },
 
+    // A class expression has no row of its own, but its methods do. Its scope
+    // has no name, and keeps them apart from the functions around it.
+    ClassExpression(node: VisitorNode<"ClassExpression">) {
+      const owner =
+        classHolders.get(node) ?? node.id?.name ?? scopes.currentParent();
+      scopes.push(
+        "",
+        "class",
+        offsetToLine(lineMap, node.start),
+        offsetToLine(lineMap, node.end),
+      );
+      extractClassMembers(
+        node.body.body.filter(
+          (m) =>
+            m.type === "MethodDefinition" ||
+            (m.type === "PropertyDefinition" && heldFunction(m.value)),
+        ),
+        relPath,
+        owner,
+        scopes.currentLocalId(),
+        lineMap,
+        symbols,
+        jsDocComments,
+        source,
+        ctx,
+      );
+    },
+    "ClassExpression:exit"() {
+      scopes.pop();
+    },
+
     ClassDeclaration(node: VisitorNode<"ClassDeclaration">) {
       const name = node.id?.name;
       if (!name) return;
@@ -830,7 +919,7 @@ function isField(member: ClassElement): member is PropertyDefinition {
 function extractClassMembers(
   members: ClassElement[] | undefined,
   filePath: string,
-  className: string,
+  className: string | null,
   classScopeLocalId: number,
   lineMap: number[],
   out: SymbolRow[],
@@ -844,7 +933,7 @@ function extractClassMembers(
   const overloadDocs = new Map<string, string | null>();
   for (const m of members) {
     if (!isMethod(m) && !isField(m)) continue;
-    const name = identifierKeyName(m.key);
+    const name = memberName(m.key, m.computed);
     if (!name) continue;
 
     if (isMethod(m)) {
@@ -884,7 +973,7 @@ function extractClassMembers(
         value: null,
         parent_name: className,
         visibility: null,
-        ...nameTokenColumns(m.key, methodLineStart, lineMap),
+        ...nameTokenColumns(keyToken(m.key), methodLineStart, lineMap),
         scope_local_id: classScopeLocalId,
         class_scope_id: classScopeLocalId,
         body_line_count: isAbstract
@@ -902,8 +991,10 @@ function extractClassMembers(
       const symbol = classFieldRow(ctx, jsDocComments, m, name, className);
       symbol.scope_local_id = classScopeLocalId;
       symbol.class_scope_id = classScopeLocalId;
-      if (!m.computed && isFunctionInit(m.value)) {
-        namedFunctions.set(m.value, {
+      const fn = heldFunction(m.value);
+      if (fn) {
+        complexity.markArrowSymbol(fn, out.length);
+        namedFunctions.set(fn, {
           name,
           lineStart: symbol.line_start,
           lineEnd: symbol.line_end,
@@ -933,7 +1024,7 @@ function classFieldRow(
   const annotation = field.typeAnnotation?.typeAnnotation;
   const type = annotation ? stringifyTypeNode(annotation) : null;
   const lineStart = offsetToLine(lineMap, field.start);
-  return {
+  const row: SymbolRow = {
     file_path: relPath,
     name,
     kind: "property",
@@ -948,6 +1039,17 @@ function classFieldRow(
     parent_name: parentName,
     visibility: null,
     ...nameTokenColumns(keyToken(field.key), lineStart, lineMap),
+  };
+  const fn = heldFunction(field.value);
+  if (!fn || !memberName(field.key, field.computed)) return row;
+  return {
+    ...row,
+    kind: "method",
+    value: null,
+    signature: `${prefix}${fn.async ? "async " : ""}${buildFunctionSignature(name, fn)}`,
+    body_line_count: row.line_end - lineStart + 1,
+    param_count: fn.params?.length ?? 0,
+    ...functionShapeColumns(fn),
   };
 }
 

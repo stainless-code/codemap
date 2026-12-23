@@ -195,6 +195,8 @@ export interface NamedFunction {
   symbolIndex: number;
   /** Set for an object property, a class field and `x.y = function`. */
   memberKind?: "method" | "getter" | "setter";
+  /** A call such as `memo(…)` stands between the name and the function. */
+  wrapped?: boolean;
 }
 
 /**

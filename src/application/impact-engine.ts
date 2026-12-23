@@ -439,7 +439,7 @@ interface CallSite {
   file_path: string;
   line_start: number;
   caller_name: string;
-  /** Null for the file's top level and for methods of class expressions. */
+  /** Null for the file's top level and for methods of an unnamed default class. */
   caller_symbol_id: number | null;
   callee_name: string;
   callee_symbol_id: number | null;
@@ -559,13 +559,15 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
     SELECT 1 FROM imports i
     WHERE i.file_path = s.file_path
       AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
-        OR EXISTS (
+        -- A require has no specifiers, and can end lines below the name.
+        OR (i.kind = 'require' AND s.signature NOT LIKE s.kind || ' %'
+          OR EXISTS (
             SELECT 1 FROM import_specifiers p
             WHERE p.import_id = i.id AND p.is_type_only = 0
               AND (p.kind = 'namespace'
                 -- A destructured name may be a member of what an import returns.
                 OR s.signature NOT LIKE s.kind || ' %'
-                OR s.name IN (p.imported_name, p.local_name)))
+                OR s.name IN (p.imported_name, p.local_name))))
           AND ${offersName("i.resolved_path")})))`;
 
 /** Calls and `creates` links whose `column` is one of `values`. */

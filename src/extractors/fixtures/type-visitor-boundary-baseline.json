@@ -24,10 +24,10 @@
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
         "name": "handler",
-        "kind": "property",
+        "kind": "method",
         "line_start": 1,
         "line_end": 1,
-        "signature": "handler",
+        "signature": "handler(n)",
         "is_exported": 0,
         "is_default_export": 0,
         "members": null,
@@ -37,8 +37,17 @@
         "visibility": null,
         "name_column_start": 27,
         "name_column_end": 34,
+        "body_line_count": 1,
+        "param_count": 1,
+        "return_type": null,
+        "is_async": 0,
+        "is_generator": 0,
         "scope_local_id": 2,
-        "class_scope_id": 1
+        "class_scope_id": 1,
+        "complexity": 2,
+        "nesting_depth": 1,
+        "cognitive_complexity": 1,
+        "body_hash": null
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
