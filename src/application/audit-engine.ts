@@ -131,6 +131,12 @@ SELECT CASE WHEN parent_name IS NULL THEN name ELSE parent_name || '.' || name E
 FROM tagged WHERE is_member
 UNION ALL
 SELECT symbol_name || '.' || name, 'member', file_path FROM type_members WHERE ${deprecatedTag}
+  AND NOT EXISTS (
+    SELECT 1 FROM symbols s
+    WHERE s.name = type_members.name AND s.file_path = type_members.file_path
+      AND s.line_start = type_members.line_start
+      AND s.parent_name = type_members.symbol_name
+  )
 ORDER BY file_path, name`;
 
 /**

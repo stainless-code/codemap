@@ -189,6 +189,13 @@ summary AS (
   WHERE doc_comment LIKE '%@deprecated%'
     AND (' ' || replace(replace(doc_comment, char(10), ' '), char(9), ' ') || ' ')
       GLOB '* @deprecated[^A-Za-z0-9_]*'
+    -- A member of an interface is a symbol too, and listed above.
+    AND NOT EXISTS (
+      SELECT 1 FROM symbols s
+      WHERE s.name = type_members.name AND s.file_path = type_members.file_path
+        AND s.line_start = type_members.line_start
+        AND s.parent_name = type_members.symbol_name
+    )
 ),
 rows AS (
   SELECT
