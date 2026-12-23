@@ -42,82 +42,6 @@ unresolved_specifiers AS MATERIALIZED (
   WHERE i.resolved_path IS NULL
     AND s.kind = 'named'
 ),
--- A page that Next.js or another framework finds by its place needs no import.
-framework_folders(config, folder, stems) AS (
-  VALUES
-    ('next.config.*', 'pages/', NULL),
-    ('next.config.*', 'src/pages/', NULL),
-    ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
-    ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
-    ('astro.config.*', 'src/pages/', NULL),
-    ('nuxt.config.*', 'server/api/', NULL),
-    ('nuxt.config.*', 'server/routes/', NULL),
-    ('react-router.config.*', 'app/routes/', NULL),
-    ('remix.config.*', 'app/routes/', NULL)
-),
-code_files AS MATERIALIZED (
-  SELECT
-    path,
-    dir,
-    substr(path, length(dir) + 1) AS name
-  FROM (
-    SELECT path, rtrim(path, replace(path, '/', '')) AS dir
-    FROM files
-    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
-  )
-),
--- An app without a config file: the package of a file that imports Next.js.
-next_apps AS MATERIALIZED (
-  SELECT DISTINCT COALESCE(
-    (
-      SELECT substr(m.path, 1, length(m.path) - length('package.json'))
-      FROM files m
-      WHERE (m.path = 'package.json' OR m.path GLOB '*/package.json')
-        AND substr(i.file_path, 1, length(m.path) - length('package.json'))
-          = substr(m.path, 1, length(m.path) - length('package.json'))
-      ORDER BY length(m.path) DESC
-      LIMIT 1
-    ),
-    ''
-  ) AS dir
-  FROM (
-    SELECT file_path FROM imports WHERE source = 'next'
-    UNION
-    SELECT file_path FROM imports WHERE source GLOB 'next/*'
-  ) i
-),
-framework_roots AS MATERIALIZED (
-  SELECT c.dir || ff.folder AS folder, ff.stems
-  FROM code_files c
-  JOIN framework_folders ff ON c.name GLOB ff.config
-  UNION
-  SELECT a.dir || ff.folder, ff.stems
-  FROM next_apps a
-  JOIN framework_folders ff ON ff.config = 'next.config.*'
-),
-entry_files AS MATERIALIZED (
-  SELECT path
-  FROM code_files
-  WHERE name IN (
-      '+page.ts', '+page.js', '+page.server.ts', '+page.server.js',
-      '+layout.ts', '+layout.js', '+layout.server.ts', '+layout.server.js',
-      '+server.ts', '+server.js', '+error.ts', '+error.js'
-    )
-    OR (
-      (dir GLOB 'app/*' OR dir GLOB '*/app/*')
-      AND name IN (
-        'page.tsx', 'page.ts', 'page.jsx', 'page.js',
-        'layout.tsx', 'layout.ts', 'layout.jsx', 'layout.js',
-        'route.ts', 'route.js'
-      )
-    )
-  UNION
-  SELECT f.path
-  FROM framework_roots fr
-  JOIN code_files f ON substr(f.path, 1, length(fr.folder)) = fr.folder
-  WHERE fr.stems IS NULL
-    OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
-),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
   SELECT
@@ -164,7 +88,7 @@ listed AS MATERIALIZED (
             )
         )
     ) AS used_in_file,
-    u.file_path IN (SELECT path FROM entry_files) AS is_entry_file
+    u.file_path IN (SELECT path FROM framework_entry_files) AS is_entry_file
   FROM unimported u
   ORDER BY is_entry_file, used_in_file, u.file_path, u.name
   LIMIT (SELECT row_limit FROM params)

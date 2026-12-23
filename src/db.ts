@@ -877,6 +877,111 @@ export function createTables(db: CodemapDatabase) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS idx_clone_instances_file ON clone_instances(file_path);
     CREATE INDEX IF NOT EXISTS idx_clone_instances_group ON clone_instances(group_id);
+
+    -- What each package.json of the project names: its own name and the files
+    -- that exports, main and bin lead to. Also the files that scripts, config
+    -- files and CI workflows run.
+    CREATE TABLE IF NOT EXISTS package_entries (
+      declared_in TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      package_name  TEXT,
+      kind          TEXT NOT NULL CHECK (kind IN ('package','export','bin','script')),
+      subpath       TEXT,
+      file_path     TEXT REFERENCES files(path) ON DELETE CASCADE
+    ) STRICT;
+
+    -- Files that a framework loads by their place, so no import names them.
+    CREATE VIEW IF NOT EXISTS framework_entry_files AS
+    WITH
+framework_folders(config, folder, stems) AS (
+  VALUES
+    ('docusaurus.config.*', 'src/pages/', NULL),
+    ('docusaurus.config.*', 'src/theme/', NULL),
+    ('next.config.*', 'pages/', NULL),
+    ('next.config.*', 'src/pages/', NULL),
+    ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
+    ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
+    ('astro.config.*', 'src/pages/', NULL),
+    ('nuxt.config.*', 'server/api/', NULL),
+    ('nuxt.config.*', 'server/routes/', NULL),
+    ('react-router.config.*', 'app/routes/', NULL),
+    ('remix.config.*', 'app/routes/', NULL)
+),
+code_files AS MATERIALIZED (
+  SELECT
+    path,
+    dir,
+    substr(path, length(dir) + 1) AS name
+  FROM (
+    SELECT path, rtrim(path, replace(path, '/', '')) AS dir
+    FROM files
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+  )
+),
+next_apps AS MATERIALIZED (
+  SELECT DISTINCT COALESCE(
+    (
+      SELECT substr(m.path, 1, length(m.path) - length('package.json'))
+      FROM files m
+      WHERE (m.path = 'package.json' OR m.path GLOB '*/package.json')
+        AND substr(i.file_path, 1, length(m.path) - length('package.json'))
+          = substr(m.path, 1, length(m.path) - length('package.json'))
+      ORDER BY length(m.path) DESC
+      LIMIT 1
+    ),
+    ''
+  ) AS dir
+  FROM (
+    SELECT file_path FROM imports WHERE source = 'next'
+    UNION
+    SELECT file_path FROM imports WHERE source GLOB 'next/*'
+  ) i
+),
+framework_roots AS MATERIALIZED (
+  SELECT c.dir || ff.folder AS folder, ff.stems
+  FROM code_files c
+  JOIN framework_folders ff ON c.name GLOB ff.config
+  UNION
+  SELECT a.dir || ff.folder, ff.stems
+  FROM next_apps a
+  JOIN framework_folders ff ON ff.config = 'next.config.*'
+),
+entry_files AS MATERIALIZED (
+  SELECT path
+  FROM code_files
+  WHERE name IN (
+      '+page.ts', '+page.js', '+page.server.ts', '+page.server.js',
+      '+layout.ts', '+layout.js', '+layout.server.ts', '+layout.server.js',
+      '+server.ts', '+server.js', '+error.ts', '+error.js'
+    )
+    OR (
+      (dir GLOB 'app/*' OR dir GLOB '*/app/*')
+      AND name IN (
+        'page.tsx', 'page.ts', 'page.jsx', 'page.js',
+        'layout.tsx', 'layout.ts', 'layout.jsx', 'layout.js',
+        'route.ts', 'route.js'
+      )
+    )
+  UNION
+  SELECT f.path
+  FROM framework_roots fr
+  JOIN code_files f ON substr(f.path, 1, length(fr.folder)) = fr.folder
+  WHERE fr.stems IS NULL
+    OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
+)
+    SELECT path FROM entry_files;
+
+    CREATE VIEW IF NOT EXISTS test_files AS
+    SELECT f.path
+    FROM files f
+    WHERE '/' || f.path GLOB '*/__tests__/*'
+      OR '/' || f.path GLOB '*/__mocks__/*'
+      OR '/' || f.path GLOB '*/test/*'
+      OR '/' || f.path GLOB '*/tests/*'
+      OR f.path GLOB '*.test.*'
+      OR f.path GLOB '*.test-d.*'
+      OR f.path GLOB '*.spec.*'
+      OR f.path GLOB '*.e2e.*'
+      OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
   `);
 
   // Separate statement: FTS5 virtual-table CREATE doesn't accept STRICT and
@@ -1238,6 +1343,9 @@ export function stampSchemaVersion(db: CodemapDatabase): void {
 
 export function dropAll(db: CodemapDatabase) {
   db.run(`
+    DROP VIEW IF EXISTS framework_entry_files;
+    DROP VIEW IF EXISTS test_files;
+    DROP TABLE IF EXISTS package_entries;
     DROP TABLE IF EXISTS parse_errors;
     DROP TABLE IF EXISTS jsdoc_tags;
     DROP TABLE IF EXISTS decorators;

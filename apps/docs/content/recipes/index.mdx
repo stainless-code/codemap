@@ -142,6 +142,9 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `barrel-files`              | Top files by export count (barrel / public-API candidates)                                       |
 | `find-barrel-files`         | Files flagged `is_barrel = 1`                                                                    |
 | `affected-tests`            | Tests that transitively import changed sources (also `codemap affected`)                         |
+| `public-api`                | What a file or a package exports, through every re-export                                        |
+| `package-usage`             | Which libraries are used, or which names of one                                                  |
+| `importers-of-file`         | Who imports a file, and which names                                                              |
 
 ## CI / dead code / boundaries
 
@@ -149,6 +152,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | Symbols with `@deprecated` JSDoc (`reason` / `evidence_json` on rows)                |
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
+| `unused-files`                  | Code files that nothing imports                                                               |
 | `boundary-violations`           | Import edges matching a `boundaries.deny` rule in config                             |
 | `rule-violations`               | Imports and calls matching a config `rules` entry (file, line, rule, kind, match)    |
 | `untested-and-dead`             | Exported functions without callers or coverage, with a `confidence`                  |
@@ -193,6 +197,7 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | `duplicates`               | Symbols whose `body_hash` collides (identical function bodies)       |
 | `clones`                   | Copy-pasted token spans grouped across files (opt-in `clones.enabled`) |
 | `clone-hotspots`           | Files ranked by duplicated code tokens (opt-in `clones.enabled`)       |
+| `copies-of-file`           | Where else the code of a file is (opt-in `clones.enabled`)             |
 | `large-functions`          | Functions / methods with `body_line_count` ≥ 50                      |
 | `deeply-nested-functions`  | Functions with nesting depth ≥ 4                                     |
 | `high-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15)          |

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { closeDb, openReadonlyDb } from "../db";
+import { closeDb, getMeta, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { isDeclarationFile, isStylesheet } from "../resolver";
@@ -16,6 +16,16 @@ import { topSpecifiers } from "./resolution-coverage";
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
   "untested-and-dead",
+  "unused-files",
+]);
+
+/** Recipes that say so when `row_limit` cuts their list. */
+const CUT_RECIPES: ReadonlySet<string> = new Set([
+  ...DEAD_CODE_RECIPES,
+  "public-api",
+  "package-usage",
+  "importers-of-file",
+  "copies-of-file",
 ]);
 
 /** Recipes that limit groups of rows, with the column that names a group. */
@@ -42,16 +52,23 @@ export function readRecipeNotices({
 }): string[] {
   if (recipeId === undefined) return [];
   const isDeadCode = DEAD_CODE_RECIPES.has(recipeId);
-  if (!isDeadCode && !GROUP_COLUMNS.has(recipeId)) return [];
+  if (!CUT_RECIPES.has(recipeId) && !GROUP_COLUMNS.has(recipeId)) return [];
   const db = openReadonlyDb();
   try {
     return [
       isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
+      recipeId === "copies-of-file" ? clonesOffNotice(db) : undefined,
       cutNotice(db, recipeId, bindValues, changedFiles),
     ].filter((notice) => notice !== undefined);
   } finally {
     closeDb(db, { readonly: true });
   }
+}
+
+function clonesOffNotice(db: CodemapDatabase): string | undefined {
+  return getMeta(db, "clones_enabled") === "1"
+    ? undefined
+    : "copies-of-file is empty because copied-code detection is off. Turn it on with `clones: { enabled: true }` in the config or `--with-clones`.";
 }
 
 function cutNotice(
@@ -64,9 +81,11 @@ function cutNotice(
   const group = GROUP_COLUMNS.get(recipeId);
   const param = group === undefined ? "row_limit" : "group_limit";
   const unit = group === undefined ? "rows" : "groups";
-  const position = (getQueryRecipeParams(recipeId) ?? []).findIndex(
-    ({ name }) => name === param,
-  );
+  const params = getQueryRecipeParams(recipeId) ?? [];
+  const position = params.findIndex(({ name }) => name === param);
+  const folderHint = params.some(({ name }) => name === "path_prefix")
+    ? " or pass a folder as path_prefix"
+    : "";
   const limit = bindValues[position];
   // A project can replace the recipe by one without this parameter.
   if (sql === undefined || typeof limit !== "number" || limit < 0) {
@@ -97,7 +116,7 @@ function cutNotice(
   // The limit cuts the list before the filter sees it.
   const shown = changedFiles === undefined ? limit : countRows(limit);
   return total > shown
-    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all) or pass a folder as path_prefix.`
+    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all)${folderHint}.`
     : undefined;
 }
 

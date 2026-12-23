@@ -970,6 +970,12 @@ Per-file token stream for clone detection, written only when the resolved config
 
 Tokens come from the **existing** `parseSync` AST (`src/extractors/clone-tokens.ts`), not a lexer: a second `Visitor` pass over `result.program` emits identifiers, literals, operators and statement kinds, and drops whitespace, punctuation and comments. The pass runs only when `ParseContext.collectCloneTokens` is set, so a default (clones-off) run pays neither a second parse nor a tokenisation walk. `pruneCloneTokenStreams` drops rows whose content hash no indexed file has any more.
 
+### `package_entries` — What each `package.json` names (derived) (`STRICT`)
+
+Rewritten by `persistPackageEntries` (`src/application/package-entries.ts`) on every index run that changes something. `declared_in` is a `package.json`, a `*.config.*` file or a GitHub workflow. `kind` is `package` (one row per manifest, for its name), `export`, `bin` or `script`; `file_path` is the indexed file the entry stands for.
+
+Two views go with it: `test_files` and `framework_entry_files`, which the dead-code, copied-code and `unused-files` recipes share.
+
 ### `clone_groups` / `clone_instances` — Clone detection (derived) (`STRICT`)
 
 Recomputed from `clone_token_streams` by `persistCloneDetection` (`src/application/clone-detection.ts`) on **every** index pass while `clones.enabled` is on — full or incremental — so recipes never read a half-updated clone snapshot ([No split-brain incremental index](./roadmap.md#floors-v1-product-shape)). Empty when the toggle is off: no tokenisation, no rows.

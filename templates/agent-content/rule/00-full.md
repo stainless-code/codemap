@@ -72,6 +72,11 @@ If the question matches any of these, use the index instead of grepping:
 | "Complex + undertested without coverage ingest?"             | `--recipe high-crap-score` (graph-estimated tiers; `coverage_source: estimated`)                                                                          |
 | "What's cognitively complex (nesting-heavy)?"                | `--recipe high-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                         |
 | "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; triage with `snippet` before refactor)                                                             |
+| "What does this package or file export?"                     | `--recipe public-api --params entry=<file or package>`                                                                                                    |
+| "Which libraries are used, and which names of one?"          | `--recipe package-usage` (`--params package=zod`)                                                                                                         |
+| "Who imports this file, and which names?"                    | `--recipe importers-of-file --params target=<file>`                                                                                                       |
+| "Where else is the code of this file?"                       | `--recipe copies-of-file --params target=<file>` (needs `--with-clones`)                                                                                  |
+| "Which files does nothing import?"                           | `--recipe unused-files` (candidates: search before deleting)                                                                                              |
 | "What files churn often AND are complex?"                    | `--recipe churn-complexity-hotspots` (or `--params by_symbol=true`; non-git: `ingest_churn` / `ingest-churn` / `churn.file`; alias `hotspots` → `fan-in`) |
 
 ## Quick reference queries

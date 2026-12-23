@@ -1,0 +1,90 @@
+[
+  {
+    "file_path": "src/consumer.ts",
+    "line_count": 40
+  },
+  {
+    "file_path": "src/bench/clone-block-b.ts",
+    "line_count": 26
+  },
+  {
+    "file_path": "src/bench/clone-under-threshold.ts",
+    "line_count": 14
+  },
+  {
+    "file_path": "src/types/heritage-qualified.ts",
+    "line_count": 14
+  },
+  {
+    "file_path": "src/orphan.ts",
+    "line_count": 13
+  },
+  {
+    "file_path": "src/bench/rename-complete/consumer.ts",
+    "line_count": 12
+  },
+  {
+    "file_path": "src/bench/method-call-sites.ts",
+    "line_count": 11
+  },
+  {
+    "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
+    "line_count": 10
+  },
+  {
+    "file_path": "src/bench/rename-complete/same-line.ts",
+    "line_count": 9
+  },
+  {
+    "file_path": "src/bench/duplicate-body-a.ts",
+    "line_count": 7
+  },
+  {
+    "file_path": "src/bench/duplicate-body-b.ts",
+    "line_count": 7
+  },
+  {
+    "file_path": "src/bench/homonym-consumer-a.ts",
+    "line_count": 6
+  },
+  {
+    "file_path": "src/bench/homonym-consumer-b.ts",
+    "line_count": 6
+  },
+  {
+    "file_path": "src/bench/jsx-member-gap.tsx",
+    "line_count": 6
+  },
+  {
+    "file_path": "src/lib/alias-blind-spot.ts",
+    "line_count": 6
+  },
+  {
+    "file_path": "src/lib/cjs-require.cjs",
+    "line_count": 5
+  },
+  {
+    "file_path": "src/types/status.ts",
+    "line_count": 5
+  },
+  {
+    "file_path": "src/bench/stale-multi-import.ts",
+    "line_count": 4
+  },
+  {
+    "file_path": "src/env.ts",
+    "line_count": 4
+  },
+  {
+    "file_path": "src/namespace.ts",
+    "line_count": 4
+  },
+  {
+    "file_path": "src/types/homonym-mammal.ts",
+    "line_count": 4
+  },
+  {
+    "file_path": "src/types/type-cycle.ts",
+    "line_count": 4
+  }
+]
