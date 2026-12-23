@@ -77,7 +77,8 @@ export function getFilesChangedSince(
     ],
     {
       cwd: root,
-      env,
+      // Otherwise it may write refreshed file times to `.git/index`.
+      env: { ...(env ?? process.env), GIT_OPTIONAL_LOCKS: "0" },
     },
   );
   if (status.status !== 0) {
