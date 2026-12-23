@@ -179,7 +179,19 @@ call_route(hop, call_id, node, file, hops_left) AS (
     SELECT 1, s.id, s.next_node, s.next_file, s.hops_left - 1
     FROM call_step s
     CROSS JOIN params p
+    CROSS JOIN calls c ON c.id = s.id
+    LEFT JOIN symbols r ON r.id = c.callee_symbol_id
     WHERE s.caller = p."from"
+      -- From a name to itself, the call has to stay in the caller's file.
+      AND (
+        p."from" != p."to"
+        OR CASE
+          WHEN r.kind IN ('function', 'class') THEN r.file_path = c.file_path
+          ELSE c.callee_symbol_id IS NOT NULL
+            OR COALESCE(c.callee_resolution_kind, '')
+              NOT IN ('imported', 're-exported')
+        END
+      )
     ORDER BY s.hops_left ASC, s.callee ASC, s.file ASC, s.id ASC
     LIMIT 1
   )

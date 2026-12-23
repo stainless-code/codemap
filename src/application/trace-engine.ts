@@ -208,6 +208,29 @@ function lookupSymbolForName(
   return findSymbolsByName(db, { name })[0];
 }
 
+/** The function or class the call resolves to, also under another name. */
+function lookupResolvedCallee(
+  db: CodemapDatabase,
+  hop: CallPathHop,
+): SymbolMatch | undefined {
+  const symbol = db
+    .query<{ name: string; file_path: string; line_start: number }>(
+      `SELECT s.name, s.file_path, s.line_start
+       FROM calls c
+       JOIN symbols s ON s.id = c.callee_symbol_id
+       WHERE c.file_path = ? AND c.line_start = ?
+         AND c.caller_name = ? AND c.callee_name = ?
+         AND s.kind IN ('function', 'class')
+       LIMIT 1`,
+    )
+    .get(hop.file_path, hop.line_start, hop.caller_name, hop.callee_name);
+  if (!symbol) return undefined;
+  return findSymbolsByName(db, {
+    name: symbol.name,
+    inPath: symbol.file_path,
+  }).find((match) => match.line_start === symbol.line_start);
+}
+
 function snippetsForNeighborhoodRows(opts: {
   db: CodemapDatabase;
   rows: SymbolNeighborhoodRow[];
@@ -353,14 +376,19 @@ export function composeTraceResult(opts: {
     const budget = resolveEffectiveSnippetBudget(db, opts.budgetChars);
     const seen = new Set<string>();
     const matches: SymbolMatch[] = [];
-    for (const hop of opts.path) {
+    for (const [index, hop] of opts.path.entries()) {
       if (!isCallHopSnippetEligible(hop)) continue;
-      for (const name of [hop.caller_name, hop.callee_name]) {
-        const key = symbolKey(name, hop.file_path);
-        if (seen.has(key)) continue;
-        const match = lookupSymbolForName(db, name, hop.file_path);
+      // The next hop's call sits in the file that defines this hop's callee.
+      const calleeFile = opts.path[index + 1]?.file_path ?? hop.file_path;
+      for (const match of [
+        lookupSymbolForName(db, hop.caller_name, hop.file_path),
+        lookupResolvedCallee(db, hop) ??
+          lookupSymbolForName(db, hop.callee_name, calleeFile),
+      ]) {
         if (match === undefined) continue;
-        seen.add(symbolKey(match.name, match.file_path));
+        const key = symbolKey(match.name, match.file_path);
+        if (seen.has(key)) continue;
+        seen.add(key);
         matches.push(match);
       }
     }

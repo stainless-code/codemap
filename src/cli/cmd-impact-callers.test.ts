@@ -98,6 +98,35 @@ const FILES: Record<string, string> = {
   "go2.ts": "import { sink } from './sink'; export function go(){ sink(); }",
   "start.ts": "import { go } from './go2'; export function start(){ go(); }",
 
+  "spread1.ts": "export function spread(){ leafA(); }\nfunction leafA(){}",
+  "spread2.ts": "export function spread(){ leafB(); }\nfunction leafB(){}",
+  "reach.ts": "export function reach(){ spread(); }",
+
+  "decoy.ts": "export function other(){ return 'decoy' }",
+
+  "nest.ts": [
+    "export function left(){",
+    "  function mid(){",
+    "    function run(){}",
+    "    run();",
+    "  }",
+    "  mid();",
+    "}",
+    "export function right(){",
+    "  function mid(){",
+    "    function run(){ deepest(); }",
+    "    run();",
+    "  }",
+    "  mid();",
+    "}",
+    "function deepest(){}",
+  ].join("\n"),
+
+  "spun.ts": "export function spin(){}",
+  "spin.ts":
+    "import { spin as inner } from './spun'; export function spin(){ inner(); }",
+  "loop.ts": "export function loop(){ loop(); }",
+
   "cjs.js": "const { dup } = require('./dup1');\nfunction legacy(){ dup(); }",
 
   "both.ts": [
@@ -246,4 +275,77 @@ describe("call-path: functions that share a name", () => {
       "wrap leaf src/pkg1.ts",
     ]);
   });
+});
+
+describe("impact: an unresolved call to a name that several files define", () => {
+  it("is followed into every definition on the way down", () => {
+    expect(down("reach").matches.map((m) => [m.depth, m.name])).toEqual([
+      [1, "spread"],
+      [2, "leafA"],
+      [2, "leafB"],
+    ]);
+  });
+});
+
+describe("impact: two nested functions with one name in one file", () => {
+  it("goes on for the one that was called, not for its namesake", () => {
+    expect(
+      up("deepest", 0).matches.map((m) => [m.depth, m.name, m.line_start]),
+    ).toEqual([
+      [1, "run", 10],
+      [2, "mid", 9],
+      [3, "right", 8],
+    ]);
+    expect(down("left", "--depth", "0").matches.map((m) => m.name)).toEqual([
+      "mid",
+      "run",
+    ]);
+  });
+});
+
+describe("call-path: from a name to itself", () => {
+  it("counts a call to itself, not a call to another with that name", () => {
+    expect(path("loop", "loop")).toEqual(["loop loop src/loop.ts"]);
+    expect(path("spin", "spin")).toEqual([]);
+  });
+});
+
+describe("trace: the source that comes with a path", () => {
+  it("shows the definition a call leads to, not one with the written name", async () => {
+    const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+    const port = String(probe.port);
+    await probe.stop(true);
+    const server = Bun.spawn(
+      [process.execPath, indexTs, "serve", "--port", port, "--no-watch"],
+      { env: { ...process.env, CODEMAP_ROOT: root }, stderr: "pipe" },
+    );
+    try {
+      for await (const chunk of server.stderr) {
+        if (new TextDecoder().decode(chunk).includes("listening")) break;
+      }
+      const sources = async (from: string, to: string) => {
+        const reply = await fetch(`http://127.0.0.1:${port}/tool/trace`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to }),
+        });
+        const body = (await reply.json()) as {
+          snippets: { name: string; file_path: string }[];
+        };
+        return body.snippets.map((s) => `${s.name} ${s.file_path}`);
+      };
+      expect(await sources("aliased", "dup")).toEqual([
+        "aliased src/alias.ts",
+        "dup src/dup1.ts",
+      ]);
+      expect(await sources("consumer", "leaf")).toEqual([
+        "consumer src/consumer.ts",
+        "wrap src/pkg1.ts",
+        "leaf src/leaf.ts",
+      ]);
+    } finally {
+      server.kill();
+      await server.exited;
+    }
+  }, 30_000);
 });
