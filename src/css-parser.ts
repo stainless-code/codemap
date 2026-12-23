@@ -1,4 +1,3 @@
-import { transform } from "lightningcss";
 import type { CssColor, SelectorList, TokenOrValue } from "lightningcss";
 
 import type {
@@ -7,6 +6,7 @@ import type {
   CssKeyframeRow,
   MarkerRow,
 } from "./db";
+import { lightningcss } from "./lazy-packages";
 import { extractMarkers } from "./markers";
 
 interface CssExtractedData {
@@ -93,6 +93,8 @@ export function extractCssData(
     return next >= 0 ? lines[next] : ruleLine;
   };
 
+  // Not in the `try`, which is for broken CSS.
+  const { transform } = lightningcss();
   try {
     transform({
       filename: filePath,

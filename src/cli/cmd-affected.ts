@@ -311,6 +311,7 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
       },
       {
         scope,
+        readsChurn: false,
         ...(opts.noAutoIndex === true ? { noAutoIndex: true } : {}),
       },
     );

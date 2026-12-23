@@ -899,7 +899,7 @@ describe("ephemeral index-not-needed seam", () => {
       // handle this seam does not own.
       await expect(
         runCodemapIndexIfNeeded(
-          () => "full" as const,
+          () => ({ mode: "full" }),
           () => "read",
         ),
       ).rejects.toThrow(EPHEMERAL_NOT_BUILT_MESSAGE);

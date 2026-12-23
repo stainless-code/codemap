@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { execFile, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 
 import { isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -23,6 +23,11 @@ export interface GitTree {
   files: Set<string>;
   /** Paths `git status` reports: changed, deleted or untracked. */
   dirty: string[];
+  /**
+   * Tracked files that `git status` was told not to look at: `assume-unchanged`
+   * and `skip-worktree`. Absent when Git was not asked.
+   */
+  unwatched?: string[];
   /** Every `package.json` and `tsconfig.json` a walk would find; absent when only a walk can tell. */
   manifests?: string[];
 }
@@ -37,16 +42,41 @@ interface GitOutput {
 const INCOMPLETE_WARNING =
   /^(?:warning|error): (?!.*fsmonitor)(?:unable to|could not|cannot|failed to)\b/m;
 
-function git(root: string, args: string[]): GitOutput | undefined {
-  const { status, stdout, stderr } = spawnSync("git", args, {
+function gitOptions(root: string) {
+  return {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" },
+    // Without optional locks, `git status` leaves the index file as it is: it
+    // can't get in the way of a commit, and `repositoryState` only sees others.
+    env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
     maxBuffer: GIT_PATH_BUFFER_BYTES,
-  });
-  if (status !== 0) return undefined;
+  } as const;
+}
+
+function toOutput(stdout: string, stderr: string): GitOutput {
   return { stdout, isIncomplete: INCOMPLETE_WARNING.test(stderr) };
 }
+
+function git(root: string, args: string[]): GitOutput | undefined {
+  const { status, stdout, stderr } = spawnSync("git", args, gitOptions(root));
+  return status === 0 ? toOutput(stdout, stderr) : undefined;
+}
+
+/** {@link git} beside other work, also while that blocks the event loop. */
+function startGit(
+  root: string,
+  args: string[],
+): Promise<GitOutput | undefined> {
+  return new Promise((resolve) => {
+    execFile("git", args, gitOptions(root), (error, stdout, stderr) =>
+      resolve(error === null ? toOutput(stdout, stderr) : undefined),
+    );
+  });
+}
+
+const POSITION = ["rev-parse", "--show-prefix", "HEAD"];
+
+const TRACKED = ["ls-files", "--stage", "-v", "-z"];
 
 const STATUS = [
   "status",
@@ -56,41 +86,141 @@ const STATUS = [
   "--untracked-files=all",
 ];
 
+const STATUS_WITH_IGNORED = [
+  ...STATUS,
+  "--ignored=matching",
+  "--ignore-submodules=all",
+  "--",
+  ".",
+];
+
+/** How often to look at most when the repository changes during each look. */
+const MAX_LOOKS = 3;
+
 /** `undefined` without a Git work tree or a first commit. */
 export function readGitTree(
   config: ResolvedCodemapConfig,
+  looks = MAX_LOOKS,
 ): GitTree | undefined {
   const { root } = config;
-  const position = git(root, ["rev-parse", "--show-prefix", "HEAD"]);
-  if (position === undefined) return undefined;
+  for (let look = 1; ; look++) {
+    const before = repositoryState(root);
+    const position = git(root, POSITION);
+    if (position === undefined) return undefined;
+    // In this order a file that is added or committed in between is in one of
+    // the two answers at least, should this be the last look.
+    const status = git(root, STATUS_WITH_IGNORED);
+    const staged = status && git(root, TRACKED);
+    const tree = toGitTree(config, position, staged, status);
+    if (look === looks || repositoryState(root) === before) return tree;
+  }
+}
+
+/**
+ * {@link readGitTree} beside `look`: `git status` takes about as long as
+ * everything else in a check. The three answers belong together only while
+ * nobody commits or checks out, and `look` has to fit them; otherwise all of it
+ * is done again. A file that `git add` moves between two answers would be in
+ * neither, and count as deleted.
+ */
+export async function startGitTree<T>(
+  config: ResolvedCodemapConfig,
+  look: () => T,
+): Promise<{ tree: GitTree | undefined; seen: T }> {
+  const { root } = config;
+  for (let attempt = 1; attempt < MAX_LOOKS; attempt++) {
+    const before = repositoryState(root);
+    // No repository, or one that only Git finds.
+    if (before === undefined) break;
+    const answers = Promise.all([
+      startGit(root, POSITION),
+      startGit(root, STATUS_WITH_IGNORED),
+    ]);
+    // Too much output for a pipe that nobody empties meanwhile, and fast.
+    const staged = git(root, TRACKED);
+    const seen = look();
+    const [position, status] = await answers;
+    const tree = position && toGitTree(config, position, staged, status);
+    if (repositoryState(root) === before) return { tree, seen };
+  }
+  const tree = readGitTree(config, 1);
+  return { tree, seen: look() };
+}
+
+/**
+ * Changes with every `git add`, commit and checkout. `undefined` when there is
+ * no repository to be found.
+ */
+function repositoryState(root: string): string | undefined {
+  try {
+    const repository = findRepository(root);
+    if (repository === undefined) return undefined;
+    const { gitDir, index } = repository;
+    return [index, join(gitDir, "HEAD"), join(gitDir, "logs", "HEAD")]
+      .map((path) => {
+        const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+        return stat && [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join();
+      })
+      .join(";");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The files of Git for the work tree that holds `root`, without a process. A
+ * linked work tree and a submodule have a `.git` file that names the folder.
+ */
+function findRepository(
+  root: string,
+): { gitDir: string; index: string } | undefined {
+  const { GIT_DIR: givenDir, GIT_INDEX_FILE: givenIndex } = process.env;
+  const inWorkTree = (top: string, gitDir: string) => ({
+    gitDir,
+    index: givenIndex ? resolve(top, givenIndex) : join(gitDir, "index"),
+  });
+  if (givenDir) return inWorkTree(root, resolve(root, givenDir));
+  for (let top = root; ; top = dirname(top)) {
+    const path = join(top, ".git");
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (stat?.isFile()) {
+      const [, target] = /^gitdir: (.+)/.exec(readFileSync(path, "utf8")) ?? [];
+      return target === undefined
+        ? undefined
+        : inWorkTree(top, resolve(top, target.trimEnd()));
+    }
+    // Git also passes a `.git` folder that is no repository.
+    if (stat && existsSync(join(path, "HEAD"))) return inWorkTree(top, path);
+    if (dirname(top) === top) return undefined;
+  }
+}
+
+function toGitTree(
+  config: ResolvedCodemapConfig,
+  position: GitOutput,
+  staged: GitOutput | undefined,
+  status: GitOutput | undefined,
+): GitTree | undefined {
   // The folder name before the last line break may hold one itself.
   const lines = position.stdout.trimEnd();
   const headStart = lines.lastIndexOf("\n") + 1;
   const head = lines.slice(headStart);
   const prefix = lines.slice(0, Math.max(0, headStart - 1));
-
-  const staged = git(root, ["ls-files", "--stage", "-z"]);
-  const status =
-    staged &&
-    git(root, [
-      ...STATUS,
-      "--ignored=matching",
-      "--ignore-submodules=all",
-      "--",
-      ".",
-    ]);
-  if (!status || staged.isIncomplete || status.isIncomplete) {
-    return readGitTreeSlowly(root, head, prefix);
+  if (!staged || !status || staged.isIncomplete || status.isIncomplete) {
+    return readGitTreeSlowly(config.root, head, prefix);
   }
 
   const files = new Set<string>();
   /** Folders Git names but does not look into: ignored, or another repository. */
   const closedFolders: string[] = [];
+  const unwatched: string[] = [];
+  // "H 100644 <hash> <stage>\t<path>", with another letter for a marked file.
   for (const record of staged.stdout.split("\0")) {
     const path = record.slice(record.indexOf("\t") + 1);
     if (path === "") continue;
-    if (record.startsWith("160000")) closedFolders.push(`${path}/`);
+    if (record.startsWith("160000", 2)) closedFolders.push(`${path}/`);
     else files.add(path);
+    if (!/^[HM]/.test(record)) unwatched.push(path);
   }
   const dirty: string[] = [];
   const ignored: string[] = [];
@@ -109,7 +239,7 @@ export function readGitTree(
     [...files, ...ignored],
     closedFolders,
   );
-  return { head, files, dirty, manifests };
+  return { head, files, dirty, unwatched, manifests };
 }
 
 /**

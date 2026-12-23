@@ -25,6 +25,7 @@ import { buildHttpToolCatalogEntry } from "./mcp-tool-annotations";
 import { withQueryFreshness } from "./query-freshness";
 import { buildRecipeScope } from "./query-recipes";
 import { listResources, readResourceGuarded } from "./resource-handlers";
+import { readsChurn } from "./scoped-index";
 import {
   assertServeBindRequiresToken,
   isLoopbackHost,
@@ -560,7 +561,11 @@ async function dispatchTool(
     case "query": {
       const r = validate(queryArgsSchema, args, "query");
       if (!r.ok) return writeJson(res, 400, { error: r.error }, opts.version);
-      result = await withPreparedQuery(() => handleQuery(r.value, opts.root));
+      result = await withPreparedQuery(
+        () => handleQuery(r.value, opts.root),
+        undefined,
+        readsChurn(r.value),
+      );
       break;
     }
     case "query_recipe": {

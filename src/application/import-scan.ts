@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import { parseSync } from "oxc-parser";
-
+import { oxcParser } from "../lazy-packages";
 import { extractFileData } from "../parser";
 import { getRuntimeModuleResolver } from "../resolver";
 import { groupByPackage } from "./package-fallback";
@@ -142,7 +141,7 @@ function parseImports(file: string, source: string): ScannedImport[] {
       ...code.matchAll(/@import\s+(?:url\(\s*)?["']([^"'\n]+)["']/gi),
     ].map(([, specifier = ""]) => asImport(specifier));
   }
-  const { module, errors } = parseSync(file, source);
+  const { module, errors } = oxcParser().parseSync(file, source);
   // Only the full extraction sees `require`, and it knows how to read JSX in a
   // `.js` file.
   if (errors.length > 0 || /\brequire\b/.test(source)) {

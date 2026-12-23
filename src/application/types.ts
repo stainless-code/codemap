@@ -129,3 +129,6 @@ export interface IndexResult {
   /** Set when no file bodies were indexed (already fresh, empty `files` list, or deletions-only pass). */
   idle?: boolean;
 }
+
+/** An update that ran before an answer: nothing there shows the row counts. */
+export type IndexRefresh = Omit<IndexResult, "stats">;

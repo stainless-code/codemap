@@ -56,8 +56,12 @@ export function scopeCanBePartial(scope: PreparedQueryScope): boolean {
   );
 }
 
-function readsChurn(scope: PreparedQueryScope): boolean {
-  return scope.sql === undefined || /file_churn/i.test(scope.sql);
+/**
+ * Whether a run may read `file_churn`, or `meta`, which says what the churn was
+ * made of. Without its SQL nobody knows.
+ */
+export function readsChurn({ sql }: { sql?: string | undefined }): boolean {
+  return sql === undefined || /churn|\bmeta\b/i.test(sql);
 }
 
 /** One scoped run: the plan it applied, what it wrote, and the new coverage. */
