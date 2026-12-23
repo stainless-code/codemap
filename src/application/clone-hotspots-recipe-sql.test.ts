@@ -73,7 +73,9 @@ function runRecipe(
   pathPrefix: string,
   rowLimit: number,
 ): RecipeRow[] {
-  return db.query<RecipeRow>(recipeSql()).all(minTokens, pathPrefix, rowLimit);
+  return db
+    .query<RecipeRow>(recipeSql())
+    .all(minTokens, pathPrefix, rowLimit, 0);
 }
 
 function sqlIsMarker(db: CodemapDatabase, token: string): boolean {

@@ -6,7 +6,8 @@
     "instance_count": 2,
     "file_path": "src/bench/clone-block-a.ts",
     "line_start": 17,
-    "line_end": 26
+    "line_end": 26,
+    "total_groups": 1
   },
   {
     "group_id": 1,
@@ -15,6 +16,7 @@
     "instance_count": 2,
     "file_path": "src/bench/clone-block-b.ts",
     "line_start": 13,
-    "line_end": 22
+    "line_end": 22,
+    "total_groups": 1
   }
 ]

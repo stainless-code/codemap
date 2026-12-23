@@ -49,11 +49,11 @@ describe("duplicates recipe scoped grouping", () => {
       .cwd(REPO_ROOT)
       .quiet();
     const globalResult =
-      await $`bun src/index.ts query --recipe duplicates --json --root ${fixtureRoot}`
+      await $`bun src/index.ts query --recipe duplicates --json --params min_body_lines=2 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     const scopedResult =
-      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/homonym-helper- --root ${fixtureRoot}`
+      await $`bun src/index.ts query --recipe duplicates --json --params path_prefix=src/bench/homonym-helper-,min_body_lines=2 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(globalResult.exitCode).toBe(0);
