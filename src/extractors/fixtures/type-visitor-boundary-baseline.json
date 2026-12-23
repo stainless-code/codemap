@@ -74,7 +74,8 @@
         "local_line": 1,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -339,7 +340,8 @@
         "local_line": 3,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -583,7 +585,8 @@
         "local_line": 1,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -791,7 +794,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "__edge__/literal-unions.ts",
@@ -807,7 +811,8 @@
         "local_line": 2,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "__edge__/literal-unions.ts",
@@ -823,7 +828,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -1137,7 +1143,8 @@
         "local_line": 2,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -1707,7 +1714,8 @@
         "local_line": 1,
         "local_column": 12,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       }
     ],
     "components": [],
@@ -1835,7 +1843,8 @@
         "local_line": 1,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       }
     ],
     "components": [],
@@ -3108,7 +3117,8 @@
         "local_line": 5,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/api/client.ts",
@@ -3124,7 +3134,8 @@
         "local_line": 10,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/api/client.ts",
@@ -3140,7 +3151,8 @@
         "local_line": 20,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3156,7 +3168,8 @@
         "local_line": 27,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3172,7 +3185,8 @@
         "local_line": 33,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3188,7 +3202,8 @@
         "local_line": 37,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/api/client.ts",
@@ -3204,7 +3219,8 @@
         "local_line": 46,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -3958,7 +3974,8 @@
         "local_line": 4,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -4289,7 +4306,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/call-attribution/exports.tsx",
@@ -4305,7 +4323,8 @@
         "local_line": 2,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/call-attribution/exports.tsx",
@@ -4321,7 +4340,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/call-attribution/exports.tsx",
@@ -4337,7 +4357,8 @@
         "local_line": 4,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/call-attribution/exports.tsx",
@@ -4353,7 +4374,8 @@
         "local_line": 5,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/call-attribution/exports.tsx",
@@ -4369,7 +4391,8 @@
         "local_line": 6,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/call-attribution/exports.tsx",
@@ -4385,7 +4408,8 @@
         "local_line": 9,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -5375,7 +5399,8 @@
         "local_line": 5,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5391,7 +5416,8 @@
         "local_line": 10,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5407,7 +5433,8 @@
         "local_line": 16,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -6232,7 +6259,8 @@
         "local_line": 7,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -7103,7 +7131,8 @@
         "local_line": 5,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7119,7 +7148,8 @@
         "local_line": 10,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -7718,7 +7748,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -7899,7 +7930,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -8086,7 +8118,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -8261,7 +8294,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -8412,7 +8446,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -8517,7 +8552,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -8646,7 +8682,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -8748,7 +8785,7 @@
     "jsxElements": [
       {
         "file_path": "src/bench/jsx-member-gap.tsx",
-        "component_name": "UiPanel",
+        "component_name": "UI.UiPanel",
         "line_start": 4,
         "line_end": 4,
         "column_start": 10,
@@ -8864,7 +8901,8 @@
         "local_line": 5,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -9107,7 +9145,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -9308,7 +9347,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -9402,7 +9442,7 @@
         "owner_kind": "function",
         "position": 0,
         "name": "props",
-        "type_text": null,
+        "type_text": "{ title: string }",
         "default_text": null,
         "is_rest": 0,
         "is_optional": 0,
@@ -9516,7 +9556,8 @@
         "local_line": 2,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -9643,7 +9684,8 @@
         "local_line": null,
         "local_column": null,
         "statement_line_start": 3,
-        "is_re_export": 1
+        "is_re_export": 1,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -10069,7 +10111,8 @@
         "local_line": 3,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -10355,7 +10398,8 @@
         "local_line": 4,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -10371,7 +10415,8 @@
         "local_line": 10,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -10874,7 +10919,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/bench/stale-multi-helpers.ts",
@@ -10890,7 +10936,8 @@
         "local_line": 5,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -11035,7 +11082,8 @@
         "local_line": 3,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -11228,7 +11276,8 @@
         "local_line": 4,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -11351,7 +11400,8 @@
         "local_line": 3,
         "local_column": 9,
         "statement_line_start": 3,
-        "is_re_export": 1
+        "is_re_export": 1,
+        "is_type_only": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11367,7 +11417,8 @@
         "local_line": 3,
         "local_column": 22,
         "statement_line_start": 3,
-        "is_re_export": 1
+        "is_re_export": 1,
+        "is_type_only": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11383,7 +11434,8 @@
         "local_line": 4,
         "local_column": 9,
         "statement_line_start": 4,
-        "is_re_export": 1
+        "is_re_export": 1,
+        "is_type_only": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11399,7 +11451,8 @@
         "local_line": null,
         "local_column": null,
         "statement_line_start": 6,
-        "is_re_export": 1
+        "is_re_export": 1,
+        "is_type_only": 0
       },
       {
         "file_path": "src/components/shop/index.ts",
@@ -11415,7 +11468,8 @@
         "local_line": 9,
         "local_column": 9,
         "statement_line_start": 9,
-        "is_re_export": 1
+        "is_re_export": 1,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -11724,7 +11778,8 @@
         "local_line": 10,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -12263,7 +12318,8 @@
         "local_line": 4,
         "local_column": 15,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -12519,7 +12575,8 @@
         "local_line": 4,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12535,7 +12592,8 @@
         "local_line": 8,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [
@@ -13335,7 +13393,8 @@
         "local_line": 15,
         "local_column": 22,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13351,7 +13410,8 @@
         "local_line": 22,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -14202,7 +14262,7 @@
         "owner_kind": "function",
         "position": 0,
         "name": "target",
-        "type_text": null,
+        "type_text": "{ ping?: () => void }",
         "default_text": null,
         "is_rest": 0,
         "is_optional": 1,
@@ -14331,7 +14391,8 @@
         "local_line": 2,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/env.ts",
@@ -14347,7 +14408,8 @@
         "local_line": 3,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -14838,7 +14900,8 @@
         "local_line": 8,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14854,7 +14917,8 @@
         "local_line": 16,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -16129,7 +16193,8 @@
         "local_line": 6,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16145,7 +16210,8 @@
         "local_line": 22,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16161,7 +16227,8 @@
         "local_line": 86,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16177,7 +16244,8 @@
         "local_line": 98,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -17818,7 +17886,8 @@
         "local_line": 7,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17834,7 +17903,8 @@
         "local_line": 11,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -18291,7 +18361,8 @@
         "local_line": 1,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -18438,7 +18509,8 @@
         "local_line": 2,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/orphan.ts",
@@ -18454,7 +18526,8 @@
         "local_line": 7,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -18782,7 +18855,8 @@
         "local_line": 3,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -18798,7 +18872,8 @@
         "local_line": 13,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       }
     ],
     "components": [],
@@ -19132,7 +19207,8 @@
         "local_line": 1,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19148,7 +19224,8 @@
         "local_line": 5,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19164,7 +19241,8 @@
         "local_line": 9,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19180,7 +19258,8 @@
         "local_line": 13,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19196,7 +19275,8 @@
         "local_line": 15,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19212,7 +19292,8 @@
         "local_line": 17,
         "local_column": 13,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -19590,7 +19671,8 @@
         "local_line": 1,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       }
     ],
     "components": [],
@@ -19695,7 +19777,8 @@
         "local_line": 1,
         "local_column": 12,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -19829,7 +19912,8 @@
         "local_line": 1,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       },
       {
         "file_path": "src/types/type-cycle.ts",
@@ -19845,7 +19929,8 @@
         "local_line": 3,
         "local_column": 17,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 1
       }
     ],
     "components": [],
@@ -20017,7 +20102,8 @@
         "local_line": 1,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -20203,7 +20289,8 @@
         "local_line": 5,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20219,7 +20306,8 @@
         "local_line": 12,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20235,7 +20323,8 @@
         "local_line": 19,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20251,7 +20340,8 @@
         "local_line": 26,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],
@@ -20699,7 +20789,8 @@
         "local_line": 5,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       },
       {
         "file_path": "src/utils/format.ts",
@@ -20715,7 +20806,8 @@
         "local_line": 14,
         "local_column": 16,
         "statement_line_start": null,
-        "is_re_export": 0
+        "is_re_export": 0,
+        "is_type_only": 0
       }
     ],
     "components": [],

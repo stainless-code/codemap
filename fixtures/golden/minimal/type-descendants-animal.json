@@ -5,7 +5,8 @@
     "descendant_kind": "interface",
     "descendant_file_path": "src/types/hierarchy.ts",
     "descendant_line_start": 13,
-    "relation": "extends"
+    "relation": "extends",
+    "unresolved_base": null
   },
   {
     "depth": 1,
@@ -13,7 +14,8 @@
     "descendant_kind": "interface",
     "descendant_file_path": "src/types/hierarchy.ts",
     "descendant_line_start": 15,
-    "relation": "extends"
+    "relation": "extends",
+    "unresolved_base": null
   },
   {
     "depth": 1,
@@ -21,7 +23,8 @@
     "descendant_kind": "interface",
     "descendant_file_path": "src/types/heritage-qualified.ts",
     "descendant_line_start": 3,
-    "relation": "extends"
+    "relation": "extends",
+    "unresolved_base": null
   },
   {
     "depth": 1,
@@ -29,7 +32,8 @@
     "descendant_kind": "interface",
     "descendant_file_path": "src/types/hierarchy.ts",
     "descendant_line_start": 5,
-    "relation": "extends"
+    "relation": "extends",
+    "unresolved_base": null
   },
   {
     "depth": 2,
@@ -37,6 +41,7 @@
     "descendant_kind": "class",
     "descendant_file_path": "src/types/hierarchy.ts",
     "descendant_line_start": 17,
-    "relation": "extends"
+    "relation": "extends",
+    "unresolved_base": null
   }
 ]

@@ -5,6 +5,7 @@
     "descendant_kind": "class",
     "descendant_file_path": "src/types/hierarchy.ts",
     "descendant_line_start": 17,
-    "relation": "extends"
+    "relation": "extends",
+    "unresolved_base": null
   }
 ]

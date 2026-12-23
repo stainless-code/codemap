@@ -341,7 +341,8 @@ export function createTables(db: CodemapDatabase) {
       local_line INTEGER,
       local_column INTEGER,
       is_re_export INTEGER NOT NULL DEFAULT 0,
-      statement_line_start INTEGER
+      statement_line_start INTEGER,
+      is_type_only INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS components (
@@ -548,7 +549,7 @@ export function createTables(db: CodemapDatabase) {
     -- First-class parameter rows: one row per leaf parameter binding,
     -- ordered by position. Keyed by (file_path, owner_name, owner_kind)
     -- to disambiguate same-name functions vs methods in the same file.
-    -- type_text is the stringified annotation. default_text is the raw
+    -- type_text is the annotation as written, on one line. default_text is the raw
     -- default expression source (NULL when there is no default).
     CREATE TABLE IF NOT EXISTS function_params (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -583,11 +584,14 @@ export function createTables(db: CodemapDatabase) {
     -- Strongly-connected component (SCC) of the import dependency graph.
     -- Only cyclic files appear here. Files sharing cycle_id import each
     -- other directly or transitively. Computed via Tarjan's SCC on
-    -- dependencies after the full index pass.
+    -- dependencies after the full index pass. kind is the weakest link that
+    -- the strongest cycle of the file needs, path its shortest way back.
     CREATE TABLE IF NOT EXISTS module_cycles (
       file_path TEXT PRIMARY KEY REFERENCES files(path) ON DELETE CASCADE,
       cycle_id INTEGER NOT NULL,
-      cycle_size INTEGER NOT NULL
+      cycle_size INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('static', 'lazy', 'type')),
+      path TEXT NOT NULL
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS dynamic_imports (
@@ -1573,14 +1577,16 @@ export interface ExportRow {
    * exports. Shared by every name row of a wrapped `export { … } from`.
    */
   statement_line_start?: number | null;
+  /** 1 for `export type …` and for exported types. */
+  is_type_only?: number;
 }
 
 export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
   batchInsert(
     db,
     exports,
-    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export, statement_line_start)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO exports (file_path, name, kind, is_default, re_export_source, re_export_resolved_path, re_export_imported_name, line_start, line_end, column_start, column_end, local_line, local_column, is_re_export, statement_line_start, is_type_only)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (e, v) =>
       v.push(
         e.file_path,
@@ -1598,6 +1604,7 @@ export function insertExports(db: CodemapDatabase, exports: ExportRow[]) {
         e.local_column ?? null,
         e.is_re_export,
         e.statement_line_start ?? null,
+        e.is_type_only ?? 0,
       ),
   );
 }
@@ -2774,6 +2781,10 @@ export interface ModuleCycleRow {
   file_path: string;
   cycle_id: number;
   cycle_size: number;
+  /** The weakest link that the file's strongest cycle needs. */
+  kind: "static" | "lazy" | "type";
+  /** Shortest cycle through the file, such as `a.ts -> b.ts -lazy-> a.ts`. */
+  path: string;
 }
 
 export function insertModuleCycles(
@@ -2784,9 +2795,9 @@ export function insertModuleCycles(
     db,
     rows,
     // persistModuleCycles DELETEs all rows first. No conflicts → plain INSERT.
-    "INSERT INTO module_cycles (file_path, cycle_id, cycle_size)",
-    "(?,?,?)",
-    (r, v) => v.push(r.file_path, r.cycle_id, r.cycle_size),
+    "INSERT INTO module_cycles (file_path, cycle_id, cycle_size, kind, path)",
+    "(?,?,?,?,?)",
+    (r, v) => v.push(r.file_path, r.cycle_id, r.cycle_size, r.kind, r.path),
   );
 }
 

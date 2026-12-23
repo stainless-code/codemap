@@ -511,13 +511,8 @@
     },
     {
       "id": "circular-imports",
-      "prompt": "Files in import cycles (SCCs of size >= 2) via Tarjan.",
+      "prompt": "Files in import cycles that exist at run time, with the shortest path",
       "recipe": "circular-imports"
-    },
-    {
-      "id": "barrel-chains",
-      "prompt": "Resolved re-export chains — every export-from terminal site.",
-      "recipe": "barrel-chains"
     },
     {
       "id": "re-export-forms",

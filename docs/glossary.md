@@ -143,11 +143,11 @@ CLI subcommand comparing on-disk SHA-256 against `files.content_hash`. Statuses:
 
 ### `module_cycles` (table) / circular imports
 
-Strongly-connected components of the import dependency graph computed via Tarjan after the full index pass. Only cyclic files appear (SCC size ≥ 2, or size-1 with a self-edge). Powers `circular-imports` recipe.
+Strongly-connected components of the import dependency graph computed via Tarjan after the full index pass. Only cyclic files appear (SCC size ≥ 2). `kind` says if the cycle needs a `lazy` or a `type`-only import, `path` is the shortest way back. Powers `circular-imports` recipe.
 
 ### `re_export_chains` (table)
 
-Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. Powers the `barrel-chains` recipe. An unindexed star target contributes no known names, so an indexed star target can resolve a name that would be ambiguous if both targets were indexed.
+Materialised re-export resolution. A star barrel exposes names reachable within 10 hops, excluding `default` and names shadowed by local exports. Explicit re-exports take precedence. A name with distinct terminal bindings is omitted, and multiple paths to one binding produce one row. `truncated = 1` flags walks that could not establish a terminal binding. Gives `find-export-sites` its `to_file` / `to_name` / `truncated`. An unindexed star target contributes no known names, so an indexed star target can resolve a name that would be ambiguous if both targets were indexed.
 
 ### `components` (table)
 
@@ -232,7 +232,7 @@ CSS custom properties (`--token: value`). `scope` is `:root`, `@theme` (Tailwind
 
 ### `decorators` (table)
 
-One row per `@decorator` site on classes, methods, properties, or accessors. `target_symbol_id` links to `symbols(id)` post-insert when resolvable. Powers `find-decorator-usage`.
+One row per `@decorator` site on classes, methods, properties, accessors or parameters. `target_symbol_id` links to `symbols(id)` post-insert when resolvable. Powers `find-decorator-usage`.
 
 ### decision surface / `signal_id` / `evidence_hash`
 
@@ -388,7 +388,7 @@ One row per JSX attribute on a `jsx_elements` row. `value_kind` in `{string, exp
 
 ### `jsx_elements` (table)
 
-One row per JSX element or fragment in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX. `parent_element_id` linked in a per-file post-insert pass. `is_fragment = 1` for `<>…</>`. Powers `find-jsx-usages`.
+One row per JSX element or fragment in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs` files that use JSX. `parent_element_id` linked in a per-file post-insert pass. `is_fragment = 1` for `<>…</>`. `component_name` is the tag as written (`Sidebar.Tab`, `motion.div`). Powers `find-jsx-usages`.
 
 ---
 
@@ -424,7 +424,7 @@ Per-file aggregate metrics (one row per indexed TS/JS file): `total_lines`, `cod
 
 ### `function_params` (table)
 
-First-class function parameters — one row per leaf parameter binding, ordered by `position`. Keyed by `(file_path, owner_name, owner_kind)` to disambiguate same-name function vs method. `type_text` is the stringified annotation; `default_text` is the raw default-expression source. Powers `find-by-param-type` recipe.
+First-class function parameters — one row per leaf parameter binding, ordered by `position`. Keyed by `(file_path, owner_name, owner_kind)` to disambiguate same-name function vs method. `type_text` is the annotation as written, on one line; `default_text` is the raw default-expression source. Powers `find-by-param-type` recipe.
 
 ### markers
 

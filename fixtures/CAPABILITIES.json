@@ -131,8 +131,7 @@
         "circular-imports",
         "module-cycles-cache-store",
         "dynamic-imports-prefetch",
-        "re-export-chains-product-card",
-        "barrel-chains"
+        "re-export-chains-product-card"
       ]
     },
     {

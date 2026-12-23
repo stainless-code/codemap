@@ -17,7 +17,7 @@ params:
   - name: component_name
     type: string
     required: false
-    description: Optional `jsx_elements.component_name` filter (e.g. `article`).
+    description: Optional filter on the tag name as written (`article`, `Sidebar.Tab`).
 actions:
   - type: migrate-jsx-prop
     auto_fixable: false

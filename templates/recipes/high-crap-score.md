@@ -27,7 +27,7 @@ Symbols ranked by complexity and effective coverage risk when choosing refactori
 
 Ranks symbols by **CRAP score** — `CC² × (1 - effective_coverage/100)³ + CC` where `CC = symbols.complexity`.
 
-**Coverage precedence:** ingested `coverage` rows win (`coverage_source: measured`) — including **0% measured**, which overrides graph tiers even when tests reference the symbol. Otherwise graph-estimated tiers (`coverage_source: estimated`) via value-only `dependencies` fan-out (type-only imports are excluded at index time):
+**Coverage precedence:** ingested `coverage` rows win (`coverage_source: measured`) — including **0% measured**, which overrides graph tiers even when tests reference the symbol. Otherwise graph-estimated tiers (`coverage_source: estimated`) via the imports in `dependencies`, type-only and lazy ones included:
 
 | Tier    | When                                                                                          |
 | ------- | --------------------------------------------------------------------------------------------- |

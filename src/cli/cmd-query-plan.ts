@@ -65,7 +65,7 @@ export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
       params: values,
       sql: entry.sql,
       plan: entry.plan,
-      mentionsOnly: isMentionsOnlyRecipe(entry),
+      mentionsOnly: isMentionsOnlyRecipe(entry, values),
       databasePath: getDatabasePath(),
     });
     if (opts.json) {
@@ -79,7 +79,13 @@ export async function runPrintPlanCmd(opts: PrintPlanOpts): Promise<void> {
       return;
     }
     console.log(
-      formatPlanText(opts.recipeId, declared, values, plan, scanNote(entry)),
+      formatPlanText(
+        opts.recipeId,
+        declared,
+        values,
+        plan,
+        scanNote(entry, values),
+      ),
     );
   } catch (err) {
     fail(
@@ -186,8 +192,11 @@ function formatFullReason(reason: PlanFullReason | undefined): string {
 }
 
 /** How the plan was worked out when no index could be read. */
-function scanNote(entry: QueryRecipeCatalogEntry): string {
-  if (isMentionsOnlyRecipe(entry)) {
+function scanNote(
+  entry: QueryRecipeCatalogEntry,
+  values: RecipeParamValues,
+): string {
+  if (isMentionsOnlyRecipe(entry, values)) {
     return "the files came from a text search for the name.";
   }
   return entry.anchor === "symbol"

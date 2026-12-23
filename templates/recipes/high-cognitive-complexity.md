@@ -28,7 +28,7 @@ codemap query --recipe high-cognitive-complexity --params min_score=20
 codemap query --recipe high-cognitive-complexity --params min_score=0,min_nesting=4
 ```
 
-The last one lists every function nested 4 levels or deeper, whatever its score.
+The last one lists up to 50 functions nested 4 levels or deeper, whatever their score.
 
 ## Cognitive complexity
 
