@@ -280,7 +280,6 @@ export function real() {}
       "untested-and-dead",
       "coverage-confirmed-dead",
       "worst-covered-exports",
-      "text-in-deprecated-functions",
       "refactor-risk-ranking",
     ]) {
       const rows = JSON.parse(

@@ -33,12 +33,14 @@ export function cleanJsDoc(raw: string): string {
  * Binary-search the doc immediately preceding `nodeStart`, then reject
  * the match if any of `;`, `{`, `}` appears between the doc end and the
  * node start — those terminate a previous declaration and break the
- * "doc attaches to next declaration" invariant.
+ * "doc attaches to next declaration" invariant. A doc ending at or before
+ * `after` belongs to an earlier node.
  */
 export function findJsDoc(
   docs: JsDocEntry[],
   nodeStart: number,
   source: string,
+  after = 0,
 ): string | null {
   if (!docs.length) return null;
   let lo = 0;
@@ -55,6 +57,7 @@ export function findJsDoc(
   }
   if (best < 0) return null;
   const doc = docs[best];
+  if (doc.end <= after) return null;
   for (let i = doc.end; i < nodeStart; i++) {
     const ch = source.charCodeAt(i);
     if (ch === 59 || ch === 123 || ch === 125) return null; // ; { }
