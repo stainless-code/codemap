@@ -158,6 +158,22 @@ const CASES: [
     ["util.js"],
   ],
   [
+    "the code, when the types come from another file",
+    "@me/lib",
+    "packages/lib/src/b.ts",
+    {
+      exports: {
+        ".": { types: "./dist/a.d.ts", default: "./dist/b.js" },
+      },
+    },
+    {
+      "tsconfig.json": { compilerOptions: { outDir: "dist", rootDir: "src" } },
+      "src/a.ts": X,
+      "src/b.ts": X,
+    },
+    ["a.d.ts", "b.js"],
+  ],
+  [
     "types that a tsconfig puts below the repository's folders",
     "@me/lib/util",
     "packages/lib/src/util.ts",
@@ -419,6 +435,89 @@ describe("an import whose source is not certain", () => {
       },
       LIMIT_MS,
     );
+});
+
+it(
+  "counts as unresolved when only the types have a certain source",
+  async () => {
+    write({
+      ...WORKSPACE,
+      ...lib({ main: "dist/b.js", types: "dist/types/a.d.ts" }),
+      "packages/lib/tsconfig.json": {
+        compilerOptions: { declarationDir: "dist/types", rootDir: "src" },
+      },
+      "packages/lib/src/a.ts": X,
+      "packages/lib/src/b.ts": X,
+      "app/use.ts": importing("@me/lib"),
+    });
+    expect(await full()).toMatch(/unresolved:\s+1/);
+    expect(await targetOf()).toBeNull();
+  },
+  LIMIT_MS,
+);
+
+describe("an update after an install", () => {
+  const copy = "app/node_modules/@me/lib";
+  const install = () =>
+    write({
+      [`${copy}/package.json`]: { name: "@me/lib", main: "index.js" },
+      [`${copy}/index.js`]: X,
+    });
+  const targetAfter = async (change: () => void) => {
+    change();
+    const target = await targetOf();
+    await full();
+    expect(target).toBe(await targetOf());
+    return target;
+  };
+
+  beforeEach(() =>
+    write({
+      ".gitignore": "node_modules\n",
+      ...WORKSPACE,
+      ...lib({ version: "2.0.0", main: "src/index.ts" }),
+      [SOURCE]: X,
+      "app/use.ts": importing("@me/lib"),
+    }),
+  );
+
+  it(
+    "finds a copy that came or went",
+    async () => {
+      await full();
+      expect(await targetAfter(install)).toBe(`${copy}/index.js`);
+      const update = { name: "@me/lib", main: "new.js", version: "1.1.0" };
+      const updated = () =>
+        write({ [`${copy}/package.json`]: update, [`${copy}/new.js`]: X });
+      expect(await targetAfter(updated)).toBe(`${copy}/new.js`);
+      expect(await targetAfter(() => remove(copy))).toBe(SOURCE);
+      const other = "node_modules/.store/lib";
+      write({ [`${other}/index.js`]: X });
+      expect(await targetAfter(() => link("@me/lib", other))).toBe(
+        `${other}/index.js`,
+      );
+      expect(await targetAfter(() => remove("node_modules"))).toBe(SOURCE);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "finds links, and rebuilds only when they lead elsewhere",
+    async () => {
+      await full();
+      link("@me/lib", "packages/lib");
+      expect((await project.run([])).out).not.toContain("full rebuild");
+      expect(await targetAfter(() => {})).toBe(SOURCE);
+
+      remove("node_modules");
+      const twin = { "packages/twin/package.json": { name: "@me/lib" } };
+      expect(await targetAfter(() => write(twin))).toBeNull();
+      expect(await targetAfter(() => link("@me/lib", "packages/lib"))).toBe(
+        SOURCE,
+      );
+    },
+    LIMIT_MS,
+  );
 });
 
 it(

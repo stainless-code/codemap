@@ -1,7 +1,12 @@
 import { statSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 
-import { entryOf, isDeclarationFile, isInBuildFolder } from "./own-packages";
+import {
+  entryOf,
+  isDeclarationFile,
+  isInBuildFolder,
+  isInFolder,
+} from "./own-packages";
 import type { OwnPackage } from "./own-packages";
 import type { TsconfigReader } from "./tsconfig";
 
@@ -93,24 +98,23 @@ export function createSourceFinder(
     subpath: string,
     conditions: readonly string[],
   ): string | undefined {
-    const targets = new Set(
-      targetsOf(ownPackage, subpath, conditions).filter(
-        (path) => COMPILED.test(path) || posix.extname(path) === "",
-      ),
+    const { types, code, isShared } = targetsOf(
+      ownPackage,
+      subpath,
+      conditions,
     );
-    const compiled = [...targets].map((path) => compiledFrom(ownPackage, path));
-    const certain = compiled.find((files) => files.length > 0);
-    if (certain !== undefined) {
-      return certain.length === 1 ? certain[0] : undefined;
-    }
+    const compiled = code === undefined ? [] : compiledFrom(ownPackage, code);
+    if (compiled.length > 0) return onlyOne(compiled);
     // A bundle can have any name, but a compiler names the types after the file.
-    const named = [...targets].flatMap((path) => {
-      if (isHandWritten(ownPackage, path)) return [];
-      const files = sameNamed(ownPackage, path);
-      return files.length > 0 || !isDeclarationFile(path) ? files : [undefined];
-    });
-    const [source, ...others] = new Set(named);
-    return others.length === 0 ? source : undefined;
+    const found =
+      code === undefined || isShared ? [] : sameNamed(ownPackage, code);
+    if (types !== undefined && !isHandWritten(ownPackage, types)) {
+      const typed = compiledFrom(ownPackage, types);
+      if (typed.length === 0) typed.push(...sameNamed(ownPackage, types));
+      if (typed.length === 0 && isDeclarationFile(types)) return undefined;
+      found.push(...typed);
+    }
+    return onlyOne(found);
   }
 
   return { isBuilt, sourceOf };
@@ -120,32 +124,48 @@ function withoutExtension(path: string): string {
   return path.replace(COMPILED, "");
 }
 
-/** The files for the types and for running that the manifest names. */
+function onlyOne(paths: readonly string[]): string | undefined {
+  const [path, ...others] = new Set(paths);
+  return others.length === 0 ? path : undefined;
+}
+
+interface Targets {
+  types: string | undefined;
+  /** The file that runs. */
+  code: string | undefined;
+  /** Whether one file runs for every subpath, but each has its own types. */
+  isShared: boolean;
+}
+
+/** The files that the manifest names for a subpath and that a build can write. */
 function targetsOf(
   { directory, exports, main, module, types }: OwnPackage,
   subpath: string,
   conditions: readonly string[],
-): string[] {
-  let targets: unknown[];
-  let star = "";
+): Targets {
+  const pathOf = (target: unknown, star = ""): string | undefined => {
+    if (typeof target !== "string") return undefined;
+    const path = posix.join(directory, target.replaceAll("*", star));
+    return isInFolder(directory, path) &&
+      (COMPILED.test(path) || posix.extname(path) === "")
+      ? path
+      : undefined;
+  };
   if (exports === undefined || exports === null) {
     const isRequire = conditions.includes("require");
-    targets =
-      subpath === "."
-        ? [types, isRequire ? main : (module ?? main)]
-        : [subpath];
-  } else {
-    const { entry, rest } = entryOf(exports, subpath);
-    star = rest;
-    targets = [
-      selectTarget(entry, new Set(["types", ...conditions])),
-      selectTarget(entry, new Set(conditions)),
-    ];
+    const code = isRequire ? main : (module ?? main);
+    return subpath === "."
+      ? { types: pathOf(types), code: pathOf(code), isShared: false }
+      : { types: undefined, code: pathOf(subpath), isShared: false };
   }
-  return targets
-    .filter((target) => typeof target === "string")
-    .map((target) => posix.join(directory, target.replaceAll("*", star)))
-    .filter((path) => directory === "." || path.startsWith(`${directory}/`));
+  const { entry, rest } = entryOf(exports, subpath);
+  const typed = selectTarget(entry, new Set(["types", ...conditions]));
+  const code = selectTarget(entry, new Set(conditions));
+  return {
+    types: pathOf(typed, rest),
+    code: pathOf(code, rest),
+    isShared: Boolean(typed?.includes("*") && !code?.includes("*")),
+  };
 }
 
 /** The target that the first matching condition names, as Node picks it. */
