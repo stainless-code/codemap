@@ -9,6 +9,6 @@
 - A gate with `scope: "introduced"` now counts files that were in no cycle before, however the cycles are grouped.
 - In your own SQL, `module_cycles` has the new columns `kind` and `path`. It still holds type-only cycles; `WHERE kind <> 'type'` leaves them out. `exports` has a new column `is_type_only`.
 
-The pages of `boundary-violations` and `high-crap-score` said that type-only imports don't count there. They do, and the pages now say so.
+The page of `high-crap-score` said that type-only imports don't count there. They do, and the page now says so.
 
 An existing index rebuilds once; with `autoIndex: false`, run `codemap --full`.

@@ -120,6 +120,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
+import { readAnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
@@ -179,14 +180,26 @@ export type ToolResult =
       generalWarning?: string;
       affectedSummary?: AffectedSummary;
     }
-  | { ok: true; format: "sarif"; payload: string }
-  | { ok: true; format: "annotations"; payload: string }
-  | { ok: true; format: "markdown"; payload: string }
-  | { ok: true; format: "mermaid"; payload: string }
-  | { ok: true; format: "diff"; payload: string }
-  | { ok: true; format: "diff-json"; payload: string }
-  | { ok: true; format: "codeclimate"; payload: string }
-  | { ok: true; format: "badge"; payload: string; badgeStyle: BadgeStyle }
+  | {
+      ok: true;
+      format:
+        | "sarif"
+        | "annotations"
+        | "markdown"
+        | "mermaid"
+        | "diff"
+        | "diff-json"
+        | "codeclimate";
+      payload: string;
+      generalWarning?: string;
+    }
+  | {
+      ok: true;
+      format: "badge";
+      payload: string;
+      badgeStyle: BadgeStyle;
+      generalWarning?: string;
+    }
   | { ok: false; error: string; status?: ErrorStatus };
 
 type ErrorStatus = 400 | 404 | 500 | 503;
@@ -427,6 +440,10 @@ export interface QueryArgs {
 }
 
 export function handleQuery(args: QueryArgs, root: string): ToolResult {
+  return withNotices([{ sql: args.sql }], root, answerQuery(args, root));
+}
+
+function answerQuery(args: QueryArgs, root: string): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -518,6 +535,47 @@ export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
 ): ToolResult {
+  return withNotices([args], root, answerQueryRecipe(args, root));
+}
+
+interface NoticeArgs {
+  recipe?: string | undefined;
+  sql?: string | undefined;
+  params?: RecipeParamValues | undefined;
+  changed_since?: string | undefined;
+}
+
+/** Adds what the rows can't say to a successful answer. */
+function withNotices(
+  queries: readonly NoticeArgs[],
+  root: string,
+  result: ToolResult,
+): ToolResult {
+  if (!result.ok) return result;
+  const resolveChanged = makeChangedFilesResolver(root);
+  const messages = new Set<string>();
+  for (const { recipe, sql: ownSql, params, changed_since } of queries) {
+    const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
+    const resolved = resolveRecipeParams({
+      recipeId: recipe ?? "",
+      declared: recipe === undefined ? [] : getQueryRecipeParams(recipe),
+      provided: params,
+    });
+    const changedFiles = resolveChanged(changed_since);
+    if (sql === undefined || !resolved.ok) continue;
+    if (changedFiles !== undefined && "error" in changedFiles) continue;
+    const notices = readAnswerNotices(
+      { sql, recipeId: recipe, bindValues: resolved.values, changedFiles },
+      root,
+    );
+    for (const message of notices.messages) messages.add(message);
+  }
+  return messages.size === 0
+    ? result
+    : { ...result, generalWarning: [...messages].join(" ") };
+}
+
+function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -635,7 +693,16 @@ export function handleQueryBatch(
         return { error: e instanceof Error ? e.message : String(e) };
       }
     });
-    return ok(results);
+    const answered = args.statements.filter(
+      (_, index) => !isEnginePayloadError(results[index]),
+    );
+    return withNotices(
+      answered.map((item) => ({
+        sql: typeof item === "string" ? item : item.sql,
+      })),
+      root,
+      ok(results),
+    );
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
@@ -709,6 +776,13 @@ export interface DecisionSurfaceArgs {
  * (`withQueryRows` — an untrusted `sql` is rejected before any file opens).
  */
 export function handleDecisionSurface(
+  args: DecisionSurfaceArgs,
+  root: string,
+): ToolResult {
+  return withNotices([args], root, answerDecisionSurface(args, root));
+}
+
+function answerDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
@@ -860,9 +934,12 @@ export interface GateArgs {
 
 type GateToolResult =
   | { ok: true; format: "json"; payload: GateEnvelope }
-  | (Extract<ToolResult, { format: GateFormat }> & {
+  | {
+      ok: true;
+      format: GateFormat;
+      payload: string;
       status: GateEnvelope["status"];
-    })
+    }
   | { ok: false; error: string; status?: ErrorStatus };
 
 export interface GatePreparedOutcome {

@@ -225,25 +225,20 @@ describe("export declarations in dead-code recipes", () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
-    "reports only declaration-only exports in %s",
-    (recipe) => {
-      const rows: { name: string; confidence?: string }[] = JSON.parse(
-        run("query", "--recipe", recipe, "--json"),
-      );
-      expect(rows.map(({ name }) => name)).toEqual(
-        unused.map(([, name]) => name),
-      );
-      if (recipe === "coverage-confirmed-dead") {
-        expect(rows.map(({ confidence }) => confidence)).toEqual([
-          "high",
-          "high",
-          "high",
-          "high",
-        ]);
-      }
-    },
-  );
+  it("reports only declaration-only exports in untested-and-dead", () => {
+    const rows: { name: string; confidence: string }[] = JSON.parse(
+      run("query", "--recipe", "untested-and-dead", "--json"),
+    );
+    expect(rows.map(({ name }) => name)).toEqual(
+      unused.map(([, name]) => name),
+    );
+    expect(rows.map(({ confidence }) => confidence)).toEqual([
+      "high",
+      "high",
+      "high",
+      "high",
+    ]);
+  });
 
   it("binds a default import to the exported local function", () => {
     expect(

@@ -24,7 +24,7 @@ Stable tree exercising every codemap surface — used by `test:golden`, `test:ag
 | **`file_metrics` / complexity**         | `lib/complexity-fixture.ts` — `large-functions`, `high-cognitive-complexity`, `high-crap-score`, `catch_rethrows` heuristics                                                                                                                            |
 | **`runtime_markers`**                   | `console.*`, `process.env` (`env.ts`), `throw` path in cache                                                                                                                                                                                            |
 | **`suppressions`**                      | `codemap-ignore-next-line` in `orphan.ts`                                                                                                                                                                                                               |
-| **`boundaries`**                        | `.codemap/config.json` — `ui-no-api` deny rule → `boundary-violations` recipe                                                                                                                                                                           |
+| **`boundaries`**                        | `.codemap/config.json` — `ui-no-api` deny rule → `rule-violations` recipe                                                                                                                                                                               |
 | **`rules`**                             | `.codemap/config.json` — banned-import + banned-call rule packs → `rule-violations` recipe                                                                                                                                                              |
 | **`fts5`**                              | `fts5: true` in config — powers `text-in-deprecated-functions`                                                                                                                                                                                          |
 | **`clones`**                            | `clones.enabled: true` in config — `clone-block-{a,b}.ts` (same token run, `b` inside a larger function) → `clones`; `clone-under-threshold.ts` proves short repeats stay out                                                                           |
@@ -55,7 +55,6 @@ CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun run benchmark
 # Coverage ingest + killer recipes
 CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts ingest-coverage coverage/coverage-final.json
 CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts query --recipe untested-and-dead --json
-CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts query --recipe coverage-confirmed-dead --json
 ```
 
 **Editor / `tsc`:** run `bun install` here so `react` + `@types/react` resolve `react/jsx-runtime` for `.tsx` (`jsx: "react-jsx"` in `tsconfig.json`).

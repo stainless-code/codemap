@@ -111,7 +111,7 @@ WHERE caller_name = 'processUser'
   AND (provenance IS NULL OR provenance = 'ast');
 
 -- Most-called functions (import/call fan-in — not churn×complexity; use recipe churn-complexity-hotspots for that)
-SELECT callee_name, COUNT(*) as fan_in FROM calls
+SELECT callee_name, COUNT(DISTINCT file_path || ' ' || caller_scope) as fan_in FROM calls
 WHERE (provenance IS NULL OR provenance = 'ast')
 GROUP BY callee_name ORDER BY fan_in DESC LIMIT 10;
 

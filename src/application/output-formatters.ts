@@ -273,7 +273,7 @@ export function formatCodeClimate(opts: FormatOpts): string {
       typeof lineStartRaw === "number" && lineStartRaw > 0
         ? lineStartRaw
         : undefined;
-    // GitLab requires location.lines.begin — file-level rows (e.g. boundary-violations)
+    // GitLab requires location.lines.begin — file-level rows (e.g. fan-in)
     // fall back to 1 when the recipe has no line_start column.
     const begin = lineStart ?? 1;
     const location: { path: string; lines: { begin: number } } = {

@@ -128,8 +128,8 @@
       }
     },
     {
-      "id": "boundary-violations",
-      "goldenId": "boundary-violations",
+      "id": "rule-violations-boundary",
+      "goldenId": "rule-violations-boundary",
       "traditional": {
         "globs": ["src/components/**/*.tsx"],
         "regex": "from\\s+['\"]~?/api/",

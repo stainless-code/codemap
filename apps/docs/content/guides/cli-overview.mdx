@@ -47,7 +47,7 @@ Outcome aliases are thin wrappers over `query --recipe` (every query flag passes
 codemap dead-code --json              # → untested-and-dead
 codemap deprecated --ci               # → deprecated-symbols --ci
 codemap hotspots --json               # → fan-in (import hubs — not churn×complexity)
-codemap boundaries --format sarif     # → boundary-violations
+codemap boundaries --format sarif     # → rule-violations --params kind=boundary
 ```
 
 ## Lookups & graphs
@@ -103,7 +103,7 @@ Opt out of the embedded watcher: `codemap mcp --no-watch` or `CODEMAP_WATCH=0`.
 
 ```bash
 codemap query --recipe deprecated-symbols --format sarif
-codemap query --recipe boundary-violations --ci
+codemap query --recipe rule-violations --ci
 codemap audit --base origin/main --json
 ```
 

@@ -302,19 +302,19 @@ export const codemapUserConfigSchema = z
               .string()
               .min(1)
               .describe(
-                "Stable identifier surfaced in `boundary-violations` rows + SARIF rule.id suffix.",
+                "Stable identifier surfaced as `rule_name` in `rule-violations` rows.",
               ),
             from_glob: z
               .string()
               .min(1)
               .describe(
-                "SQLite GLOB matched against `dependencies.from_path` (the file doing the import).",
+                "SQLite GLOB matched against the file doing the import.",
               ),
             to_glob: z
               .string()
               .min(1)
               .describe(
-                "SQLite GLOB matched against `dependencies.to_path` (the file being imported).",
+                "SQLite GLOB matched against the project file being imported.",
               ),
             action: z
               .enum(["deny", "allow"])
@@ -327,7 +327,7 @@ export const codemapUserConfigSchema = z
       )
       .optional()
       .describe(
-        "Architecture-boundary rules. Each row is reconciled into the `boundary_rules` table at index time and joined against `dependencies` by the bundled `boundary-violations` recipe.",
+        "Architecture-boundary rules. Each row is reconciled into the `boundary_rules` table at index time and matched against every import by the bundled `rule-violations` recipe.",
       ),
     rules: z
       .array(
@@ -411,7 +411,7 @@ export const codemapUserConfigSchema = z
       })
       .optional()
       .describe(
-        "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and joined against `imports` / `calls` by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",
+        "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and matched against every import and call by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",
       ),
   })
   .strict();
@@ -543,8 +543,8 @@ export interface ResolvedCodemapConfig {
   }>;
   /**
    * Reconciled into the `boundary_rules` table on every index pass. The
-   * bundled `boundary-violations` recipe joins this against `dependencies`
-   * via SQLite GLOB.
+   * bundled `rule-violations` recipe matches it against every import via
+   * SQLite GLOB.
    */
   readonly boundaries: ReadonlyArray<{
     readonly name: string;
@@ -555,7 +555,7 @@ export interface ResolvedCodemapConfig {
   /**
    * Reconciled into `banned_import_rules` / `banned_call_rules` on every
    * index pass. The bundled `rule-violations` recipe joins them against
-   * `imports` / `calls` via SQLite GLOB. `from` defaults to `*` (every file)
+   * imports and `calls` via SQLite GLOB. `from` defaults to `*` (every file)
    * and `message` to `null`.
    */
   readonly rules: ReadonlyArray<ResolvedRulePack>;

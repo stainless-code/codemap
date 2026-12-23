@@ -323,7 +323,7 @@ function collectNeighborFilesForCenter(
   const files = new Set<string>([center.file_path]);
   const calls = db
     .query<{ file_path: string; caller_name: string; callee_name: string }>(
-      `SELECT file_path, caller_name, callee_name FROM calls
+      `SELECT DISTINCT file_path, caller_name, callee_name FROM calls
        WHERE (provenance IS NULL OR provenance = 'ast')
          AND file_path = ? AND (caller_name = ? OR callee_name = ?)`,
     )

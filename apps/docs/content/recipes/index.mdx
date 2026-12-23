@@ -147,10 +147,9 @@ The next name adds its files to the same index. The first recipe that needs the 
 | Id                              | Outcome                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `deprecated-symbols`            | Symbols with `@deprecated` JSDoc (`reason` / `evidence_json` on rows)                |
-| `unimported-exports`            | Exports with no import row for that file + name                                      |
-| `boundary-violations`           | Import edges matching a `boundaries.deny` rule in config                             |
-| `rule-violations`               | Imports and calls matching a config `rules` entry (file, line, rule, kind, match)    |
-| `untested-and-dead`             | Exported functions that look structurally dead and lack measured coverage            |
+| `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
+| `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
+| `untested-and-dead`             | Exported functions without callers or coverage, with a `confidence`                  |
 | `stale-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
 | `unused-type-members`           | Exported type members never directly imported                                        |
 | `components-touching-deprecated` | Components that hook or call `@deprecated` symbols                             |
@@ -166,7 +165,6 @@ Needs coverage and/or churn data in the index — see [Coverage & churn](/guides
 | ---------------------------- | ----------------------------------------------------------------------------------------------- |
 | `worst-covered-exports`      | Worst-covered exported functions (test-writing targets)                                         |
 | `files-by-coverage`          | Files ranked ascending by statement coverage                                                    |
-| `coverage-confirmed-dead`    | Structurally dead exports with an explicit coverage `confidence` column                         |
 | `high-crap-score`            | Symbols ranked by CRAP (`CC² × (1 − coverage/100)³ + CC`) — check `coverage_source`; filter with `min_complexity` and `max_coverage` |
 | `churn-complexity-hotspots`  | Files/symbols by churn × cyclomatic complexity (not the `hotspots` alias → `fan-in`)            |
 | `refactor-risk-ranking`      | Files by `(fan_in + 1) × (100 − avg_coverage_pct)`                                              |

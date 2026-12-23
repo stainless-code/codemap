@@ -596,20 +596,15 @@
       "recipe": "untested-and-dead"
     },
     {
-      "id": "coverage-confirmed-dead-no-ingest",
+      "id": "untested-and-dead-no-ingest",
       "prompt": "Static dead exports — all confidence medium when coverage table empty",
-      "recipe": "coverage-confirmed-dead",
+      "recipe": "untested-and-dead",
       "preSetup": [{ "kind": "clear-coverage" }],
       "match": {
         "kind": "everyRowFieldEquals",
         "field": "confidence",
         "value": "medium"
       }
-    },
-    {
-      "id": "coverage-confirmed-dead",
-      "prompt": "Dead exports with confidence high (ingested 0%) and medium (unmeasured)",
-      "recipe": "coverage-confirmed-dead"
     },
     {
       "id": "files-by-coverage",
@@ -627,13 +622,14 @@
       "recipe": "unused-type-members"
     },
     {
-      "id": "boundary-violations",
+      "id": "rule-violations-boundary",
       "prompt": "Config-driven architecture boundary violations (ui-no-api)",
-      "recipe": "boundary-violations"
+      "recipe": "rule-violations",
+      "params": { "kind": "boundary" }
     },
     {
       "id": "rule-violations",
-      "prompt": "Config-driven banned imports and calls (rule pack)",
+      "prompt": "Config-driven boundaries, banned imports and banned calls",
       "recipe": "rule-violations"
     },
     {
