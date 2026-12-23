@@ -237,6 +237,13 @@ describe.each([true, false])(
         ["minify a file", () => write("app/wide.js", minified("wide"))],
         ["edit the importer again", () => write("app/main.js", importer(3))],
         ["turn it back", () => write("app/wide.js", readable("wide"))],
+        ["delete the target", () => rmSync(join(root, "app/vendor.min.js"))],
+        [
+          "create it again",
+          () => write("app/vendor.min.js", "export const vendor = 3;\n"),
+        ],
+        ["minify a file again", () => write("app/wide.js", minified("wide"))],
+        ["delete the minified file", () => rmSync(join(root, "app/wide.js"))],
       ];
       for (const [step, change] of steps) {
         change();
