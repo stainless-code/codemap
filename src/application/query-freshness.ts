@@ -99,25 +99,28 @@ export async function readFreshLookup<T>(
       return withCompleteIndex(label, () => read(null));
     }
     if (autoIndex) return readPreparedQuery(read, { label, scope });
-    return withCompleteIndex(label, () => read(readCheckedFreshness()));
+    return withCompleteIndex(label, async () =>
+      read(await readCheckedFreshness()),
+    );
   });
 }
 
-function readCheckedFreshness(): IndexFreshness {
+async function readCheckedFreshness(): Promise<IndexFreshness> {
   const db = openReadonlyDb();
   try {
-    return checkIndexFreshness(db, "answers");
+    return await checkIndexFreshness(db, "answers");
   } finally {
     closeDb(db, { readonly: true });
   }
 }
 
 /** Freshness with the check a refresh makes, for a run that may not refresh. */
-export function checkIndexFreshness(
+export async function checkIndexFreshness(
   db: CodemapDatabase,
   results: string,
-): IndexFreshness {
-  const wouldRefresh = inspectIndex(db, runtimeIndexContext()) !== undefined;
+): Promise<IndexFreshness> {
+  const { mode } = await inspectIndex(db, runtimeIndexContext());
+  const wouldRefresh = mode !== undefined;
   const cheap = computeIndexFreshness(db);
   if (!wouldRefresh && !cheap.pending_sync) {
     // The refresh decision says the index is current; a commit-only drift
@@ -207,18 +210,21 @@ async function refreshAndRead<T>(
 
     let watcherPending = false;
     const result = await runCodemapIndexIfNeeded(
-      (db, context) => {
+      async (db, context) => {
         wait.assertWaiting();
         watcherPending = watcherHasWork();
-        if (watcherPending) return undefined;
+        if (watcherPending) return {};
         // A partial index must never answer a run the scoped path declined
         // (a whole-repo recipe, or a plan the planner cannot scope). Trust the
         // coverage marker over the commit stamp: only a full rebuild covers
         // the tree. This is the whole-index guard's upgrade done inside the
         // slot this loop already holds — the guard cannot wrap this loop
         // without nesting the index queue.
-        if (readIndexCoverage(db).coverage === "partial") return "full";
-        return inspectIndex(db, context);
+        if (readIndexCoverage(db).coverage === "partial")
+          return { mode: "full" };
+        const check = await inspectIndex(db, context);
+        wait.assertWaiting();
+        return check;
       },
       (indexed) => {
         refresh = indexed ?? refresh;

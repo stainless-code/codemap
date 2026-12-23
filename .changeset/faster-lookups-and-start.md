@@ -2,4 +2,7 @@
 "@stainless-code/codemap": patch
 ---
 
-The MCP server answers sooner after it starts. In a project with 36,000 files, the first answer no longer waits two seconds for counts that nobody reads.
+Lookups and server starts are faster.
+
+- The MCP server answers sooner after it starts. In a project with 36,000 files, the first answer no longer waits two seconds for counts that nobody reads.
+- The check for changed files before `show`, `query` and the other lookups asks Git and looks at the files at the same time. When something changed, the update no longer repeats that check.

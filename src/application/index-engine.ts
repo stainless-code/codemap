@@ -404,6 +404,74 @@ export const META_FILES_LISTED_AT = "files_listed_at";
 /** Some file systems store times in steps of two seconds. */
 const FOLDER_TIME_STEP_MS = 2_000;
 
+/** What the disk says about the indexed files. */
+export interface IndexedFilesLook {
+  /**
+   * `mtime` is `undefined` for a file that is gone or in an excluded folder.
+   * It says nothing about links on the way to the file.
+   */
+  files: { path: string; last_modified: number; mtime: number | undefined }[];
+  /** When a folder changed, `""` for the root; `undefined` when a link leads there. */
+  folderChangedAt(folder: string): number | undefined;
+}
+
+/**
+ * The time of every indexed file on disk. Every check pays for this, so it does
+ * not look at the folders: Git reports a file as deleted once a link leads to
+ * it, and {@link getChangedFiles} looks at those that Git doesn't watch.
+ */
+export function lookAtIndexedFiles(
+  db: CodemapDatabase,
+  { root, excludeDirNames }: ResolvedCodemapConfig,
+): IndexedFilesLook {
+  const safeDirs = new Set<string>();
+  const folders = new Map<string, number | undefined>();
+  const folderChangedAt = (folder: string): number | undefined => {
+    if (folders.has(folder)) return folders.get(folder);
+    const stat =
+      folder === ""
+        ? statSync(root, { throwIfNoEntry: false })
+        : indexablePathStat(root, folder, safeDirs);
+    const time = stat?.isDirectory()
+      ? Math.max(stat.ctimeMs, stat.mtimeMs)
+      : undefined;
+    folders.set(folder, time);
+    return time;
+  };
+  const excluded = new Map<string, boolean>();
+  const isExcluded = (path: string): boolean => {
+    const folder = folderOf(path);
+    let result = excluded.get(folder);
+    if (result === undefined) {
+      result = isPathExcluded(folder, excludeDirNames);
+      excluded.set(folder, result);
+    }
+    const name = folder === "" ? path : path.slice(folder.length + 1);
+    return result || excludeDirNames.has(name);
+  };
+  const timeOf = (path: string): number | undefined => {
+    if (isExcluded(path)) return undefined;
+    try {
+      const stat = lstatSync(`${root}/${path}`, { throwIfNoEntry: false });
+      return stat?.isFile() ? stat.mtimeMs : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const files = db
+    .query<{
+      path: string;
+      last_modified: number;
+    }>("SELECT path, last_modified FROM files")
+    .all()
+    .map(({ path, last_modified }) => ({
+      path,
+      last_modified,
+      mtime: timeOf(path),
+    }));
+  return { files, folderChangedAt };
+}
+
 /**
  * Git's files as the disk spells them. A folder is only read when its entries
  * changed since the last whole run, or for a path the index does not know.
@@ -411,18 +479,19 @@ const FOLDER_TIME_STEP_MS = 2_000;
 function spellGitFiles(
   files: Iterable<string>,
   spell: DiskSpelling,
-  { root, include }: ResolvedCodemapConfig,
-  indexed: ReadonlyMap<string, string>,
+  { include }: ResolvedCodemapConfig,
+  indexed: ReadonlySet<string>,
+  folderChangedAt: IndexedFilesLook["folderChangedAt"],
   listedAt: number,
 ): Set<string> {
   const unchanged = new Map<string, boolean>();
   const isUnchanged = (folder: string): boolean => {
     let result = unchanged.get(folder);
     if (result === undefined) {
-      const stat = lstatSync(join(root, folder), { throwIfNoEntry: false });
+      const time = folderChangedAt(folder);
       result =
-        stat !== undefined &&
-        Math.max(stat.ctimeMs, stat.mtimeMs) < listedAt - FOLDER_TIME_STEP_MS &&
+        time !== undefined &&
+        time < listedAt - FOLDER_TIME_STEP_MS &&
         (folder === "" || isUnchanged(folderOf(folder)));
       unchanged.set(folder, result);
     }
@@ -447,7 +516,7 @@ function folderOf(path: string): string {
 function findNewFiles(
   config: ResolvedCodemapConfig,
   tree: GitTree,
-  indexed: ReadonlyMap<string, string>,
+  indexed: ReadonlySet<string>,
   leftOut: string[],
 ): string[] {
   const { root, include, excludeDirNames } = config;
@@ -492,27 +561,30 @@ function persistDynamicImports(
   return rows;
 }
 
-// Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
-// history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
-// since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
-// Pass the `tree` a caller already read, so that one run asks Git once.
-// Filter to extensions we index and check for indexed paths that disappeared.
-export function getChangedFiles(
-  db: CodemapDatabase,
-  config?: ResolvedCodemapConfig,
-  tree?: GitTree,
-): {
+export interface ChangedFiles {
   changed: string[];
   deleted: string[];
   existingPaths: Set<string>;
   /** Source + hash for every entry in `changed[]`; reused by indexFiles to skip the second read+hash pass. */
   sourceCache: ChangedSourceCache;
-  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call. */
-  existingHashes: Map<string, string>;
+  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used, because a check that finds nothing needs none. */
+  readonly existingHashes: Map<string, string>;
   /** Files on disk that are not indexed because they are bundled or minified. */
   leftOut?: string[];
   unreadable?: UnreadableFile[];
-} | null {
+}
+
+// Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
+// history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
+// since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
+// Pass the `tree` and `look` a caller already has, so that one run asks once.
+// Filter to extensions we index and check for indexed paths that disappeared.
+export function getChangedFiles(
+  db: CodemapDatabase,
+  config?: ResolvedCodemapConfig,
+  tree?: GitTree,
+  look?: IndexedFilesLook,
+): ChangedFiles | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
   if (lastCommit === undefined) return null;
 
@@ -573,16 +645,10 @@ export function getChangedFiles(
       }
       diffFiles = diffFiles.concat(tree.dirty);
     }
-    const indexedFiles = db
-      .query<{
-        path: string;
-        content_hash: string;
-        last_modified: number;
-      }>("SELECT path, content_hash, last_modified FROM files")
-      .all();
-    const existingHashes = new Map(
-      indexedFiles.map((file) => [file.path, file.content_hash]),
-    );
+    look ??= lookAtIndexedFiles(db, resolved);
+    const indexed = new Set(look.files.map((file) => file.path));
+    let hashes: Map<string, string> | undefined;
+    const existingHashes = () => (hashes ??= getAllFileHashes(db));
     const spell = tree && createDiskSpelling(root);
     if (tree !== undefined && spell !== undefined) {
       const listedAt = Number(getMeta(db, META_FILES_LISTED_AT) ?? 0);
@@ -590,10 +656,11 @@ export function getChangedFiles(
         tree.files,
         spell,
         resolved,
-        existingHashes,
+        indexed,
+        look.folderChangedAt,
         listedAt,
       );
-      tree = { ...tree, files };
+      tree = { ...tree, files, unwatched: tree.unwatched?.map(spell) };
       diffFiles = diffFiles.map(spell);
     }
     const defaultIncludes = isDefaultInclude(resolved.include);
@@ -604,7 +671,7 @@ export function getChangedFiles(
         diffFiles.filter((path) => {
           if (isPathExcluded(path, excludeDirNames)) return false;
           return (
-            existingHashes.has(path) ||
+            indexed.has(path) ||
             (defaultIncludes && isIncluded?.(path) === true)
           );
         }),
@@ -617,15 +684,10 @@ export function getChangedFiles(
     if (tree !== undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
-      for (const path of findNewFiles(
-        resolved,
-        tree,
-        existingHashes,
-        leftOut,
-      )) {
+      for (const path of findNewFiles(resolved, tree, indexed, leftOut)) {
         candidates.add(path);
       }
-      for (const path of [...existingHashes.keys(), ...candidates]) {
+      for (const path of [...indexed, ...candidates]) {
         if (!tree.files.has(path)) ignored.add(path);
       }
     }
@@ -634,29 +696,26 @@ export function getChangedFiles(
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
       snapshotPaths === undefined && getMeta(db, "indexed_at") !== undefined;
-    for (const { path, last_modified } of indexedFiles) {
+    // Without `unwatched`, Git was too old or could not read everything.
+    const unwatched = tree?.unwatched && new Set(tree.unwatched);
+    const isBehindLink = (path: string) =>
+      snapshotPaths === undefined &&
+      unwatched?.has(path) !== false &&
+      statSafe(path) === null;
+    for (const { path, last_modified, mtime } of look.files) {
       if (
-        (snapshotPaths !== undefined && !snapshotPaths.has(path)) ||
+        mtime === undefined ||
         ignored.has(path) ||
-        isPathExcluded(path, excludeDirNames)
+        snapshotPaths?.has(path) === false ||
+        isBehindLink(path)
       ) {
-        deleted.add(path);
-        continue;
-      }
-
-      const stat = (
-        snapshotPaths?.has(path) === true
-          ? statSync(join(root, path), { throwIfNoEntry: false })
-          : statSafe(path)
-      ) as Stats | null | undefined;
-      if (!stat || !stat.isFile()) {
         deleted.add(path);
         continue;
       }
 
       deleted.delete(path);
       // Git status drops a restored file even if the index captured its dirty contents.
-      if (checkCleanPaths && Math.floor(stat.mtimeMs) !== last_modified)
+      if (checkCleanPaths && Math.floor(mtime) !== last_modified)
         candidates.add(path);
     }
     const sourceCache: ChangedSourceCache = new Map();
@@ -683,7 +742,7 @@ export function getChangedFiles(
         continue;
       }
       const hash = hashContent(source);
-      if (existingHashes.get(f) !== hash) {
+      if (existingHashes().get(f) !== hash) {
         changed.push(f);
         sourceCache.set(f, { source, hash });
       }
@@ -692,10 +751,8 @@ export function getChangedFiles(
     // Only indexed paths can be deleted. `git status` keeps listing an
     // uncommitted deletion after an earlier run removed it (#369), and commits
     // can delete paths that were never indexed.
-    const deletedIndexed = [...deleted].filter((path) =>
-      existingHashes.has(path),
-    );
-    const existingPaths = new Set(existingHashes.keys());
+    const deletedIndexed = [...deleted].filter((path) => indexed.has(path));
+    const existingPaths = indexed;
     for (const path of deletedIndexed) existingPaths.delete(path);
 
     return {
@@ -703,7 +760,9 @@ export function getChangedFiles(
       deleted: deletedIndexed,
       existingPaths,
       sourceCache,
-      existingHashes,
+      get existingHashes() {
+        return existingHashes();
+      },
       leftOut,
       unreadable,
     };

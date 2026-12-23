@@ -984,11 +984,13 @@ function combineGateFreshness(
 }
 
 /** Read freshness from the index while the caller holds the queue slot and lock. */
-function readGateFreshnessLocked(realCheck: boolean): IndexFreshness | null {
+async function readGateFreshnessLocked(
+  realCheck: boolean,
+): Promise<IndexFreshness | null> {
   const db = openReadonlyDb();
   try {
     return realCheck
-      ? checkIndexFreshness(db, "gate results")
+      ? await checkIndexFreshness(db, "gate results")
       : computeIndexFreshness(db);
   } finally {
     closeDb(db, { readonly: true });
@@ -1013,7 +1015,7 @@ async function withGateOptOut<T>(
       "codemap gate",
       async () => {
         assertSchemaIsCurrent(config.databasePath);
-        const freshness = readGateFreshnessLocked(true);
+        const freshness = await readGateFreshnessLocked(true);
         const value = await read();
         return { value, freshness: reportableGateFreshness(freshness) };
       },
@@ -1074,7 +1076,7 @@ export async function runPreparedGate(
     let finalFreshness: IndexFreshness | null = null;
     const envelope = await runGates(gates, root, args.base, (read) =>
       runExclusiveIndexOperation(async () => {
-        finalFreshness = readGateFreshnessLocked(false);
+        finalFreshness = await readGateFreshnessLocked(false);
         return await read();
       }),
     );
@@ -1098,7 +1100,7 @@ export async function runPreparedGate(
   let finalFreshness: IndexFreshness | null = null;
   const envelope = await runGates(gates, root, args.base, (read) =>
     runExclusiveIndexOperation(async () => {
-      finalFreshness = readGateFreshnessLocked(true);
+      finalFreshness = await readGateFreshnessLocked(true);
       return await read();
     }),
   );

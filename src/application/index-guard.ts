@@ -115,8 +115,8 @@ async function ensureCompleteIndex(
       wait.assertWaiting();
       const state = readIndexState(db);
       return typeof state === "object" && state.coverage === "full"
-        ? undefined
-        : "full";
+        ? {}
+        : { mode: "full" };
     },
     () => undefined,
   );

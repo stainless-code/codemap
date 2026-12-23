@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 
@@ -23,6 +23,11 @@ export interface GitTree {
   files: Set<string>;
   /** Paths `git status` reports: changed, deleted or untracked. */
   dirty: string[];
+  /**
+   * Tracked files that `git status` was told not to look at: `assume-unchanged`
+   * and `skip-worktree`. Absent when Git was not asked.
+   */
+  unwatched?: string[];
   /** Every `package.json` and `tsconfig.json` a walk would find; absent when only a walk can tell. */
   manifests?: string[];
 }
@@ -37,16 +42,39 @@ interface GitOutput {
 const INCOMPLETE_WARNING =
   /^(?:warning|error): (?!.*fsmonitor)(?:unable to|could not|cannot|failed to)\b/m;
 
-function git(root: string, args: string[]): GitOutput | undefined {
-  const { status, stdout, stderr } = spawnSync("git", args, {
+function gitOptions(root: string) {
+  return {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C" },
     maxBuffer: GIT_PATH_BUFFER_BYTES,
-  });
-  if (status !== 0) return undefined;
+  } as const;
+}
+
+function toOutput(stdout: string, stderr: string): GitOutput {
   return { stdout, isIncomplete: INCOMPLETE_WARNING.test(stderr) };
 }
+
+function git(root: string, args: string[]): GitOutput | undefined {
+  const { status, stdout, stderr } = spawnSync("git", args, gitOptions(root));
+  return status === 0 ? toOutput(stdout, stderr) : undefined;
+}
+
+/** {@link git} beside other work, also while that blocks the event loop. */
+function startGit(
+  root: string,
+  args: string[],
+): Promise<GitOutput | undefined> {
+  return new Promise((resolve) => {
+    execFile("git", args, gitOptions(root), (error, stdout, stderr) =>
+      resolve(error === null ? toOutput(stdout, stderr) : undefined),
+    );
+  });
+}
+
+const POSITION = ["rev-parse", "--show-prefix", "HEAD"];
+
+const TRACKED = ["ls-files", "--stage", "-v", "-z"];
 
 const STATUS = [
   "status",
@@ -56,41 +84,72 @@ const STATUS = [
   "--untracked-files=all",
 ];
 
+const STATUS_WITH_IGNORED = [
+  ...STATUS,
+  "--ignored=matching",
+  "--ignore-submodules=all",
+  "--",
+  ".",
+];
+
 /** `undefined` without a Git work tree or a first commit. */
 export function readGitTree(
   config: ResolvedCodemapConfig,
 ): GitTree | undefined {
   const { root } = config;
-  const position = git(root, ["rev-parse", "--show-prefix", "HEAD"]);
+  const position = git(root, POSITION);
   if (position === undefined) return undefined;
+  const staged = git(root, TRACKED);
+  const status = staged && git(root, STATUS_WITH_IGNORED);
+  return toGitTree(config, position, staged, status);
+}
+
+/**
+ * {@link readGitTree} while the caller goes on: `git status` takes about as
+ * long as everything else in a check. The three answers can be from before and
+ * after the same commit or checkout. That hides nothing from the next check,
+ * which lists the files again and looks at the time of each.
+ */
+export function startGitTree(
+  config: ResolvedCodemapConfig,
+): Promise<GitTree | undefined> {
+  const { root } = config;
+  const position = startGit(root, POSITION);
+  const status = startGit(root, STATUS_WITH_IGNORED);
+  // Too much output for a pipe that nobody empties meanwhile, and fast.
+  const staged = git(root, TRACKED);
+  return Promise.all([position, status]).then(
+    ([position, status]) =>
+      position && toGitTree(config, position, staged, status),
+  );
+}
+
+function toGitTree(
+  config: ResolvedCodemapConfig,
+  position: GitOutput,
+  staged: GitOutput | undefined,
+  status: GitOutput | undefined,
+): GitTree | undefined {
   // The folder name before the last line break may hold one itself.
   const lines = position.stdout.trimEnd();
   const headStart = lines.lastIndexOf("\n") + 1;
   const head = lines.slice(headStart);
   const prefix = lines.slice(0, Math.max(0, headStart - 1));
-
-  const staged = git(root, ["ls-files", "--stage", "-z"]);
-  const status =
-    staged &&
-    git(root, [
-      ...STATUS,
-      "--ignored=matching",
-      "--ignore-submodules=all",
-      "--",
-      ".",
-    ]);
-  if (!status || staged.isIncomplete || status.isIncomplete) {
-    return readGitTreeSlowly(root, head, prefix);
+  if (!staged || !status || staged.isIncomplete || status.isIncomplete) {
+    return readGitTreeSlowly(config.root, head, prefix);
   }
 
   const files = new Set<string>();
   /** Folders Git names but does not look into: ignored, or another repository. */
   const closedFolders: string[] = [];
+  const unwatched: string[] = [];
+  // "H 100644 <hash> <stage>\t<path>", with another letter for a marked file.
   for (const record of staged.stdout.split("\0")) {
     const path = record.slice(record.indexOf("\t") + 1);
     if (path === "") continue;
-    if (record.startsWith("160000")) closedFolders.push(`${path}/`);
+    if (record.startsWith("160000", 2)) closedFolders.push(`${path}/`);
     else files.add(path);
+    if (!/^[HM]/.test(record)) unwatched.push(path);
   }
   const dirty: string[] = [];
   const ignored: string[] = [];
@@ -109,7 +168,7 @@ export function readGitTree(
     [...files, ...ignored],
     closedFolders,
   );
-  return { head, files, dirty, manifests };
+  return { head, files, dirty, unwatched, manifests };
 }
 
 /**

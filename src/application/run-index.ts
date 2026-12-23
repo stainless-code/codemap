@@ -49,6 +49,7 @@ import {
   readIndexFingerprint,
 } from "./index-fingerprint";
 import { inspectIndex, needsFullRebuild } from "./index-inspection";
+import type { IndexCheck, IndexSnapshot } from "./index-inspection";
 import {
   acquireIndexLock,
   PATIENT_LOCK_WAIT_MS,
@@ -518,7 +519,8 @@ export function refreshStaleIndex(): Promise<IndexResult | null> {
 /** Rebuild an index that a targeted run could only promote to a full one. */
 export async function rebuildOutdatedIndex(): Promise<boolean> {
   return runCodemapIndexIfNeeded(
-    (db, context) => (needsFullRebuild(db, context) ? "full" : undefined),
+    async (db, context) =>
+      (await needsFullRebuild(db, context)) ? { mode: "full" } : {},
     (result) => result !== null,
     PATIENT_LOCK_WAIT_MS,
   );
@@ -530,10 +532,10 @@ export async function rebuildOutdatedIndex(): Promise<boolean> {
  * and then inspects again.
  */
 export function runCodemapIndexIfNeeded<T>(
-  selectMode: (
+  check: (
     db: CodemapDatabase,
     context: IndexContext,
-  ) => "full" | "incremental" | undefined,
+  ) => IndexCheck | Promise<IndexCheck>,
   read: (result: IndexResult | null) => T | Promise<T>,
   lockWaitMs?: number,
 ): Promise<T> {
@@ -560,12 +562,13 @@ export function runCodemapIndexIfNeeded<T>(
         let mode: "full" | "incremental" | undefined;
         let hasWritten = false;
         try {
-          mode = selectMode(db, context);
+          const checked = await check(db, context);
+          mode = checked.mode;
           if (mode !== undefined && !(mode === "full" && useChild)) {
             hasWritten = true;
             result = await runCodemapIndexBody(
               db,
-              { mode, quiet: true },
+              { mode, quiet: true, snapshot: checked.snapshot },
               context,
             );
             mode = undefined;
@@ -622,6 +625,8 @@ function endIndexRebuild(
 interface IndexBodyOptions extends RunIndexOptions {
   /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
+  /** What the check before this run read, under the same lock. */
+  snapshot?: IndexSnapshot | undefined;
   /** What a partial index covers after this run, unless it becomes a full one. */
   partialCoverage?: Parameters<typeof markPartialCoverage>[1] | undefined;
 }
@@ -668,16 +673,22 @@ async function refreshIndexTables(
 ): Promise<IndexResult> {
   const quiet = options.quiet ?? false;
   const startedAt = performance.now();
-  const listedAt = Date.now();
+  const { snapshot } = options;
+  const listedAt = snapshot?.listedAt ?? Date.now();
   let mode: IndexMode = options.mode ?? "incremental";
 
   const needsSchemaRebuild = schemaNeedsRebuild(db);
   const context = withIndexSettings(db, given);
   const { config } = context;
-  const tree =
-    mode === "incremental" && !needsSchemaRebuild && !context.fromArchive
-      ? readGitTree(config)
-      : undefined;
+  let tree = snapshot?.tree;
+  if (
+    snapshot === undefined &&
+    mode === "incremental" &&
+    !needsSchemaRebuild &&
+    !context.fromArchive
+  ) {
+    tree = readGitTree(config);
+  }
   const commit = options.commit ?? tree?.head ?? getCurrentCommit(config.root);
   const head = context.fromArchive ? "" : commit;
   // The resolver and the persisted fingerprint must describe the same inputs,
@@ -685,8 +696,11 @@ async function refreshIndexTables(
   // factories from that snapshot. An edit made while this run parses then
   // leaves the old snapshot behind — stale on the next check — instead of
   // certifying resolution that used the new config as fresh.
-  const resolverInputs = computeResolverInputFingerprint(config, tree);
-  const fingerprint = computeIndexFingerprint(config, head, resolverInputs);
+  const resolverInputs =
+    snapshot?.resolverInputs ?? computeResolverInputFingerprint(config, tree);
+  const fingerprint =
+    snapshot?.fingerprint ??
+    computeIndexFingerprint(config, head, resolverInputs);
   context.resolver.syncResolverInputs(resolverInputs);
   let previous: ReturnType<typeof readIndexFingerprint>;
   if (needsSchemaRebuild) {
@@ -804,7 +818,7 @@ async function refreshIndexTables(
       }
     } else {
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
-      const diff = getChangedFiles(db, config, tree);
+      const diff = snapshot?.changes ?? getChangedFiles(db, config, tree);
       if (diff) {
         beginIndexUpdate(db, config.ephemeral);
         warnUnreadableFiles(diff.unreadable ?? []);
