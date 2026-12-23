@@ -89,6 +89,7 @@ import {
   isPathExcluded,
 } from "../runtime";
 import { ParseWorkers, parseFilesParallel } from "../worker-pool";
+import { answerActions, stderrNotes } from "./answer-notes";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
 import {
   createBindingResolveScope,
@@ -127,6 +128,7 @@ import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
+import type { RecipeAction } from "./recipes-loader";
 import type { IndexRunStats, IndexTableStats } from "./types";
 
 export interface IndexContext {
@@ -1632,9 +1634,8 @@ export async function targetedReindex(
  * Rows with no recognised path column pass through (the filter cannot decide; pair with `--summary`
  * if the count of changed-touching rows is what's wanted).
  *
- * When `opts.recipeActions` is provided AND `opts.json` is true, each row gets an `actions`
- * key set to the same template (recipe-only feature; ad-hoc SQL never carries actions).
- * Rows that already define their own `actions` column are not overwritten.
+ * With `opts.json`, `opts.recipeActions` go to stderr once, so that stdout stays a plain list
+ * (recipe-only feature; ad-hoc SQL never carries actions).
  *
  * When `opts.rows` is provided, the statement is **not** executed: the caller already read those
  * rows (from the same snapshot) and owns `--changed-since` filtering, so nothing can change
@@ -1648,7 +1649,7 @@ export function printQueryResult(
     json?: boolean;
     summary?: boolean;
     changedFiles?: Set<string> | undefined;
-    recipeActions?: ReadonlyArray<unknown> | undefined;
+    recipeActions?: readonly RecipeAction[] | undefined;
     bindValues?: QueryBindValue[] | undefined;
     recipeId?: string | null | undefined;
     root?: string | undefined;
@@ -1689,11 +1690,10 @@ export function printQueryResult(
         console.log(`count: ${rows.length}`);
       }
     } else if (json) {
-      const enriched =
-        recipeActions !== undefined && recipeActions.length > 0
-          ? rows.map((row) => attachRecipeActions(row, recipeActions))
-          : rows;
-      console.log(JSON.stringify(enriched));
+      console.log(JSON.stringify(rows));
+      for (const line of stderrNotes(answerActions(rows, recipeActions))) {
+        console.error(line);
+      }
     } else if (rows.length === 0) {
       console.log("(no results)");
     } else {
@@ -1716,19 +1716,6 @@ export function printQueryResult(
   } finally {
     if (db !== undefined) closeDb(db, { readonly: true });
   }
-}
-
-// Append the recipe's action template to a row without overwriting a pre-existing
-// `actions` column from the SQL itself (recipe authors should never collide, but
-// defensive: keep the SQL output authoritative).
-function attachRecipeActions(
-  row: unknown,
-  actions: ReadonlyArray<unknown>,
-): unknown {
-  if (typeof row !== "object" || row === null) return row;
-  const obj = row as Record<string, unknown>;
-  if ("actions" in obj) return obj;
-  return { ...obj, actions };
 }
 
 /**

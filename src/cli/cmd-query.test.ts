@@ -1043,17 +1043,17 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     const actions = getQueryRecipeActions("deprecated-symbols");
     const migrate = actions?.find((a) => a.type === "apply-migrate-deprecated");
     expect(migrate?.command).toBe(
-      "codemap apply migrate-deprecated --params symbol=SYMBOL,replacement=REPLACEMENT --dry-run",
+      "codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run",
     );
     expect(
       actions?.find((a) => a.type === "apply-deprecated-usages")?.command,
     ).toBe(
-      "codemap apply deprecated-usages --params symbol=SYMBOL,replacement_message=MESSAGE --dry-run",
+      "codemap apply deprecated-usages --params symbol={{row.name}},replacement_message=MESSAGE --dry-run",
     );
     expect(
       actions?.find((a) => a.type === "apply-add-jsdoc-deprecated")?.command,
     ).toBe(
-      "codemap apply add-jsdoc-deprecated --params name=SYMBOL,replacement=REPLACEMENT --dry-run --force",
+      "codemap apply add-jsdoc-deprecated --params name={{row.name}},replacement=REPLACEMENT --dry-run --force",
     );
   });
 
@@ -1093,14 +1093,14 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     );
   });
 
-  it("find-import-sites uses sentinel module path placeholders", () => {
+  it("find-import-sites takes the old source from the row", () => {
     const actions = getQueryRecipeActionsRendered("find-import-sites", {
       imported_name: "usePermissions",
     });
     expect(
       actions?.find((a) => a.type === "apply-migrate-import-source")?.command,
     ).toBe(
-      "codemap apply migrate-import-source --params old_source=OLD_SOURCE,new_source=NEW_SOURCE --dry-run",
+      "codemap apply migrate-import-source --params old_source={{row.source}},new_source=NEW_SOURCE --dry-run",
     );
   });
 
@@ -1125,12 +1125,12 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     );
   });
 
-  it("markers-by-kind uses FROM_KIND/TO_KIND sentinels", () => {
+  it("markers-by-kind takes the old kind from the row", () => {
     const actions = getQueryRecipeActions("markers-by-kind");
     expect(
       actions?.find((a) => a.type === "apply-replace-marker-kind")?.command,
     ).toBe(
-      "codemap apply replace-marker-kind --params from_kind=FROM_KIND,to_kind=TO_KIND --dry-run",
+      "codemap apply replace-marker-kind --params from_kind={{row.kind}},to_kind=TO_KIND --dry-run",
     );
   });
 });

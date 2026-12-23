@@ -270,7 +270,7 @@ function renderRecipesSection(): string {
   }
   lines.push("");
   lines.push(
-    "Run `codemap recipes --json` for the JSON catalog (includes SQL bodies + per-row `actions` templates + recency fields).",
+    "Run `codemap recipes --json` for the JSON catalog (includes SQL bodies + `actions` templates + recency fields).",
   );
   return lines.join("\n");
 }

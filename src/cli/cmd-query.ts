@@ -1,3 +1,4 @@
+import { answerActions, stderrNotes } from "../application/answer-notes";
 import {
   DECISION_SURFACE_VERSION,
   writeDecisionSurfaceForQuery,
@@ -27,7 +28,6 @@ import {
   noLocatableFindingsWarning,
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
-import { attachActions } from "../application/query-engine";
 import { assertSingleQueryStatement } from "../application/query-errors";
 import {
   formatCoverageLine,
@@ -56,6 +56,7 @@ import type {
 } from "../application/recipe-params";
 import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { assertAdHocSqlAllowed } from "../application/recipes-loader";
+import type { RecipeAction } from "../application/recipes-loader";
 import { withRowKey } from "../application/row-identity";
 import {
   closeDb,
@@ -893,7 +894,10 @@ Flags:
                           array of row objects (or {"count": N} with --summary,
                           {group_by, groups} with --group-by, baseline diff
                           envelope with --baseline). On error, prints
-                          {"error":"<message>"} to stdout.
+                          {"error":"<message>"} to stdout. The actions of a
+                          recipe come once: for the array as one stderr line
+                          that starts with "@codemap/actions", for a --group-by
+                          or --baseline object as its key "actions".
   --format <fmt>          One of: ${OUTPUT_FORMATS.join(" | ")}. Overrides --json when both are passed
                           (so --format text + --json prints text). Default = text.
                             text         Terminal table via console.table (default).
@@ -956,7 +960,7 @@ Flags:
                           JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
                           stale-imports and add-jsdoc-deprecated compare what the finding is, so
                           moved lines don't count; baselines of these two from 0.11 must be saved
-                          again. Recipe actions, when defined, attach to the added rows only.
+                          again. The key actions, when the recipe has them, is for the added rows.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
@@ -1174,15 +1178,13 @@ export async function runQueryCmd(opts: {
           keyedRows = rows;
         }
         console.log(
-          JSON.stringify(
-            keyedRows.map((row) => {
-              const keyed = withRowKey(row, identity);
-              return recipeActions?.length
-                ? attachActions(keyed, recipeActions)
-                : keyed;
-            }),
-          ),
+          JSON.stringify(keyedRows.map((row) => withRowKey(row, identity))),
         );
+        for (const line of stderrNotes(
+          answerActions(keyedRows, recipeActions),
+        )) {
+          console.error(line);
+        }
         querySucceeded = true;
         return;
       }
@@ -1235,7 +1237,11 @@ export async function runQueryCmd(opts: {
         },
         getProjectRoot(),
       );
-      for (const message of messages) console.error(message);
+      for (const line of messages.flatMap((generalWarning) =>
+        stderrNotes({ generalWarning }),
+      )) {
+        console.error(line);
+      }
       if (opts.ci === true && isBlind) process.exitCode = 1;
     };
 
@@ -1613,7 +1619,7 @@ function runGroupedQuery(opts: {
   summary: boolean;
   groupBy: GroupByMode;
   changedFiles: Set<string> | undefined;
-  recipeActions: ReadonlyArray<unknown> | undefined;
+  recipeActions: readonly RecipeAction[] | undefined;
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   root: string;
@@ -1651,13 +1657,8 @@ function runGroupedQuery(opts: {
     return;
   }
 
-  const enriched =
-    opts.recipeActions !== undefined && opts.recipeActions.length > 0
-      ? rows.map((row) => attachActions(row, opts.recipeActions!))
-      : rows;
-
   const noBucketLabel = opts.groupBy === "owner" ? "<no-owner>" : "<unknown>";
-  const grouped = groupRowsBy(enriched, bucketize, noBucketLabel);
+  const grouped = groupRowsBy(rows, bucketize, noBucketLabel);
 
   if (opts.json) {
     if (opts.summary) {
@@ -1671,6 +1672,7 @@ function runGroupedQuery(opts: {
       console.log(
         JSON.stringify({
           group_by: opts.groupBy,
+          ...answerActions(rows, opts.recipeActions),
           groups: grouped,
         }),
       );
@@ -1770,7 +1772,7 @@ function runBaselineDiff(opts: {
   summary: boolean;
   baselineName: string;
   changedFiles: Set<string> | undefined;
-  recipeActions: ReadonlyArray<unknown> | undefined;
+  recipeActions: readonly RecipeAction[] | undefined;
   recipeId: string | undefined;
   bindValues: ResolvedRecipeParamValue[] | undefined;
   adHoc?: boolean;

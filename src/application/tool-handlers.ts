@@ -42,7 +42,8 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "./affected-engine";
-import type { AffectedSummary } from "./affected-engine";
+import { answerActions } from "./answer-notes";
+import type { AnswerNotes } from "./answer-notes";
 import type { ApplyJsonPayload } from "./apply-engine";
 import { applyRowSchema, applyRowsArraySchema } from "./apply-row-schema";
 import {
@@ -170,36 +171,21 @@ import { isWatchActive } from "./watcher";
  * unparseable / invalid input was always the assumption.
  */
 export type ToolResult =
-  | {
-      ok: true;
-      format: "json";
-      payload: unknown;
-      /** Graph-channel warning (imports mostly unresolved). */
-      warning?: string;
-      /** General warning that is not about the import graph. */
-      generalWarning?: string;
-      affectedSummary?: AffectedSummary;
-    }
-  | {
-      ok: true;
-      format:
-        | "sarif"
-        | "annotations"
-        | "markdown"
-        | "mermaid"
-        | "diff"
-        | "diff-json"
-        | "codeclimate";
-      payload: string;
-      generalWarning?: string;
-    }
-  | {
-      ok: true;
-      format: "badge";
-      payload: string;
-      badgeStyle: BadgeStyle;
-      generalWarning?: string;
-    }
+  | ((
+      | { format: "json"; payload: unknown }
+      | {
+          format:
+            | "sarif"
+            | "annotations"
+            | "markdown"
+            | "mermaid"
+            | "diff"
+            | "diff-json"
+            | "codeclimate";
+          payload: string;
+        }
+      | { format: "badge"; payload: string; badgeStyle: BadgeStyle }
+    ) & { ok: true } & AnswerNotes)
   | { ok: false; error: string; status?: ErrorStatus };
 
 type ErrorStatus = 400 | 404 | 500 | 503;
@@ -266,18 +252,11 @@ export async function withPreparedGate(
   }
 }
 
-const ok = (
-  payload: unknown,
-  warning?: string,
-  affectedSummary?: AffectedSummary,
-  generalWarning?: string,
-): ToolResult => ({
+const ok = (payload: unknown, notes?: AnswerNotes): ToolResult => ({
   ok: true,
   format: "json",
   payload,
-  ...(warning !== undefined ? { warning } : {}),
-  ...(affectedSummary !== undefined ? { affectedSummary } : {}),
-  ...(generalWarning !== undefined ? { generalWarning } : {}),
+  ...notes,
 });
 const err = (error: string, status: ErrorStatus = 400) => ({
   ok: false as const,
@@ -474,7 +453,6 @@ function answerQuery(args: QueryArgs, root: string): ToolResult {
       return runFormattedQuery({
         sql: args.sql,
         recipeId: undefined,
-        recipeActions: undefined,
         adHoc: true,
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
@@ -623,7 +601,6 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
       const result = runFormattedQuery({
         sql,
         recipeId: args.recipe,
-        recipeActions,
         changedFiles: changed as Set<string> | undefined,
         bindValues: resolvedParams.values,
         format: args.format,
@@ -646,7 +623,12 @@ function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
     tryRecordRecipeRun(args.recipe);
-    return ok(payload);
+    return ok(
+      payload,
+      Array.isArray(payload)
+        ? answerActions(payload, recipeActions)
+        : undefined,
+    );
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
@@ -1608,13 +1590,14 @@ async function answerAffected(
       if (changedPaths.length > 0) {
         tryRecordRecipeRun("affected-tests");
       }
-      const summary = summarizeAffected({
+      const affectedSummary = summarizeAffected({
         changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
         scannedGraph: scope?.scannedGraph,
       });
-      return ok(result.rows, result.warning, summary, result.generalWarning);
+      const { ok: _ok, rows, ...notes } = result;
+      return ok(rows, { ...notes, affectedSummary });
     };
 
     if (changedPaths.length === 0) return await withAnyIndex("affected", run);
@@ -2126,7 +2109,6 @@ function formatToolIncompatibility(
 function runFormattedQuery(args: {
   sql: string;
   recipeId: string | undefined;
-  recipeActions: ReadonlyArray<unknown> | undefined;
   changedFiles: Set<string> | undefined;
   bindValues?: ResolvedRecipeParamValue[] | undefined;
   format:
@@ -2145,7 +2127,6 @@ function runFormattedQuery(args: {
     sql: args.sql,
     adHoc: args.adHoc === true,
     changedFiles: args.changedFiles,
-    recipeActions: args.recipeActions,
     recipeId: args.recipeId,
     bindValues: args.bindValues,
     root: args.root,

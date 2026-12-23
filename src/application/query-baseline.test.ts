@@ -14,7 +14,6 @@ import {
   baselineQueryIncompatibility,
   compareQueryBaseline,
 } from "./query-baseline";
-import { attachActions } from "./query-engine";
 
 let projectRoot: string;
 
@@ -166,7 +165,7 @@ describe("compareQueryBaseline", () => {
     expect(payload.removed).toEqual([{ name: "bar" }]);
   });
 
-  it("attaches recipe actions on added rows only", () => {
+  it("has the recipe actions once, next to the rows", () => {
     const actions = [{ type: "inspect", description: "review" }];
     const payload = compareQueryBaseline({
       baselineName: "symbols",
@@ -177,18 +176,9 @@ describe("compareQueryBaseline", () => {
     if ("error" in payload) return;
     if (!Array.isArray(payload.added) || !Array.isArray(payload.removed))
       return;
-    expect(payload.added[0]).toMatchObject({
-      name: "foo",
-      actions,
-    });
+    expect(payload).toHaveProperty("actions", actions);
+    expect(payload.added[0]).toEqual({ name: "foo" });
     expect(payload.removed[0]).not.toHaveProperty("actions");
-  });
-});
-
-describe("attachActions", () => {
-  it("preserves existing actions on a row", () => {
-    const row = { name: "foo", actions: [{ type: "keep" }] };
-    expect(attachActions(row, [{ type: "replace" }])).toEqual(row);
   });
 });
 

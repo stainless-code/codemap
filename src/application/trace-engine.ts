@@ -14,11 +14,7 @@ import {
   takeWithinBudget,
 } from "./output-budget";
 import { executeQuery } from "./query-engine";
-import {
-  getQueryRecipeActions,
-  getQueryRecipeParams,
-  getQueryRecipeSql,
-} from "./query-recipes";
+import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
 import { readSnapshot } from "./read-snapshot";
 import { resolveRecipeParams } from "./recipe-params";
 import {
@@ -92,7 +88,6 @@ function executeBundledRecipe(opts: {
     sql,
     bindValues: resolved.values,
     root: opts.root,
-    recipeActions: getQueryRecipeActions(opts.recipeId),
   });
 
   if (

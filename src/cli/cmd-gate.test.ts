@@ -763,7 +763,7 @@ it("overwrites clashing signal_id and evidence_hash columns with the surface ids
   expect(doc.rows[0]!.row.signal_id).toBe("spoofed");
 });
 
-it("computes ids before actions, so a recipe with actions still matches the surface", () => {
+it("keeps actions out of the ids, so a recipe with actions still matches the surface", () => {
   const recipes = join(stateDir, "recipes");
   writeFileSync(
     join(recipes, "with-actions.sql"),
@@ -789,8 +789,8 @@ it("computes ids before actions, so a recipe with actions still matches the surf
   const gate = run("gate", "--json");
   const g = JSON.parse(gate.out).gates[0];
   expect(g.count).toBe(1);
-  // `actions` is present on the gate row but was not evidence for the hash.
-  expect(Array.isArray(g.rows[0].actions)).toBe(true);
+  expect(g.actions).toEqual([{ type: "review-coupling" }]);
+  expect(g.rows[0]).not.toHaveProperty("actions");
   expect(g.rows[0].signal_id).toBe(doc.rows[0]!.signal_id);
   expect(g.rows[0].evidence_hash).toBe(doc.rows[0]!.evidence_hash);
 });

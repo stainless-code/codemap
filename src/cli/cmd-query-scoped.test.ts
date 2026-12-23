@@ -122,12 +122,8 @@ function paths(rows: Record<string, unknown>[]): unknown[] {
   return rows.map((row) => row["file_path"]);
 }
 
-function goldenRows(id: string): unknown {
+function goldenRows(id: string): Record<string, unknown>[] {
   return JSON.parse(readFileSync(join(GOLDEN, `${id}.json`), "utf8"));
-}
-
-function withoutActions(rows: Record<string, unknown>[]): unknown[] {
-  return rows.map(({ actions: _actions, ...row }) => row);
 }
 
 describe("symbol recipes on a project without an index", () => {
@@ -149,7 +145,7 @@ describe("symbol recipes on a project without an index", () => {
     useFixture();
     const result = run(recipe, params);
     expect(result.exitCode).toBe(0);
-    expect(withoutActions(result.out)).toEqual(goldenRows(recipe) as unknown[]);
+    expect(result.out).toEqual(goldenRows(recipe));
     expect(result.coverage?.indexed).toBeGreaterThan(0);
     expect(result.coverage?.indexed).toBeLessThan(
       (result.coverage?.total ?? 0) / 2,
@@ -163,7 +159,7 @@ describe("symbol recipes on a project without an index", () => {
   ])("%s reads other files too, so it indexes fully", (recipe, params) => {
     useFixture();
     const result = run(recipe, params);
-    expect(withoutActions(result.out)).toEqual(goldenRows(recipe) as unknown[]);
+    expect(result.out).toEqual(goldenRows(recipe));
     expect(result.err).toContain("Auto-indexed (full)");
     expect(result.coverage).toBeUndefined();
   });
@@ -323,9 +319,7 @@ describe("--ephemeral on a project without an index", () => {
       const before = snapshotTree(root);
       const result = run(recipe, params, "--ephemeral");
       expect(result.exitCode).toBe(0);
-      expect(withoutActions(result.out)).toEqual(
-        goldenRows(golden) as unknown[],
-      );
+      expect(result.out).toEqual(goldenRows(golden));
       expect(result.coverage?.indexed).toBeLessThan(result.coverage!.total);
       expect(result.err).toContain(
         `Ephemeral: indexed ${result.coverage?.indexed} file(s) in `,
@@ -345,9 +339,7 @@ describe("--ephemeral on a project without an index", () => {
       const before = snapshotTree(root);
       const result = run(recipe, params, "--ephemeral");
       expect(result.exitCode).toBe(0);
-      expect(withoutActions(result.out)).toEqual(
-        goldenRows(recipe) as unknown[],
-      );
+      expect(result.out).toEqual(goldenRows(recipe));
       expect(result.err).toContain("this query needs the full index");
       expect(result.coverage).toBeUndefined();
       expect(snapshotTree(root)).toEqual(before);
@@ -400,9 +392,7 @@ describe("--ephemeral on a project without an index", () => {
     writeFileRecipe("team-churn", CHURN_SQL);
     commitAll();
     const result = run("team-churn", "file_path=src/a.ts", "--ephemeral");
-    expect(withoutActions(result.out)).toEqual([
-      { file_path: "src/a.ts", commit_count: 1 },
-    ]);
+    expect(result.out).toEqual([{ file_path: "src/a.ts", commit_count: 1 }]);
     expect(result.err).toContain("this query needs the full index");
   });
 });
@@ -446,7 +436,7 @@ describe("churn after a scoped lookup", () => {
 
     const again = cli("query", "--json", ...args);
     expect(again.out).toBe(result.out);
-    expect(again.err).toBe("");
+    expect(again.err).toMatch(/^(@codemap\/actions .+\n)?$/);
   });
 
   it.each([

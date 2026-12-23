@@ -2,9 +2,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * One agent-facing follow-up suggested for every row of a recipe's result.
- * Recipe authors hand-write this alongside the SQL (predictable: every row gets
- * the same template). Ad-hoc SQL never carries actions — recipe-only feature.
+ * One agent-facing follow-up for the rows of a recipe's result. Recipe authors
+ * hand-write it alongside the SQL, and an answer carries it once: `{{row.name}}`
+ * in a command names the column that the caller fills in. Ad-hoc SQL never
+ * carries actions — recipe-only feature.
  *
  * `auto_fixable` defaults to `false` when omitted. `description` is human prose
  * for the agent to surface; `type` is a stable kebab-case verb the agent can
@@ -440,7 +441,7 @@ function firstNonEmptyLine(text: string): string | undefined {
  * only; reject anything weirder so authors get clear errors instead of
  * half-parsed YAML edge cases.
  *
- * Returns the parsed `actions` (per-row hint templates), `params` (recipe
+ * Returns the parsed `actions`, `params` (recipe
  * parameter declarations validated by `application/recipe-params.ts`),
  * `anchor` (the planner's file-set scope), `plan` (how far past that scope the
  * SQL walks), and the `body` — file content with the frontmatter block

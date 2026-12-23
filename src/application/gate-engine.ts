@@ -8,6 +8,7 @@ import {
 import { getStateDir, isEphemeralMode } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
 import type { CodemapDatabase } from "../sqlite-db";
+import { answerActions } from "./answer-notes";
 import { makeWorktreeReindex } from "./audit-engine";
 import {
   gitSpawnEnv,
@@ -24,7 +25,6 @@ import { withQueryRows } from "./index-engine";
 import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
-import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import {
   getQueryRecipeActionsRendered,
@@ -34,6 +34,7 @@ import {
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import { validateRecipeSql } from "./recipes-loader";
+import type { RecipeAction } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
 export interface GateEnvelope {
@@ -44,6 +45,8 @@ export interface GateEnvelope {
     status: "pass" | "fail";
     count: number;
     max: number;
+    /** What to do with a row, from the recipe. */
+    actions?: readonly RecipeAction[];
     rows: Record<string, unknown>[];
   }[];
 }
@@ -228,12 +231,10 @@ function evaluateGate(
   }
   if (invalidRows)
     throw new Error(`Gate "${name}" ${source}: expected row objects.`);
-  if (recipe !== undefined) {
-    const actions = getQueryRecipeActionsRendered(recipe, params);
-    if (actions !== undefined && actions.length > 0) {
-      rows = rows.map((row) => attachActions(row, actions));
-    }
-  }
+  const actions =
+    recipe === undefined
+      ? undefined
+      : getQueryRecipeActionsRendered(recipe, params);
   const count = rows.length;
   const status = count > max ? "fail" : "pass";
   return {
@@ -242,6 +243,7 @@ function evaluateGate(
     status,
     count,
     max,
+    ...answerActions(rows, actions),
     rows: rows as Record<string, unknown>[],
   };
 }
