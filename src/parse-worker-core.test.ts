@@ -1,14 +1,16 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { parseWorkerInput } from "./parse-worker-core";
+import { tempDirs } from "./test-helpers/temp-dirs";
+
+const tempDir = tempDirs();
 
 describe("parseWorkerInput", () => {
   it("returns error ParsedFile when stat fails after a successful read", () => {
-    const root = mkdtempSync(join(tmpdir(), "parse-worker-"));
+    const root = tempDir("parse-worker-");
     const rel = "src/a.ts";
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, rel), "export const a = 1;\n");

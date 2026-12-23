@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
@@ -24,6 +23,7 @@ import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
 import { getCodemapConfig, getProjectRoot, initCodemap } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import * as bindingsEngine from "./bindings-engine";
@@ -38,6 +38,8 @@ import {
 } from "./run-index";
 import { handleValidate } from "./tool-handlers";
 import { computeValidateRows } from "./validate-engine";
+
+const tempDir = tempDirs();
 
 let projectRoot: string;
 
@@ -115,7 +117,7 @@ describe("runCodemapIndex", () => {
   });
 
   test("a first full index preserves Git discovery errors", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-run-index-"));
+    const root = tempDir("codemap-run-index-");
     const db = openCodemapDatabase(":memory:");
     try {
       const init = spawnSync("git", ["init", "--quiet"], { cwd: root });
@@ -136,7 +138,7 @@ describe("runCodemapIndex", () => {
   });
 
   test("a reconcile failure does not mask the error that ended the run", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-run-index-reconcile-"));
+    const root = tempDir("codemap-run-index-reconcile-");
     const db = openCodemapDatabase(":memory:");
     const errors: string[] = [];
     const spy = spyOn(console, "error").mockImplementation((...args) => {
@@ -168,7 +170,7 @@ describe("runCodemapIndex", () => {
   });
 
   test("incremental on empty DB creates schema first (no missing meta table)", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-run-index-"));
+    const root = tempDir("codemap-run-index-");
     writeFileSync(join(root, "package.json"), "{}");
     initCodemap(resolveCodemapConfig(root, {}));
     configureResolver(root, null);
@@ -188,7 +190,7 @@ describe("runCodemapIndex", () => {
   });
 
   test("ingest-churn refuses an older v41 index and preserves indexed files", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-old-churn-index-"));
+    const root = tempDir("codemap-old-churn-index-");
     try {
       writeFileSync(join(root, "source.ts"), "export const value = 1;");
       writeFileSync(join(root, "churn.json"), "[]");
@@ -227,7 +229,7 @@ describe("runCodemapIndex", () => {
   test("the CLI ingest-churn command writes the preserved set", async () => {
     // MCP (`handleIngestChurn`) and HTTP share this contract; the CLI must pass
     // `manual: true` too, or a rebuild would silently drop what it imported.
-    const root = mkdtempSync(join(tmpdir(), "codemap-cli-ingest-churn-"));
+    const root = tempDir("codemap-cli-ingest-churn-");
     try {
       writeFileSync(join(root, "source.ts"), "export const value = 1;");
       writeFileSync(
@@ -297,7 +299,7 @@ describe("runCodemapIndex", () => {
     { mode: "--full", args: ["--full"] },
     { mode: "--files", args: ["--files", "b.ts"] },
   ])("rebuilds an on-disk older v41 index via $mode", ({ args }) => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-old-v41-"));
+    const root = tempDir("codemap-old-v41-");
     try {
       writeFileSync(join(root, "a.ts"), "export const a = 1;");
       writeFileSync(
@@ -360,7 +362,7 @@ describe("runCodemapIndex", () => {
   });
 
   test("rebuilds an older v41 index once and keeps explicit file targets", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-old-targeted-index-"));
+    const root = tempDir("codemap-old-targeted-index-");
     try {
       mkdirSync(join(root, "src"));
       writeFileSync(join(root, "notes.txt"), "Project notes");
@@ -414,7 +416,7 @@ describe("runCodemapIndex", () => {
 
   describe("incremental git repo", () => {
     beforeEach(() => {
-      projectRoot = mkdtempSync(join(tmpdir(), "codemap-run-index-git-"));
+      projectRoot = tempDir("codemap-run-index-git-");
       git(["init", "-q", "-b", "main"]);
       git(["config", "user.email", "t@example.com"]);
       git(["config", "user.name", "T"]);
@@ -1193,7 +1195,7 @@ describe("runCodemapIndex", () => {
     test.each(rebuildTriggers)(
       "keeps ingested churn and coverage through $name",
       async ({ arm, options }) => {
-        const root = mkdtempSync(join(tmpdir(), "codemap-preserve-ingest-"));
+        const root = tempDir("codemap-preserve-ingest-");
         try {
           writeFileSync(join(root, "a.ts"), "export const a = 1;");
           writeFileSync(join(root, "b.ts"), "export const b = 1;");
@@ -1268,7 +1270,7 @@ describe("runCodemapIndex", () => {
     );
 
     test("does not adopt config-derived churn after churn.file is removed", async () => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-no-adopt-config-"));
+      const root = tempDir("codemap-no-adopt-config-");
       try {
         writeFileSync(join(root, "a.ts"), "export const a = 1;");
         writeFileSync(join(root, "b.ts"), "export const b = 1;");
@@ -1324,7 +1326,7 @@ describe("runCodemapIndex", () => {
     });
 
     test("keeps manual churn for an untracked file through a git-repo rebuild", async () => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-git-untracked-"));
+      const root = tempDir("codemap-git-untracked-");
       projectRoot = root;
       try {
         git(["init", "-q", "-b", "main"]);
@@ -1427,7 +1429,7 @@ describe("runCodemapIndex", () => {
     test.each(oldIndexRuns)(
       "rebuilds an index of 0.11 and fills churn again from Git ($name)",
       async ({ arm, options }) => {
-        const root = mkdtempSync(join(tmpdir(), "codemap-old-index-"));
+        const root = tempDir("codemap-old-index-");
         projectRoot = root;
         try {
           writeFileSync(join(root, "a.ts"), "export const a = 1;");
@@ -1476,7 +1478,7 @@ describe("runCodemapIndex", () => {
     );
 
     test("a manual re-ingest for a momentarily unindexed path is preserved", async () => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-reingest-unindexed-"));
+      const root = tempDir("codemap-reingest-unindexed-");
       try {
         writeFileSync(join(root, "a.ts"), "export const a = 1;");
         writeFileSync(join(root, "manual.ts"), "export const m = 1;");
@@ -1548,7 +1550,7 @@ describe("runCodemapIndex", () => {
     });
 
     test("a --full include that matches nothing keeps file_churn_ingest intact", async () => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-thin-full-"));
+      const root = tempDir("codemap-thin-full-");
       try {
         writeFileSync(join(root, "a.ts"), "export const a = 1;");
         initCodemap(resolveCodemapConfig(root, {}));
@@ -1667,7 +1669,7 @@ describe("index summary line (#296)", () => {
   });
 
   test("an index run ends with the summary; quiet runs omit it", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-summary-"));
+    const root = tempDir("codemap-summary-");
     writeFileSync(join(root, "a.ts"), 'import { b } from "./b";\nb();\n');
     writeFileSync(join(root, "b.ts"), "export function b() {}\n");
     initCodemap(resolveCodemapConfig(root, {}));

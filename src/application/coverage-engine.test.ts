@@ -1,7 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -17,6 +16,7 @@ import {
   createOutsidePayload,
   linkOutside,
 } from "../test-helpers/outside-payload";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { canCreateSymlinks } from "../test/symlink-capable";
 import {
   ingestIstanbul,
@@ -25,6 +25,8 @@ import {
   upsertCoverageRows,
 } from "./coverage-engine";
 import type { IstanbulPayload, V8ScriptCoverage } from "./coverage-engine";
+
+const tempDir = tempDirs();
 
 const PROJECT_ROOT = "/repo";
 
@@ -676,7 +678,7 @@ describe("coverage-engine", () => {
 
   describe("ingestV8", () => {
     function makeTempProject(source: string): { root: string; url: string } {
-      const root = mkdtempSync(join(tmpdir(), "codemap-v8-"));
+      const root = tempDir("codemap-v8-");
       mkdirSync(join(root, "src"), { recursive: true });
       const absSrcPath = join(root, "src", "a.ts");
       writeFileSync(absSrcPath, source, "utf-8");

@@ -104,6 +104,11 @@ jobs:
       - name: Build the package for the Node tests
         run: bun run build
 
+      - name: Give the tests their own temporary folder
+        run: |
+          mkdir "$RUNNER_TEMP/test-tmp"
+          echo "TMPDIR=$RUNNER_TEMP/test-tmp" >> "$GITHUB_ENV"
+
       - name: Run unit tests with coverage
         run: bun run test:coverage
 
@@ -115,6 +120,16 @@ jobs:
 
       - name: Agent eval harness (probe + live smoke, fixtures/minimal)
         run: bun run test:agent-eval
+
+      - name: Fail if the tests left temporary files behind
+        if: ${{ !cancelled() }}
+        run: |
+          left="$(ls -A "$TMPDIR")"
+          if [ -n "$left" ]; then
+            echo "::error::The tests left these in the temporary folder:"
+            echo "$left"
+            exit 1
+          fi
 
   build:
     name: 🧰 Build

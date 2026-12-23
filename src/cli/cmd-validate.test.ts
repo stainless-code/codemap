@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { computeValidateRows } from "../application/validate-engine";
@@ -16,8 +9,11 @@ import { closeDb, openDb } from "../db";
 import { hashContent } from "../hash";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { canCreateSymlinks } from "../test/symlink-capable";
 import { parseValidateRest } from "./cmd-validate";
+
+const tempDir = tempDirs();
 
 installCodemapTestTeardown();
 
@@ -25,7 +21,7 @@ let tmpRoot = "";
 const symlinkCapable = canCreateSymlinks();
 
 beforeEach(() => {
-  tmpRoot = mkdtempSync(join(tmpdir(), "codemap-validate-"));
+  tmpRoot = tempDir("codemap-validate-");
   mkdirSync(join(tmpRoot, "src"), { recursive: true });
   initCodemap(resolveCodemapConfig(tmpRoot, {}));
   const db = openDb();
@@ -147,7 +143,7 @@ describe("computeValidateRows", () => {
   it.skipIf(!symlinkCapable)(
     "rejects explicit paths that escape via symlink",
     () => {
-      const base = mkdtempSync(join(tmpdir(), "codemap-validate-symlink-"));
+      const base = tempDir("codemap-validate-symlink-");
       const outside = join(base, "outside");
       mkdirSync(outside, { recursive: true });
       writeFileSync(join(outside, "secret.ts"), "export const s = 1;\n");
@@ -170,7 +166,7 @@ describe("computeValidateRows", () => {
   it.skipIf(!symlinkCapable)(
     "rejects indexed escape paths on full-scan validate",
     () => {
-      const base = mkdtempSync(join(tmpdir(), "codemap-validate-scan-"));
+      const base = tempDir("codemap-validate-scan-");
       const outside = join(base, "outside");
       mkdirSync(outside, { recursive: true });
       writeFileSync(join(outside, "secret.ts"), "export const s = 1;\n");
@@ -222,9 +218,7 @@ describe("computeValidateRows", () => {
   });
 
   it("rejects absolute paths outside the project root", () => {
-    const outside = mkdtempSync(
-      join(tmpdir(), "codemap-validate-abs-outside-"),
-    );
+    const outside = tempDir("codemap-validate-abs-outside-");
     try {
       const outsideFile = join(outside, "secret.ts");
       writeFileSync(outsideFile, "export const s = 1;\n");

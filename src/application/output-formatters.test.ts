@@ -854,13 +854,15 @@ describe("formatDiff / formatDiffJson", () => {
   });
 
   it("does not read files outside project root", () => {
-    const outsidePath = join(workDir, "..", "outside.ts");
+    const root = join(workDir, "project");
+    mkdirSync(root);
+    const outsidePath = join(workDir, "outside.ts");
     writeFileSync(outsidePath, "const foo = 1;\n");
     const before = readFileSync(outsidePath, "utf8");
 
     const payload = JSON.parse(
       formatDiffJson({
-        projectRoot: workDir,
+        projectRoot: root,
         rows: [
           {
             file_path: "../outside.ts",
