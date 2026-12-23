@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
   mkdirSync,
@@ -126,6 +127,22 @@ describe("--with-clones and --with-fts", () => {
   );
 
   it(
+    "outlast an edit of the config that changes no setting",
+    () => {
+      configure({ clones: { enabled: false } });
+      codemap("--with-clones");
+      for (const clones of [
+        { enabled: false, minTokens: 40 },
+        { minTokens: 40, enabled: false },
+      ]) {
+        configure({ clones });
+        expect(query()).toMatchObject({ clones: 1, rebuilt: false });
+      }
+    },
+    LIMIT_MS,
+  );
+
+  it(
     "end when the config says off",
     () => {
       codemap("--with-clones", "--with-fts");
@@ -161,6 +178,24 @@ describe("clones and fts5 in the config", () => {
       configure({});
       expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: true });
       expect(query().rebuilt).toBe(false);
+      configure({ clones: { minTokens: 50 } });
+      expect(query()).toEqual({ clones: 0, fts: 0, rebuilt: false });
+    },
+    LIMIT_MS,
+  );
+
+  it.each(["not json", "{}", '{"configured":{}}'])(
+    "work with an index whose record of them is %s",
+    (record) => {
+      codemap("--full");
+      const db = new Database(join(root, ".codemap/index.db"));
+      db.run("UPDATE meta SET value = ? WHERE key = 'index_settings'", [
+        record,
+      ]);
+      db.close();
+      expect(query()).toMatchObject({ clones: 0, fts: 0 });
+      configure({ clones: { enabled: true } });
+      expect(query()).toMatchObject({ clones: 1 });
     },
     LIMIT_MS,
   );

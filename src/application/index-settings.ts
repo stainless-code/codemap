@@ -23,8 +23,16 @@ function readSettings(db: CodemapDatabase): IndexSettings | undefined {
       )
       .get() == null;
   if (isEmpty) return undefined;
-  const stored = getMeta(db, META_INDEX_SETTINGS);
-  return stored === undefined ? undefined : JSON.parse(stored);
+  try {
+    const stored: IndexSettings = JSON.parse(
+      getMeta(db, META_INDEX_SETTINGS) ?? "null",
+    );
+    const isWhole = stored?.configured?.clones && stored.clones;
+    return isWhole ? stored : undefined;
+  } catch {
+    // Unreadable: as if the index had no record, so the next run writes one.
+    return undefined;
+  }
 }
 
 const isSame = (a: unknown, b: unknown): boolean =>
@@ -87,6 +95,7 @@ export function persistIndexSettings(
  */
 function clonesSettingsValue({ clones }: ResolvedCodemapConfig): string {
   const { enabled, minTokens, mode } = clones;
+  if (!enabled) return "off";
   return JSON.stringify([enabled, minTokens, mode, CLONE_TOKEN_VERSION]);
 }
 
