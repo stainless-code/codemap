@@ -3,13 +3,11 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createCodemap, runCodemapIndex } from "./api";
@@ -29,6 +27,9 @@ import { getCodemapConfig } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import { fixtureGitEnv } from "./test-helpers/git-env";
 import { installCodemapTestTeardown } from "./test-helpers/runtime-reset";
+import { tempDirs } from "./test-helpers/temp-dirs";
+
+const tempDir = tempDirs();
 
 installCodemapTestTeardown();
 
@@ -66,7 +67,7 @@ function commitFixture(root: string, ...files: string[]): void {
 
 describe("createCodemap", () => {
   test("query runs against the index database", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-"));
+    const root = tempDir("codemap-api-");
     writeFileSync(join(root, "package.json"), "{}");
     const cm = await createCodemap({ root });
     const rows = cm.query("SELECT 1 as ok") as { ok: number }[];
@@ -74,7 +75,7 @@ describe("createCodemap", () => {
   });
 
   test("queryAsync builds and refreshes the index while query stays synchronous", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-auto-"));
+    const root = tempDir("codemap-api-auto-");
     try {
       const file = join(root, "source.ts");
       writeFileSync(file, "export const First = 1;");
@@ -106,7 +107,7 @@ describe("createCodemap", () => {
   test.each(["full", "incremental"] as const)(
     "reads the %s automatic refresh before a queued full rebuild starts",
     async (mode) => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-api-queued-"));
+      const root = tempDir("codemap-api-queued-");
       try {
         const file = join(root, "source.ts");
         writeFileSync(file, "export const First = 1;");
@@ -131,7 +132,7 @@ describe("createCodemap", () => {
   );
 
   test("keeps a queued explicit run's database handle open after an automatic refresh", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-handles-"));
+    const root = tempDir("codemap-api-handles-");
     try {
       writeFileSync(join(root, "source.ts"), "export const First = 1;");
       const cm = await createCodemap({ root });
@@ -243,7 +244,7 @@ describe("createCodemap", () => {
   test.each(configChanges)(
     "$input refreshes before querying",
     async (entry) => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-api-config-"));
+      const root = tempDir("codemap-api-config-");
       try {
         mkdirSync(join(root, "nested"));
         writeFileSync(
@@ -390,7 +391,7 @@ describe("createCodemap", () => {
   test.each(resolverInputs)(
     "refreshes imports when $input changes",
     async (entry) => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-api-resolver-"));
+      const root = tempDir("codemap-api-resolver-");
       try {
         writeFixtureFiles(root, entry.files);
         fixtureGit(root, "init", "-q");
@@ -418,7 +419,7 @@ describe("createCodemap", () => {
   );
 
   test("resolves tsconfig aliases against the new paths after an automatic rebuild", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-resolver-"));
+    const root = tempDir("codemap-api-resolver-");
     try {
       writeFixtureFiles(root, {
         "tsconfig.json": JSON.stringify({
@@ -459,7 +460,7 @@ describe("createCodemap", () => {
   });
 
   test("refreshes imports when an extends base outside the project root changes", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "codemap-api-outside-"));
+    const parent = tempDir("codemap-api-outside-");
     const root = join(parent, "app");
     try {
       writeFixtureFiles(parent, {
@@ -501,7 +502,7 @@ describe("createCodemap", () => {
   });
 
   test("refreshes imports when a parent package.json imports map changes", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "codemap-api-ancestor-"));
+    const parent = tempDir("codemap-api-ancestor-");
     const root = join(parent, "app");
     try {
       writeFixtureFiles(parent, {
@@ -544,7 +545,7 @@ describe("createCodemap", () => {
   });
 
   test("refreshes imports when a directory import's main target changes", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-directory-import-"));
+    const root = tempDir("codemap-api-directory-import-");
     try {
       writeFixtureFiles(root, {
         "src/a.ts":
@@ -587,7 +588,7 @@ describe("createCodemap", () => {
   });
 
   test("rebuilds conservatively when a shadowed ancestor manifest changes", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "codemap-api-shadowed-"));
+    const parent = tempDir("codemap-api-shadowed-");
     const root = join(parent, "app");
     try {
       writeFixtureFiles(parent, {
@@ -632,7 +633,7 @@ describe("createCodemap", () => {
   });
 
   test("keeps a resolver-irrelevant package.json edit out of the rebuild path", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-metadata-"));
+    const root = tempDir("codemap-api-metadata-");
     try {
       writeFixtureFiles(root, {
         "package.json": JSON.stringify({
@@ -675,7 +676,7 @@ describe("createCodemap", () => {
   });
 
   test("rebuilds when a package.json appears after the index was built", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-manifest-"));
+    const root = tempDir("codemap-api-manifest-");
     try {
       writeFixtureFiles(root, {
         "package.json": JSON.stringify({
@@ -705,7 +706,7 @@ describe("createCodemap", () => {
   });
 
   test("rebuilds when a gitignored manifest the resolver reads changes", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-ignored-"));
+    const root = tempDir("codemap-api-ignored-");
     try {
       writeFixtureFiles(root, {
         ".gitignore": "package.json\n",
@@ -746,7 +747,7 @@ describe("createCodemap", () => {
   });
 
   test("rebuilds when a same-size manifest edit keeps its mtime", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-mtime-"));
+    const root = tempDir("codemap-api-mtime-");
     try {
       writeFixtureFiles(root, {
         "package.json": JSON.stringify({
@@ -791,7 +792,7 @@ describe("createCodemap", () => {
   });
 
   test("rebuilds when an in-root manifest appears in a project without Git", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-nogit-manifest-"));
+    const root = tempDir("codemap-api-nogit-manifest-");
     try {
       writeFixtureFiles(root, {
         "a.ts": "export const target = 'a';",
@@ -820,7 +821,7 @@ describe("createCodemap", () => {
   });
 
   test("discovers an in-root manifest that include patterns do not select on the next query", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-include-"));
+    const root = tempDir("codemap-api-include-");
     try {
       writeFixtureFiles(root, {
         "package.json": JSON.stringify({ name: "resolver-fixture" }),
@@ -851,7 +852,7 @@ describe("createCodemap", () => {
   });
 
   test("re-syncs cached resolvers after another process rebuilt with new inputs", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-resync-"));
+    const root = tempDir("codemap-api-resync-");
     try {
       writeFixtureFiles(root, {
         "tsconfig.json": JSON.stringify({
@@ -911,7 +912,7 @@ describe("createCodemap", () => {
   });
 
   test("does not certify a resolver input that changed mid-run", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-midrun-"));
+    const root = tempDir("codemap-api-midrun-");
     try {
       writeFixtureFiles(root, {
         "tsconfig.json": JSON.stringify({
@@ -968,7 +969,7 @@ describe("createCodemap", () => {
   });
 
   test("runs the prepared-query callback once when freshness changes mid-read", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-callback-"));
+    const root = tempDir("codemap-api-callback-");
     try {
       const file = join(root, "source.ts");
       writeFileSync(file, "export const First = 1;");
@@ -1038,7 +1039,7 @@ describe("createCodemap", () => {
   });
 
   test("refreshes churn when HEAD advances after a working-tree refresh", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-churn-"));
+    const root = tempDir("codemap-api-churn-");
     try {
       const file = join(root, "source.ts");
       const sql = "SELECT commit_count FROM file_churn";
@@ -1072,7 +1073,7 @@ describe("createCodemap", () => {
   });
 
   test("queryAsync waits for another process holding the index lock", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-lock-"));
+    const root = tempDir("codemap-api-lock-");
     const holder = Bun.spawn(
       [
         process.execPath,
@@ -1112,7 +1113,7 @@ describe("createCodemap", () => {
   });
 
   test("queryAsync rebuilds when FTS5 changes without source edits", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-fts-"));
+    const root = tempDir("codemap-api-fts-");
     try {
       writeFileSync(join(root, "source.ts"), "export const First = 1;");
       const sql =
@@ -1131,7 +1132,7 @@ describe("createCodemap", () => {
   });
 
   test("rejects queries while watcher edits exceed the sync timeout", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-watch-"));
+    const root = tempDir("codemap-api-watch-");
     try {
       const file = join(root, "source.ts");
       writeFileSync(file, "export const Old = 1;");
@@ -1185,7 +1186,7 @@ describe("createCodemap", () => {
   });
 
   test("finds newly added files matched by a custom include outside Git", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-custom-"));
+    const root = tempDir("codemap-api-custom-");
     try {
       const configFile = join(root, "config.json");
       writeFileSync(configFile, JSON.stringify({ include: ["**/*.custom"] }));
@@ -1216,7 +1217,7 @@ describe("createCodemap", () => {
   ])(
     "rebuilds a schema with %s even when sources have not changed",
     async (_label, damageSchema) => {
-      const root = mkdtempSync(join(tmpdir(), "codemap-api-schema-"));
+      const root = tempDir("codemap-api-schema-");
       try {
         writeFileSync(join(root, "source.ts"), "export const First = 1;");
         const cm = await createCodemap({ root });
@@ -1241,7 +1242,7 @@ describe("createCodemap", () => {
   );
 
   test("refreshes a file restored to HEAD after indexing its working-tree edit", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-git-"));
+    const root = tempDir("codemap-api-git-");
     const git = (...args: string[]) => {
       const result = spawnSync("git", args, {
         cwd: root,
@@ -1297,7 +1298,7 @@ describe("createCodemap", () => {
   });
 
   test("reindexes a tracked file restored after its indexed deletion", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-git-"));
+    const root = tempDir("codemap-api-git-");
     const git = (...args: string[]) => {
       const result = spawnSync("git", args, {
         cwd: root,
@@ -1341,8 +1342,8 @@ describe("createCodemap", () => {
   });
 
   test("throws when switching to a different root in the same process", async () => {
-    const rootA = mkdtempSync(join(tmpdir(), "codemap-api-a-"));
-    const rootB = mkdtempSync(join(tmpdir(), "codemap-api-b-"));
+    const rootA = tempDir("codemap-api-a-");
+    const rootB = tempDir("codemap-api-b-");
     writeFileSync(join(rootA, "package.json"), "{}");
     writeFileSync(join(rootB, "package.json"), "{}");
     await createCodemap({ root: rootA });
@@ -1352,7 +1353,7 @@ describe("createCodemap", () => {
   });
 
   test("throws when config file is invalid at load", async () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-api-bad-"));
+    const root = tempDir("codemap-api-bad-");
     const configPath = join(root, "bad.json");
     writeFileSync(configPath, JSON.stringify({ include: [1, 2] }));
     await expect(

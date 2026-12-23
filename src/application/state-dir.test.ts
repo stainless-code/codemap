@@ -1,15 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { tempDirs } from "../test-helpers/temp-dirs";
 import {
   ensureStateGitignore,
   resolveStateDir,
@@ -20,6 +14,7 @@ import {
   STATE_GITIGNORE_NAME,
 } from "./state-dir";
 
+const tempDir = tempDirs();
 const ROOT = resolve(tmpdir(), "codemap-state-dir-test");
 
 describe("resolveStateDir — precedence", () => {
@@ -95,11 +90,7 @@ describe("ensureStateGitignore — self-healing reconciler (D11)", () => {
   let stateDir: string;
 
   beforeEach(() => {
-    stateDir = mkdtempSync(join(tmpdir(), "codemap-state-")) + "/.codemap";
-  });
-
-  afterEach(() => {
-    rmSync(stateDir + "/..", { recursive: true, force: true });
+    stateDir = join(tempDir("codemap-state-"), ".codemap");
   });
 
   it("creates the file when absent (and mkdirs the state-dir)", () => {

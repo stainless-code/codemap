@@ -350,8 +350,10 @@ function cleanStaleDownloads(versions: string): void {
   for (const name of readdirSync(versions)) {
     if (!name.startsWith(".stage-") && !name.startsWith(".download-")) continue;
     const path = join(versions, name);
+    const stagePid = /^\.stage-(\d+)$/.exec(name)?.[1];
+    const stopped = stagePid !== undefined && !isProcessAlive(Number(stagePid));
     try {
-      if (lstatSync(path).mtimeMs < cutoff)
+      if (stopped || lstatSync(path).mtimeMs < cutoff)
         rmSync(path, { recursive: true, force: true });
     } catch {}
   }

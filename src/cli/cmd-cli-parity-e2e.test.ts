@@ -18,6 +18,7 @@ import { initCodemap } from "../runtime";
 const repoRoot = join(import.meta.dir, "..", "..");
 const indexTs = join(repoRoot, "src", "index.ts");
 const minimalRoot = isolatedMinimalFixture();
+const partialRoot = isolatedMinimalFixture();
 let bunBin: string | null = null;
 
 async function runCli(
@@ -225,7 +226,6 @@ describe("CLI parity e2e — fixtures/minimal", () => {
 });
 
 describe("CLI parity e2e — partial index guard", () => {
-  const partialRoot = isolatedMinimalFixture();
   const anchor = "src/lib/complexity-fixture.ts";
 
   beforeAll(async () => {

@@ -3,22 +3,23 @@ import {
   chmodSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { hashContent } from "../hash";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { applyDiffPayload } from "./apply-engine";
 import type { ApplyJsonPayload } from "./apply-engine";
 import { computeEvidenceHash } from "./decision-surface";
 
+const tempDir = tempDirs();
+
 function tmpProject(): string {
-  return mkdtempSync(join(tmpdir(), "codemap-apply-test-"));
+  return tempDir("codemap-apply-test-");
 }
 
 function writeSource(root: string, relPath: string, content: string): void {
@@ -555,7 +556,7 @@ describe("applyDiffPayload", () => {
 
   describe("path-containment guard (F1 — triangulated review 2026-05-06)", () => {
     it("rejects `..`-traversal and never writes outside the project root", () => {
-      const root = tmpProject();
+      const root = join(tmpProject(), "project");
       writeSource(root, "in.ts", "const foo = 1;\n");
       // Sibling-of-root file the malicious row would otherwise hit.
       const outsidePath = join(root, "..", "outside.ts");

@@ -3,13 +3,11 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createCodemap } from "../api";
@@ -24,9 +22,12 @@ import { resolveRecipeParams } from "../application/recipe-params";
 import { closeEphemeralDatabase, peekEphemeralDatabase } from "../db";
 import { resetCodemapForTest } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { snapshotTree } from "../test-helpers/tree-snapshot";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { parseQueryRest, runQueryCmd } from "./cmd-query";
+
+const tempDir = tempDirs();
 
 installCodemapTestTeardown();
 
@@ -34,7 +35,7 @@ const REPO_ROOT = join(import.meta.dir, "../..");
 
 /** Copy `fixtures/minimal` into a temp dir (no index db, no lock). */
 function fixtureCopy(): string {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "codemap-ephemeral-"));
+  const dir = realpathSync(tempDir("codemap-ephemeral-"));
   cpSync(join(REPO_ROOT, "fixtures/minimal"), dir, {
     recursive: true,
     filter: (path) => !/[/\\]\.codemap[/\\](index\.db.*|.*\.lock)$/.test(path),

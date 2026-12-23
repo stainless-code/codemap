@@ -11,13 +11,15 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 
 import contract from "../release/contract.json" with { type: "json" };
+import { tempDirs } from "../src/test-helpers/temp-dirs";
 
-const { existsSync, mkdirSync, mkdtempSync, readFileSync } = fs;
+const tempDir = tempDirs();
+
+const { existsSync, mkdirSync, readFileSync } = fs;
 const { readdirSync, rmSync, writeFileSync } = fs;
 const INSTALL_PS1 = join(import.meta.dirname, "install.ps1");
 const SHELL = process.env.CODEMAP_TEST_SHELL || "pwsh";
@@ -158,7 +160,7 @@ function publish(version, opts = {}) {
   return { archivePath: join(dir, name) };
 }
 beforeAll(async () => {
-  serveRoot = mkdtempSync(join(tmpdir(), "codemap-ps-serve-"));
+  serveRoot = tempDir("codemap-ps-serve-");
   setLatest("1.2.3");
   const serverScript = join(serveRoot, "server.mjs");
   writeFileSync(
@@ -215,7 +217,7 @@ beforeEach(async () => {
 afterAll(() => serverProcess?.kill());
 
 function baseEnv() {
-  const root = mkdtempSync(join(tmpdir(), "codemap-ps-home-"));
+  const root = tempDir("codemap-ps-home-");
   const install = join(root, "codemap-cli");
   const pathFile = join(root, "user-path.txt");
   writeFileSync(pathFile, SEED_PATH);
@@ -1010,7 +1012,7 @@ describeNonWindowsPwsh("install.ps1 on non-Windows", () => {
   // Every test here fails at a download, before anything installs.
   function runSpoofedInstall(over = {}) {
     const ctx = over.ctx ?? baseEnv();
-    const fakeHome = mkdtempSync(join(tmpdir(), "codemap-ps-fake-home-"));
+    const fakeHome = tempDir("codemap-ps-fake-home-");
     const fakeRoot = join(fakeHome, "croot");
     mkdirSync(fakeRoot, { recursive: true });
     const profileDir = join(fakeHome, ".config", "powershell");
