@@ -22,7 +22,7 @@ import type {
 import type { SymbolRow } from "../db";
 import type { JsDocEntry } from "./jsdoc";
 import { findJsDoc } from "./jsdoc";
-import { offsetToLine } from "./offsets";
+import { identifierEnd, offsetToLine } from "./offsets";
 import { stringifyTypeNode, valueTypeName } from "./type-stringify";
 import type { ExtractContext } from "./types";
 
@@ -238,7 +238,7 @@ export function pushParams(
         parent_name: parentName,
         visibility: null,
         name_column_start: id.start - lineStartOffset,
-        name_column_end: id.end - lineStartOffset,
+        name_column_end: identifierEnd(id) - lineStartOffset,
         scope_local_id: scopeLocalId,
         class_scope_id:
           p?.type === "TSParameterProperty"
@@ -263,7 +263,7 @@ export function pushParams(
           is_optional: isOptional ? 1 : 0,
           line_start: lineStart,
           column_start: id.start - lineStartOffset,
-          column_end: id.end - lineStartOffset,
+          column_end: identifierEnd(id) - lineStartOffset,
         });
       }
     }
@@ -313,7 +313,7 @@ export function pushDestructuredVars(
       parent_name: parentName,
       visibility: null,
       name_column_start: id.start - lineStartOffset,
-      name_column_end: id.end - lineStartOffset,
+      name_column_end: identifierEnd(id) - lineStartOffset,
       scope_local_id: scopeLocalId,
     });
   }

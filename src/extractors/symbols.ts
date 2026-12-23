@@ -33,7 +33,7 @@ import { isComponentCandidate } from "./components";
 import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
 import type { JsDocEntry } from "./jsdoc";
-import { offsetToLine } from "./offsets";
+import { identifierEnd, offsetToLine } from "./offsets";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
 import {
   buildFunctionSignature,
@@ -185,7 +185,7 @@ function nameTokenColumns(
   return {
     ...(nameLine !== lineStart && { name_line: nameLine }),
     name_column_start: idNode.start - lineStartOffset,
-    name_column_end: idNode.end - lineStartOffset,
+    name_column_end: identifierEnd(idNode) - lineStartOffset,
   };
 }
 

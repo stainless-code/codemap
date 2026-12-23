@@ -19,7 +19,7 @@ import type {
   TSTypeName,
 } from "oxc-parser";
 
-import { offsetToLine } from "./offsets";
+import { identifierEnd, offsetToLine } from "./offsets";
 import type { TierExtractor } from "./types";
 import { trackUnindexedNames } from "./unindexed-names";
 
@@ -240,7 +240,7 @@ export const referencesExtractor: TierExtractor = {
         const name = node.name;
         if (typeof name !== "string" || name.length === 0) return;
         const start = node.start;
-        const end = node.end;
+        const end = identifierEnd(node);
         const isWriteFlag = writePositions.has(start);
         const suppressRead = suppressedReads.has(start);
         if (!suppressRead) {
