@@ -112,8 +112,8 @@ SELECT
   th.child_line_start,
   th.relation,
   COALESCE(th.base_qualified_name, th.base_simple_name)
-FROM type_heritage th
-CROSS JOIN params p
+FROM params p
+CROSS JOIN type_heritage th
 WHERE th.base_simple_name = p.symbol_name
   AND th.resolution_kind IN ('unresolved', 'qualified-unresolved')
   AND (p.kind_filter IS NULL OR p.kind_filter = '' OR th.child_kind = p.kind_filter)

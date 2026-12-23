@@ -61,6 +61,7 @@ it("type-descendants looks up each base by name and file on a large index", () =
     expect(tableAccess(db, "type-descendants", 4, "th")).toEqual([
       "SEARCH th USING INDEX idx_type_heritage_base_symbol (base_symbol_id=?)",
       "SEARCH th USING INDEX idx_type_heritage_base (base_simple_name=? AND base_file_path=?)",
+      "SEARCH th USING INDEX idx_type_heritage_base (base_simple_name=?)",
     ]);
   });
 });
