@@ -93,6 +93,7 @@ export const TEST_GLOBALS: ReadonlySet<string> = new Set([
   "beforeEach",
   "afterEach",
   "expect",
+  "bench",
 ]);
 
 interface TestCallee {

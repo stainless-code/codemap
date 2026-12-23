@@ -624,7 +624,7 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
     SELECT 1 FROM imports i
     WHERE i.file_path = s.file_path
       AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
-        -- A require has no specifiers, and can end lines below the name.
+        -- A require can end lines below the name, and has no import_specifiers.
         OR (i.kind = 'require' AND s.signature NOT LIKE s.kind || ' %'
           OR EXISTS (
             SELECT 1 FROM import_specifiers p

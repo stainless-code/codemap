@@ -489,7 +489,7 @@ Populated at parse time from oxc AST; `heritage-resolver` fills `base_file_path`
 
 ### `imports` — Import statements and static CommonJS `require()` (`STRICT`)
 
-Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph) and `import x = require("<string>")`. A row that binds the whole module to a name (`const x = require(…)`, `import x = require(…)`) lists `* as x` in `specifiers`. Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser, and resolve by [CSS rules](#import-resolution--resolverts-oxc-resolver).
+Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS files get the same graph) and `import x = require("<string>")`. A row that binds the whole module to a name (`const x = require(…)`, `import x = require(…)`) lists `* as x` in `specifiers`. One that takes names out of it (`const { a, b: c } = require(…)`) lists the local names, `a` and `c`. Non-literal `require(expr)` / template args are skipped — the target is not statically knowable. CSS `@import` sources land here too, from the CSS parser, and resolve by [CSS rules](#import-resolution--resolverts-oxc-resolver).
 
 | Column        | Type       | Description                                                                                 |
 | ------------- | ---------- | ------------------------------------------------------------------------------------------- |

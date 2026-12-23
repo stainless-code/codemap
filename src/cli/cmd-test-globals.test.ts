@@ -67,10 +67,11 @@ beforeAll(() => {
       "export function leaf() { return 1; }",
       "export function format() { return 1; }",
       "export function expect(value: unknown) { return value; }",
+      "export function bench(name: string) { return name; }",
     ].join("\n"),
     "src/framework.test.ts": [
       "describe('framework', () => { it('works', () => {}); });",
-      "export function helper() { describe('nested'); format(); expect(1); }",
+      "export function helper() { describe('nested'); format(); expect(1); bench('b'); }",
     ].join("\n"),
     "test/imported.ts": [
       "import { describe } from '../src/framework';",
@@ -92,6 +93,7 @@ describe("a bare call of a test framework's global", () => {
     () => {
       expect(callers("describe")).toEqual(RIGHT);
       expect(callers("describe", "--in", FRAMEWORK)).toEqual(RIGHT);
+      expect(callers("bench")).toEqual([]);
       expect(paths("helper", "leaf")).toEqual([]);
       expect(paths("imported", "leaf")).toHaveLength(2);
     },

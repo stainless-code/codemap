@@ -186,6 +186,7 @@ function loadModuleNames(
               substr(j.value, 6) AS name
        FROM imports i, json_each(i.specifiers) j
        WHERE i.kind = 'require' AND i.resolved_path IS NOT NULL
+         AND j.value LIKE '* as %'
          AND i.is_type_only = 0 ${scope}`,
     )
     .all(...(scope ? [JSON.stringify(filePaths)] : []));
@@ -278,7 +279,14 @@ function createLibraryNames(
     `SELECT i.file_path, i.source, i.resolved_path
      FROM symbols s
      JOIN imports i ON i.file_path = s.file_path AND i.kind = 'require'
-       AND i.line_number BETWEEN s.line_start AND s.line_end
+       AND (i.line_number BETWEEN s.line_start AND s.line_end
+         -- The row of a destructured name covers only the line of the name.
+         OR i.line_number > s.line_end AND s.signature NOT LIKE s.kind || ' %'
+           AND EXISTS (SELECT 1 FROM json_each(i.specifiers) j WHERE j.value = s.name)
+           AND NOT EXISTS (
+             SELECT 1 FROM symbols o
+             WHERE o.file_path = s.file_path AND o.name = s.name AND o.id != s.id
+               AND o.line_start BETWEEN s.line_end AND i.line_number))
      WHERE s.id = ? AND s.kind IN ('const', 'let', 'var')`,
   );
 

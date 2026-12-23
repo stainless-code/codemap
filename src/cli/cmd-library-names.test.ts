@@ -38,6 +38,30 @@ const FILES: Record<string, string> = {
     'const { render } = require("@testing-library/react");',
     "exports.checkOld = function checkOld() { return render(3); };",
   ].join("\n"),
+  "src/old-lines.js": [
+    "const {",
+    "  screen: { deep },",
+    "  screen: render = deep,",
+    "  ...rest",
+    '} = require("@testing-library/react");',
+    "exports.checkLines = function checkLines() { return render(4); };",
+  ].join("\n"),
+  "src/old-member.js": [
+    "const {",
+    "  render,",
+    '} = require("@testing-library/react").pure;',
+    "exports.checkMember = function checkMember() { return render(5); };",
+  ].join("\n"),
+  "src/old-own.js": [
+    "const {",
+    "  leaf,",
+    "} = require('./canvas');",
+    "const {",
+    "  render,",
+    "} = leaf;",
+    'const library = require("@testing-library/react");',
+    "exports.useLeaf = function useLeaf() { return leaf(library, render); };",
+  ].join("\n"),
   "src/unknown.ts": [
     'import { cleanup } from "@testing-library/react";',
     "export function reset() { return cleanup(); }",
@@ -113,7 +137,11 @@ describe.each([
     () => {
       expect(callers("render")).toEqual(["1 draw"]);
       expect(callers("render", "--in", "src/canvas.ts")).toEqual(["1 draw"]);
-      expect(callers("leaf", "--depth", "0")).toEqual(["1 render", "2 draw"]);
+      expect(callers("leaf", "--depth", "0")).toEqual([
+        "1 render",
+        "1 useLeaf",
+        "2 draw",
+      ]);
     },
     LIMIT_MS,
   );
@@ -123,7 +151,9 @@ describe.each([
     () => {
       const all = ["--depth", "0"];
       expect(walk("check", "down", ...all)).toEqual(["1 render", "1 screen"]);
-      expect(walk("checkOld", "down", ...all)).toEqual(["1 render"]);
+      for (const name of ["checkOld", "checkLines", "checkMember"]) {
+        expect(walk(name, "down", ...all), name).toEqual(["1 render"]);
+      }
       expect(walk("draw", "down", ...all)).toEqual(["1 render", "2 leaf"]);
     },
     LIMIT_MS,
@@ -163,6 +193,7 @@ describe.each([
         json<{ path: CallPathHop[] }>("trace", "--from", from, "--to", to).path;
       expect(path("check", "render")).toEqual([]);
       expect(path("check", "leaf")).toEqual([]);
+      expect(path("checkLines", "leaf")).toEqual([]);
       expect(path("draw", "leaf")).toHaveLength(2);
       expect(path("page", "paint")).toHaveLength(1);
       expect(path("reset", "cleanup")).toHaveLength(1);

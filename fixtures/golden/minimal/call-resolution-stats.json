@@ -1,9 +1,9 @@
 [
   {
     "total_calls": 102,
-    "resolved_calls": 52,
+    "resolved_calls": 54,
     "method_calls_deferred": 48,
-    "unresolved_queue": 2,
-    "residual_meta": "2"
+    "unresolved_queue": 0,
+    "residual_meta": "0"
   }
 ]
