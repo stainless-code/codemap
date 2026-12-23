@@ -1224,7 +1224,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 3
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -5928,7 +5928,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5944,7 +5944,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
