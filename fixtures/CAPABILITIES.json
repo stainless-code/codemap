@@ -68,7 +68,7 @@
         "src/bench/jsx-synthesis/ChildCard.tsx"
       ],
       "goldenScenarios": [
-        "call-resolution-stats",
+        "index-summary",
         "unresolved-call-sites",
         "calls-method-ping-unresolved",
         "calls-including-heuristic"

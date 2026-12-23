@@ -4,6 +4,9 @@
     "symbols": 162,
     "imports": 33,
     "components": 6,
-    "dependencies": 36
+    "dependencies": 36,
+    "calls": 89,
+    "calls_with_target": 37,
+    "calls_unresolved": 38
   }
 ]

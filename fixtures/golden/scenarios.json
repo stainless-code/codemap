@@ -809,11 +809,6 @@
       "recipe": "shop-symbols"
     },
     {
-      "id": "call-resolution-stats",
-      "prompt": "Call-resolution phase counts on minimal fixture (total, resolved, queue, meta residual)",
-      "recipe": "call-resolution-stats"
-    },
-    {
       "id": "unresolved-call-sites",
       "prompt": "Call sites still in unresolved_calls after phase-2 (relay in complexity-fixture)",
       "recipe": "unresolved-call-sites"
