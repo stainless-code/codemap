@@ -121,6 +121,17 @@ jobs:
       - name: Agent eval harness (probe + live smoke, fixtures/minimal)
         run: bun run test:agent-eval
 
+      # On Linux, Bun brings its own SQLite, and a newer one can refuse a query.
+      - name: Set up the newest Bun we know
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      - name: Golden queries and paths with the newest Bun
+        run: |
+          bun run test:golden
+          bun test src/application/trace-engine.test.ts src/application/recipe-query-plans.test.ts src/cli/cmd-this-calls.test.ts
+
       - name: Fail if the tests left temporary files behind
         if: ${{ !cancelled() }}
         run: |

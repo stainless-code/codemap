@@ -237,41 +237,58 @@ call_step(
       )
     )
 ),
-call_best AS (
+-- The best step from each node, and the best first step under the key ''. Both come
+-- from one read of `call_step`: SQLite 3.54 takes at most 1,000 tables in a query
+-- after it has put every CTE in the places that name it.
+call_best(
+  caller, file, symbol, hops_left, id, next_node, next_file, next_symbol, next_hops,
+  choice
+) AS (
   SELECT
-    *,
+    s.caller,
+    CASE k.is_first WHEN 1 THEN '' ELSE s.file END,
+    CASE k.is_first WHEN 1 THEN 0 ELSE s.symbol END,
+    CASE k.is_first WHEN 1 THEN -1 ELSE s.hops_left END,
+    s.id, s.next_node, s.next_file, s.next_symbol, s.hops_left - 1,
     ROW_NUMBER() OVER (
-      PARTITION BY caller, file, symbol, hops_left
-      ORDER BY callee, id
-    ) AS choice
-  FROM call_step
-),
--- Forward again, always to the first callee by name that is one hop nearer.
-call_route(hop, call_id, node, file, symbol, hops_left) AS (
-  SELECT *
-  FROM (
-    SELECT 1, s.id, s.next_node, s.next_file, s.next_symbol, s.hops_left - 1
-    FROM call_step s
-    CROSS JOIN params p
-    CROSS JOIN calls c ON c.id = s.id
-    LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-    WHERE s.caller = p."from"
+      PARTITION BY
+        s.caller, k.is_first,
+        CASE k.is_first WHEN 1 THEN '' ELSE s.file END,
+        CASE k.is_first WHEN 1 THEN 0 ELSE s.symbol END,
+        CASE k.is_first WHEN 1 THEN 0 ELSE s.hops_left END
+      ORDER BY s.hops_left, s.callee, s.file, s.id
+    )
+  FROM call_step s
+  CROSS JOIN params p
+  CROSS JOIN (SELECT 0 AS is_first UNION ALL SELECT 1) k
+  WHERE k.is_first = 0
+    OR (
+      s.caller = p."from"
       -- From a name to itself, the call has to stay in the caller's file.
       AND (
         p."from" != p."to"
-        OR c.provenance IS NOT 'creates'
-        AND CASE
-          WHEN r.kind IN ('function', 'class') THEN r.file_path = c.file_path
-          ELSE c.callee_symbol_id IS NOT NULL
-            OR COALESCE(c.callee_resolution_kind, '')
-              NOT IN ('imported', 're-exported', 'library')
-        END
+        OR EXISTS (
+          SELECT 1
+          FROM calls c
+          LEFT JOIN symbols r ON r.id = c.callee_symbol_id
+          WHERE c.id = s.id
+            AND c.provenance IS NOT 'creates'
+            AND CASE
+              WHEN r.kind IN ('function', 'class') THEN r.file_path = c.file_path
+              ELSE c.callee_symbol_id IS NOT NULL
+                OR COALESCE(c.callee_resolution_kind, '')
+                  NOT IN ('imported', 're-exported', 'library')
+            END
+        )
       )
-    ORDER BY s.hops_left ASC, s.callee ASC, s.file ASC, s.id ASC
-    LIMIT 1
-  )
+    )
+),
+-- Forward again, always to the first callee by name that is one hop nearer.
+call_route(hop, call_id, node, file, symbol, hops_left) AS (
+  SELECT 0, NULL, p."from", '', 0, -1
+  FROM params p
   UNION ALL
-  SELECT cr.hop + 1, s.id, s.next_node, s.next_file, s.next_symbol, s.hops_left - 1
+  SELECT cr.hop + 1, s.id, s.next_node, s.next_file, s.next_symbol, s.next_hops
   FROM call_route cr
   JOIN call_best s
     ON s.caller = cr.node
@@ -279,7 +296,7 @@ call_route(hop, call_id, node, file, symbol, hops_left) AS (
    AND s.symbol = cr.symbol
    AND s.hops_left = cr.hops_left
    AND s.choice = 1
-  WHERE cr.hops_left > 0
+  WHERE cr.hops_left != 0
 ),
 from_files AS (
   SELECT DISTINCT s.file_path
@@ -307,7 +324,7 @@ dep_walk(goal, node, hops_left) AS (
   FROM to_files tf
   CROSS JOIN params p
   WHERE p.via_mode = 'dependencies'
-    OR (p.via_mode = 'all' AND NOT EXISTS (SELECT 1 FROM call_route))
+    OR (p.via_mode = 'all' AND NOT EXISTS (SELECT 1 FROM call_route WHERE hop = 1))
   UNION
   SELECT dw.goal, d.from_path, dw.hops_left + 1
   FROM dep_walk dw
