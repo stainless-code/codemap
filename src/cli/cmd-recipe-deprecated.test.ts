@@ -163,6 +163,12 @@ export function read() {
 
 export { OLD_LIMIT } from "./old";
 `,
+  "src/wrapped.ts": `import * as old from "./old";
+
+declare function wrap(value: unknown): { countdown(): number };
+
+export const near = [wrap(old).countdown(), old?.OLD_LIMIT];
+`,
   "src/outside.ts": `import { gone, partly } from "@elsewhere/old";
 
 gone();
@@ -182,7 +188,7 @@ beforeAll(() => {
 describe("deprecated-symbols", () => {
   it("counts every kind of use, most used first, and says when it cannot", () => {
     expect(rows().map((r) => [r.name, r.kind, r.uses, r.reason])).toEqual([
-      ["OLD_LIMIT", "const", 3, "used"],
+      ["OLD_LIMIT", "const", 4, "used"],
       ["Old", "function", 2, "used"],
       ["Merged", "interface", 1, "used"],
       ["OldShape", "type", 1, "used"],
@@ -205,7 +211,7 @@ describe("deprecated-symbols", () => {
       file_path: "src/old.tsx",
       line_start: 10,
       defined_in: "src/old.tsx:10",
-      files: 3,
+      files: 4,
       first_use: "src/app.tsx:5",
       used_in: null,
       component: null,
@@ -224,6 +230,7 @@ describe("deprecated-symbols", () => {
       ["OLD_LIMIT", "src/app.tsx:5", "App", "App"],
       ["OLD_LIMIT", "src/ns.ts:4", "read", null],
       ["OLD_LIMIT", "src/old.tsx:12", null, null],
+      ["OLD_LIMIT", "src/wrapped.ts:5", null, null],
       ["Old", "src/app.tsx:9", "App", "App"],
       ["Old", "src/app.tsx:10", "App", "App"],
       ["Merged", "src/merged.ts:10", null, null],
