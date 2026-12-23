@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 
 import ts from "typescript";
 
@@ -86,9 +86,10 @@ function included(config: Config, base: Config = {}) {
     undefined,
     path,
   );
+  const found = new Set(fileNames.map(normalize));
   const reader = createTsconfigReader(NEAREST_TSCONFIG);
   return {
-    typescript: FILES.filter((file) => fileNames.includes(join(root, file))),
+    typescript: FILES.filter((file) => found.has(join(root, file))),
     codemap: FILES.filter(
       (file) => reader.conditionsFor(join(root, file))[0] === "in",
     ),
