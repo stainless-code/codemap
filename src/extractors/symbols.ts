@@ -253,6 +253,7 @@ function registerSymbolHandlers(
   ): number {
     const symbolIndex = symbols.length;
     symbols.push(symbol);
+    complexity.markArrowSymbol(value, symbolIndex);
     ctx.claimedScopeNodes.add(value);
     ctx.namedFunctions.set(value, {
       name: symbol.name,
@@ -276,7 +277,7 @@ function registerSymbolHandlers(
     // The name can stand below the start: `registry\n  .save = () => {}`.
     const lineStart = offsetToLine(lineMap, key.start);
     const lineEnd = offsetToLine(lineMap, node.end);
-    const symbolIndex = addMember(value, memberKind, {
+    addMember(value, memberKind, {
       file_path: relPath,
       name,
       kind: memberKind,
@@ -295,7 +296,6 @@ function registerSymbolHandlers(
       param_count: value.params?.length ?? 0,
       ...functionShapeColumns(value),
     });
-    complexity.markArrowSymbol(value, symbolIndex);
   }
 
   function collectModuleSignatures(program: Program) {
@@ -881,6 +881,7 @@ function extractClassMembers(
       const symbol = classFieldRow(ctx, jsDocComments, m, name, className);
       symbol.scope_local_id = classScopeLocalId;
       if (!m.computed && isFunctionInit(m.value)) {
+        complexity.markArrowSymbol(m.value, out.length);
         namedFunctions.set(m.value, {
           name,
           lineStart: symbol.line_start,
@@ -910,7 +911,7 @@ function classFieldRow(
   const annotation = field.typeAnnotation?.typeAnnotation;
   const type = annotation ? stringifyTypeNode(annotation) : null;
   const lineStart = offsetToLine(lineMap, field.start);
-  return {
+  const row: SymbolRow = {
     file_path: relPath,
     name,
     kind: "property",
@@ -925,6 +926,17 @@ function classFieldRow(
     parent_name: parentName,
     visibility: null,
     ...nameTokenColumns(keyToken(field.key), lineStart, lineMap),
+  };
+  const fn =
+    field.computed && field.key.type !== "Literal" ? null : field.value;
+  if (!isFunctionInit(fn)) return row;
+  return {
+    ...row,
+    kind: "method",
+    signature: `${prefix}${fn.async ? "async " : ""}${buildFunctionSignature(name, fn)}`,
+    body_line_count: row.line_end - lineStart + 1,
+    param_count: fn.params?.length ?? 0,
+    ...functionShapeColumns(fn),
   };
 }
 
