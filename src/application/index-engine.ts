@@ -85,6 +85,7 @@ import {
   rebuildBindings,
   resolveBindings,
 } from "./bindings-engine";
+import { isBundledFile } from "./bundled-files";
 import { resolveCalls } from "./call-resolver";
 import { synthesizeCallbackCalls } from "./callback-synthesis";
 import {
@@ -276,7 +277,11 @@ function sharedFolderIsLinked(root: string, files: readonly string[]): boolean {
 export function collectFiles({
   config,
   fromArchive,
-}: Pick<IndexContext, "config" | "fromArchive">): string[] {
+  bundled,
+}: Pick<IndexContext, "config" | "fromArchive"> & {
+  /** Filled with the files left out as bundled or minified. */
+  bundled?: string[];
+}): string[] {
   const { root, include, excludeDirNames } = config;
   const gitFiles = fromArchive ? undefined : listGitFiles(root);
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
@@ -290,7 +295,12 @@ export function collectFiles({
   const files = matches.filter(
     (path) => !isPathExcluded(path, excludeDirNames),
   );
-  return [...new Set(keepGitFiles(root, files, gitFiles))].sort();
+  const kept = new Set<string>();
+  for (const path of new Set(keepGitFiles(root, files, gitFiles))) {
+    if (isBundledFile(config, path)) bundled?.push(path);
+    else kept.add(path);
+  }
+  return [...kept].sort();
 }
 
 /** The `paths` in {@link listGitFiles}; all of them outside a Git work tree. */
@@ -322,7 +332,11 @@ export function keepIncludedFiles(
   const { root, include } = config;
   const isIncluded = extensionMatcher(include);
   if (isIncluded !== undefined) {
-    return keepGitFiles(root, paths.filter(isIncluded), listGitFiles(root));
+    return keepGitFiles(
+      root,
+      paths.filter(isIncluded),
+      listGitFiles(root),
+    ).filter((path) => !isBundledFile(config, path));
   }
   const all = new Set(collectFiles({ config }));
   return normalizeTargets(root, paths).filter((path) => all.has(path));
@@ -405,7 +419,8 @@ function findNewFiles(
       !indexed.has(path) &&
       isIncluded(path) &&
       !isPathExcluded(path, excludeDirNames) &&
-      indexablePathStat(root, path, safeDirs)?.isFile() === true,
+      indexablePathStat(root, path, safeDirs)?.isFile() === true &&
+      !isBundledFile(config, path),
   );
 }
 
@@ -596,7 +611,10 @@ export function getChangedFiles(
 
     for (const f of candidates) {
       if (ignored.has(f)) continue;
-      if (snapshotPaths === undefined && statSafe(f) === null) {
+      if (
+        (snapshotPaths === undefined && statSafe(f) === null) ||
+        isBundledFile(resolved, f)
+      ) {
         deleted.add(f);
         continue;
       }
@@ -1142,7 +1160,10 @@ export async function indexFiles(
   if (!fullRebuild) {
     const safeDirs = new Set<string>();
     for (const path of filePaths) {
-      if (isIndexableProjectPath(root, path, safeDirs))
+      if (
+        isIndexableProjectPath(root, path, safeDirs) &&
+        !isBundledFile(config, path)
+      )
         safeFilePaths.push(path);
       else rejectedFilePaths.push(path);
     }

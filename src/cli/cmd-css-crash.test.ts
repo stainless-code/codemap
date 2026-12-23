@@ -24,7 +24,7 @@ type Files = Record<string, string>;
 const crashes: Files = {
   "minify.css":
     ".x{grid-template-rows:1px;grid-template-columns:2px;grid-template-areas:}",
-  "nesting.css": "@media x{".repeat(20_000) + "}".repeat(20_000),
+  "nesting.css": "@media x{\n".repeat(20_000) + "}".repeat(20_000),
 };
 const crashRows = Object.keys(crashes).map((file_path) => ({
   file_path,
@@ -32,7 +32,7 @@ const crashRows = Object.keys(crashes).map((file_path) => ({
 }));
 /** The parser compares each block with all earlier ones: 30,000 take minutes. */
 const mediaBlocks = (count: number) =>
-  "@media (width>1px){a{b:c}}".repeat(count);
+  "@media (width>1px){a{b:c}}\n".repeat(count);
 const errorsSql = "SELECT file_path, message FROM parse_errors ORDER BY 1";
 
 function fillers(count: number, content = (i: number) => `.f${i} {}\n`): Files {
