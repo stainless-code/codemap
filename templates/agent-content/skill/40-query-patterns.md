@@ -267,7 +267,7 @@ SELECT cycle_id, kind, path FROM module_cycles WHERE kind <> 'type' ORDER BY cyc
 SELECT from_file, from_name, to_file, to_name, hops
 FROM re_export_chains WHERE hops >= 2 ORDER BY hops DESC;
 
--- Coverage of every measured symbol in a file
+-- Coverage of every measured function in a file (<module> = code outside functions)
 SELECT name, hit_statements, total_statements, coverage_pct
 FROM coverage WHERE file_path = 'src/foo.ts'
 ORDER BY coverage_pct ASC NULLS LAST;

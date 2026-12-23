@@ -13,7 +13,7 @@ file_coverage AS (
   SELECT
     file_path,
     AVG(COALESCE(coverage_pct, 0)) AS avg_coverage_pct,
-    COUNT(*) AS measured_symbols
+    COUNT(*) FILTER (WHERE name <> '<module>') AS measured_symbols
   FROM coverage
   GROUP BY file_path
 ),

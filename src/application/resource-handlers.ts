@@ -21,6 +21,7 @@ import {
   assembleSkillTopic,
   listSkillTopics,
 } from "./agent-content";
+import { MODULE_ROW } from "./coverage-engine";
 import { withCompleteIndex } from "./index-guard";
 import { readFreshLookup, withQueryFreshness } from "./query-freshness";
 import {
@@ -416,6 +417,7 @@ function buildFileRollupPayload(
 
   // Coverage roll-up summary (avg + count) plus per-symbol detail.
   const measured = coverage.length;
+  const measuredSymbols = coverage.filter((c) => c.name !== MODULE_ROW).length;
   const avg =
     measured === 0
       ? null
@@ -435,7 +437,7 @@ function buildFileRollupPayload(
       measured === 0
         ? null
         : {
-            measured_symbols: measured,
+            measured_symbols: measuredSymbols,
             avg_coverage_pct: avg,
             per_symbol: coverage,
           },
