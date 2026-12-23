@@ -46,14 +46,16 @@ signature. One-step lookup that beats composing
 
 Lookup tiers:
   Fast (equality index) — positional <name>, or \`name:<Token>\` with no
-  wildcards (% / _) and no other query fields (same rows as exact <name>).
-  Slow (broader scan) — \`name:%pat%\` substring LIKE, multi-field query,
+  % wildcard and no other query fields (same rows as exact <name>).
+  Slow (broader scan) — \`name:\` with % as wildcard, multi-field query,
   free-text tokens (name LIKE or source_fts when --with-fts / fts5: true).
 
 Field-qualified search (--query):
   kind:<kind>        Exact symbols.kind (function, class, const, …).
-  name:<pattern>     Case-sensitive; equality when pattern has no wildcards,
-                     otherwise substring LIKE on symbols.name.
+  name:<pattern>     Case-sensitive. % stands for any characters: Auth% starts
+                     with, %Auth ends with. Without %: the exact name when it
+                     is the only field, else any name that contains it. _ is
+                     an ordinary character.
   path:<path>        File scope — directory prefix or exact file path.
   in:<glob>          SQLite GLOB on file_path (e.g. in:src/**/*.ts).
   Free text          Unqualified tokens → slow tier (name LIKE or source_fts).

@@ -47,7 +47,7 @@ export function buildSymbolSearchSql(
 
   for (const pattern of opts.parsed.namePatterns) {
     clauses.push(`${nameColumn} LIKE ? ESCAPE '\\'`);
-    params.push(`%${escapeLikeLiteral(pattern)}%`);
+    params.push(namePatternToLike(pattern));
   }
 
   if (!useFts) {
@@ -82,6 +82,13 @@ export function buildSymbolSearchSql(
                ORDER BY ${orderColumn} ASC, ${lineColumn} ASC`;
 
   return { sql, params };
+}
+
+/** `%` is the caller's wildcard. Without one, the pattern matches anywhere. */
+function namePatternToLike(pattern: string): string {
+  return pattern.includes("%")
+    ? pattern.split("%").map(escapeLikeLiteral).join("%")
+    : `%${escapeLikeLiteral(pattern)}%`;
 }
 
 /** Run a field-qualified search and return symbol rows. */
