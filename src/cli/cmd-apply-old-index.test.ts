@@ -17,6 +17,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { createMcpServer } from "../application/mcp-server";
 import { resolveCodemapConfig } from "../config";
+import { SCHEMA_VERSION } from "../db";
 import { configureResolver } from "../resolver";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
@@ -159,7 +160,7 @@ describe("apply and rename on an older index", () => {
     const result = await runCli(root, applyDryRun);
     expect(result.exitCode, result.err).toBe(0);
     expectDryRunPayload(result.out);
-    expect(schemaVersion(root)).toBe("41");
+    expect(schemaVersion(root)).toBe(String(SCHEMA_VERSION));
     expectSourcesUnchanged(root);
   });
 
@@ -239,7 +240,7 @@ describe("apply and rename on an older index", () => {
       expect(result.isError).not.toBe(true);
       const content = result.content as Array<{ text?: string }>;
       expectDryRunPayload(content[0]?.text ?? "");
-      expect(schemaVersion(root)).toBe("41");
+      expect(schemaVersion(root)).toBe(String(SCHEMA_VERSION));
       expectSourcesUnchanged(root);
     } finally {
       await client.close();

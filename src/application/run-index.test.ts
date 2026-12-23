@@ -17,6 +17,7 @@ import {
   createTables,
   getMeta,
   openDb,
+  SCHEMA_VERSION,
   setMeta,
 } from "../db";
 import { hashContent } from "../hash";
@@ -339,7 +340,7 @@ describe("runCodemapIndex", () => {
 
       const rebuilt = openDb();
       try {
-        expect(getMeta(rebuilt, "schema_version")).toBe("41");
+        expect(getMeta(rebuilt, "schema_version")).toBe(String(SCHEMA_VERSION));
         expect(
           rebuilt.query("SELECT path FROM files ORDER BY path").all(),
         ).toEqual([{ path: "a.ts" }, { path: "b.ts" }]);

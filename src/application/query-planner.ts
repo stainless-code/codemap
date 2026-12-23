@@ -2216,7 +2216,7 @@ function candidateHints(targets: readonly string[]): CandidateHints {
   const stems = new Set<string>();
   const directories = new Set<string>();
   for (const target of targets) {
-    const stem = basename(target, extname(target)).toLowerCase();
+    const stem = basename(withoutSourceExtension(target)).toLowerCase();
     if (stem.length > 0) stems.add(stem);
     for (const directory of dirname(target).toLowerCase().split("/")) {
       directories.add(directory);

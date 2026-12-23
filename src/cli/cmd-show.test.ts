@@ -19,6 +19,7 @@ import { join } from "node:path";
 
 import type { SymbolMatch } from "../application/show-engine";
 import { buildShowResult } from "../application/show-engine";
+import { SCHEMA_VERSION } from "../db";
 import { parseShowRest } from "./cmd-show";
 
 const repoRoot = join(import.meta.dir, "..", "..");
@@ -1204,7 +1205,7 @@ declare namespace N {
         db
           .query("SELECT value FROM meta WHERE key = 'schema_version'")
           .values(),
-      ).toEqual([["41"]]);
+      ).toEqual([[String(SCHEMA_VERSION)]]);
     },
   );
 

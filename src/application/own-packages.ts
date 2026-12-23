@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import { rejectUnsafeProjectRelativePath } from "../path-containment";
+import { isDeclarationFile } from "../resolver";
 
 /** An import by package name and the project path it resolves to, if any. */
 export interface NamedImport {
@@ -149,14 +150,15 @@ const BUILD_OUTPUT_SEGMENTS: ReadonlySet<string> = new Set([
 
 /**
  * `true` when a path that an import of an own package resolves to is not its
- * source: it lies outside the package (a `node_modules` copy or link) or in
- * build output (`dist/…`).
+ * source: it lies outside the package (a `node_modules` copy or link), in
+ * build output (`dist/…`), or only declares what another file holds.
  */
 export function ownImportLacksSourceEdge(
   { directory }: OwnPackage,
   resolvedPath: string,
 ): boolean {
   if (!isInFolder(directory, resolvedPath)) return true;
+  if (isDeclarationFile(resolvedPath)) return true;
   const [first = ""] = posix.relative(directory, resolvedPath).split("/");
   return first === "node_modules" || BUILD_OUTPUT_SEGMENTS.has(first);
 }
