@@ -24,7 +24,7 @@ import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { withinIndexWait, withOneIndexWait } from "./server-indexing";
 import type { IndexWait } from "./server-indexing";
-import type { IndexResult } from "./types";
+import type { IndexRefresh } from "./types";
 import {
   awaitSeenChanges,
   drainWatchSync,
@@ -200,7 +200,7 @@ async function refreshAndRead<T>(
 
   const started = performance.now();
   let watchDeadline: number | undefined;
-  let refresh: IndexResult | null = null;
+  let refresh: IndexRefresh | null = null;
   const deferred = Symbol("watcher pending");
   for (;;) {
     if (watcherHasWork()) {

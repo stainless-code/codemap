@@ -28,12 +28,15 @@ import * as workerPool from "../worker-pool";
 import { makeWorktreeReindex, runAuditFromRef } from "./audit-engine";
 import * as bindingsEngine from "./bindings-engine";
 import { upsertCoverageRows } from "./coverage-engine";
+import * as indexEngine from "./index-engine";
 import { computeIndexFreshness } from "./index-freshness";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
+import * as resolutionCoverage from "./resolution-coverage";
 import {
   formatBytes,
   formatDuration,
   formatIndexSummary,
+  refreshStaleIndex,
   runCodemapIndex,
 } from "./run-index";
 import { handleValidate } from "./tool-handlers";
@@ -883,6 +886,30 @@ describe("runCodemapIndex", () => {
         ).toBe(0);
       } finally {
         closeDb(db);
+      }
+    });
+
+    test("an update before an answer counts no rows, and import coverage only after an edit", async () => {
+      writeFileSync(join(projectRoot, "a.ts"), 'import "./gone";\n');
+      commitAll("base");
+      await refreshStaleIndex();
+
+      const countRows = spyOn(indexEngine, "fetchTableStats");
+      const measure = spyOn(resolutionCoverage, "computeResolutionCoverage");
+      try {
+        git(["commit", "--allow-empty", "-m", "next", "--no-gpg-sign"]);
+        const afterCommit = await refreshStaleIndex();
+        expect(afterCommit).toMatchObject({ mode: "incremental", indexed: 0 });
+        expect(afterCommit?.resolution_coverage.unresolved).toBe(1);
+        expect(countRows).not.toHaveBeenCalled();
+        expect(measure).not.toHaveBeenCalled();
+
+        writeFileSync(join(projectRoot, "gone.ts"), "export {};\n");
+        const afterEdit = await refreshStaleIndex();
+        expect(afterEdit?.resolution_coverage.unresolved).toBe(0);
+      } finally {
+        countRows.mockRestore();
+        measure.mockRestore();
       }
     });
 

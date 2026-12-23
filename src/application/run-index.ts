@@ -65,6 +65,7 @@ import { PhaseRecorder, printPerformanceReport } from "./phase-recorder";
 import {
   computeResolutionCoverage,
   persistResolutionCoverage,
+  readResolutionCoverage,
 } from "./resolution-coverage";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import {
@@ -72,7 +73,7 @@ import {
   refreshIndexInChild,
   serverStopSignal,
 } from "./server-indexing";
-import type { IndexResult, IndexTableStats } from "./types";
+import type { IndexRefresh, IndexResult, IndexTableStats } from "./types";
 
 /**
  * Returns `true` when the persisted `meta.fts5_enabled` differs from the
@@ -117,36 +118,6 @@ function detectClonesToggleChange(
     `[clones] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so clone_token_streams covers every file.`,
   );
   return true;
-}
-
-function emptyStats(): IndexTableStats {
-  return {
-    files: 0,
-    symbols: 0,
-    imports: 0,
-    exports: 0,
-    components: 0,
-    dependencies: 0,
-    markers: 0,
-    type_members: 0,
-    type_heritage: 0,
-    calls: 0,
-    css_vars: 0,
-    css_classes: 0,
-    css_keyframes: 0,
-    scopes: 0,
-    references: 0,
-    bindings: 0,
-    import_specifiers: 0,
-    function_params: 0,
-    runtime_markers: 0,
-    test_suites: 0,
-    re_export_chains: 0,
-    module_cycles: 0,
-    dynamic_imports: 0,
-    file_metrics: 0,
-    file_churn: 0,
-  };
 }
 
 function printResolutionCoverage(coverage: ResolutionCoverage): void {
@@ -320,20 +291,23 @@ export async function runCodemapIndex(
           beginPartialCoverage(db, { anchors: [], includeSetFiles });
         }
       }
-      return runCodemapIndexBody(
+      const run = await runCodemapIndexBody(
         db,
-        prior === undefined || prior === "full"
-          ? normalizedOptions
-          : {
-              ...normalizedOptions,
-              partialCoverage: {
-                anchors: [],
-                files: normalizedOptions.files ?? [],
-                includeSetFiles,
-              },
-            },
+        {
+          ...normalizedOptions,
+          countRows: true,
+          partialCoverage:
+            prior === undefined || prior === "full"
+              ? undefined
+              : {
+                  anchors: [],
+                  files: normalizedOptions.files ?? [],
+                  includeSetFiles,
+                },
+        },
         indexContext,
       );
+      return { ...run, stats: run.stats ?? fetchTableStats(db) };
     });
   });
 }
@@ -455,7 +429,7 @@ export function runScopedIndexFiles(options: {
   anchors: readonly string[];
   includeSetFiles: number;
   quiet?: boolean | undefined;
-}): Promise<IndexResult> {
+}): Promise<IndexRefresh> {
   return runExclusiveIndexOperation(() => runScopedIndexFilesLocked(options));
 }
 
@@ -469,7 +443,7 @@ export async function runScopedIndexFilesLocked(options: {
   anchors: readonly string[];
   includeSetFiles: number;
   quiet?: boolean | undefined;
-}): Promise<IndexResult> {
+}): Promise<IndexRefresh> {
   const context = runtimeIndexContext();
   const db = openDb();
   try {
@@ -506,7 +480,7 @@ export async function runScopedIndexFilesLocked(options: {
 }
 
 /** Bring the index up to date, or do nothing when it already is. */
-export function refreshStaleIndex(): Promise<IndexResult | null> {
+export function refreshStaleIndex(): Promise<IndexRefresh | null> {
   // The check and an incremental run are synchronous and would block requests.
   if (isServerIndexing()) return enqueueIndexRun(refreshIndexInChild);
   return runCodemapIndexIfNeeded(
@@ -536,7 +510,7 @@ export function runCodemapIndexIfNeeded<T>(
     db: CodemapDatabase,
     context: IndexContext,
   ) => IndexCheck | Promise<IndexCheck>,
-  read: (result: IndexResult | null) => T | Promise<T>,
+  read: (result: IndexRefresh | null) => T | Promise<T>,
   lockWaitMs?: number,
 ): Promise<T> {
   return enqueueIndexRun(async () => {
@@ -549,7 +523,7 @@ export function runCodemapIndexIfNeeded<T>(
       // instead of reading or indexing a database this seam does not own.
       throw new Error(EPHEMERAL_NOT_BUILT_MESSAGE);
     }
-    let result: IndexResult | null = null;
+    let result: IndexRefresh | null = null;
     let useChild = isServerIndexing();
     for (;;) {
       const release = await waitForIndexLock(
@@ -622,7 +596,11 @@ function endIndexRebuild(
   db.run("PRAGMA foreign_keys = ON");
 }
 
+type IndexRun = IndexRefresh & { stats?: IndexTableStats };
+
 interface IndexBodyOptions extends RunIndexOptions {
+  /** Count the rows of every table, which takes a second in a large index. */
+  countRows?: boolean | undefined;
   /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
   /** What the check before this run read, under the same lock. */
@@ -635,7 +613,7 @@ async function runCodemapIndexBody(
   db: CodemapDatabase,
   options: IndexBodyOptions,
   context: IndexContext,
-): Promise<IndexResult> {
+): Promise<IndexRun> {
   const phases = options.performance ? new PhaseRecorder() : undefined;
   try {
     return await refreshIndexTables(db, options, context, phases);
@@ -670,7 +648,7 @@ async function refreshIndexTables(
   options: IndexBodyOptions,
   given: IndexContext,
   phases?: PhaseRecorder,
-): Promise<IndexResult> {
+): Promise<IndexRun> {
   const quiet = options.quiet ?? false;
   const startedAt = performance.now();
   const { snapshot } = options;
@@ -734,7 +712,7 @@ async function refreshIndexTables(
   // reconciler runs in `finally` because a full rebuild calls `dropAll` inside
   // `indexFiles`, which wipes both (config-derived); reconciling AFTER the index
   // pipeline returns survives that drop on every code path.
-  let result: Omit<IndexResult, "resolution_coverage">;
+  let result: Omit<IndexRefresh, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
@@ -782,7 +760,6 @@ async function refreshIndexTables(
         indexed: run.indexed,
         skipped: run.skipped,
         elapsedMs: run.elapsedMs,
-        stats: run.stats,
       };
     } else if (mode === "files") {
       const targetFiles = options.files ?? [];
@@ -795,7 +772,6 @@ async function refreshIndexTables(
           indexed: 0,
           skipped: 0,
           elapsedMs: 0,
-          stats: emptyStats(),
           idle: true,
         };
       } else {
@@ -813,7 +789,6 @@ async function refreshIndexTables(
           indexed: run.indexed,
           skipped: run.skipped,
           elapsedMs: run.elapsedMs,
-          stats: run.stats,
         };
       }
     } else {
@@ -877,7 +852,6 @@ async function refreshIndexTables(
             indexed: run.indexed,
             skipped: run.skipped,
             elapsedMs: run.elapsedMs,
-            stats: run.stats,
             ...(diff.changed.length === 0 ? { idle: true } : {}),
           };
         } else {
@@ -889,7 +863,6 @@ async function refreshIndexTables(
             indexed: 0,
             skipped: 0,
             elapsedMs: 0,
-            stats: fetchTableStats(db),
             idle: true,
           };
         }
@@ -921,7 +894,6 @@ async function refreshIndexTables(
           indexed: run.indexed,
           skipped: run.skipped,
           elapsedMs: run.elapsedMs,
-          stats: run.stats,
         };
       }
     }
@@ -960,9 +932,15 @@ async function refreshIndexTables(
     churnCurrent = churn.ok || (head === "" && config.churn.file === null);
   }
   phases?.enter("stats");
-  const resolutionCoverage = computeResolutionCoverage(db, config);
+  // Without a changed file the stored coverage still holds: another manifest or
+  // tsconfig makes a full run. An explicit run looks for installed packages too.
+  const hasSameImports =
+    snapshot !== undefined && isWholeTree && churnMode === "idle";
+  const resolutionCoverage = hasSameImports
+    ? readResolutionCoverage(db, config)
+    : computeResolutionCoverage(db, config);
   persistResolutionCoverage(db, resolutionCoverage);
-  const stats = fetchTableStats(db);
+  const stats = options.countRows ? fetchTableStats(db) : undefined;
   phases?.enter("other");
   db.transaction(() => {
     // A targeted run cannot certify discovery or extraction of legacy rows.
@@ -1005,7 +983,7 @@ async function refreshIndexTables(
     printResolutionCoverage(resolutionCoverage);
   }
   // Deletion-only runs are idle for churn but still changed the index.
-  if (!quiet && (result.idle !== true || deletedCount > 0)) {
+  if (!quiet && stats && (result.idle !== true || deletedCount > 0)) {
     if (performanceReport) printPerformanceReport(performanceReport);
     console.log(
       `  ${formatIndexSummary({
@@ -1021,7 +999,7 @@ async function refreshIndexTables(
   }
   return {
     ...result,
-    stats,
+    ...(stats && { stats }),
     resolution_coverage: resolutionCoverage,
   };
 }
