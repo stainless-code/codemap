@@ -134,7 +134,6 @@ describe("symbol recipes on a project without an index", () => {
   it.each([
     ["find-symbol-definitions", "name=ProductCard"],
     ["find-references", "name=ProductCard"],
-    ["find-write-sites", "name=perms"],
     ["find-call-sites", "callee=createClient"],
     ["find-export-sites", "name=ProductCard"],
     ["find-import-sites", "imported_name=ProductCard"],

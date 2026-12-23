@@ -403,7 +403,6 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-jsx-usages",
   "find-references",
   "find-symbol-definitions",
-  "find-write-sites",
 ]);
 
 /** A project recipe has its own SQL, also when it reuses a bundled id. */

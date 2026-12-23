@@ -438,10 +438,10 @@
       "params": { "name": "ProductCard" }
     },
     {
-      "id": "find-write-sites",
-      "prompt": "Parametrised recipe: every WRITE to `perms` per R.13 (assignments, declarations, compound updates)",
-      "recipe": "find-write-sites",
-      "params": { "name": "perms" }
+      "id": "find-references-writes-only",
+      "prompt": "Parametrised recipe: every WRITE to `helper` per R.13 (`exports.helper = …`, no reads)",
+      "recipe": "find-references",
+      "params": { "name": "helper", "writes_only": true }
     },
     {
       "id": "find-symbol-references",

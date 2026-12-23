@@ -86,7 +86,7 @@ A recipe whose `plan_scope` walks a graph needs the persisted edges: without a u
 
 ### Answers without a full index
 
-On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-symbol-definitions`, `find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`, `find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and `deprecated-usages`.
+On a project that has no index yet, these recipes index only the files that contain the name, and return the same rows as after a full index: `find-symbol-definitions`, `find-references`, `find-call-sites`, `find-export-sites`, `find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and `deprecated-usages`.
 
 ```bash
 codemap query --json --recipe find-symbol-definitions --params name=usePermissions
@@ -105,7 +105,7 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `find-symbol-definitions`  | Exact-name definitions (`WHERE name = ?` — same tier as `codemap show`) |
 | `find-symbol-by-kind`      | Symbols by `kind` + `name_pattern` (`LIKE`)                             |
 | `find-symbol-references`   | Binding-resolved references to a definition (name + defining file)      |
-| `find-references`          | Every identifier use matching a name (write flag + enclosing scope)     |
+| `find-references`          | Every identifier use matching a name; `writes_only=true` lists only the writes |
 | `find-call-sites`          | Parse-resolved call sites of a named function (AST provenance only)     |
 | `find-export-sites`        | Direct exports and re-exports of a named binding                        |
 | `find-import-sites`        | Import sites of a named binding across files                            |
@@ -114,7 +114,6 @@ The next name adds its files to the same index. The first recipe that needs the 
 | `find-decorator-usage`     | Decorator sites linked to decorated symbols when resolvable             |
 | `find-async-functions`     | Async functions with stringified return type                            |
 | `find-throws-jsdoc`        | Structured `@throws` tags from JSDoc                                    |
-| `find-write-sites`         | Writes to an identifier (assignments, mutations, declarations)          |
 | `find-re-exported-bindings` | Identifier refs resolved via a re-export chain                          |
 | `find-dynamic-imports`     | Dynamic `import()` sites (literal specs may resolve to a path)          |
 | `markers-by-kind`          | Marker counts by kind (`TODO`, `FIXME`, …)                              |

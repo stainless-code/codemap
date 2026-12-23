@@ -227,7 +227,7 @@ GROUP BY prefix ORDER BY count DESC;
 SELECT file_path, line_start, column_start, kind, is_write
 FROM "references" WHERE name = 'fetchUser';
 
--- Only the write-sites of a name (assignment / update / declaration-with-init)
+-- Only the writes of a name, also as a property (assignment / update / delete / declaration-with-init / loop variable)
 SELECT file_path, line_start FROM "references"
 WHERE name = 'currentUser' AND is_write = 1;
 
