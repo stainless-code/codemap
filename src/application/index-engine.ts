@@ -131,6 +131,7 @@ import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
 import type { RecipeAction } from "./recipes-loader";
+import { haveTestGlobalsChanged } from "./test-globals";
 import type { IndexRunStats, IndexTableStats } from "./types";
 
 export interface IndexContext {
@@ -1506,9 +1507,10 @@ export async function indexFiles(
     ];
   }
 
-  if (fullRebuild || (callResolveScope && callResolveScope.length > 0)) {
+  const resolvesAllCalls = fullRebuild || haveTestGlobalsChanged(db);
+  if (resolvesAllCalls || (callResolveScope && callResolveScope.length > 0)) {
     phases?.enter("calls");
-    const callScopePaths = callResolveScope ? callResolveScope : undefined;
+    const callScopePaths = resolvesAllCalls ? undefined : callResolveScope;
     runCallResolveAndSynthesis(
       db,
       callScopePaths,

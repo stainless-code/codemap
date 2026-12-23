@@ -24,6 +24,7 @@ import type { BindingIndexContext } from "./bindings-engine";
 import { createMemberCalls } from "./member-calls";
 import type { MemberCalls } from "./member-calls";
 import { createExternalImportCheck } from "./resolution-coverage";
+import { createTestGlobalCheck } from "./test-globals";
 
 export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
 
@@ -331,6 +332,7 @@ function resolveOneCall(
   memberCalls: MemberCalls,
   moduleNames: ModuleNames,
   isLibraryName: LibraryNames,
+  isTestGlobal: ReturnType<typeof createTestGlobalCheck>,
 ): CallTarget {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
@@ -420,7 +422,11 @@ function resolveOneCall(
   const assigned = calledModuleExport(ctx, moduleNames, call, result);
   if (assigned) return { symbolId: assigned.id, kind: "imported" };
 
-  if (!isCallResolved(result)) return UNRESOLVED;
+  if (!isCallResolved(result)) {
+    return isTestGlobal(call.file_path, bindingName)
+      ? { symbolId: null, kind: "library" }
+      : UNRESOLVED;
+  }
   const { resolved_symbol_id: symbolId, resolution_kind } = result;
   return {
     symbolId,
@@ -509,6 +515,7 @@ function resolveCallsInTransaction(
   );
   const moduleNames = loadModuleNames(db, filePaths);
   const isLibraryName = createLibraryNames(db, ctx);
+  const isTestGlobal = createTestGlobalCheck(db);
   for (const call of calls) {
     const target = resolveOneCall(
       ctx,
@@ -518,6 +525,7 @@ function resolveCallsInTransaction(
       memberCalls,
       moduleNames,
       isLibraryName,
+      isTestGlobal,
     );
     if (
       target.symbolId !== call.callee_symbol_id ||

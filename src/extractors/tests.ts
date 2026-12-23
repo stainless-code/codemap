@@ -76,6 +76,25 @@ const SKIPPING_ALIASES = new Map<string, TestKind>([
   ["xdescribe", "describe"],
 ]);
 
+/** Names that a test framework offers without an import. */
+export const TEST_GLOBALS: ReadonlySet<string> = new Set([
+  "describe",
+  "it",
+  "test",
+  "suite",
+  "context",
+  ...SKIPPING_ALIASES.keys(),
+  "fdescribe",
+  "fit",
+  "before",
+  "after",
+  "beforeAll",
+  "afterAll",
+  "beforeEach",
+  "afterEach",
+  "expect",
+]);
+
 interface TestCallee {
   kind: TestKind;
   flags: ReadonlySet<Flag>;

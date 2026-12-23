@@ -7,4 +7,5 @@
 - An import of one of your own packages, or a path that can't be resolved, can still lead to your function, so these callers stay.
 - `impact debounce` still lists who calls `debounce` when your project has no function of that name.
 - A bare call of a parameter, such as `routes()`, is no longer listed as a caller of a method or function `routes` elsewhere.
-- In your own SQL, `calls.callee_resolution_kind` has the new value `library` (before: `imported`, or `same-file` for `require`).
+- In a test file, `describe()`, `it()`, `expect()`, `beforeEach()` and the like are calls of the test framework, also without an import. They are no callers of a function of yours with that name, unless the project declares the name for all files, for example in a script file or with `declare global`.
+- In your own SQL, `calls.callee_resolution_kind` has the new value `library` (before: `imported`, `same-file` for `require`, or `unresolved` for test globals).
