@@ -98,7 +98,7 @@ function surfaceRefusalMessage(offenders: readonly string[]): string {
 
 /**
  * Parse `argv` after the global bootstrap: `rest[0]` must be `"query"`.
- * Supports `--json`, `--recipe <id>`, `--recipes-json`, `--print-sql <id>`, and raw SQL (see {@link printQueryCmdHelp}).
+ * Supports `--json`, `--recipe <id>`, `--print-sql <id>`, and raw SQL (see {@link printQueryCmdHelp}).
  */
 /**
  * Output formats `codemap query` can emit. `text` (default) → console.table;
@@ -157,7 +157,6 @@ export function parseQueryRest(rest: string[]):
       /** `--surface <file>`: write the decision surface for this run. */
       surface?: string | undefined;
     }
-  | { kind: "recipesCatalog" }
   | { kind: "printRecipeSql"; id: string }
   | {
       kind: "printPlan";
@@ -174,7 +173,7 @@ export function parseQueryRest(rest: string[]):
     return {
       kind: "error",
       message:
-        'codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] "<SQL>" | codemap query [...] --recipe <id> | codemap query --recipes-json | codemap query --print-sql <id>\nRun codemap query --help for more.',
+        'codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] "<SQL>" | codemap query [...] --recipe <id> | codemap query --print-sql <id>\nRun codemap query --help for more.',
     };
   }
 
@@ -189,7 +188,6 @@ export function parseQueryRest(rest: string[]):
   let summary = false;
   let changedSince: string | undefined;
   let recipeId: string | undefined;
-  let recipesJson = false;
   let printSqlId: string | undefined;
   let printPlan = false;
   let groupBy: GroupByMode | undefined;
@@ -401,11 +399,6 @@ export function parseQueryRest(rest: string[]):
       i += 2;
       continue;
     }
-    if (a === "--recipes-json") {
-      recipesJson = true;
-      i++;
-      continue;
-    }
     if (a === "--print-sql") {
       const name = rest[i + 1];
       if (name === undefined || name.startsWith("-")) {
@@ -468,11 +461,11 @@ export function parseQueryRest(rest: string[]):
       message: EPHEMERAL_BASELINE_MESSAGE,
     };
   }
-  if (ephemeral && (printPlan || printSqlId !== undefined || recipesJson)) {
+  if (ephemeral && (printPlan || printSqlId !== undefined)) {
     return {
       kind: "error",
       message:
-        "codemap: --ephemeral runs a query against an in-memory index; it does not compose with --print-plan, --print-sql, or --recipes-json (none of them run a query).",
+        "codemap: --ephemeral runs a query against an in-memory index; it does not compose with --print-plan or --print-sql (neither runs a query).",
     };
   }
   if (ephemeral && noAutoIndex !== undefined) {
@@ -482,7 +475,7 @@ export function parseQueryRest(rest: string[]):
   // `--surface` writes its own artifact next to whatever the run prints, so it
   // only composes with flags that leave the row set alone. Everything below
   // would either reshape the rows (--summary / --group-by / baselines) or skip
-  // running a query at all (--print-*, --recipes-json), and --ephemeral
+  // running a query at all (--print-*), and --ephemeral
   // promises to write nothing.
   if (surface !== undefined) {
     const offenders: string[] = [];
@@ -493,7 +486,6 @@ export function parseQueryRest(rest: string[]):
     if (baseline !== undefined) offenders.push("--baseline");
     if (listBaselines) offenders.push("--baselines");
     if (dropBaselineName !== undefined) offenders.push("--drop-baseline");
-    if (recipesJson) offenders.push("--recipes-json");
     if (printSqlId !== undefined) offenders.push("--print-sql");
     if (printPlan) offenders.push("--print-plan");
     if (offenders.length > 0) {
@@ -514,7 +506,6 @@ export function parseQueryRest(rest: string[]):
     }
     if (
       printSqlId !== undefined ||
-      recipesJson ||
       listBaselines ||
       dropBaselineName !== undefined ||
       saveBaseline !== undefined ||
@@ -557,7 +548,6 @@ export function parseQueryRest(rest: string[]):
       groupBy !== undefined ||
       saveBaseline !== undefined ||
       baseline !== undefined ||
-      recipesJson ||
       listBaselines ||
       dropBaselineName !== undefined ||
       printSqlId !== undefined)
@@ -567,28 +557,6 @@ export function parseQueryRest(rest: string[]):
       message:
         "codemap: --with-row-keys requires a flat JSON row result (--json or --format json).",
     };
-  }
-
-  if (recipesJson) {
-    if (
-      recipeId !== undefined ||
-      printSqlId !== undefined ||
-      recipeParams !== undefined
-    ) {
-      return {
-        kind: "error",
-        message:
-          "codemap: --recipes-json cannot be combined with --recipe, --params, or --print-sql.",
-      };
-    }
-    if (i < rest.length) {
-      return {
-        kind: "error",
-        message:
-          "codemap: --recipes-json does not take SQL or extra arguments.",
-      };
-    }
-    return { kind: "recipesCatalog" };
   }
 
   if (listBaselines) {
@@ -754,7 +722,7 @@ export function parseQueryRest(rest: string[]):
     return {
       kind: "error",
       message:
-        'codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>" | codemap query [...] --recipe <id> | codemap query --recipes-json | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>',
+        'codemap: missing SQL or recipe. Usage: codemap query [--json | --format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>" | codemap query [...] --recipe <id> | codemap query --print-sql <id> | codemap query --baselines | codemap query --drop-baseline <name>',
     };
   }
   if (recipeParams !== undefined) {
@@ -892,7 +860,6 @@ export function printRecipeSqlToStdout(id: string): boolean {
 export function printQueryCmdHelp(): void {
   console.log(`Usage: codemap query [--json] [--format <fmt>] [--summary] [--changed-since <ref>] [--group-by <mode>] [--ephemeral] [--surface <file>] [--save-baseline[=<name>] | --baseline[=<name>]] "<SQL>"
        codemap query [...] --recipe <id>   (alias: -r)
-       codemap query --recipes-json
        codemap query --print-sql <id>
        codemap query --recipe <id> [--params <k=v,…>] --print-plan
        codemap query --baselines
@@ -920,7 +887,7 @@ Flags:
                           indexes the whole project in memory. Reports the work on
                           stderr. Does not compose with --no-auto-index,
                           --save-baseline, --baseline, --baselines, --drop-baseline,
-                          --print-plan, --print-sql, or --recipes-json.
+                          --print-plan, or --print-sql.
   --json                  Alias for --format json. Default success shape: JSON
                           array of row objects (or {"count": N} with --summary,
                           {group_by, groups} with --group-by, baseline diff
@@ -957,8 +924,8 @@ Flags:
                           integer id columns and row_key) plus files.content_hash for every path the
                           row cites. Stdout is unchanged. Composes with --recipe / --params, ad-hoc
                           SQL, --changed-since and every output format; refuses --ephemeral,
-                          --summary, --group-by, the baseline verbs and the --print-* / --recipes-json
-                          inspection flags. Re-running on an unchanged index rewrites the same bytes.
+                          --summary, --group-by, the baseline verbs and the --print-* inspection
+                          flags. Re-running on an unchanged index rewrites the same bytes.
   --summary               Print only the row count (no rows). With --json: {"count": N}. Without: count: N.
                           With --group-by, output collapses to {"group_by": "<mode>", "groups": [{key, count}]}.
                           With --baseline, collapses to {baseline, current_row_count, added: N, removed: N}.
@@ -995,7 +962,6 @@ Flags:
   --params <k=v[,k=v]>    Bind params for a parametrised recipe. May be repeated;
                           last value wins on duplicate keys. Example:
                           --params kind=function,name_pattern=%Query%
-  --recipes-json          Print the full recipe catalog (id, description, sql, source, …) as JSON. No DB.
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
   --print-plan            With --recipe and --params: print the project files a scoped index would
                           need for this run (symbol/file anchors) or "full" (global recipes).
@@ -1005,7 +971,8 @@ Flags:
                           {anchor, mode: "scoped" | "full", files: [...]}. No DB writes.
   --help, -h              Show this help.
 
-Browse recipes with \`codemap recipes\`. Run \`codemap recipes <term>\` to search and see params and examples.
+Browse recipes with \`codemap recipes\`. Run \`codemap recipes <term>\` to search and see params and examples;
+\`codemap recipes --json\` prints the whole catalog (SQL included).
 
 Examples:
   # Ad-hoc SQL
@@ -1045,7 +1012,7 @@ Examples:
   codemap query --drop-baseline pre-refactor                # delete
 
   # Inspect recipes without touching the DB
-  codemap query --recipes-json
+  codemap recipes --json
   codemap query --print-sql fan-out
   codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
   codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan --json

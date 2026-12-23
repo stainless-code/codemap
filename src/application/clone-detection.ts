@@ -34,8 +34,6 @@ import type { CodemapDatabase, CloneGroupRow, CloneInstanceRow } from "../db";
 /** Matching mode. Only `strict` is implemented today (#333 adds the rest). */
 export type CloneMode = "strict" | "renamed" | "loose";
 
-export const CLONE_MODES = ["strict", "renamed", "loose"] as const;
-
 /** Default minimum repeated run, in code tokens (~10–20 source lines). */
 export { DEFAULT_MIN_CLONE_TOKENS };
 

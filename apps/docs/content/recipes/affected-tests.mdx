@@ -120,4 +120,4 @@ Multiple paths for `query_recipe` / recipe params are joined with ASCII RS (char
 
 ## Rows
 
-Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed), and `package_fallback` only from `codemap affected` and only on a test that [a whole package](#packages-that-export-a-build) selects. Catalog: `codemap query --recipes-json`.
+Each test appears once: `test_path`, `impact_depth` (shortest hop count from any changed file; `0` = the test file itself changed), and `package_fallback` only from `codemap affected` and only on a test that [a whole package](#packages-that-export-a-build) selects. Catalog: `codemap recipes --json`.

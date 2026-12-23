@@ -19,7 +19,6 @@ import { join } from "node:path";
 
 import type { SymbolMatch } from "../application/show-engine";
 import { buildShowResult } from "../application/show-engine";
-import { SCHEMA_VERSION } from "../db";
 import { parseShowRest } from "./cmd-show";
 
 const repoRoot = join(import.meta.dir, "..", "..");
@@ -1071,148 +1070,13 @@ declare namespace N {
     ]);
   });
 
-  function useOldScopesConstraint(dbPath: string) {
-    using db = new Database(dbPath);
-    const row = db
-      .query<{ sql: string }, []>(
-        "SELECT sql FROM sqlite_schema WHERE name = 'scopes'",
-      )
-      .get();
-    if (!row) throw new Error("Missing scopes table");
-    // The stored DDL is the CREATE TABLE text, so the replacement has to match
-    // it exactly (`,'namespace'` — no space after the comma). A silent miss
-    // would leave the current constraint and the rebuild check would never
-    // fire, so assert the downgrade reached the intended state.
-    const oldSql = row.sql.replace(",'namespace'", "");
-    if (oldSql === row.sql) {
-      throw new Error(`scopes DDL has no ,'namespace' to drop: ${row.sql}`);
-    }
-    db.run("CREATE TEMP TABLE old_scopes AS SELECT * FROM scopes");
-    db.run("DROP TABLE scopes");
-    db.run(oldSql);
-    db.run("INSERT INTO scopes SELECT * FROM old_scopes");
-    const downgraded = db
-      .query<{ sql: string }, []>(
-        "SELECT sql FROM sqlite_schema WHERE name = 'scopes'",
-      )
-      .get();
-    if (downgraded?.sql.includes("'namespace'")) {
-      throw new Error(`scopes DDL still accepts namespace: ${downgraded.sql}`);
-    }
-    expect(() =>
-      db.run(
-        "INSERT INTO scopes (file_path, local_id, kind, parent_local_id, line_start, line_end, owner_symbol_name) VALUES ('nope.ts', 1, 'namespace', 0, 1, 1, 'N')",
-      ),
-    ).toThrow();
-  }
-
-  function dropHeritageScopeColumn(dbPath: string) {
-    using db = new Database(dbPath);
-    db.run("ALTER TABLE type_heritage DROP COLUMN child_scope_local_id");
-    // `ALTER TABLE … DROP COLUMN` fails when an index, constraint, trigger or
-    // view still names the column; the pragma proves it is gone.
-    expect(
-      db
-        .query("SELECT name FROM pragma_table_info('type_heritage')")
-        .values()
-        .flat(),
-    ).not.toContain("child_scope_local_id");
-  }
-
-  it.each([
-    { mode: "--full", args: ["--full"] },
-    { mode: "--files", args: ["--files", "src/namespace.ts"] },
-  ])(
-    "rebuilds a v41 index whose heritage table lacks the scope column once via $mode",
-    async ({ args }) => {
-      const dbPath = join(projectRoot, ".codemap/index.db");
-      const env = { CODEMAP_ROOT: projectRoot };
-      writeFileSync(
-        join(projectRoot, "src", "namespace.ts"),
-        "export namespace API { export class Base {} }\n",
-      );
-      writeFileSync(
-        join(projectRoot, "src", "consumer.ts"),
-        'import { API } from "./namespace";\nexport class Child extends API.Base {}\n',
-      );
-      expect((await runCli(["--full"], env)).exitCode).toBe(0);
-      dropHeritageScopeColumn(dbPath);
-
-      // `--files` reaches the heritage SQL only after this same-version rebuild:
-      // the missing column is a schema change, not a resolution input.
-      const rebuilt = await runCli(args, env);
-      expect(rebuilt.exitCode).toBe(0);
-      expect(rebuilt.err).toContain("rebuilding");
-
-      // The first `--files` run must already leave the consumer resolved: a
-      // later pass over `consumer.ts` could repair it, so assert the target
-      // (name, kind and file — not just the provider path) before that run.
-      const target = () => {
-        using db = new Database(dbPath, { readonly: true });
-        expect(
-          db
-            .query("SELECT name FROM pragma_table_info('type_heritage')")
-            .values()
-            .flat(),
-        ).toContain("child_scope_local_id");
-        return db
-          .query(`
-          SELECT h.resolution_kind, h.base_file_path, s.name, s.kind, s.file_path
-          FROM type_heritage h
-          LEFT JOIN symbols s ON s.id = h.base_symbol_id
-          WHERE h.child_name = 'Child'
-        `)
-          .values();
-      };
-      expect(target()).toEqual([
-        ["imported", "src/namespace.ts", "Base", "class", "src/namespace.ts"],
-      ]);
-
-      const next = await runCli(["--files", "src/consumer.ts"], env);
-      expect(next.exitCode).toBe(0);
-      expect(next.err).not.toContain("rebuilding");
-      // The second run rebuilds nothing, so the target is the first run's.
-      expect(target()).toEqual([
-        ["imported", "src/namespace.ts", "Base", "class", "src/namespace.ts"],
-      ]);
-    },
-  );
-
-  it.each([
-    { mode: "--full", args: ["--full"] },
-    { mode: "--files", args: ["--files", "src/namespace.ts"] },
-  ])(
-    "rebuilds a v41 index with the old scopes constraint once via $mode",
-    async ({ args }) => {
-      const dbPath = join(projectRoot, ".codemap/index.db");
-      const env = { CODEMAP_ROOT: projectRoot };
-      writeFileSync(
-        join(projectRoot, "src", "namespace.ts"),
-        "namespace Outer {}",
-      );
-      useOldScopesConstraint(dbPath);
-      const rebuilt = await runCli(args, env);
-      expect(rebuilt.exitCode).toBe(0);
-      expect(rebuilt.err).toContain("rebuilding");
-      const next = await runCli(["--files", "src/namespace.ts"], env);
-      expect(next.exitCode).toBe(0);
-      expect(next.err).not.toContain("rebuilding");
-      using db = new Database(dbPath, { readonly: true });
-      expect(
-        db.query("SELECT name FROM symbols ORDER BY name").values(),
-      ).toEqual([["Outer"], ["entryFn"]]);
-      expect(
-        db
-          .query("SELECT value FROM meta WHERE key = 'schema_version'")
-          .values(),
-      ).toEqual([[String(SCHEMA_VERSION)]]);
-    },
-  );
-
-  it("refuses churn ingestion on an older v41 index and preserves its data", async () => {
+  it("refuses churn ingestion on an older index and preserves its data", async () => {
     const dbPath = join(projectRoot, ".codemap/index.db");
     writeFileSync(join(projectRoot, "churn.json"), "[]");
-    useOldScopesConstraint(dbPath);
+    {
+      using db = new Database(dbPath);
+      db.run("UPDATE meta SET value = '41' WHERE key = 'schema_version'");
+    }
 
     // Snapshot before the command from its own connection: keeping this
     // handle open would keep reading the replaced inode after a rebuild.

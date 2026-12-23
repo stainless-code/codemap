@@ -189,7 +189,7 @@ describe("runCodemapIndex", () => {
     }
   });
 
-  test("ingest-churn refuses an older v41 index and preserves indexed files", async () => {
+  test("ingest-churn refuses an older index and preserves indexed files", async () => {
     const root = tempDir("codemap-old-churn-index-");
     try {
       writeFileSync(join(root, "source.ts"), "export const value = 1;");
@@ -199,8 +199,7 @@ describe("runCodemapIndex", () => {
       const db = openDb();
       try {
         await runCodemapIndex(db, { mode: "full", quiet: true });
-        db.run("ALTER TABLE import_specifiers DROP COLUMN imported_column");
-        db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line");
+        setMeta(db, "schema_version", "41");
 
         const ingest = Bun.spawnSync([
           process.execPath,
@@ -269,7 +268,6 @@ describe("runCodemapIndex", () => {
       expect(JSON.parse(ingest.stdout.toString())).toMatchObject({
         ingested: 1,
         preserved_unindexed: 0,
-        skipped_unindexed: 0,
         shadowed: 0,
       });
 
@@ -373,7 +371,7 @@ describe("runCodemapIndex", () => {
       const db = openCodemapDatabase(":memory:");
       try {
         createSchema(db);
-        db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line");
+        setMeta(db, "schema_version", "41");
         const run = spyOn(db, "run");
         const result = await runCodemapIndex(db, {
           mode: "files",
@@ -1176,11 +1174,6 @@ describe("runCodemapIndex", () => {
   describe("ingested user data survives rebuilds (#380)", () => {
     const rebuildTriggers = [
       {
-        name: "same-version schemaNeedsRebuild + --files",
-        arm: (db: CodemapDatabase) => db.run("DROP TABLE evented_calls"),
-        options: { mode: "files" as const, files: ["b.ts"] },
-      },
-      {
         name: "SCHEMA_VERSION mismatch + --files",
         arm: (db: CodemapDatabase) => setMeta(db, "schema_version", "40"),
         options: { mode: "files" as const, files: ["b.ts"] },
@@ -1308,7 +1301,7 @@ describe("runCodemapIndex", () => {
           // Config key removed: the pass now has no derived source, but these
           // rows were never the user's — they must not become user data.
           initCodemap(resolveCodemapConfig(root, {}));
-          db.run("DROP TABLE evented_calls");
+          setMeta(db, "schema_version", "41");
           await runCodemapIndex(db, {
             mode: "files",
             files: ["b.ts"],
@@ -1374,7 +1367,7 @@ describe("runCodemapIndex", () => {
               .get(),
           ).toEqual({ commit_count: 42, source: "manual" });
 
-          db.run("DROP TABLE evented_calls");
+          setMeta(db, "schema_version", "41");
           await runCodemapIndex(db, {
             mode: "files",
             files: ["a.ts"],
@@ -1409,11 +1402,6 @@ describe("runCodemapIndex", () => {
     });
 
     const oldIndexRuns = [
-      {
-        name: "same-version schemaNeedsRebuild",
-        arm: (db: CodemapDatabase) => db.run("DROP TABLE evented_calls"),
-        options: { mode: "files" as const, files: ["a.ts"] },
-      },
       {
         name: "SCHEMA_VERSION mismatch",
         arm: (db: CodemapDatabase) => setMeta(db, "schema_version", "40"),

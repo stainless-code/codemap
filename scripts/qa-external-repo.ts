@@ -41,13 +41,12 @@ function parseArgs(argv: string[]) {
 }
 
 function resolveExternalRoot(cliRoot: string | undefined): string {
-  const raw =
-    cliRoot ?? process.env.CODEMAP_ROOT ?? process.env.CODEMAP_TEST_BENCH;
+  const raw = cliRoot ?? process.env.CODEMAP_ROOT;
   if (raw === undefined || raw === "") {
     console.error(
-      "Set CODEMAP_ROOT or CODEMAP_TEST_BENCH to the project root (absolute path), or pass --root.\n" +
+      "Set CODEMAP_ROOT to the project root (absolute path), or pass --root.\n" +
         "Example: CODEMAP_ROOT=/path/to/app bun run qa:external\n" +
-        "Copy .env.example to .env in this repo and set CODEMAP_TEST_BENCH for day-to-day.\n",
+        "Copy .env.example to .env in this repo and set CODEMAP_ROOT for day-to-day.\n",
     );
     process.exit(1);
   }
@@ -60,7 +59,7 @@ if (args.help) {
   console.log(`Usage: CODEMAP_ROOT=DIR bun scripts/qa-external-repo.ts [options]
        bun scripts/qa-external-repo.ts --root DIR [options]
 
-  Root: --root overrides CODEMAP_ROOT and CODEMAP_TEST_BENCH (same precedence as the CLI).
+  Root: --root overrides CODEMAP_ROOT (same precedence as the CLI).
 
   --root DIR          Optional; overrides env when you do not want .env
   --skip-benchmark    Only run index + sanity checks (no SQL vs glob benchmark)

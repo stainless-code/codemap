@@ -65,7 +65,7 @@ describe("ingestChurnFromJsonFile", () => {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         expect(result.ingested).toBe(1);
-        expect(result.skipped_unindexed).toBe(1);
+        expect(result.preserved_unindexed).toBe(1);
         const n = db
           .query<{ c: number }>("SELECT COUNT(*) AS c FROM file_churn")
           .get()?.c;
@@ -204,7 +204,7 @@ describe("ingestChurnFromJsonFile", () => {
         // nothing is refused (see the mis-pointed test), so the preserved-set
         // behaviour is exercised with a usable payload.
         expect(result.ingested).toBe(2);
-        expect(result.skipped_unindexed).toBe(1);
+        expect(result.preserved_unindexed).toBe(1);
         // Nothing was lost to normalization here.
         expect(result.dropped_paths).toBe(0);
         // Preserved but hidden: the gap fill filters to indexed paths.
@@ -279,7 +279,7 @@ describe("ingestChurnFromJsonFile", () => {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         expect(result.ingested).toBe(3);
-        expect(result.skipped_unindexed).toBe(0);
+        expect(result.preserved_unindexed).toBe(0);
         // Reported, not silent: `../outside.ts` escapes the root and
         // `src/a.ts` collapsed onto an earlier row.
         expect(result.dropped_paths).toBe(2);

@@ -45,7 +45,7 @@ If you changed indexed source and plan to run SQL against the structural index n
 bun src/index.ts --files <paths>
 ```
 
-Paths must be **relative to the indexed project root**. Set `CODEMAP_TEST_BENCH` / `CODEMAP_ROOT` or `--root` so that root is correct — see [docs/benchmark.md § Indexing another project](../../../docs/benchmark.md#indexing-another-project).
+Paths must be **relative to the indexed project root**. Set `CODEMAP_ROOT` or `--root` so that root is correct — see [docs/benchmark.md § Indexing another project](../../../docs/benchmark.md#indexing-another-project).
 
 ## Reference
 

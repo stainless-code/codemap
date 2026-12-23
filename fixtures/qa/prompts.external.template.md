@@ -1,6 +1,6 @@
 # External index — testing prompts (template)
 
-Use with **`CODEMAP_ROOT`** / **`CODEMAP_TEST_BENCH`** pointed at the project under test. Copy to **`fixtures/qa/<name>.local.md`**, fill in **Ground truth** after one index, then run the same prompts **with Codemap** (query / skill) and **without** (Read/Grep only) and compare.
+Use with **`CODEMAP_ROOT`** pointed at the project under test. Copy to **`fixtures/qa/<name>.local.md`**, fill in **Ground truth** after one index, then run the same prompts **with Codemap** (query / skill) and **without** (Read/Grep only) and compare.
 
 ## How to verify
 

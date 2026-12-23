@@ -17,17 +17,6 @@ import { CODEMAP_VERSION } from "../version";
 export const DEFAULT_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 7878;
 
-export interface ServeRunOpts {
-  host: string;
-  port: number;
-  /** Bearer token; if undefined the server skips auth. */
-  token: string | undefined;
-  /** Boot an in-process file watcher so tools always read live data. */
-  watch: boolean;
-  /** Coalesce burst events into one reindex after `debounceMs` of quiet (only meaningful with `watch: true`). */
-  debounceMs: number;
-}
-
 /**
  * Parse `argv` after the global bootstrap: `rest[0]` must be `"serve"`.
  * Flags: `--port <n>`, `--host <ip>`, `--token <secret>`. `--root` /
@@ -55,8 +44,8 @@ export function parseServeRest(rest: string[]):
   // `serve` is inherently long-running — stale-index friction is the
   // most-frequent UX issue, so the watcher pays for itself immediately.
   // CODEMAP_WATCH=0 / "false" is the env shortcut to opt out (mirrors
-  // --no-watch). CODEMAP_WATCH=1 / "true" is redundant after the default
-  // flip but kept for backwards-compat.
+  // --no-watch). CODEMAP_WATCH=1 / "true"
+  // also overrides the WSL `/mnt/*` auto-disable.
   let watch = envWatchDefaultOn(process.env);
   let debounceMs = DEFAULT_DEBOUNCE_MS;
 

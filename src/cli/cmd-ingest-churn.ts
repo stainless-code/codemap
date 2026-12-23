@@ -43,10 +43,8 @@ Flags:
   --help, -h      Show this help
 
 Output (JSON):
-  { "ingested": N, "preserved_unindexed": K, "skipped_unindexed": K,
-    "shadowed": M, "dropped_paths": D, "sourcePath": "..." }
-  \`skipped_unindexed\` is a deprecated alias of \`preserved_unindexed\`
-  (same value, kept for callers that read the pre-#380 field name).
+  { "ingested": N, "preserved_unindexed": K, "shadowed": M,
+    "dropped_paths": D, "sourcePath": "..." }
   \`shadowed\` counts preserved rows a Git/config row currently covers.
   \`dropped_paths\` counts payload rows normalization discarded (paths
   outside the project root, and repeat spellings of an already-seen path).
@@ -112,15 +110,12 @@ export type IngestChurnOutput = Pick<
  * Result envelope for `--json`, and the shape the MCP `ingest_churn` tool and
  * the HTTP `ingest_churn` route publish.
  *
- * Rows outside the current index snapshot are **preserved**, not dropped, so
- * `preserved_unindexed` is the honest name. `skipped_unindexed` stays as a
- * deprecated alias of the same value: pre-#380 callers read it.
+ * Rows outside the current index snapshot are **preserved**, not dropped.
  */
 export function ingestChurnEnvelope(result: IngestChurnOutput) {
   return {
     ingested: result.ingested,
     preserved_unindexed: result.preserved_unindexed,
-    skipped_unindexed: result.preserved_unindexed,
     shadowed: result.shadowed,
     dropped_paths: result.dropped_paths,
     sourcePath: result.sourcePath,

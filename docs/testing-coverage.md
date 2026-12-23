@@ -29,7 +29,7 @@ bun scripts/query-golden.ts --update
 
 ## Bundled recipes
 
-Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/scenarios.json` with `"recipe": "<id>"`. Enforced by `query-golden-coverage-matrix.test.mjs`. List ids: `codemap query --recipes-json` or `ls templates/recipes/*.sql`.
+Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/scenarios.json` with `"recipe": "<id>"`. Enforced by `query-golden-coverage-matrix.test.mjs`. List ids: `codemap recipes --json` or `ls templates/recipes/*.sql`.
 
 ### Apply-shaped recipes (diff row contract)
 

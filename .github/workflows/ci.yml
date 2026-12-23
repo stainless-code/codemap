@@ -154,12 +154,12 @@ jobs:
         run: node dist/index.mjs query "SELECT 1 as ok"
 
       # 0.6.0 regression guard — `resolveBundledRecipesDir()` walked
-      # past the package root, so `--recipes-json` returned `[]` even
+      # past the package root, so `recipes --json` returned `[]` even
       # though the tarball shipped the bundled recipes correctly.
       - name: Node smoke (bundled recipes resolve from dist)
         run: |
           set -euo pipefail
-          count=$(node dist/index.mjs query --recipes-json | jq 'length')
+          count=$(node dist/index.mjs recipes --json | jq 'length')
           echo "bundled recipes resolved: $count"
           [ "$count" -gt 0 ] || { echo "bundled recipes catalog is empty — resolver path broke"; exit 1; }
 

@@ -271,7 +271,7 @@ export function computeIndexFingerprint(
 ): IndexFingerprint {
   const { root, include, excludeDirNames, tsconfigPath, fts5, synthesis } =
     config;
-  // Compatibility itself is checked by schemaNeedsRebuild, including same-version DDL.
+  // Compatibility itself is checked by schemaNeedsRebuild.
   return {
     extraction: hashContent(
       JSON.stringify([

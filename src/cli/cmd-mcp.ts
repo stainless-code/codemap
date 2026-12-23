@@ -31,7 +31,7 @@ export function parseMcpRest(rest: string[]):
   // immediately. CODEMAP_WATCH=0 / "false" is the env shortcut to opt
   // out (mirrors --no-watch) for IDE / CI launches that can't easily
   // edit the agent host's tool spawn command. CODEMAP_WATCH=1 / "true"
-  // is redundant after the default flip but kept for backwards-compat.
+  // also overrides the WSL `/mnt/*` auto-disable.
   let watch = envWatchDefaultOn(process.env);
   let debounceMs = DEFAULT_DEBOUNCE_MS;
 

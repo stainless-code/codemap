@@ -9,9 +9,9 @@ import {
 } from "./watch-policy";
 
 describe.skipIf(process.platform === "win32")("watch-policy", () => {
-  it("envWatchDefaultOn respects CODEMAP_NO_WATCH and CODEMAP_WATCH=0", () => {
+  it("envWatchDefaultOn respects CODEMAP_WATCH=0", () => {
     expect(envWatchDefaultOn({})).toBe(true);
-    expect(envWatchDefaultOn({ CODEMAP_NO_WATCH: "1" })).toBe(false);
+    expect(envWatchDefaultOn({ CODEMAP_NO_WATCH: "1" })).toBe(true);
     expect(envWatchDefaultOn({ CODEMAP_WATCH: "0" })).toBe(false);
     expect(envWatchDefaultOn({ CODEMAP_WATCH: "false" })).toBe(false);
   });
@@ -34,14 +34,21 @@ describe.skipIf(process.platform === "win32")("watch-policy", () => {
     expect(reason).toContain("/mnt/*");
   });
 
-  it("CODEMAP_FORCE_WATCH=1 overrides WSL mount detection", () => {
+  it("CODEMAP_WATCH=1 overrides WSL mount detection", () => {
+    expect(
+      watchDisabledReason(
+        "/mnt/c/Users/proj",
+        { CODEMAP_WATCH: "1" },
+        { isWsl: () => true },
+      ),
+    ).toBeNull();
     expect(
       watchDisabledReason(
         "/mnt/c/Users/proj",
         { CODEMAP_FORCE_WATCH: "1" },
         { isWsl: () => true },
       ),
-    ).toBeNull();
+    ).toContain("/mnt/*");
   });
 
   it("applyWatchPolicy logs path disables watch but keeps transport alive", () => {

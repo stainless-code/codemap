@@ -1209,11 +1209,6 @@ describe("createCodemap", () => {
       "an older version",
       "UPDATE meta SET value = '40' WHERE key = 'schema_version'",
     ],
-    ["a missing v41 column", "ALTER TABLE exports DROP COLUMN local_line"],
-    [
-      "imports.kind missing with token columns present",
-      "ALTER TABLE imports DROP COLUMN kind",
-    ],
   ])(
     "rebuilds a schema with %s even when sources have not changed",
     async (_label, damageSchema) => {

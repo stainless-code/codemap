@@ -65,10 +65,6 @@ export function isComponentCandidate(name: string, isTsx: boolean): boolean {
   return isTsx && RE_COMPONENT.test(name);
 }
 
-export function isHookCall(name: string): boolean {
-  return RE_HOOK.test(name);
-}
-
 export const componentsExtractor: TierExtractor = {
   tierId: "components",
   register(visitor, ctx) {

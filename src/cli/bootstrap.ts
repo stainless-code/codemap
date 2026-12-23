@@ -225,7 +225,7 @@ export function validateIndexModeArgs(rest: string[]): void {
 }
 
 export function parseBootstrapArgs(argv: string[]) {
-  const envRoot = process.env.CODEMAP_ROOT ?? process.env.CODEMAP_TEST_BENCH;
+  const envRoot = process.env.CODEMAP_ROOT;
   let root = envRoot ? resolve(envRoot) : undefined;
   let configFile: string | undefined;
   let stateDir: string | undefined;

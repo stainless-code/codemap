@@ -33,7 +33,6 @@ import {
   defaultStartHereClassification,
   formatCodebaseMapMcpAppendix,
   normalizeContextIntent,
-  readRecipeSqlLimit,
   resolveContextBudget,
   SESSION_START_MCP_TOOLS,
 } from "./context-engine";
@@ -223,12 +222,6 @@ describe("capRecipeSqlLimit", () => {
     );
     expect(capped.sql).toContain("LIMIT ?");
     expect(capped.params).toEqual([2]);
-  });
-});
-
-describe("readRecipeSqlLimit", () => {
-  it("reads the bundled fan-in recipe default", () => {
-    expect(readRecipeSqlLimit("fan-in")).toBe(15);
   });
 });
 
@@ -636,7 +629,9 @@ describe("buildContextEnvelope", () => {
         expect(envelope.start_here?.classified_as).toBe("default");
         expect(envelope.start_here?.index_summary.files).toBe(3);
         expect(envelope.start_here?.hub_leaders.length).toBeGreaterThan(0);
-        expect(envelope.hubs?.[0]?.to_path).toBe("src/hub.ts");
+        expect(envelope.start_here?.hub_leaders[0]?.file_path).toBe(
+          "src/hub.ts",
+        );
         expect(envelope.intent).toBeUndefined();
       });
     } finally {
@@ -683,7 +678,7 @@ describe("buildContextEnvelope", () => {
     }
   });
 
-  it("returns more legacy hubs than budget-capped hub_leaders", () => {
+  it("caps hub_leaders at the small-repo budget", () => {
     const revParse = spyOn(indexEngine, "getCurrentCommit").mockReturnValue("");
     try {
       withSeededDb((db) => {
@@ -734,33 +729,7 @@ describe("buildContextEnvelope", () => {
           compact: false,
           intent: null,
         });
-        expect(envelope.hubs!.length).toBeGreaterThan(
-          envelope.start_here!.hub_leaders.length,
-        );
-        expect(envelope.hubs!.length).toBeLessThanOrEqual(15);
-        expect(envelope.start_here!.hub_leaders.length).toBeLessThanOrEqual(5);
-      });
-    } finally {
-      revParse.mockRestore();
-    }
-  });
-
-  it("keeps hub_leaders as a budget-capped prefix of legacy hubs", () => {
-    const revParse = spyOn(indexEngine, "getCurrentCommit").mockReturnValue("");
-    try {
-      withSeededDb((db) => {
-        const envelope = buildContextEnvelope(db, benchDir, {
-          compact: false,
-          intent: null,
-        });
-        const leaders = envelope.start_here?.hub_leaders ?? [];
-        const hubs = envelope.hubs ?? [];
-        expect(leaders.length).toBeLessThanOrEqual(hubs.length);
-        for (let i = 0; i < leaders.length; i++) {
-          expect(hubs[i]?.to_path).toBe(leaders[i]?.file_path);
-          expect(hubs[i]?.fan_in).toBe(leaders[i]?.fan_in);
-        }
-        expect(readRecipeSqlLimit("fan-in")).toBe(15);
+        expect(envelope.start_here!.hub_leaders.length).toBe(5);
       });
     } finally {
       revParse.mockRestore();
@@ -777,7 +746,6 @@ describe("buildContextEnvelope", () => {
           include_snippets: true,
         });
         expect(envelope.start_here).toBeUndefined();
-        expect(envelope.hubs).toBeUndefined();
       });
     } finally {
       revParse.mockRestore();
@@ -793,7 +761,6 @@ describe("buildContextEnvelope", () => {
           intent: "fix crash",
         });
         expect(envelope.start_here).toBeUndefined();
-        expect(envelope.hubs).toBeUndefined();
         expect(envelope.intent?.classified_as).toBe("debug");
       });
     } finally {

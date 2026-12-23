@@ -21,7 +21,6 @@ import {
   replaceFileChurn,
   replaceIngestedFileChurn,
   pruneFileChurnOrphans,
-  META_CALL_ATTRIBUTION_KEY,
   SCHEMA_VERSION,
   schemaNeedsRebuild,
   setMeta,
@@ -67,93 +66,6 @@ describe("SQLite layer (in-memory)", () => {
     }
   });
 
-  it("refuses earlier indexes missing imported token positions", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line");
-      db.run("ALTER TABLE import_specifiers DROP COLUMN imported_column");
-      setMeta(db, "last_indexed_commit", "stale");
-
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-
-      expect(getMeta(db, "last_indexed_commit")).toBe("stale");
-      expect(getMeta(db, "schema_version")).toBe(String(SCHEMA_VERSION));
-      expect(
-        db
-          .query(
-            "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column') ORDER BY name",
-          )
-          .all(),
-      ).toEqual([]);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes missing the evented_calls substrate", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      db.run("DROP TABLE evented_calls");
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-
-      dropAll(db);
-      createSchema(db);
-      expect(
-        db
-          .query<{ name: string }>(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evented_calls'",
-          )
-          .get()?.name,
-      ).toBe("evented_calls");
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes missing the receiver identity columns", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      db.run("DROP INDEX idx_evented_calls_key");
-      db.run("ALTER TABLE evented_calls DROP COLUMN receiver_key");
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes missing the re-export statement line", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      db.run("ALTER TABLE exports DROP COLUMN statement_line_start");
-
-      // Additive column, but the rule-violations barrel branch selects it, so
-      // an index without it would break the recipe rather than just miss a
-      // feature: same-version rebuild check, no SCHEMA_VERSION bump.
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-
-      dropAll(db);
-      createSchema(db);
-      expect(
-        db
-          .query<{ name: string }>(
-            "SELECT name FROM pragma_table_info('exports') WHERE name = 'statement_line_start'",
-          )
-          .all(),
-      ).toEqual([{ name: "statement_line_start" }]);
-    } finally {
-      closeDb(db);
-    }
-  });
-
   it("repairs earlier v41 indexes missing the config rule-pack tables in place", () => {
     const db = openCodemapDatabase(":memory:");
     try {
@@ -176,98 +88,6 @@ describe("SQLite layer (in-memory)", () => {
         { name: "banned_call_rules" },
         { name: "banned_import_rules" },
       ]);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes missing churn provenance and rebuilds once", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      // A dev v41 index built before `file_churn.source` existed. SCHEMA_VERSION
-      // is still 41 (v41 is unreleased), so the same-version check must catch it.
-      db.run("ALTER TABLE file_churn DROP COLUMN source");
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-
-      dropAll(db);
-      createSchema(db);
-      expect(
-        db
-          .query(
-            "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
-          )
-          .get(),
-      ).toEqual({ name: "source" });
-      expect(schemaNeedsRebuild(db)).toBe(false);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes missing the optional-member reference column", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      db.run('ALTER TABLE "references" DROP COLUMN is_optional_member');
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-
-      dropAll(db);
-      createSchema(db);
-      expect(
-        db
-          .query(
-            "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
-          )
-          .get(),
-      ).toEqual({ name: "is_optional_member" });
-      expect(schemaNeedsRebuild(db)).toBe(false);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes missing the optional-member call column", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      db.run("ALTER TABLE calls DROP COLUMN is_optional_member");
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-
-      dropAll(db);
-      createSchema(db);
-      expect(
-        db
-          .query(
-            "SELECT name FROM pragma_table_info('calls') WHERE name = 'is_optional_member'",
-          )
-          .get(),
-      ).toEqual({ name: "is_optional_member" });
-      expect(schemaNeedsRebuild(db)).toBe(false);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("refuses earlier v41 indexes without the call-attribution marker", () => {
-    const db = openCodemapDatabase(":memory:");
-    try {
-      createSchema(db);
-      expect(schemaNeedsRebuild(db)).toBe(false);
-
-      db.run("DELETE FROM meta WHERE key = ?", [META_CALL_ATTRIBUTION_KEY]);
-
-      expect(schemaNeedsRebuild(db)).toBe(true);
-      expect(() => createSchema(db)).toThrow("Run `codemap --full`.");
-      dropAll(db);
-      createSchema(db);
-      expect(schemaNeedsRebuild(db)).toBe(false);
     } finally {
       closeDb(db);
     }

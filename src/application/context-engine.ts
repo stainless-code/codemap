@@ -98,8 +98,6 @@ export interface ContextEnvelope {
     last_indexed_commit: string | null;
     languages: { language: string; files: number }[];
   };
-  /** Top fan-in files at the bundled `fan-in` recipe default limit; prefer `start_here.hub_leaders` for signatures. */
-  hubs?: { to_path: string; fan_in: number }[];
   /**
    * Marker sample capped by `resolveContextBudget(file_count).marker_limit`.
    * Default ordering is alphabetical by `(file_path, line_number)`; debug intent
@@ -445,12 +443,7 @@ export function buildContextEnvelope(
     const budget = resolveContextBudget(fileCount);
     const markerIntentClass = intentClassification?.classified_as ?? null;
 
-    const legacyHubLimit = readRecipeSqlLimit("fan-in") ?? 15;
     const hubLeaderRows = readFanInHubs(db, budget.hub_limit);
-    envelope.hubs = readFanInHubs(db, legacyHubLimit).map((row) => ({
-      to_path: row.to_path,
-      fan_in: row.fan_in,
-    }));
     envelope.sample_markers = readSampleMarkers(
       db,
       markerIntentClass,
@@ -556,19 +549,6 @@ export function capRecipeSqlLimit(
     };
   }
   return { sql: `${trimmed} LIMIT ?`, params: [limit] };
-}
-
-/** Parse trailing numeric LIMIT from registered recipe SQL (bundled or project). */
-export function readRecipeSqlLimit(recipeId: string): number | undefined {
-  const base = getQueryRecipeSql(recipeId);
-  if (base === undefined) return undefined;
-  const trimmed = stripTrailingSqlLineComments(base.trim()).replace(
-    /;\s*$/,
-    "",
-  );
-  const match = trimmed.match(/\bLIMIT\s+(\d+)\s*$/im);
-  if (match === null) return undefined;
-  return Number(match[1]);
 }
 
 function stripTrailingSqlLineComments(sql: string): string {

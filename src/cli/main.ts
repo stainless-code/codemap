@@ -53,7 +53,7 @@ export async function main(): Promise<void> {
 
   // Project recipes live at `<state-dir>/recipes/<id>.sql`. Argv-parse-time
   // validation (`parseQueryRest` calls `getQueryRecipeSql` on `--recipe <id>` /
-  // `--recipes-json` / `--print-sql`) runs BEFORE `bootstrapCodemap` and would
+  // `--print-sql`) runs BEFORE `bootstrapCodemap` and would
   // otherwise see `getProjectRoot()` throw → silent fallback to bundled-only.
   // Plumb the already-resolved root in so parser-side discovery works too.
   const { setQueryRecipesProjectRoot } =
@@ -739,11 +739,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
         console.log(JSON.stringify({ error: parsed.message }));
       else console.error(parsed.message);
       process.exit(1);
-    }
-    if (parsed.kind === "recipesCatalog") {
-      const { printRecipesCatalogJson } = await import("./cmd-recipes.js");
-      printRecipesCatalogJson({ root, stateDir });
-      return;
     }
     if (parsed.kind === "printRecipeSql") {
       if (!printRecipeSqlToStdout(parsed.id)) {

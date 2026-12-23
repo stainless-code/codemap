@@ -55,7 +55,7 @@ export type { CodemapDatabase } from "./db";
 /**
  * Options for {@link createCodemap}.
  *
- * @property root - Project root. When omitted: `CODEMAP_ROOT` or `CODEMAP_TEST_BENCH`, then `process.cwd()`.
+ * @property root - Project root. When omitted: `CODEMAP_ROOT`, then `process.cwd()`.
  * @property configFile - Explicit path to `.codemap/config.{ts,js,json}` (same as CLI `--config`).
  * @property config - Inline overrides merged on top of the file-based config from the project root.
  */
@@ -102,7 +102,7 @@ export interface CodemapInitOptions {
 export async function createCodemap(
   options: CodemapInitOptions = {},
 ): Promise<Codemap> {
-  const envRoot = process.env.CODEMAP_ROOT ?? process.env.CODEMAP_TEST_BENCH;
+  const envRoot = process.env.CODEMAP_ROOT;
   const root =
     options.root !== undefined
       ? resolve(options.root)

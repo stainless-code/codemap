@@ -30,7 +30,7 @@ inputs:
     required: false
     default: "audit"
   recipe:
-    description: "Recipe id (when mode=recipe). Use --recipes-json on the CLI to list known recipes."
+    description: "Recipe id (when mode=recipe). Run codemap recipes on the CLI to list known recipes."
     required: false
     default: ""
   params:
@@ -194,7 +194,7 @@ runs:
         esac
 
         if [ "$MODE" = "recipe" ] && [ -z "$RECIPE" ] && [ -z "$COMMAND" ]; then
-          echo "::error::codemap action: mode='recipe' requires the 'recipe' input (a recipe id). Run codemap query --recipes-json to list known recipes."
+          echo "::error::codemap action: mode='recipe' requires the 'recipe' input (a recipe id). Run codemap recipes to list known recipes."
           exit 1
         fi
 

@@ -91,7 +91,7 @@ These are committed to v1. Questions opened against them must justify against th
 
 **Explicitly skip:** `definition`, `references`, `documentSymbol`, `workspace/symbol` — `tsserver` covers these.
 
-Diagnostic codes map 1:1 to recipe ids from `--recipes-json`. Paired extension: tree views, status bar via custom notification, settings for issue toggles + git ref scope.
+Diagnostic codes map 1:1 to recipe ids from `recipes --json`. Paired extension: tree views, status bar via custom notification, settings for issue toggles + git ref scope.
 
 ---
 

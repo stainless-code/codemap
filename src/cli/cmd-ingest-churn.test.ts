@@ -11,18 +11,16 @@ const okResult: IngestChurnRunOk = {
   ok: true,
   ingested: 3,
   preserved_unindexed: 2,
-  skipped_unindexed: 2,
   shadowed: 1,
   dropped_paths: 0,
   sourcePath: "/tmp/churn.json",
 };
 
 describe("ingestChurnEnvelope", () => {
-  it("publishes preserved_unindexed, its deprecated alias and shadowed", () => {
+  it("publishes preserved_unindexed and shadowed", () => {
     expect(ingestChurnEnvelope(okResult)).toEqual({
       ingested: 3,
       preserved_unindexed: 2,
-      skipped_unindexed: 2,
       shadowed: 1,
       dropped_paths: 0,
       sourcePath: "/tmp/churn.json",
@@ -33,11 +31,6 @@ describe("ingestChurnEnvelope", () => {
     expect(
       ingestChurnEnvelope({ ...okResult, dropped_paths: 2 }),
     ).toMatchObject({ ingested: 3, dropped_paths: 2 });
-  });
-
-  it("keeps the alias identical to preserved_unindexed", () => {
-    const envelope = ingestChurnEnvelope(okResult);
-    expect(envelope.skipped_unindexed).toBe(envelope.preserved_unindexed);
   });
 });
 
@@ -72,7 +65,7 @@ describe("ingestChurnSummary", () => {
 });
 
 describe("printIngestChurnCmdHelp", () => {
-  it("advertises preserved_unindexed, the deprecated alias and shadowed", () => {
+  it("advertises preserved_unindexed and shadowed", () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
       printIngestChurnCmdHelp();
@@ -80,7 +73,7 @@ describe("printIngestChurnCmdHelp", () => {
       expect(help).toContain('"preserved_unindexed": K');
       expect(help).toContain('"shadowed": M');
       expect(help).toContain('"dropped_paths": D');
-      expect(help).toContain("deprecated alias of `preserved_unindexed`");
+      expect(help).not.toContain("skipped_unindexed");
       expect(help).toContain("preserved and apply once the path is indexed");
     } finally {
       log.mockRestore();

@@ -12,7 +12,7 @@ import {
 } from "./query-recipes";
 
 /**
- * Regression — `parseQueryRest` validates `--recipe <id>` / `--recipes-json` /
+ * Regression — `parseQueryRest` validates `--recipe <id>` / `--print-sql` /
  * `--print-sql <id>` BEFORE `runQueryCmd` calls `bootstrapCodemap`, so the
  * registry has historically seen `getProjectRoot()` throw and silently
  * fallen back to bundled-only. `main.ts` now plumbs the resolved `--root`

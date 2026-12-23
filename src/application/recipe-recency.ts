@@ -151,7 +151,7 @@ export function loadRecipeRecency(
 }
 
 /**
- * Per-entry shape inlined onto every `--recipes-json` row. `null` /
+ * Per-entry shape inlined onto every `recipes --json` row. `null` /
  * `0` for recipes never executed.
  */
 export interface RecipeRecencyFields {
@@ -161,7 +161,7 @@ export interface RecipeRecencyFields {
 
 /**
  * Resolve `<state-dir>/index.db` from CLI inputs without mutating the
- * runtime singleton — `--recipes-json` runs before `initCodemap()` and
+ * runtime singleton — `recipes --json` runs before `initCodemap()` and
  * must stay zero-side-effect.
  */
 export function resolveRecencyDbPath(opts: {
@@ -177,14 +177,14 @@ export function resolveRecencyDbPath(opts: {
 }
 
 /**
- * Read-side enricher for `--recipes-json` + the matching MCP/HTTP catalog
+ * Read-side enricher for `recipes --json` + the matching MCP/HTTP catalog
  * resources. Live every call — caching at this layer would freeze recency
  * at first-read for the lifetime of `codemap mcp` / `codemap serve`.
  *
  * Failure-isolated like {@link tryRecordRecipeRun}: any DB-open / read
  * failure returns entries with `null` / `0` fallbacks. The optional
  * `openDb` factory is for callers without an `initCodemap()` runtime
- * (CLI `--recipes-json` before bootstrap supplies a path-based opener).
+ * (CLI `recipes --json` before bootstrap supplies a path-based opener).
  */
 export function enrichWithRecency<T extends { id: string }>(
   entries: ReadonlyArray<T>,

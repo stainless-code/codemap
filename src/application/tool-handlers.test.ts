@@ -1230,7 +1230,6 @@ describe("handleContext", () => {
     if (result.ok) {
       const payload = result.payload as Record<string, unknown>;
       expect(payload.start_here).toBeUndefined();
-      expect(payload.hubs).toBeUndefined();
       expect(payload.map_id).toBeUndefined();
       expect(payload.codebase_map).toBeUndefined();
     }
