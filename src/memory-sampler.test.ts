@@ -2,11 +2,17 @@ import { afterEach, expect, it } from "bun:test";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { processTreeBytes } from "./memory-sampler";
+import { processTreeBytes, startMemorySampler } from "./memory-sampler";
 
 const MB = 1024 * 1024;
 const HOLD = `const held = Buffer.alloc(150 * ${MB}, 1);
@@ -57,6 +63,36 @@ it.skipIf(process.platform === "win32").each([
     process.env.PATH = `${tools}:${path}`;
 
     expect(processTreeBytes(process.pid)).toBeUndefined();
+  },
+  10_000,
+);
+
+it.skipIf(process.platform === "win32")(
+  "reads its own memory often and asks ps about children less often",
+  async () => {
+    tools = mkdtempSync(join(tmpdir(), "codemap-ps-"));
+    const calls = join(tools, "calls");
+    // A `ps` that claims 100 KB, so only a direct reading can be larger.
+    writeFileSync(
+      join(tools, "ps"),
+      `#!/bin/sh\necho x >> '${calls}'\necho $PPID 1 100\n`,
+      { mode: 0o755 },
+    );
+    process.env.PATH = `${tools}:${path}`;
+    const wait = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+
+    const started = performance.now();
+    const sampler = startMemorySampler(2, 0);
+    while (!existsSync(calls)) await wait(20);
+    await wait(200);
+    sampler.use(1);
+    await wait(1000);
+    sampler.stop();
+    const asked = readFileSync(calls, "utf8").trim().split("\n").length;
+
+    expect(sampler.peak(1)).toBeGreaterThan(10 * MB);
+    expect(asked).toBeLessThanOrEqual((performance.now() - started) / 500 + 2);
   },
   10_000,
 );
