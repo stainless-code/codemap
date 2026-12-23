@@ -567,6 +567,39 @@ describe("codemap affected agrees with a full index", () => {
   );
 
   it(
+    "on imports without the extension of the file",
+    async () => {
+      const targets = ["theme.css", "data.json", "a.config.ts", "b.types.d.ts"];
+      write(
+        Object.fromEntries(
+          targets.flatMap((target) => {
+            const name = target.replace(/(\.d)?\.\w+$/, "");
+            return [
+              [`src/${target}`, target.endsWith(".json") ? "{}\n" : "\n"],
+              [`test/${name}.test.ts`, `import "../src/${name}";\n`],
+            ];
+          }),
+        ),
+      );
+      for (const [target, test] of [
+        ["theme.css", "theme"],
+        ["data.json", "data"],
+        ["a.config.ts", "a.config"],
+        ["b.types.d.ts", "b.types"],
+      ]) {
+        rmSync(join(project.root, ".codemap"), {
+          recursive: true,
+          force: true,
+        });
+        expect(await affectedTests(`src/${target}`)).toEqual([
+          `test/${test}.test.ts`,
+        ]);
+      }
+    },
+    LIMIT_MS,
+  );
+
+  it(
     "on a folder import that leads through a manifest",
     async () => {
       write({

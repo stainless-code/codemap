@@ -37,6 +37,23 @@ const EXTENSION_ALIAS: Record<ImporterKind, Record<string, string[]>> = {
   css: {},
 };
 
+/**
+ * TypeScript reads `x.d.ts` before `x.js` and `x/index.ts`. Those files run, so
+ * they stay the target, and a declaration only answers where nothing else does.
+ * `node_modules` is left out: packages from npm stay external.
+ */
+const DECLARATION_OPTIONS = {
+  extensions: [".d.ts", ".d.mts", ".d.cts"],
+  extensionAlias: {
+    ".js": [".d.ts"],
+    ".jsx": [".d.ts"],
+    ".mjs": [".d.mts"],
+    ".cjs": [".d.cts"],
+  },
+  mainFields: ["types", "typings"],
+  modules: [],
+};
+
 const JS_IMPORTER_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
 
 /** `true` when CSS rules, not module rules, apply to the file's imports. */
@@ -50,6 +67,11 @@ export function isStylesheet(filePath: string): boolean {
  */
 function isCssFileSpecifier(source: string): boolean {
   return /^(?:\.\.?\/|[^@/#~:][^:]*\.css(?:[?#]|$))/i.test(source);
+}
+
+/** `true` for `x.d.ts`, `x.d.mts` and `x.d.cts`. */
+export function isDeclarationFile(path: string): boolean {
+  return /\.d\.[cm]?ts$/.test(path);
 }
 
 /** Which rules a file's own imports are resolved with. */
@@ -183,13 +205,15 @@ export function createModuleResolver(
       source: string,
       importKind: ImportKind,
       tsconfig: string | null,
+      onlyDeclarations: boolean,
     ): { path?: string; error?: string } {
       const kind = importerKind(file);
-      const key = `${kind}:${importKind}:${tsconfig}`;
+      const key = `${kind}:${importKind}:${tsconfig}:${onlyDeclarations}`;
       let factory = factories.get(key);
       if (factory === undefined) {
         const options = resolverOptions(kind, importKind, tsconfig);
         if (modules !== undefined) options.modules = modules;
+        if (onlyDeclarations) Object.assign(options, DECLARATION_OPTIONS);
         factory = new ResolverFactory(options);
         factories.set(key, factory);
       }
@@ -212,19 +236,45 @@ export function createModuleResolver(
       file: string,
       source: string,
       importKind: ImportKind,
+      onlyDeclarations: boolean,
       error = "",
     ): string | null {
       tsconfigs ??= createTsconfigReader(tsconfigPath);
       for (const mapping of tsconfigs.mappingsFor(file)) {
         const { paths, baseUrl } = mappedTargets(mapping, source);
         for (const target of [...paths, ...baseUrl]) {
-          const { path } = find(file, target, importKind, null);
+          const { path } = find(
+            file,
+            target,
+            importKind,
+            null,
+            onlyDeclarations,
+          );
           if (path !== undefined) return path;
         }
       }
       return /tsconfig/i.test(error)
-        ? (find(file, source, importKind, null).path ?? null)
+        ? (find(file, source, importKind, null, onlyDeclarations).path ?? null)
         : null;
+    }
+
+    function findInProject(
+      file: string,
+      source: string,
+      importKind: ImportKind,
+      onlyDeclarations: boolean,
+    ): string | null {
+      const { path, error } = find(
+        file,
+        source,
+        importKind,
+        tsconfigPath,
+        onlyDeclarations,
+      );
+      if (path !== undefined) return path;
+      return isStylesheet(file) || tsconfigPath !== NEAREST_TSCONFIG
+        ? null
+        : findWithoutProject(file, source, importKind, onlyDeclarations, error);
     }
 
     return (
@@ -234,11 +284,9 @@ export function createModuleResolver(
     ): string | null => {
       const isCss = isStylesheet(file);
       if (isCss && !isCssFileSpecifier(source)) return null;
-      const { path, error } = find(file, source, importKind, tsconfigPath);
-      if (path !== undefined) return path;
-      return isCss || tsconfigPath !== NEAREST_TSCONFIG
-        ? null
-        : findWithoutProject(file, source, importKind, error);
+      const path = findInProject(file, source, importKind, false);
+      if (path !== null || isCss) return path;
+      return findInProject(file, source, importKind, true);
     };
   }
 
@@ -313,9 +361,23 @@ export function createModuleResolver(
     refreshModuleResolution();
   }
 
-  /** Resolve local imports without searching node_modules. */
+  /**
+   * Resolve local imports without searching `node_modules`. Only a declaration
+   * file that it finds is checked there too, because a package goes first.
+   */
   function createLocalModuleResolver() {
-    return createLookup([]);
+    const lookupLocally = createLookup([]);
+    return (
+      file: string,
+      source: string,
+      importKind?: ImportKind,
+    ): string | null => {
+      const path = lookupLocally(file, source, importKind);
+      // A declaration only answers if no package does.
+      return path !== null && isDeclarationFile(path)
+        ? lookup(file, source, importKind)
+        : path;
+    };
   }
 
   return {

@@ -5,9 +5,11 @@ import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
 
-/** Bump only on rebuild-forcing DDL changes (NOT on additive tables/columns).
+/** Raise it when an index of a released version would be wrong for this code:
+ *  after a rebuild-forcing DDL change, or when the same files now give other
+ *  rows (NOT for additive tables/columns).
  *  See `docs/architecture.md` § Schema Versioning. */
-export const SCHEMA_VERSION = 41;
+export const SCHEMA_VERSION = 42;
 
 /** Moat-A: default call-graph surfaces exclude callback-synthesis edges. */
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";

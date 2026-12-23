@@ -3,7 +3,7 @@ import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { matchesDefaultTestSuffix } from "../glob-match";
-import { resolveModuleSpecifier } from "../resolver";
+import { isDeclarationFile, resolveModuleSpecifier } from "../resolver";
 import {
   exportedFiles,
   isInFolder,
@@ -107,7 +107,7 @@ export function createPackageDependents(
     const subpath = `.${specifier.slice(name.length)}`;
     const targets = entryTargets(ownPackage, subpath)
       .map((target) => posix.join(directory, target))
-      .filter((path) => !/\.d\.[cm]?ts$/.test(path));
+      .filter((path) => !isDeclarationFile(path));
     // A JavaScript file can be a wrapper around the build.
     const sources = targets.filter(
       (path) =>
