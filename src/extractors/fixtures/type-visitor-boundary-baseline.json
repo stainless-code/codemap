@@ -16454,7 +16454,7 @@
         "source": "./cjs-helper.cjs",
         "kind": "require",
         "resolved_path": null,
-        "specifiers": "[]",
+        "specifiers": "[\"cjsHelper\"]",
         "is_type_only": 0,
         "line_number": 2
       }
