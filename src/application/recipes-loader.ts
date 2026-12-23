@@ -15,7 +15,7 @@ export interface RecipeAction {
   type: string;
   auto_fixable?: boolean;
   description?: string;
-  /** Rendered with `{{param}}` placeholders via {@link renderRecipeActionCommands}. */
+  /** `{{param}}` placeholders are filled from the recipe params. */
   command?: string;
 }
 
