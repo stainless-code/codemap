@@ -458,18 +458,29 @@ function tryStagedVersion(staged: Launch, version: string): void {
     );
 }
 
-function moveIntoCache(
+async function moveIntoCache(
   stage: string,
   versions: string,
   version: string,
-): Launch {
+): Promise<Launch> {
   const targetDir = join(versions, version);
-  try {
-    renameSync(stage, targetDir);
-  } catch {
-    if (!launchIn(targetDir)) {
+  // Windows can hold the files of a program for a moment after it ended.
+  const deadline = Date.now() + (process.platform === "win32" ? 5000 : 0);
+  for (;;) {
+    try {
+      renameSync(stage, targetDir);
+      break;
+    } catch {
+      // Another start was faster.
+      if (launchIn(targetDir)) break;
+    }
+    try {
       rmSync(targetDir, { recursive: true, force: true });
       renameSync(stage, targetDir);
+      break;
+    } catch (err) {
+      if (Date.now() >= deadline) throw err;
+      await new Promise((done) => setTimeout(done, 100));
     }
   }
   return launchPaths(targetDir);
@@ -502,11 +513,15 @@ async function fetchPinnedVersion(version: string, pinPath: string) {
     checkArchiveMembers(archivePath, platform);
     const staged = unpackArchive(archivePath, stage);
     tryStagedVersion(staged, version);
-    result = moveIntoCache(stage, platformDir, version);
+    result = await moveIntoCache(stage, platformDir, version);
   } catch (err) {
     failure = err;
   }
-  rmSync(tmpRoot, { recursive: true, force: true });
+  try {
+    rmSync(tmpRoot, { recursive: true, force: true });
+  } catch {
+    // Still in use, as Windows can report. A later download removes it.
+  }
   if (failure) {
     const proxyVar = proxyEnvName();
     const networkFailure =
