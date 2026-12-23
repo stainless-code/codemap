@@ -20,6 +20,7 @@ import {
   projectRelativePathFromResolved,
 } from "../path-containment";
 import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
+import { answerActions } from "./answer-notes";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
@@ -41,6 +42,7 @@ import {
   getQueryRecipeSql,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
+import type { RecipeAction } from "./recipes-loader";
 import {
   graphEmptyWarning,
   readResolutionCoverage,
@@ -49,9 +51,6 @@ import { readCoverageAt } from "./scoped-index";
 
 /** Delimiter for `affected-tests.changed_files` (ASCII RS). */
 export const CHANGED_PATH_DELIM = "\u001e";
-
-/** MCP content-block prefix for the {@link AffectedSummary}. */
-export const AFFECTED_SUMMARY_MCP_PREFIX = "@codemap/affected_summary\n";
 
 /** Whether an `affected` answer is complete. */
 export interface AffectedSummary {
@@ -654,6 +653,7 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       warning?: string;
       /** General warnings: unmappable imports and broken `testReads` entries. */
       generalWarning?: string;
+      actions?: readonly RecipeAction[];
     }
   | { ok: false; error: string; kind: AffectedTestsFailureKind } {
   const changedPaths = projectRelativeChangedPaths(
@@ -705,7 +705,6 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       sql,
       bindValues: resolved.values,
       root: opts.root,
-      recipeActions: getQueryRecipeActions("affected-tests"),
     });
     if (
       payload !== null &&
@@ -735,14 +734,12 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     rows = mergeAffectedRows(rows, extra.rows, 1);
   }
 
-  const actions = getQueryRecipeActions("affected-tests");
   if (assessment.selected.length > 0 && depth >= 1) {
     rows = mergeAffectedRows(
       rows,
       assessment.selected.map((link) => ({
         test_path: link.test,
         impact_depth: 1,
-        ...(actions !== undefined ? { actions } : {}),
       })),
       0,
     );
@@ -764,7 +761,6 @@ export function executeAffectedTests(opts: AffectedRunOpts):
       test_path,
       impact_depth: depth,
       package_fallback: unfollowedImport,
-      ...(actions !== undefined ? { actions } : {}),
     })),
     0,
   );
@@ -785,6 +781,7 @@ export function executeAffectedTests(opts: AffectedRunOpts):
   return {
     ok: true,
     rows,
+    ...answerActions(rows, getQueryRecipeActions("affected-tests")),
     ...(graphWarning !== undefined ? { warning: graphWarning } : {}),
     ...(warnings.length > 0 ? { generalWarning: warnings.join("\n") } : {}),
   };

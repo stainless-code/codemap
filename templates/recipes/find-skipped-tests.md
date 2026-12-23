@@ -3,12 +3,19 @@ anchor: global
 category: Smells & quality
 actions:
   - type: review-test-status
-    description: "Every test block flagged as `.skip`, `.only`, or `.todo`. `.only` rows are red-flag (would silently skip everything else in CI). `.skip` and `.todo` accumulate as tech debt — track over time."
+    description: "`only` is a red flag (it can stop the other tests from running). `skipped` and `todo` are tests that don't run. `conditional` runs or not, depending on the condition."
 ---
 
 Skipped, focused, and todo test declarations when checking which tests will run.
 
-Every `describe.skip` / `it.skip` / `test.skip` / `.only` / `.todo` across the codebase, grouped by status.
+`status` is one of:
+
+- `only`: `.only`.
+- `skipped`: `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`.
+- `todo`: `.todo`.
+- `conditional`: `.skipIf(…)` or `.runIf(…)`. The test runs or not, depending on the condition.
+
+The modifier can sit anywhere in the chain (`test.describe.skip`, `it.concurrent.skip`, `it.skip.each(…)`). A title that isn't a string is listed only in a test file (by its name or folder, or because it imports a test framework), and shown as its source text.
 
 ```bash
 codemap query --recipe find-skipped-tests
@@ -20,4 +27,6 @@ codemap query --recipe find-skipped-tests
 SELECT * FROM test_suites WHERE is_only = 1;
 ```
 
-`is_skipped` / `is_todo` are usually intentional but accumulate as tech debt. Pair with git blame to find old skips that may be ready to revisit.
+Not listed: a skip that a test makes while it runs, such as Playwright's `test.skip(condition, reason)` inside the test body, and the tests inside a skipped `describe` (the `describe` itself is listed).
+
+`skipped` and `todo` are usually intentional but accumulate as tech debt. Pair with git blame to find old skips that may be ready to revisit.

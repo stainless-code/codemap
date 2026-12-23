@@ -27,7 +27,7 @@ import type {
   VisitorObject,
 } from "oxc-parser";
 
-import type { SymbolRow, TypeMemberRow } from "../db";
+import type { SymbolRow } from "../db";
 import { isComponentCandidate } from "./components";
 import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
@@ -110,19 +110,22 @@ export const symbolsExtractor: TierExtractor = {
 
 /**
  * Compute `name_column_start` / `name_column_end` (per [R.6]) for the
- * identifier token `idNode`. Returns zeros when the node lacks position
- * data so the column-precise contract degrades gracefully.
+ * identifier token `idNode`, on the line of the token. `name_line` is set when
+ * that is not `lineStart`. Returns zeros when the node lacks position data so
+ * the column-precise contract degrades gracefully.
  */
 function nameTokenColumns(
   idNode: Span | null | undefined,
   lineStart: number,
   lineMap: number[],
-): { name_column_start: number; name_column_end: number } {
+): { name_line?: number; name_column_start: number; name_column_end: number } {
   if (!idNode) {
     return { name_column_start: 0, name_column_end: 0 };
   }
-  const lineStartOffset = lineMap[lineStart - 1] ?? 0;
+  const nameLine = offsetToLine(lineMap, idNode.start);
+  const lineStartOffset = lineMap[nameLine - 1] ?? 0;
   return {
+    ...(nameLine !== lineStart && { name_line: nameLine }),
     name_column_start: idNode.start - lineStartOffset,
     name_column_end: idNode.end - lineStartOffset,
   };
@@ -141,7 +144,6 @@ function registerSymbolHandlers(
     exportedNames,
     defaultExportedNames,
     symbols,
-    typeMembers,
     scopes,
     complexity,
     componentDetector,
@@ -503,13 +505,12 @@ function registerSymbolHandlers(
         ...nameTokenColumns(node.id, lineStart, lineMap),
         scope_local_id: scopes.currentLocalId(),
       });
-      if (node.typeAnnotation?.type === "TSTypeLiteral") {
-        extractObjectMembers(
-          node.typeAnnotation.members,
-          relPath,
-          name,
-          typeMembers,
-        );
+      const body = node.typeAnnotation;
+      const parts = body?.type === "TSIntersectionType" ? body.types : [body];
+      for (const part of parts) {
+        if (part?.type === "TSTypeLiteral") {
+          extractObjectMembers(part.members, name, ctx, jsDocComments);
+        }
       }
     },
 
@@ -556,7 +557,7 @@ function registerSymbolHandlers(
       };
       symbols.push(child);
       interfaces.set(node.body, child);
-      extractObjectMembers(node.body?.body, relPath, name, typeMembers);
+      extractObjectMembers(node.body?.body, name, ctx, jsDocComments);
       recordInterfaceHeritage(ctx, child, node);
     },
 
@@ -1033,11 +1034,12 @@ function classFieldRow(
 // full callable shape into `type`.
 function extractObjectMembers(
   members: TSSignature[] | undefined,
-  filePath: string,
   symbolName: string,
-  out: TypeMemberRow[],
+  ctx: ExtractContext,
+  jsDocComments: JsDocEntry[],
 ) {
   if (!members?.length) return;
+  const { relPath, source, lineMap, typeMembers } = ctx;
   for (const m of members) {
     if (m.type !== "TSMethodSignature" && m.type !== "TSPropertySignature")
       continue;
@@ -1063,13 +1065,15 @@ function extractObjectMembers(
       const ta = m.typeAnnotation?.typeAnnotation;
       if (ta) type = stringifyTypeNode(ta);
     }
-    out.push({
-      file_path: filePath,
+    typeMembers.push({
+      file_path: relPath,
       symbol_name: symbolName,
       name: name as string,
       type,
       is_optional: m.optional ? 1 : 0,
       is_readonly: m.readonly ? 1 : 0,
+      doc_comment: findJsDoc(jsDocComments, m.start, source),
+      line_start: offsetToLine(lineMap, m.start),
     });
   }
 }

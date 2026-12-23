@@ -554,7 +554,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     beforeEach(async () => {
       writeFileSync(
         join(projectRoot, "src", "legacy.ts"),
-        "/**\n * @deprecated Use newHelper instead.\n */\nexport function oldHelper(): void {}\n",
+        "/**\n * @deprecated Use newHelper instead.\n */\nexport function oldHelper(): void {}\nexport function newHelper(): void {}\n",
         "utf8",
       );
       writeFileSync(

@@ -111,7 +111,7 @@ WHERE caller_name = 'processUser'
   AND (provenance IS NULL OR provenance = 'ast');
 
 -- Most-called functions (import/call fan-in — not churn×complexity; use recipe churn-complexity-hotspots for that)
-SELECT callee_name, COUNT(*) as fan_in FROM calls
+SELECT callee_name, COUNT(DISTINCT file_path || ' ' || caller_scope) as fan_in FROM calls
 WHERE (provenance IS NULL OR provenance = 'ast')
 GROUP BY callee_name ORDER BY fan_in DESC LIMIT 10;
 
@@ -227,7 +227,7 @@ GROUP BY prefix ORDER BY count DESC;
 SELECT file_path, line_start, column_start, kind, is_write
 FROM "references" WHERE name = 'fetchUser';
 
--- Only the write-sites of a name (assignment / update / declaration-with-init)
+-- Only the writes of a name, also as a property (assignment / update / delete / declaration-with-init / loop variable)
 SELECT file_path, line_start FROM "references"
 WHERE name = 'currentUser' AND is_write = 1;
 
@@ -257,7 +257,7 @@ GROUP BY detail ORDER BY uses DESC;
 
 -- Skipped / only / todo tests (any modifier)
 SELECT file_path, name, kind, framework FROM test_suites
-WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1;
+WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1 OR is_conditional = 1;
 
 -- Files participating in an import cycle
 -- (kind 'type' exists only through type-only imports; path is the shortest cycle)

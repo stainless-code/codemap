@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 
+import { isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
 import { createDiskSpelling } from "../disk-spelling";
 import { globSync } from "../glob-sync";
@@ -238,9 +239,12 @@ export function extensionMatcher(
     if (match === null) return undefined;
     for (const ext of (match[1] ?? match[2]!).split(",")) extensions.add(ext);
   }
+  const ignoresCase = isDefaultInclude(include);
   return (path) => {
     const name = posix.basename(path);
     const dot = name.lastIndexOf(".");
-    return dot >= 0 && extensions.has(name.slice(dot + 1));
+    if (dot < 0) return false;
+    const ext = name.slice(dot + 1);
+    return extensions.has(ignoresCase ? ext.toLowerCase() : ext);
   };
 }

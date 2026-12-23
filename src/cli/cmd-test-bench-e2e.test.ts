@@ -89,17 +89,16 @@ describe("in-repo test bench CLI smoke — fixtures/minimal", () => {
     const rows = JSON.parse(r.out) as Array<{
       name: string;
       file_path: string;
-      actions?: unknown[];
     }>;
     expect(rows.some((row) => row.name === "ProductCard")).toBe(true);
-    expect(rows[0]?.actions?.length).toBeGreaterThan(0);
+    expect(r.err).toContain("@codemap/actions [");
   });
 
-  it("query --format sarif emits SARIF for boundary-violations", async () => {
+  it("query --format sarif emits SARIF for rule-violations", async () => {
     const r = await runCli([
       "query",
       "--recipe",
-      "boundary-violations",
+      "rule-violations",
       "--format",
       "sarif",
     ]);

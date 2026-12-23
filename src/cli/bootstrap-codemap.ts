@@ -2,6 +2,7 @@ import { ensureStateConfig } from "../application/state-config";
 import {
   ensureStateGitignore,
   resolveStateDir,
+  writeToStateDir,
 } from "../application/state-dir";
 import { loadUserConfig, resolveCodemapConfig } from "../config";
 import { canonicalFsPath } from "../path-containment";
@@ -67,8 +68,10 @@ export async function bootstrapCodemap(
   // skipped. Config is still read from the state dir — reads are side-effect free.
   // A read-only command (`readOnly`) skips them for the same reason.
   if (!ephemeral && opts.readOnly !== true) {
-    ensureStateGitignore(stateDir);
-    ensureStateConfig(stateDir);
+    writeToStateDir(stateDir, () => {
+      ensureStateGitignore(stateDir);
+      ensureStateConfig(stateDir);
+    });
   }
   const user = await loadUserConfig(root, opts.configFile, { stateDir });
   initCodemap(

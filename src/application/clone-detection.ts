@@ -37,9 +37,6 @@ export type CloneMode = "strict" | "renamed" | "loose";
 /** Default minimum repeated run, in code tokens (~10–20 source lines). */
 export { DEFAULT_MIN_CLONE_TOKENS };
 
-/** Hard ceiling on stored groups, applied after ordering — bounds DB growth. */
-export const MAX_CLONE_GROUPS = 500;
-
 /**
  * Runs repeated more often than this are boilerplate (generated code, import
  * walls) rather than refactor candidates; skipping them also bounds the memory
@@ -78,7 +75,6 @@ export interface CloneGroup {
 export interface DetectCloneOptions {
   minTokens?: number;
   mode?: CloneMode;
-  maxGroups?: number;
   maxInstancesPerGroup?: number;
 }
 
@@ -327,7 +323,6 @@ export function detectClones(
       `[clones] mode ${JSON.stringify(mode)} is not implemented (only "strict" exists today; renamed/loose arrive in #333)`,
     );
   }
-  const maxGroups = options.maxGroups ?? MAX_CLONE_GROUPS;
   const maxInstances =
     options.maxInstancesPerGroup ?? MAX_CLONE_INSTANCES_PER_GROUP;
   if (minTokens < 1 || streams.length === 0) return [];
@@ -426,7 +421,6 @@ export function detectClones(
       if (bucket === undefined) groupsByKey.set(key, [index]);
       else bucket.push(index);
     }
-    if (kept.length >= maxGroups) break;
   }
 
   return kept.map((candidate) => ({

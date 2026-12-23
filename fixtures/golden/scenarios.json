@@ -173,36 +173,6 @@
       "params": { "from": "createClient", "to": "nonexistentSymbol" }
     },
     {
-      "id": "symbol-neighborhood",
-      "prompt": "Call + file-import neighbors of createClient at depth 1",
-      "recipe": "symbol-neighborhood",
-      "params": { "name": "createClient", "depth": 1 }
-    },
-    {
-      "id": "symbol-neighborhood-depth-0",
-      "prompt": "depth=0 returns empty",
-      "recipe": "symbol-neighborhood",
-      "params": { "name": "createClient", "depth": 0 }
-    },
-    {
-      "id": "symbol-neighborhood-depth-2",
-      "prompt": "Transitive call neighbors at depth 2 include indirect edges",
-      "recipe": "symbol-neighborhood",
-      "params": { "name": "createClient", "depth": 2 }
-    },
-    {
-      "id": "symbol-neighborhood-kind-filter",
-      "prompt": "kind filter excludes non-matching symbols",
-      "recipe": "symbol-neighborhood",
-      "params": { "name": "createClient", "depth": 1, "kind": "interface" }
-    },
-    {
-      "id": "symbol-neighborhood-unknown",
-      "prompt": "Unknown center symbol returns empty",
-      "recipe": "symbol-neighborhood",
-      "params": { "name": "nonexistentSymbol", "depth": 1 }
-    },
-    {
       "id": "type-ancestors-dog",
       "prompt": "Extends + implements ancestors of Dog",
       "recipe": "type-ancestors",
@@ -438,10 +408,10 @@
       "params": { "name": "ProductCard" }
     },
     {
-      "id": "find-write-sites",
-      "prompt": "Parametrised recipe: every WRITE to `perms` per R.13 (assignments, declarations, compound updates)",
-      "recipe": "find-write-sites",
-      "params": { "name": "perms" }
+      "id": "find-references-writes-only",
+      "prompt": "Parametrised recipe: every WRITE to `helper` per R.13 (`exports.helper = …`, no reads)",
+      "recipe": "find-references",
+      "params": { "name": "helper", "writes_only": true }
     },
     {
       "id": "find-symbol-references",
@@ -471,7 +441,8 @@
     {
       "id": "duplicates",
       "prompt": "Function-shaped symbols with identical structural body_hash across files.",
-      "recipe": "duplicates"
+      "recipe": "duplicates",
+      "params": { "min_body_lines": 2 }
     },
     {
       "id": "clones",
@@ -562,8 +533,14 @@
     },
     {
       "id": "deprecated-symbols",
-      "prompt": "Which symbols are flagged @deprecated in JSDoc?",
+      "prompt": "Which deprecated things are still used, and how much?",
       "recipe": "deprecated-symbols"
+    },
+    {
+      "id": "deprecated-symbols-places",
+      "prompt": "Every place a deprecated thing is used",
+      "recipe": "deprecated-symbols",
+      "params": { "places": true }
     },
     {
       "id": "visibility-tags",
@@ -596,20 +573,15 @@
       "recipe": "untested-and-dead"
     },
     {
-      "id": "coverage-confirmed-dead-no-ingest",
+      "id": "untested-and-dead-no-ingest",
       "prompt": "Static dead exports — all confidence medium when coverage table empty",
-      "recipe": "coverage-confirmed-dead",
+      "recipe": "untested-and-dead",
       "preSetup": [{ "kind": "clear-coverage" }],
       "match": {
         "kind": "everyRowFieldEquals",
         "field": "confidence",
         "value": "medium"
       }
-    },
-    {
-      "id": "coverage-confirmed-dead",
-      "prompt": "Dead exports with confidence high (ingested 0%) and medium (unmeasured)",
-      "recipe": "coverage-confirmed-dead"
     },
     {
       "id": "files-by-coverage",
@@ -627,13 +599,14 @@
       "recipe": "unused-type-members"
     },
     {
-      "id": "boundary-violations",
+      "id": "rule-violations-boundary",
       "prompt": "Config-driven architecture boundary violations (ui-no-api)",
-      "recipe": "boundary-violations"
+      "recipe": "rule-violations",
+      "params": { "kind": "boundary" }
     },
     {
       "id": "rule-violations",
-      "prompt": "Config-driven banned imports and calls (rule pack)",
+      "prompt": "Config-driven boundaries, banned imports and banned calls",
       "recipe": "rule-violations"
     },
     {
@@ -645,11 +618,6 @@
       "id": "components-by-hooks",
       "prompt": "Components ranked by hooks_used count",
       "recipe": "components-by-hooks"
-    },
-    {
-      "id": "components-touching-deprecated",
-      "prompt": "Components calling or hooking @deprecated symbols",
-      "recipe": "components-touching-deprecated"
     },
     {
       "id": "files-largest",
@@ -692,11 +660,6 @@
       "prompt": "Cyclomatic complexity >= 5 and coverage at most 50 %, whatever the score.",
       "recipe": "high-crap-score",
       "params": { "min_crap": 0, "min_complexity": 5, "max_coverage": 50 }
-    },
-    {
-      "id": "text-in-deprecated-functions",
-      "prompt": "FTS TODO/FIXME/HACK in @deprecated functions with low coverage (requires fts5)",
-      "recipe": "text-in-deprecated-functions"
     },
     {
       "id": "markers-by-kind",

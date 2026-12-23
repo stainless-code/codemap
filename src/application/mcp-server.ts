@@ -15,8 +15,8 @@ import {
   initCodemap,
   getCodemapConfig,
 } from "../runtime";
-import { AFFECTED_SUMMARY_MCP_PREFIX } from "./affected-engine";
 import { assembleMcpInstructions, listSkillTopics } from "./agent-content";
+import { mcpNotes } from "./answer-notes";
 import { buildMcpInstructionsCodebaseMapAppendix } from "./context-engine";
 import {
   formatIndexFreshnessMcpBlock,
@@ -34,10 +34,6 @@ import {
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
 import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
-import {
-  GRAPH_WARNING_MCP_PREFIX,
-  WARNING_MCP_PREFIX,
-} from "./resolution-coverage";
 import {
   decodeEscapes,
   readResource,
@@ -184,24 +180,7 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
         text: formatIndexFreshnessMcpBlock(freshness),
       });
     }
-    if (r.warning !== undefined) {
-      content.push({
-        type: "text",
-        text: `${GRAPH_WARNING_MCP_PREFIX}${r.warning}`,
-      });
-    }
-    if (r.generalWarning !== undefined) {
-      content.push({
-        type: "text",
-        text: `${WARNING_MCP_PREFIX}${r.generalWarning}`,
-      });
-    }
-    if (r.affectedSummary !== undefined) {
-      content.push({
-        type: "text",
-        text: `${AFFECTED_SUMMARY_MCP_PREFIX}${JSON.stringify(r.affectedSummary)}`,
-      });
-    }
+    for (const text of mcpNotes(r)) content.push({ type: "text", text });
     return { content };
   }
   const content = [{ type: "text" as const, text: r.payload }];
@@ -210,6 +189,7 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       type: "text",
       text: formatIndexFreshnessMcpBlock(r.queryFreshness),
     });
+  for (const text of mcpNotes(r)) content.push({ type: "text", text });
   return { content };
 }
 
@@ -304,7 +284,7 @@ function registerQueryRecipeTool(server: McpServer, opts: ServerOpts): void {
     "query_recipe",
     withToolAnnotations("query_recipe", {
       description:
-        'Run a recipe by id (bundled or project-local). Output rows carry per-row `actions` hints (recipe-only — `query` never adds them). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline` adds `actions` on `added` rows only). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row). List available recipes via the `codemap://recipes` resource.',
+        'Run a recipe by id (bundled or project-local). What to do with a row comes once, in a block `@codemap/actions` after the rows (recipe-only — `query` never adds it; under `group_by` / `baseline` it is the key `actions`). Parametrised recipes accept `params: {key: value}` validated against recipe frontmatter. Compose with `summary` / `changed_since` / `group_by` / `baseline` exactly like `query` (`baseline`: `actions` are for the `added` rows). Pass `format: "sarif"` / `"annotations"` / `"mermaid"` / `"diff"` / `"diff-json"` / `"codeclimate"` / `"badge"` to receive a formatted payload (incompatible with `summary` / `group_by` / `baseline`); SARIF rule id derives from the recipe id (`codemap.<recipe>`). With `format: "badge"`, optional `badge_style: "markdown"` (default) or `"json"` (`codemap-badge/v1`). codeclimate/badge require locatable rows (badge counts them; codeclimate emits one issue per locatable row). List available recipes via the `codemap://recipes` resource.',
       inputSchema: queryRecipeArgsSchema,
     }),
     async (args) =>
@@ -437,7 +417,7 @@ function registerIngestCoverageTool(server: McpServer, opts: ServerOpts): void {
     "ingest_coverage",
     withToolAnnotations("ingest_coverage", {
       description:
-        "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`worst-covered-exports`, `files-by-coverage`, `untested-and-dead`, `coverage-confirmed-dead`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
+        "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`worst-covered-exports`, `files-by-coverage`, `untested-and-dead`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
       inputSchema: ingestCoverageArgsSchema,
     }),
     async (args) =>
@@ -510,7 +490,7 @@ function registerAffectedTool(server: McpServer, opts: ServerOpts): void {
     "affected",
     withToolAnnotations("affected", {
       description:
-        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, package_fallback?, actions?} — file paths only; CI composes the runner command. `package_fallback` names an import of an own package that leads to a build or nowhere, so the test counts as dependent on that package as a whole, or on its entry files if all are TypeScript. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, `unresolved` when an import could not be checked against a deleted file or a package.json could not be read, else `exhausted`.",
+        "List test files transitively impacted by changed source files (reverse BFS on `dependencies`). Same preprocessor as `codemap affected` → `affected-tests` recipe. Args: paths (explicit project-relative paths; when set, skips git — `paths: []` is explicit empty, omit paths for git discovery), changed_since (git ref when paths omitted; default HEAD; wins only when paths omitted), test_glob (SQLite GLOB; replaces default suffix globs when set), test_glob_only (when true, return only glob-matched files, excluding test_suites-only files), max_depth (non-negative integer BFS cap). Returns JSON array of {test_path, impact_depth, package_fallback?} — file paths only; CI composes the runner command. `package_fallback` names an import of an own package that leads to a build or nowhere, so the test counts as dependent on that package as a whole, or on its entry files if all are TypeScript. The last content block, `@codemap/affected_summary`, says whether that list is complete: `terminated_by` is `depth` when max_depth left files unvisited, `unresolved` when an import could not be checked against a deleted file or a package.json could not be read, else `exhausted`.",
       inputSchema: affectedArgsSchema,
     }),
     async (args) => wrapToolResult(await handleAffected(args, opts.root)),
@@ -546,7 +526,7 @@ function registerExploreTool(server: McpServer, opts: ServerOpts): void {
     "explore",
     withToolAnnotations("explore", {
       description:
-        "Multi-symbol neighborhood survey with budget-capped snippets. Composes `symbol-neighborhood` (once per deduped name) + disk reads. Args: names (non-empty array), depth?, kind?, budget_chars (adaptive default 15k/10k/6k snippet chars when omitted). Returns {names, rows, snippets, truncated, truncation?} — `truncation.rows` when adaptive row cap hit (500/250/125 by repo size), `truncation.snippets` when budget hit. Fall back to `query_recipe` symbol-neighborhood. Calls at a file's top level are not listed; `impact` lists them.",
+        "Callers, callees and neighbouring files of several symbols, with source. Same walk as `impact`. Args: names (non-empty array), depth? (default 1, 0 = unbounded), kind? (of the neighbours), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {names, rows: [{symbol, name, edge, depth, kind, file_path, line_start, line_end, signature}], snippets, truncated, truncation?, warning?}. Without a definition in the index a row has no kind and names the file of the call. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
       inputSchema: exploreArgsSchema,
     }),
     async (args) => wrapToolResult(await handleExplore(args, opts.root)),
@@ -558,7 +538,7 @@ function registerNodeTool(server: McpServer, opts: ServerOpts): void {
     "node",
     withToolAnnotations("node", {
       description:
-        "One-hop symbol survey: `show` center + scoped depth-1 `symbol-neighborhood` + optional inline snippets. When center is unique (`in` or single match), neighborhood filters to that instance's connected files. Args: name, kind?, in?, include_snippets (default false), budget_chars? (adaptive default 15k/10k/6k when snippets enabled and omitted; snippet source only). Returns {center, neighborhood, snippets, truncated, truncation?}. `truncated` only when `include_snippets: true` and snippet budget hit. Calls at a file's top level are not listed; `impact` lists them.",
+        "One symbol: its definition (`center`, as in `show`), direct callers and callees (same walk as `impact`), the files around it, and optional source. Args: name, kind? (of the definition), in? (file or folder of the definition), include_snippets (default false), budget_chars? (limits the whole answer; default 45k/30k/18k characters by repo size). Returns {center, neighborhood, snippets, truncated, truncation?, warning?}. When the answer is cut, `truncation.message` says how much is missing; `impact` lists all callers.",
       inputSchema: nodeArgsSchema,
     }),
     async (args) => wrapToolResult(await handleNode(args, opts.root)),

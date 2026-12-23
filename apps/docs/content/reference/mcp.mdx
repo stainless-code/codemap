@@ -28,7 +28,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | `snippet`           | Same rows as `show` + disk text                                      |
 | `impact`            | Blast radius (callers / dependents)                                  |
 | `trace`             | Call path + snippets                                                 |
-| `explore`           | Multi-symbol neighborhood survey                                     |
+| `explore`           | Callers, callees and files around several symbols, with source        |
 | `node`              | One-hop symbol card                                                  |
 | `affected`          | Changed sources → tests                                              |
 | `audit`             | Drift vs git `base` and/or baseline prefix / per-delta baselines     |
@@ -53,7 +53,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Named pattern                | `query_recipe`               | any catalog id                       |
 | Blast radius                 | `impact`                     | `fan-in` (file hubs)                 |
 | Call path                    | `trace`                      | `call-path`                          |
-| Neighborhood                 | `explore` / `node`           | `symbol-neighborhood`                |
+| Callers and callees with source | `explore` / `node` | none (`impact` for a complete list) |
 | Tests to run                 | `affected`                   | `affected-tests`                     |
 | Drift vs baseline / base     | `audit`                      | —                                    |
 | Cite and check findings      | `decision_surface` / `verify` | —                                   |
@@ -62,7 +62,7 @@ MCP initialize also injects operational **`instructions`** (tool selection playb
 | Coverage / churn ingest      | `ingest_coverage` / `ingest_churn` | —                              |
 | Apply recipe / rows / diff   | `apply` / `apply_rows` / `apply_diff_input` | — (writes need `yes: true`) |
 
-MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/recipes/affected-tests#pick-tests-in-ci).
+MCP sends array results directly in the first content block. Array tools and `gate` append a second block prefixed `@codemap/index_freshness` when there is freshness to report (for `gate`: indexing ran or the index is stale/old); a current, untouched index adds no freshness block. Other object tools include freshness in the result object. Empty `impact` / `trace` results include a `warning` when the index's import-resolution ratio is high; empty `affected` arrays carry the same warning in a third `@codemap/graph_warning` block (HTTP: `X-Codemap-Graph-Warning` header). Queries and recipes add an `@codemap/warning` block (HTTP: `X-Codemap-Warning` header) when they need something that is off or missing, such as copied-code detection or coverage data. An empty array with this block is not a clean result. The recipes `unimported-exports`, `untested-and-dead`, `clones` and `duplicates` also add it when their list is cut or unsafe. `query_recipe` and `affected` send the recipe's `actions` once, in an `@codemap/actions` block (HTTP: `X-Codemap-Actions` header, percent-encoded): see [Actions](/recipes#actions). `affected` always ends with an `@codemap/affected_summary` block (HTTP: `X-Codemap-Affected-Summary` header) that says whether the list is [complete](/recipes/affected-tests#pick-tests-in-ci).
 
 The `query`, `query_recipe`, `query_batch`, `affected`, `decision_surface`, `verify`, and `gate` tools build a missing index or refresh a stale one before running. `show`, `snippet`, `impact`, `trace`, `explore`, `node`, `context` and the `codemap://files` and `codemap://symbols` resources do the same, or rely on the running watcher. If the watcher has queued or active changes, the query waits for them to finish. If they are still pending after `watchSyncTimeoutMs`, the query returns an error. The other tools rebuild an index that is missing, unfinished or from another codemap version before they answer. Set `autoIndex: false` in the project config to read the existing index over MCP or HTTP; `gate` and the lookup tools then warn when the refresh check says the index is stale (including uncommitted edits), and `gate` refuses a missing index with the `codemap --full` / config way out. Every tool refuses an unusable index with a hint to run `codemap --full`. The watcher then keeps a usable index up to date but never builds one. With auto-indexing disabled, `pending_sync` signals that the answer may reflect the previous snapshot.
 

@@ -2,7 +2,7 @@
 
 > **Status:** open · ships last in the impact-vs-cadence sequence after boundary / parametrised-recipe / recency / type-member picks — orthogonal to those items (none query reachability). **Closed-dead-subgraph caveat:** N-file packs with sibling imports but no real entry point; `fan-in` / `fan-out` rank hotspots, they do not detect unreachable files.
 >
-> **Motivator:** **closed-dead-subgraph case** — N-file packs where every file imports a sibling (non-zero `dependencies` fan-in for all) but none is reachable from a real entry point. Today's `untested-and-dead` recipe false-positives Next.js `app/**/page.tsx` files for the same reason: framework entry points aren't recognized as live without per-framework awareness. This plan proposes the smallest plugin contract that closes the gap.
+> **Motivator:** **closed-dead-subgraph case** — N-file packs where every file imports a sibling (non-zero `dependencies` fan-in for all) but none is reachable from a real entry point. Today's `untested-and-dead` recipe marks Next.js `app/**/page.tsx` and similar files with `is_entry_file` by rules in its SQL, but still lists what only they reach: framework entry points aren't recognized as live without per-framework awareness. This plan proposes the smallest plugin contract that closes the gap.
 >
 > **Tier:** XL effort. Ships last in the impact-vs-cadence sequence — parallel iteration unblocks impl before the slot opens.
 >
@@ -113,7 +113,7 @@ Per the 2026-05 errata pass: the original framing claimed C.9 "sharpens every sh
 
 **C.9 sharpens (recipe layer):**
 
-- `untested-and-dead` — currently false-positives Next.js `app/**/page.tsx` and similar framework files. Reachability sweep from `is_entry = 1` files closes the gap.
+- `untested-and-dead` — marks Next.js `app/**/page.tsx` and similar framework files, but doesn't follow what they reach. Reachability sweep from `is_entry = 1` files closes the gap.
 - `unimported-exports` — false-positives barrel-only consumption + framework-only-imported exports. Same reachability path closes a subset of the gap (re-export chain following is a separate axis tracked in the recipe's own `.md`).
 - One hypothetical future recipe — `dead-files-by-reachability` (Slice 2 below) — closes the closed-dead-subgraph case directly.
 

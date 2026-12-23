@@ -1,28 +1,47 @@
 ---
 anchor: global
 category: CI / dead code / boundaries
+params:
+  - name: places
+    type: boolean
+    required: false
+    default: false
+    description: "List every use, with the function and component around it, instead of one row per deprecated thing."
 actions:
   - type: flag-caller
-    description: "Warn before suggesting changes that depend on this symbol; row `evidence_json` lists up to three AST caller hops (see `reason`)."
+    description: "Warn before suggesting changes that depend on this symbol; run with `places=true` to list every use."
   - type: apply-migrate-deprecated
-    description: "Rewrite call/import sites — replace SYMBOL with row `name`, REPLACEMENT with the new identifier."
-    command: codemap apply migrate-deprecated --params symbol=SYMBOL,replacement=REPLACEMENT --dry-run
+    description: "Rewrite call/import sites — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier."
+    command: codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run
   - type: apply-deprecated-usages
-    description: "Rewrite the @deprecated JSDoc line — replace SYMBOL with row `name`, MESSAGE with the deprecation text."
-    command: codemap apply deprecated-usages --params symbol=SYMBOL,replacement_message=MESSAGE --dry-run
+    description: "Rewrite the @deprecated JSDoc line — fill `{{row.name}}` with the row's `name`, MESSAGE with the deprecation text."
+    command: codemap apply deprecated-usages --params symbol={{row.name}},replacement_message=MESSAGE --dry-run
   - type: apply-add-jsdoc-deprecated
-    description: "Insert @deprecated JSDoc when the symbol is not yet tagged — replace SYMBOL/REPLACEMENT from row `name` and chosen replacement."
-    command: codemap apply add-jsdoc-deprecated --params name=SYMBOL,replacement=REPLACEMENT --dry-run --force
+    description: "Insert @deprecated JSDoc when the symbol is not yet tagged — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier."
+    command: codemap apply add-jsdoc-deprecated --params name={{row.name}},replacement=REPLACEMENT --dry-run --force
 ---
 
-Symbols marked deprecated with caller evidence when assessing migration scope.
+What is deprecated, how much it is still used, and where.
 
-Symbols whose JSDoc contains @deprecated (caller-warning candidates). Rows include **`reason`** (`has_callers` \| `no_callers`) and **`evidence_json`** (up to three AST caller hops from `calls`; appends `{"truncated":true}` when more callers exist) so agents can gauge blast radius without a separate `find-call-sites` round-trip.
+One row per `@deprecated` declaration, most used first: `uses`, `files`, `first_use` and `defined_in` (both `path:line`), `signature` and `doc_comment`. A use is any mention that leads to the declaration: a call, a component in JSX, a type, a constant. Uses in the declaring file count. Imports, exports, closing JSX tags and the declaration's mentions of itself don't.
 
-**Name-only caller match** (same as `untested-and-dead`): `callee_name = s.name` without `file_path` — homonyms like `now()` may list callers of other symbols named `now`. Narrow with `file_path` in ad-hoc SQL when needed.
+`reason` says how to read `uses`:
+
+| `reason`            | `uses` | Meaning                                                                                                                                        |
+| ------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `used`              | number | Every use that leads to the declaration was counted.                                                                                           |
+| `unused`            | `0`    | No use found.                                                                                                                                  |
+| `member`            | empty  | A method, property or namespace member. Their uses aren't followed yet.                                                                        |
+| `unfollowed_import` | so far | Uses may be missing: an import of this name leads to no indexed file, or none was found and its file is loaded with `require()` or `import()`. |
+| `global`            | empty  | No use found, but the declaration is global and some mentions of its name lead nowhere.                                                        |
+
+`places=true` gives one row per use instead: `file_path`, `line_start` and `column_start` point at the use, `used_in` is the function or method around it and `component` the React component around it. Members and unused declarations have no rows there.
+
+Uses through `require()`, `import()` or a property of an object aren't counted. Overloads count as one function. A tag on an overload signature of a function with a body isn't read, and deprecated enum members, inline parameter types and object literal keys that hold no function aren't listed.
 
 ```bash
-codemap query --recipe deprecated-symbols --format json
+codemap deprecated
+codemap query --recipe deprecated-symbols --params places=true --format json
 ```
 
-Useful for agents to flag callers of soon-to-be-removed APIs before suggesting changes. Pair with [`migrate-deprecated`](./migrate-deprecated.md) and [`deprecated-usages`](./deprecated-usages.md) for writes; `actions[].command` on `--json` rows is the apply hint (replace `SYMBOL` / `REPLACEMENT` / `MESSAGE` from each row before apply).
+Pair with [`migrate-deprecated`](./migrate-deprecated.md) and [`deprecated-usages`](./deprecated-usages.md) for writes; `actions[].command` is the apply hint (fill `{{row.name}}` from the row, and choose `REPLACEMENT` / `MESSAGE`).

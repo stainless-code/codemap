@@ -145,9 +145,8 @@ function isVolatileColumn(column: string): boolean {
  * like the row the surface was built from — which is what lets `apply`
  * recompute a row's evidence with {@link computeEvidenceHash} instead of
  * re-running the recipe ([#341](https://github.com/stainless-code/codemap/issues/341)).
- * `actions` is a presentation hint attached after the hash is computed, so a
- * row carrying it (a gate row, or recipe JSON piped back into `apply --rows`)
- * hashes exactly like the row it came from.
+ * `actions` is a presentation hint and never evidence, so a row that has such
+ * a column hashes exactly like the same row without it.
  *
  * Hashing the anchor would also be circular: `evidence_hash` cannot be an
  * input to itself.
@@ -353,7 +352,7 @@ export function getFileHashesForRows(
 
 /**
  * Flat gate rows with `signal_id` and `evidence_hash` computed from the
- * hydrated (filled) row before `actions` are attached, using the surface
+ * hydrated (filled) row, using the surface
  * builder's helpers so gate, `query --surface`, `decision_surface` and
  * `verify` agree. A recipe
  * column named `signal_id` / `evidence_hash` is overwritten with the

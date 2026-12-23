@@ -11,10 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ImpactResult } from "../application/impact-engine";
-import type {
-  CallPathHop,
-  SymbolNeighborhoodRow,
-} from "../application/trace-engine";
+import type { CallPathHop, Neighbour } from "../application/trace-engine";
 
 const indexTs = join(import.meta.dir, "..", "index.ts");
 const LIMIT_MS = 60_000;
@@ -84,10 +81,30 @@ const trace = (from: string, to: string) =>
 const neighbors = (command: "explore" | "node", name: string) =>
   Object.values(json<Record<string, unknown>>(command, name))
     .flatMap((value) => (Array.isArray(value) ? value : []))
-    .filter((row: SymbolNeighborhoodRow) => row.via === "calls")
+    .filter((row: Neighbour) => /^(called_by|calls)$/.test(row.edge))
     .map((row) => `${row.edge} ${row.name}`);
 
 const FILES: Record<string, string> = {
+  "port.ts": [
+    "export abstract class Port {",
+    "  abstract transmit(): void;",
+    "}",
+    "export const ports: Port[] = [];",
+  ].join("\n"),
+  "cable.ts": [
+    'import { Port } from "./port";',
+    "export class Cable extends Port {",
+    "  transmit() { pulse(); }",
+    "}",
+    "function pulse() {}",
+  ].join("\n"),
+  "sender.ts": [
+    'import { ports } from "./port";',
+    "export function send() {",
+    "  const { transmit } = ports[0]!;",
+    "  transmit();",
+    "}",
+  ].join("\n"),
   "package.json": "{}",
   "base.ts": [
     "export abstract class Root {",
@@ -342,10 +359,18 @@ describe("trace, explore, node and find-symbol-references", () => {
     expect(trace("run", "save").path).toHaveLength(1);
   });
 
+  it("an abstract method doesn't hide the only one with a body", () => {
+    expect(callees("send", "sender.ts", 2)).toEqual([
+      "1 calls transmit",
+      "2 calls pulse",
+    ]);
+    expect(trace("send", "pulse").path).toHaveLength(2);
+  });
+
   it("explore and node name callers and callees", () => {
     for (const command of ["explore", "node"] as const) {
-      expect(neighbors(command, "boot")).toContain("caller run");
-      expect(neighbors(command, "load")).toContain("callee flush");
+      expect(neighbors(command, "boot")).toContain("called_by run");
+      expect(neighbors(command, "load")).toContain("calls flush");
     }
   });
 

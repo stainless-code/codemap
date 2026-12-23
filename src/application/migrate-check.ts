@@ -3,6 +3,7 @@ import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { ResolvedRecipeParamValue } from "./recipe-params";
 import { RESERVED_WORDS } from "./rename-check";
 import { loadRenameExports } from "./rename-exports";
+import type { RenameExports } from "./rename-exports";
 import { createModuleLookup } from "./rename-modules";
 import { brokenFilesWithName, findSkippedRenameUses } from "./rename-skipped";
 import { createSourceReader } from "./rename-source";
@@ -141,7 +142,7 @@ function findUses(
            WHERE i.file_path = r.file_path AND i.local_name = r.name
              AND i.imported_name IN (?, 'default')))
          AND NOT (r.file_path = s.file_path AND (
-           r.line_start = s.line_start AND r.column_start = s.name_column_start
+           r.line_start = s.name_line AND r.column_start = s.name_column_start
            OR r.line_start > s.line_start AND r.line_start < s.line_end
            OR EXISTS (
              SELECT 1 FROM exports e
@@ -169,6 +170,41 @@ function findBarrels(
     )
     .all(symbol, replacement)
     .filter((barrel) => publishes(barrel.target));
+}
+
+/** An edit that would take the new name from a module that doesn't export it. */
+function findMissingExport(
+  db: CodemapDatabase,
+  rows: readonly ApplyInputRow[],
+  replacement: string,
+  exports: RenameExports,
+): string | undefined {
+  const named = db.query<{ module: string | null }>(
+    `SELECT i.resolved_path AS module
+     FROM import_specifiers s JOIN imports i ON i.id = s.import_id
+     WHERE s.file_path = ?1 AND s.kind = 'named'
+       AND (s.line = ?2 AND s.column_start = ?3
+         OR s.imported_line = ?2 AND s.imported_column = ?3)`,
+  );
+  const namespace = db.query<{ module: string | null }>(
+    `SELECT i.resolved_path AS module
+     FROM import_specifiers s JOIN imports i ON i.id = s.import_id
+     WHERE s.file_path = ? AND s.kind = 'namespace' AND s.local_name = ?`,
+  );
+  for (const row of rows) {
+    const place = `${row.file_path}:${row.line_start}`;
+    const found =
+      row.location_kind === "import_specifier"
+        ? named.get(row.file_path, row.line_start, Number(row.column_start))
+        : row.location_kind === "namespace_member"
+          ? namespace.get(row.file_path, row.before_pattern.split(/\??\./)[0]!)
+          : undefined;
+    const module = found?.module;
+    if (module && !exports.exportOf(module, replacement)) {
+      return `${module} does not export "${replacement}", which ${place} would take from it. Export it there first, or change the imports by hand.`;
+    }
+  }
+  return undefined;
 }
 
 function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
@@ -219,6 +255,10 @@ function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
     new Set(targets.map((target) => target.file_path)),
     lookup,
   );
+  const missing = replacement.includes(".")
+    ? undefined
+    : findMissingExport(db, rows, replacement, exports);
+  if (missing) return refuse(missing);
   return sortedLines(
     [
       ...uses,
@@ -233,6 +273,7 @@ function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
         exports,
         lookup,
         brokenFiles: brokenFilesWithName(db, symbol, reader),
+        unreadFiles: [],
       }),
     ],
     inFile,
@@ -260,19 +301,13 @@ function checkMigrateJsxProp({ db, values }: CheckContext): ApplyCheck {
 
 function checkMigrateImportSource({ db, values }: CheckContext): ApplyCheck {
   const [oldSource, , inFile] = values;
-  const otherLoads = db
+  const dynamicLoads = db
     .query<SkippedUseRow>(
-      `SELECT file_path, statement_line_start AS line_start FROM exports e
-       WHERE re_export_source = ? AND statement_line_start IS NOT NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM import_specifiers i
-           WHERE i.file_path = e.file_path AND i.line = e.local_line
-             AND i.column_start = e.local_column)
-       UNION SELECT file_path, line_start FROM dynamic_imports
+      `SELECT file_path, line_start FROM dynamic_imports
        WHERE source_kind = 'literal' AND source_text = ?`,
     )
-    .all(oldSource, oldSource);
-  return sortedLines(otherLoads, inFile);
+    .all(oldSource);
+  return sortedLines(dynamicLoads, inFile);
 }
 
 /** Checks that run before a bundled recipe writes, by recipe id. */

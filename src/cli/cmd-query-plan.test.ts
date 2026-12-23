@@ -141,6 +141,36 @@ const FILE_ARGS = [
   "in_file=src/lib/permissions.ts",
 ];
 
+/** A project recipe that walks `calls` in both directions. */
+function writeCallWalkRecipe(defaultDepth: number): void {
+  writeProjectRecipe(
+    "team-call-walk",
+    [
+      "anchor: symbol",
+      "plan_scope: calls",
+      "plan_depth_param: depth",
+      "params:",
+      "  - name: name",
+      "    type: string",
+      "    required: true",
+      "  - name: depth",
+      "    type: number",
+      "    required: false",
+      `    default: ${defaultDepth}`,
+    ].join("\n"),
+    [
+      "WITH RECURSIVE walk(sym, depth) AS (",
+      "  SELECT ?1, 0",
+      "  UNION ALL",
+      "  SELECT c.callee_name, w.depth + 1 FROM calls c JOIN walk w ON c.caller_name = w.sym WHERE w.depth < ?2",
+      "  UNION ALL",
+      "  SELECT c.caller_name, w.depth + 1 FROM calls c JOIN walk w ON c.callee_name = w.sym WHERE w.depth < ?2",
+      ")",
+      "SELECT DISTINCT c.file_path FROM calls c JOIN walk w ON c.caller_name = w.sym OR c.callee_name = w.sym",
+    ].join("\n"),
+  );
+}
+
 describe("query --print-plan — symbol anchor", () => {
   it("text-scans the include set when no index exists", () => {
     expect(existsSync(join(root, "state", "index.db"))).toBe(false);
@@ -379,7 +409,7 @@ describe("query --print-plan — symbol anchor", () => {
     expect(text).toContain("mode: scoped (0 files)");
   });
 
-  it("plans the call closure symbol-neighborhood walks at its depth", () => {
+  it("plans the call closure a recipe walks at its depth", () => {
     // alpha → beta → gamma, each in its own file: `depth` (default 1) decides
     // whether gamma's file is in the plan.
     write(
@@ -406,10 +436,11 @@ describe("query --print-plan — symbol anchor", () => {
       "src/calls/gamma.ts",
       ["export function gamma(): void {}", ""].join("\n"),
     );
+    writeCallWalkRecipe(1);
     index();
     const shallow = printPlanJson(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=alpha",
     );
@@ -417,7 +448,7 @@ describe("query --print-plan — symbol anchor", () => {
     expect(shallow.files).not.toContain("src/calls/gamma.ts");
     const deep = printPlanJson(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=alpha,depth=2",
     );
@@ -462,16 +493,17 @@ describe("query --print-plan — symbol anchor", () => {
   });
 
   it("reports full when a transitive symbol recipe has no index", () => {
+    writeCallWalkRecipe(1);
     const text = printPlanText(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=usePermissions",
     );
     expect(text).toContain("walks a graph past the anchor's one hop");
     const plan = printPlanJson(
       "--recipe",
-      "symbol-neighborhood",
+      "team-call-walk",
       "--params",
       "name=usePermissions",
     );
@@ -881,10 +913,11 @@ describe("query --print-plan — index state", () => {
   });
 
   it("reports a walk the index cannot answer, without dropping the rest", () => {
-    // `symbol-neighborhood` walks `calls`; an index without it cannot plan the
+    // `team-call-walk` walks `calls`; an index without it cannot plan the
     // walk at all, so the plan is full rather than a one-hop under-coverage.
     // A one-hop symbol plan reads only `symbols` / `dependencies` and still
     // uses the same index.
+    writeCallWalkRecipe(1);
     index();
     const db = new Database(join(root, "state", "index.db"));
     db.run("DROP TABLE calls");
@@ -892,7 +925,7 @@ describe("query --print-plan — index state", () => {
     expect(
       printPlanJson(
         "--recipe",
-        "symbol-neighborhood",
+        "team-call-walk",
         "--params",
         "name=usePermissions",
       ),
@@ -1458,32 +1491,7 @@ describe("query --print-plan — call walk files", () => {
       "src/calls/m.ts",
       ['import { beta } from "./b";', "beta();", ""].join("\n"),
     );
-    writeProjectRecipe(
-      "team-call-walk",
-      [
-        "anchor: symbol",
-        "plan_scope: calls",
-        "plan_depth_param: depth",
-        "params:",
-        "  - name: name",
-        "    type: string",
-        "    required: true",
-        "  - name: depth",
-        "    type: number",
-        "    required: false",
-        "    default: 2",
-      ].join("\n"),
-      [
-        "WITH RECURSIVE walk(sym, depth) AS (",
-        "  SELECT ?1, 0",
-        "  UNION ALL",
-        "  SELECT c.callee_name, w.depth + 1 FROM calls c JOIN walk w ON c.caller_name = w.sym WHERE w.depth < ?2",
-        "  UNION ALL",
-        "  SELECT c.caller_name, w.depth + 1 FROM calls c JOIN walk w ON c.callee_name = w.sym WHERE w.depth < ?2",
-        ")",
-        "SELECT DISTINCT c.file_path FROM calls c JOIN walk w ON c.caller_name = w.sym OR c.callee_name = w.sym",
-      ].join("\n"),
-    );
+    writeCallWalkRecipe(2);
     index();
     const args = [
       "--recipe",

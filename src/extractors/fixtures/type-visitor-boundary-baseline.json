@@ -313,8 +313,9 @@
         "value": null,
         "parent_name": "Decorated",
         "visibility": null,
-        "name_column_start": 10,
-        "name_column_end": 16,
+        "name_line": 5,
+        "name_column_start": 2,
+        "name_column_end": 8,
         "scope_local_id": 2,
         "class_scope_id": 2,
         "body_line_count": 2,
@@ -985,8 +986,9 @@
         "value": null,
         "parent_name": "Canvas",
         "visibility": null,
-        "name_column_start": 12,
-        "name_column_end": 16,
+        "name_line": 4,
+        "name_column_start": 2,
+        "name_column_end": 6,
         "scope_local_id": 2,
         "class_scope_id": 2,
         "body_line_count": 7,
@@ -1186,7 +1188,9 @@
         "name": "draw",
         "type": "() => void",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 1
       }
     ],
     "typeHeritage": [
@@ -1206,6 +1210,22 @@
       }
     ],
     "calls": [
+      {
+        "file_path": "__edge__/nested-scopes.ts",
+        "caller_name": "draw",
+        "caller_scope": "Canvas.draw",
+        "callee_name": "*.map",
+        "line_start": 5,
+        "column_start": 8,
+        "column_end": 11,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 2
+      },
       {
         "file_path": "__edge__/nested-scopes.ts",
         "caller_name": "draw",
@@ -1472,6 +1492,20 @@
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
+        "name": "item",
+        "line_start": 7,
+        "column_start": 17,
+        "column_end": 21,
+        "kind": "value",
+        "scope_local_id": 6,
+        "is_write": 1,
+        "is_optional_member": 0,
+        "is_shorthand": 0,
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
+      },
+      {
+        "file_path": "__edge__/nested-scopes.ts",
         "name": "value",
         "line_start": 7,
         "column_start": 26,
@@ -1687,6 +1721,7 @@
         "catch_param": "error",
         "catch_rethrows": 0,
         "catch_logs_only": 1,
+        "catch_is_empty": 0,
         "has_finally": 0
       }
     ],
@@ -1757,7 +1792,9 @@
         "name": 1,
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 1
       },
       {
         "file_path": "__edge__/numeric-type-key.ts",
@@ -1765,7 +1802,9 @@
         "name": "named",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 1
       }
     ],
     "typeHeritage": [],
@@ -1948,7 +1987,9 @@
         "name": "call",
         "type": "(...) => void",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 2
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1956,7 +1997,9 @@
         "name": "after",
         "type": "(value, ...) => void",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 3
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1964,7 +2007,9 @@
         "name": "f",
         "type": null,
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 6
       }
     ],
     "typeHeritage": [],
@@ -2222,6 +2267,21 @@
         "file_path": "src/__tests__/smoke.test.ts",
         "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_2",
+        "callee_name": "expect().toBe",
+        "line_start": 7,
+        "column_start": 25,
+        "column_end": 29,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
+      },
+      {
+        "file_path": "src/__tests__/smoke.test.ts",
+        "caller_name": "<module>",
+        "caller_scope": "$anon_1.$anon_2",
         "callee_name": "expect",
         "line_start": 7,
         "column_start": 4,
@@ -2257,6 +2317,21 @@
         "column_start": 5,
         "column_end": 9,
         "args_count": 2,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
+      },
+      {
+        "file_path": "src/__tests__/smoke.test.ts",
+        "caller_name": "<module>",
+        "caller_scope": "$anon_1.$anon_3",
+        "callee_name": "expect().toBeGreaterThanOrEqual",
+        "line_start": 11,
+        "column_start": 25,
+        "column_end": 47,
+        "args_count": 1,
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
@@ -2327,11 +2402,41 @@
         "file_path": "src/__tests__/smoke.test.ts",
         "caller_name": "<module>",
         "caller_scope": "$anon_1.$anon_4",
+        "callee_name": "expect().toBe",
+        "line_start": 17,
+        "column_start": 14,
+        "column_end": 18,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
+      },
+      {
+        "file_path": "src/__tests__/smoke.test.ts",
+        "caller_name": "<module>",
+        "caller_scope": "$anon_1.$anon_4",
         "callee_name": "expect",
         "line_start": 17,
         "column_start": 4,
         "column_end": 10,
         "args_count": 1,
+        "is_method_call": 0,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
+      },
+      {
+        "file_path": "src/__tests__/smoke.test.ts",
+        "caller_name": "<module>",
+        "caller_scope": "<module>",
+        "callee_name": "describe",
+        "line_start": 21,
+        "column_start": 0,
+        "column_end": 8,
+        "args_count": 2,
         "is_method_call": 0,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
@@ -2348,6 +2453,21 @@
         "column_end": 4,
         "args_count": 2,
         "is_method_call": 0,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
+      },
+      {
+        "file_path": "src/__tests__/smoke.test.ts",
+        "caller_name": "<module>",
+        "caller_scope": "$anon_5.$anon_6",
+        "callee_name": "expect().toBe",
+        "line_start": 23,
+        "column_start": 17,
+        "column_end": 21,
+        "args_count": 1,
+        "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
@@ -2800,6 +2920,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2812,6 +2933,7 @@
         "is_skipped": 1,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2824,6 +2946,7 @@
         "is_skipped": 0,
         "is_only": 1,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2836,6 +2959,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 1,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2848,6 +2972,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2860,6 +2985,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       },
       {
@@ -2872,6 +2998,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "vitest"
       }
     ],
@@ -3403,7 +3530,9 @@
         "name": "baseUrl",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 6
       },
       {
         "file_path": "src/api/client.ts",
@@ -3411,7 +3540,9 @@
         "name": "timeout",
         "type": "number",
         "is_optional": 1,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 7
       },
       {
         "file_path": "src/api/client.ts",
@@ -3419,7 +3550,9 @@
         "name": "socketUrl",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 11
       },
       {
         "file_path": "src/api/client.ts",
@@ -3427,7 +3560,9 @@
         "name": "handshakeMs",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 12
       }
     ],
     "typeHeritage": [],
@@ -4982,6 +5117,21 @@
         "is_optional_member": 0,
         "provenance": "ast",
         "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/bench/call-attribution/usage.tsx",
+        "caller_name": "<module>",
+        "caller_scope": "<module>",
+        "callee_name": "*.map",
+        "line_start": 21,
+        "column_start": 4,
+        "column_end": 7,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
       }
     ],
     "scopes": [
@@ -5318,6 +5468,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "unknown"
       },
       {
@@ -5330,6 +5481,7 @@
         "is_skipped": 0,
         "is_only": 0,
         "is_todo": 0,
+        "is_conditional": 0,
         "framework": "unknown"
       }
     ],
@@ -5715,7 +5867,9 @@
         "name": "quantity",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 6
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5723,7 +5877,9 @@
         "name": "unitPrice",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5731,7 +5887,9 @@
         "name": "id",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 11
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5739,7 +5897,9 @@
         "name": "status",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 12
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5747,11 +5907,45 @@
         "name": "lines",
         "type": "OrderLine[]",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 13
       }
     ],
     "typeHeritage": [],
     "calls": [
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "caller_name": "summariseOrders",
+        "caller_scope": "summariseOrders",
+        "callee_name": "map().filter",
+        "line_start": 26,
+        "column_start": 5,
+        "column_end": 11,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 2
+      },
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "caller_name": "summariseOrders",
+        "caller_scope": "summariseOrders",
+        "callee_name": "filter().map",
+        "line_start": 19,
+        "column_start": 5,
+        "column_end": 8,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 2
+      },
       {
         "file_path": "src/bench/clone-block-a.ts",
         "caller_name": "summariseOrders",
@@ -6573,6 +6767,38 @@
         "file_path": "src/bench/clone-block-b.ts",
         "caller_name": "summariseOrdersWithAudit",
         "caller_scope": "summariseOrdersWithAudit",
+        "callee_name": "map().filter",
+        "line_start": 22,
+        "column_start": 5,
+        "column_end": 11,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/bench/clone-block-b.ts",
+        "caller_name": "summariseOrdersWithAudit",
+        "caller_scope": "summariseOrdersWithAudit",
+        "callee_name": "filter().map",
+        "line_start": 15,
+        "column_start": 5,
+        "column_end": 8,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/bench/clone-block-b.ts",
+        "caller_name": "summariseOrdersWithAudit",
+        "caller_scope": "summariseOrdersWithAudit",
         "callee_name": "orders.filter",
         "line_start": 14,
         "column_start": 5,
@@ -6594,6 +6820,22 @@
         "column_start": 25,
         "column_end": 31,
         "args_count": 2,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/bench/clone-block-b.ts",
+        "caller_name": "summariseOrdersWithAudit",
+        "caller_scope": "summariseOrdersWithAudit",
+        "callee_name": "audit.push",
+        "line_start": 23,
+        "column_start": 8,
+        "column_end": 12,
+        "args_count": 1,
         "is_method_call": 1,
         "is_constructor_call": 0,
         "is_optional_chain": 0,
@@ -7430,6 +7672,22 @@
         "file_path": "src/bench/clone-under-threshold.ts",
         "caller_name": "clampPercent",
         "caller_scope": "clampPercent",
+        "callee_name": "toString().trim",
+        "line_start": 6,
+        "column_start": 38,
+        "column_end": 42,
+        "args_count": 0,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/bench/clone-under-threshold.ts",
+        "caller_name": "clampPercent",
+        "caller_scope": "clampPercent",
         "callee_name": "value.toString",
         "line_start": 6,
         "column_start": 27,
@@ -7489,6 +7747,22 @@
         "is_optional_member": 0,
         "provenance": "ast",
         "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/bench/clone-under-threshold.ts",
+        "caller_name": "describePercent",
+        "caller_scope": "describePercent",
+        "callee_name": "toString().trim",
+        "line_start": 11,
+        "column_start": 38,
+        "column_end": 42,
+        "args_count": 0,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -9212,7 +9486,9 @@
         "name": "label",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 2
       }
     ],
     "typeHeritage": [],
@@ -10790,6 +11066,20 @@
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
+        "name": "item",
+        "line_start": 6,
+        "column_start": 13,
+        "column_end": 17,
+        "kind": "value",
+        "scope_local_id": 2,
+        "is_write": 1,
+        "is_optional_member": 0,
+        "is_shorthand": 0,
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
+      },
+      {
+        "file_path": "src/bench/rename-complete/lib.ts",
         "name": "list",
         "line_start": 6,
         "column_start": 21,
@@ -11022,6 +11312,21 @@
         "line_start": 6,
         "column_start": 19,
         "column_end": 33,
+        "args_count": 1,
+        "is_method_call": 0,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
+      },
+      {
+        "file_path": "src/bench/rename-complete/same-line.ts",
+        "caller_name": "<module>",
+        "caller_scope": "<module>",
+        "callee_name": "sameLineTarget",
+        "line_start": 6,
+        "column_start": 34,
+        "column_end": 48,
         "args_count": 1,
         "is_method_call": 0,
         "is_constructor_call": 0,
@@ -12136,7 +12441,9 @@
         "name": "id",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 5
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -12144,7 +12451,9 @@
         "name": "title",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 6
       }
     ],
     "typeHeritage": [],
@@ -12946,6 +13255,22 @@
     "typeMembers": [],
     "typeHeritage": [],
     "calls": [
+      {
+        "file_path": "src/components/shop/ShopButton.tsx",
+        "caller_name": "FormatPrice",
+        "caller_scope": "FormatPrice",
+        "callee_name": "*.toFixed",
+        "line_start": 5,
+        "column_start": 27,
+        "column_end": 34,
+        "args_count": 1,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 0
+      },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
         "caller_name": "ShopButton",
@@ -14222,6 +14547,20 @@
         "kind": "type",
         "scope_local_id": 1,
         "is_write": 0,
+        "is_optional_member": 0,
+        "is_shorthand": 0,
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
+      },
+      {
+        "file_path": "src/consumer.ts",
+        "name": "_key",
+        "line_start": 16,
+        "column_start": 13,
+        "column_end": 17,
+        "kind": "value",
+        "scope_local_id": 2,
+        "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
         "unindexed_scope_local_id": null,
@@ -15953,6 +16292,7 @@
         "catch_param": "err",
         "catch_rethrows": 0,
         "catch_logs_only": 1,
+        "catch_is_empty": 0,
         "has_finally": 0
       }
     ],
@@ -16028,7 +16368,7 @@
         "column_end": 14,
         "kind": "member",
         "scope_local_id": 0,
-        "is_write": 0,
+        "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
         "unindexed_scope_local_id": null,
@@ -16181,7 +16521,7 @@
         "column_end": 14,
         "kind": "member",
         "scope_local_id": 0,
-        "is_write": 0,
+        "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
         "unindexed_scope_local_id": null,
@@ -18034,6 +18374,7 @@
         "catch_param": "err",
         "catch_rethrows": 0,
         "catch_logs_only": 0,
+        "catch_is_empty": 0,
         "has_finally": 0
       },
       {
@@ -18045,6 +18386,7 @@
         "catch_param": "err",
         "catch_rethrows": 1,
         "catch_logs_only": 0,
+        "catch_is_empty": 0,
         "has_finally": 0
       }
     ],
@@ -18975,7 +19317,7 @@
         "column_end": 67,
         "kind": "member",
         "scope_local_id": 0,
-        "is_write": 0,
+        "is_write": 1,
         "is_optional_member": 0,
         "is_shorthand": 0,
         "unindexed_scope_local_id": null,
@@ -19266,7 +19608,9 @@
         "name": "imported",
         "type": null,
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 4
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -19274,7 +19618,9 @@
         "name": "q",
         "type": "boolean",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 9
       }
     ],
     "typeHeritage": [
@@ -19750,7 +20096,9 @@
         "name": "species",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 2
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19758,7 +20106,9 @@
         "name": "warmBlooded",
         "type": "boolean",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 6
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19766,7 +20116,9 @@
         "name": "name",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 10
       }
     ],
     "typeHeritage": [
@@ -20149,7 +20501,9 @@
         "name": "unrelated",
         "type": "boolean",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 2
       }
     ],
     "typeHeritage": [],
@@ -21306,6 +21660,22 @@
         "is_optional_member": 0,
         "provenance": "ast",
         "caller_symbol_index": 0
+      },
+      {
+        "file_path": "src/utils/format.ts",
+        "caller_name": "nowIso",
+        "caller_scope": "nowIso",
+        "callee_name": "new Date().toISOString",
+        "line_start": 15,
+        "column_start": 20,
+        "column_end": 31,
+        "args_count": 0,
+        "is_method_call": 1,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/utils/format.ts",

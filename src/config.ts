@@ -35,6 +35,14 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "**/*.sh",
 ] as const;
 
+/** The default patterns also take `B.TS`; own patterns are matched as written. */
+export function isDefaultInclude(include: readonly string[]): boolean {
+  return (
+    include.length === DEFAULT_INCLUDE_PATTERNS.length &&
+    DEFAULT_INCLUDE_PATTERNS.every((pattern, i) => include[i] === pattern)
+  );
+}
+
 /**
  * Directory **names** excluded when they appear as any path segment (not full paths).
  * Override with `excludeDirNames` in `codemap.config`.
@@ -141,6 +149,12 @@ export const codemapUserConfigSchema = z
       .optional()
       .describe(
         "Directory name segments to skip; replaces default exclude list when set.",
+      ),
+    skipBundledFiles: z
+      .boolean()
+      .optional()
+      .describe(
+        "Leave out bundled tool files and minified code: `.yarn/releases/`, `.pnp.*`, `*.min.js` / `*.min.css`, and JS or CSS files with very long lines. Default `true`.",
       ),
     tsconfigPath: z
       .union([z.string(), z.null()])
@@ -302,19 +316,19 @@ export const codemapUserConfigSchema = z
               .string()
               .min(1)
               .describe(
-                "Stable identifier surfaced in `boundary-violations` rows + SARIF rule.id suffix.",
+                "Stable identifier surfaced as `rule_name` in `rule-violations` rows.",
               ),
             from_glob: z
               .string()
               .min(1)
               .describe(
-                "SQLite GLOB matched against `dependencies.from_path` (the file doing the import).",
+                "SQLite GLOB matched against the file doing the import.",
               ),
             to_glob: z
               .string()
               .min(1)
               .describe(
-                "SQLite GLOB matched against `dependencies.to_path` (the file being imported).",
+                "SQLite GLOB matched against the project file being imported.",
               ),
             action: z
               .enum(["deny", "allow"])
@@ -327,7 +341,7 @@ export const codemapUserConfigSchema = z
       )
       .optional()
       .describe(
-        "Architecture-boundary rules. Each row is reconciled into the `boundary_rules` table at index time and joined against `dependencies` by the bundled `boundary-violations` recipe.",
+        "Architecture-boundary rules. Each row is reconciled into the `boundary_rules` table at index time and matched against every import by the bundled `rule-violations` recipe.",
       ),
     rules: z
       .array(
@@ -411,7 +425,7 @@ export const codemapUserConfigSchema = z
       })
       .optional()
       .describe(
-        "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and joined against `imports` / `calls` by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",
+        "Declarative rule packs. Each entry is reconciled into `banned_import_rules` / `banned_call_rules` at index time and matched against every import and call by the bundled `rule-violations` recipe. Rows are predicates, not verdicts.",
       ),
   })
   .strict();
@@ -501,6 +515,7 @@ export interface ResolvedCodemapConfig {
   readonly include: readonly string[];
   /** Directory **names** (any segment) to skip — either user-supplied or `DEFAULT_EXCLUDE_DIR_NAMES`. */
   readonly excludeDirNames: ReadonlySet<string>;
+  readonly skipBundledFiles: boolean;
   /** Absolute path of one tsconfig for all files, `"auto"` for the nearest one of each file, or `null` for no aliases. */
   readonly tsconfigPath: string | null;
   /**
@@ -543,8 +558,8 @@ export interface ResolvedCodemapConfig {
   }>;
   /**
    * Reconciled into the `boundary_rules` table on every index pass. The
-   * bundled `boundary-violations` recipe joins this against `dependencies`
-   * via SQLite GLOB.
+   * bundled `rule-violations` recipe matches it against every import via
+   * SQLite GLOB.
    */
   readonly boundaries: ReadonlyArray<{
     readonly name: string;
@@ -555,7 +570,7 @@ export interface ResolvedCodemapConfig {
   /**
    * Reconciled into `banned_import_rules` / `banned_call_rules` on every
    * index pass. The bundled `rule-violations` recipe joins them against
-   * `imports` / `calls` via SQLite GLOB. `from` defaults to `*` (every file)
+   * imports and `calls` via SQLite GLOB. `from` defaults to `*` (every file)
    * and `message` to `null`.
    */
   readonly rules: ReadonlyArray<ResolvedRulePack>;
@@ -764,6 +779,7 @@ export function resolveCodemapConfig(
     ephemeral,
     include,
     excludeDirNames,
+    skipBundledFiles: parsed?.skipBundledFiles !== false,
     tsconfigPath,
     fts5,
     clones,

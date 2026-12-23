@@ -8,7 +8,7 @@ params:
     description: Exact symbol name to locate (case-sensitive; use `find-symbol-by-kind` for `LIKE`-pattern matches).
 actions:
   - type: navigate-to-definitions
-    description: "Each row carries `file_path:line_start:name_column_start` for IDE / agent jump-to-definition. Column range covers the name token only (per R.6) — drop-in candidate for rename diffs."
+    description: "Each row carries `file_path:name_line:name_column_start` for IDE / agent jump-to-definition. Column range covers the name token only (per R.6) — drop-in candidate for rename diffs."
   - type: apply-rename-preview
     description: "App-wide rename diff — uses query param `name` as `old`; replace NEW with the new identifier before apply."
     command: codemap apply rename-preview --params old={{name}},new=NEW --dry-run
@@ -22,4 +22,4 @@ Locate every definition of a named symbol with column-precise positions. **Fast 
 codemap query --recipe find-symbol-definitions --params name=usePermissions
 ```
 
-`name_column_start` / `name_column_end` are byte offsets within `line_start` (0-indexed; end is one-past-last per R.6).
+`name_column_start` / `name_column_end` are byte offsets within `name_line` (0-indexed; end is one-past-last per R.6). `name_line` is the line of the name: with a decorator above, it is below `line_start`.

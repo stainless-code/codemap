@@ -13,9 +13,9 @@
   },
   {
     "path": "README.md",
-    "content_hash": "923ed1f36f4a0d71b5bf5b8bee258123fec865376887bab1ef0103960b1b3263",
+    "content_hash": "b9ff29874faa655a252bed941d451e5f4d2a9ce26a9b9046197f0894094738c2",
     "language": "md",
-    "line_count": 62
+    "line_count": 61
   },
   {
     "path": "file-churn-seed.json",

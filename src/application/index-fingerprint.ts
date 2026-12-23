@@ -269,8 +269,15 @@ export function computeIndexFingerprint(
   /** Caller's {@link computeResolverInputFingerprint} snapshot; recomputed when omitted. */
   resolverInputs = computeResolverInputFingerprint(config),
 ): IndexFingerprint {
-  const { root, include, excludeDirNames, tsconfigPath, fts5, synthesis } =
-    config;
+  const {
+    root,
+    include,
+    excludeDirNames,
+    skipBundledFiles,
+    tsconfigPath,
+    fts5,
+    synthesis,
+  } = config;
   // Compatibility itself is checked by schemaNeedsRebuild.
   return {
     extraction: hashContent(
@@ -279,6 +286,7 @@ export function computeIndexFingerprint(
         root,
         include,
         [...excludeDirNames].sort(),
+        skipBundledFiles,
         tsconfigPath,
         resolverInputs,
         fts5,
@@ -335,8 +343,4 @@ export function persistIndexFingerprint(
     META_INDEX_FINGERPRINT,
     [extraction, boundaries, rules, churn].join(":"),
   );
-}
-
-export function invalidateIndexFingerprint(db: CodemapDatabase): void {
-  db.run("DELETE FROM meta WHERE key = ?", [META_INDEX_FINGERPRINT]);
 }

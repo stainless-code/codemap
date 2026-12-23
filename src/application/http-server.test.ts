@@ -624,13 +624,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       {
         test_path: "src/__tests__/util.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
   });
@@ -654,13 +647,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       {
         test_path: "src/__tests__/lib.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     const summary = JSON.parse(
@@ -730,13 +716,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       {
         test_path: "test/source-scan.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     const summary = JSON.parse(
@@ -989,26 +968,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       const row = db
         .query<{ run_count: number }>(
           "SELECT run_count FROM recipe_recency WHERE recipe_id = 'call-path'",
-        )
-        .get();
-      expect(row?.run_count).toBeGreaterThanOrEqual(1);
-    } finally {
-      closeDb(db);
-    }
-  });
-
-  it("records recipe recency after explore", async () => {
-    seedTraceGraph();
-    serverHandle = await startServer();
-    const r = await postTool(serverHandle.port, "explore", {
-      names: ["alpha"],
-    });
-    expect(r.status).toBe(200);
-    const db = openDb();
-    try {
-      const row = db
-        .query<{ run_count: number }>(
-          "SELECT run_count FROM recipe_recency WHERE recipe_id = 'symbol-neighborhood'",
         )
         .get();
       expect(row?.run_count).toBeGreaterThanOrEqual(1);
@@ -1889,8 +1848,8 @@ describe("http-server — apply tools", () => {
         [hashContent("export function runQuery() {}\n")],
       );
       db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, name_column_start)
-         VALUES ('src/rename-target.ts', 'runQuery', 'function', 1, 1, 'runQuery()', 1, 0, 16)`,
+        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, name_line, name_column_start)
+         VALUES ('src/rename-target.ts', 'runQuery', 'function', 1, 1, 'runQuery()', 1, 0, 1, 16)`,
       );
     } finally {
       closeDb(db);
@@ -2188,6 +2147,7 @@ it("reports partial coverage for a symbol recipe over HTTP and MCP", async () =>
           '"coverage":{"coverage":"partial","indexed_files":2,"include_set_files":2',
         ),
       },
+      { type: "text", text: expect.stringContaining("@codemap/actions\n") },
     ]);
   } finally {
     await client.close();

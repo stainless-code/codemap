@@ -478,7 +478,7 @@ describe("MCP server — query_recipe tool", () => {
     }
   });
 
-  it("attaches per-row recipe actions to output rows", async () => {
+  it("sends the recipe actions once, in a block after the rows", async () => {
     // Seed a deprecated symbol so deprecated-symbols recipe returns it.
     const db = openDb();
     try {
@@ -499,13 +499,19 @@ describe("MCP server — query_recipe tool", () => {
       const json = readJson(r);
       expect(Array.isArray(json)).toBe(true);
       expect(json.length).toBeGreaterThan(0);
-      // Every row carries the recipe's actions template (read + C.6 apply hints).
       expect(json[0]).toMatchObject({
         name: "oldFn",
         file_path: "src/a.ts",
         kind: "function",
       });
-      const actions = json[0].actions as Array<{ type: string }>;
+      expect(json[0]).not.toHaveProperty("actions");
+      const blocks = (r as { content: Array<{ text: string }> }).content
+        .map((block) => block.text)
+        .filter((text) => text.startsWith("@codemap/actions\n"));
+      expect(blocks).toHaveLength(1);
+      const actions = JSON.parse(
+        blocks[0]!.slice("@codemap/actions\n".length),
+      ) as Array<{ type: string }>;
       expect(actions.map((a) => a.type)).toEqual(
         expect.arrayContaining([
           "flag-caller",
@@ -1301,7 +1307,7 @@ describe("MCP server — query baseline compare", () => {
     }
   });
 
-  it("query_recipe baseline diff attaches actions on added rows", async () => {
+  it("query_recipe baseline diff has the actions once, next to added", async () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -1328,10 +1334,13 @@ describe("MCP server — query baseline compare", () => {
         arguments: { recipe: "deprecated-symbols", baseline: "funcs" },
       });
       const json = readJson(r) as {
-        added: Array<{ name: string; actions?: Array<{ type: string }> }>;
+        actions?: Array<{ type: string }>;
+        added: Array<{ name: string }>;
       };
       expect(json.added).toHaveLength(1);
-      expect(json.added[0]?.actions?.map((a) => a.type)).toEqual(
+      expect(json.added[0]).toHaveProperty("name", "oldFn");
+      expect(json.added[0]).not.toHaveProperty("actions");
+      expect(json.actions?.map((a) => a.type)).toEqual(
         expect.arrayContaining(["flag-caller", "apply-migrate-deprecated"]),
       );
     } finally {
@@ -2240,13 +2249,6 @@ describe("MCP server — affected tool", () => {
         {
           test_path: "src/__tests__/util.test.ts",
           impact_depth: 1,
-          actions: [
-            {
-              type: "run-affected-tests",
-              description:
-                "Test file paths only — CI composes the exit policy and runner command.",
-            },
-          ],
         },
       ]);
     } finally {
@@ -2551,7 +2553,7 @@ describe("MCP server — trace / explore / node tools", () => {
     }
   });
 
-  it("explore sets truncation.rows on large index without row transport override", async () => {
+  it("explore keeps to budget_chars and sets truncation.rows", async () => {
     seedWideExploreGraph(130);
     const db = openDb();
     try {
@@ -2567,11 +2569,11 @@ describe("MCP server — trace / explore / node tools", () => {
       });
       const json = readJson(r) as {
         rows: unknown[];
-        truncation?: { rows?: boolean; snippets?: boolean };
+        truncation?: { rows?: boolean };
       };
-      expect(json.rows.length).toBeLessThanOrEqual(125);
+      expect(JSON.stringify(json).length).toBeLessThan(16_000);
+      expect(json.rows.length).toBeLessThan(130);
       expect(json.truncation?.rows).toBe(true);
-      expect(json.truncation?.snippets).toBeUndefined();
     } finally {
       await server.close();
     }
@@ -2658,17 +2660,13 @@ describe("MCP server — trace / explore / node tools", () => {
     }
   }
 
-  it("records recipe recency after trace and explore", async () => {
+  it("records recipe recency after trace", async () => {
     seedTraceGraph();
     const { client, server } = await makeClient();
     try {
       await client.callTool({
         name: "trace",
         arguments: { from: "foo", to: "bar" },
-      });
-      await client.callTool({
-        name: "explore",
-        arguments: { names: ["foo"] },
       });
       const db = openDb();
       try {
@@ -2677,13 +2675,7 @@ describe("MCP server — trace / explore / node tools", () => {
             "SELECT run_count FROM recipe_recency WHERE recipe_id = 'call-path'",
           )
           .get();
-        const neighborhood = db
-          .query<{ run_count: number }>(
-            "SELECT run_count FROM recipe_recency WHERE recipe_id = 'symbol-neighborhood'",
-          )
-          .get();
         expect(callPath?.run_count).toBeGreaterThanOrEqual(1);
-        expect(neighborhood?.run_count).toBeGreaterThanOrEqual(1);
       } finally {
         closeDb(db);
       }
@@ -2723,8 +2715,8 @@ describe("MCP server — apply tools", () => {
         [hashContent("export function runQuery() {}\n")],
       );
       db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, name_column_start)
-         VALUES ('src/rename-target.ts', 'runQuery', 'function', 1, 1, 'runQuery()', 1, 0, 16)`,
+        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, name_line, name_column_start)
+         VALUES ('src/rename-target.ts', 'runQuery', 'function', 1, 1, 'runQuery()', 1, 0, 1, 16)`,
       );
     } finally {
       closeDb(db);

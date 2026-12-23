@@ -168,12 +168,100 @@ class CallScopeLookup {
   }
 }
 
+/** `file\0name` of the names that `require` binds to a whole module. */
+type ModuleNames = Map<string, { line: number; target: string }[]>;
+
+function loadModuleNames(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+): ModuleNames {
+  const scope = filePaths?.length
+    ? "AND file_path IN (SELECT value FROM json_each(?))"
+    : "";
+  const rows = db
+    .query<{ file_path: string; line: number; target: string; name: string }>(
+      `SELECT i.file_path, i.line_number AS line, i.resolved_path AS target,
+              substr(j.value, 6) AS name
+       FROM imports i, json_each(i.specifiers) j
+       WHERE i.kind = 'require' AND i.resolved_path IS NOT NULL
+         AND i.is_type_only = 0 ${scope}`,
+    )
+    .all(...(scope ? [JSON.stringify(filePaths)] : []));
+  const names: ModuleNames = new Map();
+  for (const { file_path, name, line, target } of rows) {
+    const key = `${file_path}\0${name}`;
+    names.set(key, [...(names.get(key) ?? []), { line, target }]);
+  }
+  return names;
+}
+
+/**
+ * The function that a bare call of a whole module reaches: what its `export =`
+ * hands out. Only the call follows it, so the binding keeps the local name.
+ */
+function calledModuleExport(
+  ctx: BindingIndexContext,
+  moduleNames: ModuleNames,
+  call: CallRowDb,
+  binding: Pick<BindingRow, "resolved_symbol_id" | "resolution_kind">,
+): { id: number } | undefined {
+  const name = call.callee_name;
+  const target =
+    namespaceTarget(ctx, call.file_path, name, binding) ??
+    requireTarget(ctx, moduleNames, call.file_path, name, binding);
+  if (!target) return undefined;
+  const symbol = resolveExportedSymbol(ctx, target, "default")?.symbol;
+  return symbol?.id === undefined ? undefined : { id: symbol.id };
+}
+
+/** `import * as name from "…"` */
+function namespaceTarget(
+  ctx: BindingIndexContext,
+  filePath: string,
+  name: string,
+  binding: Pick<BindingRow, "resolved_symbol_id" | "resolution_kind">,
+): string | null | undefined {
+  if (binding.resolution_kind !== "imported") return undefined;
+  if (binding.resolved_symbol_id != null) return undefined;
+  const imported = ctx.importsByFile.get(filePath)?.get(name);
+  return imported?.imported_name === "*" ? imported.resolved_path : undefined;
+}
+
+/** `const name = require("…")`, or `import name = require("…")`. */
+function requireTarget(
+  ctx: BindingIndexContext,
+  moduleNames: ModuleNames,
+  filePath: string,
+  name: string,
+  binding: Pick<BindingRow, "resolved_symbol_id" | "resolution_kind">,
+): string | undefined {
+  const bound = moduleNames.get(`${filePath}\0${name}`);
+  if (!bound) return undefined;
+  if (binding.resolved_symbol_id == null) {
+    // `import =` declares no symbol, so nothing else may answer for the name,
+    // and two of them in one file can't be told apart.
+    const [first, ...others] = bound;
+    return binding.resolution_kind === "unresolved" &&
+      others.every(({ target }) => target === first?.target)
+      ? first?.target
+      : undefined;
+  }
+  const declaration = ctx.symbolsById(binding.resolved_symbol_id);
+  if (declaration?.file_path !== filePath) return undefined;
+  // The formatter may put `require(…)` on the line below the name.
+  return bound.find(
+    ({ line }) =>
+      line === declaration.line_start || line === declaration.line_start + 1,
+  )?.target;
+}
+
 function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
   call: CallRowDb,
   scopeLookup: CallScopeLookup,
   memberCalls: MemberCalls,
+  moduleNames: ModuleNames,
 ): CallTarget {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
@@ -260,6 +348,9 @@ function resolveOneCall(
     kind: "value",
   });
 
+  const assigned = calledModuleExport(ctx, moduleNames, call, result);
+  if (assigned) return { symbolId: assigned.id, kind: "imported" };
+
   return isCallResolved(result)
     ? { symbolId: result.resolved_symbol_id, kind: result.resolution_kind }
     : UNRESOLVED;
@@ -298,7 +389,7 @@ function resolveCreatedMembers(
        callee_symbol_id = (
          SELECT s.id FROM symbols s
          WHERE s.name = calls.callee_name AND s.file_path = calls.file_path
-           AND s.line_start = calls.line_start
+           AND s.name_line = calls.line_start
            AND s.name_column_start = calls.column_start
            AND s.kind IN ('method', 'getter', 'setter', 'property')
        )
@@ -342,8 +433,16 @@ function resolveCallsInTransaction(
     ctx,
     contextFiles && new Set(contextFiles),
   );
+  const moduleNames = loadModuleNames(db, filePaths);
   for (const call of calls) {
-    const target = resolveOneCall(ctx, db, call, scopeLookup, memberCalls);
+    const target = resolveOneCall(
+      ctx,
+      db,
+      call,
+      scopeLookup,
+      memberCalls,
+      moduleNames,
+    );
     if (
       target.symbolId !== call.callee_symbol_id ||
       target.kind !== call.callee_resolution_kind

@@ -313,7 +313,7 @@ export function getQueryRecipeSql(id: string): string | undefined {
 }
 
 /**
- * Returns the per-row {@link RecipeAction} template for a recipe id, or
+ * Returns the {@link RecipeAction} list for a recipe id, or
  * `undefined` if the recipe is unknown OR carries no actions. Recipe-only:
  * ad-hoc SQL never gets actions.
  */
@@ -404,7 +404,6 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-jsx-usages",
   "find-references",
   "find-symbol-definitions",
-  "find-write-sites",
 ]);
 
 /** The param that makes a recipe listed above follow imports to other files. */

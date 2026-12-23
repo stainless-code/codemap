@@ -60,10 +60,10 @@ describe("extractSuppressions", () => {
 
   it("recognizes // codemap-ignore-file and encodes scope as line_number = 0", () => {
     const src =
-      "// codemap-ignore-file boundary-violations\nimport x from './y';\n";
+      "// codemap-ignore-file rule-violations\nimport x from './y';\n";
     const s = extractSuppressions(src, "f.ts");
     expect(s).toEqual([
-      { file_path: "f.ts", line_number: 0, recipe_id: "boundary-violations" },
+      { file_path: "f.ts", line_number: 0, recipe_id: "rule-violations" },
     ]);
   });
 

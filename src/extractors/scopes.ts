@@ -80,7 +80,7 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       const parent = stack.at(-1)?.localId ?? lexicalParent;
       const localId = nextLocalId++;
       // Anonymous scopes (callbacks, catch, for body) need a stable token
-      // so two sibling anons don't share `caller_scope` and dedup as one
+      // so two sibling anons don't share `caller_scope` and count as one
       // edge in `calls`. Members need one next to their name, because two
       // objects can each hold a `run`.
       let segment = name || `$anon_${localId}`;
@@ -406,7 +406,7 @@ export const scopesExtractor: TierExtractor = {
             caller_name: creator,
             caller_scope: creatorScope,
             callee_name: name,
-            line_start: symbol.line_start,
+            line_start: symbol.name_line ?? symbol.line_start,
             column_start: symbol.name_column_start ?? 0,
             column_end: symbol.name_column_end ?? 0,
             provenance: "creates",

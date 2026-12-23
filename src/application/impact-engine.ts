@@ -39,6 +39,11 @@ export interface ImpactNode {
   line_start?: number;
 }
 
+/** A node with the definition that the walk reached, when it knows which. */
+export interface WalkedNode extends ImpactNode {
+  symbolId?: number | undefined;
+}
+
 /**
  * `matched_in`: file targets → `[file_path]`; symbol targets → every file
  * declaring a matching symbol (multi-match still single envelope).
@@ -59,12 +64,12 @@ export interface ImpactSummary {
   terminated_by: ImpactTermination;
 }
 
-export interface ImpactResult {
+export interface ImpactResult<Node extends ImpactNode = ImpactNode> {
   target: ImpactTarget;
   direction: ImpactDirection;
   via: Array<"dependencies" | "calls" | "imports">;
   depth_limit: number;
-  matches: ImpactNode[];
+  matches: Node[];
   summary: ImpactSummary;
   /**
    * Set when `--via <backend>` couldn't apply to the resolved target kind
@@ -135,10 +140,30 @@ export function findImpact(
   db: CodemapDatabase,
   opts: FindImpactOpts,
 ): ImpactResult {
+  const result = findWalkedImpact(db, opts);
+  return {
+    ...result,
+    matches: result.matches.map(({ symbolId: _, ...node }) => node),
+  };
+}
+
+interface WalkedImpactOpts extends FindImpactOpts {
+  /** Only the definitions of the target in these files. */
+  files?: readonly string[] | undefined;
+}
+
+/** {@link findImpact} for callers that go on with the definitions it reached. */
+export function findWalkedImpact(
+  db: CodemapDatabase,
+  opts: WalkedImpactOpts,
+): ImpactResult<WalkedNode> {
   return readSnapshot(db, () => answerImpact(db, opts));
 }
 
-function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
+function answerImpact(
+  db: CodemapDatabase,
+  opts: WalkedImpactOpts,
+): ImpactResult<WalkedNode> {
   const direction: ImpactDirection = opts.direction ?? "both";
   const viaOpt: ImpactBackend = opts.via ?? "all";
   const depthRaw = opts.depth ?? DEFAULT_DEPTH;
@@ -174,14 +199,23 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
     }
     target = { ...target, matched_in: scoped };
   }
+  if (opts.files !== undefined) {
+    const files = new Set(opts.files);
+    target = {
+      ...target,
+      matched_in: target.matched_in.filter((file) => files.has(file)),
+    };
+  }
   const directions: Array<"up" | "down"> =
     direction === "both" ? ["up", "down"] : [direction];
 
-  const allNodes: ImpactNode[] = [];
+  const allNodes: WalkedNode[] = [];
   let maxDepth = 0;
   let depthCapped = false;
 
-  const scoped = opts.inPath !== undefined && opts.inPath.length > 0;
+  const scoped =
+    opts.files !== undefined ||
+    (opts.inPath !== undefined && opts.inPath.length > 0);
 
   for (const dir of directions) {
     for (const backend of backends) {
@@ -205,7 +239,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
 
   // A file that both file backends reach is one row, at its shallowest depth.
   // Edge label kept from the first hit (deterministic per `walk()` ordering).
-  const dedupedMap = new Map<string, ImpactNode>();
+  const dedupedMap = new Map<string, WalkedNode>();
   for (const n of allNodes) {
     const key = `${n.direction}|${n.kind}|${n.name ?? ""}|${n.file_path}|${n.line_start ?? ""}`;
     const existing = dedupedMap.get(key);
@@ -229,7 +263,7 @@ function answerImpact(db: CodemapDatabase, opts: FindImpactOpts): ImpactResult {
   const byKind: Record<string, number> = {};
   for (const n of matches) byKind[n.kind] = (byKind[n.kind] ?? 0) + 1;
 
-  const result: ImpactResult = {
+  const result: ImpactResult<WalkedNode> = {
     target,
     direction,
     via: backends,
@@ -394,7 +428,7 @@ interface WalkOpts {
 /**
  * One breadth-first walk per backend × direction, in depth then name order.
  */
-function walk(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walk(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   if (opts.backend !== "calls") return walkFileGraph(db, opts);
   return opts.direction === "up"
     ? walkCallers(db, opts)
@@ -477,6 +511,8 @@ interface CallSite {
   /** Kind of the symbol the callee resolved to. */
   callee_kind: string | null;
   callee_resolution_kind: string | null;
+  /** {@link UNKNOWN_VALUE_SQL} */
+  callee_is_value: number;
   /** Not a call: the caller creates the object that holds the callee. */
   creates: number;
 }
@@ -539,6 +575,64 @@ function indexById(
   return new Map([...byName.values()].flat().map((d) => [d.id, d]));
 }
 
+/**
+ * A function, class or class field with calls named like the symbol `s`, or an
+ * export of that name. A method is not one: a bare call never reaches it.
+ */
+const offersName = (module: string): string =>
+  `(EXISTS (SELECT 1 FROM symbols m
+            WHERE m.file_path = ${module} AND m.name = s.name
+              AND (m.kind IN ('function', 'class')
+                OR m.kind = 'property' AND EXISTS (
+                  SELECT 1 FROM calls body
+                  WHERE body.file_path = m.file_path AND body.caller_name = m.name)))
+    OR EXISTS (SELECT 1 FROM exports x
+               WHERE x.file_path = ${module} AND x.name = s.name)
+    OR EXISTS (SELECT 1 FROM re_export_chains r
+               WHERE r.from_file = ${module} AND r.from_name = s.name))`;
+
+/**
+ * A parameter or constant of the calling file whose value nothing points to, so
+ * that going on by its name would be a guess: no function of that name here, no
+ * `require` or `import()` on its line, and for a constant no import of that
+ * name. A parameter stands for no import, except the one of an `import()`
+ * callback, at most two lines below it. A destructured name is a member of
+ * something, so any import from a module with that name counts for it, and it
+ * also leads on when one function in the project has it.
+ */
+const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
+  AND s.file_path = c.file_path
+  AND (s.kind = 'param'
+    -- The signature of a destructured name has no 'const'.
+    OR s.signature LIKE s.kind || ' %'
+    OR (SELECT COUNT(*) FROM symbols o WHERE o.name = s.name
+          AND o.kind IN ('function', 'method', 'class')
+          -- An abstract method has no body to go on from.
+          AND NOT (o.kind = 'method' AND o.body_line_count IS NULL)) != 1)
+  AND NOT EXISTS (
+    SELECT 1 FROM symbols here
+    WHERE here.file_path = s.file_path AND here.name = s.name
+      AND here.kind IN ('function', 'class'))
+  AND NOT EXISTS (
+    SELECT 1 FROM dynamic_imports d
+    WHERE d.file_path = s.file_path
+      AND (d.line_start BETWEEN s.line_start AND s.line_end
+        OR (s.kind != 'param'
+              OR d.line_start BETWEEN s.line_start - 2 AND s.line_start)
+          AND ${offersName("d.resolved_path")}))
+  AND (s.kind = 'param' OR NOT EXISTS (
+    SELECT 1 FROM imports i
+    WHERE i.file_path = s.file_path
+      AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
+        OR EXISTS (
+            SELECT 1 FROM import_specifiers p
+            WHERE p.import_id = i.id AND p.is_type_only = 0
+              AND (p.kind = 'namespace'
+                -- A destructured name may be a member of what an import returns.
+                OR s.signature NOT LIKE s.kind || ' %'
+                OR s.name IN (p.imported_name, p.local_name)))
+          AND ${offersName("i.resolved_path")})))`;
+
 /** Calls and `creates` links whose `column` is one of `values`. */
 function findCallSites(
   db: CodemapDatabase,
@@ -551,7 +645,8 @@ function findCallSites(
       `SELECT c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind,
               COALESCE(c.provenance = 'creates', 0) AS creates,
-              ${KIND_SQL} AS callee_kind
+              ${KIND_SQL} AS callee_kind,
+              COALESCE(${UNKNOWN_VALUE_SQL}, 0) AS callee_is_value
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
        LEFT JOIN symbols s ON s.id = c.callee_symbol_id
@@ -606,7 +701,7 @@ function isShared(definitions: Definition[]): boolean {
   return places.size > 1;
 }
 
-function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
@@ -727,7 +822,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     ),
   );
   return rows.map((row) => {
-    const node: ImpactNode = {
+    const node: WalkedNode = {
       depth: row.depth,
       direction: "up",
       edge: row.edge,
@@ -736,7 +831,10 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       file_path: row.file_path,
     };
     const definition = byId.get(row.symbolId);
-    if (definition !== undefined) node.line_start = definition.line_start;
+    if (definition !== undefined) {
+      node.line_start = definition.line_start;
+      node.symbolId = definition.id;
+    }
     return node;
   });
 }
@@ -754,7 +852,7 @@ function definitionNode(definition: Definition): string {
   ].join("\0");
 }
 
-function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
+function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const targets = (
@@ -854,6 +952,16 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
         (call.creates || isDefinition(call.callee_kind))
       ) {
         definition = byId.get(callee_symbol_id);
+      } else if (call.callee_is_value) {
+        // Listed under a node of its own, so the walk ends here without
+        // hiding the same name where another call can be followed.
+        return {
+          node: `${file_path}\0${callee_symbol_id}`,
+          name,
+          file_path,
+          byName: false,
+          created: false,
+        };
       } else {
         const named = callables.get(name);
         const local = named?.byFile.get(file_path);
@@ -900,6 +1008,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     ...(definition?.file_path === file_path && {
       line_start: definition.line_start,
     }),
+    symbolId: definition?.id,
   }));
 }
 

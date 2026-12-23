@@ -9,7 +9,11 @@ import {
   canonicalizeProjectFilePath,
   isWithinProjectRoot,
 } from "../path-containment";
-import { getApplyAutoApplyRecipes, getDatabasePath } from "../runtime";
+import {
+  getApplyAutoApplyRecipes,
+  getCodemapConfig,
+  getDatabasePath,
+} from "../runtime";
 import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
 import type {
@@ -24,8 +28,9 @@ import { applyRowsError } from "./apply-row-schema";
 import { gitSpawnEnv } from "./audit-worktree";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
+import { collectFiles } from "./index-engine";
 import { MIGRATE_CHECKS } from "./migrate-check";
-import type { ApplyCheck, Refusal } from "./migrate-check";
+import type { Refusal } from "./migrate-check";
 import { readPreparedQuery } from "./query-freshness";
 import {
   getQueryRecipeCatalogEntry,
@@ -120,18 +125,23 @@ export async function runApplyFromRecipe(
           mode: "apply",
           root: opts.projectRoot,
         });
-        const skippedUses = isBundledRename
+        const renamed = isBundledRename
           ? checkRenameRun(db, sql, resolved.values, rows, opts)
-          : (migrateCheck?.({
-              db,
-              projectRoot: opts.projectRoot,
-              values: resolved.values,
-              rows: rows as ApplyInputRow[],
-            }) ?? []);
+          : undefined;
+        if (renamed && "refusal" in renamed) return renamed;
+        const skippedUses =
+          renamed?.skipped ??
+          migrateCheck?.({
+            db,
+            projectRoot: opts.projectRoot,
+            values: resolved.values,
+            rows: rows as ApplyInputRow[],
+          }) ??
+          [];
         if ("refusal" in skippedUses) return skippedUses;
         const result = applyWithIndex(
           {
-            rows: hydrated,
+            rows: renamed?.rows ?? hydrated,
             projectRoot: opts.projectRoot,
             dryRun: opts.dryRun,
             beforeWrite:
@@ -196,8 +206,17 @@ function checkRenameRun(
   values: ResolvedRecipeParamValue[],
   rows: Record<string, unknown>[],
   opts: ApplyFromRecipeOpts,
-): ApplyCheck {
-  const [oldName, newName, kind, inFile, tests, reExports, defineIn] = values;
+): Refusal | { skipped: SkippedUseRow[]; rows: Record<string, unknown>[] } {
+  const [
+    oldName,
+    newName,
+    kind,
+    inFile,
+    tests,
+    reExports,
+    defineIn,
+    defineLine,
+  ] = values;
   const reader = createSourceReader(opts.projectRoot);
   const context = {
     db,
@@ -205,7 +224,6 @@ function checkRenameRun(
     reader,
     lookup: createModuleLookup(db, opts.projectRoot),
     brokenFiles: brokenFilesWithName(db, String(oldName), reader),
-    rows: rows as ApplyInputRow[],
   };
   const check = checkRename(
     db,
@@ -215,30 +233,46 @@ function checkRenameRun(
       kind: kind === null ? null : String(kind),
       includeTests: tests === null || Boolean(tests),
       defineIn: defineIn === null ? null : String(defineIn),
+      defineLine: defineLine === null ? null : Number(defineLine),
     },
-    context.rows,
+    rows as ApplyInputRow[],
     { ...context, sourceOf: reader.sourceOf },
   );
   if ("refusal" in check) {
-    return opts.isRepeat && rows.length === 0 ? [] : check;
+    return opts.isRepeat && rows.length === 0 ? { skipped: [], rows } : check;
   }
-  const skipped = findSkippedRenameUses({ ...context, exports: check.exports });
-  if (inFile === null && tests && reExports) return skipped;
+  const meant = (rows as ApplyInputRow[]).filter(check.isMeant);
+  const config = getCodemapConfig();
+  const skipped = findSkippedRenameUses({
+    ...context,
+    rows: meant,
+    exports: check.exports,
+    unreadFiles: collectFiles({
+      config: { ...config, include: ["**/*.{vue,svelte,mdx}"] },
+    }),
+  });
+  if (inFile === null && tests && reExports) {
+    return { skipped, rows: meant };
+  }
   const all = db
     .query<SkippedUseRow>(sql)
-    .all(oldName, newName, kind, null, 1, 1, defineIn);
+    .all(oldName, newName, kind, null, 1, 1, defineIn, defineLine);
   const seen = new Set(
-    [...rows, ...skipped].map((row) =>
+    [...meant, ...skipped].map((row) =>
       JSON.stringify([row.file_path, row.line_start]),
     ),
   );
-  return [
-    ...skipped,
-    ...all.filter((row) => {
-      const key = JSON.stringify([row.file_path, row.line_start]);
-      return !seen.has(key) && seen.add(key);
-    }),
-  ].map(({ file_path, line_start }) => ({ file_path, line_start }));
+  const leftOut = all.filter((row) => {
+    const key = JSON.stringify([row.file_path, row.line_start]);
+    return check.isMeant(row) && !seen.has(key) && seen.add(key);
+  });
+  return {
+    skipped: [...skipped, ...leftOut].map(({ file_path, line_start }) => ({
+      file_path,
+      line_start,
+    })),
+    rows: meant,
+  };
 }
 
 export interface ApplyFromRowsOpts {

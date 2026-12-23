@@ -265,6 +265,7 @@ export function createTables(db: CodemapDatabase) {
       visibility TEXT,
       complexity REAL,
       cognitive_complexity INTEGER,
+      name_line INTEGER NOT NULL DEFAULT 0,
       name_column_start INTEGER NOT NULL DEFAULT 0,
       name_column_end INTEGER NOT NULL DEFAULT 0,
       scope_local_id INTEGER NOT NULL DEFAULT 0,
@@ -457,7 +458,9 @@ export function createTables(db: CodemapDatabase) {
       name TEXT NOT NULL,
       type TEXT,
       is_optional INTEGER NOT NULL DEFAULT 0,
-      is_readonly INTEGER NOT NULL DEFAULT 0
+      is_readonly INTEGER NOT NULL DEFAULT 0,
+      doc_comment TEXT,
+      line_start INTEGER NOT NULL
     ) STRICT;
 
     -- Class/interface extends + implements edges (one row per base).
@@ -540,6 +543,7 @@ export function createTables(db: CodemapDatabase) {
       is_skipped INTEGER NOT NULL DEFAULT 0,
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
+      is_conditional INTEGER NOT NULL DEFAULT 0,
       framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','node-test','mocha','unknown'))
     ) STRICT;
 
@@ -668,6 +672,7 @@ export function createTables(db: CodemapDatabase) {
       catch_param TEXT,
       catch_rethrows INTEGER NOT NULL DEFAULT 0,
       catch_logs_only INTEGER NOT NULL DEFAULT 0,
+      catch_is_empty INTEGER NOT NULL DEFAULT 0,
       has_finally INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
@@ -823,8 +828,8 @@ export function createTables(db: CodemapDatabase) {
     -- Config-derived: reconcileBoundaryRules clears and re-fills from
     -- .codemap/config boundaries on every index pass. Dropped on --full
     -- like the other index tables (unlike query_baselines / coverage /
-    -- file_churn_ingest which are user data and persist). Joined against
-    -- dependencies by the bundled boundary-violations recipe.
+    -- file_churn_ingest which are user data and persist). Joined by the
+    -- bundled rule-violations recipe.
     CREATE TABLE IF NOT EXISTS boundary_rules (
       name      TEXT PRIMARY KEY,
       from_glob TEXT NOT NULL,
@@ -1357,7 +1362,9 @@ export interface SymbolRow {
    * rules as `complexity`). Optional for back-compat; absence binds as `null`.
    */
   cognitive_complexity?: number | null;
-  /** 0-based byte column of the symbol-name token start on `line_start` (per [R.6]). Optional for back-compat; defaults to 0. */
+  /** Line of the symbol-name token, when it is not `line_start` (a decorator above, for example). */
+  name_line?: number;
+  /** 0-based byte column of the symbol-name token start on `name_line` (per [R.6]). Optional for back-compat; defaults to 0. */
   name_column_start?: number;
   /** 0-based byte column one past the symbol-name token end. Optional for back-compat; defaults to 0. */
   name_column_end?: number;
@@ -1488,8 +1495,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id, type_name)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1507,6 +1514,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.visibility,
         s.complexity ?? null,
         s.cognitive_complexity ?? null,
+        s.name_line ?? s.line_start,
         s.name_column_start ?? 0,
         s.name_column_end ?? 0,
         s.scope_local_id ?? 0,
@@ -1937,8 +1945,7 @@ export function pruneCloneTokenStreams(db: CodemapDatabase) {
 }
 
 /**
- * Function-scoped call edge, deduped per `(caller_scope, callee_name)` per
- * file. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
+ * One call site. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
  * so same-named methods in different classes stay distinct. A call inside
  * an unnamed callback carries the nearest enclosing named owner as
  * `caller_name` (`<module>` at top level); `caller_scope` keeps the
@@ -2280,6 +2287,7 @@ export interface TryCatchRow {
   catch_param: string | null;
   catch_rethrows: number;
   catch_logs_only: number;
+  catch_is_empty: number;
   has_finally: number;
 }
 
@@ -2287,8 +2295,8 @@ export function insertTryCatchRows(db: CodemapDatabase, rows: TryCatchRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO try_catch (file_path, containing_scope_local_id, try_line_start, try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, has_finally)",
-    "(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO try_catch (file_path, containing_scope_local_id, try_line_start, try_line_end, has_catch, catch_param, catch_rethrows, catch_logs_only, catch_is_empty, has_finally)",
+    "(?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2299,6 +2307,7 @@ export function insertTryCatchRows(db: CodemapDatabase, rows: TryCatchRow[]) {
         r.catch_param,
         r.catch_rethrows,
         r.catch_logs_only,
+        r.catch_is_empty,
         r.has_finally,
       ),
   );
@@ -2372,7 +2381,7 @@ export interface ReferenceRow {
   /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
-  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
+  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence. */
   is_optional_member?: number;
   /** 1 when the token is both key and value: `{ size }`, `const { size } = o`. */
   is_shorthand?: number;
@@ -2757,6 +2766,7 @@ export interface TestSuiteRow {
   is_skipped: number;
   is_only: number;
   is_todo: number;
+  is_conditional: number;
   framework: "vitest" | "jest" | "bun-test" | "node-test" | "mocha" | "unknown";
 }
 
@@ -2773,8 +2783,8 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
   batchInsert(
     db,
     rows,
-    "INSERT INTO test_suites (file_path, name, kind, line_start, line_end, parent_suite_id, is_skipped, is_only, is_todo, framework)",
-    "(?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO test_suites (file_path, name, kind, line_start, line_end, parent_suite_id, is_skipped, is_only, is_todo, is_conditional, framework)",
+    "(?,?,?,?,?,?,?,?,?,?,?)",
     (r, v) =>
       v.push(
         r.file_path,
@@ -2786,6 +2796,7 @@ export function insertTestSuites(db: CodemapDatabase, rows: TestSuiteRow[]) {
         r.is_skipped,
         r.is_only,
         r.is_todo,
+        r.is_conditional,
         r.framework,
       ),
   );
@@ -3009,6 +3020,8 @@ export interface TypeMemberRow {
   type: string | null;
   is_optional: number;
   is_readonly: number;
+  doc_comment: string | null;
+  line_start: number;
 }
 
 export function insertTypeMembers(
@@ -3018,8 +3031,8 @@ export function insertTypeMembers(
   batchInsert(
     db,
     members,
-    "INSERT INTO type_members (file_path, symbol_name, name, type, is_optional, is_readonly)",
-    "(?,?,?,?,?,?)",
+    "INSERT INTO type_members (file_path, symbol_name, name, type, is_optional, is_readonly, doc_comment, line_start)",
+    "(?,?,?,?,?,?,?,?)",
     (m, v) =>
       v.push(
         m.file_path,
@@ -3028,6 +3041,8 @@ export function insertTypeMembers(
         m.type,
         m.is_optional,
         m.is_readonly,
+        m.doc_comment,
+        m.line_start,
       ),
   );
 }

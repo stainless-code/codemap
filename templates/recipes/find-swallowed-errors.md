@@ -4,12 +4,12 @@ category: Smells & quality
 params: []
 actions:
   - type: navigate-to-swallowed-errors
-    description: Catch blocks that only log to console.* without rethrowing.
+    description: Catch blocks that are empty, or that only log to console.* without rethrowing.
 ---
 
-Catch blocks that only log when investigating potentially swallowed failures.
+Empty and log-only catch blocks when investigating potentially swallowed failures.
 
-Try/catch blocks whose catch body only logs to `console.*` (Tier 5 heuristic).
+Try/catch blocks whose catch body is empty (`catch_is_empty`, also when it holds only a comment) or only logs to `console.*` (`catch_logs_only`). A logger other than `console` doesn't count, and `promise.catch(…)` isn't listed.
 
 ```bash
 codemap query --recipe find-swallowed-errors

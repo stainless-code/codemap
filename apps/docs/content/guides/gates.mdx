@@ -59,7 +59,7 @@ This counts files that are in no cycle at the base, not cycles. Type-only import
 }
 ```
 
-The limit counts returned rows. This bundled recipe returns at most 100 rows, so a budget of 100 or more would never be exceeded. Missing coverage counts as zero coverage, and caller matching is name-based. Treat results as review candidates, not proof that deletion is safe. Choose a budget after inspecting `codemap query --recipe untested-and-dead --json` on your project.
+The limit counts returned rows. This recipe returns at most 100 rows by default. For a budget of 100 or more, add `"params": { "row_limit": -1 }`. Missing coverage counts as zero coverage, and caller matching is name-based. Treat results as review candidates, not proof that deletion is safe. Choose a budget after inspecting `codemap query --recipe untested-and-dead --json` on your project.
 
 ## Review complex functions in changed files
 
@@ -78,6 +78,17 @@ The limit counts returned rows. This bundled recipe returns at most 100 rows, so
 ```
 
 This includes existing complex functions when their file changes. It does not mean the function itself changed. The projected `file_path` lets Codemap match rows to changed files. Rows without a recognized path column are excluded from `changed` scope.
+
+## Gates that can't see anything
+
+A gate fails with an error and exit code 1, whatever its `level`, when Codemap doesn't have what the query needs:
+
+- copied-code detection (`clones`) or full-text search (`fts5`) is off
+- no coverage data is loaded, or there is no Git history
+- a recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports
+- the recipe `rule-violations` is asked, and the config has no `boundaries` or `rules` of the asked kind
+
+`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A table that an outer join can leave out, as in `LEFT JOIN coverage`, counts as optional. The recipes `untested-and-dead` and `high-crap-score` also work without coverage data.
 
 ## Build a gate from a query
 

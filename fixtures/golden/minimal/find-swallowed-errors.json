@@ -4,6 +4,7 @@
     "try_line_start": 20,
     "try_line_end": 22,
     "catch_param": "err",
+    "catch_is_empty": 0,
     "catch_logs_only": 1,
     "catch_rethrows": 0
   }

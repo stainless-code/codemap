@@ -146,6 +146,14 @@ const FILES: Record<string, string> = {
     "}",
     "export function open() { return new Panel(); }",
   ].join("\n"),
+  "decorated.ts": [
+    "function bound(..._: unknown[]) {}",
+    "function chirp() {}",
+    "export class Bird {",
+    "  @bound",
+    "  sing = () => { chirp(); };",
+    "}",
+  ].join("\n"),
   "assigned.js": [
     'const { helper } = require("./helper");',
     "function Foo() {}",
@@ -208,6 +216,19 @@ describe("the caller of a call in a function with a fixed member name", () => {
 });
 
 describe("impact", () => {
+  it("goes from a decorated class field to its class", () => {
+    expect(matches("chirp", "up")).toEqual([
+      "1 called_by sing src/decorated.ts:4",
+      "2 created_by Bird src/decorated.ts:3",
+    ]);
+    expect(
+      query(
+        `SELECT c.line_start, s.name FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id
+         WHERE c.provenance = 'creates' AND c.file_path = 'src/decorated.ts'`,
+      ),
+    ).toEqual([{ line_start: 5, name: "sing" }]);
+  });
+
   it("names the method and goes on to the function that creates it", () => {
     const up = matches("helper", "up");
     expect(up).toContain("1 called_by Rule src/rule.ts:4");
@@ -395,19 +416,17 @@ describe("the other answers about a method", () => {
     ]);
   });
 
-  it("symbol-neighborhood lists it as a caller, and its creator as indirect", () => {
-    const edges = (params: string) =>
-      recipe<{ name: string; edge: string; via: string }>(
-        "symbol-neighborhood",
-        params,
-      )
-        .filter((row) => row.via === "calls")
+  it("node lists it as a caller, and the function that creates it", () => {
+    const edges = (name: string) =>
+      (
+        JSON.parse(codemap("node", name)) as {
+          neighborhood: { name?: string; edge: string; kind?: string }[];
+        }
+      ).neighborhood
+        .filter((row) => row.kind !== "file")
         .map((row) => `${row.edge} ${row.name}`);
-    expect(edges("name=helper")).toContain("caller save");
-    expect([...new Set(edges("name=save"))].toSorted()).toEqual([
-      "callee helper",
-      "indirect makeStore",
-    ]);
+    expect(edges("helper")).toContain("called_by save");
+    expect(edges("save")).toEqual(["created_by makeStore", "calls helper"]);
   });
 
   it("a name lookup never takes it for a variable or a top-level symbol", () => {

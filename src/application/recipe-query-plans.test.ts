@@ -38,7 +38,7 @@ function tableAccess(
 it("rename-preview starts at the symbol, not at all imports or bindings", () => {
   withSchema((db) => {
     const access = (alias: string) =>
-      tableAccess(db, "rename-preview", 7, alias);
+      tableAccess(db, "rename-preview", 8, alias);
     expect(access("isp")).toEqual([
       "SEARCH isp USING INDEX idx_import_specifiers_import (import_id=?)",
     ]);
@@ -63,5 +63,25 @@ it("type-descendants looks up each base by name and file on a large index", () =
       "SEARCH th USING INDEX idx_type_heritage_base (base_simple_name=? AND base_file_path=?)",
       "SEARCH th USING INDEX idx_type_heritage_base (base_simple_name=?)",
     ]);
+  });
+});
+
+it("deprecated-symbols looks up unresolved imports by name", () => {
+  withSchema((db) => {
+    db.run("ANALYZE");
+    db.run(
+      "INSERT INTO sqlite_stat1 VALUES ('import_specifiers', 'idx_import_specifiers_imported', '244277 12 2')",
+    );
+    db.run(
+      "INSERT INTO sqlite_stat1 VALUES ('imports', 'idx_imports_resolved', '147552 4 1')",
+    );
+    db.run("ANALYZE sqlite_schema");
+    const access = tableAccess(db, "deprecated-symbols", 1, "isp");
+    expect(access).toContain(
+      "SEARCH isp USING INDEX idx_import_specifiers_imported (imported_name=?)",
+    );
+    expect(tableAccess(db, "deprecated-symbols", 1, "i")).toContain(
+      "SEARCH i USING INTEGER PRIMARY KEY (rowid=?)",
+    );
   });
 });

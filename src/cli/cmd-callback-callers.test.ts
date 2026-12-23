@@ -1,7 +1,7 @@
 /**
  * Calls made inside unnamed callbacks belong to the nearest enclosing named
  * function, so every call-graph walker (`impact`, `trace`, `node`, the
- * `call-path` / `symbol-neighborhood` / `find-call-sites` recipes) sees them.
+ * `call-path` / `find-call-sites` recipes) sees them.
  * Module-level callbacks belong to `<module>`.
  */
 
@@ -17,10 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ImpactResult } from "../application/impact-engine";
-import type {
-  CallPathHop,
-  SymbolNeighborhoodRow,
-} from "../application/trace-engine";
+import type { CallPathHop, Neighbour } from "../application/trace-engine";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -93,7 +90,7 @@ describe("calls inside callbacks", () => {
 
   it("node neighborhood for outer contains helper", () => {
     const out = JSON.parse(codemap(["node", "outer"])) as {
-      neighborhood: SymbolNeighborhoodRow[];
+      neighborhood: Neighbour[];
     };
     expect(out.neighborhood.map((row) => row.name)).toContain("helper");
   });
@@ -111,20 +108,6 @@ describe("calls inside callbacks", () => {
     ) as CallPathHop[];
     expect(rows.map((row) => row.callee_name)).toContain("helper");
     expect(rows[0]?.caller_name).toBe("outer");
-  });
-
-  it("symbol-neighborhood recipe reaches helper from outer", () => {
-    const rows = JSON.parse(
-      codemap([
-        "query",
-        "--json",
-        "--recipe",
-        "symbol-neighborhood",
-        "--params",
-        "name=outer",
-      ]),
-    ) as SymbolNeighborhoodRow[];
-    expect(rows.map((row) => row.name)).toContain("helper");
   });
 
   it("find-call-sites names outer and <module> as callers of helper", () => {

@@ -1270,25 +1270,19 @@ describe("#366 barrel and import aliases", () => {
     }
   });
 
-  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
-    "%s ignores import tokens and keeps reads before them",
-    async (recipe) => {
-      write(
-        "work.ts",
-        "export function work() {}\nexport function unused() {}",
-      );
-      write(
-        "consumer.ts",
-        'consume(work); import { work as alias, work, unused\nas unusedAlias } from "./work";',
-      );
-      await indexProject();
-      const sql = getQueryRecipeSql(recipe);
-      if (!sql) throw new Error(`Unknown recipe: ${recipe}`);
-      expect(query<{ name: string }>(sql).map((row) => row.name)).toEqual([
-        "unused",
-      ]);
-    },
-  );
+  it("untested-and-dead ignores import tokens and keeps reads before them", async () => {
+    write("work.ts", "export function work() {}\nexport function unused() {}");
+    write(
+      "consumer.ts",
+      'consume(work); import { work as alias, work, unused\nas unusedAlias } from "./work";',
+    );
+    await indexProject();
+    const sql = getQueryRecipeSql("untested-and-dead");
+    if (!sql) throw new Error("Unknown recipe");
+    expect(
+      query<{ name: string }>(sql, ["", 100]).map((row) => row.name),
+    ).toEqual(["unused"]);
+  });
 });
 
 describe("#276 namespace member calls bind to their member symbol", () => {
@@ -1316,19 +1310,16 @@ describe("#276 namespace member calls bind to their member symbol", () => {
     );
   });
 
-  it.each(["untested-and-dead", "coverage-confirmed-dead"])(
-    "%s keeps called namespace members out of the dead list",
-    async (recipe) => {
-      await indexProject();
-      const sql = getQueryRecipeSql(recipe);
-      if (!sql) throw new Error(`Unknown recipe: ${recipe}`);
-      expect(
-        query<{ name: string }>(sql)
-          .map((row) => row.name)
-          .sort(),
-      ).toEqual(["never", "uncalled"]);
-    },
-  );
+  it("untested-and-dead keeps called namespace members out of the dead list", async () => {
+    await indexProject();
+    const sql = getQueryRecipeSql("untested-and-dead");
+    if (!sql) throw new Error("Unknown recipe");
+    expect(
+      query<{ name: string }>(sql, ["", 100])
+        .map((row) => row.name)
+        .sort(),
+    ).toEqual(["never", "uncalled"]);
+  });
 
   it("binds imported and same-file member calls to the member symbol", async () => {
     await indexProject();

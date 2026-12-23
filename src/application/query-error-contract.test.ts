@@ -9,7 +9,11 @@ import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { markFullCoverage } from "./index-coverage";
 import { enrichQueryError } from "./query-errors";
-import { handleQuery, handleQueryRecipe } from "./tool-handlers";
+import {
+  handleQuery,
+  handleQueryRecipe,
+  withPreparedQuery,
+} from "./tool-handlers";
 
 installCodemapTestTeardown();
 let root: string;
@@ -23,7 +27,7 @@ const cases = [
   {
     name: "missing index",
     sql: "SELECT * FROM files",
-    hint: "Run `codemap`",
+    hint: "There is no index. Run `codemap --full`.",
     built: false,
   },
   {
@@ -114,9 +118,15 @@ for (const c of cases) {
     if (c.name === "unknown column")
       expect(payload.error).not.toContain("build the index");
     if (c.recipe) expect(payload.error).toContain("codemap recipes <term>");
-    const result = c.recipe
-      ? handleQueryRecipe({ recipe: c.recipe }, root)
-      : handleQuery({ sql: c.sql! }, root);
+    const tool = () =>
+      c.recipe
+        ? handleQueryRecipe({ recipe: c.recipe }, root)
+        : handleQuery({ sql: c.sql! }, root);
+    // Without an index the refusal comes before the handler, as in a server.
+    if (!c.built) {
+      initCodemap(resolveCodemapConfig(root, { autoIndex: false }));
+    }
+    const result = c.built ? tool() : await withPreparedQuery(tool);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toBe(payload.error);
   });

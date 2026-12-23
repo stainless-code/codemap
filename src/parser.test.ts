@@ -666,10 +666,10 @@ describe("extractFileData", () => {
       expect(names).toContain("arr.push");
     });
 
-    it("deduplicates calls within same caller", () => {
+    it("gives every call its own row", () => {
       const src = `function process() { save(); save(); save(); }\n`;
       const d = extractFileData("/proj/x.ts", src, "x.ts");
-      expect(d.calls).toHaveLength(1);
+      expect(d.calls.map((c) => c.column_start)).toEqual([21, 29, 37]);
       expect(d.calls[0]).toMatchObject({
         caller_name: "process",
         callee_name: "save",
@@ -836,6 +836,7 @@ export class C extends mixin(Base) {
       expect(decs).toEqual(["C", "method"]);
       const computes = d.calls.filter((c) => c.callee_name === "compute");
       expect(computes.map((c) => c.caller_name).sort()).toEqual([
+        "C",
         "C",
         "method",
       ]);

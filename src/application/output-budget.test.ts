@@ -12,12 +12,12 @@ import { closeDb, createTables, insertFile, openDb } from "../db";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import {
   applySourceCharBudget,
-  DEFAULT_EXPLORE_ROW_LIMIT,
   DEFAULT_OUTPUT_CHAR_BUDGET,
   readIndexedFileCount,
-  resolveEffectiveOutputBudget,
+  resolveEffectiveAnswerBudget,
   resolveEffectiveSnippetBudget,
-  resolveOutputBudget,
+  resolveSnippetBudget,
+  takeWithinBudget,
 } from "./output-budget";
 
 let benchDir: string;
@@ -49,28 +49,14 @@ function seedFileCount(count: number): ReturnType<typeof openDb> {
   return db;
 }
 
-describe("resolveOutputBudget", () => {
-  it("uses full caps on small repos", () => {
-    expect(resolveOutputBudget(100)).toEqual({
-      snippet_char_budget: DEFAULT_OUTPUT_CHAR_BUDGET,
-      explore_row_limit: DEFAULT_EXPLORE_ROW_LIMIT,
-    });
-    expect(resolveOutputBudget(500).snippet_char_budget).toBe(15_000);
-  });
-
-  it("tightens caps on mid-size repos", () => {
-    expect(resolveOutputBudget(501)).toEqual({
-      snippet_char_budget: 10_000,
-      explore_row_limit: 250,
-    });
-    expect(resolveOutputBudget(5000).explore_row_limit).toBe(250);
-  });
-
-  it("tightens caps on large repos", () => {
-    expect(resolveOutputBudget(6000)).toEqual({
-      snippet_char_budget: 6_000,
-      explore_row_limit: 125,
-    });
+describe("resolveSnippetBudget", () => {
+  it.each([
+    [500, DEFAULT_OUTPUT_CHAR_BUDGET],
+    [501, 10_000],
+    [5000, 10_000],
+    [6000, 6_000],
+  ])("tightens the cap for %i files", (files, budget) => {
+    expect(resolveSnippetBudget(files)).toBe(budget);
   });
 });
 
@@ -110,32 +96,29 @@ describe("resolveEffectiveSnippetBudget", () => {
   });
 });
 
-describe("resolveEffectiveOutputBudget", () => {
-  it("resolves both caps in one indexed file count read", () => {
+describe("resolveEffectiveAnswerBudget", () => {
+  it("adapts to the repo unless a budget is given", () => {
     const db = seedFileCount(501);
     try {
-      expect(resolveEffectiveOutputBudget(db)).toEqual({
-        snippet_char_budget: 10_000,
-        explore_row_limit: 250,
-      });
-      expect(
-        resolveEffectiveOutputBudget(db, {
-          budgetChars: 42,
-          rowLimit: 7,
-        }),
-      ).toEqual({
-        snippet_char_budget: 42,
-        explore_row_limit: 7,
-      });
-      expect(resolveEffectiveOutputBudget(db, { budgetChars: 99_999 })).toEqual(
-        {
-          snippet_char_budget: 99_999,
-          explore_row_limit: 250,
-        },
-      );
+      expect(resolveEffectiveAnswerBudget(db)).toBe(30_000);
+      expect(resolveEffectiveAnswerBudget(db, 42)).toBe(42);
     } finally {
       closeDb(db);
     }
+  });
+});
+
+describe("takeWithinBudget", () => {
+  it("takes items while their JSON fits, and always the first", () => {
+    expect(takeWithinBudget(["aa", "bb", "cc"], 10)).toEqual({
+      items: ["aa", "bb"],
+      chars: 10,
+    });
+    expect(takeWithinBudget(["aa", "bb"], 1)).toEqual({
+      items: ["aa"],
+      chars: 5,
+    });
+    expect(takeWithinBudget([], 1)).toEqual({ items: [], chars: 0 });
   });
 });
 

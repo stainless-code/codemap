@@ -227,6 +227,29 @@ describe("impact", () => {
     ]);
   });
 
+  it("node lists callers through a base class after the direct ones", () => {
+    write({
+      "leaf.ts": [
+        'import { Store } from "./store";',
+        "export class Leaf extends Store { load() {} }",
+        "export function zeta(l: Leaf) { l.load(); }",
+        "export function alpha(s: Store) { s.load(); }",
+      ].join("\n"),
+    });
+    const { neighborhood } = json<{
+      neighborhood: { name: string; edge: string }[];
+    }>("node", "load", "--in", "src/leaf.ts");
+    expect(
+      neighborhood
+        .filter((row) => row.edge.startsWith("called"))
+        .map((row) => `${row.edge} ${row.name}`),
+    ).toEqual([
+      "called_by zeta",
+      "called_via_base alpha",
+      "called_via_base byConst",
+    ]);
+  });
+
   it("says how many calls it can't tie to a definition", () => {
     const { possible_calls } = impact("save", "store.ts");
     expect(possible_calls).toEqual({ name: "*.save", count: 5 });
@@ -278,6 +301,35 @@ describe("a class behind a namespace import", () => {
       "8 outside.Store > ?",
       "8 s.save > ?",
     ]);
+  });
+});
+
+describe("a call on a new object", () => {
+  it("leads to the member of its class", () => {
+    write({
+      "created.ts": [
+        'import { Store } from "./index";',
+        "export function direct() { new Store().save(); (new Store()).load(); }",
+        "export function deeper() { new Store().engine.start(); new Store().main.part.turn(); }",
+        "class Local { go() { return new Local().go(); } }",
+        "export function other(Store: any) { new Store().save(); }",
+        "export function result() { make().save(); new (make())().save(); }",
+        "function make(): any {}",
+      ].join("\n"),
+    });
+    expect(targets("created.ts")).toEqual([
+      "2 new Store().save > store.ts:2",
+      "2 new Store().load > store.ts:8",
+      "3 new Store().engine.start > engine.ts:4",
+      "3 new Store().main.part.turn > engine.ts:1",
+      "4 new Local().go > created.ts:4",
+      "5 new Store().save > ?",
+      "6 make().save > ?",
+      "6 new *().save > ?",
+    ]);
+    expect(callers("start", "engine.ts")).toContain(
+      "1 called_by deeper created.ts",
+    );
   });
 });
 

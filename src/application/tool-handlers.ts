@@ -42,7 +42,8 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "./affected-engine";
-import type { AffectedSummary } from "./affected-engine";
+import { answerActions } from "./answer-notes";
+import type { AnswerNotes } from "./answer-notes";
 import type { ApplyJsonPayload } from "./apply-engine";
 import { applyRowSchema, applyRowsArraySchema } from "./apply-row-schema";
 import {
@@ -120,6 +121,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
+import { readAnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
@@ -169,24 +171,21 @@ import { isWatchActive } from "./watcher";
  * unparseable / invalid input was always the assumption.
  */
 export type ToolResult =
-  | {
-      ok: true;
-      format: "json";
-      payload: unknown;
-      /** Graph-channel warning (imports mostly unresolved). */
-      warning?: string;
-      /** General warning that is not about the import graph. */
-      generalWarning?: string;
-      affectedSummary?: AffectedSummary;
-    }
-  | { ok: true; format: "sarif"; payload: string }
-  | { ok: true; format: "annotations"; payload: string }
-  | { ok: true; format: "markdown"; payload: string }
-  | { ok: true; format: "mermaid"; payload: string }
-  | { ok: true; format: "diff"; payload: string }
-  | { ok: true; format: "diff-json"; payload: string }
-  | { ok: true; format: "codeclimate"; payload: string }
-  | { ok: true; format: "badge"; payload: string; badgeStyle: BadgeStyle }
+  | ((
+      | { format: "json"; payload: unknown }
+      | {
+          format:
+            | "sarif"
+            | "annotations"
+            | "markdown"
+            | "mermaid"
+            | "diff"
+            | "diff-json"
+            | "codeclimate";
+          payload: string;
+        }
+      | { format: "badge"; payload: string; badgeStyle: BadgeStyle }
+    ) & { ok: true } & AnswerNotes)
   | { ok: false; error: string; status?: ErrorStatus };
 
 type ErrorStatus = 400 | 404 | 500 | 503;
@@ -253,18 +252,11 @@ export async function withPreparedGate(
   }
 }
 
-const ok = (
-  payload: unknown,
-  warning?: string,
-  affectedSummary?: AffectedSummary,
-  generalWarning?: string,
-): ToolResult => ({
+const ok = (payload: unknown, notes?: AnswerNotes): ToolResult => ({
   ok: true,
   format: "json",
   payload,
-  ...(warning !== undefined ? { warning } : {}),
-  ...(affectedSummary !== undefined ? { affectedSummary } : {}),
-  ...(generalWarning !== undefined ? { generalWarning } : {}),
+  ...notes,
 });
 const err = (error: string, status: ErrorStatus = 400) => ({
   ok: false as const,
@@ -427,6 +419,10 @@ export interface QueryArgs {
 }
 
 export function handleQuery(args: QueryArgs, root: string): ToolResult {
+  return withNotices([{ sql: args.sql }], root, answerQuery(args, root));
+}
+
+function answerQuery(args: QueryArgs, root: string): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -457,7 +453,6 @@ export function handleQuery(args: QueryArgs, root: string): ToolResult {
       return runFormattedQuery({
         sql: args.sql,
         recipeId: undefined,
-        recipeActions: undefined,
         adHoc: true,
         changedFiles: changed as Set<string> | undefined,
         format: args.format,
@@ -518,6 +513,47 @@ export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
 ): ToolResult {
+  return withNotices([args], root, answerQueryRecipe(args, root));
+}
+
+interface NoticeArgs {
+  recipe?: string | undefined;
+  sql?: string | undefined;
+  params?: RecipeParamValues | undefined;
+  changed_since?: string | undefined;
+}
+
+/** Adds what the rows can't say to a successful answer. */
+function withNotices(
+  queries: readonly NoticeArgs[],
+  root: string,
+  result: ToolResult,
+): ToolResult {
+  if (!result.ok) return result;
+  const resolveChanged = makeChangedFilesResolver(root);
+  const messages = new Set<string>();
+  for (const { recipe, sql: ownSql, params, changed_since } of queries) {
+    const sql = recipe === undefined ? ownSql : getQueryRecipeSql(recipe);
+    const resolved = resolveRecipeParams({
+      recipeId: recipe ?? "",
+      declared: recipe === undefined ? [] : getQueryRecipeParams(recipe),
+      provided: params,
+    });
+    const changedFiles = resolveChanged(changed_since);
+    if (sql === undefined || !resolved.ok) continue;
+    if (changedFiles !== undefined && "error" in changedFiles) continue;
+    const notices = readAnswerNotices(
+      { sql, recipeId: recipe, bindValues: resolved.values, changedFiles },
+      root,
+    );
+    for (const message of notices.messages) messages.add(message);
+  }
+  return messages.size === 0
+    ? result
+    : { ...result, generalWarning: [...messages].join(" ") };
+}
+
+function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -565,7 +601,6 @@ export function handleQueryRecipe(
       const result = runFormattedQuery({
         sql,
         recipeId: args.recipe,
-        recipeActions,
         changedFiles: changed as Set<string> | undefined,
         bindValues: resolvedParams.values,
         format: args.format,
@@ -588,7 +623,12 @@ export function handleQueryRecipe(
     });
     if (isEnginePayloadError(payload)) return err(payload.error);
     tryRecordRecipeRun(args.recipe);
-    return ok(payload);
+    return ok(
+      payload,
+      Array.isArray(payload)
+        ? answerActions(payload, recipeActions)
+        : undefined,
+    );
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
@@ -635,7 +675,16 @@ export function handleQueryBatch(
         return { error: e instanceof Error ? e.message : String(e) };
       }
     });
-    return ok(results);
+    const answered = args.statements.filter(
+      (_, index) => !isEnginePayloadError(results[index]),
+    );
+    return withNotices(
+      answered.map((item) => ({
+        sql: typeof item === "string" ? item : item.sql,
+      })),
+      root,
+      ok(results),
+    );
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e), 500);
   }
@@ -709,6 +758,13 @@ export interface DecisionSurfaceArgs {
  * (`withQueryRows` — an untrusted `sql` is rejected before any file opens).
  */
 export function handleDecisionSurface(
+  args: DecisionSurfaceArgs,
+  root: string,
+): ToolResult {
+  return withNotices([args], root, answerDecisionSurface(args, root));
+}
+
+function answerDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
@@ -860,9 +916,12 @@ export interface GateArgs {
 
 type GateToolResult =
   | { ok: true; format: "json"; payload: GateEnvelope }
-  | (Extract<ToolResult, { format: GateFormat }> & {
+  | {
+      ok: true;
+      format: GateFormat;
+      payload: string;
       status: GateEnvelope["status"];
-    })
+    }
   | { ok: false; error: string; status?: ErrorStatus };
 
 export interface GatePreparedOutcome {
@@ -1531,13 +1590,14 @@ async function answerAffected(
       if (changedPaths.length > 0) {
         tryRecordRecipeRun("affected-tests");
       }
-      const summary = summarizeAffected({
+      const affectedSummary = summarizeAffected({
         changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
         scannedGraph: scope?.scannedGraph,
       });
-      return ok(result.rows, result.warning, summary, result.generalWarning);
+      const { ok: _ok, rows, ...notes } = result;
+      return ok(rows, { ...notes, affectedSummary });
     };
 
     if (changedPaths.length === 0) return await withAnyIndex("affected", run);
@@ -1682,21 +1742,15 @@ export function handleExplore(
   root: string,
 ): Promise<PreparedToolResult> {
   return withFreshLookup("codemap explore", () => {
-    const composed = composeExploreResult({
-      root,
-      names: args.names,
-      depth: args.depth,
-      kind: args.kind,
-      budgetChars: args.budget_chars,
-    });
-    if (!composed.ok) {
-      return err(
-        composed.error,
-        composed.kind === "internal" ? 500 : undefined,
-      );
-    }
-    tryRecordRecipeRun("symbol-neighborhood");
-    return ok(composed.result);
+    return ok(
+      composeExploreResult({
+        root,
+        names: args.names,
+        depth: args.depth,
+        kind: args.kind,
+        budgetChars: args.budget_chars,
+      }),
+    );
   });
 }
 
@@ -1725,22 +1779,16 @@ export function handleNode(
       args.in !== undefined && args.in.length > 0
         ? toProjectRelative(root, args.in)
         : undefined;
-    const composed = composeNodeResult({
-      root,
-      name: args.name,
-      kind: args.kind,
-      inPath,
-      includeSnippets: args.include_snippets,
-      budgetChars: args.budget_chars,
-    });
-    if (!composed.ok) {
-      return err(
-        composed.error,
-        composed.kind === "internal" ? 500 : undefined,
-      );
-    }
-    tryRecordRecipeRun("symbol-neighborhood");
-    return ok(composed.result);
+    return ok(
+      composeNodeResult({
+        root,
+        name: args.name,
+        kind: args.kind,
+        inPath,
+        includeSnippets: args.include_snippets,
+        budgetChars: args.budget_chars,
+      }),
+    );
   });
 }
 
@@ -2061,7 +2109,6 @@ function formatToolIncompatibility(
 function runFormattedQuery(args: {
   sql: string;
   recipeId: string | undefined;
-  recipeActions: ReadonlyArray<unknown> | undefined;
   changedFiles: Set<string> | undefined;
   bindValues?: ResolvedRecipeParamValue[] | undefined;
   format:
@@ -2080,7 +2127,6 @@ function runFormattedQuery(args: {
     sql: args.sql,
     adHoc: args.adHoc === true,
     changedFiles: args.changedFiles,
-    recipeActions: args.recipeActions,
     recipeId: args.recipeId,
     bindValues: args.bindValues,
     root: args.root,
