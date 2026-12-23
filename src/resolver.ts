@@ -361,7 +361,10 @@ export function createModuleResolver(
     refreshModuleResolution();
   }
 
-  /** Resolve local imports without searching node_modules. */
+  /**
+   * Resolve local imports without searching `node_modules`. Only a declaration
+   * file that it finds is checked there too, because a package goes first.
+   */
   function createLocalModuleResolver() {
     const lookupLocally = createLookup([]);
     return (

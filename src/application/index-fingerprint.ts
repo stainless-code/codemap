@@ -63,6 +63,7 @@ function inputKey(root: string, absolutePath: string): string {
  * `src/resolver.ts`:
  *
  * - `main` / `module` — `mainFields`.
+ * - `types` / `typings` — `mainFields` of the lookup for declaration files.
  * - `exports` — `exportsFields`, matched against `conditionNames`.
  * - `imports` — `importsFields`, the `#` internal map.
  * - `name` — self-reference (`import "<name>/sub"` resolves through `exports`).
@@ -76,6 +77,8 @@ const MANIFEST_FIELDS = [
   "name",
   "main",
   "module",
+  "types",
+  "typings",
   "exports",
   "imports",
 ] as const;

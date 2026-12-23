@@ -162,6 +162,25 @@ describe("an import that only a declaration file answers", () => {
     expect(updated).toBe("node_modules/foo/bar.js");
   });
 
+  it("is updated when a manifest names another declaration", async () => {
+    await project.index({
+      "lib/package.json": '{ "types": "./a.d.ts" }',
+      "lib/a.d.ts": TYPES,
+      "lib/b.d.ts": TYPES,
+      "use.ts": use("./lib"),
+    });
+    for (const [manifest, target] of [
+      ['{ "types": "./b.d.ts" }', "lib/b.d.ts"],
+      ['{ "typings": "./a.d.ts" }', "lib/a.d.ts"],
+    ] as const) {
+      write({ "lib/package.json": manifest });
+      expect(await targetOf("use.ts")).toBe(target);
+      expect(await edges()).toEqual([`use.ts > ${target}`]);
+      await project.run(["--full"]);
+      expect(await targetOf("use.ts")).toBe(target);
+    }
+  });
+
   it("lets affected find the test, also without an index", async () => {
     write({
       "rules.d.ts": TYPES,
@@ -189,14 +208,32 @@ describe("an own package with declarations", () => {
     "app/lib.test.ts": 'import { fn } from "@me/lib";\nfn();\n',
   });
 
-  for (const [name, manifest] of [
-    ["types and a build", { main: "dist/index.js", types: "index.d.ts" }],
-    ["built types", { main: "dist/index.js", types: "dist/index.d.ts" }],
-    ["only a main file", { main: "index.d.ts" }],
+  const builtTypes = { main: "dist/index.js", types: "dist/index.d.ts" };
+  const build = {
+    "packages/lib/dist/index.d.ts": "export declare function fn(): number;\n",
+  };
+  for (const [name, manifest, more] of [
+    ["types and a build", { main: "dist/index.js", types: "index.d.ts" }, {}],
+    [
+      "built types that Git ignores",
+      builtTypes,
+      { ...build, ".gitignore": "node_modules\ndist\n" },
+    ],
+    [
+      "built types in the index",
+      builtTypes,
+      {
+        ...build,
+        ".codemap/config.json":
+          '{ "excludeDirNames": [".git", "node_modules"] }',
+      },
+    ],
+    ["only a main file", { main: "index.d.ts" }, {}],
   ] as const) {
     for (const how of ["linked", "mapped by paths"]) {
       it(`counts as a whole, with ${name}, ${how}`, async () => {
-        write(files(manifest));
+        Bun.spawnSync(["git", "init", "-q"], { cwd: project.root });
+        write({ ...files(manifest), ...more });
         if (how === "linked") {
           mkdirSync(join(project.root, "node_modules/@me"), {
             recursive: true,
@@ -223,6 +260,12 @@ describe("an own package with declarations", () => {
         expect(await json("affected", "packages/lib/src/index.ts")).toEqual(
           first,
         );
+        expect(
+          await json(
+            "query",
+            "SELECT path FROM files WHERE path LIKE '%/dist/%'",
+          ),
+        ).toHaveLength(name === "built types in the index" ? 1 : 0);
         const rename = await json(
           "rename",
           "fn",
