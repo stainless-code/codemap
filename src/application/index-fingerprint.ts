@@ -16,6 +16,7 @@ import type { CodemapDatabase } from "../db";
 import { globSync } from "../glob-sync";
 import { discoverWorkspaceRoots, readPnpmPatterns } from "../group-by";
 import { hashContent } from "../hash";
+import { PackageLoadError } from "../lazy-packages";
 import {
   declaredDependencies,
   isInFolder,
@@ -274,7 +275,8 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
       paths: globSync(["**/{package,tsconfig}.json"], root, { ignore }),
       readable: true,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof PackageLoadError) throw error;
     // A partially unreadable tree must not fail every query, but it must not
     // look like a project with no manifests either: the flag flips the
     // fingerprint so the next readable run rebuilds resolution.

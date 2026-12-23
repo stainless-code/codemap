@@ -12,6 +12,7 @@ import {
 import { CODEMAP_BUILD_OUTPUT_DIR } from "./build-output";
 import type { ResolvedCodemapConfig } from "./config";
 import { isStylesheet, parseStylesheets } from "./css-process";
+import { oxcParser } from "./lazy-packages";
 import type { ParsedFile, WorkerInput, WorkerOutput } from "./parse-worker";
 import { parseWorkerInput } from "./parse-worker-core";
 import { getCodemapConfig } from "./runtime";
@@ -452,6 +453,9 @@ export function parseFilesParallel(
       }).results,
     );
   }
+
+  // If it is missing, this error is clearer than that of a worker that ends.
+  oxcParser();
 
   const recycleEvery = parseWorkerRecycleEvery();
   const chunks = splitWorkerChunks(filePaths);

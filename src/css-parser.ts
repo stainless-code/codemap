@@ -93,8 +93,10 @@ export function extractCssData(
     return next >= 0 ? lines[next] : ruleLine;
   };
 
+  // Not in the `try`, which is for broken CSS.
+  const { transform } = lightningcss();
   try {
-    lightningcss().transform({
+    transform({
       filename: filePath,
       code: Buffer.from(source),
       errorRecovery: true,

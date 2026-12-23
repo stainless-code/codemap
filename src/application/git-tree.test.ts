@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -387,6 +388,61 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     commit();
     query();
     expect(query().commands).toEqual(fast);
+  }, 60_000);
+
+  test.each(["", "ignored/linked"])(
+    "sees a file that is committed between two answers of Git (work tree %p)",
+    (workTree) => {
+      write("a.ts");
+      wrapGit();
+      commit();
+      if (workTree) git(repo, "worktree", "add", "-q", workTree);
+      const root = join(repo, workTree);
+      write(join(workTree, "b.ts"));
+      expect(query(root).paths).toEqual(["a.ts", "b.ts"]);
+
+      const real = `'${Bun.which("git")}'`;
+      wrapGit(`cd '${root}'
+      if [ "$1" = ls-files ]; then
+        ${real} "$@"; code=$?; touch '${repo}/bin/listed'; exit $code
+      fi
+      if [ "$1" = status ] && mkdir '${repo}/bin/moved' 2>/dev/null; then
+        for i in $(seq 100); do [ -e '${repo}/bin/listed' ] && break; sleep 0.1; done
+        ${real} add b.ts && ${real} -c user.name=t -c user.email=t@example.com commit -qm b
+      fi`);
+      const { paths, commands } = query(root);
+      expect(git(root, "log", "-1", "--format=%s")).toBe("b");
+      expect(paths).toEqual(["a.ts", "b.ts"]);
+      expect(commands.filter((name) => name === "status")).toHaveLength(2);
+    },
+    60_000,
+  );
+
+  test("answers although every look sees another commit", () => {
+    write("a.ts");
+    wrapGit();
+    commit();
+    query();
+    wrapGit(`if [ "$1" = status ]; then
+      '${Bun.which("git")}' -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m again
+    fi`);
+    write("b.ts");
+    const { paths, commands } = query();
+    expect(paths).toEqual(["a.ts", "b.ts"]);
+    expect(commands.filter((name) => name === "status")).toHaveLength(3);
+  }, 60_000);
+
+  test("leaves the index file of Git as it is", () => {
+    write("a.ts");
+    wrapGit();
+    commit();
+    query();
+    // Now Git's index has an outdated time, which `git status` would correct.
+    utimesSync(join(repo, "a.ts"), 1, 1);
+    const index = () => readFileSync(join(repo, ".git/index"), "hex");
+    const before = index();
+    query();
+    expect(index()).toBe(before);
   }, 60_000);
 
   test("checks once, also when it has to update the index", () => {

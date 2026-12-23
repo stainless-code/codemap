@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 
 import { closeDb, openReadonlyDb, schemaNeedsRebuild } from "../db";
 import type { CodemapDatabase } from "../db";
+import { PackageLoadError } from "../lazy-packages";
 import { getCodemapConfig, getDatabasePath } from "../runtime";
 import { scannedGraph } from "./import-scan";
 import type { IndexCoverage } from "./index-coverage";
@@ -108,6 +109,9 @@ export async function readFreshLookup<T>(
         await awaitSeenChanges();
         await settleWatcher();
       });
+    }
+    // Asked again, because the update it waited for can have failed.
+    if (isWatchActive()) {
       return withCompleteIndex(label, () => read(null));
     }
     if (autoIndex) {
@@ -337,7 +341,8 @@ function scopedPlanFiles(scope: PreparedQueryScope): string[] | undefined {
     scope.scannedGraph =
       plan.specifiers && scannedGraph(getCodemapConfig().root, plan.specifiers);
     return plan.files;
-  } catch {
+  } catch (error) {
+    if (error instanceof PackageLoadError) throw error;
     return undefined;
   }
 }

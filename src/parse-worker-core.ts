@@ -7,6 +7,7 @@ import { LANG_MAP } from "./constants";
 import type { FileRow } from "./db";
 import { countLines } from "./extractors/offsets";
 import { hashContent } from "./hash";
+import { PackageLoadError } from "./lazy-packages";
 import { extractMarkers, extractSuppressions } from "./markers";
 import type { ParsedFile } from "./parsed-types";
 
@@ -109,6 +110,7 @@ export function parseWorkerInput(input: WorkerInput): WorkerOutput {
         : parseAsTextFallback(source, relPath);
       Object.assign(parsed, payload);
     } catch (err) {
+      if (err instanceof PackageLoadError) throw err;
       parsed.parseError = err instanceof Error ? err.message : String(err);
     }
     parsed.parseMs = performance.now() - parseStart;

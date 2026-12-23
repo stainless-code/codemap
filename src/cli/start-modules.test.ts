@@ -22,12 +22,14 @@ function packagesOf(root: string, ...args: string[]): string[] {
       console.error("packages:" + JSON.stringify(names.filter(Boolean)));
     });`,
   );
-  const { stdout, stderr } = Bun.spawnSync(
+  const { exitCode, stdout, stderr } = Bun.spawnSync(
     [process.execPath, "--preload", probe, cliEntry, ...args],
     { cwd: root, env: { ...env, CODEMAP_ROOT: root } },
   );
   const loaded = /^packages:(.*)$/m.exec(stderr.toString())?.[1];
-  if (loaded === undefined) throw new Error(stdout.toString() + stderr);
+  if (exitCode !== 0 || loaded === undefined) {
+    throw new Error(`exit code ${exitCode}\n${stdout}${stderr}`);
+  }
   return [...new Set(JSON.parse(loaded) as string[])].sort();
 }
 
@@ -47,7 +49,11 @@ test("a lookup in a fresh index of a Git project loads no parser, resolver, watc
     ["add", "src", "tsconfig.json"],
     ["commit", "-m", "c"],
   ]) {
-    Bun.spawnSync(["git", ...identity, ...args], { cwd: root, env });
+    const git = Bun.spawnSync(["git", ...identity, ...args], {
+      cwd: root,
+      env,
+    });
+    if (git.exitCode !== 0) throw new Error(git.stderr.toString());
   }
 
   expect(packagesOf(root)).toContain("oxc-parser");
