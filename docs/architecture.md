@@ -277,7 +277,7 @@ Spec: [#324](https://github.com/stainless-code/codemap/issues/324). Engine: **`s
 - **Folders.** The system reports a moved or deleted folder without its files. The backend sends such a path as a `tree` event, and `createReindexOnChange` adds the indexed files at or below it. Files in a folder that appeared are found by reading it.
 - **Lost events.** Windows reports a full buffer as an event without a name. macOS can drop events in a very large burst, and Node hides that. In both cases (for macOS: after more than 10,000 events) codemap checks the whole project with `refreshStaleIndex` once the burst is over, and says so once. A batch of more than 500 files is handled the same way.
 - **Ignore rules** (all backends). A new file is indexed only if a full index would take it (`keepIncludedFiles`: `include` and Git); an indexed file needs no Git process. Only `include` patterns that name folders need a walk of the tree. A changed `.gitignore` checks the whole project. `info/exclude` and the `.gitignore` files above a project in a subfolder are outside the watched tree, so their times are polled.
-- **Failure.** If a backend fails, `watchActive` stays off and codemap says once that it now works as with `--no-watch`.
+- **Failure.** If a backend fails, `watchActive` stays off and codemap says once that it now works as with `--no-watch`. If only an update fails, lookups check the project themselves, and so report the error, until the watcher has checked the whole project.
 
 Both backends skip excluded folders, `.git`, and the state folder except its recipes (`createWatchIgnore`).
 

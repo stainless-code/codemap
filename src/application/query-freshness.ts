@@ -109,6 +109,9 @@ export async function readFreshLookup<T>(
         await awaitSeenChanges();
         await settleWatcher();
       });
+    }
+    // Asked again, because the update it waited for can have failed.
+    if (isWatchActive()) {
       return withCompleteIndex(label, () => read(null));
     }
     if (autoIndex) {

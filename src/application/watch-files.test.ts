@@ -23,6 +23,7 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import { closeDb, openDb } from "../db";
+import * as lazyPackages from "../lazy-packages";
 import { configureResolver } from "../resolver";
 import {
   getCodemapConfig,
@@ -32,6 +33,7 @@ import {
   initCodemap,
 } from "../runtime";
 import { createNativeBackend } from "./native-watch-backend";
+import { readFreshLookup } from "./query-freshness";
 import type { WatchBackend } from "./watcher";
 import {
   createPrimeIndex,
@@ -745,4 +747,31 @@ describe.skipIf(!isNative)("the native backend", () => {
       expect(during - before).toBeLessThan(20);
     },
   );
+});
+
+describe("an update that fails", () => {
+  it("makes lookups look for themselves until the index is complete again", async () => {
+    await start();
+    const lookup = () => readFreshLookup("show", () => indexed()["src/a.ts"]);
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const parser = spyOn(lazyPackages, "oxcParser").mockImplementation(() => {
+      throw new lazyPackages.PackageLoadError("no oxc-parser");
+    });
+    try {
+      write("src/a.ts", "export const changed = 1;\n");
+      await settled();
+      expect(isWatchActive()).toBe(false);
+      const message = await lookup().catch((error: Error) => error.message);
+      expect(message).toBe("The index was not updated. no oxc-parser");
+      expect(indexed()).toEqual(START);
+    } finally {
+      parser.mockRestore();
+      stderr.mockRestore();
+    }
+    expect(await lookup()).toBe("changed");
+    write("src/lib/b.ts", "export const b2 = 1;\n");
+    await settled();
+    expect(isWatchActive()).toBe(true);
+    expect(indexed()).toMatchObject({ "src/lib/b.ts": "b2" });
+  }, 30_000);
 });

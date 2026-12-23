@@ -208,6 +208,13 @@ export const DEFAULT_DEBOUNCE_MS = 250;
  */
 let watchActive = false;
 
+/**
+ * An update failed, so the index lacks changes that no later event reports.
+ * Until the whole project was checked, readers have to look for themselves,
+ * which also tells them why it doesn't work.
+ */
+let watchMissedChanges = false;
+
 /** Debouncer + in-flight reindex state for index freshness metadata. */
 let watchDebouncer: Debouncer | undefined;
 let watchAwaitBatch: (() => Promise<void>) | undefined;
@@ -271,12 +278,13 @@ export async function awaitSeenChanges(): Promise<void> {
 }
 
 export function isWatchActive(): boolean {
-  return watchActive;
+  return watchActive && !watchMissedChanges;
 }
 
 /** Test-only escape hatch — drops the flag so a test that booted a fake watcher leaves a clean slate for siblings. */
 export function _resetWatchStateForTests(): void {
   watchActive = false;
+  watchMissedChanges = false;
   watchDebouncer = undefined;
   watchAwaitBatch = undefined;
   watchHoldsChange = undefined;
@@ -360,6 +368,7 @@ function resolveChangedFiles(paths: ReadonlySet<string>): string[] {
         files.add(file);
       }
     } catch (err) {
+      watchMissedChanges = true;
       const msg = err instanceof Error ? err.message : String(err);
       // eslint-disable-next-line no-console -- intentional error log on stderr
       console.error(`codemap watch: new files are not indexed yet: ${msg}`);
@@ -407,9 +416,11 @@ export function createReindexOnChange(opts: {
     const t0 = performance.now();
     try {
       let what = "checked the whole project";
-      const checkAll = paths.has("") || paths.size > WHOLE_PROJECT_FILES;
+      const checkAll =
+        watchMissedChanges || paths.has("") || paths.size > WHOLE_PROJECT_FILES;
       if (checkAll && !serverMayNotBuild("full")) {
         await refreshStaleIndex();
+        watchMissedChanges = false;
       } else {
         const files = resolveChangedFiles(paths);
         if (files.length === 0) return;
@@ -431,6 +442,7 @@ export function createReindexOnChange(opts: {
         console.error(`${prefix}: ${what} in ${ms}ms`);
       }
     } catch (err) {
+      watchMissedChanges = true;
       const msg = err instanceof Error ? err.message : String(err);
       // eslint-disable-next-line no-console -- intentional error log on stderr
       console.error(`${prefix}: reindex failed — ${msg}`);
@@ -518,6 +530,9 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   const mayBeIncluded = includeExtensionMatcher(
     opts.include ?? DEFAULT_INCLUDE_PATTERNS,
   );
+
+  // `onPrime` checks the whole project.
+  watchMissedChanges = false;
 
   // Track in-flight onChange so stop() can drain. Serialise rather than
   // overlap — concurrent reindexes against the same DB are pointless and
