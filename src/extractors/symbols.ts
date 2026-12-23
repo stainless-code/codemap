@@ -146,6 +146,9 @@ function registerSymbolHandlers(
 
   const directlyExported = new WeakSet<object>();
   const moduleSignatures = new WeakSet<object>();
+  // Overload signatures have no row, so their comment is the function's.
+  const overloadDocs = new Map<string, string>();
+  const overloadKey = (name: string) => `${scopes.currentLocalId()} ${name}`;
   const moduleContexts: {
     scopeCount: number;
     restoreScope: (() => void) | undefined;
@@ -207,7 +210,9 @@ function registerSymbolHandlers(
       signature: `${globalPrefix}${buildFunctionSignature(name, node)}`,
       ...exportFlags(node, name),
       members: null,
-      doc_comment: findJsDoc(jsDocComments, node.start, source),
+      doc_comment:
+        findJsDoc(jsDocComments, node.start, source) ??
+        (node.body ? (overloadDocs.get(overloadKey(name)) ?? null) : null),
       value: null,
       parent_name: scopes.currentParent(),
       visibility: null,
@@ -327,6 +332,10 @@ function registerSymbolHandlers(
     },
     FunctionDeclaration: emitFunction,
     TSDeclareFunction(node: Function) {
+      const doc = findJsDoc(jsDocComments, node.start, source);
+      if (node.id && doc && !overloadDocs.has(overloadKey(node.id.name))) {
+        overloadDocs.set(overloadKey(node.id.name), doc);
+      }
       if (
         moduleSignatures.has(node) ||
         moduleContexts.at(-1)?.scopeId === scopes.currentLocalId()
@@ -750,7 +759,12 @@ function registerSymbolHandlers(
         signature: sig,
         ...exportFlags(node, name),
         members: null,
-        doc_comment: findJsDoc(jsDocComments, node.start, source),
+        doc_comment:
+          findJsDoc(jsDocComments, node.start, source) ??
+          // `@Dec({ … }) export class X`: the decorator stands before the class.
+          (node.decorators?.[0]
+            ? findJsDoc(jsDocComments, node.decorators[0].start, source)
+            : null),
         value: null,
         parent_name: scopes.currentParent(),
         visibility: null,
