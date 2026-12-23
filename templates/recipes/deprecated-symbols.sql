@@ -27,9 +27,13 @@ SELECT
         SELECT
           (
             SELECT COUNT(*)
-            FROM calls c
-            WHERE c.callee_name = s.name
-              AND (c.provenance IS NULL OR c.provenance = 'ast')
+            FROM (
+              SELECT 1
+              FROM calls c
+              WHERE c.callee_name = s.name
+                AND (c.provenance IS NULL OR c.provenance = 'ast')
+              GROUP BY c.file_path, c.caller_scope
+            )
           ) AS caller_total,
           COALESCE(
             (
@@ -46,11 +50,12 @@ SELECT
                 )
               )
               FROM (
-                SELECT c.caller_name, c.file_path, c.line_start
+                SELECT c.caller_name, c.file_path, MIN(c.line_start) AS line_start
                 FROM calls c
                 WHERE c.callee_name = s.name
                   AND (c.provenance IS NULL OR c.provenance = 'ast')
-                ORDER BY c.file_path, c.line_start
+                GROUP BY c.file_path, c.caller_scope
+                ORDER BY c.file_path, line_start
                 LIMIT 3
               )
             ),

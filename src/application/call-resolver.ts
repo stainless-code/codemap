@@ -6,8 +6,8 @@
 import type { BindingRow, CodemapDatabase, UnresolvedCallRow } from "../db";
 import { CALLS_AST_ONLY_SQL } from "../db";
 import {
-  clearAllCallResolutions,
-  clearCallResolutionsForFiles,
+  deleteAllUnresolvedCalls,
+  deleteUnresolvedCallsForFiles,
   insertUnresolvedCalls,
   setMeta,
   updateCallResolution,
@@ -31,6 +31,8 @@ interface CallRowDb {
   line_start: number;
   column_start: number;
   is_method_call: number;
+  callee_symbol_id: number | null;
+  callee_resolution_kind: string | null;
 }
 
 /** Member / `this` chains: resolve the terminal identifier name. */
@@ -157,6 +159,7 @@ function resolveOneCall(
   db: CodemapDatabase,
   call: CallRowDb,
   scopeLookup: CallScopeLookup,
+  write: (symbolId: number | null, kind: string) => void,
 ): { resolved: boolean; queue: boolean } {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
@@ -188,11 +191,11 @@ function resolveOneCall(
           : undefined;
       if (!symbol) {
         // Clear a target left by an earlier pass (e.g. the barrel gained a conflict).
-        updateCallResolution(db, call.id, null, "unresolved");
+        write(null, "unresolved");
         return { resolved: false, queue: false };
       }
 
-      updateCallResolution(db, call.id, symbol.id, "imported");
+      write(symbol.id, "imported");
       return { resolved: true, queue: false };
     }
 
@@ -221,12 +224,10 @@ function resolveOneCall(
       member,
     );
     if (!memberSymbol) {
-      updateCallResolution(db, call.id, null, "unresolved");
+      write(null, "unresolved");
       return { resolved: false, queue: false };
     }
-    updateCallResolution(
-      db,
-      call.id,
+    write(
       memberSymbol.id,
       binding.resolution_kind === "imported" ||
         binding.resolution_kind === "re-exported"
@@ -245,16 +246,11 @@ function resolveOneCall(
   });
 
   if (isCallResolved(result)) {
-    updateCallResolution(
-      db,
-      call.id,
-      result.resolved_symbol_id,
-      result.resolution_kind,
-    );
+    write(result.resolved_symbol_id, result.resolution_kind);
     return { resolved: true, queue: false };
   }
 
-  updateCallResolution(db, call.id, null, "unresolved");
+  write(null, "unresolved");
   return { resolved: false, queue: true };
 }
 
@@ -306,9 +302,9 @@ function resolveCallsInTransaction(
 ): ResolveCallsResult {
   const filePaths = options?.filePaths;
   if (filePaths?.length) {
-    clearCallResolutionsForFiles(db, filePaths);
+    deleteUnresolvedCallsForFiles(db, filePaths);
   } else {
-    clearAllCallResolutions(db);
+    deleteAllUnresolvedCalls(db);
   }
 
   const ctx = loadBindingIndexContext(
@@ -317,7 +313,7 @@ function resolveCallsInTransaction(
   );
   const createdAt = new Date().toISOString();
 
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, is_method_call FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, is_method_call, callee_symbol_id, callee_resolution_kind FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
   if (filePaths?.length) {
     const placeholders = filePaths.map(() => "?").join(",");
@@ -333,7 +329,26 @@ function resolveCallsInTransaction(
 
   const scopeLookup = new CallScopeLookup(db);
   for (const call of calls) {
-    const { resolved: ok, queue } = resolveOneCall(ctx, db, call, scopeLookup);
+    let symbolId: number | null = null;
+    let kind: string | null = null;
+    const { resolved: ok, queue } = resolveOneCall(
+      ctx,
+      db,
+      call,
+      scopeLookup,
+      (id, resolutionKind) => {
+        symbolId = id;
+        kind = resolutionKind;
+      },
+    );
+    // Most rows keep their resolution across an update; writing all of them
+    // again costs as much as resolving them.
+    if (
+      symbolId !== call.callee_symbol_id ||
+      kind !== call.callee_resolution_kind
+    ) {
+      updateCallResolution(db, call.id, symbolId, kind);
+    }
     if (ok) {
       resolved++;
     } else if (queue) {

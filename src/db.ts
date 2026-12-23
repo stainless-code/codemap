@@ -1933,8 +1933,7 @@ export function pruneCloneTokenStreams(db: CodemapDatabase) {
 }
 
 /**
- * Function-scoped call edge, deduped per `(caller_scope, callee_name)` per
- * file. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
+ * One call site. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
  * so same-named methods in different classes stay distinct. A call inside
  * an unnamed callback carries the nearest enclosing named owner as
  * `caller_name` (`<module>` at top level); `caller_scope` keeps the
@@ -2049,25 +2048,18 @@ export function insertUnresolvedCalls(
   );
 }
 
-export function clearCallResolutionsForFiles(
+export function deleteUnresolvedCallsForFiles(
   db: CodemapDatabase,
   filePaths: readonly string[],
 ) {
   if (filePaths.length === 0) return;
   const placeholders = filePaths.map(() => "?").join(",");
-  db.run(
-    `UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL WHERE file_path IN (${placeholders})`,
-    [...filePaths],
-  );
   db.run(`DELETE FROM unresolved_calls WHERE file_path IN (${placeholders})`, [
     ...filePaths,
   ]);
 }
 
-export function clearAllCallResolutions(db: CodemapDatabase) {
-  db.run(
-    "UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL",
-  );
+export function deleteAllUnresolvedCalls(db: CodemapDatabase) {
   db.run("DELETE FROM unresolved_calls");
 }
 
@@ -2075,7 +2067,7 @@ export function updateCallResolution(
   db: CodemapDatabase,
   callId: number,
   calleeSymbolId: number | null,
-  calleeResolutionKind: string,
+  calleeResolutionKind: string | null,
 ) {
   db.run(
     "UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ? WHERE id = ?",
@@ -2305,7 +2297,7 @@ export interface ReferenceRow {
   /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
-  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
+  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence. */
   is_optional_member?: number;
   /** 1 when the token is both key and value: `{ size }`, `const { size } = o`. */
   is_shorthand?: number;
