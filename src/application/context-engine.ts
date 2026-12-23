@@ -272,20 +272,19 @@ export function formatCodebaseMapMcpAppendix(
 /** Build MCP instructions appendix from an open index (after MCP bootstrap). */
 export function buildMcpInstructionsCodebaseMapAppendix(
   db: CodemapDatabase,
-  projectRoot: string,
 ): string {
-  const envelope = buildContextEnvelope(db, projectRoot, {
-    compact: false,
-    intent: null,
-    include_codebase_map: true,
+  // Not the whole envelope: the server makes its client wait for this.
+  const fileCount = countFiles(db);
+  const { hub_limit } = resolveContextBudget(fileCount);
+  const hub_paths = readFanInHubs(db, hub_limit).map((hub) => hub.to_path);
+  const map_id = computeMapId({
+    hub_paths,
+    index_summary: readIndexSummary(db),
+    schema_version: SCHEMA_VERSION,
+    file_count: fileCount,
+    last_indexed_commit: getMeta(db, "last_indexed_commit") ?? null,
   });
-  if (envelope.map_id === undefined || envelope.codebase_map === undefined) {
-    return "\n\n## Codebase map\n\nCall MCP tool `context` for the full bootstrap envelope.\n";
-  }
-  return formatCodebaseMapMcpAppendix(
-    envelope.map_id,
-    envelope.codebase_map.hub_paths,
-  );
+  return formatCodebaseMapMcpAppendix(map_id, hub_paths);
 }
 
 /**
@@ -402,7 +401,7 @@ export function buildContextEnvelope(
   const userIntent = normalizeContextIntent(opts.intent);
   const intentClassification =
     userIntent !== null ? classifyIntent(userIntent) : null;
-  const fileCount = readScalarInt(db, "SELECT COUNT(*) AS n FROM files");
+  const fileCount = countFiles(db);
   const lastCommit = getMeta(db, "last_indexed_commit") ?? null;
   const languages = (
     db
@@ -559,21 +558,19 @@ function stripTrailingSqlLineComments(sql: string): string {
     .join("\n");
 }
 
+/** Only these counts: the `index-summary` recipe also walks every call. */
 function readIndexSummary(db: CodemapDatabase): ContextIndexSummary {
-  const row = db.query(QUERY_RECIPES["index-summary"]!.sql).get() as
-    | Omit<ContextIndexSummary, "file_churn">
-    | undefined;
-  const file_churn =
-    db.query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn").get()?.n ??
-    0;
-  return {
-    files: row?.files ?? 0,
-    symbols: row?.symbols ?? 0,
-    imports: row?.imports ?? 0,
-    components: row?.components ?? 0,
-    dependencies: row?.dependencies ?? 0,
-    file_churn,
-  };
+  return db
+    .query<ContextIndexSummary>(
+      `SELECT
+         (SELECT COUNT(*) FROM files) AS files,
+         (SELECT COUNT(*) FROM symbols) AS symbols,
+         (SELECT COUNT(*) FROM imports) AS imports,
+         (SELECT COUNT(*) FROM components) AS components,
+         (SELECT COUNT(*) FROM dependencies) AS dependencies,
+         (SELECT COUNT(*) FROM file_churn) AS file_churn`,
+    )
+    .get()!;
 }
 
 function readSampleMarkers(
@@ -740,7 +737,6 @@ function truncateSignature(signature: string, maxChars: number): string {
   return `${signature.slice(0, maxChars - 1)}…`;
 }
 
-function readScalarInt(db: CodemapDatabase, sql: string): number {
-  const row = db.query(sql).get() as { n?: number } | undefined;
-  return row?.n ?? 0;
+function countFiles(db: CodemapDatabase): number {
+  return db.query<{ n: number }>("SELECT COUNT(*) AS n FROM files").get()!.n;
 }

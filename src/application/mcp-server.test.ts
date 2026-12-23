@@ -127,7 +127,7 @@ describe("MCP server — initialize instructions", () => {
     const db = openDb();
     let appendix: string;
     try {
-      appendix = buildMcpInstructionsCodebaseMapAppendix(db, benchDir);
+      appendix = buildMcpInstructionsCodebaseMapAppendix(db);
     } finally {
       closeDb(db, { readonly: true });
     }

@@ -809,7 +809,7 @@ export async function resolveMcpInitializeInstructions(
     const db = openDb();
     try {
       return assembleMcpInstructions(
-        buildMcpInstructionsCodebaseMapAppendix(db, getProjectRoot()),
+        buildMcpInstructionsCodebaseMapAppendix(db),
       );
     } finally {
       closeDb(db, { readonly: true });
