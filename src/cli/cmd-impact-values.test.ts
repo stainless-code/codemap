@@ -77,6 +77,13 @@ export function fromThen() {
   return import("./n1").then(({ load }) => load());
 }
 `,
+  "raw.ts": `const config = (s: string) => inside(s);
+function inside(s: string) { return s; }
+export = config;
+`,
+  "use.ts": `import renamed from "./raw";
+export function w() { renamed("z"); }
+`,
 };
 
 beforeAll(() => {
@@ -124,4 +131,29 @@ describe("impact down: a call to a value the index doesn't know", () => {
       expect(down(name)).toContain("2 stepOne");
     },
   );
+});
+
+describe("impact: an export = function under another name", () => {
+  it("finds its callers, and its callees from them", () => {
+    const callers = Bun.spawnSync(
+      [
+        process.execPath,
+        indexTs,
+        "impact",
+        "config",
+        "--in",
+        "src/raw.ts",
+        "--direction",
+        "up",
+        "--json",
+      ],
+      { env: { ...fixtureGitEnv(), CODEMAP_ROOT: root }, stdout: "pipe" },
+    );
+    expect(
+      (JSON.parse(callers.stdout.toString()) as ImpactResult).matches.map(
+        (m) => [m.name, m.file_path],
+      ),
+    ).toEqual([["w", "src/use.ts"]]);
+    expect(down("w")).toEqual(["1 renamed", "2 inside"]);
+  });
 });
