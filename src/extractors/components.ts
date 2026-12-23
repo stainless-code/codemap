@@ -105,7 +105,25 @@ export const componentsExtractor: TierExtractor = {
       });
     }
 
+    const enterWrapped = (node: object) => {
+      const named = ctx.namedFunctions.get(node);
+      if (named?.wrapped && isComponentCandidate(named.name, isTsx)) {
+        componentDetector.enter(named.name);
+      }
+    };
+    const exitWrapped = (node: Expression) => {
+      const named = ctx.namedFunctions.get(node);
+      if (named?.wrapped && componentDetector.current() === named.name) {
+        maybeAddComponent(named.name, node);
+        componentDetector.exit();
+      }
+    };
+
     Object.assign(visitor, {
+      ArrowFunctionExpression: enterWrapped,
+      "ArrowFunctionExpression:exit": exitWrapped,
+      FunctionExpression: enterWrapped,
+      "FunctionExpression:exit": exitWrapped,
       JSXElement() {
         componentDetector.markJsx();
       },

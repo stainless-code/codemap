@@ -115,3 +115,159 @@ describe("a function in a class property", () => {
     ).toEqual([{ name: "run", kind: "method" }]);
   });
 });
+
+describe("a function wrapped in a call", () => {
+  const source = `import React, { forwardRef, memo, useCallback } from "react";
+
+export const Card = memo(({ price }: Props) => {
+  const [open] = useState(false);
+  return <div>{format(price)}</div>;
+});
+export const Button = React.forwardRef(function ButtonImpl(props, ref) {
+  track();
+  return <button ref={ref} />;
+});
+export const Both = memo(
+  forwardRef((props: Props, ref) => {
+    both();
+    return <b />;
+  }),
+) as typeof Base;
+export const Store = observer(() => {
+  watched();
+  return <i />;
+});
+export const Same = memo(Base, (a, b) => equal(a, b));
+export const Other = wrap(() => other());
+export default memo(() => anonymous());
+
+export function Outer({ items }: Props) {
+  const onClick = useCallback(async (id: string) => {
+    if (id) clicked(id);
+  }, []);
+  const send = debounce(() => sent(), 100);
+  const Row = useCallback(() => <li />, []);
+  const total = items.map((item) => price(item));
+  const memoized = useMemo(() => computed(), []);
+  useEffect(() => effected());
+  return <div onClick={onClick} />;
+}
+
+export class Panel {
+  resize = throttle(() => resized(), 10);
+}
+
+export const slice = createSlice({
+  name: "items",
+  reducers: {
+    add(state) {
+      added(state);
+    },
+  },
+});
+`;
+
+  it("belongs to the variable or class field that holds the call", () => {
+    const { rows } = project({ "src/app.tsx": source });
+    const callers = rows(
+      `SELECT callee_name, caller_name FROM calls
+       WHERE provenance = 'ast' ORDER BY line_start`,
+    ).map((row) => `${row.callee_name} ${row.caller_name}`);
+    for (const expected of [
+      "format Card",
+      "track Button",
+      "both Both",
+      "watched Store",
+      "equal <module>",
+      "other <module>",
+      "anonymous <module>",
+      "clicked onClick",
+      "sent send",
+      "items.map Outer",
+      "price Outer",
+      "computed Outer",
+      "effected Outer",
+      "useCallback Outer",
+      "resized resize",
+      "added add",
+      "memo <module>",
+    ]) {
+      expect(callers).toContain(expected);
+    }
+    expect(
+      rows(
+        `SELECT name, kind, signature, complexity, param_count FROM symbols
+         WHERE name IN ('Card', 'Same', 'Other', 'onClick', 'total', 'memoized', 'resize')
+         ORDER BY line_start`,
+      ),
+    ).toEqual([
+      {
+        name: "Card",
+        kind: "function",
+        signature: "Card(...)",
+        complexity: 1,
+        param_count: 1,
+      },
+      {
+        name: "Same",
+        kind: "const",
+        signature: "const Same",
+        complexity: null,
+        param_count: null,
+      },
+      {
+        name: "Other",
+        kind: "const",
+        signature: "const Other",
+        complexity: null,
+        param_count: null,
+      },
+      {
+        name: "onClick",
+        kind: "function",
+        signature: "onClick(id)",
+        complexity: 2,
+        param_count: 1,
+      },
+      {
+        name: "total",
+        kind: "const",
+        signature: "const total",
+        complexity: null,
+        param_count: null,
+      },
+      {
+        name: "memoized",
+        kind: "const",
+        signature: "const memoized",
+        complexity: null,
+        param_count: null,
+      },
+      {
+        name: "resize",
+        kind: "method",
+        signature: "resize()",
+        complexity: 1,
+        param_count: 0,
+      },
+    ]);
+  });
+
+  it("is a component with its hooks", () => {
+    const { rows } = project({ "src/app.tsx": source });
+    expect(
+      rows(`SELECT name, props_type, hooks_used FROM components ORDER BY name`),
+    ).toEqual([
+      { name: "Both", props_type: "Props", hooks_used: "[]" },
+      { name: "Button", props_type: null, hooks_used: "[]" },
+      { name: "Card", props_type: "Props", hooks_used: '["useState"]' },
+      {
+        name: "Outer",
+        props_type: "Props",
+        hooks_used: '["useCallback","useMemo","useEffect"]',
+      },
+      { name: "Row", props_type: null, hooks_used: "[]" },
+      { name: "Store", props_type: null, hooks_used: "[]" },
+    ]);
+  });
+});
