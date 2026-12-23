@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
-import { isAbsolute, join, normalize, sep } from "node:path";
+import { isAbsolute, join, normalize, posix, sep } from "node:path";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -107,6 +107,7 @@ import {
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
+import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -719,7 +720,15 @@ function refreshUnchangedModuleEdges(
     }
   }
 
-  const resolveLocal = resolver.createLocalModuleResolver();
+  const { packagesAround } = createOwnPackages(root);
+  const changedPackages = new Set(
+    [...removedPaths, ...addedPaths].flatMap((path) =>
+      packagesAround(posix.dirname(path)).map(({ name }) => name),
+    ),
+  );
+  const isChangedPackage = (specifier: string): boolean =>
+    changedPackages.has(packageNameOfSpecifier(specifier));
+  const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
   for (const { candidates, update, resolve } of [
     {
       candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
@@ -746,7 +755,7 @@ function refreshUnchangedModuleEdges(
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
-      if (isStylesheet(row.file_path)) {
+      if (isStylesheet(row.file_path) || isChangedPackage(row.source)) {
         const isNewEdge = target !== null && addedPaths.has(target);
         if (target === row.resolved_path && !isNewEdge) continue;
       } else if (

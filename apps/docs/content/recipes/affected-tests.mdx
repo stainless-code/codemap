@@ -66,7 +66,7 @@ Over MCP the summary is the last content block, prefixed `@codemap/affected_summ
 
 ## Packages that export a build
 
-In a monorepo, a test often imports another package by name, and that name leads to a built file (`dist/index.js`), to a custom `exports` condition, or nowhere because nothing is installed. Codemap can't follow such an import to a source file. It then assumes that the importing file depends on the whole package: when any file of the package is affected, the importing file is too, and the walk goes on from there. All other imports are still followed file by file.
+In a monorepo, a test often imports another package by name, and that name leads to a built file (`dist/index.js`), to an `exports` condition that `customConditions` in `tsconfig.json` doesn't name, or nowhere because nothing is installed. Codemap can't follow such an import to a source file. It then assumes that the importing file depends on the whole package: when any file of the package is affected, the importing file is too, and the walk goes on from there. All other imports are still followed file by file.
 
 A test that only this rule finds has a `package_fallback` field. It names the import that could not be followed, and the file that has it:
 
@@ -85,7 +85,7 @@ A test that only this rule finds has a `package_fallback` field. It names the im
 - When two packages have the same name, the path that the import leads to, or the package of the importing file, decides. If neither does, both count.
 - A package is any folder with a `package.json` that has a `name`. It doesn't have to be installed or part of `include`.
 
-The rule can select many more tests than needed when most packages depend on one that exports a build. Let the import lead to the source, for example with `paths` in `tsconfig.json`, and Codemap follows it file by file.
+The rule can select many more tests than needed when most packages depend on one that exports a build. Let the import lead to the source, for example with `customConditions` or `paths` in `tsconfig.json`, and Codemap follows it file by file.
 
 The [recipe form](#recipe-form) doesn't have this rule.
 

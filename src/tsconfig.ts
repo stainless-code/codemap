@@ -16,6 +16,31 @@ interface TsconfigFile {
   references: string[];
   baseUrl: string | undefined;
   paths: Record<string, string[]> | undefined;
+  conditions: string[] | undefined;
+  files: string[] | undefined;
+  include: string[] | undefined;
+  exclude: string[] | undefined;
+  outputs: string[] | undefined;
+  allowJs: boolean | undefined;
+}
+
+/** Absolute paths and patterns that say which files belong to a tsconfig. */
+type FileSet = Pick<
+  TsconfigFile,
+  "files" | "include" | "exclude" | "outputs" | "allowJs"
+>;
+
+interface MergedTsconfig extends FileSet {
+  paths: TsconfigFile["paths"];
+  pathsDirectory: string;
+  baseUrl: string | undefined;
+  conditions: string[] | undefined;
+}
+
+/** A tsconfig that can hold a file, with its `customConditions`. */
+interface Project {
+  path: string;
+  conditions: readonly string[];
 }
 
 export type TsconfigReader = ReturnType<typeof createTsconfigReader>;
@@ -29,7 +54,11 @@ export type TsconfigReader = ReturnType<typeof createTsconfigReader>;
  */
 export function createTsconfigReader(setting: string | null) {
   const parsed = new Map<string, TsconfigFile | undefined>();
+  const mergedConfigs = new Map<string, MergedTsconfig>();
   const mappings = new Map<string, PathMapping>();
+  const projects = new Map<string, Project[]>();
+  /** Per nearest tsconfig, or per file where its projects differ. */
+  const conditionsOf = new Map<string, readonly string[]>();
   const applicable = new Map<string, PathMapping[]>();
   const nearest = new Map<string, string | undefined>();
   const packageBases = new Map<string, string | undefined>();
@@ -76,15 +105,18 @@ export function createTsconfigReader(setting: string | null) {
     });
   }
 
-  function merge(
-    path: string,
-    active: ReadonlySet<string>,
-  ): Pick<TsconfigFile, "paths" | "baseUrl"> & { pathsDirectory: string } {
+  function merge(path: string, active: ReadonlySet<string>): MergedTsconfig {
     const directory = dirname(path);
-    const merged: ReturnType<typeof merge> = {
+    const merged: MergedTsconfig = {
       paths: undefined,
       baseUrl: undefined,
       pathsDirectory: directory,
+      conditions: undefined,
+      files: undefined,
+      include: undefined,
+      exclude: undefined,
+      outputs: undefined,
+      allowJs: undefined,
     };
     const identity = realPath(path);
     const file = read(path);
@@ -96,11 +128,19 @@ export function createTsconfigReader(setting: string | null) {
         merged.paths = inherited.paths;
         merged.pathsDirectory = inherited.pathsDirectory;
       }
+      merged.conditions = inherited.conditions ?? merged.conditions;
+      merged.allowJs = inherited.allowJs ?? merged.allowJs;
+      for (const key of FILE_LISTS) {
+        merged[key] = inherited[key] ?? merged[key];
+      }
     }
-    if (file.baseUrl !== undefined) {
-      merged.baseUrl = file.baseUrl.startsWith("${configDir}")
-        ? file.baseUrl
-        : resolve(directory, file.baseUrl);
+    const absolute = (target: string): string =>
+      target.startsWith("${configDir}") ? target : resolve(directory, target);
+    if (file.baseUrl !== undefined) merged.baseUrl = absolute(file.baseUrl);
+    merged.conditions = file.conditions ?? merged.conditions;
+    merged.allowJs = file.allowJs ?? merged.allowJs;
+    for (const key of FILE_LISTS) {
+      merged[key] = file[key]?.map(absolute) ?? merged[key];
     }
     // TypeScript replaces the entire paths map, including with an empty map.
     if (file.paths !== undefined) {
@@ -110,10 +150,19 @@ export function createTsconfigReader(setting: string | null) {
     return merged;
   }
 
+  function mergedOf(path: string): MergedTsconfig {
+    let merged = mergedConfigs.get(path);
+    if (merged === undefined) {
+      merged = merge(path, new Set());
+      mergedConfigs.set(path, merged);
+    }
+    return merged;
+  }
+
   function mappingOf(path: string): PathMapping {
     let mapping = mappings.get(path);
     if (mapping === undefined) {
-      const { paths = {}, baseUrl, pathsDirectory } = merge(path, new Set());
+      const { paths = {}, baseUrl, pathsDirectory } = mergedOf(path);
       const fill = (target: string): string =>
         target.replace("${configDir}", () => dirname(path));
       const base = baseUrl === undefined ? undefined : resolve(fill(baseUrl));
@@ -183,6 +232,86 @@ export function createTsconfigReader(setting: string | null) {
     return found;
   }
 
+  function projectsFrom(path: string): Project[] {
+    let found = projects.get(path);
+    if (found === undefined) {
+      const seen = new Set<string>();
+      const visit = (config: string): Project[] => {
+        const identity = realPath(config);
+        if (seen.has(identity)) return [];
+        seen.add(identity);
+        return [
+          { path: config, conditions: mergedOf(config).conditions ?? [] },
+          ...referencesOf(config).flatMap(visit),
+        ];
+      };
+      const above = dirname(dirname(path));
+      const next = above === dirname(path) ? undefined : nearestTo(above);
+      found = [
+        ...visit(path),
+        ...(next === undefined ? [] : projectsFrom(next)),
+      ];
+      projects.set(path, found);
+    }
+    return found;
+  }
+
+  /**
+   * `customConditions` for the imports of a file, from the nearest tsconfig
+   * that includes it, itself or through `references`. A file that none
+   * includes, such as a test, gets the ones of the nearest tsconfig.
+   */
+  function conditionsFor(file: string): readonly string[] {
+    if (setting === null) return NO_CONDITIONS;
+    if (setting !== NEAREST_TSCONFIG) {
+      return mergedOf(setting).conditions ?? NO_CONDITIONS;
+    }
+    const path = nearestTo(dirname(file));
+    if (path === undefined) return NO_CONDITIONS;
+    let conditions = conditionsOf.get(path) ?? conditionsOf.get(file);
+    if (conditions === undefined) {
+      const candidates = projectsFrom(path);
+      const [first] = candidates;
+      const isSame = candidates.every(
+        (project) => project.conditions.join() === first!.conditions.join(),
+      );
+      conditions = isSame ? first!.conditions : conditionsOfOwner(file, path);
+      conditionsOf.set(isSame ? path : file, conditions);
+    }
+    return conditions;
+  }
+
+  function conditionsOfOwner(file: string, path: string): readonly string[] {
+    const owner = projectsFrom(path).find((project) =>
+      includes(project.path, file),
+    );
+    return (
+      owner?.conditions ??
+      withSiblings(path)
+        .map((config) => mergedOf(config).conditions ?? NO_CONDITIONS)
+        .find((conditions) => conditions.length > 0) ??
+      NO_CONDITIONS
+    );
+  }
+
+  function includes(config: string, file: string): boolean {
+    const { files, include, exclude, outputs = [], allowJs } = mergedOf(config);
+    const directory = dirname(config);
+    const fill = (target: string): string =>
+      resolve(target.replace("${configDir}", () => directory));
+    if (files?.some((target) => fill(target) === file)) return true;
+    if (files !== undefined && include === undefined) return false;
+    if (/\.[cm]?jsx?$/i.test(file) && allowJs !== true) return false;
+    const matches = (patterns: string[], isExclude: boolean): boolean =>
+      patterns.some((pattern) =>
+        filePattern(fill(pattern), isExclude).test(file.replaceAll("\\", "/")),
+      );
+    return (
+      matches(include ?? [join(directory, "**/*")], false) &&
+      !matches(exclude ?? [join(directory, "node_modules"), ...outputs], true)
+    );
+  }
+
   /**
    * `true` when `specifier` matches a `paths` pattern of a tsconfig above
    * `file`. A bare `*` matches every package name, so it says nothing.
@@ -213,7 +342,30 @@ export function createTsconfigReader(setting: string | null) {
     return inputs;
   }
 
-  return { mappingsFor, isAlias, inputsOf };
+  return { mappingsFor, conditionsFor, isAlias, inputsOf };
+}
+
+const NO_CONDITIONS: readonly string[] = [];
+const FILE_LISTS = ["files", "include", "exclude", "outputs"] as const;
+
+/** A TypeScript file pattern; a folder stands for everything in it. */
+function filePattern(pattern: string, isExclude: boolean): RegExp {
+  const path = pattern.replaceAll("\\", "/");
+  const source = path
+    .split("/")
+    .map((segment) =>
+      segment === "**"
+        ? "**"
+        : segment
+            .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            .replaceAll("*", "[^/]*")
+            .replaceAll("?", "[^/]"),
+    )
+    .join("/")
+    .replaceAll("/**/", "/(?:.*/)?")
+    .replace(/\/\*\*$/, "/.*");
+  const isFolder = isExclude || !/[*?.]/.test(path.split("/").at(-1)!);
+  return new RegExp(`^${source}${isFolder ? "(?:/.*)?" : ""}$`);
 }
 
 /** Absolute paths that `paths`, then `baseUrl`, give for a module name. */
@@ -271,6 +423,9 @@ function readTsconfig(path: string): TsconfigFile | undefined {
     return undefined;
   }
   const options = record(config.compilerOptions);
+  const list = (value: unknown): string[] | undefined =>
+    Array.isArray(value) ? strings(value) : undefined;
+  const outputs = strings([options.outDir, options.declarationDir]);
   return {
     extends: strings([config.extends].flat()),
     references: strings(
@@ -279,6 +434,16 @@ function readTsconfig(path: string): TsconfigFile | undefined {
         : [],
     ),
     baseUrl: strings([options.baseUrl])[0],
+    // `null` removes what an extended config says.
+    conditions:
+      options.customConditions === null ? [] : list(options.customConditions),
+    files: list(config.files),
+    include: list(config.include),
+    exclude: list(config.exclude),
+    outputs: outputs.length > 0 ? outputs : undefined,
+    allowJs: [options.allowJs, options.checkJs].find(
+      (value) => typeof value === "boolean",
+    ),
     paths:
       options.paths === undefined
         ? undefined

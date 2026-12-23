@@ -141,6 +141,7 @@ function resolverOptions(
   kind: ImporterKind,
   importKind: ImportKind,
   tsconfigPath: string | null,
+  conditions: readonly string[],
 ): NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> {
   if (kind === "css") {
     return {
@@ -155,7 +156,7 @@ function resolverOptions(
   }
   const options: NonNullable<ConstructorParameters<typeof ResolverFactory>[0]> =
     {
-      conditionNames: ["node", importKind],
+      conditionNames: ["node", importKind, ...conditions],
       extensions: [
         ".ts",
         ".tsx",
@@ -176,6 +177,15 @@ function resolverOptions(
   return options;
 }
 
+/** What decides, besides the specifier, where an import leads. */
+interface Query {
+  file: string;
+  importKind: ImportKind;
+  /** `customConditions` of the tsconfig that the file belongs to. */
+  conditions: readonly string[];
+  onlyDeclarations: boolean;
+}
+
 export type ModuleResolver = ReturnType<typeof createModuleResolver>;
 
 /** A resolver and its filesystem caches for one project. */
@@ -186,6 +196,8 @@ export function createModuleResolver(
   const root = canonicalFsPath(projectRoot);
   let diskSpelling: { spell?: DiskSpelling } | undefined;
   let tsconfigs: TsconfigReader | undefined;
+  const tsconfigReader = (): TsconfigReader =>
+    (tsconfigs ??= createTsconfigReader(tsconfigPath));
 
   /** An import can name a file in another case than the disk does. */
   function spell(path: string): string {
@@ -201,17 +213,21 @@ export function createModuleResolver(
     const factories = new Map<string, ResolverFactory>();
 
     function find(
-      file: string,
+      { file, importKind, conditions, onlyDeclarations }: Query,
       source: string,
-      importKind: ImportKind,
       tsconfig: string | null,
-      onlyDeclarations: boolean,
     ): { path?: string; error?: string } {
       const kind = importerKind(file);
-      const key = `${kind}:${importKind}:${tsconfig}:${onlyDeclarations}`;
+      const key = [
+        kind,
+        importKind,
+        tsconfig,
+        onlyDeclarations,
+        ...conditions,
+      ].join("\0");
       let factory = factories.get(key);
       if (factory === undefined) {
-        const options = resolverOptions(kind, importKind, tsconfig);
+        const options = resolverOptions(kind, importKind, tsconfig, conditions);
         if (modules !== undefined) options.modules = modules;
         if (onlyDeclarations) Object.assign(options, DECLARATION_OPTIONS);
         factory = new ResolverFactory(options);
@@ -233,48 +249,28 @@ export function createModuleResolver(
      * what an alias means there.
      */
     function findWithoutProject(
-      file: string,
+      query: Query,
       source: string,
-      importKind: ImportKind,
-      onlyDeclarations: boolean,
       error = "",
     ): string | null {
-      tsconfigs ??= createTsconfigReader(tsconfigPath);
-      for (const mapping of tsconfigs.mappingsFor(file)) {
+      for (const mapping of tsconfigReader().mappingsFor(query.file)) {
         const { paths, baseUrl } = mappedTargets(mapping, source);
         for (const target of [...paths, ...baseUrl]) {
-          const { path } = find(
-            file,
-            target,
-            importKind,
-            null,
-            onlyDeclarations,
-          );
+          const { path } = find(query, target, null);
           if (path !== undefined) return path;
         }
       }
       return /tsconfig/i.test(error)
-        ? (find(file, source, importKind, null, onlyDeclarations).path ?? null)
+        ? (find(query, source, null).path ?? null)
         : null;
     }
 
-    function findInProject(
-      file: string,
-      source: string,
-      importKind: ImportKind,
-      onlyDeclarations: boolean,
-    ): string | null {
-      const { path, error } = find(
-        file,
-        source,
-        importKind,
-        tsconfigPath,
-        onlyDeclarations,
-      );
+    function findInProject(query: Query, source: string): string | null {
+      const { path, error } = find(query, source, tsconfigPath);
       if (path !== undefined) return path;
-      return isStylesheet(file) || tsconfigPath !== NEAREST_TSCONFIG
+      return isStylesheet(query.file) || tsconfigPath !== NEAREST_TSCONFIG
         ? null
-        : findWithoutProject(file, source, importKind, onlyDeclarations, error);
+        : findWithoutProject(query, source, error);
     }
 
     return (
@@ -282,11 +278,26 @@ export function createModuleResolver(
       source: string,
       importKind: ImportKind = "import",
     ): string | null => {
-      const isCss = isStylesheet(file);
-      if (isCss && !isCssFileSpecifier(source)) return null;
-      const path = findInProject(file, source, importKind, false);
-      if (path !== null || isCss) return path;
-      return findInProject(file, source, importKind, true);
+      const query = {
+        file,
+        importKind,
+        conditions: [],
+        onlyDeclarations: false,
+      };
+      if (isStylesheet(file)) {
+        return isCssFileSpecifier(source) ? findInProject(query, source) : null;
+      }
+      const conditions = /^\.\.?(?:\/|$)/.test(source)
+        ? []
+        : tsconfigReader().conditionsFor(file);
+      return (
+        (conditions.length > 0
+          ? findInProject({ ...query, conditions }, source)
+          : null) ??
+        // A package can name a source for a condition and not contain it.
+        findInProject(query, source) ??
+        findInProject({ ...query, conditions, onlyDeclarations: true }, source)
+      );
     };
   }
 
@@ -362,18 +373,22 @@ export function createModuleResolver(
   }
 
   /**
-   * Resolve local imports without searching `node_modules`. Only a declaration
-   * file that it finds is checked there too, because a package goes first.
+   * Resolve imports for an index update without searching `node_modules`. The
+   * project's own packages can be linked there, so what `isOwnImport` names
+   * uses it, and a declaration file that is found is checked there too, because
+   * a package goes first.
    */
-  function createLocalModuleResolver() {
+  function createLocalModuleResolver(isOwnImport: (source: string) => boolean) {
     const lookupLocally = createLookup([]);
     return (
       file: string,
       source: string,
       importKind?: ImportKind,
     ): string | null => {
+      if (isOwnImport(source)) {
+        return lookup(file, source, importKind);
+      }
       const path = lookupLocally(file, source, importKind);
-      // A declaration only answers if no package does.
       return path !== null && isDeclarationFile(path)
         ? lookup(file, source, importKind)
         : path;
