@@ -736,3 +736,71 @@ describe("files that rename does not read", () => {
     expect(JSON.parse(run.out).skipped_uses ?? []).toEqual([]);
   });
 });
+
+describe("--define-in tells variables of sibling blocks apart", () => {
+  const source = [
+    "export function f(a: boolean) {",
+    "  if (a) {",
+    "    const column = 1;",
+    "    return column;",
+    "  }",
+    "  if (!a) {",
+    "    const column = 2;",
+    "    return `${column}`;",
+    "  }",
+    "  switch (1) {",
+    "    default:",
+    "      let column = 3;",
+    "      return column;",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+
+  it("says which definitions fit", async () => {
+    await project.index({ "a.ts": source });
+    const run = await project.run([
+      ...["rename", "column", "col", "--define-in", "a.ts", "--yes", "--json"],
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.out).toContain("a.ts:3 (const), a.ts:7 (const), a.ts:12 (let)");
+    expect(project.read(["a.ts"])).toEqual({ "a.ts": source });
+  });
+
+  it.each([
+    [3, ["const column = 1", "return column;\n  }\n  if"]],
+    [7, ["const column = 2", "${column}"]],
+    [12, ["let column = 3", "return column;\n  }\n}"]],
+  ])("renames only the variable of line %s", async (line, edits) => {
+    let after = source;
+    for (const edit of edits) {
+      after = after.replace(edit, edit.replace("column", "col"));
+    }
+    await expectRename({
+      before: { "a.ts": source },
+      args: [
+        "column",
+        "col",
+        "--define-in",
+        "a.ts",
+        "--define-line",
+        `${line}`,
+      ],
+      after: { "a.ts": after },
+    });
+  });
+
+  it("keeps a block when the outer variable is renamed", async () => {
+    const nested =
+      "export function g() {\n  const id = 1;\n  {\n    const id = 2;\n    use(id);\n  }\n  return id;\n}\ndeclare function use(n: number): void;\n";
+    await expectRename({
+      before: { "a.ts": nested },
+      args: ["id", "key", "--define-in", "a.ts", "--define-line", "2"],
+      after: {
+        "a.ts": nested
+          .replace("const id = 1", "const key = 1")
+          .replace("return id", "return key"),
+      },
+    });
+  });
+});

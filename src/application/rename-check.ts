@@ -2,7 +2,7 @@ import type { CodemapDatabase } from "../db";
 import { loadRenameExports } from "./rename-exports";
 import type { RenameExports } from "./rename-exports";
 import type { ModuleLookup } from "./rename-modules";
-import type { RenameSource } from "./rename-source";
+import type { RenameSource, TextRange } from "./rename-source";
 
 export interface RenameRequest {
   oldName: string;
@@ -30,10 +30,14 @@ interface TargetSymbol {
 
 export interface RenameRow {
   file_path: string;
+  line_start?: unknown;
+  column_start?: unknown;
   location_kind?: unknown;
 }
 
-export type RenameCheck = { exports: RenameExports } | { refusal: string };
+export type RenameCheck =
+  | { exports: RenameExports; isMeant: (row: RenameRow) => boolean }
+  | { refusal: string };
 
 export const RESERVED_WORDS = new Set(
   `arguments await break case catch class const continue debugger default delete
@@ -163,20 +167,62 @@ function missingTargetProblem(
   return `no symbol named "${oldName}"${where}.${broken ? ` ${broken}` : ""}`;
 }
 
-/** `--define-in` means one definition: declarations of one scope share it. */
-function severalDefinitionsProblem(
-  { oldName, defineIn }: RenameRequest,
+interface Meant {
+  /** A `let`, `const`, class or function of a block: nothing else sees it. */
+  isBlockLocal: boolean;
+  isMeant: (row: RenameRow) => boolean;
+}
+
+/**
+ * `--define-in` means one definition: declarations of one scope and block share
+ * it. Returns why that is not clear, or which rows belong to it.
+ */
+function meantDefinition(
+  db: CodemapDatabase,
+  request: RenameRequest,
   matched: readonly TargetSymbol[],
-): string | undefined {
-  if (defineIn === null) return undefined;
+  source: RenameSource | undefined,
+): Meant | { problem: string } {
+  const all: Meant = { isBlockLocal: false, isMeant: () => true };
+  const { oldName, defineIn } = request;
+  if (defineIn === null) return all;
+  const blockOf = (target: TargetSymbol) =>
+    source?.blockOf(target.line_start, target.name_column_start);
   const names = matched.filter((target) => !MEMBER_KINDS.has(target.kind));
-  if (new Set(names.map((target) => target.scope_local_id)).size < 2) {
-    return undefined;
+  const [first] = names;
+  if (!source || !first) return all;
+  const keys = new Set(
+    names.map((t) => `${t.scope_local_id}:${blockOf(t)?.start}`),
+  );
+  if (keys.size > 1) {
+    const list = names.map((t) => `${place(t)} (${t.kind})`).join(", ");
+    return {
+      problem: `${defineIn} has more than one definition of "${oldName}": ${list}. Add --define-line <line> (define_line), or --kind when only one of them has that kind.`,
+    };
   }
-  const list = names
-    .map((target) => `${place(target)} (${target.kind})`)
-    .join(", ");
-  return `${defineIn} has more than one definition of "${oldName}": ${list}. Add --define-line <line> (define_line), or --kind when only one of them has that kind.`;
+  const block = blockOf(first);
+  const isInside = (inner: TextRange) =>
+    !block || (block.start < inner.start && inner.end <= block.end);
+  /** Blocks further in that declare the name again: their uses are their own. */
+  const shadowed = findTargets(db, { ...request, defineLine: null }, null)
+    .filter((t) => t.scope_local_id === first.scope_local_id)
+    .flatMap((t) => {
+      const inner = blockOf(t);
+      return inner && isInside(inner) ? [inner] : [];
+    });
+  if (!block && shadowed.length === 0) return all;
+  return {
+    isBlockLocal: block !== undefined,
+    isMeant: (row) => {
+      if (row.file_path !== defineIn) return !block;
+      const at = source.offsetOf(
+        Number(row.line_start),
+        Number(row.column_start),
+      );
+      const has = (range: TextRange) => range.start <= at && at < range.end;
+      return (!block || has(block)) && !shadowed.some(has);
+    },
+  };
 }
 
 function isModule(signature: string | null): boolean {
@@ -504,8 +550,13 @@ export function checkRename(
     return refuse("--define-line needs --define-in with the file.");
   }
   const matched = findTargets(db, request, request.kind);
-  const several = severalDefinitionsProblem(request, matched);
-  if (several) return refuse(several);
+  const meant = meantDefinition(
+    db,
+    request,
+    matched,
+    request.defineIn === null ? undefined : context.sourceOf(request.defineIn),
+  );
+  if ("problem" in meant) return refuse(meant.problem);
   const targets = withNeighbours(db, request, matched);
   if (targets.length === 0) {
     return refuse(missingTargetProblem(db, request, context.brokenFiles));
@@ -529,7 +580,7 @@ export function checkRename(
   const renamed = targets.filter((target) => !MEMBER_KINDS.has(target.kind));
   const definitionFiles = new Set(
     renamed
-      .filter((target) => target.scope_local_id === 0)
+      .filter((target) => target.scope_local_id === 0 && !meant.isBlockLocal)
       .map((target) => target.file_path),
   );
   const exports = loadRenameExports(
@@ -572,5 +623,5 @@ export function checkRename(
       );
     }
   }
-  return { exports };
+  return { exports, isMeant: meant.isMeant };
 }
