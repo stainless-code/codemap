@@ -20,22 +20,20 @@
 
 Develop Codemap in **this repository** but index a **different tree** (e.g. another clone). That project does **not** need Codemap as a dependency.
 
-**Precedence:** `--root <path>` (CLI) → **`CODEMAP_ROOT`** → **`CODEMAP_TEST_BENCH`** → `process.cwd()`.
+**Precedence:** `--root <path>` (CLI) → **`CODEMAP_ROOT`** → `process.cwd()`.
 
 **Day-to-day (Cursor on this repo):**
 
 1. Copy [`.env.example`](../.env.example) to **`.env`** here (gitignored).
-2. Set **`CODEMAP_TEST_BENCH`** to the **absolute path** of the project to index.
+2. Set **`CODEMAP_ROOT`** to the **absolute path** of the project to index.
 
 [Bun](https://bun.sh) loads `.env` from the current working directory when you run `bun src/index.ts`, so the index targets that tree without passing `--root` each time.
 
 **One-off:**
 
 ```bash
-CODEMAP_TEST_BENCH=/absolute/path/to/your-app bun src/index.ts --full
+CODEMAP_ROOT=/absolute/path/to/your-app bun src/index.ts --full
 ```
-
-Use **`CODEMAP_ROOT`** instead of **`CODEMAP_TEST_BENCH`** if you prefer; behavior is the same.
 
 **Where `.codemap/index.db` lives:** defaults to **`<indexed-project-root>/.codemap/index.db`**, not inside the Codemap repo. The codemap-managed `<state-dir>/.gitignore` reconciler ignores it automatically on first boot; no manual `.gitignore` edits needed.
 
@@ -141,7 +139,7 @@ This document measures **indexed SQL vs traditional glob/read** on an existing d
 
 ### Recipes vs ad-hoc SQL
 
-**`codemap query --recipe <id>`** expands to the same SQL as pasting that string after **`codemap query`** ([README § CLI](../README.md#cli) — **`--print-sql`**, **`--recipes-json`**). There is no extra query cost beyond parsing argv — **recipe vs hand-written SQL is not a separate benchmark**.
+**`codemap query --recipe <id>`** expands to the same SQL as pasting that string after **`codemap query`** ([README § CLI](../README.md#cli) — **`--print-sql`**). There is no extra query cost beyond parsing argv — **recipe vs hand-written SQL is not a separate benchmark**.
 
 - **`fan-out-sample`** uses **`GROUP_CONCAT`** for sample targets (portable).
 - **`fan-out-sample-json`** uses **`json_group_array`** in the same shape (requires SQLite JSON1). Prefer **`fan-out-sample`** when JSON1 is unavailable.
@@ -611,6 +609,6 @@ Exploratory runs on the **codemap repo** index (not `fixtures/minimal`) — four
 
 **Correctness (golden queries):** `bun run test:golden` indexes `fixtures/minimal`, runs declared **`setup`** steps when present (e.g. coverage ingest), then runs SQL against [fixtures/golden/scenarios.json](../fixtures/golden/scenarios.json) and compares to [fixtures/golden/minimal/](../fixtures/golden/minimal/). See [golden-queries.md](./golden-queries.md). Refresh goldens after intentional fixture or schema changes: `bun scripts/query-golden.ts --update`.
 
-**Tier B (local tree, not in default CI):** `bun run test:golden:external` (or `bun scripts/query-golden.ts --corpus external`) indexes **`CODEMAP_ROOT`**, **`CODEMAP_TEST_BENCH`**, or **`--root`**, loads [fixtures/golden/scenarios.external.json](../fixtures/golden/scenarios.external.json) if present else [scenarios.external.example.json](../fixtures/golden/scenarios.external.example.json), and writes/compares goldens under `fixtures/golden/external/` (gitignored). Use **`match`** in scenarios for subset checks (`minRows`, `everyRowContains`); use **`budgetMs`** with optional **`--strict-budget`** for perf warnings. Do not commit proprietary paths or goldens from private apps.
+**Tier B (local tree, not in default CI):** `bun run test:golden:external` (or `bun scripts/query-golden.ts --corpus external`) indexes **`CODEMAP_ROOT`** or **`--root`**, loads [fixtures/golden/scenarios.external.json](../fixtures/golden/scenarios.external.json) if present else [scenarios.external.example.json](../fixtures/golden/scenarios.external.example.json), and writes/compares goldens under `fixtures/golden/external/` (gitignored). Use **`match`** in scenarios for subset checks (`minRows`, `everyRowContains`); use **`budgetMs`** with optional **`--strict-budget`** for perf warnings. Do not commit proprietary paths or goldens from private apps.
 
 Scenario titles in the [benchmark scenarios table](#scenarios) describe latency fixtures; **agent-eval probes** are separate — [`scripts/agent-eval/scenarios.json`](../scripts/agent-eval/scenarios.json) (coverage rules in [testing-coverage.md](./testing-coverage.md)). **Indexed row counts** on the fixture are stable for a given schema. A larger second fixture is optional — see [roadmap.md](./roadmap.md).

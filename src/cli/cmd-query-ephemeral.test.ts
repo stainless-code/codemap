@@ -155,7 +155,6 @@ describe("parseQueryRest --ephemeral", () => {
     [["query", "--ephemeral", "--drop-baseline", "pre"]],
     [["query", "--ephemeral", "--recipe", "fan-out", "--print-plan"]],
     [["query", "--ephemeral", "--print-sql", "fan-out"]],
-    [["query", "--ephemeral", "--recipes-json"]],
     [["query", "--ephemeral", "--no-auto-index", "SELECT 1"]],
   ])("refuses %j", (argv) => {
     const r = parseQueryRest(argv);

@@ -348,23 +348,6 @@ function classToken(
   return token;
 }
 
-/** Node types that emit no token; their children carry all meaning. */
-export const CLONE_SILENT_NODE_TYPES: ReadonlySet<string> = new Set([
-  "Program",
-  "ExpressionStatement",
-  "ClassBody",
-  "TSInterfaceBody",
-  "TSEnumBody",
-  "TSModuleBlock",
-  "TSTypeAnnotation",
-  "ParenthesizedExpression",
-  "TSParenthesizedType",
-  "TemplateLiteral",
-  "TSJSDocNonNullableType",
-  "TSJSDocNullableType",
-  "TSJSDocUnknownType",
-]);
-
 /** Specialised (non-keyword) node types that emit a token. */
 const SPECIALISED_TOKEN_TYPES = [
   "Identifier",

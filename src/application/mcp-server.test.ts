@@ -950,7 +950,6 @@ describe("MCP server — audit / context / validate tools", () => {
       });
       const json = readJson(r);
       expect(json.start_here).toBeUndefined();
-      expect(json.hubs).toBeUndefined();
     } finally {
       await server.close();
     }
@@ -1230,7 +1229,6 @@ describe("MCP server — ingest_churn tool", () => {
       expect(readJson(r)).toMatchObject({
         ingested: 1,
         preserved_unindexed: 0,
-        skipped_unindexed: 0,
         shadowed: 0,
         dropped_paths: 0,
       });

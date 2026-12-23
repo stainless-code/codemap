@@ -5,7 +5,7 @@ when: Use when listing MCP/HTTP resources, wiring `agents init`, or copying SQL 
 
 **Resources** — same URI set over MCP **and** HTTP (`GET /resources/{encoded-uri}` against `codemap serve`); identical resource bodies on both transports. Freshness split: `schema` / `skill` (index, topics, full) / `rule` / `mcp-instructions` lazy-cache per server process; `recipes` / `recipes/{id}` / `files/{path}` / `symbols/{name}` read live every call so recency fields and index mutations under `--watch` stay fresh.
 
-- **`codemap://recipes`** — full catalog (same as `--recipes-json`). Each row carries `source: "bundled" | "project"`, optional `shadows: true`, plus `last_run_at` / `run_count` recency fields.
+- **`codemap://recipes`** — full catalog (same as `recipes --json`). Each row carries `source: "bundled" | "project"`, optional `shadows: true`, plus `last_run_at` / `run_count` recency fields.
 - **`codemap://recipes/{id}`** — one recipe `{id, description, body?, sql, actions?, source, shadows?, last_run_at, run_count}` (replaces `--print-sql <id>`).
 - **`codemap://schema`** — DDL of every table in `<state-dir>/index.db` (default `.codemap/index.db`; cached after first read per server process; also in `codemap skill schema`). CLI twin: `codemap schema`.
 - **`codemap://skill`** / **`codemap://skill/{topic}`** / **`codemap://skill/full`** / **`codemap://rule`** — this skill's topic index (`codemap skill`), one topic (`codemap skill <topic>`), the full skill (`codemap skill --full`), and the codemap rule (`codemap rule`).
@@ -15,7 +15,7 @@ when: Use when listing MCP/HTTP resources, wiring `agents init`, or copying SQL 
 
 **Launching:** prefer **`codemap agents init --mcp --write`** — writes PM-aware spawn config with `mcp --watch`: the installed copy (`npx codemap`, `pnpm exec codemap`, `yarn exec codemap`, `bunx codemap`), else a dlx run of the `package.json` version (`x.y.z` or a pre-release, optionally `^` / `~`) or `@latest`. In CI or sandboxes, add **`--targets cursor,copilot`** (comma-separated integration ids) to write only those IDE configs; combine with **`--link-mode copy`** when rule mirrors must be copies. For machines with a global install, **`--mcp --write --mcp-invocation global`** writes configs that call plain `codemap` on PATH instead. Manual wiring: stdio command + args `mcp` (add `--watch` to keep the index warm); spawn `cwd` is the project root unless `--root` overrides. Do not assume global `codemap` on PATH.
 
-**Determinism:** Bundled recipes use stable secondary **`ORDER BY`** tie-breakers (and ordered inner **`LIMIT`** samples where applicable). Prefer **`--recipe`** over pasting SQL when you need the maintained ordering. **Canonical SQL** is whatever **`codemap query --print-sql <id>`** or **`codemap query --recipes-json`** returns (single source in the CLI).
+**Determinism:** Bundled recipes use stable secondary **`ORDER BY`** tie-breakers (and ordered inner **`LIMIT`** samples where applicable). Prefer **`--recipe`** over pasting SQL when you need the maintained ordering. **Canonical SQL** is whatever **`codemap query --print-sql <id>`** or **`codemap recipes --json`** returns (single source in the CLI).
 
 **Example: top files by dependency fan-out** (`fan-out`):
 

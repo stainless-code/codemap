@@ -109,15 +109,6 @@ function schemaVersion(root: string): string | undefined {
   );
 }
 
-function hasColumn(root: string, table: string, column: string): boolean {
-  return withDb(root, (db) =>
-    db
-      .query(`SELECT name FROM pragma_table_info('${table}')`)
-      .all()
-      .some((row) => (row as { name: string }).name === column),
-  );
-}
-
 function expectDryRunPayload(text: string): void {
   const payload = JSON.parse(text) as {
     mode: string;
@@ -164,15 +155,14 @@ describe("apply and rename on an older index", () => {
     expectSourcesUnchanged(root);
   });
 
-  it("rename refreshes a current-version index with a missing column", async () => {
-    const root = await indexedProject("rename-missing-column");
-    withDb(root, (db) =>
-      db.run("ALTER TABLE import_specifiers DROP COLUMN imported_line"),
-    );
+  it("rename refreshes an older schema version and stays a dry run", async () => {
+    const root = await indexedProject("rename-old-version");
+    makeOldVersion(root);
+    removeWalFiles(root);
     const result = await runCli(root, renameDryRun);
     expect(result.exitCode, result.err).toBe(0);
     expectDryRunPayload(result.out);
-    expect(hasColumn(root, "import_specifiers", "imported_line")).toBe(true);
+    expect(schemaVersion(root)).toBe(String(SCHEMA_VERSION));
     expectSourcesUnchanged(root);
   });
 

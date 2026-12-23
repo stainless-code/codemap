@@ -22,4 +22,4 @@ codemap query --json --recipe find-symbol-definitions --params name=usePermissio
 - Jump-to-definition for agents before grepping
 - Feed `rename-preview` — preview with `codemap apply rename-preview --params old=<name>,new=NEW --dry-run`
 
-Rows include `file_path`, `line_start`, and `name_column_start` / `name_column_end` (byte offsets on that line). Full catalog: `codemap query --recipes-json`. Twin without a recipe: `codemap show <name>`.
+Rows include `file_path`, `line_start`, and `name_column_start` / `name_column_end` (byte offsets on that line). Full catalog: `codemap recipes --json`. Twin without a recipe: `codemap show <name>`.

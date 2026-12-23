@@ -11,4 +11,4 @@ when: Look up recipe ids, params, and descriptions.
 
 ## Recipe catalog
 
-See the live catalog: `codemap query --recipes-json`, MCP resource `codemap://recipes`, or HTTP `GET /resources/{encoded-uri}` (encoded `codemap://recipes`) against `codemap serve`.
+See the live catalog: `codemap recipes --json`, MCP resource `codemap://recipes`, or HTTP `GET /resources/{encoded-uri}` (encoded `codemap://recipes`) against `codemap serve`.

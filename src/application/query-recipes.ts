@@ -29,7 +29,7 @@ export type {
 import type { RecipeAction, RecipeParam } from "./recipes-loader";
 
 /**
- * Catalog entry surfaced to `--recipes-json`, the `codemap://recipes` MCP
+ * Catalog entry surfaced to `recipes --json`, the `codemap://recipes` MCP
  * resource, and the per-id `codemap://recipes/{id}` lookup. Backwards-compat
  * shape with three extensions added in Tracer 4:
  *
@@ -49,7 +49,7 @@ import type { RecipeAction, RecipeParam } from "./recipes-loader";
  * - **`anchor`** — what the scoped-index planner anchors the recipe on:
  *   `symbol`, `file`, or `global`. Always resolved (declared frontmatter first,
  *   then derived from params, then `global`), so every catalog entry carries
- *   one and `codemap recipes` / `--recipes-json` expose it.
+ *   one and `codemap recipes` / `recipes --json` expose it.
  */
 export interface QueryRecipeCatalogEntry {
   id: string;
@@ -120,7 +120,7 @@ let stateDirOverride: string | undefined;
 
 /**
  * Resolve the project root for project-recipe discovery without requiring
- * `initCodemap()`. The CLI parser validates `--recipe <id>` / `--recipes-json`
+ * `initCodemap()`. The CLI parser validates `--recipe <id>` / `recipes --json`
  * via `getQueryRecipeSql` / `listQueryRecipeCatalog` BEFORE `bootstrapCodemap`
  * runs, so `getProjectRoot()` throws and the loader silently falls back to
  * bundled-only. `main.ts` plumbs the already-resolved `--root` (or
@@ -245,7 +245,7 @@ export function listQueryRecipeIds(): string[] {
 }
 
 /**
- * Full catalog for **`codemap query --recipes-json`** and the
+ * Full catalog for **`codemap recipes --json`** and the
  * `codemap://recipes` MCP resource. Per Tracer 4, includes `body`,
  * `source`, and `shadows` fields on each entry.
  */

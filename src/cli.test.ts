@@ -258,6 +258,51 @@ describe("CLI unknown / invalid args", () => {
     expect(err).toContain("unexpected argument");
   });
 
+  test("query --recipes-json no longer prints the catalog", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-cli-recipes-json-"));
+    try {
+      const { exitCode, out } = await runCli([
+        "--root",
+        dir,
+        "query",
+        "--recipes-json",
+      ]);
+      expect(exitCode).toBe(1);
+      expect(out).not.toContain("fan-in");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("CODEMAP_TEST_BENCH does not choose the project root", () => {
+    const here = mkdtempSync(join(tmpdir(), "codemap-cli-root-here-"));
+    const other = mkdtempSync(join(tmpdir(), "codemap-cli-root-other-"));
+    try {
+      writeFileSync(join(here, "here.ts"), "export const here = 1;\n");
+      writeFileSync(join(other, "other.ts"), "export const other = 1;\n");
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        CODEMAP_TEST_BENCH: other,
+      };
+      delete env["CODEMAP_ROOT"];
+      const result = spawnSync(
+        process.execPath,
+        [
+          join(import.meta.dir, "index.ts"),
+          "query",
+          "--json",
+          "SELECT path FROM files",
+        ],
+        { cwd: here, env, encoding: "utf8" },
+      );
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual([{ path: "here.ts" }]);
+    } finally {
+      rmSync(here, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   test("agents init rejects positional argument (use --interactive)", async () => {
     const { exitCode, err } = await runCli(["agents", "init", "interactive"]);
     expect(exitCode).toBe(1);

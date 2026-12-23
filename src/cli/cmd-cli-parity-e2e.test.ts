@@ -220,6 +220,7 @@ describe("CLI parity e2e — fixtures/minimal", () => {
       index_freshness: { parse_error_files: number };
     };
     expect(payload.index_freshness.parse_error_files).toBe(0);
+    expect(payload).not.toHaveProperty("hubs");
     expect(Array.isArray(payload.start_here.hub_leaders)).toBe(true);
     expect(payload.start_here.hub_leaders.length).toBeGreaterThan(0);
   });

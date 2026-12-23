@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { readResource } from "../application/resource-handlers";
+
 const entry = join(import.meta.dir, "../index.ts");
 let root: string;
 
@@ -56,9 +58,8 @@ describe("codemap recipes", () => {
   it("returns an array in the same shape and order as the existing JSON catalog", () => {
     const result = runCli("recipes", "--json");
     expect(result.exitCode).toBe(0);
-    expect(JSON.parse(result.out)).toEqual(
-      JSON.parse(runCli("query", "--recipes-json").out),
-    );
+    const resource = readResource("codemap://recipes");
+    expect(JSON.parse(result.out)).toEqual(JSON.parse(resource!.text));
     expect(
       JSON.parse(runCli("recipes", "FIND-CALL-SITES", "--json").out),
     ).toEqual([

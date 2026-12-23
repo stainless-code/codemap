@@ -69,10 +69,6 @@ it.each([
     "version mismatch",
     "UPDATE meta SET value = '40' WHERE key = 'schema_version'",
   ],
-  [
-    "missing v41 column",
-    "ALTER TABLE import_specifiers DROP COLUMN imported_line",
-  ],
 ])(
   "refuses an incompatible index with opt-out and rebuilds it as JSON (%s)",
   (_reason, makeIncompatible) => {

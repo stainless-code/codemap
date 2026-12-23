@@ -59,7 +59,7 @@ Corpus:
                        fixtures/golden/external/ (gitignored — for local / private trees)
 
 Options:
-  --root DIR           Project root for --corpus external (else CODEMAP_ROOT / CODEMAP_TEST_BENCH)
+  --root DIR           Project root for --corpus external (else CODEMAP_ROOT)
   --scenarios FILE     Override scenarios JSON path
   --golden-dir DIR     Override golden JSON directory
   --update             Rewrite golden files from current indexer output
@@ -144,7 +144,7 @@ function evaluateMatch(
 }
 
 async function main(): Promise<void> {
-  const envRoot = process.env.CODEMAP_ROOT ?? process.env.CODEMAP_TEST_BENCH;
+  const envRoot = process.env.CODEMAP_ROOT;
 
   let fixtureRoot: string;
   let scenariosFile: string;
@@ -158,9 +158,7 @@ async function main(): Promise<void> {
   } else {
     const rootArg = argv.root ?? (envRoot ? resolve(envRoot) : undefined);
     if (rootArg === undefined) {
-      throw new Error(
-        "--corpus external requires --root or CODEMAP_ROOT / CODEMAP_TEST_BENCH",
-      );
+      throw new Error("--corpus external requires --root or CODEMAP_ROOT");
     }
     fixtureRoot = rootArg;
     scenariosFile =

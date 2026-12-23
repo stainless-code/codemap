@@ -32,14 +32,6 @@ export const META_FTS5_ENABLED_KEY = "fts5_enabled";
  */
 export const META_CLONES_ENABLED_KEY = "clones_enabled";
 
-/**
- * `meta` key tracking the `caller_name` attribution build; mismatch forces a
- * rebuild. v41 is unreleased (0.11.7 shipped v40), so earlier v41 builds —
- * which lack the marker — rebuild once instead of on a SCHEMA_VERSION bump.
- */
-export const META_CALL_ATTRIBUTION_KEY = "call_attribution";
-export const CALL_ATTRIBUTION_VALUE = "named-owner-v1";
-
 export type { CodemapDatabase };
 
 /**
@@ -800,7 +792,7 @@ export function createTables(db: CodemapDatabase) {
     ) STRICT;
 
     -- User-data table: per-recipe last_run_at + run_count for agent-host
-    -- ranking. Joined inline into --recipes-json / codemap://recipes via
+    -- ranking. Joined inline into recipes --json / codemap://recipes via
     -- loadRecipeRecency. Like query_baselines / coverage, intentionally absent
     -- from dropAll() so --full and SCHEMA_VERSION rebuilds preserve activity
     -- history. 90-day window is eager-on-write (recordRecipeRun DELETEs stale
@@ -938,10 +930,6 @@ export function deleteSourceFtsBatch(db: CodemapDatabase, filePaths: string[]) {
     `DELETE FROM source_fts WHERE file_path IN (${placeholders})`,
     filePaths,
   );
-}
-
-export function clearSourceFts(db: CodemapDatabase) {
-  db.run("DELETE FROM source_fts");
 }
 
 export function createIndexes(db: CodemapDatabase) {
@@ -1089,123 +1077,6 @@ export function createIndexes(db: CodemapDatabase) {
   `);
 }
 
-const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
-  // Earlier v41 builds lack edge kinds and export provenance.
-  (db) =>
-    Boolean(
-      db
-        .query(`
-      SELECT 1
-      WHERE (SELECT count(*) FROM pragma_table_info('imports') WHERE name = 'kind') <> 1
-         OR (SELECT count(*) FROM pragma_table_info('dependencies') WHERE name = 'kind') <> 1
-         OR (SELECT count(*) FROM pragma_table_info('exports')
-             WHERE name IN ('re_export_resolved_path', 're_export_imported_name', 'local_line', 'local_column')) <> 4
-    `)
-        .get(),
-    ),
-  // Earlier v41 builds lack imported token positions.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('imported_line', 'imported_column')",
-      )
-      .all().length !== 2,
-  // Earlier v41 builds lack the EventEmitter dispatch substrate. Without it
-  // unchanged files never re-parse and emitter edges silently never appear.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'evented_calls'",
-      )
-      .get() == null,
-  // Earlier v41 builds lack the scope-qualified
-  // receiver identity, so the same-file join cannot distinguish bindings.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('evented_calls') WHERE name = 'receiver_key'",
-      )
-      .all().length !== 1,
-  // Earlier v41 builds lack the declaration scope for heritage edges.
-  (db) =>
-    !db
-      .query(
-        "SELECT name FROM pragma_table_info('type_heritage') WHERE name = 'child_scope_local_id'",
-      )
-      .get(),
-  // Earlier v41 builds lack the statement-start line for re-export rows.
-  (db) =>
-    !db
-      .query(
-        "SELECT name FROM pragma_table_info('exports') WHERE name = 'statement_line_start'",
-      )
-      .get(),
-  // Earlier v41 builds reject TypeScript namespace scopes.
-  (db) => {
-    const scopes = db
-      .query<{ sql: string }>(
-        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'scopes'",
-      )
-      .get();
-    return scopes ? !scopes.sql.includes("'namespace'") : false;
-  },
-  // Earlier v41 builds lack per-row churn provenance. SCHEMA_VERSION stays 41
-  // because v41 is unreleased (0.11.7 shipped v40); a v41 index built before
-  // `file_churn.source` existed rebuilds once here instead of on a bump.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('file_churn') WHERE name = 'source'",
-      )
-      .all().length !== 1,
-  // Earlier v41 builds lack the optional-member call proof. SCHEMA_VERSION stays
-  // 41 because v41 is unreleased; an index built before
-  // `calls.is_optional_member` existed rebuilds once here instead of on a bump.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('calls') WHERE name = 'is_optional_member'",
-      )
-      .all().length !== 1,
-  // Earlier v41 builds lack the per-occurrence optional-member proof.
-  // SCHEMA_VERSION stays 41 because v41 is unreleased; an index built before
-  // `references.is_optional_member` existed rebuilds once here instead of on
-  // a bump.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('references') WHERE name = 'is_optional_member'",
-      )
-      .all().length !== 1,
-  // Earlier v41 builds lack the import span / specifier columns edit recipes read.
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('imports') WHERE name = 'line_end'",
-      )
-      .all().length !== 1,
-  (db) =>
-    db
-      .query(
-        "SELECT name FROM pragma_table_info('import_specifiers') WHERE name IN ('specifier_column_start', 'specifier_column_end')",
-      )
-      .all().length !== 2,
-  // Earlier v41 builds attributed calls inside unnamed callbacks to
-  // '<anonymous>' and class-body calls to '<module>'; which rows differ is
-  // not decidable from the rows alone, so the marker `stampSchemaVersion`
-  // writes decides: absent or stale means rebuild once. SCHEMA_VERSION
-  // stays 41 because v41 is unreleased.
-  (db) => getMeta(db, META_CALL_ATTRIBUTION_KEY) !== CALL_ATTRIBUTION_VALUE,
-  // Earlier v41 builds lack the shorthand, unindexed-scope and qualifier facts and the
-  // source-side position of re-exported names.
-  (db) =>
-    !db
-      .query(
-        "SELECT name FROM pragma_table_info('references') WHERE name = 'is_qualifier'",
-      )
-      .get(),
-];
-
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   const hasMeta = db
     .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
@@ -1215,10 +1086,7 @@ export function schemaNeedsRebuild(db: CodemapDatabase): boolean {
   const version = getMeta(db, "schema_version");
   if (version === undefined) return false;
 
-  return (
-    version !== String(SCHEMA_VERSION) ||
-    schemaRebuildChecks.some((check) => check(db))
-  );
+  return version !== String(SCHEMA_VERSION);
 }
 
 export function createSchema(db: CodemapDatabase) {
@@ -1233,7 +1101,6 @@ export function createSchema(db: CodemapDatabase) {
 
 export function stampSchemaVersion(db: CodemapDatabase): void {
   setMeta(db, "schema_version", String(SCHEMA_VERSION));
-  setMeta(db, META_CALL_ATTRIBUTION_KEY, CALL_ATTRIBUTION_VALUE);
 }
 
 export function dropAll(db: CodemapDatabase) {

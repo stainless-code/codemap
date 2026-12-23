@@ -1334,7 +1334,6 @@ export function handleSaveBaseline(
 // === list_baselines =========================================================
 
 export const listBaselinesArgsSchema = {};
-export type ListBaselinesArgs = Record<string, never>;
 
 export function handleListBaselines(): ToolResult {
   try {
@@ -2009,8 +2008,6 @@ export function handleIngestChurn(
       return ok({
         ingested: outcome.ingested,
         preserved_unindexed: outcome.preserved_unindexed,
-        // Deprecated alias, same value: pre-#380 MCP/HTTP callers read it.
-        skipped_unindexed: outcome.preserved_unindexed,
         shadowed: outcome.shadowed,
         dropped_paths: outcome.dropped_paths,
         sourcePath: outcome.sourcePath,

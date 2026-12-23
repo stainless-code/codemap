@@ -270,19 +270,9 @@ function renderRecipesSection(): string {
   }
   lines.push("");
   lines.push(
-    "Run `codemap query --recipes-json` for the JSON catalog (includes SQL bodies + per-row `actions` templates + recency fields).",
+    "Run `codemap recipes --json` for the JSON catalog (includes SQL bodies + per-row `actions` templates + recency fields).",
   );
   return lines.join("\n");
-}
-
-/** Convenience: `assembleAgentContent("skill")`. Kept for callsite locality. */
-export function assembleSkill(): string {
-  return assembleAgentContent("skill");
-}
-
-/** Convenience: `assembleAgentContent("rule")`. Kept for callsite locality. */
-export function assembleRule(): string {
-  return assembleAgentContent("rule");
 }
 
 /**

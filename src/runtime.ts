@@ -93,10 +93,6 @@ export function isEphemeralMode(): boolean {
   return _config?.ephemeral === true;
 }
 
-export function getIncludePatterns(): readonly string[] {
-  return getCodemapConfig().include;
-}
-
 export function getExcludeDirNames(): ReadonlySet<string> {
   return getCodemapConfig().excludeDirNames;
 }
@@ -111,10 +107,6 @@ export function getFts5Enabled(): boolean {
 
 export function getRecipeRecencyEnabled(): boolean {
   return getCodemapConfig().recipeRecency;
-}
-
-export function getBoundaryRules(): ResolvedCodemapConfig["boundaries"] {
-  return getCodemapConfig().boundaries;
 }
 
 export function getHeuristicCallsEnabled(): boolean {

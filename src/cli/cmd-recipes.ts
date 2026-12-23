@@ -14,9 +14,9 @@ interface CatalogOptions {
   stateDir: string | undefined;
 }
 
-export function printRecipesCatalogJson(
+function printRecipesCatalogJson(
   opts: CatalogOptions,
-  entries = listQueryRecipeCatalog(),
+  entries: QueryRecipeCatalogEntry[],
 ): void {
   const catalog = enrichWithRecency(entries, {
     openDb: () => openCodemapDatabase(resolveRecencyDbPath(opts), true),

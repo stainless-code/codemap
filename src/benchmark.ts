@@ -15,17 +15,12 @@ const VERBOSE = process.argv.includes("--verbose");
 const bootstrapRoot =
   process.env.CODEMAP_ROOT !== undefined
     ? resolve(process.env.CODEMAP_ROOT)
-    : process.env.CODEMAP_TEST_BENCH !== undefined
-      ? resolve(process.env.CODEMAP_TEST_BENCH)
-      : process.cwd();
+    : process.cwd();
 
-if (
-  process.env.CODEMAP_ROOT !== undefined ||
-  process.env.CODEMAP_TEST_BENCH !== undefined
-) {
+if (process.env.CODEMAP_ROOT !== undefined) {
   if (!existsSync(bootstrapRoot) || !statSync(bootstrapRoot).isDirectory()) {
     console.error(
-      `\n  CODEMAP_ROOT / CODEMAP_TEST_BENCH is not an existing directory:\n    ${bootstrapRoot}\n\n  Use the real absolute path to the project (documentation paths like /path/to/repo are placeholders).\n  Example: CODEMAP_ROOT=$HOME/your-org/your-app bun src/benchmark.ts\n`,
+      `\n  CODEMAP_ROOT is not an existing directory:\n    ${bootstrapRoot}\n\n  Use the real absolute path to the project (documentation paths like /path/to/repo are placeholders).\n  Example: CODEMAP_ROOT=$HOME/your-org/your-app bun src/benchmark.ts\n`,
     );
     process.exit(1);
   }

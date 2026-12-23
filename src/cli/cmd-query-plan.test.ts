@@ -898,7 +898,7 @@ describe("query --print-plan — index state", () => {
       ),
     ).toEqual({ anchor: "symbol", mode: "full", files: [] });
     const oneHop = printPlanText(...SYMBOL_ARGS);
-    expect(oneHop).toContain("mode: scoped (3 files)");
+    expect(oneHop).toContain("mode: scoped (4 files)");
     expect(oneHop).not.toContain("has no planner tables");
   });
 
@@ -1042,13 +1042,10 @@ describe("query --print-plan — flag composition", () => {
     });
   });
 
-  it("rejects --print-sql and --recipes-json combinations", () => {
+  it("rejects --print-sql combinations", () => {
     expect(
       runCli("query", "--print-plan", "--print-sql", "fan-out").err,
     ).toContain("--print-plan");
-    expect(runCli("query", "--print-plan", "--recipes-json").err).toContain(
-      "--print-plan",
-    );
   });
 
   it("emits a JSON error envelope with --json", () => {

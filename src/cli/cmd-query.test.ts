@@ -630,35 +630,6 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     if (r.kind === "error") expect(r.message).toContain("does not take");
   });
 
-  it("parses --recipes-json", () => {
-    expect(parseQueryRest(["query", "--recipes-json"])).toEqual({
-      kind: "recipesCatalog",
-    });
-  });
-
-  it("parses --json --recipes-json", () => {
-    expect(parseQueryRest(["query", "--json", "--recipes-json"])).toEqual({
-      kind: "recipesCatalog",
-    });
-  });
-
-  it("errors when --recipes-json has extra args", () => {
-    const r = parseQueryRest(["query", "--recipes-json", "SELECT", "1"]);
-    expect(r.kind).toBe("error");
-    if (r.kind === "error") expect(r.message).toContain("--recipes-json");
-  });
-
-  it("errors when --recipes-json combines with --recipe", () => {
-    const r = parseQueryRest([
-      "query",
-      "--recipes-json",
-      "--recipe",
-      "fan-out",
-    ]);
-    expect(r.kind).toBe("error");
-    if (r.kind === "error") expect(r.message).toContain("--recipe");
-  });
-
   it("parses --print-sql fan-out", () => {
     expect(parseQueryRest(["query", "--print-sql", "fan-out"])).toEqual({
       kind: "printRecipeSql",

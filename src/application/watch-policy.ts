@@ -10,7 +10,6 @@ export interface WatchPolicyProbe {
 export function envWatchDefaultOn(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  if (env["CODEMAP_NO_WATCH"] === "1") return false;
   const watch = env["CODEMAP_WATCH"];
   if (watch === "0" || watch === "false") return false;
   return true;
@@ -37,20 +36,16 @@ export function isWindowsDriveMount(root: string): boolean {
 
 /**
  * When non-null, the file watcher should not start for `root`.
- * Precedence: `CODEMAP_FORCE_WATCH=1` → allow; explicit off env → disable;
- * WSL `/mnt/*` → disable unless forced.
+ * Precedence: `CODEMAP_WATCH=1` → allow; `CODEMAP_WATCH=0` → disable;
+ * WSL `/mnt/*` → disable.
  */
 export function watchDisabledReason(
   root: string,
   env: NodeJS.ProcessEnv = process.env,
   probe?: WatchPolicyProbe,
 ): string | null {
-  if (env["CODEMAP_FORCE_WATCH"] === "1") return null;
   if (env["CODEMAP_WATCH"] === "1" || env["CODEMAP_WATCH"] === "true") {
     return null;
-  }
-  if (env["CODEMAP_NO_WATCH"] === "1") {
-    return "CODEMAP_NO_WATCH=1";
   }
   if (env["CODEMAP_WATCH"] === "0" || env["CODEMAP_WATCH"] === "false") {
     return "CODEMAP_WATCH=0";
@@ -66,7 +61,7 @@ export function logWatchDisabled(label: string, reason: string): void {
   console.error(`${label}: watcher disabled — ${reason}.`);
   // eslint-disable-next-line no-console -- intentional bootstrap log on stderr
   console.error(
-    `${label}: queries still check for changed files first. Set CODEMAP_FORCE_WATCH=1 to turn it on anyway.`,
+    `${label}: queries still check for changed files first, unless \`autoIndex\` is false. Set CODEMAP_WATCH=1 to turn it on anyway.`,
   );
 }
 
