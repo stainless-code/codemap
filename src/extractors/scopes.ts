@@ -406,7 +406,7 @@ export const scopesExtractor: TierExtractor = {
             caller_name: creator,
             caller_scope: creatorScope,
             callee_name: name,
-            line_start: symbol.line_start,
+            line_start: symbol.name_line ?? symbol.line_start,
             column_start: symbol.name_column_start ?? 0,
             column_end: symbol.name_column_end ?? 0,
             provenance: "creates",

@@ -2,7 +2,7 @@ import type { CodemapDatabase } from "../db";
 import { loadRenameExports } from "./rename-exports";
 import type { RenameExports } from "./rename-exports";
 import type { ModuleLookup } from "./rename-modules";
-import type { RenameSource } from "./rename-source";
+import type { RenameSource, TextRange } from "./rename-source";
 
 export interface RenameRequest {
   oldName: string;
@@ -10,6 +10,7 @@ export interface RenameRequest {
   kind: string | null;
   includeTests: boolean;
   defineIn: string | null;
+  defineLine: number | null;
 }
 
 interface TargetSymbol {
@@ -29,10 +30,14 @@ interface TargetSymbol {
 
 export interface RenameRow {
   file_path: string;
+  line_start?: unknown;
+  column_start?: unknown;
   location_kind?: unknown;
 }
 
-export type RenameCheck = { exports: RenameExports } | { refusal: string };
+export type RenameCheck =
+  | { exports: RenameExports; isMeant: (row: RenameRow) => boolean }
+  | { refusal: string };
 
 export const RESERVED_WORDS = new Set(
   `arguments await break case catch class const continue debugger default delete
@@ -79,7 +84,7 @@ function findTargets(
 ): TargetSymbol[] {
   return db
     .query<TargetSymbol>(
-      `SELECT s.id, s.name, s.file_path, s.kind, s.line_start, s.name_column_start,
+      `SELECT s.id, s.name, s.file_path, s.kind, s.name_line AS line_start, s.name_column_start,
               s.signature, s.parent_name, s.scope_local_id, s.is_exported,
               sc.kind AS scope_kind,
               ${MODULE_SIGNATURE_SQL} AS module_signature
@@ -89,10 +94,17 @@ function findTargets(
        WHERE s.name = ?
          AND s.file_path = COALESCE(?, s.file_path)
          AND s.kind = COALESCE(?, s.kind)
+         AND s.name_line = COALESCE(?, s.name_line)
          AND (? OR (s.file_path NOT LIKE '%test.%' AND s.file_path NOT LIKE '%spec.%'))
-       ORDER BY s.file_path, s.line_start`,
+       ORDER BY s.file_path, s.name_line`,
     )
-    .all(request.oldName, request.defineIn, kind, request.includeTests ? 1 : 0);
+    .all(
+      request.oldName,
+      request.defineIn,
+      kind,
+      request.defineLine,
+      request.includeTests ? 1 : 0,
+    );
 }
 
 /** Everything the recipe renames: `kind` takes same-named neighbours along. */
@@ -103,7 +115,7 @@ function withNeighbours(
 ): readonly TargetSymbol[] {
   const names = matched.filter((target) => !MEMBER_KINDS.has(target.kind));
   if (request.kind === null || names.length === 0) return matched;
-  return findTargets(db, request, null).filter(
+  return findTargets(db, { ...request, defineLine: null }, null).filter(
     (target) =>
       !MEMBER_KINDS.has(target.kind) &&
       names.some(
@@ -135,7 +147,7 @@ function missingTargetProblem(
   request: RenameRequest,
   brokenFiles: readonly string[],
 ): string {
-  const { oldName, defineIn, kind } = request;
+  const { oldName, defineIn, defineLine, kind } = request;
   if (
     defineIn !== null &&
     !db.query("SELECT 1 FROM files WHERE path = ?").get(defineIn)
@@ -146,12 +158,71 @@ function missingTargetProblem(
     db,
     defineIn === null ? brokenFiles : [defineIn],
   );
-  const where = defineIn === null ? "" : ` in ${defineIn}`;
+  const on = defineLine === null ? "" : ` on line ${defineLine}`;
+  const where = defineIn === null ? "" : ` in ${defineIn}${on}`;
   const other = kind === null ? undefined : findTargets(db, request, null)[0];
   if (other) {
     return `no ${kind} named "${oldName}"${where}. ${place(other)} has a ${other.kind} with that name.`;
   }
   return `no symbol named "${oldName}"${where}.${broken ? ` ${broken}` : ""}`;
+}
+
+interface Meant {
+  /** A `let`, `const`, class or function of a block: nothing else sees it. */
+  isBlockLocal: boolean;
+  isMeant: (row: RenameRow) => boolean;
+}
+
+/**
+ * `--define-in` means one definition: declarations of one scope and block share
+ * it. Returns why that is not clear, or which rows belong to it.
+ */
+function meantDefinition(
+  db: CodemapDatabase,
+  request: RenameRequest,
+  matched: readonly TargetSymbol[],
+  source: RenameSource | undefined,
+): Meant | { problem: string } {
+  const all: Meant = { isBlockLocal: false, isMeant: () => true };
+  const { oldName, defineIn } = request;
+  if (defineIn === null) return all;
+  const blockOf = (target: TargetSymbol) =>
+    source?.blockOf(target.line_start, target.name_column_start);
+  const names = matched.filter((target) => !MEMBER_KINDS.has(target.kind));
+  const [first] = names;
+  if (!source || !first) return all;
+  const keys = new Set(
+    names.map((t) => `${t.scope_local_id}:${blockOf(t)?.start}`),
+  );
+  if (keys.size > 1) {
+    const list = names.map((t) => `${place(t)} (${t.kind})`).join(", ");
+    return {
+      problem: `${defineIn} has more than one definition of "${oldName}": ${list}. Add --define-line <line> (define_line), or --kind when only one of them has that kind.`,
+    };
+  }
+  const block = blockOf(first);
+  const isInside = (inner: TextRange) =>
+    !block || (block.start < inner.start && inner.end <= block.end);
+  /** Blocks further in that declare the name again: their uses are their own. */
+  const shadowed = findTargets(db, { ...request, defineLine: null }, null)
+    .filter((t) => t.scope_local_id === first.scope_local_id)
+    .flatMap((t) => {
+      const inner = blockOf(t);
+      return inner && isInside(inner) ? [inner] : [];
+    });
+  if (!block && shadowed.length === 0) return all;
+  return {
+    isBlockLocal: block !== undefined,
+    isMeant: (row) => {
+      if (row.file_path !== defineIn) return !block;
+      const at = source.offsetOf(
+        Number(row.line_start),
+        Number(row.column_start),
+      );
+      const has = (range: TextRange) => range.start <= at && at < range.end;
+      return (!block || has(block)) && !shadowed.some(has);
+    },
+  };
 }
 
 function isModule(signature: string | null): boolean {
@@ -265,7 +336,7 @@ interface CollisionContext {
   clashes: (named: { kind: string }) => boolean;
 }
 
-const DECLARATIONS_SQL = `SELECT line_start, scope_local_id, kind, name_column_start
+const DECLARATIONS_SQL = `SELECT name_line AS line_start, scope_local_id, kind, name_column_start
   FROM symbols WHERE file_path = ? AND name = ?
     AND kind NOT IN ('method', 'property', 'getter', 'setter')`;
 
@@ -435,7 +506,7 @@ function scriptCollision({
 }: CollisionContext & { definitionFiles: ReadonlySet<string> }) {
   const scripts = db
     .query<ScopedName & { file_path: string }>(
-      `SELECT s.file_path, s.line_start, s.scope_local_id, s.kind
+      `SELECT s.file_path, s.name_line AS line_start, s.scope_local_id, s.kind
        FROM symbols s
        WHERE s.name = ? AND s.scope_local_id = 0 AND s.file_path LIKE '%ts%'
          AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
@@ -475,11 +546,18 @@ export function checkRename(
   const nameProblem = newNameProblem(request);
   if (nameProblem) return refuse(nameProblem);
 
-  const targets = withNeighbours(
+  if (request.defineLine !== null && request.defineIn === null) {
+    return refuse("--define-line needs --define-in with the file.");
+  }
+  const matched = findTargets(db, request, request.kind);
+  const meant = meantDefinition(
     db,
     request,
-    findTargets(db, request, request.kind),
+    matched,
+    request.defineIn === null ? undefined : context.sourceOf(request.defineIn),
   );
+  if ("problem" in meant) return refuse(meant.problem);
+  const targets = withNeighbours(db, request, matched);
   if (targets.length === 0) {
     return refuse(missingTargetProblem(db, request, context.brokenFiles));
   }
@@ -502,7 +580,7 @@ export function checkRename(
   const renamed = targets.filter((target) => !MEMBER_KINDS.has(target.kind));
   const definitionFiles = new Set(
     renamed
-      .filter((target) => target.scope_local_id === 0)
+      .filter((target) => target.scope_local_id === 0 && !meant.isBlockLocal)
       .map((target) => target.file_path),
   );
   const exports = loadRenameExports(
@@ -545,5 +623,5 @@ export function checkRename(
       );
     }
   }
-  return { exports };
+  return { exports, isMeant: meant.isMeant };
 }

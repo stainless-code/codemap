@@ -265,6 +265,7 @@ export function createTables(db: CodemapDatabase) {
       visibility TEXT,
       complexity REAL,
       cognitive_complexity INTEGER,
+      name_line INTEGER NOT NULL DEFAULT 0,
       name_column_start INTEGER NOT NULL DEFAULT 0,
       name_column_end INTEGER NOT NULL DEFAULT 0,
       scope_local_id INTEGER NOT NULL DEFAULT 0,
@@ -1351,7 +1352,9 @@ export interface SymbolRow {
    * rules as `complexity`). Optional for back-compat; absence binds as `null`.
    */
   cognitive_complexity?: number | null;
-  /** 0-based byte column of the symbol-name token start on `line_start` (per [R.6]). Optional for back-compat; defaults to 0. */
+  /** Line of the symbol-name token, when it is not `line_start` (a decorator above, for example). */
+  name_line?: number;
+  /** 0-based byte column of the symbol-name token start on `name_line` (per [R.6]). Optional for back-compat; defaults to 0. */
   name_column_start?: number;
   /** 0-based byte column one past the symbol-name token end. Optional for back-compat; defaults to 0. */
   name_column_end?: number;
@@ -1480,8 +1483,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1499,6 +1502,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.visibility,
         s.complexity ?? null,
         s.cognitive_complexity ?? null,
+        s.name_line ?? s.line_start,
         s.name_column_start ?? 0,
         s.name_column_end ?? 0,
         s.scope_local_id ?? 0,

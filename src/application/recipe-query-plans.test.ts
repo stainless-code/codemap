@@ -38,7 +38,7 @@ function tableAccess(
 it("rename-preview starts at the symbol, not at all imports or bindings", () => {
   withSchema((db) => {
     const access = (alias: string) =>
-      tableAccess(db, "rename-preview", 7, alias);
+      tableAccess(db, "rename-preview", 8, alias);
     expect(access("isp")).toEqual([
       "SEARCH isp USING INDEX idx_import_specifiers_import (import_id=?)",
     ]);

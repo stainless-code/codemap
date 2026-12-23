@@ -57,7 +57,7 @@ describe("codemap rename edits only the renamed symbol", () => {
           "",
         ].join("\n"),
       },
-      args: ["size", "count", "--define-in", "lib.ts"],
+      args: ["size", "count"],
       after: {
         "lib.ts": [
           "export function f(o: any) { const { size: count } = o; return count; }",
@@ -539,6 +539,267 @@ describe("codemap rename edits only the renamed symbol", () => {
           ");",
           "",
         ].join("\n"),
+      },
+    });
+  });
+});
+
+describe("the position of a definition is the position of its name", () => {
+  const dec = "declare function Dec(..._: any[]): any;\n";
+
+  it.each([
+    ["a decorator on the line above", "@Dec\nclass Old {}\n"],
+    ["a decorator call and a comment", "@Dec()\n// note\nclass Old {}\n"],
+    ["a decorated abstract class", "@Dec\nabstract class Old {}\n"],
+    ["decorators and export on their lines", "export\n@Dec\nclass Old {}\n"],
+    ["export default on its own line", "export default\nclass Old {}\n"],
+    ["a comment before the name of a class", "class /* a\n*/ Old {}\n"],
+    ["a function name on the next line", "function\n  Old() {}\n"],
+    ["an enum name on the next line", "enum\n  Old { A }\n"],
+    ["a variable name on the next line", "export const\n  Old = 1;\n"],
+  ])("renames with %s", async (_, body) => {
+    await expectRename({
+      before: { "a.ts": `${dec}${body}export type U = typeof Old;\n` },
+      args: ["Old", "New"],
+      after: {
+        "a.ts": `${dec}${body}export type U = typeof Old;\n`.replaceAll(
+          "Old",
+          "New",
+        ),
+      },
+    });
+  });
+
+  it("does not let one decorated class block the others", async () => {
+    await expectRename({
+      before: {
+        "a.ts": `${dec}@Dec\nclass Old {}\nnew Old();\n`,
+        "b.ts": "export class Old {}\n",
+      },
+      args: ["Old", "New"],
+      after: {
+        "a.ts": `${dec}@Dec\nclass New {}\nnew New();\n`,
+        "b.ts": "export class New {}\n",
+      },
+    });
+  });
+
+  it("places decorated members on the line of their name", async () => {
+    await project.index({
+      "a.ts": `${dec}export class C {\n  @Dec\n  run() {}\n  @Dec()\n  // note\n  size = 1;\n}\n`,
+    });
+    const run = await project.run([
+      "query",
+      "--json",
+      "SELECT name, line_start, name_line, name_column_start FROM symbols WHERE kind IN ('method','property') ORDER BY name_line",
+    ]);
+    expect(JSON.parse(run.out)).toEqual([
+      { name: "run", line_start: 3, name_line: 4, name_column_start: 2 },
+      { name: "size", line_start: 5, name_line: 7, name_column_start: 2 },
+    ]);
+  });
+});
+
+describe("--define-in names one definition", () => {
+  const source = [
+    "export const total = 1;",
+    "export function f() {",
+    "  const total = 2;",
+    "  return total;",
+    "}",
+    "export const twice = total * 2;",
+    "",
+  ].join("\n");
+  const files = {
+    "a.ts": source,
+    "b.ts": 'import { total } from "./a";\nexport const t = total;\n',
+  };
+
+  it("says which definitions fit instead of renaming all", async () => {
+    await project.index(files);
+    const run = await project.run([
+      ...["rename", "total", "sum", "--define-in", "a.ts", "--yes", "--json"],
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.out).toContain("a.ts:1 (const), a.ts:3 (const)");
+    expect(run.out).toContain("--define-line");
+    expect(project.read(Object.keys(files))).toEqual(files);
+  });
+
+  it("renames the definition on the given line and its uses", async () => {
+    await expectRename({
+      before: files,
+      args: ["total", "sum", "--define-in", "a.ts", "--define-line", "1"],
+      after: {
+        "a.ts": source
+          .replace("const total = 1", "const sum = 1")
+          .replace("= total * 2", "= sum * 2"),
+        "b.ts": 'import { sum } from "./a";\nexport const t = sum;\n',
+      },
+    });
+  });
+
+  it("renames only the inner variable for its line", async () => {
+    await expectRename({
+      before: files,
+      args: ["total", "sum", "--define-in", "a.ts", "--define-line", "3"],
+      after: {
+        "a.ts": source
+          .replace("const total = 2", "const sum = 2")
+          .replace("return total", "return sum"),
+      },
+    });
+  });
+
+  it("takes --kind when only one definition has that kind", async () => {
+    await expectRename({
+      before: {
+        "a.ts":
+          "export function size() {}\nexport const f = (size: number) => size;\n",
+      },
+      args: ["size", "len", "--define-in", "a.ts", "--kind", "function"],
+      after: {
+        "a.ts":
+          "export function len() {}\nexport const f = (size: number) => size;\n",
+      },
+    });
+  });
+
+  it("refuses a line without a definition, and a line without a file", async () => {
+    await project.index(files);
+    const wrong = await project.run([
+      ...[
+        "rename",
+        "total",
+        "sum",
+        "--define-in",
+        "a.ts",
+        "--define-line",
+        "2",
+      ],
+      ...["--yes", "--json"],
+    ]);
+    expect(wrong.exitCode).toBe(1);
+    expect(JSON.parse(wrong.out).error).toContain(
+      'no symbol named "total" in a.ts on line 2',
+    );
+    const alone = await project.run([
+      ...["rename", "total", "sum", "--define-line", "1", "--yes", "--json"],
+    ]);
+    expect(alone.exitCode).toBe(1);
+    expect(alone.out).toContain("--define-in");
+    expect(project.read(Object.keys(files))).toEqual(files);
+  });
+});
+
+describe("files that rename does not read", () => {
+  it.each(["comp.vue", "comp.svelte", "docs/page.mdx"])(
+    "lists the lines with the name in %s",
+    async (file) => {
+      const body = 'x\nimport { fn } from "./lib"; fn();\nfnord\n';
+      await project.index({
+        "lib.ts": "export function fn() {}\n",
+        [file]: body,
+        "node_modules/p/skip.vue": "fn\n",
+      });
+      const json = await project.run([
+        "rename",
+        "fn",
+        "go",
+        "--dry-run",
+        "--json",
+      ]);
+      expect(JSON.parse(json.out).skipped_uses).toEqual([
+        { file_path: file, line_start: 2 },
+      ]);
+      const text = await project.run(["rename", "fn", "go", "--yes"]);
+      expect(text.out + text.err).toContain(`${file}:2`);
+      expect(project.read(["lib.ts", file])).toEqual({
+        "lib.ts": "export function go() {}\n",
+        [file]: body,
+      });
+    },
+  );
+
+  it("does not list them for a name that no other file can see", async () => {
+    await project.index({
+      "lib.ts": "function fn() {}\nfn();\nexport const other = 1;\n",
+      "comp.vue": "fn\n",
+    });
+    const run = await project.run([
+      "rename",
+      "fn",
+      "go",
+      "--dry-run",
+      "--json",
+    ]);
+    expect(JSON.parse(run.out).skipped_uses ?? []).toEqual([]);
+  });
+});
+
+describe("--define-in tells variables of sibling blocks apart", () => {
+  const source = [
+    "export function f(a: boolean) {",
+    "  if (a) {",
+    "    const column = 1;",
+    "    return column;",
+    "  }",
+    "  if (!a) {",
+    "    const column = 2;",
+    "    return `${column}`;",
+    "  }",
+    "  switch (1) {",
+    "    default:",
+    "      let column = 3;",
+    "      return column;",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+
+  it("says which definitions fit", async () => {
+    await project.index({ "a.ts": source });
+    const run = await project.run([
+      ...["rename", "column", "col", "--define-in", "a.ts", "--yes", "--json"],
+    ]);
+    expect(run.exitCode).toBe(1);
+    expect(run.out).toContain("a.ts:3 (const), a.ts:7 (const), a.ts:12 (let)");
+    expect(project.read(["a.ts"])).toEqual({ "a.ts": source });
+  });
+
+  it.each([
+    [3, ["const column = 1", "return column;\n  }\n  if"]],
+    [7, ["const column = 2", "${column}"]],
+    [12, ["let column = 3", "return column;\n  }\n}"]],
+  ])("renames only the variable of line %s", async (line, edits) => {
+    let after = source;
+    for (const edit of edits) {
+      after = after.replace(edit, edit.replace("column", "col"));
+    }
+    await expectRename({
+      before: { "a.ts": source },
+      args: [
+        "column",
+        "col",
+        "--define-in",
+        "a.ts",
+        "--define-line",
+        `${line}`,
+      ],
+      after: { "a.ts": after },
+    });
+  });
+
+  it("keeps a block when the outer variable is renamed", async () => {
+    const nested =
+      "export function g() {\n  const id = 1;\n  {\n    const id = 2;\n    use(id);\n  }\n  return id;\n}\ndeclare function use(n: number): void;\n";
+    await expectRename({
+      before: { "a.ts": nested },
+      args: ["id", "key", "--define-in", "a.ts", "--define-line", "2"],
+      after: {
+        "a.ts": nested
+          .replace("const id = 1", "const key = 1")
+          .replace("return id", "return key"),
       },
     });
   });

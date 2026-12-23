@@ -108,19 +108,22 @@ export const symbolsExtractor: TierExtractor = {
 
 /**
  * Compute `name_column_start` / `name_column_end` (per [R.6]) for the
- * identifier token `idNode`. Returns zeros when the node lacks position
- * data so the column-precise contract degrades gracefully.
+ * identifier token `idNode`, on the line of the token. `name_line` is set when
+ * that is not `lineStart`. Returns zeros when the node lacks position data so
+ * the column-precise contract degrades gracefully.
  */
 function nameTokenColumns(
   idNode: Span | null | undefined,
   lineStart: number,
   lineMap: number[],
-): { name_column_start: number; name_column_end: number } {
+): { name_line?: number; name_column_start: number; name_column_end: number } {
   if (!idNode) {
     return { name_column_start: 0, name_column_end: 0 };
   }
-  const lineStartOffset = lineMap[lineStart - 1] ?? 0;
+  const nameLine = offsetToLine(lineMap, idNode.start);
+  const lineStartOffset = lineMap[nameLine - 1] ?? 0;
   return {
+    ...(nameLine !== lineStart && { name_line: nameLine }),
     name_column_start: idNode.start - lineStartOffset,
     name_column_end: idNode.end - lineStartOffset,
   };

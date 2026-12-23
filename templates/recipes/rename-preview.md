@@ -32,6 +32,10 @@ params:
     type: string
     required: false
     description: When set, anchor `target_symbols` to the definition file (exact `symbols.file_path`). `call_rows` require binding resolution to that symbol — homonym-safe. Distinct from `in_file` (output row prefix only).
+  - name: define_line
+    type: number
+    required: false
+    description: With `define_in`, the line of the name in the definition that is meant, when the file has several.
 actions:
   - type: apply-rename
     auto_fixable: true
@@ -76,6 +80,7 @@ These stop the run with an error and change nothing. The same holds for `codemap
 - A declaration inside `declare module "x"`, unless the renamed symbol comes from `x`.
 - A type parameter of an interface or class with more than one declaration, because all of them must use the same names.
 - A symbol whose own file has a syntax error.
+- With `define_in`, a file with several definitions of the name (say a module constant and a variable or parameter of a function). The message lists them. Add `define_line` (`--define-line`), or `kind` when only one has that kind.
 
 ## What `codemap rename` lists
 
@@ -90,6 +95,7 @@ These stop the run with an error and change nothing. The same holds for `codemap
 - Types and parameter names in JSDoc comments (`@param {T} name`) of edited files.
 - Places that `in_file`, `include_tests` or `include_re_exports` left out.
 - Lines with the name in a file that has a syntax error or can't be read.
+- Lines with the name in `.vue`, `.svelte` and `.mdx` files, when other files can see the symbol. Codemap does not read these files for uses and does not edit them.
 
 ## What v1 does not cover
 
@@ -107,4 +113,4 @@ These stop the run with an error and change nothing. The same holds for `codemap
 
 Use `rg oldName` for literals/comments. Pair with `find-symbol-references` for audit-only views of binding sites.
 
-**Homonyms:** pass `define_in=src/path/to/definition.ts` (same anchor as `find-symbol-references` definition `file_path`) so only that symbol's definitions, imports, binding-resolved call sites, binding-resolved JSX tags and namespace members appear — bare `old`/`new` still unions every homonym in the index. Namespace-member rows are anchored on the module the namespace import resolves to, so `import * as L from "./other"; L.fn()` stays out of a rename scoped to the file that defines the other `fn`.
+**Homonyms:** pass `define_in=src/path/to/definition.ts` (same anchor as `find-symbol-references` definition `file_path`), and `define_line` when that file has several definitions of the name, so only that symbol's definitions, imports, binding-resolved call sites, binding-resolved JSX tags and namespace members appear — bare `old`/`new` still unions every homonym in the index. Namespace-member rows are anchored on the module the namespace import resolves to, so `import * as L from "./other"; L.fn()` stays out of a rename scoped to the file that defines the other `fn`.

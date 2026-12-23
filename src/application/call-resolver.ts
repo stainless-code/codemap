@@ -301,7 +301,7 @@ function resolveCreatedMembers(
        callee_symbol_id = (
          SELECT s.id FROM symbols s
          WHERE s.name = calls.callee_name AND s.file_path = calls.file_path
-           AND s.line_start = calls.line_start
+           AND s.name_line = calls.line_start
            AND s.name_column_start = calls.column_start
            AND s.kind IN ('method', 'getter', 'setter', 'property')
        )

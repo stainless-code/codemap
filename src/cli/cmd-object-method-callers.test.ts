@@ -146,6 +146,14 @@ const FILES: Record<string, string> = {
     "}",
     "export function open() { return new Panel(); }",
   ].join("\n"),
+  "decorated.ts": [
+    "function bound(..._: unknown[]) {}",
+    "function chirp() {}",
+    "export class Bird {",
+    "  @bound",
+    "  sing = () => { chirp(); };",
+    "}",
+  ].join("\n"),
   "assigned.js": [
     'const { helper } = require("./helper");',
     "function Foo() {}",
@@ -208,6 +216,19 @@ describe("the caller of a call in a function with a fixed member name", () => {
 });
 
 describe("impact", () => {
+  it("goes from a decorated class field to its class", () => {
+    expect(matches("chirp", "up")).toEqual([
+      "1 called_by sing src/decorated.ts:4",
+      "2 created_by Bird src/decorated.ts:3",
+    ]);
+    expect(
+      query(
+        `SELECT c.line_start, s.name FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id
+         WHERE c.provenance = 'creates' AND c.file_path = 'src/decorated.ts'`,
+      ),
+    ).toEqual([{ line_start: 5, name: "sing" }]);
+  });
+
   it("names the method and goes on to the function that creates it", () => {
     const up = matches("helper", "up");
     expect(up).toContain("1 called_by Rule src/rule.ts:4");
