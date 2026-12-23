@@ -291,6 +291,25 @@ describe("the cut under --changed-since", () => {
     expect(whole.stderr).not.toContain("row_limit");
     git("checkout", "a.ts");
   });
+
+  it("never breaks the answer of a project's own version", () => {
+    const own = join(project.root, ".codemap/recipes/unimported-exports");
+    mkdirSync(dirname(own), { recursive: true });
+    writeFileSync(
+      `${own}.md`,
+      "---\nparams:\n  - name: row_limit\n    type: number\n    default: 1\n---\nOwn version",
+    );
+    writeFileSync(
+      `${own}.sql`,
+      "SELECT file_path AS path, name FROM exports ORDER BY 1, 2 LIMIT ?",
+    );
+    writeFileSync(join(project.root, "a.ts"), "export const a1 = 2;\n");
+    const { rows, stderr } = changedRows("unimported-exports", 1);
+    expect(rows).toEqual([{ path: "a.ts", name: "a1" }]);
+    expect(stderr).not.toContain("row_limit");
+    rmSync(dirname(own), { recursive: true });
+    git("checkout", "a.ts");
+  });
 });
 
 describe("type-only imports of own packages that lead nowhere", () => {

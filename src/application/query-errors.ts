@@ -1,5 +1,6 @@
 import type { CodemapDatabase } from "../sqlite-db";
 import { firstSqlKeyword } from "./recipes-loader";
+import { sqlSources, sqlTokens } from "./sql-sources";
 
 const batchHint =
   "Use `codemap query batch --stdin` or the `query_batch` tool to run multiple statements.";
@@ -56,20 +57,11 @@ function suggestions(input: string, names: string[]): string {
     : "";
 }
 
-/**
- * Scan SQLite tokens in lexical order, counting only nonempty statements.
- * Line comments end only at LF (as in SQLite); `$name(...)` style parameter
- * tokens may contain `;`.
- */
+/** Counts only nonempty statements. */
 export function assertSingleQueryStatement(sql: string): void {
-  const tokens =
-    sql.match(
-      /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[$:@][\w]+(?:::[\w]+)*(?:\([^)]*\))?|;|[^\s]/g,
-    ) ?? [];
   let ended = false;
   let content = false;
-  for (const token of tokens) {
-    if (token.startsWith("--") || token.startsWith("/*")) continue;
+  for (const token of sqlTokens(sql)) {
     if (token === ";") {
       if (content) ended = true;
       continue;
@@ -77,38 +69,6 @@ export function assertSingleQueryStatement(sql: string): void {
     if (ended) throw new Error(batchHint);
     content = true;
   }
-}
-
-const NAME = String.raw`(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|\w+)`;
-const QUALIFIED = String.raw`(?:${NAME}\s*\.\s*)?${NAME}`;
-// A bare word after a table is an alias unless it starts the next clause.
-const ALIAS = String.raw`(?:\s+(?:AS\s+)?(?!(?:JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|FULL|NATURAL|ON|USING|WHERE|GROUP|ORDER|LIMIT|HAVING|WINDOW|UNION|EXCEPT|INTERSECT|INDEXED|NOT)\b)\w+)?`;
-const SOURCE = new RegExp(
-  String.raw`\b(?:FROM|JOIN)\s+(${QUALIFIED}${ALIAS}(?:\s*,\s*${QUALIFIED}${ALIAS})*)`,
-  "gi",
-);
-
-/** Table names after FROM/JOIN, including `schema.table` and comma joins. */
-function referencedTables(sql: string): string[] {
-  const names: string[] = [];
-  for (const match of sql.matchAll(SOURCE)) {
-    for (const part of match[1]!.split(",")) {
-      const qualified = part.trim().match(new RegExp(`^${QUALIFIED}`))?.[0];
-      if (qualified === undefined) continue;
-      const last = qualified.split(".").at(-1)!.trim();
-      names.push(last.replace(/^["`\[]|["`\]]$/g, ""));
-    }
-  }
-  return names;
-}
-
-/** The tables whose rows a query can't do without: a LEFT JOIN is optional. */
-export function requiredTables(sql: string): string[] {
-  return referencedTables(
-    sql
-      .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
-      .replaceAll(/\bLEFT\s+(?:OUTER\s+)?JOIN\b/gi, "LEFT"),
-  );
 }
 
 const READ_ONLY_HINT =
@@ -152,9 +112,9 @@ export function enrichQueryError(
     if (missing[1]!.toLowerCase() === "table")
       return `${message}.${suggestions(name, tables)} Use \`codemap schema\` to list tables.`;
     const column = name.split(".").at(-1)!;
-    const referenced = referencedTables(sql);
+    const referenced = new Set(sqlSources(sql).map(({ table }) => table));
     const sourceTables = tables.filter((table) =>
-      referenced.some((name) => name?.toLowerCase() === table.toLowerCase()),
+      referenced.has(table.toLowerCase()),
     );
     const columns = sourceTables.flatMap((table) =>
       db

@@ -87,7 +87,7 @@ A gate fails with an error and exit code 1, whatever its `level`, when Codemap d
 - no coverage data is loaded, or there is no Git history
 - a recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports
 
-`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A `LEFT JOIN coverage` counts as optional. The recipes `untested-and-dead` and `high-crap-score` also work without coverage data.
+`codemap query … --ci` exits with 1 in the same cases. For your own SQL, Codemap looks at the tables after `FROM` and `JOIN`. A table that an outer join can leave out, as in `LEFT JOIN coverage`, counts as optional. The recipes `untested-and-dead` and `high-crap-score` also work without coverage data.
 
 ## Build a gate from a query
 

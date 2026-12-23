@@ -104,6 +104,64 @@ LEFT JOIN coverage c ON c.file_path = s.file_path`,
     expect(result.stderr).not.toContain(NO_COVERAGE);
   });
 
+  it.each([
+    ["upper case", "SELECT file_path FROM COVERAGE"],
+    ["a schema", 'SELECT file_path FROM main."coverage"'],
+    ["a comma", "SELECT c.name FROM symbols s, coverage c"],
+    ["a comment after FROM", "SELECT name FROM /* all */ coverage"],
+    ["-- in a text", "SELECT '--' AS dash, name FROM coverage"],
+    [
+      "the kept side of a RIGHT JOIN",
+      "SELECT c.name FROM symbols s RIGHT JOIN coverage c ON c.name = s.name",
+    ],
+    [
+      "a CTE around it",
+      "WITH c AS (SELECT name FROM coverage) SELECT name FROM c",
+    ],
+    [
+      "a CTE with its name",
+      "WITH coverage AS (SELECT name FROM main.coverage) SELECT name FROM coverage",
+    ],
+  ])("sees the table with %s", (_case, sql) => {
+    const result = project.run("query", "--json", sql);
+    expect(result.status, result.stdout).toBe(0);
+    expect(result.stderr).toContain(NO_COVERAGE);
+  });
+
+  it.each([
+    [
+      "a CTE of the same name",
+      "WITH coverage AS (SELECT 1 AS pct) SELECT pct FROM coverage",
+    ],
+    [
+      "a CTE with columns",
+      "WITH x AS (SELECT 1), Coverage(pct) AS MATERIALIZED (SELECT 1) SELECT pct FROM coverage",
+    ],
+    ["the name in a text", "SELECT 'rows FROM coverage' AS text"],
+    ["a text with an escaped quote", "SELECT 'it''s -- FROM coverage' AS text"],
+    [
+      "the optional side of a RIGHT JOIN",
+      "SELECT s.name FROM coverage c RIGHT JOIN symbols s ON c.name = s.name",
+    ],
+    [
+      "a FULL JOIN",
+      "SELECT s.name FROM symbols s FULL OUTER JOIN coverage c ON c.name = s.name",
+    ],
+    [
+      "a subquery behind a LEFT JOIN",
+      "SELECT s.name FROM symbols s LEFT JOIN (SELECT name FROM coverage) c ON c.name = s.name",
+    ],
+    [
+      "a column of that name",
+      "SELECT 1 AS coverage FROM files f GROUP BY f.path, coverage",
+    ],
+  ])("says nothing for %s", (_case, sql) => {
+    const result = project.run("query", "--json", sql);
+    expect(result.status, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).not.toEqual([]);
+    expect(result.stderr).not.toContain(NO_COVERAGE);
+  });
+
   it("makes --ci fail with a valid report", () => {
     const result = project.run("query", "--recipe", "clones", "--ci");
     expect(result.status).toBe(1);
@@ -220,6 +278,31 @@ describe("exports that Codemap can't read", () => {
     const result = project.run("gate");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("lib/app.js");
+  });
+
+  it("says what still works, and it does", () => {
+    const used = createProject({
+      "lib.js": "module.exports = { run() {} };",
+      "lib.test.js": 'require("./lib").run();',
+    });
+    expect(
+      used.run("query", "--recipe", "unimported-exports").stderr,
+    ).toContain("`codemap affected` still follows their imports.");
+    expect(used.run("affected", "lib.js").stdout).toContain("lib.test.js");
+  });
+
+  it("doesn't count tool configs as readable", () => {
+    const configs = createProject(
+      {
+        "lib.js": "module.exports = {};",
+        "vite.config.ts": "export const a = 1;",
+        "vitest.config.ts": "export const a = 1;",
+      },
+      gate({ recipe: "find-export-sites", params: { name: "x" } }),
+    );
+    const gated = configs.run("gate");
+    expect(gated.status).toBe(1);
+    expect(gated.stderr).toContain("lib.js");
   });
 
   it("lists only recipes that exist", () => {
