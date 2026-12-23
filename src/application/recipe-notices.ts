@@ -19,6 +19,12 @@ const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "untested-and-dead",
 ]);
 
+/** Recipes that limit groups of rows, with the column that names a group. */
+const GROUP_COLUMNS: ReadonlyMap<string, string> = new Map([
+  ["clones", "group_id"],
+  ["duplicates", "body_hash"],
+]);
+
 /** A query that was answered. */
 export interface AnsweredQuery {
   sql: string;
@@ -46,10 +52,12 @@ export function readAnswerNotices(
   try {
     const missing = findMissingData(db, { sql, recipeId, bindValues });
     const notices = missing.map(({ message }) => message);
-    if (recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId)) {
+    const isDeadCode =
+      recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId);
+    if (isDeadCode || (recipeId !== undefined && GROUP_COLUMNS.has(recipeId))) {
       notices.push(
         ...[
-          unfollowedImportsNotice(db, root, recipeId),
+          isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
           cutNotice(db, sql, recipeId, bindValues, changedFiles),
         ].filter((notice) => notice !== undefined),
       );
@@ -70,8 +78,11 @@ function cutNotice(
   bindValues: readonly QueryBindValue[],
   changedFiles: Set<string> | undefined,
 ): string | undefined {
+  const group = GROUP_COLUMNS.get(recipeId);
+  const param = group === undefined ? "row_limit" : "group_limit";
+  const unit = group === undefined ? "rows" : "groups";
   const position = (getQueryRecipeParams(recipeId) ?? []).findIndex(
-    ({ name }) => name === "row_limit",
+    ({ name }) => name === param,
   );
   const limit = bindValues[position];
   // A project can replace the recipe by one without this parameter.
@@ -81,14 +92,23 @@ function cutNotice(
   const rows = `(${sql.replace(/;\s*$/, "")}\n)`;
   const countRows = (rowLimit: number): number => {
     const values = bindValues.with(position, rowLimit);
-    return changedFiles === undefined
-      ? (db
-          .query<{ rows: number }>(`SELECT COUNT(*) AS rows FROM ${rows}`)
-          .get(...values)?.rows ?? 0)
-      : filterRowsByChangedFiles(
-          db.query(`SELECT file_path FROM ${rows}`).all(...values),
-          changedFiles,
-        ).length;
+    if (changedFiles === undefined) {
+      const counted = group === undefined ? "*" : `DISTINCT ${group}`;
+      return (
+        db
+          .query<{ n: number }>(`SELECT COUNT(${counted}) AS n FROM ${rows}`)
+          .get(...values)?.n ?? 0
+      );
+    }
+    const columns = group === undefined ? "file_path" : `file_path, ${group}`;
+    const found = filterRowsByChangedFiles(
+      db.query(`SELECT ${columns} FROM ${rows}`).all(...values),
+      changedFiles,
+    );
+    return group === undefined
+      ? found.length
+      : new Set(found.map((row) => (row as Record<string, unknown>)[group]))
+          .size;
   };
   let total: number;
   let shown: number;
@@ -97,11 +117,11 @@ function cutNotice(
     // The limit cuts the list before the filter sees it.
     shown = changedFiles === undefined ? limit : countRows(limit);
   } catch {
-    // Nor one without `file_path`. The answer matters more than this message.
+    // Nor one with these columns. The answer matters more than this message.
     return undefined;
   }
   return total > shown
-    ? `${recipeId} shows ${shown} of ${total} rows${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.`
+    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all) or pass a folder as path_prefix.`
     : undefined;
 }
 

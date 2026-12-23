@@ -19,6 +19,11 @@ params:
     required: false
     default: 20
     description: Maximum files to return (default 20)
+  - name: include_tests
+    type: boolean
+    required: false
+    default: false
+    description: Include copies in test files (test suites, *.test.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
 actions:
   - type: review-clone-span
     auto_fixable: false
@@ -42,4 +47,4 @@ codemap query --recipe clone-hotspots --params min_tokens=80,row_limit=10
 
 **`clone-hotspots` vs `clones` vs `duplicates`:** `clone-hotspots` ranks files, `clones` lists each copied span, and `duplicates` compares whole function bodies without the opt-in.
 
-The index stores at most 500 clone groups, longest first, and drops groups repeated more than 100 times as boilerplate. Code under those cuts is not counted, so a very repetitive project can hold more duplication than this shows.
+Tests are left out unless `include_tests=true`. The index drops runs repeated more than 100 times as boilerplate, so a very repetitive project can hold more duplication than this shows.

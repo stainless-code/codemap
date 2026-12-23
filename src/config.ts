@@ -142,6 +142,12 @@ export const codemapUserConfigSchema = z
       .describe(
         "Directory name segments to skip; replaces default exclude list when set.",
       ),
+    skipBundledFiles: z
+      .boolean()
+      .optional()
+      .describe(
+        "Leave out bundled tool files and minified code: `.yarn/releases/`, `.pnp.*`, `*.min.js` / `*.min.css`, and JS or CSS files with very long lines. Default `true`.",
+      ),
     tsconfigPath: z
       .union([z.string(), z.null()])
       .optional()
@@ -501,6 +507,7 @@ export interface ResolvedCodemapConfig {
   readonly include: readonly string[];
   /** Directory **names** (any segment) to skip — either user-supplied or `DEFAULT_EXCLUDE_DIR_NAMES`. */
   readonly excludeDirNames: ReadonlySet<string>;
+  readonly skipBundledFiles: boolean;
   /** Absolute path of one tsconfig for all files, `"auto"` for the nearest one of each file, or `null` for no aliases. */
   readonly tsconfigPath: string | null;
   /**
@@ -764,6 +771,7 @@ export function resolveCodemapConfig(
     ephemeral,
     include,
     excludeDirNames,
+    skipBundledFiles: parsed?.skipBundledFiles !== false,
     tsconfigPath,
     fts5,
     clones,

@@ -441,7 +441,8 @@
     {
       "id": "duplicates",
       "prompt": "Function-shaped symbols with identical structural body_hash across files.",
-      "recipe": "duplicates"
+      "recipe": "duplicates",
+      "params": { "min_body_lines": 2 }
     },
     {
       "id": "clones",

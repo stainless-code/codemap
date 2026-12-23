@@ -1,5 +1,17 @@
-WITH params(min_tokens, min_count, path_prefix) AS (
-  SELECT ?, ?, ?
+WITH params(min_tokens, min_count, path_prefix, include_tests, group_limit) AS (
+  SELECT ?, ?, ?, ?, ?
+),
+test_files(path) AS (
+  SELECT f.path
+  FROM files f
+  WHERE '/' || f.path GLOB '*/__tests__/*'
+    OR '/' || f.path GLOB '*/__mocks__/*'
+    OR '/' || f.path GLOB '*/test/*'
+    OR '/' || f.path GLOB '*/tests/*'
+    OR f.path GLOB '*.test.*'
+    OR f.path GLOB '*.spec.*'
+    OR f.path GLOB '*.e2e.*'
+    OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path)
 ),
 filtered AS (
   SELECT
@@ -14,6 +26,7 @@ filtered AS (
   CROSS JOIN params p
   WHERE g.token_length >= p.min_tokens
     AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
+    AND (p.include_tests OR i.file_path NOT IN (SELECT path FROM test_files))
 ),
 scoped AS (
   SELECT
@@ -30,7 +43,7 @@ top_groups AS (
   CROSS JOIN params p
   WHERE instance_count >= p.min_count
   ORDER BY token_length DESC, instance_count DESC, group_id
-  LIMIT 50
+  LIMIT (SELECT group_limit FROM params)
 )
 SELECT
   s.group_id,

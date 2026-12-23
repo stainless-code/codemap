@@ -130,16 +130,6 @@
     "duplicate_count": 3
   },
   {
-    "name": "handshake",
-    "kind": "function",
-    "file_path": "src/api/client.ts",
-    "line_start": 37,
-    "line_end": 40,
-    "body_hash": "fa2629b5493dec080e79ebc18a614bd18cf3de043aaf1ab266d9b8932e7c51af",
-    "body_line_count": 4,
-    "duplicate_count": 2
-  },
-  {
     "name": "duplicateAlpha",
     "kind": "function",
     "file_path": "src/bench/duplicate-body-a.ts",
@@ -157,6 +147,16 @@
     "line_end": 6,
     "body_hash": "82eac87bd797830b98f82147a6d1deec2d2cc45241694705827b475c449941b2",
     "body_line_count": 6,
+    "duplicate_count": 2
+  },
+  {
+    "name": "handshake",
+    "kind": "function",
+    "file_path": "src/api/client.ts",
+    "line_start": 37,
+    "line_end": 40,
+    "body_hash": "fa2629b5493dec080e79ebc18a614bd18cf3de043aaf1ab266d9b8932e7c51af",
+    "body_line_count": 4,
     "duplicate_count": 2
   },
   {

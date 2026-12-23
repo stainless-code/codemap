@@ -50,6 +50,8 @@ An auto-indexing query waits up to 30 seconds for pending watcher work. Set `wat
 
 `boundaries` and `rules` are config-derived tables, reconciled on every index pass. Both resolved sets are part of the index fingerprint, so editing them in a gitignored `.codemap/` is enough to make the next auto-indexing query refresh the tables before it reads — no `codemap --full` and no source change required.
 
+`.yarn/releases/`, `.pnp.*`, `*.min.js`, `*.min.css`, and JS or CSS files of 4 KB or more with very long lines (over 500 bytes on average, in the first 64 KB) are not indexed. A full index says how many it left out. Set `skipBundledFiles: false` to index them.
+
 Each file is resolved with its nearest `tsconfig.json`, so in a monorepo `@/` can mean something else in every app. Set `tsconfigPath` to use one tsconfig for all files instead. Its `references` are not followed then, neither for aliases nor for `customConditions`, so don't point it to a file that only references others.
 
 `customConditions` in the tsconfig that includes a file apply to its imports. With `"exports": { ".": { "my-source": "./src/index.ts", "default": "./dist/index.js" } }` in a package and `"customConditions": ["my-source"]` in `tsconfig.json`, an import of the package leads to its source. Conditions that only a bundler or test runner sets, such as `browser` in a Vite config, are not read.
@@ -62,6 +64,7 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `databasePath`     | SQLite path (rel. to root or absolute); default `<state-dir>/index.db` |
 | `include`          | Globs relative to project root (replaces defaults when set)          |
 | `excludeDirNames`  | Directory name segments to skip (replaces defaults when set)         |
+| `skipBundledFiles` | Leave out bundled tool files and minified code (default `true`)     |
 | `tsconfigPath`     | One tsconfig for all aliases (default: nearest); `null` disables     |
 | `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins               |
 | `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins |

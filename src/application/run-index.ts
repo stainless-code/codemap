@@ -21,6 +21,7 @@ import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
 
 /** `meta` key recording the clone settings the derived pass was built with. */
 const META_CLONES_SETTINGS_KEY = "clones_settings";
+import { isBundledFile } from "./bundled-files";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { readGitTree } from "./git-tree";
@@ -712,6 +713,17 @@ async function runCodemapIndexBody(
   }
 }
 
+function collectForRebuild(context: IndexContext, quiet: boolean): string[] {
+  const bundled: string[] = [];
+  const files = collectFiles({ ...context, bundled });
+  if (!quiet && bundled.length > 0) {
+    console.log(
+      `  Left out ${bundled.length} bundled or minified files. To index them, set skipBundledFiles to false.`,
+    );
+  }
+  return files;
+}
+
 async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
@@ -780,14 +792,15 @@ async function refreshIndexTables(
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       phases?.enter("collect");
-      const files = collectFiles(context);
+      const files = collectForRebuild(context, quiet);
       if (options.mode === "files") {
         const discovered = new Set(files);
         for (const path of options.files ?? []) {
           if (
             discovered.has(path) ||
             !existsSync(resolve(config.root, path)) ||
-            !isIndexableProjectPath(config.root, path)
+            !isIndexableProjectPath(config.root, path) ||
+            isBundledFile(config, path)
           ) {
             continue;
           }
@@ -907,7 +920,7 @@ async function refreshIndexTables(
           );
         }
         phases?.enter("collect");
-        const files = collectFiles(context);
+        const files = collectForRebuild(context, quiet);
         phases?.enter("other");
         beginIndexRebuild(db, config.ephemeral);
         const run = await indexFiles(
