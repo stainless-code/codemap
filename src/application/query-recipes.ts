@@ -404,7 +404,6 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-jsx-usages",
   "find-references",
   "find-symbol-definitions",
-  "find-write-sites",
 ]);
 
 /** The param that makes a recipe listed above follow imports to other files. */

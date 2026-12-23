@@ -483,7 +483,7 @@ A `docs/plans/<feature-name>.md` file tracking in-flight work. Created on commit
 
 ### `references` (table)
 
-Every identifier USE per [R.11], column-precise per [R.6]. `kind` in `{value, type, jsx, member}` and names the lookup space TypeScript resolves the identifier in: the root of an `interface … extends` or a `class … implements` entity name is `type`, a class `extends` root and a `typeof` operand (including `typeof import("pkg").X`) are `value`. `is_write` distinguishes reads from writes per [R.13]; `scope_local_id` joins `scopes` in the same file. Native HTML JSX tags, attribute names, and long-hand object-literal keys are NOT emitted (they're not bindings). `kind='member'` rows DO emit for non-computed property access — they're skipped by the bindings resolver but available for consumers that want member-name positions.
+Every identifier USE per [R.11], column-precise per [R.6]. `kind` in `{value, type, jsx, member}` and names the lookup space TypeScript resolves the identifier in: the root of an `interface … extends` or a `class … implements` entity name is `type`, a class `extends` root and a `typeof` operand (including `typeof import("pkg").X`) are `value`. `is_write` distinguishes reads from writes, also of a property (`o.x = 1`), per [R.13]; `scope_local_id` joins `scopes` in the same file. Native HTML JSX tags, attribute names, and long-hand object-literal keys are NOT emitted (they're not bindings). `kind='member'` rows DO emit for non-computed property access — they're skipped by the bindings resolver but available for consumers that want member-name positions.
 
 ### `runtime_markers` (table)
 

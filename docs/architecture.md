@@ -583,7 +583,7 @@ Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / o
 | column_end               | INTEGER    | One-past-last column                                                                                                                                                                                                                                                                                                            |
 | kind                     | TEXT       | `value` / `type` / `jsx` / `member` — the lookup space, so the root of an `interface … extends` or `class … implements` name is `type`, while a class `extends` root and a `typeof` operand are `value`                                                                                                                         |
 | scope_local_id           | INTEGER    | Enclosing scope (joins `scopes.local_id` in the same file)                                                                                                                                                                                                                                                                      |
-| is_write                 | INTEGER    | 1 for assignment LHS / `++` / `--` / `delete` / declaration-with-init / for-of/in LHS                                                                                                                                                                                                                                           |
+| is_write                 | INTEGER    | 1 for assignment LHS / `++` / `--` / `delete` / destructuring target / declaration-with-init / for-of/in LHS. In `a.b.c = 1` only `c` is written. Compound assignment, `++`, `--` and `delete` also emit the read row                                                                                                           |
 | is_shorthand             | INTEGER    | 1 when the token is both key and value (`{ size }`, `const { size } = o`), so a rename must keep the key                                                                                                                                                                                                                        |
 | unindexed_scope_local_id | INTEGER    | Scope that declares this name without a `symbols` row (a parameter of a function type, the name of a function expression, an enum member, `infer X`), or the current scope for a name that belongs to another module (`import("m").X`, the `x` in `export { a as x }`). The binding stops there as `unresolved`. NULL otherwise |
 | is_optional_member       | INTEGER    | 1 when this member occurrence is optional access (`obj?.fn`), recorded per occurrence — `rename-preview` uses it to prove `?.` at each `L?.fn` token                                                                                                                                                                            |
@@ -1116,7 +1116,7 @@ few seconds.
 
 Symbol-anchored plans are scoped for the bundled recipes whose rows each come
 from parsing one file, matched by `<name column> = ?`: `find-symbol-definitions`,
-`find-references`, `find-write-sites`, `find-call-sites`, `find-import-sites`
+`find-references`, `find-call-sites`, `find-import-sites`
 (without `module`), `find-jsx-usages`, `add-jsdoc-deprecated`, and
 `deprecated-usages` (`MENTIONS_ONLY_RECIPES` in
 `src/application/query-recipes.ts`). Nothing in another file can change such a

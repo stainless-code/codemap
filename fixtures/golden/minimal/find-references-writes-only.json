@@ -1,0 +1,12 @@
+[
+  {
+    "file_path": "src/lib/cjs-helper.cjs",
+    "line_start": 2,
+    "column_start": 8,
+    "column_end": 14,
+    "kind": "member",
+    "is_write": 1,
+    "scope_kind": "module",
+    "scope_owner": null
+  }
+]
