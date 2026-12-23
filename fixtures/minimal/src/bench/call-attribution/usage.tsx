@@ -20,3 +20,5 @@ function useImports() {
 }
 [1].map(passedByValue);
 const element = <UsedAsJsx />;
+// Nothing declares this name, so the call stays unresolved.
+registerFixturePlugin();

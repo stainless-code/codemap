@@ -5141,6 +5141,21 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast"
+      },
+      {
+        "file_path": "src/bench/call-attribution/usage.tsx",
+        "caller_name": "<module>",
+        "caller_scope": "<module>",
+        "callee_name": "registerFixturePlugin",
+        "line_start": 24,
+        "column_start": 0,
+        "column_end": 21,
+        "args_count": 0,
+        "is_method_call": 0,
+        "is_constructor_call": 0,
+        "is_optional_chain": 0,
+        "is_optional_member": 0,
+        "provenance": "ast"
       }
     ],
     "scopes": [
@@ -5150,7 +5165,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 22,
+        "line_end": 24,
         "owner_symbol_name": null
       },
       {
@@ -5447,14 +5462,28 @@
         "is_shorthand": 0,
         "unindexed_scope_local_id": null,
         "is_qualifier": 0
+      },
+      {
+        "file_path": "src/bench/call-attribution/usage.tsx",
+        "name": "registerFixturePlugin",
+        "line_start": 24,
+        "column_start": 0,
+        "column_end": 21,
+        "kind": "value",
+        "scope_local_id": 0,
+        "is_write": 0,
+        "is_optional_member": 0,
+        "is_shorthand": 0,
+        "unindexed_scope_local_id": null,
+        "is_qualifier": 0
       }
     ],
     "fileMetrics": {
       "file_path": "src/bench/call-attribution/usage.tsx",
-      "total_lines": 23,
-      "code_lines": 21,
+      "total_lines": 25,
+      "code_lines": 22,
       "blank_lines": 2,
-      "comment_lines": 0,
+      "comment_lines": 1,
       "let_count": 0,
       "const_count": 1,
       "var_count": 0,

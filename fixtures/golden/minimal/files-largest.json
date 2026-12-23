@@ -48,15 +48,15 @@
     "language": "ts"
   },
   {
-    "path": "src/components/shop/ProductCard.tsx",
-    "line_count": 24,
-    "size": 748,
+    "path": "src/bench/call-attribution/usage.tsx",
+    "line_count": 25,
+    "size": 541,
     "language": "tsx"
   },
   {
-    "path": "src/bench/call-attribution/usage.tsx",
-    "line_count": 23,
-    "size": 455,
+    "path": "src/components/shop/ProductCard.tsx",
+    "line_count": 24,
+    "size": 748,
     "language": "tsx"
   },
   {
