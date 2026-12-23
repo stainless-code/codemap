@@ -31,7 +31,11 @@ export function createBusyPaths(now = () => performance.now()): BusyPaths {
     },
     isBusy(path) {
       const run = runs.get(path);
-      return run !== undefined && run.last - run.first >= BUSY_AFTER_MS;
+      return (
+        run !== undefined &&
+        now() - run.last <= PAUSE_MS &&
+        run.last - run.first >= BUSY_AFTER_MS
+      );
     },
   };
 }

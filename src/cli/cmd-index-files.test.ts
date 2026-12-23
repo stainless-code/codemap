@@ -90,6 +90,16 @@ describe("codemap --files", () => {
     expect(symbols(root)).toEqual(["before"]);
   });
 
+  it("says that a folder is not a file", () => {
+    const root = repository({ "src/a.ts": "export function before() {}" });
+    expect(codemap(root, "--full").exitCode).toBe(0);
+
+    const result = codemap(root, "--files", "src");
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('"src" is a folder, not a file');
+  });
+
   it("indexes a changed file once when it is given twice", () => {
     const root = repository({ "src/a.ts": "export function before() {}" });
     expect(codemap(root, "--full").exitCode).toBe(0);

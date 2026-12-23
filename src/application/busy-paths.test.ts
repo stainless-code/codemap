@@ -10,7 +10,10 @@ function watchChanges(every: number, seconds: number) {
     paths.sawChange(path);
   };
   for (let at = 0; at <= seconds * 1000; at += every) change("state.json", at);
-  return { paths, change, end: time };
+  const wait = (at: number) => {
+    time = at;
+  };
+  return { paths, change, wait, end: time };
 }
 
 it("knows a file that is written all the time", () => {
@@ -29,5 +32,11 @@ it("forgets a busy file after a pause, and never mixes files", () => {
   change("src/a.ts", end);
   expect(paths.isBusy("src/a.ts")).toBe(false);
   change("state.json", end + 5_000);
+  expect(paths.isBusy("state.json")).toBe(false);
+});
+
+it("forgets a busy file once its writes stop, without any other change", () => {
+  const { paths, wait, end } = watchChanges(100, 20);
+  wait(end + 1_500);
   expect(paths.isBusy("state.json")).toBe(false);
 });

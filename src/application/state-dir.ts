@@ -87,7 +87,8 @@ export function writeToStateDir<T>(stateDir: string, write: () => T): T {
     return write();
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    if (code !== "EACCES" && code !== "EROFS") throw error;
+    // Windows reports a read-only folder as EPERM.
+    if (code !== "EACCES" && code !== "EROFS" && code !== "EPERM") throw error;
     throw new Error(
       `codemap can't write to ${stateDir}. Make this folder writable, or choose another one with \`--state-dir <folder>\`.`,
       { cause: error },

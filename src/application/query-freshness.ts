@@ -171,8 +171,7 @@ async function refreshAndRead<T>(
         // partial answer stays visible instead of looking like the whole tree.
         return allowPartial ? read(readCheapIndexFreshness()) : read(null);
       },
-      // Without an index the query itself fails and names the way out.
-      { allowPartial, allowUpgrade: false, mayBeAbsent: true },
+      { allowPartial, allowUpgrade: false },
     );
   }
 

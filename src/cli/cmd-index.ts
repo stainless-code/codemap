@@ -1,4 +1,5 @@
-import { extname } from "node:path";
+import { statSync } from "node:fs";
+import { extname, join } from "node:path";
 
 import {
   normalizeProjectPath,
@@ -25,15 +26,20 @@ export async function runIndexCmd(opts: {
 
   const args = opts.rest;
   const targetFiles = parseIndexFilesArgs(args);
-  const outside = targetFiles?.filter(
-    (path) => normalizeProjectPath(getProjectRoot(), path) === null,
-  );
-  if (outside?.length) {
-    for (const path of outside) {
-      console.error(
-        `codemap: "${path}" is not a file inside the project ${getProjectRoot()}`,
-      );
+  const refused = (targetFiles ?? []).flatMap((path) => {
+    const inProject = normalizeProjectPath(getProjectRoot(), path);
+    if (inProject === null) {
+      return `"${path}" is not a file inside the project ${getProjectRoot()}`;
     }
+    const stat = statSync(join(getProjectRoot(), inProject), {
+      throwIfNoEntry: false,
+    });
+    return stat?.isDirectory()
+      ? `"${path}" is a folder, not a file. Name the files to index.`
+      : [];
+  });
+  if (refused.length > 0) {
+    for (const reason of refused) console.error(`codemap: ${reason}`);
     process.exit(1);
   }
   const db = openDb();

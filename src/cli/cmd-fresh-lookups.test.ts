@@ -163,7 +163,14 @@ describe("lookups after files changed", () => {
     mkdirSync(state);
     writeFileSync(join(state, "config.json"), '{ "autoIndex": false }');
 
-    for (const args of [...LOOKUPS, ["context"], ["validate"]]) {
+    for (const args of [
+      ...LOOKUPS,
+      ["context"],
+      ["validate"],
+      ["query", "--json", "SELECT name FROM symbols"],
+      ["query", "--recipe", "fan-in"],
+      ["query", "--json", "--no-auto-index", "SELECT 1"],
+    ]) {
       const { stdout, stderr, status } = codemap(state, ...args);
       expect({ args, status, output: stdout + stderr }).toEqual({
         args,

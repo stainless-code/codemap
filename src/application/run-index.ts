@@ -359,25 +359,20 @@ export async function runCodemapIndex(
           beginPartialCoverage(db, { anchors: [], includeSetFiles });
         }
       }
-      const result = await runCodemapIndexBody(
+      return runCodemapIndexBody(
         db,
-        normalizedOptions,
+        prior === undefined || prior === "full"
+          ? normalizedOptions
+          : {
+              ...normalizedOptions,
+              partialCoverage: {
+                anchors: [],
+                files: normalizedOptions.files ?? [],
+                includeSetFiles,
+              },
+            },
         indexContext,
       );
-      if (
-        targeted &&
-        prior !== undefined &&
-        prior !== "full" &&
-        result.mode === "files"
-      ) {
-        markPartialCoverage(db, {
-          anchors: [],
-          files: normalizedOptions.files ?? [],
-          includeSetFiles,
-        });
-        deleteMeta(db, "last_indexed_commit");
-      }
-      return result;
     });
   });
 }
@@ -529,37 +524,21 @@ export async function runScopedIndexFilesLocked(options: {
       includeSetFiles: options.includeSetFiles,
     });
     const files = normalizeTargets(context.config.root, options.files);
-    const result = await runCodemapIndexBody(
+    return await runCodemapIndexBody(
       db,
       {
         mode: "files",
         files,
         quiet: options.quiet ?? true,
         skipChurn: true,
+        partialCoverage: {
+          anchors: options.anchors,
+          files,
+          includeSetFiles: options.includeSetFiles,
+        },
       },
       context,
     );
-    // The body promotes a `mode: "files"` run to a full rebuild when the schema
-    // changed, the fts5 toggle flipped, or the extraction fingerprint moved. It
-    // has already marked full coverage and stamped the commit inside that run;
-    // partial bookkeeping here would relabel a complete index `partial` with
-    // `indexed_files == include_set_files`, and dropping the stamp would force
-    // a whole-tree rebuild on every later whole-repo run.
-    if (result.mode === "full") return result;
-    markPartialCoverage(db, {
-      anchors: options.anchors,
-      // What the run actually wrote, not what it was asked to write: an
-      // unreadable file — or one whose parse failed — has no `files` row, so
-      // claiming it would let a later run answer from nothing.
-      files,
-      includeSetFiles: options.includeSetFiles,
-    });
-    // A targeted write stamps `last_indexed_commit` with HEAD, which would
-    // make the scoped index look complete-at-HEAD. Drop the stamp: the marker,
-    // not the commit, is what says how much is indexed, and an absent stamp is
-    // what makes a whole-repo run rebuild first.
-    deleteMeta(db, "last_indexed_commit");
-    return result;
   } finally {
     closeDb(db);
   }
@@ -677,9 +656,10 @@ function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
 }
 
 /**
- * One transaction for all tables of an update, like {@link beginIndexRebuild}:
- * an update that is killed halfway leaves the previous index. An in-memory
- * index can't roll back, because a rebuild turned its journal off.
+ * One transaction for everything an update writes, like
+ * {@link beginIndexRebuild}: an update that is killed halfway leaves the
+ * previous index. An in-memory index can't roll back, because a rebuild turned
+ * its journal off.
  */
 function beginIndexUpdate(db: CodemapDatabase, ephemeral?: boolean): void {
   if (ephemeral !== true) beginJoinedTransaction(db);
@@ -698,6 +678,8 @@ function endIndexRebuild(
 interface IndexBodyOptions extends RunIndexOptions {
   /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
+  /** What a partial index covers after this run, unless it becomes a full one. */
+  partialCoverage?: Parameters<typeof markPartialCoverage>[1] | undefined;
 }
 
 async function runCodemapIndexBody(
@@ -823,6 +805,7 @@ async function refreshIndexTables(
       };
     } else if (mode === "files") {
       const targetFiles = options.files ?? [];
+      beginIndexUpdate(db, config.ephemeral);
       if (targetFiles.length === 0) {
         churnMode = "idle";
         churnChangedPaths = [];
@@ -837,7 +820,6 @@ async function refreshIndexTables(
       } else {
         churnMode = "incremental";
         churnChangedPaths = targetFiles;
-        beginIndexUpdate(db, config.ephemeral);
         const run = await targetedReindex(
           db,
           targetFiles,
@@ -857,6 +839,7 @@ async function refreshIndexTables(
       // getChangedFiles reads `meta`; the up-front createSchema above covers it.
       const diff = getChangedFiles(db, config, tree);
       if (diff) {
+        beginIndexUpdate(db, config.ephemeral);
         warnUnreadableFiles(diff.unreadable ?? []);
         if (!quiet) {
           console.log(
@@ -869,7 +852,6 @@ async function refreshIndexTables(
           deletedCount = diff.deleted.length;
           const indexedPaths = diff.existingPaths;
           for (const f of diff.changed) indexedPaths.add(f);
-          beginIndexUpdate(db, config.ephemeral);
           const run = await indexFiles(
             db,
             diff.changed,
@@ -1011,7 +993,14 @@ async function refreshIndexTables(
       deleteMeta(db, META_CLONES_SETTINGS_KEY);
     }
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
-    if (result.mode === "full") markFullCoverage(db);
+    if (result.mode === "full") {
+      markFullCoverage(db);
+    } else if (options.partialCoverage !== undefined) {
+      markPartialCoverage(db, options.partialCoverage);
+      // A scoped index is not complete at HEAD: without the stamp, a run that
+      // reads the whole index rebuilds it first.
+      deleteMeta(db, "last_indexed_commit");
+    }
   })();
   phases?.enter("commit");
   if (result.mode === "full") endIndexRebuild(db, "COMMIT");

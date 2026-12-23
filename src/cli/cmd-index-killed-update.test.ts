@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, it } from "bun:test";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +34,7 @@ const codemap = (state: string, ...args: string[]) =>
     ...["--root", root, "--state-dir", state, ...args],
   ]);
 
-/** An update that dies at its first statement with this text. */
+/** An update that dies at its first statement with this text or parameter. */
 const killedUpdate = (state: string, statement: string, options: object) =>
   run([
     process.execPath,
@@ -46,7 +47,9 @@ const killedUpdate = (state: string, statement: string, options: object) =>
     const db = openDb();
     const run = db.run.bind(db);
     db.run = (sql, params) => {
-      if (sql.includes(${JSON.stringify(statement)})) process.kill(process.pid, "SIGKILL");
+      if ([sql, ...(params ?? [])].join(" ").includes(${JSON.stringify(statement)})) {
+        process.kill(process.pid, "SIGKILL");
+      }
       run(sql, params);
     };
     await runCodemapIndex(db, ${JSON.stringify(options)});
@@ -133,4 +136,59 @@ describe("an update that is killed", () => {
       60_000,
     );
   }
+});
+
+function rows(state: string, sql: string): unknown[] {
+  const db = new Database(join(state, "index.db"));
+  try {
+    return db.query(sql).all();
+  } finally {
+    db.close();
+  }
+}
+
+describe("a killed run keeps rows and what the index says about them together", () => {
+  it("for --files on a partial index", () => {
+    const state = join(makeFolder("codemap-killed-state-"), "state");
+    expect(codemap(state, "--files", "src/target.ts").exitCode).toBe(0);
+    const paths = "SELECT path FROM files";
+    const claim = "SELECT value FROM meta WHERE key = 'index_coverage_files'";
+    expect(rows(state, paths)).toEqual([{ path: "src/target.ts" }]);
+    const claimed = rows(state, claim);
+
+    expect(
+      killedUpdate(state, "index_coverage_files", {
+        mode: "files",
+        files: ["src/caller.ts"],
+        quiet: true,
+      }).signal,
+    ).toBe("SIGKILL");
+
+    expect(rows(state, paths)).toEqual([{ path: "src/target.ts" }]);
+    expect(rows(state, claim)).toEqual(claimed);
+    rmSync(join(root, ".codemap"), { recursive: true, force: true });
+  }, 60_000);
+
+  it("for a run that only reads the config and the Git history again", () => {
+    const state = join(makeFolder("codemap-killed-state-"), "state");
+    cpSync(before, state, { recursive: true });
+    writeFileSync(
+      join(state, "config.json"),
+      JSON.stringify({
+        autoIndex: false,
+        churn: { halfLifeDays: 7 },
+        boundaries: [{ name: "a", from_glob: "src/*", to_glob: "lib/*" }],
+      }),
+    );
+
+    expect(
+      killedUpdate(state, "INTO file_churn", {
+        mode: "incremental",
+        quiet: true,
+      }).signal,
+    ).toBe("SIGKILL");
+
+    expect(rows(state, "SELECT name FROM boundary_rules")).toEqual([]);
+    rmSync(join(root, ".codemap"), { recursive: true, force: true });
+  }, 60_000);
 });
