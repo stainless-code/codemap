@@ -1,55 +1,12 @@
 [
   {
-    "name": "Transport",
-    "kind": "type",
-    "file_path": "src/api/client.ts",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "handshake",
-    "kind": "value",
-    "file_path": "src/api/client.ts",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
     "name": "legacyClient",
     "kind": "value",
     "file_path": "src/api/client.ts",
     "is_default": 0,
     "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "openSocket",
-    "kind": "value",
-    "file_path": "src/api/client.ts",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "setupTransport",
-    "kind": "value",
-    "file_path": "src/api/client.ts",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "OrderLine",
-    "kind": "type",
-    "file_path": "src/bench/clone-block-a.ts",
-    "is_default": 0,
-    "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -59,6 +16,8 @@
     "file_path": "src/bench/clone-block-a.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -68,6 +27,8 @@
     "file_path": "src/bench/clone-block-b.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -77,6 +38,8 @@
     "file_path": "src/bench/clone-under-threshold.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -86,6 +49,8 @@
     "file_path": "src/bench/clone-under-threshold.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -95,6 +60,8 @@
     "file_path": "src/bench/duplicate-body-a.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -104,6 +71,8 @@
     "file_path": "src/bench/duplicate-body-b.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -113,6 +82,8 @@
     "file_path": "src/bench/homonym-consumer-a.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -122,6 +93,8 @@
     "file_path": "src/bench/homonym-consumer-b.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -131,6 +104,8 @@
     "file_path": "src/bench/jsx-member-gap.tsx",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -140,6 +115,8 @@
     "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -149,6 +126,8 @@
     "file_path": "src/bench/method-call-sites.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -158,6 +137,8 @@
     "file_path": "src/bench/stale-multi-import.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -167,6 +148,8 @@
     "file_path": "src/components/shop/ShopButton.tsx",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "reexport_chain_possible",
     "evidence_json": "[{\"kind\":\"reexport\",\"from_file\":\"src/components/shop/index.ts\",\"to_file\":\"src/components/shop/ShopButton.tsx\",\"hops\":1,\"truncated\":0}]"
   },
@@ -176,6 +159,8 @@
     "file_path": "src/consumer.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -185,6 +170,8 @@
     "file_path": "src/consumer.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -194,6 +181,8 @@
     "file_path": "src/env.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -203,6 +192,8 @@
     "file_path": "src/env.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -212,6 +203,8 @@
     "file_path": "src/lib/complexity-fixture.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -221,15 +214,8 @@
     "file_path": "src/lib/complexity-fixture.ts",
     "is_default": 0,
     "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "deeplyNested",
-    "kind": "value",
-    "file_path": "src/lib/complexity-fixture.ts",
-    "is_default": 0,
-    "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -239,6 +225,8 @@
     "file_path": "src/namespace.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -248,6 +236,8 @@
     "file_path": "src/orphan.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -257,6 +247,8 @@
     "file_path": "src/orphan.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "unresolved_import_blind_spot",
     "evidence_json": "[{\"kind\":\"unresolved_import\",\"file_path\":\"src/lib/alias-blind-spot.ts\",\"source\":\"@codemap-fixture/unresolved-orphan\",\"specifier\":\"orphanHelper\"}]"
   },
@@ -266,6 +258,8 @@
     "file_path": "src/types/heritage-qualified.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -275,6 +269,8 @@
     "file_path": "src/types/heritage-qualified.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -284,6 +280,8 @@
     "file_path": "src/types/hierarchy.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -293,6 +291,8 @@
     "file_path": "src/types/hierarchy.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -302,6 +302,8 @@
     "file_path": "src/types/hierarchy.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -311,15 +313,8 @@
     "file_path": "src/types/hierarchy.ts",
     "is_default": 0,
     "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "Pet",
-    "kind": "type",
-    "file_path": "src/types/hierarchy.ts",
-    "is_default": 0,
-    "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -329,6 +324,8 @@
     "file_path": "src/types/homonym-mammal.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -338,24 +335,8 @@
     "file_path": "src/types/status.ts",
     "is_default": 0,
     "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "CycleA",
-    "kind": "type",
-    "file_path": "src/types/type-cycle.ts",
-    "is_default": 0,
-    "re_export_source": null,
-    "reason": "no_direct_import",
-    "evidence_json": "[]"
-  },
-  {
-    "name": "CycleB",
-    "kind": "type",
-    "file_path": "src/types/type-cycle.ts",
-    "is_default": 0,
-    "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -365,6 +346,8 @@
     "file_path": "src/utils/date.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -374,6 +357,8 @@
     "file_path": "src/utils/date.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
@@ -383,15 +368,107 @@
     "file_path": "src/utils/date.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 0,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   },
   {
-    "name": "nowIso",
-    "kind": "value",
-    "file_path": "src/utils/format.ts",
+    "name": "Transport",
+    "kind": "type",
+    "file_path": "src/api/client.ts",
     "is_default": 0,
     "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "handshake",
+    "kind": "value",
+    "file_path": "src/api/client.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "openSocket",
+    "kind": "value",
+    "file_path": "src/api/client.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "setupTransport",
+    "kind": "value",
+    "file_path": "src/api/client.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "OrderLine",
+    "kind": "type",
+    "file_path": "src/bench/clone-block-a.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "deeplyNested",
+    "kind": "value",
+    "file_path": "src/lib/complexity-fixture.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "Pet",
+    "kind": "type",
+    "file_path": "src/types/hierarchy.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "CycleA",
+    "kind": "type",
+    "file_path": "src/types/type-cycle.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
+    "reason": "no_direct_import",
+    "evidence_json": "[]"
+  },
+  {
+    "name": "CycleB",
+    "kind": "type",
+    "file_path": "src/types/type-cycle.ts",
+    "is_default": 0,
+    "re_export_source": null,
+    "used_in_file": 1,
+    "is_entry_file": 0,
     "reason": "no_direct_import",
     "evidence_json": "[]"
   }

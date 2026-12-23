@@ -601,20 +601,15 @@
       "recipe": "untested-and-dead"
     },
     {
-      "id": "coverage-confirmed-dead-no-ingest",
+      "id": "untested-and-dead-no-ingest",
       "prompt": "Static dead exports — all confidence medium when coverage table empty",
-      "recipe": "coverage-confirmed-dead",
+      "recipe": "untested-and-dead",
       "preSetup": [{ "kind": "clear-coverage" }],
       "match": {
         "kind": "everyRowFieldEquals",
         "field": "confidence",
         "value": "medium"
       }
-    },
-    {
-      "id": "coverage-confirmed-dead",
-      "prompt": "Dead exports with confidence high (ingested 0%) and medium (unmeasured)",
-      "recipe": "coverage-confirmed-dead"
     },
     {
       "id": "files-by-coverage",

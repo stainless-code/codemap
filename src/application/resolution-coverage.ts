@@ -166,16 +166,25 @@ export function computeResolutionCoverage(
       local === 0
         ? 0
         : Math.round(((unresolved + notIndexed) / local) * 1000) / 1000,
-    top_unresolved: topSpecifiers(unresolvedBySpecifier),
-    top_not_indexed: topSpecifiers(notIndexedBySpecifier),
+    top_unresolved: topCounts(unresolvedBySpecifier),
+    top_not_indexed: topCounts(notIndexedBySpecifier),
   };
+}
+
+/** The most frequent specifiers, `count` desc then `specifier` asc. */
+export function topSpecifiers(
+  specifiers: Iterable<string>,
+): UnresolvedSpecifier[] {
+  const counts = new Map<string, number>();
+  for (const specifier of specifiers) increment(counts, specifier);
+  return topCounts(counts);
 }
 
 function increment(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
-function topSpecifiers(counts: Map<string, number>): UnresolvedSpecifier[] {
+function topCounts(counts: Map<string, number>): UnresolvedSpecifier[] {
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, TOP_UNRESOLVED_LIMIT)

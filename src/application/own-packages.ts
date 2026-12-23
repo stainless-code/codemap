@@ -9,6 +9,7 @@ export interface NamedImport {
   file: string;
   specifier: string;
   resolvedPath: string | null;
+  isTypeOnly?: boolean;
 }
 
 /** A named package of the project and its root-relative folder (`"."` at the root). */

@@ -1,10 +1,21 @@
 ---
 anchor: global
 category: CI / dead code / boundaries
+params:
+  - name: path_prefix
+    type: string
+    required: false
+    default: ""
+    description: Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern)
+  - name: row_limit
+    type: number
+    required: false
+    default: 100
+    description: Maximum rows to return (default 100; -1 for all)
 actions:
   - type: review-for-deletion
     auto_fixable: false
-    description: "Exported function with zero callers AND zero test coverage — strong dead-code candidate. Verify against framework convention exports (Next.js page.tsx default exports, Storybook stories, vite.config.ts) before deleting; codemap doesn't model framework entry-points yet."
+    description: "Exported function without callers and without measured coverage. Check `confidence` first: `high` = measured 0% coverage, `medium` = no coverage data (run `codemap ingest-coverage`), `low` = a framework loads the file."
 ---
 
 Exported functions with no named callers and absent or zero coverage when investigating dead-code candidates.
@@ -14,12 +25,37 @@ Combines two evidence axes:
 1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling. Functions without a body, such as `declare function`, are left out.
 2. **Runtime**: no `coverage` row OR `coverage_pct = 0` (treats both as "untested" via `COALESCE(c.coverage_pct, 0) = 0`).
 
-Returns nothing useful until you've run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner). Without coverage data, every uncalled exported function appears — coverage is what makes the predicate precise.
+Functions that a lazy import (`import("./module")`) can load are left out, also through a barrel.
+
+| `confidence` | When                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| `high`       | Coverage data says that the function never ran                                            |
+| `medium`     | There is no coverage data for the function                                                |
+| `low`        | The file is an entry file of a framework (`is_entry_file` = 1), so nothing has to call it |
+
+The surest rows come first. Without coverage data no row is `high`: run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner).
+
+If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+
+```bash
+codemap query --recipe untested-and-dead
+codemap query --recipe untested-and-dead --params path_prefix=apps/web/,row_limit=200
+```
+
+## Entry files
+
+`is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
+
+- `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
+- Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
+
+## Evidence of use
 
 The recipe excludes import tokens by their exact positions and counts other bound reads on the same line.
 
 ## Known limits
 
-- The callee-name fallback can group same-named exports across files. Narrow candidates by `file_path` when reviewing a package.
+- A call hides every exported function with the called name, in any file.
 - Value reads include functions passed as arguments and stored for later use. A read gives evidence of use without proving runtime invocation. Export specifiers and bare default-export identifiers do not count as reads for this recipe.
-- Computed member calls, qualified JSX tags, and framework entry points such as Next.js pages or Storybook stories can escape the available evidence.
+- Computed member calls, qualified JSX tags, template code in `.vue` files, and the public API of a published package can escape the available evidence.

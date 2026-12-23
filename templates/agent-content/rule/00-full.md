@@ -26,7 +26,7 @@ codemap query --recipes-json               # canonical list of every bundled + p
 
 **Churn / hotspot columns:** `churn-complexity-hotspots` rows add **`hotspot_score`**, **`hotspot_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`hotspots`** → `fan-in`. Non-git: `ingest_churn` / `ingest-churn` / `churn.file`.
 
-**Confidence columns:** `coverage-confirmed-dead` rows add **`confidence`** (`high` \| `medium`) — `high` when static dead and ingested `coverage_pct = 0`; `medium` when dead but unmeasured. Parse before deletion.
+**Confidence columns:** `untested-and-dead` rows add **`confidence`** — `high` = ingested coverage says 0%, `medium` = no coverage data, `low` = entry file of a framework. Both dead-code recipes add a message when the list is cut or unsafe (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`). Read both before deletion.
 
 **Audit attribution:** `codemap audit --base <ref>` (and MCP/HTTP `audit` with `base`) tags each `added` row with **`attribution: introduced | inherited`** — branch-new vs pre-existing at merge base. Filter actionable PR deltas with `jq '.deltas.deprecated.added[] | select(.attribution == "introduced")'`.
 
@@ -64,7 +64,6 @@ If the question matches any of these, use the index instead of grepping:
 | "What's the nesting depth of X?"                             | `symbols.nesting_depth`                                                                                                                                   |
 | "Is symbol X tested?" / "What's the coverage of file Y?"     | `coverage` (after `codemap ingest-coverage`)                                                                                                              |
 | "What's structurally dead AND untested?"                     | `--recipe untested-and-dead`                                                                                                                              |
-| "Dead exports with ingested zero coverage?"                  | `--recipe coverage-confirmed-dead` (check `confidence`: `high` vs `medium`)                                                                               |
 | "Worst-covered exported functions"                           | `--recipe worst-covered-exports`                                                                                                                          |
 | "Which exports has nobody imported?"                         | `--recipe unimported-exports`                                                                                                                             |
 | "Which components touch deprecated APIs?"                    | `--recipe components-touching-deprecated`                                                                                                                 |
@@ -93,7 +92,6 @@ If the question matches any of these, use the index instead of grepping:
 | Deprecated symbols                 | `SELECT name, kind, file_path FROM symbols WHERE doc_comment LIKE '%@deprecated%'`                                                                                                                                         |
 | Symbol coverage                    | `SELECT name, hit_statements, total_statements, coverage_pct FROM coverage WHERE file_path = '...'`                                                                                                                        |
 | Untested + dead exports            | `codemap query --json --recipe untested-and-dead`                                                                                                                                                                          |
-| Coverage-confirmed dead            | `codemap query --json --recipe coverage-confirmed-dead` (sort by `confidence`)                                                                                                                                             |
 
 ## When Grep / Read IS appropriate
 

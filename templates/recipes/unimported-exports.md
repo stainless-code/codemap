@@ -1,28 +1,54 @@
 ---
 anchor: global
 category: CI / dead code / boundaries
+params:
+  - name: path_prefix
+    type: string
+    required: false
+    default: ""
+    description: Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern)
+  - name: row_limit
+    type: number
+    required: false
+    default: 50
+    description: Maximum rows to return (default 50; -1 for all)
 actions:
   - type: review-for-deletion
     auto_fixable: false
-    description: "Export with no detectable importer. Review the reason and evidence before deleting."
+    description: "Export with no detectable importer. With `used_in_file` = 1, remove only the keyword `export`. With `is_entry_file` = 1, the framework may read this name. Review the reason and evidence before deleting."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.
 
 For a report, save the surface with `codemap query --surface .codemap/surfaces/review.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 
-Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member.
+Named imports count by their exported name, including when the consumer uses an alias. Imports through named and star re-exports count when the barrel chain resolves to the original export. A resolved namespace import conservatively counts every export exposed by that module, including through resolved barrel chains, even if the consumer never references a particular member. A lazy import (`import("./module")`) counts the same way, except for types, which it can't load.
 
 ## Reading the results
 
+- **`used_in_file`** is 1 when the file itself uses the name outside its declaration. Then only the keyword `export` is extra, not the code.
+- **`is_entry_file`** is 1 when a framework loads the file. Names that the framework reads, such as `metadata` or `GET` in Next.js, are in use.
 - **`no_direct_import`** means the recipe found no resolved importer or matching evidence.
 - **`reexport_chain_possible`** identifies a re-export path in `evidence_json`. A barrel can expose a name without any consumer importing it. Chains that cannot be resolved completely may also leave candidates in the results.
 - **`unresolved_import_blind_spot`** lists unresolved named imports in `evidence_json` when the imported name matches. A different module can export the same name. Unresolved namespace imports supply no name hint.
 
-Default exports are excluded because frameworks often load them without a visible import.
+Rows come in this order: unused everywhere, used in their own file, entry files. Default exports are excluded because frameworks often load them without a visible import.
+
+If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install: code that only these imports use is then listed too. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
+
+```bash
+codemap query --recipe unimported-exports
+codemap query --recipe unimported-exports --params path_prefix=apps/web/,row_limit=200
+```
+
+## Entry files
+
+`is_entry_file` is 1 for a file that a framework finds by its place, so nothing has to import it:
+
+- `page`, `layout` and `route` files below an `app/` folder, and SvelteKit's `+page`, `+layout`, `+server` and `+error` files.
+- In a Next.js app, next to a `next.config.*` or in a package that imports `next`: everything in `pages/` and `src/pages/`, and the other special files in `app/` and `src/app/`, such as `loading` or `sitemap`.
+- Next to an `astro.config.*`: `src/pages/`. Next to a `nuxt.config.*`: `server/api/` and `server/routes/`. Next to a `react-router.config.*` or `remix.config.*`: `app/routes/`.
 
 ## Tuning axes for project-local overrides
 
-- **Strip framework entry-point patterns** — add `AND e.file_path NOT LIKE '%/page.tsx' AND e.file_path NOT LIKE '%/layout.tsx' AND e.file_path NOT LIKE '%.stories.tsx'` to exclude common Next.js / Storybook conventions.
-- **Filter to a directory** — add `AND e.file_path LIKE 'src/lib/%'` to scope the audit to a single owner / package.
 - **Include re-exports** — drop `AND e.kind != 're-export'` if you want to flag stale re-exports too (e.g. a barrel that re-exports a symbol nobody imports anymore).
