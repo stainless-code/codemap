@@ -417,7 +417,8 @@ export function createTables(db: CodemapDatabase) {
       callee_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
       callee_resolution_kind TEXT CHECK (
         callee_resolution_kind IS NULL OR callee_resolution_kind IN (
-          'same-file', 'imported', 're-exported', 'global', 'unresolved'
+          'same-file', 'imported', 're-exported', 'library', 'global',
+          'unresolved'
         )
       ),
       provenance TEXT CHECK (

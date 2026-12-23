@@ -22,6 +22,7 @@ import {
 import type { BindingIndexContext } from "./bindings-engine";
 import { createClassMembers } from "./class-members";
 import type { ClassMembers } from "./class-members";
+import { createLibraryImportCheck } from "./resolution-coverage";
 
 export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
 
@@ -242,6 +243,73 @@ function requireTarget(
   )?.target;
 }
 
+type LibraryNames = ReturnType<typeof createLibraryNames>;
+
+/** Tells whether a name in a file was imported or required from a library. */
+function createLibraryNames(
+  db: CodemapDatabase,
+  { importsByFile, symbolsById }: BindingIndexContext,
+) {
+  const isLibraryImport = createLibraryImportCheck(db);
+  const known = new Map<string, boolean>();
+  const filesWithRequire = new Map<string, boolean>();
+  const anyRequire = db.query(
+    "SELECT 1 FROM imports WHERE file_path = ? AND kind = 'require' LIMIT 1",
+  );
+  const requiresOf = db.query<{
+    file_path: string;
+    source: string;
+    resolved_path: string | null;
+  }>(
+    `SELECT i.file_path, i.source, i.resolved_path
+     FROM symbols s
+     JOIN imports i ON i.file_path = s.file_path AND i.kind = 'require'
+       AND i.line_number BETWEEN s.line_start AND s.line_end
+     WHERE s.id = ? AND s.kind IN ('const', 'let', 'var')`,
+  );
+
+  function hasRequire(filePath: string): boolean {
+    let found = filesWithRequire.get(filePath);
+    if (found === undefined) {
+      found = anyRequire.get(filePath) != null;
+      filesWithRequire.set(filePath, found);
+    }
+    return found;
+  }
+
+  function isLibrary(filePath: string, name: string, id: number | null) {
+    if (id === null) {
+      const imported = importsByFile.get(filePath)?.get(name);
+      return (
+        imported !== undefined &&
+        isLibraryImport({
+          file_path: filePath,
+          source: imported.source,
+          resolved_path: imported.resolved_path ?? null,
+        })
+      );
+    }
+    if (symbolsById(id)?.file_path !== filePath) return false;
+    const rows = requiresOf.all(id);
+    return rows.length > 0 && rows.every(isLibraryImport);
+  }
+
+  return (
+    filePath: string,
+    name: string,
+    id: number | null | undefined,
+  ): boolean => {
+    if (id != null && !hasRequire(filePath)) return false;
+    const key = `${filePath}\0${name}\0${id}`;
+    let found = known.get(key);
+    if (found === undefined) {
+      found = isLibrary(filePath, name, id ?? null);
+      known.set(key, found);
+    }
+    return found;
+  };
+}
+
 function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
@@ -249,6 +317,7 @@ function resolveOneCall(
   scopeLookup: CallScopeLookup,
   classMembers: ClassMembers,
   moduleNames: ModuleNames,
+  isLibraryName: LibraryNames,
   write: (symbolId: number | null, kind: string) => void,
 ): { resolved: boolean; queue: boolean } {
   if (call.is_method_call) {
@@ -351,7 +420,12 @@ function resolveOneCall(
   }
 
   if (isCallResolved(result)) {
-    write(result.resolved_symbol_id, result.resolution_kind);
+    write(
+      result.resolved_symbol_id,
+      isLibraryName(call.file_path, bindingName, result.resolved_symbol_id)
+        ? "library"
+        : result.resolution_kind,
+    );
     return { resolved: true, queue: false };
   }
 
@@ -435,6 +509,7 @@ function resolveCallsInTransaction(
   const scopeLookup = new CallScopeLookup(db);
   const classMembers = createClassMembers(db);
   const moduleNames = loadModuleNames(db, filePaths);
+  const isLibraryName = createLibraryNames(db, ctx);
   for (const call of calls) {
     let symbolId: number | null = null;
     let kind: string | null = null;
@@ -445,6 +520,7 @@ function resolveCallsInTransaction(
       scopeLookup,
       classMembers,
       moduleNames,
+      isLibraryName,
       (id, resolutionKind) => {
         symbolId = id;
         kind = resolutionKind;

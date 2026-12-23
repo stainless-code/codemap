@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
 import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
+import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
 
 /**
  * Import resolution coverage — how much of the dependency graph the index
@@ -92,20 +93,10 @@ export function computeResolutionCoverage(
   db: CodemapDatabase,
   opts: ResolutionCoverageContext = {},
 ): ResolutionCoverage {
-  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
-  const tsconfigPath =
-    opts.tsconfigPath === undefined
-      ? optionalRuntimeTsconfig()
-      : opts.tsconfigPath;
-  const packageName = root === null ? null : readPackageName(root);
-  const tsconfigs = createTsconfigReader(tsconfigPath);
+  const isExternal = createExternalImportCheck(opts);
 
   const rows = db
-    .query<
-      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & {
-        indexed: number;
-      }
-    >(
+    .query<ImportTarget & { indexed: number }>(
       `SELECT i.file_path AS file_path, i.source AS source,
               i.resolved_path AS resolved_path,
               CASE WHEN f.path IS NULL THEN 0 ELSE 1 END AS indexed
@@ -122,31 +113,17 @@ export function computeResolutionCoverage(
   const notIndexedBySpecifier = new Map<string, number>();
 
   for (const row of rows) {
-    if (row.resolved_path !== null) {
-      if (isDependencyInstallPath(row.resolved_path)) {
-        external++;
-      } else if (row.indexed === 1) {
-        resolved++;
-      } else {
-        notIndexed++;
-        increment(notIndexedBySpecifier, row.source);
-      }
-      continue;
-    }
-    const isExternal =
-      root !== null && isStylesheet(row.file_path)
-        ? isExternalCssImport(row.source, join(root, row.file_path))
-        : isExternalImportSpecifier(row.source, {
-            packageName,
-            isAlias: (source) =>
-              tsconfigs.isAlias(join(root ?? "", row.file_path), source),
-          });
-    if (isExternal) {
+    if (isExternal(row)) {
       external++;
-      continue;
+    } else if (row.resolved_path === null) {
+      unresolved++;
+      increment(unresolvedBySpecifier, row.source);
+    } else if (row.indexed === 1) {
+      resolved++;
+    } else {
+      notIndexed++;
+      increment(notIndexedBySpecifier, row.source);
     }
-    unresolved++;
-    increment(unresolvedBySpecifier, row.source);
   }
 
   const local = resolved + unresolved + notIndexed;
@@ -163,6 +140,67 @@ export function computeResolutionCoverage(
     top_unresolved: topCounts(unresolvedBySpecifier),
     top_not_indexed: topCounts(notIndexedBySpecifier),
   };
+}
+
+type ImportTarget = Pick<ImportRow, "file_path" | "source" | "resolved_path">;
+
+/** Tells whether an import counts as external, by the rules above. */
+function createExternalImportCheck(
+  opts: ResolutionCoverageContext,
+): (row: ImportTarget) => boolean {
+  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
+  const tsconfigPath =
+    opts.tsconfigPath === undefined
+      ? optionalRuntimeTsconfig()
+      : opts.tsconfigPath;
+  const packageName = root === null ? null : readPackageName(root);
+  const tsconfigs = createTsconfigReader(tsconfigPath);
+
+  return ({ file_path, source, resolved_path }) => {
+    if (resolved_path !== null) return isDependencyInstallPath(resolved_path);
+    return root !== null && isStylesheet(file_path)
+      ? isExternalCssImport(source, join(root, file_path))
+      : isExternalImportSpecifier(source, {
+          packageName,
+          isAlias: (specifier) =>
+            tsconfigs.isAlias(join(root ?? "", file_path), specifier),
+        });
+  };
+}
+
+/**
+ * Tells whether an import surely leads to a library: it is external, and no
+ * package of the project has that name. An own package that isn't installed
+ * looks like a library otherwise.
+ */
+export function createLibraryImportCheck(
+  db: CodemapDatabase,
+  opts: ResolutionCoverageContext = {},
+): (row: ImportTarget) => boolean {
+  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
+  const isExternal = createExternalImportCheck(opts);
+  let ownNames: ReadonlySet<string> | undefined;
+  return (row) => {
+    if (!isExternal(row)) return false;
+    ownNames ??= root === null ? new Set() : ownPackageNames(db, root);
+    return !ownNames.has(packageNameOfSpecifier(row.source));
+  };
+}
+
+/** Names of the packages that hold an indexed file. */
+function ownPackageNames(db: CodemapDatabase, root: string): Set<string> {
+  const { packagesAround } = createOwnPackages(root);
+  const folders = new Set(
+    db
+      .query<{ path: string }>("SELECT path FROM files")
+      .all()
+      .map(({ path }) => posix.dirname(path)),
+  );
+  return new Set(
+    [...folders].flatMap((folder) =>
+      packagesAround(folder).map(({ name }) => name),
+    ),
+  );
 }
 
 /** The most frequent specifiers, `count` desc then `specifier` asc. */

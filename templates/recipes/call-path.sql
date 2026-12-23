@@ -29,6 +29,21 @@ members(id) AS NOT MATERIALIZED (
       AND own.kind = 'method'
   WHERE s.kind IN ('method', 'getter', 'setter', 'property')
 ),
+-- Whether the project itself has something with the name "to". A parameter is no
+-- definition, and neither is a constant that holds a library's function.
+to_is_own(yes) AS MATERIALIZED (
+  SELECT EXISTS (
+    SELECT 1
+    FROM symbols s
+    JOIN params p ON s.name = p."to"
+    WHERE s.kind != 'param'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM calls c
+        WHERE c.callee_symbol_id = s.id AND c.callee_resolution_kind = 'library'
+      )
+  )
+),
 -- A node is one definition: its name, file and symbol. The symbol is 0 for a caller
 -- that has none, such as a file's top level. A NULL file stands for every
 -- definition of the name, which only "to" can.
@@ -36,7 +51,7 @@ members(id) AS NOT MATERIALIZED (
 -- of an object that the caller creates. An unresolved call leads to each definition
 -- in its own file. From other files it counts only when no second file defines the
 -- name, or when it is an import the index can't follow, and never when the
--- definition is a member.
+-- definition is a member. A name imported from a library leads to no definition.
 -- Each arm looks its calls up by index, so that thousands of files with one name
 -- don't each read all the calls of that name. For the same reason the calls from
 -- other files are followed once per name, from a row whose file is ''.
@@ -57,6 +72,10 @@ call_walk(node, file, symbol, hops_left) AS (
   WHERE cw.file IS NULL
     AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = cw.node)
+    AND (
+      c.callee_resolution_kind IS NOT 'library'
+      OR NOT (SELECT yes FROM to_is_own)
+    )
     AND cw.hops_left + 1 < p.max_depth
     -- Only a direct self-call counts as a path from a symbol to itself.
     AND p."from" != p."to"
@@ -95,6 +114,7 @@ call_walk(node, file, symbol, hops_left) AS (
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE (c.provenance IS NULL OR c.provenance = 'ast')
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND c.callee_resolution_kind IS NOT 'library'
     AND cw.hops_left + 1 < p.max_depth
   UNION
   SELECT cw.node, '', 0, cw.hops_left
@@ -112,6 +132,7 @@ call_walk(node, file, symbol, hops_left) AS (
   WHERE cw.file = ''
     AND (c.provenance IS NULL OR c.provenance = 'ast')
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND c.callee_resolution_kind IS NOT 'library'
     AND cw.hops_left + 1 < p.max_depth
     AND (
       (
@@ -153,6 +174,10 @@ call_step(
   WHERE n.file IS NULL
     AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = n.node)
+    AND (
+      c.callee_resolution_kind IS NOT 'library'
+      OR NOT (SELECT yes FROM to_is_own)
+    )
   UNION ALL
   SELECT
     c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
@@ -180,6 +205,7 @@ call_step(
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE (c.provenance IS NULL OR c.provenance = 'ast')
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND c.callee_resolution_kind IS NOT 'library'
   UNION ALL
   SELECT
     c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
@@ -189,6 +215,7 @@ call_step(
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE (c.provenance IS NULL OR c.provenance = 'ast')
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
+    AND c.callee_resolution_kind IS NOT 'library'
     AND (
       (
         c.callee_symbol_id IS NULL
@@ -229,7 +256,7 @@ call_route(hop, call_id, node, file, symbol, hops_left) AS (
           WHEN r.kind IN ('function', 'class') THEN r.file_path = c.file_path
           ELSE c.callee_symbol_id IS NOT NULL
             OR COALESCE(c.callee_resolution_kind, '')
-              NOT IN ('imported', 're-exported')
+              NOT IN ('imported', 're-exported', 'library')
         END
       )
     ORDER BY s.hops_left ASC, s.callee ASC, s.file ASC, s.id ASC
