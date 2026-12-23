@@ -532,8 +532,14 @@
     },
     {
       "id": "deprecated-symbols",
-      "prompt": "Which symbols are flagged @deprecated in JSDoc?",
+      "prompt": "Which deprecated things are still used, and how much?",
       "recipe": "deprecated-symbols"
+    },
+    {
+      "id": "deprecated-symbols-places",
+      "prompt": "Every place a deprecated thing is used",
+      "recipe": "deprecated-symbols",
+      "params": { "places": true }
     },
     {
       "id": "visibility-tags",
@@ -613,11 +619,6 @@
       "recipe": "components-by-hooks"
     },
     {
-      "id": "components-touching-deprecated",
-      "prompt": "Components calling or hooking @deprecated symbols",
-      "recipe": "components-touching-deprecated"
-    },
-    {
       "id": "files-largest",
       "prompt": "Largest indexed files by line_count",
       "recipe": "files-largest"
@@ -658,11 +659,6 @@
       "prompt": "Cyclomatic complexity >= 5 and coverage at most 50 %, whatever the score.",
       "recipe": "high-crap-score",
       "params": { "min_crap": 0, "min_complexity": 5, "max_coverage": 50 }
-    },
-    {
-      "id": "text-in-deprecated-functions",
-      "prompt": "FTS TODO/FIXME/HACK in @deprecated functions with low coverage (requires fts5)",
-      "recipe": "text-in-deprecated-functions"
     },
     {
       "id": "markers-by-kind",

@@ -1162,7 +1162,9 @@
         "name": "draw",
         "type": "() => void",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 1
       }
     ],
     "typeHeritage": [
@@ -1763,7 +1765,9 @@
         "name": 1,
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 1
       },
       {
         "file_path": "__edge__/numeric-type-key.ts",
@@ -1771,7 +1775,9 @@
         "name": "named",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 1
       }
     ],
     "typeHeritage": [],
@@ -1892,7 +1898,9 @@
         "name": "call",
         "type": "(...) => void",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 2
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1900,7 +1908,9 @@
         "name": "after",
         "type": "(value, ...) => void",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 3
       },
       {
         "file_path": "__edge__/rest-parameters.ts",
@@ -1908,7 +1918,9 @@
         "name": "f",
         "type": null,
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 6
       }
     ],
     "typeHeritage": [],
@@ -3343,7 +3355,9 @@
         "name": "baseUrl",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 6
       },
       {
         "file_path": "src/api/client.ts",
@@ -3351,7 +3365,9 @@
         "name": "timeout",
         "type": "number",
         "is_optional": 1,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 7
       },
       {
         "file_path": "src/api/client.ts",
@@ -3359,7 +3375,9 @@
         "name": "socketUrl",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 11
       },
       {
         "file_path": "src/api/client.ts",
@@ -3367,7 +3385,9 @@
         "name": "handshakeMs",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 12
       }
     ],
     "typeHeritage": [],
@@ -5573,7 +5593,9 @@
         "name": "quantity",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 6
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5581,7 +5603,9 @@
         "name": "unitPrice",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5589,7 +5613,9 @@
         "name": "id",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 11
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5597,7 +5623,9 @@
         "name": "status",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 12
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5605,7 +5633,9 @@
         "name": "lines",
         "type": "OrderLine[]",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 13
       }
     ],
     "typeHeritage": [],
@@ -9161,7 +9191,9 @@
         "name": "label",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 2
       }
     ],
     "typeHeritage": [],
@@ -12074,7 +12106,9 @@
         "name": "id",
         "type": "number",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 5
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -12082,7 +12116,9 @@
         "name": "title",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 1
+        "is_readonly": 1,
+        "doc_comment": null,
+        "line_start": 6
       }
     ],
     "typeHeritage": [],
@@ -19190,7 +19226,9 @@
         "name": "imported",
         "type": null,
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 4
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -19198,7 +19236,9 @@
         "name": "q",
         "type": "boolean",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 9
       }
     ],
     "typeHeritage": [
@@ -19612,7 +19652,9 @@
         "name": "species",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 2
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19620,7 +19662,9 @@
         "name": "warmBlooded",
         "type": "boolean",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 6
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19628,7 +19672,9 @@
         "name": "name",
         "type": "string",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 10
       }
     ],
     "typeHeritage": [
@@ -19991,7 +20037,9 @@
         "name": "unrelated",
         "type": "boolean",
         "is_optional": 0,
-        "is_readonly": 0
+        "is_readonly": 0,
+        "doc_comment": null,
+        "line_start": 2
       }
     ],
     "typeHeritage": [],

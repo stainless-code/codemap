@@ -185,18 +185,15 @@ describe("every call has its own row", () => {
   );
 
   it(
-    "counts callers, not calls",
+    "counts callers in impact, and each use of a deprecated function",
     () => {
       const up = JSON.parse(
         codemap("impact", "save", "--direction", "up", "--json"),
       ) as ImpactResult;
       expect(up.matches.map((m) => m.name)).toEqual(["main"]);
 
-      const [deprecated] = recipe<{ evidence_json: string }>(
-        "deprecated-symbols",
-      );
-      expect(JSON.parse(deprecated!.evidence_json)).toEqual([
-        { kind: "caller", name: "main", file_path: "app.ts", line_start: 6 },
+      expect(recipe("deprecated-symbols")).toMatchObject([
+        { name: "old", uses: 4, files: 1, first_use: "app.ts:6" },
       ]);
 
       // main: save, old; run: this.insertImages, console.log; chain: 12.

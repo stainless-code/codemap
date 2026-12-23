@@ -2,7 +2,7 @@
 
 > **Status:** open · ships after [`c9-plugin-layer.md`](./c9-plugin-layer.md) (C.9) in the impact-vs-cadence sequence — not a hard block; diagnostics on existing recipes work without entry-point hints, but landing C.9 first reduces false positives on framework files.
 >
-> **Motivator:** humans-in-IDEs surface for codemap's recipe outputs. Diagnostics-as-squigglies for `untested-and-dead`, `components-touching-deprecated`, `rule-violations`, `unimported-exports`, `high-crap-score`, `deprecated-symbols` callers. Hover provider over `symbols.signature` + `doc_comment` + `complexity` + caller-count fills a gap `tsserver` doesn't (codemap-unique metadata, not types). Code lens for fan-in / complexity / coverage. Code actions hooked to `recipe.actions` template.
+> **Motivator:** humans-in-IDEs surface for codemap's recipe outputs. Diagnostics-as-squigglies for `untested-and-dead`, `rule-violations`, `unimported-exports`, `high-crap-score`, `deprecated-symbols` uses (`places=true`). Hover provider over `symbols.signature` + `doc_comment` + `complexity` + caller-count fills a gap `tsserver` doesn't (codemap-unique metadata, not types). Code lens for fan-in / complexity / coverage. Code actions hooked to `recipe.actions` template.
 >
 > **Tier:** XL effort. Two paired components: `codemap-lsp` server + `codemap-vscode` extension. Server alone is incomplete — extension is required to consume the custom `codemap/analysisComplete` notification + render status bar / tree views.
 >
@@ -102,7 +102,7 @@ Each gets a "Resolution" subsection below as it crystallises (mirrors c9-plugin-
 - **Q1 — Repo structure (flat vs monorepo).** Add `lsp/` + `editors/vscode/` to current flat layout (no workspaces; Option 1)? Convert to monorepo first (`packages/codemap` + `packages/codemap-lsp` + `packages/codemap-vscode`; Option 2)? Combine convert + (d) impl in one PR (Option 3)? Trade-offs in [§ Repo-structure tradeoffs](#repo-structure-tradeoffs) below.
 - **Q2 — LSP server framework.** `vscode-languageserver` (Microsoft official, well-documented)? `vscode-jsonrpc` (lower-level, more control)? Custom over stdio? Bias toward `vscode-languageserver` for compatibility.
 - **Q3 — Extension-to-server transport.** Stdio (LSP convention)? Or skip LSP entirely and have extension call codemap MCP/HTTP directly? **L.1 already locks LSP shape**, so this is "stdio vs IPC" not "LSP yes/no" — bias toward stdio.
-- **Q4 — Which recipes become diagnostics in v1.** Candidate list: `untested-and-dead`, `unimported-exports`, `components-touching-deprecated`, `rule-violations`, `high-crap-score`, `deprecated-symbols` callers (need the call-site row from `calls`, not the symbol row from `symbols`). Ship all 6 in v1 or start narrow?
+- **Q4 — Which recipes become diagnostics in v1.** Candidate list: `untested-and-dead`, `unimported-exports`, `rule-violations`, `high-crap-score`, `deprecated-symbols` with `places=true`. Ship all 5 in v1 or start narrow?
 - **Q5 — Diagnostic severity mapping.** `Error` for `rule-violations`? `Warning` for `untested-and-dead` / `unimported-exports`? `Information` for `high-crap-score` / `deprecated-symbols` callers? Per-recipe configurable via `initializationOptions`?
 - **Q6 — Hover provider scope.** Hover on every indexed symbol with `signature` + `doc_comment` + `complexity` + caller-count? Or only on symbols that have at least one of those (avoid noise on plain locals)? Coverage % when available?
 - **Q7 — Code lens scope.** Fan-in count above functions? Complexity? Coverage? All three? Lens ON/OFF per kind via settings?

@@ -144,14 +144,12 @@ The next name adds its files to the same index. The first recipe that needs the 
 
 | Id                              | Outcome                                                                              |
 | ------------------------------- | ------------------------------------------------------------------------------------ |
-| `deprecated-symbols`            | Symbols with `@deprecated` JSDoc (`reason` / `evidence_json` on rows)                |
+| `deprecated-symbols`            | What is `@deprecated`, how much it is still used and where (`places=true`)          |
 | `unimported-exports`            | Exports that nothing imports, also not lazily; `used_in_file` tells if only `export` is extra |
 | `rule-violations`               | Imports and calls that break a `boundaries` or `rules` entry of the config, with line and message |
 | `untested-and-dead`             | Exported functions without callers or coverage, with a `confidence`                  |
 | `stale-imports`                 | One edit row per import line with unused specifiers removed (structural; not a formatter) |
 | `unused-type-members`           | Exported type members never directly imported                                        |
-| `components-touching-deprecated` | Components that hook or call `@deprecated` symbols                             |
-| `text-in-deprecated-functions`  | `@deprecated` functions in files with TODO/FIXME/HACK and low coverage               |
 | `find-side-effect-files`        | Files with module-level side effects (`has_side_effects = 1`)                        |
 | `find-side-effect-imports`      | Side-effect-only imports (`import "./mod"` with no bindings)                         |
 

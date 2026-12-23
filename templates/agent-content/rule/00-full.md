@@ -20,7 +20,7 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Row count:** no cap; add `LIMIT` and `ORDER BY` when you need bounded output. On failure, stdout is `{"error": "..."}` and the process exits 1.
 
-**Evidence columns:** Some recipe rows (e.g. `rule-violations`, `deprecated-symbols`, `unimported-exports`) add **`reason`** and **`evidence_json`** — factual detection path for agents, not pass/fail verdicts (`unimported-exports` includes `unresolved_import_blind_spot` when unresolved imports name the export).
+**Evidence columns:** Some recipe rows (e.g. `rule-violations`, `unimported-exports`) add **`reason`** and **`evidence_json`** — factual detection path for agents, not pass/fail verdicts (`unimported-exports` includes `unresolved_import_blind_spot` when unresolved imports name the export).
 
 **Coverage columns:** `high-crap-score` rows add **`coverage_source`** (`measured` \| `estimated`) and **`effective_coverage_pct`** — measured when `ingest-coverage` has a symbol row; else graph tiers 85/40/0% from test reachability (heuristic, not execution).
 
@@ -66,7 +66,7 @@ If the question matches any of these, use the index instead of grepping:
 | "What's structurally dead AND untested?"                     | `--recipe untested-and-dead`                                                                                                                              |
 | "Worst-covered exported functions"                           | `--recipe worst-covered-exports`                                                                                                                          |
 | "Which exports has nobody imported?"                         | `--recipe unimported-exports`                                                                                                                             |
-| "Which components touch deprecated APIs?"                    | `--recipe components-touching-deprecated`                                                                                                                 |
+| "Which deprecated things are still used, and where?"         | `--recipe deprecated-symbols` (`--params places=true` for every use)                                                                                      |
 | "What's risky to refactor right now?"                        | `--recipe refactor-risk-ranking`                                                                                                                          |
 | "What's high-complexity AND undertested?"                    | `--recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (estimated without `ingest-coverage`)                                    |
 | "Complex + undertested without coverage ingest?"             | `--recipe high-crap-score` (graph-estimated tiers; `coverage_source: estimated`; gives an order only)                                                     |

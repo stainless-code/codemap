@@ -453,6 +453,8 @@ Bundled recipes: `unresolved-call-sites`, `call-resolution-stats`.
 | type        | TEXT       | Type annotation string (e.g. `string`, `(key) => number`) |
 | is_optional | INTEGER    | 1 if `?` modifier present                                 |
 | is_readonly | INTEGER    | 1 if `readonly` modifier present                          |
+| doc_comment | TEXT       | The member's doc comment                                  |
+| line_start  | INTEGER    | Line the member starts on                                 |
 
 ### `type_heritage` — Class/interface extends and implements edges (`STRICT`)
 
@@ -848,7 +850,7 @@ Always created (near-zero space when empty); populated by the indexer only when 
 | file_path | TEXT UNINDEXED | Project-relative path; matches `files.path`                                |
 | content   | TEXT           | Verbatim file source — UTF-8 text, no normalisation beyond the tokeniser's |
 
-CLI: `codemap --with-fts --full` enables; toggle change auto-detects and forces a full rebuild. Stderr telemetry `[fts5] source_fts populated: <N> files / <X> KB` on first populate. Bundled recipe `text-in-deprecated-functions` demonstrates the FTS5 ⨯ `symbols` ⨯ `coverage` JOIN.
+CLI: `codemap --with-fts --full` enables; toggle change auto-detects and forces a full rebuild. Stderr telemetry `[fts5] source_fts populated: <N> files / <X> KB` on first populate.
 
 ### `query_baselines` — Saved query result snapshots (user data) (`STRICT`)
 
@@ -1018,7 +1020,7 @@ Uses the Rust-based `oxc-parser` via NAPI bindings to parse TypeScript/TSX/JS/JS
 - **JSDoc visibility**: A line-leading `@public` / `@private` / `@internal` / `@alpha` / `@beta` tag is parsed once at extract time and stored in the `symbols.visibility` column — `WHERE visibility = 'beta'` becomes a structured query instead of a `LIKE '%@beta%'` regex. Backticked references inside prose (`@public` mentioned in a paragraph) intentionally don't match — the regex anchors on line-start. Helper: `extractVisibility(doc)` exported from `parser.ts`
 - **Enum members**: String and numeric values for each member, stored as JSON in the `members` column (e.g. `[{"name":"Active","value":"active"}]`)
 - **Const values**: Literal values (`string`, `number`, `boolean`, `null`, `as const`, simple template literals) stored in the `value` column
-- **Type members**: Properties and method signatures of interfaces and object-literal type aliases, stored in the `type_members` table
+- **Type members**: Properties and method signatures of interfaces and object-literal type aliases (also the object literals of an intersection), with their doc comments, stored in the `type_members` table
 - **Call graph**: Module- and function-scoped call edges stored in the `calls` table, one row per call. Captures `obj.method()`, `this.method()` and calls on a result such as `get().then()`
 - **Symbol nesting**: `parent_name` column tracks scope (nested functions → parent function, class members → class name)
 - **Imports**: All `import` statements with specifiers, source paths, and type-only flags

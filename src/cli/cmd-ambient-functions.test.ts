@@ -279,7 +279,6 @@ export function real() {}
     for (const recipe of [
       "untested-and-dead",
       "worst-covered-exports",
-      "text-in-deprecated-functions",
       "refactor-risk-ranking",
     ]) {
       const rows = JSON.parse(

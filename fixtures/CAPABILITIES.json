@@ -227,11 +227,7 @@
       "id": "fts5",
       "description": "source_fts when fts5 enabled in config",
       "fixtureFiles": [".codemap/config.json"],
-      "goldenScenarios": [
-        "source-fts-row-count",
-        "meta-fts5-enabled",
-        "text-in-deprecated-functions"
-      ]
+      "goldenScenarios": ["source-fts-row-count", "meta-fts5-enabled"]
     },
     {
       "id": "tests.affected",

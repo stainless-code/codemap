@@ -27,7 +27,7 @@ import type {
   VisitorObject,
 } from "oxc-parser";
 
-import type { SymbolRow, TypeMemberRow } from "../db";
+import type { SymbolRow } from "../db";
 import { isComponentCandidate } from "./components";
 import { recordClassHeritage, recordInterfaceHeritage } from "./heritage";
 import { buildJsDocIndex, findJsDoc } from "./jsdoc";
@@ -139,7 +139,6 @@ function registerSymbolHandlers(
     exportedNames,
     defaultExportedNames,
     symbols,
-    typeMembers,
     scopes,
     complexity,
     componentDetector,
@@ -493,13 +492,12 @@ function registerSymbolHandlers(
         ...nameTokenColumns(node.id, lineStart, lineMap),
         scope_local_id: scopes.currentLocalId(),
       });
-      if (node.typeAnnotation?.type === "TSTypeLiteral") {
-        extractObjectMembers(
-          node.typeAnnotation.members,
-          relPath,
-          name,
-          typeMembers,
-        );
+      const body = node.typeAnnotation;
+      const parts = body?.type === "TSIntersectionType" ? body.types : [body];
+      for (const part of parts) {
+        if (part?.type === "TSTypeLiteral") {
+          extractObjectMembers(part.members, name, ctx, jsDocComments);
+        }
       }
     },
 
@@ -545,7 +543,7 @@ function registerSymbolHandlers(
         scope_local_id: scopes.currentLocalId(),
       };
       symbols.push(child);
-      extractObjectMembers(node.body?.body, relPath, name, typeMembers);
+      extractObjectMembers(node.body?.body, name, ctx, jsDocComments);
       recordInterfaceHeritage(ctx, child, node);
     },
 
@@ -955,11 +953,12 @@ function classFieldRow(
 // full callable shape into `type`.
 function extractObjectMembers(
   members: TSSignature[] | undefined,
-  filePath: string,
   symbolName: string,
-  out: TypeMemberRow[],
+  ctx: ExtractContext,
+  jsDocComments: JsDocEntry[],
 ) {
   if (!members?.length) return;
+  const { relPath, source, lineMap, typeMembers } = ctx;
   for (const m of members) {
     if (m.type !== "TSMethodSignature" && m.type !== "TSPropertySignature")
       continue;
@@ -985,13 +984,15 @@ function extractObjectMembers(
       const ta = m.typeAnnotation?.typeAnnotation;
       if (ta) type = stringifyTypeNode(ta);
     }
-    out.push({
-      file_path: filePath,
+    typeMembers.push({
+      file_path: relPath,
       symbol_name: symbolName,
       name: name as string,
       type,
       is_optional: m.optional ? 1 : 0,
       is_readonly: m.readonly ? 1 : 0,
+      doc_comment: findJsDoc(jsDocComments, m.start, source),
+      line_start: offsetToLine(lineMap, m.start),
     });
   }
 }

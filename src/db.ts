@@ -448,7 +448,9 @@ export function createTables(db: CodemapDatabase) {
       name TEXT NOT NULL,
       type TEXT,
       is_optional INTEGER NOT NULL DEFAULT 0,
-      is_readonly INTEGER NOT NULL DEFAULT 0
+      is_readonly INTEGER NOT NULL DEFAULT 0,
+      doc_comment TEXT,
+      line_start INTEGER NOT NULL
     ) STRICT;
 
     -- Class/interface extends + implements edges (one row per base).
@@ -2936,6 +2938,8 @@ export interface TypeMemberRow {
   type: string | null;
   is_optional: number;
   is_readonly: number;
+  doc_comment: string | null;
+  line_start: number;
 }
 
 export function insertTypeMembers(
@@ -2945,8 +2949,8 @@ export function insertTypeMembers(
   batchInsert(
     db,
     members,
-    "INSERT INTO type_members (file_path, symbol_name, name, type, is_optional, is_readonly)",
-    "(?,?,?,?,?,?)",
+    "INSERT INTO type_members (file_path, symbol_name, name, type, is_optional, is_readonly, doc_comment, line_start)",
+    "(?,?,?,?,?,?,?,?)",
     (m, v) =>
       v.push(
         m.file_path,
@@ -2955,6 +2959,8 @@ export function insertTypeMembers(
         m.type,
         m.is_optional,
         m.is_readonly,
+        m.doc_comment,
+        m.line_start,
       ),
   );
 }
