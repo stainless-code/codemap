@@ -78,6 +78,13 @@ export function local() { return isEmpty([]); }`,
 export function outer() { return next(""); }`,
       "store.ts": `import { log } from "./log";
 export function makeStore() { return { save() { log(1); } }; }`,
+      "foo-class.ts": `export class Foo { run() {} }
+export function makeFoo() { return new Foo(); }`,
+      "foo-user.ts": `import { Foo } from "./foo-class";
+export const user = new Foo();`,
+      "foo-function.ts": `export function Foo() { return leaf(); }
+export function leaf() { return 1; }
+export function callsFoo() { return Foo(); }`,
       "hub.ts": "export function hub() {}",
       "wide.ts": `export function wide(${Array.from({ length: 99 }, (_, i) => `option${i}?: string`).join(", ")}) { return 1; }
 export function callsWide() { wide(); }`,
@@ -113,6 +120,21 @@ export function callsWide() { wide(); }`,
     expect(callsIn(ask("node", ...only).neighborhood)).toEqual(
       callsIn(impact(...only, "--depth", "1")),
     );
+  });
+
+  it("node follows only definitions of the asked kind", () => {
+    const { center, neighborhood } = ask("node", "Foo", "--kind", "function");
+    expect(center.matches).toHaveLength(1);
+    expect(neighborhood.map(({ edge, name }) => `${edge} ${name}`)).toEqual([
+      "called_by callsFoo",
+      "calls leaf",
+    ]);
+    expect(neighborhood).toEqual(
+      ask("node", "Foo", "--in", "src/foo-function.ts").neighborhood,
+    );
+    const none = ask("node", "Foo", "--kind", "interface");
+    expect(none).toMatchObject({ neighborhood: [], truncated: false });
+    expect(none.center.matches).toEqual([]);
   });
 
   it("show the definition of a caller, and none for the top level", () => {

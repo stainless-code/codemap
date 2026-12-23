@@ -386,14 +386,30 @@ interface Neighbourhood {
 
 function findNeighbourhood(
   db: CodemapDatabase,
-  opts: { name: string; depth: number; inPath?: string | undefined },
+  opts: {
+    name: string;
+    depth: number;
+    inPath?: string | undefined;
+    /** Only the definitions in these files. */
+    files?: readonly string[] | undefined;
+  },
 ): Neighbourhood {
+  if (opts.files?.length === 0) {
+    return {
+      calls: [],
+      files: [],
+      fileCount: 0,
+      isOpen: false,
+      warning: undefined,
+    };
+  }
   const { matches, summary, target, warning } = findWalkedImpact(db, {
     target: opts.name,
     via: "calls",
     depth: opts.depth,
     limit: MAX_WALKED_NODES,
     inPath: opts.inPath,
+    files: opts.files,
   });
   const definitions = new Map(
     db
@@ -670,7 +686,15 @@ export function composeNodeResult(opts: {
       const center = cutCenter(buildShowResult(matches), budget / 4);
       const { calls, files, fileCount, isOpen, warning } = findNeighbourhood(
         db,
-        { name: opts.name, depth: 1, inPath: opts.inPath },
+        {
+          name: opts.name,
+          depth: 1,
+          inPath: opts.inPath,
+          files:
+            opts.kind === undefined
+              ? undefined
+              : [...new Set(matches.map(({ file_path }) => file_path))],
+        },
       );
       const listed = takeWithinBudget(
         [...calls, ...files],
