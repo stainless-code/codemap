@@ -756,20 +756,20 @@ Every `console.*` call, `debugger` statement, `throw` statement, and `process.en
 
 Per-block extraction with skip/only/todo flags + framework detection from imports.
 
-| Column          | Type       | Description                                                                                |
-| --------------- | ---------- | ------------------------------------------------------------------------------------------ |
-| id              | INTEGER PK | Auto-increment row id                                                                      |
-| file_path       | TEXT FK    | Containing file                                                                            |
-| name            | TEXT       | Title; its source text when not a string (then only listed next to a function argument)    |
-| kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                           |
-| line_start      | INTEGER    | 1-based                                                                                    |
-| line_end        | INTEGER    | 1-based                                                                                    |
-| parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                     |
-| is_skipped      | INTEGER    | 1 for `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`                                       |
-| is_only         | INTEGER    | 1 for `.only` modifier                                                                     |
-| is_todo         | INTEGER    | 1 for `.todo` modifier                                                                     |
-| is_conditional  | INTEGER    | 1 for `.skipIf` / `.runIf`: the condition decides whether it runs                          |
-| framework       | TEXT       | `vitest` / `jest` / `bun-test` / `node-test` / `mocha` / `unknown` (detected from imports) |
+| Column          | Type       | Description                                                                                  |
+| --------------- | ---------- | -------------------------------------------------------------------------------------------- |
+| id              | INTEGER PK | Auto-increment row id                                                                        |
+| file_path       | TEXT FK    | Containing file                                                                              |
+| name            | TEXT       | Title; its source text when not a string (then only in a test file, by function or modifier) |
+| kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                             |
+| line_start      | INTEGER    | 1-based                                                                                      |
+| line_end        | INTEGER    | 1-based                                                                                      |
+| parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                       |
+| is_skipped      | INTEGER    | 1 for `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`                                         |
+| is_only         | INTEGER    | 1 for `.only` modifier                                                                       |
+| is_todo         | INTEGER    | 1 for `.todo` modifier                                                                       |
+| is_conditional  | INTEGER    | 1 for `.skipIf` / `.runIf`: the condition decides whether it runs                            |
+| framework       | TEXT       | `vitest` / `jest` / `bun-test` / `node-test` / `mocha` / `unknown` (detected from imports)   |
 
 ### `css_variables` — CSS custom properties (design tokens) (`STRICT`)
 

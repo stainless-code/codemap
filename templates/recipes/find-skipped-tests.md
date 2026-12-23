@@ -15,7 +15,7 @@ Skipped, focused, and todo test declarations when checking which tests will run.
 - `todo`: `.todo`.
 - `conditional`: `.skipIf(…)` or `.runIf(…)`. The test runs or not, depending on the condition.
 
-The modifier can sit anywhere in the chain (`test.describe.skip`, `it.concurrent.skip`, `it.skip.each(…)`). A title that isn't a string is shown as its source text.
+The modifier can sit anywhere in the chain (`test.describe.skip`, `it.concurrent.skip`, `it.skip.each(…)`). A title that isn't a string is listed only in a test file (by its name or folder, or because it imports a test framework), and shown as its source text.
 
 ```bash
 codemap query --recipe find-skipped-tests

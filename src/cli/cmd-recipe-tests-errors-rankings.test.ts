@@ -109,25 +109,70 @@ test.beforeEach("hook", () => {});
     ]);
   });
 
-  it("records a test with a computed title, but not other calls of the same name", () => {
+  it("records a computed title only where the file is clearly a test", () => {
+    const computed = `const cases = [{ name: "one" }];
+for (const c of cases) it(c.name, () => {});
+`;
     write({
-      "src/a.test.ts": `import { describe, it } from "vitest";
-const cases = [{ name: "one" }];
-describe("table", () => {
-  for (const c of cases) it(c.name, () => {});
-});
+      "src/a.test.ts": computed,
+      "src/b_spec.ts": computed,
+      "src/c.e2e.ts": computed,
+      "src/__tests__/d.ts": computed,
+      "tests/e.ts": computed,
+      "src/imports-vitest.ts": `import { it } from "vitest";\n${computed}`,
+      "src/imports-playwright.ts": `import { test } from "@playwright/test";
+const title = () => "one";
+test(title(), () => {});
 `,
-      "src/router.ts": `export function route(test: (a: string, b: string) => void, context: any, key: string) {
+      "src/router.ts": `export function route(test: any, context: any, key: string) {
   test(key, key);
-  context(key, { key });
+  context(key, () => {});
+  test.skip(key);
+  test(key, function () {});
 }
 `,
     });
     codemap("--full");
 
-    expect(
-      pick(recipe("tests-by-file"), "file_path", "describes", "tests"),
-    ).toEqual([["src/a.test.ts", 1, 1]]);
+    expect(pick(recipe("tests-by-file"), "file_path").flat().sort()).toEqual([
+      "src/__tests__/d.ts",
+      "src/a.test.ts",
+      "src/b_spec.ts",
+      "src/c.e2e.ts",
+      "src/imports-playwright.ts",
+      "src/imports-vitest.ts",
+      "tests/e.ts",
+    ]);
+  });
+
+  it("takes a modifier as enough for a computed title in a test file", () => {
+    write({
+      "src/a.test.ts": `import { it, test } from "vitest";
+const TITLE = "shared title";
+const runCase = () => {};
+it.skip(TITLE, runCase);
+it.todo(TITLE);
+it.only(TITLE, runCase);
+test.skip(TITLE, runCase);
+test.todo(TITLE);
+test("runs", () => {
+  test.skip(TITLE === "", "not supported");
+  test.fixme(TITLE === "");
+  test.skip(true);
+});
+it(TITLE);
+it(TITLE, runCase);
+`,
+    });
+    codemap("--full");
+
+    expect(pick(recipe("find-skipped-tests"), "line_start", "status")).toEqual([
+      [6, "only"],
+      [4, "skipped"],
+      [7, "skipped"],
+      [5, "todo"],
+      [8, "todo"],
+    ]);
   });
 });
 

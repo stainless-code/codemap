@@ -9,7 +9,7 @@
  * describe with no imports is common in older codebases).
  */
 
-import type { Expression, VisitorObject } from "oxc-parser";
+import type { Argument, Expression, VisitorObject } from "oxc-parser";
 
 import { offsetToLine } from "./offsets";
 import type { ExtractContext, TierExtractor } from "./types";
@@ -117,11 +117,35 @@ function parseTestCallee(callee: Expression): TestCallee | null {
   };
 }
 
+const TEST_PATH =
+  /(?:^|\/)(?:__tests__|tests?|specs?|e2e)\/|(?:^|[/._-])(?:test|spec|e2e|cy)\.[cm]?[jt]sx?$/;
+
+/** A test by the file's name or folder, or by the framework it imports. */
+function isTestFile(ctx: ExtractContext, framework: Framework): boolean {
+  return (
+    TEST_PATH.test(ctx.relPath) ||
+    framework !== "unknown" ||
+    ctx.imports.some((imp) => imp.source === "@playwright/test")
+  );
+}
+
+function isFunction(arg: Argument): boolean {
+  return (
+    arg.type === "ArrowFunctionExpression" || arg.type === "FunctionExpression"
+  );
+}
+
 /**
- * A computed title counts only next to a function, so that `test(value)` and
- * Playwright's `test.skip(condition, reason)` are not read as declarations.
+ * A title that is not a string counts only in a test file, next to an inline
+ * function or a modifier such as `.skip`. Playwright's
+ * `test.skip(condition, reason)` inside a test body declares nothing.
  */
-function extractName(node: CallNode, source: string): string | null {
+function extractName(
+  node: CallNode,
+  source: string,
+  test: TestCallee,
+  inTestFile: boolean,
+): string | null {
   const [title, ...rest] = node.arguments;
   if (!title || title.type === "SpreadElement") return null;
   if (title.type === "Literal" && typeof title.value === "string") {
@@ -139,20 +163,25 @@ function extractName(node: CallNode, source: string): string | null {
     }
     return parts.join("");
   }
-  const declares = rest.some(
-    (arg) =>
-      arg.type === "ArrowFunctionExpression" ||
-      arg.type === "FunctionExpression",
-  );
-  return declares
-    ? source.slice(title.start, title.end).replace(/\s+/g, " ")
-    : null;
+  if (!inTestFile) return null;
+  if (!rest.some(isFunction)) {
+    const [reason] = rest;
+    const isAnnotation =
+      test.kind === "test" &&
+      test.flags.has("skip") &&
+      (reason === undefined ||
+        reason.type === "TemplateLiteral" ||
+        (reason.type === "Literal" && typeof reason.value === "string"));
+    if (test.flags.size === 0 || isFunction(title) || isAnnotation) return null;
+  }
+  return source.slice(title.start, title.end).replace(/\s+/g, " ");
 }
 
 export const testsExtractor: TierExtractor = {
   tierId: "tests",
   register(visitor, ctx) {
     const framework = detectFramework(ctx);
+    const inTestFile = isTestFile(ctx, framework);
     const rows = ctx.testSuites;
     // The describe calls around the current node, outermost first.
     const open: { start: number; end: number; index: number }[] = [];
@@ -161,7 +190,7 @@ export const testsExtractor: TierExtractor = {
       CallExpression(node: CallNode) {
         const test = parseTestCallee(node.callee);
         if (!test || (test.last && FACTORIES.has(test.last))) return;
-        const name = extractName(node, ctx.source);
+        const name = extractName(node, ctx.source, test, inTestFile);
         if (name === null) return;
         const index = rows.length;
         rows.push({
