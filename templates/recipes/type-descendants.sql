@@ -79,10 +79,11 @@ descendants(
     'extends',
     d.visited || re.child_name || char(30) || re.child_file_path || char(30)
   FROM descendants d
+  -- `+` leaves the lookup to base name and file: most edges are 'extends'.
   JOIN resolved_edges re
     ON re.base_simple_name = d.descendant_name
     AND re.base_file_path = d.descendant_file_path
-    AND re.relation = 'extends'
+    AND +re.relation = 'extends'
   CROSS JOIN params p
   WHERE d.relation = 'extends'
     AND d.depth < p.max_depth
