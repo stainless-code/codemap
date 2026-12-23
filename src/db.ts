@@ -1206,19 +1206,6 @@ const schemaRebuildChecks: ReadonlyArray<(db: CodemapDatabase) => boolean> = [
         "SELECT name FROM pragma_table_info('references') WHERE name = 'is_qualifier'",
       )
       .get(),
-  // Earlier v43 builds lack these columns. SCHEMA_VERSION stays 43 because v43
-  // is unreleased.
-  (db) =>
-    !db
-      .query(
-        "SELECT name FROM pragma_table_info('test_suites') WHERE name = 'is_conditional'",
-      )
-      .get() ||
-    !db
-      .query(
-        "SELECT name FROM pragma_table_info('try_catch') WHERE name = 'catch_is_empty'",
-      )
-      .get(),
 ];
 
 export function schemaNeedsRebuild(db: CodemapDatabase): boolean {

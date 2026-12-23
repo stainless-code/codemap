@@ -1376,7 +1376,7 @@ When `SCHEMA_VERSION` changes, the indexer auto-detects the mismatch and trigger
 
 **Additive tables (clone detection).** `clone_token_streams`, `clone_groups` and `clone_instances` landed in the unreleased v41 with `CREATE TABLE IF NOT EXISTS`, so they need neither a `SCHEMA_VERSION` bump nor a same-version rebuild check: an older v41 index gains empty tables on the next `createSchema()` and fills them on the next run with `clones.enabled` (the toggle check in `run-index.ts` upgrades that run to a full rebuild).
 
-**Unreleased additive-but-rebuild-forcing DDL.** A column that is additive yet cannot land via `CREATE … IF NOT EXISTS` (`file_churn.source`, `calls.is_optional_member`, `references.is_optional_member`, `references.is_shorthand`, `references.unindexed_scope_local_id` and `references.is_qualifier`, all added in the unreleased v41; `test_suites.is_conditional` and `try_catch.catch_is_empty`, added in the unreleased v43) registers a same-version check in `schemaRebuildChecks` (`src/db.ts`) instead of bumping a version nobody has shipped. An index built before the column exists rebuilds once, then the check is satisfied. Bump the real `SCHEMA_VERSION` instead once the version is released.
+**Columns added to an unreleased version.** No bump and no rebuild check: no released version wrote such an index. Rebuild an index from a development build by hand with `codemap --full`.
 
 ### Boundary verification — `recipe_recency` write path
 
