@@ -5,10 +5,11 @@
  * inserted; nested pushes increment. See [R.11].
  */
 
-import type { VisitorObject } from "oxc-parser";
+import type { Span, VisitorObject } from "oxc-parser";
 
 import type { ScopeRow } from "../db";
 import { buildJsDocIndex } from "./jsdoc";
+import { offsetToLine } from "./offsets";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
 import { memberName } from "./symbols";
 import type { NamedFunction, ScopeTracker, TierExtractor } from "./types";
@@ -16,16 +17,6 @@ import type { NamedFunction, ScopeTracker, TierExtractor } from "./types";
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
 >[0];
-
-function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
-  if (!node || typeof node !== "object" || !("loc" in node)) return 0;
-  const loc = node.loc;
-  if (!loc || typeof loc !== "object") return 0;
-  const position = Reflect.get(loc, edge);
-  if (!position || typeof position !== "object") return 0;
-  const line = Reflect.get(position, "line");
-  return typeof line === "number" ? line : 0;
-}
 
 /** Name of the class around a constructor, NULL for a class expression. */
 function enclosingClassName(
@@ -164,14 +155,17 @@ export function createScopeTracker(filePath: string): ScopeTracker {
 export const scopesExtractor: TierExtractor = {
   tierId: "scopes",
   register(visitor, ctx) {
-    const { scopes, comments, source } = ctx;
+    const { scopes, comments, source, lineMap } = ctx;
+    const linesOf = (node: Span) => ({
+      start: offsetToLine(lineMap, node.start),
+      end: offsetToLine(lineMap, node.end),
+    });
     const jsDocComments = buildJsDocIndex(comments);
     Object.assign(visitor, {
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
         const name = memberName(node.key, node.computed);
         if (!name) return;
-        const lineStart = nodeLocationLine(node, "start");
-        const lineEnd = nodeLocationLine(node, "end");
+        const { start: lineStart, end: lineEnd } = linesOf(node);
         scopes.push(name, "method", lineStart, lineEnd);
         scopes.setSymbol(ctx.complexity.getArrowSymbol(node.value));
         ctx.claimedScopeNodes.add(node);
@@ -241,8 +235,7 @@ export const scopesExtractor: TierExtractor = {
           return;
         }
         if (ctx.claimedScopeNodes.has(node)) return;
-        const lineStart = nodeLocationLine(node, "start");
-        const lineEnd = nodeLocationLine(node, "end");
+        const { start: lineStart, end: lineEnd } = linesOf(node);
         scopes.push("", "arrow", lineStart, lineEnd);
         if (node.params?.length) {
           pushParams(
@@ -278,12 +271,7 @@ export const scopesExtractor: TierExtractor = {
       // body's own scope. Bindingless `catch { … }` (TS 4.4+) has no
       // param, no symbol needed.
       CatchClause(node: VisitorNode<"CatchClause">) {
-        scopes.push(
-          "",
-          "catch",
-          nodeLocationLine(node, "start"),
-          nodeLocationLine(node, "end"),
-        );
+        scopes.push("", "catch", linesOf(node).start, linesOf(node).end);
         if (node.param) {
           pushParams(
             [node.param],
@@ -304,12 +292,7 @@ export const scopesExtractor: TierExtractor = {
       // parent scope (ran first per the EXTRACTORS array order).
       TSInterfaceDeclaration(node: VisitorNode<"TSInterfaceDeclaration">) {
         const name = node.id?.name ?? "";
-        scopes.push(
-          name,
-          "interface",
-          nodeLocationLine(node, "start"),
-          nodeLocationLine(node, "end"),
-        );
+        scopes.push(name, "interface", linesOf(node).start, linesOf(node).end);
         ctx.claimedScopeNodes.add(node);
         pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
       },
@@ -322,12 +305,7 @@ export const scopesExtractor: TierExtractor = {
       },
       TSTypeAliasDeclaration(node: VisitorNode<"TSTypeAliasDeclaration">) {
         const name = node.id?.name ?? "";
-        scopes.push(
-          name,
-          "type-alias",
-          nodeLocationLine(node, "start"),
-          nodeLocationLine(node, "end"),
-        );
+        scopes.push(name, "type-alias", linesOf(node).start, linesOf(node).end);
         ctx.claimedScopeNodes.add(node);
         pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
       },
@@ -406,12 +384,7 @@ export const scopesExtractor: TierExtractor = {
     function pushForScope(
       node: VisitorNode<"ForOfStatement"> | VisitorNode<"ForInStatement">,
     ) {
-      scopes.push(
-        "",
-        "for",
-        nodeLocationLine(node, "start"),
-        nodeLocationLine(node, "end"),
-      );
+      scopes.push("", "for", linesOf(node).start, linesOf(node).end);
       const left = node.left;
       // VariableDeclaration form: `for (const x of …)` — emit each leaf
       // as a binding at the for-scope. Identifier form: `for (x of …)`
@@ -440,13 +413,7 @@ export const scopesExtractor: TierExtractor = {
     }
   },
   finalize(ctx) {
-    // Approximate the module's line_end as the max recorded child line —
-    // the orchestrator's lineMap length isn't passed to finalize.
-    const recorded = ctx.scopes.getRecorded();
-    let maxLine = 1;
-    for (const r of recorded) {
-      if (r.line_end > maxLine) maxLine = r.line_end;
-    }
-    ctx.scopes.finaliseModule(maxLine);
+    const last = Math.max(0, ctx.source.length - 1);
+    ctx.scopes.finaliseModule(offsetToLine(ctx.lineMap, last));
   },
 };
