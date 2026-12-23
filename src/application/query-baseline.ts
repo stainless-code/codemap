@@ -1,12 +1,13 @@
 import { closeDb, getQueryBaseline, openReadonlyDb } from "../db";
 import { diffRows } from "../diff-rows";
 import { filterRowsByChangedFiles } from "../git-changed";
+import { answerActions } from "./answer-notes";
 import { hydrateEditRows, isEditRecipe } from "./edit-rows";
-import { attachActions } from "./query-engine";
 import type { QueryBindValue } from "./query-engine";
 import { enrichQueryError } from "./query-errors";
 import { getQueryRecipeIdentity } from "./query-recipes";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
+import type { RecipeAction } from "./recipes-loader";
 import { queryRowKey } from "./row-identity";
 
 export interface QueryBaselineMeta {
@@ -20,6 +21,8 @@ export interface QueryBaselineMeta {
 export interface QueryBaselineDiffPayload {
   baseline: QueryBaselineMeta;
   current_row_count: number;
+  /** What to do with an added row. */
+  actions?: readonly RecipeAction[];
   added: unknown[];
   removed: unknown[];
 }
@@ -45,7 +48,7 @@ export function compareQueryBaseline(opts: {
   bindValues?: QueryBindValue[];
   changedFiles?: Set<string>;
   summary?: boolean;
-  recipeActions?: ReadonlyArray<unknown>;
+  recipeActions?: readonly RecipeAction[];
   recipeId?: string | null;
   root?: string;
   /** User-supplied ad-hoc SQL: enables the read-only error translation. */
@@ -130,10 +133,6 @@ export function compareQueryBaseline(opts: {
         error: `codemap: baseline "${opts.baselineName}" cannot be compared with this build's row identity${opts.recipeId === undefined ? "" : ` for recipe "${opts.recipeId}"`}: ${detail} Save it again with \`codemap query${recipeArg} --save-baseline=${opts.baselineName}\` and the same --params.`,
       };
     }
-    const enrichedAdded =
-      opts.recipeActions !== undefined && opts.recipeActions.length > 0
-        ? added.map((row) => attachActions(row, opts.recipeActions!))
-        : added;
 
     const meta: QueryBaselineMeta = {
       name: baselineRow.name,
@@ -155,7 +154,8 @@ export function compareQueryBaseline(opts: {
     return {
       baseline: meta,
       current_row_count: currentRows.length,
-      added: enrichedAdded,
+      ...answerActions(added, opts.recipeActions),
+      added,
       removed,
     };
   } finally {

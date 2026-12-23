@@ -624,13 +624,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       {
         test_path: "src/__tests__/util.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
   });
@@ -654,13 +647,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       {
         test_path: "src/__tests__/lib.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     const summary = JSON.parse(
@@ -730,13 +716,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       {
         test_path: "test/source-scan.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     const summary = JSON.parse(
@@ -2188,6 +2167,7 @@ it("reports partial coverage for a symbol recipe over HTTP and MCP", async () =>
           '"coverage":{"coverage":"partial","indexed_files":2,"include_set_files":2',
         ),
       },
+      { type: "text", text: expect.stringContaining("@codemap/actions\n") },
     ]);
   } finally {
     await client.close();

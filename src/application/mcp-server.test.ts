@@ -478,7 +478,7 @@ describe("MCP server — query_recipe tool", () => {
     }
   });
 
-  it("attaches per-row recipe actions to output rows", async () => {
+  it("sends the recipe actions once, in a block after the rows", async () => {
     // Seed a deprecated symbol so deprecated-symbols recipe returns it.
     const db = openDb();
     try {
@@ -499,13 +499,19 @@ describe("MCP server — query_recipe tool", () => {
       const json = readJson(r);
       expect(Array.isArray(json)).toBe(true);
       expect(json.length).toBeGreaterThan(0);
-      // Every row carries the recipe's actions template (read + C.6 apply hints).
       expect(json[0]).toMatchObject({
         name: "oldFn",
         file_path: "src/a.ts",
         kind: "function",
       });
-      const actions = json[0].actions as Array<{ type: string }>;
+      expect(json[0]).not.toHaveProperty("actions");
+      const blocks = (r as { content: Array<{ text: string }> }).content
+        .map((block) => block.text)
+        .filter((text) => text.startsWith("@codemap/actions\n"));
+      expect(blocks).toHaveLength(1);
+      const actions = JSON.parse(
+        blocks[0]!.slice("@codemap/actions\n".length),
+      ) as Array<{ type: string }>;
       expect(actions.map((a) => a.type)).toEqual(
         expect.arrayContaining([
           "flag-caller",
@@ -1301,7 +1307,7 @@ describe("MCP server — query baseline compare", () => {
     }
   });
 
-  it("query_recipe baseline diff attaches actions on added rows", async () => {
+  it("query_recipe baseline diff has the actions once, next to added", async () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -1328,10 +1334,13 @@ describe("MCP server — query baseline compare", () => {
         arguments: { recipe: "deprecated-symbols", baseline: "funcs" },
       });
       const json = readJson(r) as {
-        added: Array<{ name: string; actions?: Array<{ type: string }> }>;
+        actions?: Array<{ type: string }>;
+        added: Array<{ name: string }>;
       };
       expect(json.added).toHaveLength(1);
-      expect(json.added[0]?.actions?.map((a) => a.type)).toEqual(
+      expect(json.added[0]).toHaveProperty("name", "oldFn");
+      expect(json.added[0]).not.toHaveProperty("actions");
+      expect(json.actions?.map((a) => a.type)).toEqual(
         expect.arrayContaining(["flag-caller", "apply-migrate-deprecated"]),
       );
     } finally {
@@ -2240,13 +2249,6 @@ describe("MCP server — affected tool", () => {
         {
           test_path: "src/__tests__/util.test.ts",
           impact_depth: 1,
-          actions: [
-            {
-              type: "run-affected-tests",
-              description:
-                "Test file paths only — CI composes the exit policy and runner command.",
-            },
-          ],
         },
       ]);
     } finally {

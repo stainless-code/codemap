@@ -209,7 +209,7 @@ it("builds a missing recipe index and honors both opt-outs", async () => {
   const indexed = await runCli(args);
   expect(indexed.exitCode).toBe(0);
   expect(indexed.err).toMatch(
-    /^Auto-indexed \(scoped\) 1 file\(s\) in \d+ms\.\nIndex coverage: partial — 1 of 3 files indexed \(scoped to entry\)\.\n$/,
+    /^Auto-indexed \(scoped\) 1 file\(s\) in \d+ms\.\nIndex coverage: partial — 1 of 3 files indexed \(scoped to entry\)\.\n@codemap\/actions .+\n$/,
   );
   expect(JSON.parse(indexed.out)).toMatchObject([{ name: "entry" }]);
   expect((await runCli(["--root", projectRoot, "--full"])).exitCode).toBe(0);

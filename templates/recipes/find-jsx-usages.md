@@ -27,4 +27,4 @@ codemap query --recipe find-jsx-usages --params component_name=article
 
 Join `jsx_attributes` on `element_id` for attribute-level queries.
 
-Apply path: `actions[].command` on `--json` rows (or [`migrate-jsx-prop`](./migrate-jsx-prop.md) / [`rename-preview`](./rename-preview.md) directly).
+Apply path: `actions[].command` of the answer (or [`migrate-jsx-prop`](./migrate-jsx-prop.md) / [`rename-preview`](./rename-preview.md) directly).

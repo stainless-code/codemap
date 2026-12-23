@@ -655,13 +655,6 @@ describe("MCP transports", () => {
       {
         test_path: "test/b.test.ts",
         impact_depth: 2,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     expect(affectedSummary(result.blocks)?.coverage?.coverage).toBe("partial");
@@ -784,13 +777,6 @@ describe("MCP transports", () => {
       {
         test_path: "test/source-scan.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     const summary = affectedSummary(result.blocks);

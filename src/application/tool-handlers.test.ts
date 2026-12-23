@@ -347,7 +347,7 @@ describe("handleQuery baseline", () => {
 });
 
 describe("handleQueryRecipe baseline", () => {
-  it("diffs recipe rows with actions on added", () => {
+  it("diffs recipe rows with the actions next to added", () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
@@ -373,12 +373,14 @@ describe("handleQueryRecipe baseline", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const payload = result.payload as {
-      added: Array<{ name: string; actions?: unknown[] }>;
+      actions?: unknown[];
+      added: Array<{ name: string }>;
     };
     expect(payload.added).toHaveLength(1);
-    expect(payload.added[0]?.actions?.[0]).toMatchObject({
-      type: "inspect-symbols",
-    });
+    expect(payload.added[0]).not.toHaveProperty("actions");
+    expect(payload.actions).toEqual([
+      expect.objectContaining({ type: "inspect-symbols" }),
+    ]);
   });
 
   it("returns 404 for missing baseline", () => {
@@ -568,15 +570,17 @@ describe("handleQueryRecipe params", () => {
           file_path: "src/query.ts",
           line_start: 1,
           signature: "runQuery()",
-          actions: [
-            {
-              type: "inspect-symbols",
-              description:
-                "Review matching symbols and narrow with kind / name_pattern if needed.",
-            },
-          ],
         },
       ]);
+      expect(result).toMatchObject({
+        actions: [
+          {
+            type: "inspect-symbols",
+            description:
+              "Review matching symbols and narrow with kind / name_pattern if needed.",
+          },
+        ],
+      });
     }
   });
 

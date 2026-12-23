@@ -197,19 +197,11 @@ describe("codemap affected — fixtures/minimal e2e", () => {
     const rows = JSON.parse(r.out) as Array<{
       test_path: string;
       impact_depth: number;
-      actions?: unknown[];
     }>;
     expect(rows).toEqual([
       {
         test_path: "src/__tests__/smoke.test.ts",
         impact_depth: 1,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
   });
@@ -407,7 +399,7 @@ describe("codemap affected — --no-auto-index", () => {
         ["affected", changed, "--json", "--no-auto-index"],
         { env: { CODEMAP_ROOT: root } },
       );
-      expect(r.err).toBe("");
+      expect(r.err).toMatch(/^@codemap\/actions .+\n$/);
       expect(r.exitCode).toBe(0);
       const rows = JSON.parse(r.out) as Array<{ test_path: string }>;
       expect(rows.map((row) => row.test_path)).toEqual([
@@ -567,13 +559,6 @@ describe("codemap affected — deleted file still imported", () => {
       {
         test_path: "test/b.test.ts",
         impact_depth: 2,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
 
@@ -587,7 +572,6 @@ describe("codemap affected — deleted file still imported", () => {
       matches: Array<{
         test_path: string;
         impact_depth: number;
-        actions?: unknown;
       }>;
       summary: {
         tests: number;
@@ -600,13 +584,6 @@ describe("codemap affected — deleted file still imported", () => {
       {
         test_path: "test/b.test.ts",
         impact_depth: 2,
-        actions: [
-          {
-            type: "run-affected-tests",
-            description:
-              "Test file paths only — CI composes the exit policy and runner command.",
-          },
-        ],
       },
     ]);
     expect(payload.summary.tests).toBe(1);
@@ -1660,13 +1637,6 @@ describe("codemap affected — testReads", () => {
   const SCAN_ROW = {
     test_path: "test/source-scan.test.ts",
     impact_depth: 1,
-    actions: [
-      {
-        type: "run-affected-tests",
-        description:
-          "Test file paths only — CI composes the exit policy and runner command.",
-      },
-    ],
   };
 
   function readsRoot(testReads: unknown): string {

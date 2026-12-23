@@ -11,11 +11,7 @@ import {
   resolveEffectiveSnippetBudget,
 } from "./output-budget";
 import { executeQuery } from "./query-engine";
-import {
-  getQueryRecipeActions,
-  getQueryRecipeParams,
-  getQueryRecipeSql,
-} from "./query-recipes";
+import { getQueryRecipeParams, getQueryRecipeSql } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import {
   graphEmptyWarning,
@@ -86,7 +82,6 @@ function executeBundledRecipe(opts: {
     sql,
     bindValues: resolved.values,
     root: opts.root,
-    recipeActions: getQueryRecipeActions(opts.recipeId),
   });
 
   if (

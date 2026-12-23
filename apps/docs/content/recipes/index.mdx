@@ -30,7 +30,27 @@ Search by a fragment of the ID or description, then copy an example command and 
 
 CI presentation (`--format sarif` / `codeclimate` / `badge`): [Formats](/reference/formats). Diff-shape rows → [Apply](/guides/apply). Coverage / churn unlock: [Coverage & churn](/guides/coverage-churn).
 
-Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, per-row actions, and an anchor. On an ID collision, the project recipe takes precedence.
+Project recipes live in `.codemap/recipes/` by default ([Config](/guides/config)). Add a `category:` label to the companion Markdown frontmatter to group a recipe. Without a label, it appears under **Project recipes**. The companion Markdown can also declare params, [actions](#actions), and an anchor. On an ID collision, the project recipe takes precedence.
+
+## Actions
+
+Many recipes say what to do with a row: open it, review it, or run a command on it. These `actions` come once per answer, and only when the answer has rows:
+
+| Answer | Where the actions are |
+| --- | --- |
+| `codemap query --recipe <id> --json`, `codemap affected --json` | One line on stderr: `@codemap/actions [...]`. Stdout stays a plain array of rows |
+| MCP `query_recipe`, `affected` | A content block after the rows that starts with `@codemap/actions` |
+| HTTP `query_recipe`, `affected` | The header `X-Codemap-Actions`, percent-encoded JSON. Above 8 KiB it leaves out the descriptions |
+| `--group-by`, `--baseline`, `gate --json`, `affected --json --with-summary` | The key `actions` of the object. With `--baseline` they are for the `added` rows |
+
+```bash
+codemap query --recipe find-import-sites --params imported_name=useState --json 2> notes.txt | jq '.[].file_path'
+sed -n 's/^@codemap\/actions //p' notes.txt | jq '.[].command'
+```
+
+In a `command`, codemap has already filled in the params of the run. `{{row.source}}` stands for the column `source` of the row you act on. Words in capitals such as `NEW_SOURCE` are yours to choose.
+
+If your recipe has a column named `actions`, each row keeps its own.
 
 ## Anchors and `--print-plan`
 

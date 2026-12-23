@@ -168,13 +168,13 @@ describe("executeAffectedTests", () => {
         {
           test_path: "src/__tests__/util.test.ts",
           impact_depth: 1,
-          actions: [
-            {
-              type: "run-affected-tests",
-              description:
-                "Test file paths only — CI composes the exit policy and runner command.",
-            },
-          ],
+        },
+      ],
+      actions: [
+        {
+          type: "run-affected-tests",
+          description:
+            "Test file paths only — CI composes the exit policy and runner command.",
         },
       ],
     });

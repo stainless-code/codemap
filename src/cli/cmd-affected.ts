@@ -9,6 +9,7 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "../application/affected-engine";
+import { stderrNotes } from "../application/answer-notes";
 import type { ImportGraph } from "../application/package-fallback";
 import {
   readPreparedQuery,
@@ -84,13 +85,13 @@ Flags:
                         anything else refuses with the \`codemap --full\` hint, and
                         a missing index is reported instead of created.
   --json                Emit JSON array of {test_path, impact_depth,
-                        package_fallback?, actions?}. package_fallback names an
+                        package_fallback?}. package_fallback names an
                         import of one of the project's packages that leads to a
                         build or nowhere: the test counts as dependent on that
                         package as a whole, or on its entry files if all are
                         TypeScript.
-  --with-summary        With --json, emit {matches, summary} instead: the same
-                        rows, plus {tests, max_depth_reached, terminated_by,
+  --with-summary        With --json, emit {actions?, matches, summary}
+                        instead: the same rows, plus {tests, max_depth_reached, terminated_by,
                         coverage}. terminated_by is "depth" when max_depth left
                         files unvisited, "unresolved" when an import could
                         not be checked against a deleted file or a package.json
@@ -363,17 +364,17 @@ function runRecipeAndPrintRows(
   }
 
   const rows = result.rows;
-  if (result.warning !== undefined) {
-    console.error(result.warning);
-  }
-  if (result.generalWarning !== undefined) {
-    console.error(result.generalWarning);
+  const { actions, ...warnings } = result;
+  const isList = opts.json && opts.withSummary !== true;
+  for (const line of stderrNotes(isList ? result : warnings)) {
+    console.error(line);
   }
 
   if (opts.json) {
     const payload =
       opts.withSummary === true
         ? {
+            ...(actions === undefined ? {} : { actions }),
             matches: rows,
             summary: summarizeAffected({
               changedPaths: opts.changedPaths,

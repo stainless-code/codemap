@@ -13,6 +13,7 @@ import {
   initCodemap,
   getCodemapConfig,
 } from "../runtime";
+import { asciiHeaderValue, httpNotes } from "./answer-notes";
 import {
   readCheapIndexFreshness,
   resolveTransportIndexFreshness,
@@ -467,13 +468,6 @@ function applyIndexFreshnessHeaders(
   }
 }
 
-// Escape unsafe characters and literal percent signs so the header can be decoded.
-function asciiHeaderValue(value: string): string {
-  return value
-    .toWellFormed()
-    .replace(/[^ -~]|%/gu, (character) => encodeURIComponent(character));
-}
-
 function writeToolResult(
   res: ServerResponse,
   result: PreparedToolResult,
@@ -494,32 +488,16 @@ function writeToolResult(
       JSON.stringify(result.queryFreshness.auto_indexed),
     );
   }
-  if (result.ok && result.format === "json" && result.warning !== undefined) {
-    res.setHeader("X-Codemap-Graph-Warning", asciiHeaderValue(result.warning));
-  }
-  if (
-    result.ok &&
-    result.format === "json" &&
-    result.generalWarning !== undefined
-  ) {
-    const existing = res.getHeader("X-Codemap-Warning");
-    const general = asciiHeaderValue(result.generalWarning);
-    res.setHeader(
-      "X-Codemap-Warning",
-      typeof existing === "string" && existing.length > 0
-        ? `${existing}; ${general}`
-        : general,
-    );
-  }
-  if (
-    result.ok &&
-    result.format === "json" &&
-    result.affectedSummary !== undefined
-  ) {
-    res.setHeader(
-      "X-Codemap-Affected-Summary",
-      asciiHeaderValue(JSON.stringify(result.affectedSummary)),
-    );
+  if (result.ok && result.format === "json") {
+    for (const [name, value] of httpNotes(result)) {
+      const existing = res.getHeader(name);
+      res.setHeader(
+        name,
+        typeof existing === "string" && existing.length > 0
+          ? `${existing}; ${value}`
+          : value,
+      );
+    }
   }
 
   if (!result.ok) {
