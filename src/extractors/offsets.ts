@@ -32,3 +32,19 @@ export function offsetToLine(lineMap: number[], offset: number): number {
   }
   return lo + 1; // 1-based
 }
+
+/**
+ * End offset of an identifier's name. A binding's node also covers its `?`,
+ * `!` and type annotation.
+ */
+export function identifierEnd(node: {
+  start: number;
+  end: number;
+  name?: unknown;
+  typeAnnotation?: unknown;
+  optional?: unknown;
+}): number {
+  return typeof node.name === "string" && (node.typeAnnotation || node.optional)
+    ? node.start + node.name.length
+    : node.end;
+}

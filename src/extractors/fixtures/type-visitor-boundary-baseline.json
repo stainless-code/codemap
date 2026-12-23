@@ -64,7 +64,7 @@
         "parent_name": "handler",
         "visibility": null,
         "name_column_start": 38,
-        "name_column_end": 47,
+        "name_column_end": 39,
         "scope_local_id": 2
       }
     ],
@@ -141,7 +141,7 @@
         "name": "n",
         "line_start": 1,
         "column_start": 38,
-        "column_end": 47,
+        "column_end": 39,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -207,7 +207,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 38,
-        "column_end": 47
+        "column_end": 39
       }
     ],
     "runtimeMarkers": [],
@@ -267,7 +267,7 @@
         "parent_name": "mark",
         "visibility": null,
         "name_column_start": 14,
-        "name_column_end": 29,
+        "name_column_end": 20,
         "scope_local_id": 1
       },
       {
@@ -285,7 +285,7 @@
         "parent_name": "mark",
         "visibility": null,
         "name_column_start": 31,
-        "name_column_end": 68,
+        "name_column_end": 39,
         "scope_local_id": 1,
         "type_name": "ClassMethodDecoratorContext"
       },
@@ -397,8 +397,8 @@
         "local_id": 3,
         "kind": "method",
         "parent_local_id": 2,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 4,
+        "line_end": 5,
         "owner_symbol_name": "method"
       }
     ],
@@ -408,7 +408,7 @@
         "name": "_value",
         "line_start": 1,
         "column_start": 14,
-        "column_end": 29,
+        "column_end": 20,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -422,7 +422,7 @@
         "name": "_context",
         "line_start": 1,
         "column_start": 31,
-        "column_end": 68,
+        "column_end": 39,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -502,7 +502,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 14,
-        "column_end": 29
+        "column_end": 20
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -516,7 +516,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 31,
-        "column_end": 68
+        "column_end": 39
       }
     ],
     "runtimeMarkers": [],
@@ -1126,7 +1126,7 @@
         "parent_name": "logged",
         "visibility": null,
         "name_column_start": 16,
-        "name_column_end": 32,
+        "name_column_end": 23,
         "scope_local_id": 7
       },
       {
@@ -1144,7 +1144,7 @@
         "parent_name": "logged",
         "visibility": null,
         "name_column_start": 34,
-        "name_column_end": 46,
+        "name_column_end": 38,
         "scope_local_id": 7
       },
       {
@@ -1162,7 +1162,7 @@
         "parent_name": "logged",
         "visibility": null,
         "name_column_start": 48,
-        "name_column_end": 79,
+        "name_column_end": 59,
         "scope_local_id": 7,
         "type_name": "PropertyDescriptor"
       }
@@ -1299,8 +1299,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 1,
         "owner_symbol_name": "Shape"
       },
       {
@@ -1317,8 +1317,8 @@
         "local_id": 3,
         "kind": "method",
         "parent_local_id": 2,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 3,
+        "line_end": 9,
         "owner_symbol_name": "draw"
       },
       {
@@ -1326,8 +1326,8 @@
         "local_id": 4,
         "kind": "arrow",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 5,
+        "line_end": 8,
         "owner_symbol_name": null
       },
       {
@@ -1335,8 +1335,8 @@
         "local_id": 5,
         "kind": "catch",
         "parent_local_id": 4,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 6,
+        "line_end": 6,
         "owner_symbol_name": null
       },
       {
@@ -1344,8 +1344,8 @@
         "local_id": 6,
         "kind": "for",
         "parent_local_id": 4,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 7,
+        "line_end": 7,
         "owner_symbol_name": null
       },
       {
@@ -1574,7 +1574,7 @@
         "name": "_target",
         "line_start": 11,
         "column_start": 16,
-        "column_end": 32,
+        "column_end": 23,
         "kind": "value",
         "scope_local_id": 7,
         "is_write": 0,
@@ -1588,7 +1588,7 @@
         "name": "_key",
         "line_start": 11,
         "column_start": 34,
-        "column_end": 46,
+        "column_end": 38,
         "kind": "value",
         "scope_local_id": 7,
         "is_write": 0,
@@ -1602,7 +1602,7 @@
         "name": "_descriptor",
         "line_start": 11,
         "column_start": 48,
-        "column_end": 79,
+        "column_end": 59,
         "kind": "value",
         "scope_local_id": 7,
         "is_write": 0,
@@ -1654,7 +1654,7 @@
         "is_optional": 0,
         "line_start": 11,
         "column_start": 16,
-        "column_end": 32
+        "column_end": 23
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1668,7 +1668,7 @@
         "is_optional": 0,
         "line_start": 11,
         "column_start": 34,
-        "column_end": 46
+        "column_end": 38
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1682,7 +1682,7 @@
         "is_optional": 0,
         "line_start": 11,
         "column_start": 48,
-        "column_end": 79
+        "column_end": 59
       }
     ],
     "runtimeMarkers": [
@@ -1833,8 +1833,8 @@
         "local_id": 1,
         "kind": "type-alias",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 1,
         "owner_symbol_name": "NumericKeys"
       }
     ],
@@ -2030,7 +2030,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 7,
         "owner_symbol_name": null
       },
       {
@@ -2038,8 +2038,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 7,
         "owner_symbol_name": "RestParamShapes"
       }
     ],
@@ -2063,7 +2063,7 @@
         "name": "value",
         "line_start": 3,
         "column_start": 8,
-        "column_end": 22,
+        "column_end": 13,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -2505,7 +2505,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 25,
         "owner_symbol_name": null
       },
       {
@@ -2513,8 +2513,8 @@
         "local_id": 1,
         "kind": "arrow",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 5,
+        "line_end": 19,
         "owner_symbol_name": null
       },
       {
@@ -2522,8 +2522,8 @@
         "local_id": 2,
         "kind": "arrow",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 6,
+        "line_end": 8,
         "owner_symbol_name": null
       },
       {
@@ -2531,8 +2531,8 @@
         "local_id": 3,
         "kind": "arrow",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 10,
+        "line_end": 12,
         "owner_symbol_name": null
       },
       {
@@ -2540,8 +2540,8 @@
         "local_id": 4,
         "kind": "arrow",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 16,
+        "line_end": 18,
         "owner_symbol_name": null
       },
       {
@@ -2549,8 +2549,8 @@
         "local_id": 5,
         "kind": "arrow",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 21,
+        "line_end": 25,
         "owner_symbol_name": null
       },
       {
@@ -2558,8 +2558,8 @@
         "local_id": 6,
         "kind": "arrow",
         "parent_local_id": 5,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 22,
+        "line_end": 24,
         "owner_symbol_name": null
       }
     ],
@@ -3180,7 +3180,7 @@
         "parent_name": "createClient",
         "visibility": null,
         "name_column_start": 29,
-        "name_column_end": 50,
+        "name_column_end": 35,
         "scope_local_id": 3,
         "type_name": "ClientConfig"
       },
@@ -3246,7 +3246,7 @@
         "parent_name": "setupTransport",
         "visibility": null,
         "name_column_start": 31,
-        "name_column_end": 46,
+        "name_column_end": 38,
         "scope_local_id": 4
       },
       {
@@ -3331,7 +3331,7 @@
         "parent_name": "openSocket",
         "visibility": null,
         "name_column_start": 27,
-        "name_column_end": 42,
+        "name_column_end": 34,
         "scope_local_id": 5
       },
       {
@@ -3376,7 +3376,7 @@
         "parent_name": "handshake",
         "visibility": null,
         "name_column_start": 26,
-        "name_column_end": 43,
+        "name_column_end": 35,
         "scope_local_id": 6
       },
       {
@@ -3672,8 +3672,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 5,
+        "line_end": 8,
         "owner_symbol_name": "ClientConfig"
       },
       {
@@ -3681,8 +3681,8 @@
         "local_id": 2,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 10,
+        "line_end": 13,
         "owner_symbol_name": "Transport"
       },
       {
@@ -3737,7 +3737,7 @@
         "name": "config",
         "line_start": 20,
         "column_start": 29,
-        "column_end": 50,
+        "column_end": 35,
         "kind": "value",
         "scope_local_id": 3,
         "is_write": 0,
@@ -3849,7 +3849,7 @@
         "name": "baseUrl",
         "line_start": 27,
         "column_start": 31,
-        "column_end": 46,
+        "column_end": 38,
         "kind": "value",
         "scope_local_id": 4,
         "is_write": 0,
@@ -3989,7 +3989,7 @@
         "name": "baseUrl",
         "line_start": 33,
         "column_start": 27,
-        "column_end": 42,
+        "column_end": 34,
         "kind": "value",
         "scope_local_id": 5,
         "is_write": 0,
@@ -4031,7 +4031,7 @@
         "name": "socketUrl",
         "line_start": 37,
         "column_start": 26,
-        "column_end": 43,
+        "column_end": 35,
         "kind": "value",
         "scope_local_id": 6,
         "is_write": 0,
@@ -4111,7 +4111,7 @@
         "is_optional": 1,
         "line_start": 20,
         "column_start": 29,
-        "column_end": 50
+        "column_end": 35
       },
       {
         "file_path": "src/api/client.ts",
@@ -4125,7 +4125,7 @@
         "is_optional": 0,
         "line_start": 27,
         "column_start": 31,
-        "column_end": 46
+        "column_end": 38
       },
       {
         "file_path": "src/api/client.ts",
@@ -4139,7 +4139,7 @@
         "is_optional": 0,
         "line_start": 33,
         "column_start": 27,
-        "column_end": 42
+        "column_end": 34
       },
       {
         "file_path": "src/api/client.ts",
@@ -4153,7 +4153,7 @@
         "is_optional": 0,
         "line_start": 37,
         "column_start": 26,
-        "column_end": 43
+        "column_end": 35
       }
     ],
     "runtimeMarkers": [],
@@ -4250,7 +4250,7 @@
         "parent_name": "sealed",
         "visibility": null,
         "name_column_start": 16,
-        "name_column_end": 32,
+        "name_column_end": 23,
         "scope_local_id": 1
       },
       {
@@ -4334,7 +4334,7 @@
         "name": "_target",
         "line_start": 1,
         "column_start": 16,
-        "column_end": 32,
+        "column_end": 23,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -4386,7 +4386,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 16,
-        "column_end": 32
+        "column_end": 23
       }
     ],
     "runtimeMarkers": [],
@@ -5150,7 +5150,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 20,
+        "line_end": 22,
         "owner_symbol_name": null
       },
       {
@@ -5158,8 +5158,8 @@
         "local_id": 1,
         "kind": "arrow",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 11,
+        "line_end": 15,
         "owner_symbol_name": null
       },
       {
@@ -5698,7 +5698,7 @@
         "parent_name": "summariseOrders",
         "visibility": null,
         "name_column_start": 32,
-        "name_column_end": 47,
+        "name_column_end": 38,
         "scope_local_id": 3
       },
       {
@@ -6003,8 +6003,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 5,
+        "line_end": 8,
         "owner_symbol_name": "OrderLine"
       },
       {
@@ -6012,8 +6012,8 @@
         "local_id": 2,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 10,
+        "line_end": 14,
         "owner_symbol_name": "Order"
       },
       {
@@ -6030,8 +6030,8 @@
         "local_id": 4,
         "kind": "arrow",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 18,
+        "line_end": 18,
         "owner_symbol_name": null
       },
       {
@@ -6039,8 +6039,8 @@
         "local_id": 5,
         "kind": "arrow",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 19,
+        "line_end": 25,
         "owner_symbol_name": null
       },
       {
@@ -6048,8 +6048,8 @@
         "local_id": 6,
         "kind": "arrow",
         "parent_local_id": 5,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 22,
+        "line_end": 22,
         "owner_symbol_name": null
       },
       {
@@ -6057,8 +6057,8 @@
         "local_id": 7,
         "kind": "arrow",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 26,
+        "line_end": 26,
         "owner_symbol_name": null
       }
     ],
@@ -6082,7 +6082,7 @@
         "name": "orders",
         "line_start": 16,
         "column_start": 32,
-        "column_end": 47,
+        "column_end": 38,
         "kind": "value",
         "scope_local_id": 3,
         "is_write": 0,
@@ -6498,7 +6498,7 @@
         "is_optional": 0,
         "line_start": 16,
         "column_start": 32,
-        "column_end": 47
+        "column_end": 38
       }
     ],
     "runtimeMarkers": [],
@@ -6558,7 +6558,7 @@
         "parent_name": "summariseOrdersWithAudit",
         "visibility": null,
         "name_column_start": 2,
-        "name_column_end": 17,
+        "name_column_end": 8,
         "scope_local_id": 1
       },
       {
@@ -6576,7 +6576,7 @@
         "parent_name": "summariseOrdersWithAudit",
         "visibility": null,
         "name_column_start": 2,
-        "name_column_end": 17,
+        "name_column_end": 7,
         "scope_local_id": 1
       },
       {
@@ -6877,8 +6877,8 @@
         "local_id": 2,
         "kind": "arrow",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 14,
+        "line_end": 14,
         "owner_symbol_name": null
       },
       {
@@ -6886,8 +6886,8 @@
         "local_id": 3,
         "kind": "arrow",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 15,
+        "line_end": 21,
         "owner_symbol_name": null
       },
       {
@@ -6895,8 +6895,8 @@
         "local_id": 4,
         "kind": "arrow",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 18,
+        "line_end": 18,
         "owner_symbol_name": null
       },
       {
@@ -6904,8 +6904,8 @@
         "local_id": 5,
         "kind": "arrow",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 22,
+        "line_end": 22,
         "owner_symbol_name": null
       }
     ],
@@ -6929,7 +6929,7 @@
         "name": "orders",
         "line_start": 8,
         "column_start": 2,
-        "column_end": 17,
+        "column_end": 8,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -6957,7 +6957,7 @@
         "name": "audit",
         "line_start": 9,
         "column_start": 2,
-        "column_end": 17,
+        "column_end": 7,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -7471,7 +7471,7 @@
         "is_optional": 0,
         "line_start": 8,
         "column_start": 2,
-        "column_end": 17
+        "column_end": 8
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -7485,7 +7485,7 @@
         "is_optional": 0,
         "line_start": 9,
         "column_start": 2,
-        "column_end": 17
+        "column_end": 7
       }
     ],
     "runtimeMarkers": [],
@@ -7545,7 +7545,7 @@
         "parent_name": "clampPercent",
         "visibility": null,
         "name_column_start": 29,
-        "name_column_end": 42,
+        "name_column_end": 34,
         "scope_local_id": 1
       },
       {
@@ -7610,7 +7610,7 @@
         "parent_name": "describePercent",
         "visibility": null,
         "name_column_start": 32,
-        "name_column_end": 45,
+        "name_column_end": 37,
         "scope_local_id": 2
       },
       {
@@ -7873,7 +7873,7 @@
         "name": "value",
         "line_start": 5,
         "column_start": 29,
-        "column_end": 42,
+        "column_end": 34,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -8027,7 +8027,7 @@
         "name": "value",
         "line_start": 10,
         "column_start": 32,
-        "column_end": 45,
+        "column_end": 37,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -8205,7 +8205,7 @@
         "is_optional": 0,
         "line_start": 5,
         "column_start": 29,
-        "column_end": 42
+        "column_end": 34
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -8219,7 +8219,7 @@
         "is_optional": 0,
         "line_start": 10,
         "column_start": 32,
-        "column_end": 45
+        "column_end": 37
       }
     ],
     "runtimeMarkers": [],
@@ -8279,7 +8279,7 @@
         "parent_name": "duplicateAlpha",
         "visibility": null,
         "name_column_start": 31,
-        "name_column_end": 40,
+        "name_column_end": 32,
         "scope_local_id": 1
       }
     ],
@@ -8335,7 +8335,7 @@
         "name": "x",
         "line_start": 1,
         "column_start": 31,
-        "column_end": 40,
+        "column_end": 32,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -8401,7 +8401,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 31,
-        "column_end": 40
+        "column_end": 32
       }
     ],
     "runtimeMarkers": [],
@@ -8461,7 +8461,7 @@
         "parent_name": "duplicateBeta",
         "visibility": null,
         "name_column_start": 30,
-        "name_column_end": 39,
+        "name_column_end": 31,
         "scope_local_id": 1
       }
     ],
@@ -8517,7 +8517,7 @@
         "name": "y",
         "line_start": 1,
         "column_start": 30,
-        "column_end": 39,
+        "column_end": 31,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -8583,7 +8583,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 30,
-        "column_end": 39
+        "column_end": 31
       }
     ],
     "runtimeMarkers": [],
@@ -9452,7 +9452,7 @@
         "parent_name": "ChildCard",
         "visibility": null,
         "name_column_start": 26,
-        "name_column_end": 47,
+        "name_column_end": 31,
         "scope_local_id": 2,
         "type_name": "ChildCardProps"
       }
@@ -9517,8 +9517,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 3,
         "owner_symbol_name": "ChildCardProps"
       },
       {
@@ -9537,7 +9537,7 @@
         "name": "props",
         "line_start": 5,
         "column_start": 26,
-        "column_end": 47,
+        "column_end": 31,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -9617,7 +9617,7 @@
         "is_optional": 0,
         "line_start": 5,
         "column_start": 26,
-        "column_end": 47
+        "column_end": 31
       }
     ],
     "runtimeMarkers": [],
@@ -9901,7 +9901,7 @@
         "parent_name": "UiPanel",
         "visibility": null,
         "name_column_start": 24,
-        "name_column_end": 48,
+        "name_column_end": 29,
         "scope_local_id": 1
       }
     ],
@@ -9957,7 +9957,7 @@
         "name": "props",
         "line_start": 1,
         "column_start": 24,
-        "column_end": 48,
+        "column_end": 29,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -10023,7 +10023,7 @@
         "is_optional": 0,
         "line_start": 1,
         "column_start": 24,
-        "column_end": 48
+        "column_end": 29
       }
     ],
     "runtimeMarkers": [],
@@ -10188,8 +10188,8 @@
         "local_id": 2,
         "kind": "method",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 3,
+        "line_end": 5,
         "owner_symbol_name": "ping"
       },
       {
@@ -10197,8 +10197,8 @@
         "local_id": 3,
         "kind": "method",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 7,
+        "line_end": 9,
         "owner_symbol_name": "run"
       }
     ],
@@ -10282,7 +10282,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 3,
         "owner_symbol_name": null
       }
     ],
@@ -10451,7 +10451,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 11,
         "owner_symbol_name": null
       }
     ],
@@ -10856,7 +10856,7 @@
         "parent_name": "renameMe",
         "visibility": null,
         "name_column_start": 25,
-        "name_column_end": 48,
+        "name_column_end": 29,
         "scope_local_id": 1
       },
       {
@@ -10959,7 +10959,7 @@
         "parent_name": "sameLineTarget",
         "visibility": null,
         "name_column_start": 31,
-        "name_column_end": 44,
+        "name_column_end": 36,
         "scope_local_id": 3
       }
     ],
@@ -11030,8 +11030,8 @@
         "local_id": 2,
         "kind": "for",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 6,
+        "line_end": 6,
         "owner_symbol_name": null
       },
       {
@@ -11050,7 +11050,7 @@
         "name": "list",
         "line_start": 4,
         "column_start": 25,
-        "column_end": 48,
+        "column_end": 29,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -11176,7 +11176,7 @@
         "name": "value",
         "line_start": 10,
         "column_start": 31,
-        "column_end": 44,
+        "column_end": 36,
         "kind": "value",
         "scope_local_id": 3,
         "is_write": 0,
@@ -11228,7 +11228,7 @@
         "is_optional": 0,
         "line_start": 4,
         "column_start": 25,
-        "column_end": 48
+        "column_end": 29
       },
       {
         "file_path": "src/bench/rename-complete/lib.ts",
@@ -11242,7 +11242,7 @@
         "is_optional": 0,
         "line_start": 10,
         "column_start": 31,
-        "column_end": 44
+        "column_end": 36
       }
     ],
     "runtimeMarkers": [],
@@ -11351,7 +11351,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 8,
         "owner_symbol_name": null
       }
     ],
@@ -11725,7 +11725,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 3,
         "owner_symbol_name": null
       }
     ],
@@ -12095,7 +12095,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 9,
         "owner_symbol_name": null
       }
     ],
@@ -12301,7 +12301,7 @@
         "parent_name": "ProductCard",
         "visibility": null,
         "name_column_start": 28,
-        "name_column_end": 51,
+        "name_column_end": 33,
         "scope_local_id": 2,
         "type_name": "ProductCardProps"
       },
@@ -12515,8 +12515,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 4,
+        "line_end": 7,
         "owner_symbol_name": "ProductCardProps"
       },
       {
@@ -12563,7 +12563,7 @@
         "name": "props",
         "line_start": 10,
         "column_start": 28,
-        "column_end": 51,
+        "column_end": 33,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -12783,7 +12783,7 @@
         "is_optional": 0,
         "line_start": 10,
         "column_start": 28,
-        "column_end": 51
+        "column_end": 33
       }
     ],
     "runtimeMarkers": [],
@@ -12989,7 +12989,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 4,
         "owner_symbol_name": null
       }
     ],
@@ -13096,7 +13096,7 @@
         "parent_name": "FormatPrice",
         "visibility": null,
         "name_column_start": 28,
-        "name_column_end": 41,
+        "name_column_end": 33,
         "scope_local_id": 1
       },
       {
@@ -13376,7 +13376,7 @@
         "name": "cents",
         "line_start": 4,
         "column_start": 28,
-        "column_end": 41,
+        "column_end": 33,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -13526,7 +13526,7 @@
         "is_optional": 0,
         "line_start": 4,
         "column_start": 28,
-        "column_end": 41
+        "column_end": 33
       }
     ],
     "runtimeMarkers": [],
@@ -13686,7 +13686,7 @@
         "parent_name": "run",
         "visibility": null,
         "name_column_start": 8,
-        "name_column_end": 28,
+        "name_column_end": 14,
         "scope_local_id": 3,
         "body_line_count": null,
         "param_count": null,
@@ -13707,7 +13707,7 @@
         "parent_name": "run",
         "visibility": null,
         "name_column_start": 8,
-        "name_column_end": 18,
+        "name_column_end": 9,
         "scope_local_id": 3,
         "body_line_count": null,
         "param_count": null
@@ -13781,7 +13781,7 @@
         "parent_name": "optionalPing",
         "visibility": null,
         "name_column_start": 22,
-        "name_column_end": 52,
+        "name_column_end": 28,
         "scope_local_id": 5
       },
       {
@@ -14351,8 +14351,8 @@
         "local_id": 2,
         "kind": "for",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 16,
+        "line_end": 18,
         "owner_symbol_name": null
       },
       {
@@ -14608,7 +14608,7 @@
         "name": "config",
         "line_start": 23,
         "column_start": 8,
-        "column_end": 28,
+        "column_end": 14,
         "kind": "value",
         "scope_local_id": 3,
         "is_write": 1,
@@ -14678,7 +14678,7 @@
         "name": "_",
         "line_start": 26,
         "column_start": 8,
-        "column_end": 18,
+        "column_end": 9,
         "kind": "value",
         "scope_local_id": 3,
         "is_write": 1,
@@ -14832,7 +14832,7 @@
         "name": "target",
         "line_start": 33,
         "column_start": 22,
-        "column_end": 52,
+        "column_end": 28,
         "kind": "value",
         "scope_local_id": 5,
         "is_write": 0,
@@ -14954,7 +14954,7 @@
         "is_optional": 1,
         "line_start": 33,
         "column_start": 22,
-        "column_end": 52
+        "column_end": 28
       },
       {
         "file_path": "src/consumer.ts",
@@ -15110,7 +15110,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 3,
         "owner_symbol_name": null
       }
     ],
@@ -15317,7 +15317,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 5,
         "owner_symbol_name": null
       }
     ],
@@ -15397,7 +15397,7 @@
         "parent_name": null,
         "visibility": null,
         "name_column_start": 6,
-        "name_column_end": 32,
+        "name_column_end": 11,
         "scope_local_id": 0,
         "body_line_count": null,
         "param_count": null,
@@ -15445,7 +15445,7 @@
         "parent_name": "get",
         "visibility": null,
         "name_column_start": 20,
-        "name_column_end": 31,
+        "name_column_end": 23,
         "scope_local_id": 1
       },
       {
@@ -15510,7 +15510,7 @@
         "parent_name": "invalidate",
         "visibility": null,
         "name_column_start": 27,
-        "name_column_end": 38,
+        "name_column_end": 30,
         "scope_local_id": 2
       },
       {
@@ -15774,8 +15774,8 @@
         "local_id": 3,
         "kind": "catch",
         "parent_local_id": 2,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 22,
+        "line_end": 24,
         "owner_symbol_name": null
       }
     ],
@@ -15813,7 +15813,7 @@
         "name": "_data",
         "line_start": 6,
         "column_start": 6,
-        "column_end": 32,
+        "column_end": 11,
         "kind": "value",
         "scope_local_id": 0,
         "is_write": 1,
@@ -15855,7 +15855,7 @@
         "name": "key",
         "line_start": 8,
         "column_start": 20,
-        "column_end": 31,
+        "column_end": 23,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -16079,7 +16079,7 @@
         "name": "key",
         "line_start": 16,
         "column_start": 27,
-        "column_end": 38,
+        "column_end": 30,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -16257,7 +16257,7 @@
         "is_optional": 0,
         "line_start": 8,
         "column_start": 20,
-        "column_end": 31
+        "column_end": 23
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -16271,7 +16271,7 @@
         "is_optional": 0,
         "line_start": 16,
         "column_start": 27,
-        "column_end": 38
+        "column_end": 30
       }
     ],
     "runtimeMarkers": [
@@ -16489,7 +16489,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 4,
         "owner_symbol_name": null
       }
     ],
@@ -16638,7 +16638,7 @@
         "parent_name": "deeplyNested",
         "visibility": null,
         "name_column_start": 29,
-        "name_column_end": 42,
+        "name_column_end": 34,
         "scope_local_id": 1
       },
       {
@@ -16683,7 +16683,7 @@
         "parent_name": "labyrinth",
         "visibility": null,
         "name_column_start": 26,
-        "name_column_end": 38,
+        "name_column_end": 30,
         "scope_local_id": 2
       },
       {
@@ -17064,8 +17064,8 @@
         "local_id": 4,
         "kind": "catch",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 89,
+        "line_end": 94,
         "owner_symbol_name": null
       },
       {
@@ -17091,8 +17091,8 @@
         "local_id": 7,
         "kind": "catch",
         "parent_local_id": 6,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 101,
+        "line_end": 103,
         "owner_symbol_name": null
       }
     ],
@@ -17102,7 +17102,7 @@
         "name": "level",
         "line_start": 6,
         "column_start": 29,
-        "column_end": 42,
+        "column_end": 34,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -17186,7 +17186,7 @@
         "name": "seed",
         "line_start": 22,
         "column_start": 26,
-        "column_end": 38,
+        "column_end": 30,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -18330,7 +18330,7 @@
         "is_optional": 0,
         "line_start": 6,
         "column_start": 29,
-        "column_end": 42
+        "column_end": 34
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -18344,7 +18344,7 @@
         "is_optional": 0,
         "line_start": 22,
         "column_start": 26,
-        "column_end": 38
+        "column_end": 30
       }
     ],
     "runtimeMarkers": [
@@ -18421,7 +18421,7 @@
         "parent_name": null,
         "visibility": null,
         "name_column_start": 6,
-        "name_column_end": 35,
+        "name_column_end": 14,
         "scope_local_id": 0,
         "body_line_count": null,
         "param_count": null,
@@ -18469,7 +18469,7 @@
         "parent_name": "read",
         "visibility": null,
         "name_column_start": 21,
-        "name_column_end": 32,
+        "name_column_end": 24,
         "scope_local_id": 1
       },
       {
@@ -18514,7 +18514,7 @@
         "parent_name": "write",
         "visibility": null,
         "name_column_start": 22,
-        "name_column_end": 33,
+        "name_column_end": 25,
         "scope_local_id": 2
       },
       {
@@ -18532,7 +18532,7 @@
         "parent_name": "write",
         "visibility": null,
         "name_column_start": 35,
-        "name_column_end": 48,
+        "name_column_end": 40,
         "scope_local_id": 2
       }
     ],
@@ -18716,7 +18716,7 @@
         "name": "_backing",
         "line_start": 5,
         "column_start": 6,
-        "column_end": 35,
+        "column_end": 14,
         "kind": "value",
         "scope_local_id": 0,
         "is_write": 1,
@@ -18758,7 +18758,7 @@
         "name": "key",
         "line_start": 7,
         "column_start": 21,
-        "column_end": 32,
+        "column_end": 24,
         "kind": "value",
         "scope_local_id": 1,
         "is_write": 0,
@@ -18814,7 +18814,7 @@
         "name": "key",
         "line_start": 11,
         "column_start": 22,
-        "column_end": 33,
+        "column_end": 25,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -18828,7 +18828,7 @@
         "name": "value",
         "line_start": 11,
         "column_start": 35,
-        "column_end": 48,
+        "column_end": 40,
         "kind": "value",
         "scope_local_id": 2,
         "is_write": 0,
@@ -18950,7 +18950,7 @@
         "is_optional": 0,
         "line_start": 7,
         "column_start": 21,
-        "column_end": 32
+        "column_end": 24
       },
       {
         "file_path": "src/lib/store.ts",
@@ -18964,7 +18964,7 @@
         "is_optional": 0,
         "line_start": 11,
         "column_start": 22,
-        "column_end": 33
+        "column_end": 25
       },
       {
         "file_path": "src/lib/store.ts",
@@ -18978,7 +18978,7 @@
         "is_optional": 0,
         "line_start": 11,
         "column_start": 35,
-        "column_end": 48
+        "column_end": 40
       }
     ],
     "runtimeMarkers": [],
@@ -19233,7 +19233,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 9,
+        "line_end": 12,
         "owner_symbol_name": null
       },
       {
@@ -19313,7 +19313,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 2,
         "owner_symbol_name": null
       }
     ],
@@ -19670,7 +19670,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 11,
+        "line_end": 13,
         "owner_symbol_name": null
       },
       {
@@ -19678,8 +19678,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 3,
+        "line_end": 5,
         "owner_symbol_name": "ImportedMammal"
       },
       {
@@ -19696,8 +19696,8 @@
         "local_id": 3,
         "kind": "interface",
         "parent_local_id": 2,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 8,
+        "line_end": 10,
         "owner_symbol_name": "QualifiedBase"
       },
       {
@@ -19705,8 +19705,8 @@
         "local_id": 4,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 13,
+        "line_end": 13,
         "owner_symbol_name": "QualifiedChild"
       }
     ],
@@ -20246,8 +20246,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 3,
         "owner_symbol_name": "Animal"
       },
       {
@@ -20255,8 +20255,8 @@
         "local_id": 2,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 5,
+        "line_end": 7,
         "owner_symbol_name": "Mammal"
       },
       {
@@ -20264,8 +20264,8 @@
         "local_id": 3,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 9,
+        "line_end": 11,
         "owner_symbol_name": "Pet"
       },
       {
@@ -20273,8 +20273,8 @@
         "local_id": 4,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 13,
+        "line_end": 13,
         "owner_symbol_name": "Both"
       },
       {
@@ -20282,8 +20282,8 @@
         "local_id": 5,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 15,
+        "line_end": 15,
         "owner_symbol_name": "GenericBoth"
       },
       {
@@ -20524,7 +20524,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 3,
         "owner_symbol_name": null
       },
       {
@@ -20532,8 +20532,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 3,
         "owner_symbol_name": "Mammal"
       }
     ],
@@ -20621,7 +20621,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 4,
         "owner_symbol_name": null
       }
     ],
@@ -20804,7 +20804,7 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 3,
         "owner_symbol_name": null
       },
       {
@@ -20812,8 +20812,8 @@
         "local_id": 1,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 1,
+        "line_end": 1,
         "owner_symbol_name": "CycleA"
       },
       {
@@ -20821,8 +20821,8 @@
         "local_id": 2,
         "kind": "interface",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
+        "line_start": 3,
+        "line_end": 3,
         "owner_symbol_name": "CycleB"
       }
     ],
