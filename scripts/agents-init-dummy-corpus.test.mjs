@@ -10,7 +10,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -36,10 +35,10 @@ installCleanGitEnv();
 const REPO_ROOT = join(import.meta.dirname, "..");
 const FIXTURE = join(REPO_ROOT, "fixtures/minimal");
 const CLI = join(REPO_ROOT, "src/index.ts");
-const E2E_TMP = tempDirs()("codemap-agents-init-e2e-");
+const tempDir = tempDirs();
 
 function copyDummyCorpus() {
-  const dir = mkdtempSync(join(E2E_TMP, "corpus-"));
+  const dir = tempDir("codemap-agents-init-e2e-");
   cpSync(FIXTURE, dir, { recursive: true });
   for (const name of ["index.db", "index.db-wal", "index.db-shm"]) {
     const db = join(dir, ".codemap", name);

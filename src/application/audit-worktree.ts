@@ -380,7 +380,8 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
       // because successful populates rename the dir away within seconds.
       // A stopped run (Ctrl-C) skips `finally`: its pid in the name is dead.
       const pid = Number(name.split(".")[3]);
-      if (!isProcessAlive(pid) || now - stat.mtimeMs > 10 * 60 * 1000) {
+      const isStopped = Number.isInteger(pid) && !isProcessAlive(pid);
+      if (isStopped || now - stat.mtimeMs > 10 * 60 * 1000) {
         removeWorktree(path);
       }
       continue;

@@ -340,7 +340,9 @@ describe("populateWorktree + lookupCacheEntry", () => {
     const cacheRoot = join(projectRoot, ".codemap/audit-cache");
     const orphan = `.tmp.${headSha}.${stopped.pid}.1.x`;
     const running = `.tmp.${headSha}.${process.pid}.1.x`;
+    const unknown = ".tmp.of-something-else";
     mkdirSync(join(cacheRoot, orphan), { recursive: true });
+    mkdirSync(join(cacheRoot, unknown));
     mkdirSync(join(cacheRoot, running));
 
     await populateWorktree({
@@ -350,6 +352,7 @@ describe("populateWorktree + lookupCacheEntry", () => {
     });
 
     expect(existsSync(join(cacheRoot, orphan))).toBe(false);
+    expect(existsSync(join(cacheRoot, unknown))).toBe(true);
     expect(existsSync(join(cacheRoot, running))).toBe(true);
   });
 
