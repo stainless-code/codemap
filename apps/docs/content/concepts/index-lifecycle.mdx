@@ -22,7 +22,7 @@ Queries and lookups such as `show` or `impact` update an outdated index before t
 
 After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
 
-A change of `fts5` or `clones` in the config takes effect with the next command. `--with-fts` and `--with-clones` last until that setting changes in the config; to end them, set `fts5: false` or `clones: { enabled: false }`. A running server reads the config when it starts, and follows an index that a later command built with another setting.
+A change of `fts5` or `clones` in the config takes effect with the next command. `--with-fts` and `--with-clones` last until that setting changes in the config; to end them, set `fts5: false` or `clones: { enabled: false }`, or remove that line if the config says so already. A running server reads the config when it starts, and follows an index that a later command built with another setting.
 
 Use `--full` when the index is clearly wrong.
 

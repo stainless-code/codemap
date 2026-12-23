@@ -32,7 +32,7 @@ actions:
 
 Files ranked by duplicated code tokens: where copied code is concentrated.
 
-One row per file that contains duplicated code: `file_path`, `duplicated_tokens` (the ranking count), `total_tokens`, `clone_count`, `group_count`, and `shared_with_files`. Ties sort by `file_path`. Empty when the detector is off, which is the default; then a message says so, and a gate on this recipe fails. To use it, turn it on with `clones: { enabled: true }` or `--with-clones`. TS/JS only today.
+One row per file that contains duplicated code: `file_path`, `duplicated_tokens` (the ranking count), `total_tokens`, `clone_count`, `group_count`, and `shared_with_files`. Ties sort by `file_path`. Empty when the detector is off, which is the default; then a message says so, and a gate on this recipe fails. To use it, turn it on with `clones: { enabled: true }` in the config, or run `codemap --with-clones`. TS/JS only today.
 
 - `duplicated_tokens`: distinct code tokens covered by the file's clone spans. A token counts once, however many groups cover it.
 - `total_tokens`: all code tokens in the file. Structure markers do not count in either number.

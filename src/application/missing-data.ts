@@ -29,13 +29,13 @@ const SOURCES: readonly {
     tables: ["clone_groups", "clone_instances", "clone_token_streams"],
     isMissing: (db) => getMeta(db, META_CLONES_ENABLED_KEY) !== "1",
     message:
-      'Copied-code detection is off, so this answer says nothing about copies. Turn it on with "clones": { "enabled": true } in the Codemap config; the next index run fills it.',
+      'Copied-code detection is off, so this answer says nothing about copies. Turn it on with "clones": { "enabled": true } in the Codemap config, then run `codemap`.',
   },
   {
     tables: ["source_fts"],
     isMissing: (db) => getMeta(db, META_FTS5_ENABLED_KEY) !== "1",
     message:
-      'Full-text search is off, so this answer says nothing about the text of files. Turn it on with "fts5": true in the Codemap config; the next index run fills it.',
+      'Full-text search is off, so this answer says nothing about the text of files. Turn it on with "fts5": true in the Codemap config, then run `codemap`.',
   },
   {
     tables: ["coverage"],

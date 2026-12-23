@@ -1017,7 +1017,7 @@ entry_files AS MATERIALIZED (
 
   // Separate statement: FTS5 virtual-table CREATE doesn't accept STRICT and
   // can't live inside the createTables block above. Always-create (empty when
-  // disabled) so toggling fts5: false → true needs only a --full, not a
+  // disabled) so toggling fts5: false → true needs only a rebuild, not a
   // schema bump. Tokeniser per `docs/plans/fts5-mermaid.md` Q1.
   db.run(
     `CREATE VIRTUAL TABLE IF NOT EXISTS source_fts USING fts5(
