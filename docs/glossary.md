@@ -320,7 +320,7 @@ Read/write helpers for the `meta` key-value table. Stores `schema_version`, `las
 
 ### glob
 
-Include patterns (relative to project root) used to find indexable files. Defaults in `DEFAULT_INCLUDE_PATTERNS`. Implemented via `tinyglobby` on both Node and Bun (POSIX paths). Pre-2026-05 used `Bun.Glob` on Bun; switched to tinyglobby everywhere when the `collectFiles` refactor needed glob-side `ignore` (which `Bun.Glob` doesn't support) — see [packaging.md § Node vs Bun](./packaging.md#node-vs-bun).
+Include patterns (relative to project root) used to find indexable files. Defaults in `DEFAULT_INCLUDE_PATTERNS`. The default patterns ignore the case of the extension (`B.TS`), own patterns are matched as written. Implemented via `tinyglobby` on both Node and Bun (POSIX paths). Pre-2026-05 used `Bun.Glob` on Bun; switched to tinyglobby everywhere when the `collectFiles` refactor needed glob-side `ignore` (which `Bun.Glob` doesn't support) — see [packaging.md § Node vs Bun](./packaging.md#node-vs-bun).
 
 ### golden test
 

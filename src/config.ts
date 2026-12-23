@@ -35,6 +35,14 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "**/*.sh",
 ] as const;
 
+/** The default patterns also take `B.TS`; own patterns are matched as written. */
+export function isDefaultInclude(include: readonly string[]): boolean {
+  return (
+    include.length === DEFAULT_INCLUDE_PATTERNS.length &&
+    DEFAULT_INCLUDE_PATTERNS.every((pattern, i) => include[i] === pattern)
+  );
+}
+
 /**
  * Directory **names** excluded when they appear as any path segment (not full paths).
  * Override with `excludeDirNames` in `codemap.config`.
