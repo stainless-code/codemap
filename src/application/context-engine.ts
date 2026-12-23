@@ -8,7 +8,12 @@ import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import { QUERY_RECIPES, getQueryRecipeSql } from "./query-recipes";
+import {
+  QUERY_RECIPES,
+  getQueryRecipeSql,
+  getQueryRecipeParams,
+} from "./query-recipes";
+import { resolveRecipeParams } from "./recipe-params";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
@@ -527,8 +532,14 @@ export function readFanInHubs(
 ): FanInHubRow[] {
   const base = getQueryRecipeSql("fan-in");
   if (base === undefined) return [];
+  const defaults = resolveRecipeParams({
+    recipeId: "fan-in",
+    declared: getQueryRecipeParams("fan-in"),
+    provided: undefined,
+  });
+  if (!defaults.ok) return [];
   const { sql, params } = capRecipeSqlLimit(base, limit);
-  return db.query(sql).all(0, ...params) as FanInHubRow[];
+  return db.query(sql).all(...defaults.values, ...params) as FanInHubRow[];
 }
 
 export function capRecipeSqlLimit(

@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { writeProjectRecipe } from "../test-helpers/project-recipe";
 import { tempDirs } from "../test-helpers/temp-dirs";
 
 const CLI = join(import.meta.dir, "..", "index.ts");
@@ -66,6 +67,21 @@ describe("fan-in", () => {
         (row) => row.to_path,
       ),
     ).toEqual(["src/measured.ts", "src/unmeasured.ts"]);
+  });
+
+  it("still gives context its hubs under a project fan-in", () => {
+    writeProjectRecipe(
+      root,
+      "fan-in",
+      "SELECT to_path, COUNT(*) AS fan_in FROM dependencies GROUP BY to_path ORDER BY fan_in DESC, to_path LIMIT 3",
+      "Hubs.\n",
+    );
+    const context = JSON.parse(codemap("context"));
+    rmSync(join(root, ".codemap", "recipes"), { recursive: true });
+    expect(context.start_here.hub_leaders[0]).toMatchObject({
+      file_path: "src/barrel.ts",
+      fan_in: 2,
+    });
   });
 
   it("still gives context its hubs", () => {
