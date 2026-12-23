@@ -2,18 +2,6 @@ WITH
 params(min_tokens, path_prefix, row_limit, include_tests) AS (
   SELECT ?, ?, ?, ?
 ),
-test_files(path) AS (
-  SELECT f.path
-  FROM files f
-  WHERE '/' || f.path GLOB '*/__tests__/*'
-    OR '/' || f.path GLOB '*/__mocks__/*'
-    OR '/' || f.path GLOB '*/test/*'
-    OR '/' || f.path GLOB '*/tests/*'
-    OR f.path GLOB '*.test.*'
-    OR f.path GLOB '*.spec.*'
-    OR f.path GLOB '*.e2e.*'
-    OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path)
-),
 -- With the tests left out, one place alone is no copy. A copy outside
 -- path_prefix still makes a file inside it a hotspot.
 copied_groups AS MATERIALIZED (

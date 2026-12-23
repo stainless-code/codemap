@@ -276,9 +276,11 @@ export function createModuleResolver(
 
     return (
       file: string,
-      source: string,
+      specifier: string,
       importKind: ImportKind = "import",
     ): string | null => {
+      // `./icon.svg?raw` and `./worker?worker` use the file before the `?`.
+      const source = specifier.replace(/\?.*$/, "");
       const query = {
         file,
         importKind,

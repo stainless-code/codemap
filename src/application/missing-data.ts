@@ -15,6 +15,7 @@ export interface MissingData {
 export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
   "barrel-files",
   "find-export-sites",
+  "public-api",
   "refactor-risk-ranking",
   "unimported-exports",
   "untested-and-dead",

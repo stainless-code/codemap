@@ -439,6 +439,29 @@
       "params": { "min_score": 0, "min_nesting": 4 }
     },
     {
+      "id": "public-api",
+      "prompt": "What does the shop barrel export?",
+      "recipe": "public-api",
+      "params": { "entry": "src/components/shop/index.ts" }
+    },
+    {
+      "id": "package-usage",
+      "prompt": "Which libraries does the project use?",
+      "recipe": "package-usage"
+    },
+    {
+      "id": "importers-of-file",
+      "prompt": "Who imports ShopButton?",
+      "recipe": "importers-of-file",
+      "params": { "target": "src/components/shop/ShopButton.tsx" }
+    },
+    {
+      "id": "copies-of-file",
+      "prompt": "Where else is the code of clone-block-a?",
+      "recipe": "copies-of-file",
+      "params": { "target": "src/bench/clone-block-a.ts" }
+    },
+    {
       "id": "duplicates",
       "prompt": "Function-shaped symbols with identical structural body_hash across files.",
       "recipe": "duplicates",

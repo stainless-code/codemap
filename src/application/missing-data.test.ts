@@ -261,7 +261,11 @@ describe("exports that Codemap can't read", () => {
   const project = createProject(commonjs);
 
   it.each([...EXPORT_RECIPES])("%s names the files", (id) => {
-    const params = id === "find-export-sites" ? ["--params", "name=app"] : [];
+    const params =
+      {
+        "find-export-sites": ["--params", "name=app"],
+        "public-api": ["--params", "entry=lib/app.js"],
+      }[id] ?? [];
     const result = project.run("query", "--json", "--recipe", id, ...params);
     expect(JSON.parse(result.stdout)).toEqual([]);
     expect(result.stderr).toContain(

@@ -1,9 +1,12 @@
-import { posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 
 import { closeDb, openReadonlyDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { isDeclarationFile, isStylesheet } from "../resolver";
+import { getCodemapConfig } from "../runtime";
+import { collectFiles } from "./index-engine";
 import { findMissingData } from "./missing-data";
 import { createOwnPackages } from "./own-packages";
 import type { NamedImport, OwnPackage } from "./own-packages";
@@ -17,6 +20,15 @@ import { topSpecifiers } from "./resolution-coverage";
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
   "untested-and-dead",
+]);
+
+/** Recipes that say so when `row_limit` cuts their list. */
+const CUT_RECIPES: ReadonlySet<string> = new Set([
+  ...DEAD_CODE_RECIPES,
+  "public-api",
+  "package-usage",
+  "importers-of-file",
+  "copies-of-file",
 ]);
 
 /** Recipes that limit groups of rows, with the column that names a group. */
@@ -54,10 +66,14 @@ export function readAnswerNotices(
     const notices = missing.map(({ message }) => message);
     const isDeadCode =
       recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId);
-    if (isDeadCode || (recipeId !== undefined && GROUP_COLUMNS.has(recipeId))) {
+    if (
+      recipeId !== undefined &&
+      (CUT_RECIPES.has(recipeId) || GROUP_COLUMNS.has(recipeId))
+    ) {
       notices.push(
         ...[
           isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
+          isDeadCode ? unreadFilesNotice() : undefined,
           cutNotice(db, sql, recipeId, bindValues, changedFiles),
         ].filter((notice) => notice !== undefined),
       );
@@ -71,6 +87,37 @@ export function readAnswerNotices(
   }
 }
 
+/** Kinds of files that can import code and whose imports are not read. */
+const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
+
+function unreadFilesNotice(): string | undefined {
+  const config = getCodemapConfig();
+  const files = collectFiles({
+    config: { ...config, include: [`**/*.{${UNREAD_KINDS.join(",")}}`] },
+  }).filter(
+    (path) =>
+      // Most MDX pages are prose and import nothing.
+      !path.endsWith(".mdx") || hasImport(join(config.root, path)),
+  );
+  const counts = UNREAD_KINDS.flatMap((kind) => {
+    const n = files.filter((path) => path.endsWith(`.${kind}`)).length;
+    return n === 0
+      ? []
+      : [`${n.toLocaleString("en-US")} .${kind} ${n === 1 ? "file" : "files"}`];
+  });
+  if (counts.length === 0) return undefined;
+  const verb = files.length === 1 ? "isn't" : "aren't";
+  return `This list is unsafe: ${new Intl.ListFormat("en-GB").format(counts)} ${verb} read, so code that only they use is listed as unused.`;
+}
+
+function hasImport(file: string): boolean {
+  try {
+    return /^import\s/m.test(readFileSync(file, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 function cutNotice(
   db: CodemapDatabase,
   sql: string,
@@ -81,9 +128,11 @@ function cutNotice(
   const group = GROUP_COLUMNS.get(recipeId);
   const param = group === undefined ? "row_limit" : "group_limit";
   const unit = group === undefined ? "rows" : "groups";
-  const position = (getQueryRecipeParams(recipeId) ?? []).findIndex(
-    ({ name }) => name === param,
-  );
+  const params = getQueryRecipeParams(recipeId) ?? [];
+  const position = params.findIndex(({ name }) => name === param);
+  const folderHint = params.some(({ name }) => name === "path_prefix")
+    ? " or pass a folder as path_prefix"
+    : "";
   const limit = bindValues[position];
   // A project can replace the recipe by one without this parameter.
   if (typeof limit !== "number" || limit < 0) {
@@ -100,9 +149,8 @@ function cutNotice(
           .get(...values)?.n ?? 0
       );
     }
-    const columns = group === undefined ? "file_path" : `file_path, ${group}`;
     const found = filterRowsByChangedFiles(
-      db.query(`SELECT ${columns} FROM ${rows}`).all(...values),
+      db.query(`SELECT * FROM ${rows}`).all(...values),
       changedFiles,
     );
     return group === undefined
@@ -121,7 +169,7 @@ function cutNotice(
     return undefined;
   }
   return total > shown
-    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all) or pass a folder as path_prefix.`
+    ? `${recipeId} shows ${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} ${unit}${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter ${param} (-1 for all)${folderHint}.`
     : undefined;
 }
 

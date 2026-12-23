@@ -124,6 +124,7 @@ import {
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
 import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
+import { persistPackageEntries } from "./package-entries";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -1458,6 +1459,7 @@ export async function indexFiles(
   setMeta(db, "project_root", root);
 
   persistFileBarrelFlags(db);
+  persistPackageEntries(db, root);
 
   // Refresh both old and new consumers after replacing the source rows.
   if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {

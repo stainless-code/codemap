@@ -1,0 +1,10 @@
+[
+  {
+    "token_length": 55,
+    "line_start": 17,
+    "line_end": 26,
+    "copy_file": "src/bench/clone-block-b.ts",
+    "copy_line_start": 13,
+    "copy_line_end": 22
+  }
+]
