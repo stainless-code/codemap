@@ -109,6 +109,10 @@ export interface ScopeTracker {
    * `evented_calls` rows.
    */
   currentCallerName(): string;
+  /** That caller's index in `symbols`; `undefined` when it has no row. */
+  currentCallerSymbol(): number | undefined;
+  /** Links the current scope to the symbol that opened it. */
+  setSymbol(symbolIndex: number | undefined): void;
   top(): string | undefined;
   /** Whether the scope is a function that only a member name leads to. */
   isMember(localId: number): boolean;
@@ -186,8 +190,9 @@ export interface NamedFunction {
   name: string;
   lineStart: number;
   lineEnd: number;
+  symbolIndex: number;
   /** Set for an object property, a class field and `x.y = function`. */
-  member?: { symbol: SymbolRow; ownerKind: "method" | "getter" | "setter" };
+  memberKind?: "method" | "getter" | "setter";
 }
 
 /**

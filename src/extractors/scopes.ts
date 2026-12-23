@@ -43,14 +43,12 @@ function enclosingClassName(
   return parent?.kind === "class" ? parent.owner_symbol_name : null;
 }
 
-/** A member's part of `caller_scope`; its symbol row has the same scope ID. */
-export function memberSegment(localId: number, name: string): string {
-  return `$member_${localId}.${name}`;
-}
+const CALLER_KINDS = new Set(["function", "arrow", "method", "class"]);
 
 export function createScopeTracker(filePath: string): ScopeTracker {
   let stack: { name: string; localId: number; segment: string }[] = [];
   const members = new Set<number>();
+  const symbolOf = new Map<number, number>();
   let scopeStr = "";
   let lexicalParent = 0;
   const recorded: ScopeRow[] = [
@@ -66,6 +64,17 @@ export function createScopeTracker(filePath: string): ScopeTracker {
   ];
   let nextLocalId = 1;
 
+  /** Nearest enclosing scope that can be a caller; 0 for the module. */
+  function callerId(): number {
+    let localId = stack.at(-1)?.localId ?? 0;
+    while (localId !== 0) {
+      const { kind, owner_symbol_name, parent_local_id } = recorded[localId]!;
+      if (owner_symbol_name && CALLER_KINDS.has(kind)) return localId;
+      localId = parent_local_id ?? 0;
+    }
+    return 0;
+  }
+
   return {
     push(name, kind, lineStart, lineEnd, isMember = false) {
       const parent = stack.at(-1)?.localId ?? lexicalParent;
@@ -77,7 +86,7 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       let segment = name || `$anon_${localId}`;
       if (isMember) {
         members.add(localId);
-        segment = memberSegment(localId, name);
+        segment = `$member_${localId}.${name}`;
       }
       stack.push({ name, localId, segment });
       scopeStr = scopeStr ? `${scopeStr}.${segment}` : segment;
@@ -123,21 +132,16 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       return scopeStr;
     },
     currentCallerName() {
-      let localId = stack.length ? stack[stack.length - 1]!.localId : 0;
-      while (localId !== 0) {
-        const scope = recorded[localId]!;
-        if (
-          (scope.kind === "function" ||
-            scope.kind === "arrow" ||
-            scope.kind === "method" ||
-            scope.kind === "class") &&
-          scope.owner_symbol_name
-        ) {
-          return scope.owner_symbol_name;
-        }
-        localId = scope.parent_local_id ?? 0;
+      return recorded[callerId()]!.owner_symbol_name ?? "<module>";
+    },
+    currentCallerSymbol() {
+      return symbolOf.get(callerId());
+    },
+    setSymbol(symbolIndex) {
+      const localId = stack.at(-1)?.localId;
+      if (localId !== undefined && symbolIndex !== undefined) {
+        symbolOf.set(localId, symbolIndex);
       }
-      return "<module>";
     },
     top() {
       return stack[stack.length - 1]?.name;
@@ -188,6 +192,7 @@ export const scopesExtractor: TierExtractor = {
         const inClassExpression =
           classExpressionScopes.at(-1) === scopes.currentLocalId();
         scopes.push(name, "method", lineStart, lineEnd);
+        scopes.setSymbol(ctx.complexity.getArrowSymbol(node.value));
         ctx.claimedScopeNodes.add(node);
         // Method bodies are FunctionExpression — mark them too so the
         // arrow handler doesn't re-push.
@@ -377,21 +382,23 @@ export const scopesExtractor: TierExtractor = {
       node:
         | VisitorNode<"ArrowFunctionExpression">
         | VisitorNode<"FunctionExpression">,
-      { name, lineStart, lineEnd, member }: NamedFunction,
+      { name, lineStart, lineEnd, symbolIndex, memberKind }: NamedFunction,
       kind: "arrow" | "function",
     ) {
       const creator = scopes.currentCallerName();
+      const creatorSymbol = scopes.currentCallerSymbol();
       const creatorScope = scopes.currentScope();
       scopes.push(
         name,
-        member ? "method" : kind,
+        memberKind ? "method" : kind,
         lineStart,
         lineEnd,
-        member !== undefined,
+        memberKind !== undefined,
       );
+      scopes.setSymbol(symbolIndex);
       const localId = scopes.currentLocalId();
-      if (member) {
-        const { symbol } = member;
+      if (memberKind) {
+        const symbol = ctx.symbols[symbolIndex]!;
         symbol.scope_local_id = localId;
         if (creator !== "<module>") {
           ctx.calls.push({
@@ -403,6 +410,7 @@ export const scopesExtractor: TierExtractor = {
             column_start: symbol.name_column_start ?? 0,
             column_end: symbol.name_column_end ?? 0,
             provenance: "creates",
+            caller_symbol_index: creatorSymbol,
           });
         }
       }
@@ -414,7 +422,7 @@ export const scopesExtractor: TierExtractor = {
         ctx,
         jsDocComments,
         source,
-        member?.ownerKind ?? kind,
+        memberKind ?? kind,
       );
     }
 

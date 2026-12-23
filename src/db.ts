@@ -427,7 +427,10 @@ export function createTables(db: CodemapDatabase) {
       ),
       provenance TEXT CHECK (
         provenance IS NULL OR provenance IN ('ast', 'heuristic', 'creates')
-      )
+      ),
+      -- Same file as the call, so both are always replaced together. A foreign
+      -- key would need an index.
+      caller_symbol_id INTEGER
     ) STRICT;
 
     -- Phase-1 staging queue for call sites pending cross-file callee resolution.
@@ -1601,6 +1604,20 @@ export function maxSymbolId(db: CodemapDatabase): number {
     .get()!.m;
 }
 
+/** Lowest `symbols.id` above `floor`: the first row inserted after it. */
+export function firstSymbolIdAfter(
+  db: CodemapDatabase,
+  floor: number,
+): number | undefined {
+  return (
+    db
+      .query<{ id: number | null }>(
+        "SELECT MIN(id) AS id FROM symbols WHERE id > ?",
+      )
+      .get(floor)?.id ?? undefined
+  );
+}
+
 export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
@@ -2079,14 +2096,21 @@ export interface CallRow {
    * instance or prototype that holds the callee.
    */
   provenance?: "ast" | "heuristic" | "creates" | null;
+  /** Index of the caller in the file's `symbols[]`; `caller_symbol_id` at insert. */
+  caller_symbol_index?: number;
 }
 
-export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
+/** `firstSymbolId` is the row ID of the file's first symbol. */
+export function insertCalls(
+  db: CodemapDatabase,
+  calls: CallRow[],
+  firstSymbolId?: number,
+) {
   batchInsert(
     db,
     calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (c, v) =>
       v.push(
         c.file_path,
@@ -2102,6 +2126,9 @@ export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
         c.is_optional_chain ?? 0,
         c.is_optional_member ?? 0,
         c.provenance ?? null,
+        firstSymbolId === undefined || c.caller_symbol_index === undefined
+          ? null
+          : firstSymbolId + c.caller_symbol_index,
       ),
   );
 }

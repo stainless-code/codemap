@@ -208,22 +208,61 @@ function lookupSymbolForName(
   return findSymbolsByName(db, { name })[0];
 }
 
-/** The function or class the call resolves to, also under another name. */
-function lookupResolvedCallee(
+interface HopSymbols {
+  caller: number | null;
+  callee: number | null;
+}
+
+/**
+ * The definitions on both sides of each hop. Several calls on one line can look
+ * the same, so the one that fits the hops next to it counts.
+ */
+function hopSymbols(
   db: CodemapDatabase,
-  hop: CallPathHop,
+  path: readonly CallPathHop[],
+): (HopSymbols | undefined)[] {
+  const calls = db.query<HopSymbols>(
+    `SELECT c.caller_symbol_id AS caller,
+            CASE WHEN s.kind IN ('function', 'class') OR c.provenance = 'creates'
+              THEN s.id END AS callee
+     FROM calls c
+     LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+     WHERE c.file_path = ? AND c.line_start = ?
+       AND c.caller_name = ? AND c.callee_name = ?
+       AND c.provenance IS NOT 'heuristic'
+     ORDER BY c.id`,
+  );
+  const hops = path.map((hop) =>
+    calls.all(hop.file_path, hop.line_start, hop.caller_name, hop.callee_name),
+  );
+  const chosen: (HopSymbols | undefined)[] = [];
+  for (const [index, options] of hops.entries()) {
+    const reached = chosen[index - 1]?.callee;
+    const next = hops[index + 1] ?? [];
+    const fits = options.filter(
+      ({ caller }) => reached == null || caller === reached,
+    );
+    chosen.push(
+      fits.find(({ callee }) =>
+        next.some(({ caller }) => callee !== null && caller === callee),
+      ) ??
+        fits[0] ??
+        options[0],
+    );
+  }
+  return chosen;
+}
+
+function lookupSymbolById(
+  db: CodemapDatabase,
+  id: number | null | undefined,
 ): SymbolMatch | undefined {
+  if (id == null) return undefined;
   const symbol = db
     .query<{ name: string; file_path: string; line_start: number }>(
-      `SELECT s.name, s.file_path, s.line_start
-       FROM calls c
-       JOIN symbols s ON s.id = c.callee_symbol_id
-       WHERE c.file_path = ? AND c.line_start = ?
-         AND c.caller_name = ? AND c.callee_name = ?
-         AND (s.kind IN ('function', 'class') OR c.provenance = 'creates')
-       LIMIT 1`,
+      "SELECT name, file_path, line_start FROM symbols WHERE id = ?",
     )
-    .get(hop.file_path, hop.line_start, hop.caller_name, hop.callee_name);
+    .get(id);
   if (!symbol) return undefined;
   return findSymbolsByName(db, {
     name: symbol.name,
@@ -376,17 +415,19 @@ export function composeTraceResult(opts: {
     const budget = resolveEffectiveSnippetBudget(db, opts.budgetChars);
     const seen = new Set<string>();
     const matches: SymbolMatch[] = [];
+    const symbols = hopSymbols(db, opts.path);
     for (const [index, hop] of opts.path.entries()) {
       if (!isCallHopSnippetEligible(hop)) continue;
       // The next hop's call sits in the file that defines this hop's callee.
       const calleeFile = opts.path[index + 1]?.file_path ?? hop.file_path;
       for (const match of [
-        lookupSymbolForName(db, hop.caller_name, hop.file_path),
-        lookupResolvedCallee(db, hop) ??
+        lookupSymbolById(db, symbols[index]?.caller) ??
+          lookupSymbolForName(db, hop.caller_name, hop.file_path),
+        lookupSymbolById(db, symbols[index]?.callee) ??
           lookupSymbolForName(db, hop.callee_name, calleeFile),
       ]) {
         if (match === undefined) continue;
-        const key = symbolKey(match.name, match.file_path);
+        const key = `${symbolKey(match.name, match.file_path)}\0${match.line_start}`;
         if (seen.has(key)) continue;
         seen.add(key);
         matches.push(match);

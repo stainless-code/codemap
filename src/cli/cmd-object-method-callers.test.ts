@@ -38,6 +38,7 @@ const query = <T>(sql: string): T[] =>
 const impact = (target: string, ...args: string[]) =>
   JSON.parse(codemap("impact", target, "--json", ...args)) as ImpactResult;
 
+/** `line_start` is left out downwards when the file is the caller's. */
 const matches = (target: string, direction: "up" | "down", ...args: string[]) =>
   impact(target, "--direction", direction, ...args).matches.map(
     (m) =>
@@ -101,6 +102,30 @@ const FILES: Record<string, string> = {
     "export function makeBlue() { return { run() { blue(); } }; }",
     "export function run() { green(); }",
     "export function useRun() { run(); }",
+  ].join("\n"),
+  "odd.ts": [
+    'import { helper } from "./helper";',
+    "const registry: Record<string, unknown> = {};",
+    'export function make() { return { "$anon_1"() { helper(); } }; }',
+    'export function blank() { return { ""() { helper(); } }; }',
+    "registry",
+    "  .late = () => { helper(); };",
+    "export class Quoted {",
+    '  "quoted" = (n: number) => { if (n) helper(); };',
+    "  plain = (n: number) => { if (n) helper(); };",
+    "}",
+    "export const Expression = class { inner = () => { helper(); } };",
+  ].join("\n"),
+  "twins.ts": [
+    "function west() {}",
+    "function east() {}",
+    "export function both() { return [{ go() { west(); } }, { go() { east(); } }]; }",
+  ].join("\n"),
+  "nested.ts": [
+    "function deepLeft() {}",
+    "function deepRight() {}",
+    "export function left() { function step() { deepLeft(); } step(); }",
+    "export function right() { function step() { deepRight(); } step(); }",
   ].join("\n"),
   "apply.ts": [
     "export function applyTo(create: () => void) { create(); }",
@@ -198,7 +223,7 @@ describe("impact", () => {
 
   it("goes down through the methods that a function creates", () => {
     expect(matches("makeStore", "down")).toEqual([
-      "1 creates save src/factory.ts:",
+      "1 creates save src/factory.ts:3",
       "2 calls helper src/factory.ts:",
     ]);
   });
@@ -235,6 +260,42 @@ describe("impact", () => {
     expect(trace("answer", "chime")).toEqual([]);
   });
 
+  it("follows a method whose name looks like an unnamed block", () => {
+    const up = matches("helper", "up");
+    expect(up).toContain("1 called_by $anon_1 src/odd.ts:3");
+    expect(up).toContain("2 created_by make src/odd.ts:3");
+  });
+
+  it("leaves a method with an empty name to the function around it", () => {
+    expect(matches("helper", "up")).toContain("1 called_by blank src/odd.ts:4");
+  });
+
+  it("lists two methods with one name in one file downwards, too", () => {
+    write({
+      "twins.ts": FILES["twins.ts"]!.replace("}, { go", "},\n  { go"),
+    });
+    codemap("--full");
+    expect(matches("both", "down")).toEqual([
+      "1 creates go src/twins.ts:3",
+      "1 creates go src/twins.ts:4",
+      "2 calls east src/twins.ts:2",
+      "2 calls west src/twins.ts:1",
+    ]);
+    const cut = impact("both", "--direction", "down", "--limit", "3").summary;
+    expect(cut).toMatchObject({ nodes: 3, terminated_by: "limit" });
+    const all = impact("both", "--direction", "down", "--limit", "4").summary;
+    expect(all).toMatchObject({ nodes: 4, terminated_by: "exhausted" });
+    write({ "twins.ts": FILES["twins.ts"]! });
+    codemap("--full");
+  });
+
+  it("tells two of them on one line apart", () => {
+    expect(matches("west", "up")).toEqual([
+      "1 called_by go src/twins.ts:3",
+      "2 created_by both src/twins.ts:3",
+    ]);
+  });
+
   it("says so when --limit cuts the walk at a method", () => {
     const cut = impact("red", "--direction", "up", "--limit", "1");
     expect(cut.matches.map((m) => m.name)).toEqual(["run"]);
@@ -253,6 +314,72 @@ describe("the other answers about a method", () => {
       "makeStore creates save",
       "save calls helper",
     ]);
+  });
+
+  it("trace tells functions with one name in one file apart", () => {
+    expect(trace("makeRed", "red")).toEqual([
+      "makeRed creates run",
+      "run calls red",
+    ]);
+    expect(trace("makeRed", "blue")).toEqual([]);
+    expect(trace("makeRed", "green")).toEqual([]);
+    expect(trace("useRun", "red")).toEqual([]);
+    expect(trace("useRun", "green")).toEqual([
+      "useRun calls run",
+      "run calls green",
+    ]);
+    expect(trace("left", "deepLeft")).toEqual([
+      "left calls step",
+      "step calls deepLeft",
+    ]);
+    expect(trace("left", "deepRight")).toEqual([]);
+    expect(trace("run", "blue")).toEqual(["run calls blue"]);
+  });
+
+  it("trace shows the source of the one on the path", () => {
+    const sources = (to: string) =>
+      (
+        JSON.parse(codemap("trace", "--from", "both", "--to", to)) as {
+          snippets: { name: string; source: string }[];
+        }
+      ).snippets.map((snippet) => snippet.name);
+    expect(sources("east")).toEqual(["both", "go", "east"]);
+    const lines = (from: string, to: string) => {
+      const { snippets } = JSON.parse(
+        codemap("trace", "--from", from, "--to", to),
+      ) as { snippets: { name: string; line_start: number }[] };
+      return snippets.map((s) => `${s.name}:${s.line_start}`);
+    };
+    expect(lines("makeBlue", "blue")).toEqual([
+      "makeBlue:5",
+      "run:5",
+      "blue:2",
+    ]);
+    expect(lines("run", "blue")).toEqual(["run:5", "blue:2"]);
+  });
+
+  it("find-symbol-definitions points at the name, also on a later line", () => {
+    expect(recipe("find-symbol-definitions", "name=late")).toMatchObject([
+      { line_start: 6, name_column_start: 3, name_column_end: 7 },
+    ]);
+  });
+
+  it("a class field is a property, with quotes and without", () => {
+    expect(
+      query(
+        `SELECT name, kind, complexity, body_hash, signature, parent_name FROM symbols
+         WHERE file_path = 'src/odd.ts' AND name IN ('quoted', 'plain', 'inner') ORDER BY line_start`,
+      ),
+    ).toEqual(
+      ["quoted", "plain", "inner"].map((name) => ({
+        name,
+        kind: "property",
+        complexity: null,
+        body_hash: null,
+        signature: name,
+        parent_name: name === "inner" ? null : "Quoted",
+      })),
+    );
   });
 
   it("show finds it with the function that creates it", () => {

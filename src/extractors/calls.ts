@@ -130,6 +130,7 @@ export const callsExtractor: TierExtractor = {
             is_optional_chain: isOptionalChain(node, callee) ? 1 : 0,
             is_optional_member: isOptionalMember(callee) ? 1 : 0,
             provenance: "ast",
+            caller_symbol_index: scopes.currentCallerSymbol(),
           });
         }
       }

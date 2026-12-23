@@ -90,7 +90,8 @@
         "line_start": 1,
         "column_start": 27,
         "column_end": 34,
-        "provenance": "creates"
+        "provenance": "creates",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -1181,7 +1182,8 @@
         "is_constructor_call": 1,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1196,7 +1198,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1211,7 +1214,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       }
     ],
     "scopes": [
@@ -3254,7 +3258,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/api/client.ts",
@@ -3269,7 +3274,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 5
       },
       {
         "file_path": "src/api/client.ts",
@@ -3284,7 +3290,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 5
       },
       {
         "file_path": "src/api/client.ts",
@@ -3299,7 +3306,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 9
       },
       {
         "file_path": "src/api/client.ts",
@@ -3314,7 +3322,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 13
       }
     ],
     "scopes": [
@@ -4759,7 +4768,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/call-attribution/usage.tsx",
@@ -4774,7 +4784,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -5458,7 +5469,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5473,7 +5485,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       }
     ],
     "scopes": [
@@ -6240,7 +6253,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6255,7 +6269,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6270,7 +6285,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-block-b.ts",
@@ -6285,7 +6301,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -7123,7 +7140,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7138,7 +7156,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7153,7 +7172,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7168,7 +7188,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7183,7 +7204,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7198,7 +7220,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7213,7 +7236,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/bench/clone-under-threshold.ts",
@@ -7228,7 +7252,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       }
     ],
     "scopes": [
@@ -8082,7 +8107,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -8256,7 +8282,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -9510,7 +9537,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       }
     ],
     "scopes": [
@@ -10062,7 +10090,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -11220,7 +11249,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       }
     ],
     "scopes": [
@@ -11740,7 +11770,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11755,7 +11786,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       }
     ],
     "scopes": [
@@ -12532,7 +12564,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/components/shop/ShopButton.tsx",
@@ -12547,7 +12580,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       }
     ],
     "scopes": [
@@ -13370,7 +13404,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/consumer.ts",
@@ -13385,7 +13420,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13400,7 +13436,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13415,7 +13452,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13425,7 +13463,8 @@
         "line_start": 27,
         "column_start": 17,
         "column_end": 21,
-        "provenance": "creates"
+        "provenance": "creates",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13440,7 +13479,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 6
       },
       {
         "file_path": "src/consumer.ts",
@@ -13455,7 +13495,8 @@
         "is_constructor_call": 1,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13470,7 +13511,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13485,7 +13527,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13500,7 +13543,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13515,7 +13559,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/consumer.ts",
@@ -13530,7 +13575,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 1,
         "is_optional_member": 1,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/consumer.ts",
@@ -13545,7 +13591,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 9
       }
     ],
     "scopes": [
@@ -14843,7 +14890,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14858,7 +14906,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14873,7 +14922,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14888,7 +14938,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14903,7 +14954,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 4
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14918,7 +14970,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 4
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -14933,7 +14986,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 4
       }
     ],
     "scopes": [
@@ -16144,7 +16198,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16159,7 +16214,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16174,7 +16230,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16189,7 +16246,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/lib/complexity-fixture.ts",
@@ -16204,7 +16262,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 10
       }
     ],
     "scopes": [
@@ -17811,7 +17870,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17826,7 +17886,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/lib/store.ts",
@@ -17841,7 +17902,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       }
     ],
     "scopes": [
@@ -20210,7 +20272,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20225,7 +20288,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20240,7 +20304,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20255,7 +20320,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20270,7 +20336,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 2
       },
       {
         "file_path": "src/utils/date.ts",
@@ -20285,7 +20352,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 3
       }
     ],
     "scopes": [
@@ -20677,7 +20745,8 @@
         "is_constructor_call": 0,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 0
       },
       {
         "file_path": "src/utils/format.ts",
@@ -20692,7 +20761,8 @@
         "is_constructor_call": 1,
         "is_optional_chain": 0,
         "is_optional_member": 0,
-        "provenance": "ast"
+        "provenance": "ast",
+        "caller_symbol_index": 1
       }
     ],
     "scopes": [
