@@ -79,10 +79,11 @@ descendants(
     'extends',
     d.visited || re.child_name || char(30) || re.child_file_path || char(30)
   FROM descendants d
+  -- `+` leaves the lookup to base name and file: most edges are 'extends'.
   JOIN resolved_edges re
     ON re.base_simple_name = d.descendant_name
     AND re.base_file_path = d.descendant_file_path
-    AND re.relation = 'extends'
+    AND +re.relation = 'extends'
   CROSS JOIN params p
   WHERE d.relation = 'extends'
     AND d.depth < p.max_depth
@@ -111,8 +112,8 @@ SELECT
   th.child_line_start,
   th.relation,
   COALESCE(th.base_qualified_name, th.base_simple_name)
-FROM type_heritage th
-CROSS JOIN params p
+FROM params p
+CROSS JOIN type_heritage th
 WHERE th.base_simple_name = p.symbol_name
   AND th.resolution_kind IN ('unresolved', 'qualified-unresolved')
   AND (p.kind_filter IS NULL OR p.kind_filter = '' OR th.child_kind = p.kind_filter)

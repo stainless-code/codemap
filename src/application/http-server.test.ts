@@ -1175,8 +1175,8 @@ describe("http-server — POST /tool/{other tools}", () => {
     const db = openDb();
     try {
       db.run(
-        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
-         VALUES ('src/a.ts', 'A', 'const', 1, 1, 'const A', 1, 0)`,
+        `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, body_line_count)
+         VALUES ('src/a.ts', 'A', 'function', 1, 1, 'A()', 1, 0, 1)`,
       );
     } finally {
       closeDb(db);

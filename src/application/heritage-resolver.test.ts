@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  createIndexes,
   createTables,
   insertExports,
   insertFile,
@@ -4112,5 +4113,67 @@ describe("expandHeritageResolveScope", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("symbols read by resolveTypeHeritage", () => {
+  const files = Array.from({ length: 300 }, (_, i) => `src/${i}.ts`);
+
+  function plansOfSymbolReads(filePaths?: readonly string[]): string[] {
+    const db = freshDb();
+    try {
+      createIndexes(db);
+      for (const path of files) {
+        insertFile(db, {
+          path,
+          content_hash: "h",
+          size: 1,
+          line_count: 1,
+          language: "ts",
+          last_modified: 0,
+          indexed_at: 0,
+        });
+      }
+      insertTypeHeritage(
+        db,
+        files.map((path) => ({
+          child_file_path: path,
+          child_name: "Derived",
+          child_kind: "class",
+          child_line_start: 1,
+          relation: "extends",
+          base_simple_name: "Base",
+          base_qualified_name: "Base",
+          base_file_path: null,
+          base_symbol_id: null,
+          resolution_kind: "unresolved",
+          type_args: null,
+        })),
+      );
+      const reads = new Set<string>();
+      const query = db.query.bind(db);
+      db.query = ((sql: string) => {
+        if (/FROM symbols\b.*'interface'/.test(sql)) reads.add(sql);
+        return query(sql);
+      }) as typeof db.query;
+      resolveTypeHeritage(db, filePaths);
+      return [...reads].flatMap((sql) =>
+        query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+          .all(...Array(sql.split("?").length - 1).fill("src/0.ts"))
+          .map((row) => row.detail),
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  it("scans the table once for the whole index", () => {
+    expect(plansOfSymbolReads()).toEqual(["SCAN symbols"]);
+  });
+
+  it("looks up the files of a scoped pass, however many", () => {
+    expect(plansOfSymbolReads(files)).toEqual([
+      "SEARCH symbols USING INDEX idx_symbols_file (file_path=?)",
+    ]);
   });
 });

@@ -61,6 +61,7 @@ function fnSym(
     kind: "function",
     line_start,
     line_end,
+    body_line_count: line_end - line_start + 1,
     signature: `${name}(): void`,
     is_exported: 1,
     is_default_export: 0,
@@ -95,7 +96,6 @@ describe("coverage-engine", () => {
           ],
         });
         expect(result.ingested).toEqual({ symbols: 2, files: 1 });
-        expect(result.skipped.statements_no_symbol).toBe(0);
 
         const rows = db
           .query(
@@ -128,7 +128,7 @@ describe("coverage-engine", () => {
       }
     });
 
-    it("statement outside every symbol increments skipped.statements_no_symbol", () => {
+    it("counts a statement outside every function for <module>", () => {
       const db = setupDb();
       try {
         insertFile(db, indexedFile("a.ts"));
@@ -144,8 +144,27 @@ describe("coverage-engine", () => {
             { file_path: "a.ts", line: 15, hit_count: 1 }, // inside fn
           ],
         });
-        expect(result.skipped.statements_no_symbol).toBe(2);
         expect(result.ingested.symbols).toBe(1);
+        expect(
+          db
+            .query(
+              "SELECT name, line_start, hit_statements, total_statements FROM coverage ORDER BY name",
+            )
+            .all(),
+        ).toEqual([
+          {
+            name: "<module>",
+            line_start: 0,
+            hit_statements: 1,
+            total_statements: 2,
+          },
+          {
+            name: "fn",
+            line_start: 10,
+            hit_statements: 1,
+            total_statements: 1,
+          },
+        ]);
       } finally {
         closeDb(db);
       }

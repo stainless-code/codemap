@@ -759,8 +759,10 @@ const HERITAGE_SYMBOL_SELECT =
   "SELECT id, file_path, name, line_start, kind, scope_local_id, is_exported, signature FROM symbols";
 // Value declaration kinds are here because a base can be one:
 // `export const Base = class {}` is imported and extended by name.
+// These kinds are most of the table: `+kind` keeps SQLite from looking up each
+// of those rows through an index on `kind`.
 const HERITAGE_SYMBOL_KINDS =
-  "kind IN ('class','interface','type','namespace','const','let','var','function','enum')";
+  "+kind IN ('class','interface','type','namespace','const','let','var','function','enum')";
 const HERITAGE_SYMBOL_SQL = `${HERITAGE_SYMBOL_SELECT} WHERE ${HERITAGE_SYMBOL_KINDS}`;
 
 interface HeritageSymbolRow {

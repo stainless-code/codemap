@@ -1,3 +1,5 @@
+-- The CROSS JOINs start at the few rows of the renamed symbol. Otherwise SQLite
+-- can start at a big table (all bindings, all named imports) and test each row.
 WITH RECURSIVE params(old_name, new_name, kind_filter, in_file, include_tests, include_re_exports, define_in) AS (
   SELECT ?, ?, ?, ?, ?, ?, ?
 ),
@@ -37,7 +39,7 @@ target_symbols AS MATERIALIZED (
 published(file_path, hops) AS (
   SELECT e.file_path, 0
   FROM target_symbols s
-  JOIN exports e ON e.file_path = s.file_path AND e.name = s.name
+  CROSS JOIN exports e ON e.file_path = s.file_path AND e.name = s.name
   WHERE s.scope_local_id = 0
     AND e.is_re_export = 0
     AND COALESCE(e.re_export_imported_name, e.name) = s.name
@@ -86,8 +88,8 @@ import_rows AS (
     pub.hops,
     ''
   FROM published pub
-  JOIN imports i ON i.resolved_path = pub.file_path
-  JOIN import_specifiers isp ON isp.import_id = i.id
+  CROSS JOIN imports i ON i.resolved_path = pub.file_path
+  CROSS JOIN import_specifiers isp ON isp.import_id = i.id
   JOIN params p ON isp.imported_name = p.old_name
   WHERE isp.kind = 'named'
   UNION ALL
@@ -101,8 +103,8 @@ import_rows AS (
     pub.hops,
     ''
   FROM published pub
-  JOIN imports i ON i.resolved_path = pub.file_path
-  JOIN import_specifiers isp ON isp.import_id = i.id
+  CROSS JOIN imports i ON i.resolved_path = pub.file_path
+  CROSS JOIN import_specifiers isp ON isp.import_id = i.id
   JOIN params p ON isp.imported_name = p.old_name AND isp.local_name = p.old_name
   WHERE isp.kind = 'named'
 ),
@@ -159,8 +161,8 @@ namespace_member_rows AS (
     pub.hops,
     recv.name || CASE m.column_start - recv.column_end WHEN 1 THEN '.' ELSE '?.' END
   FROM published pub
-  JOIN imports i ON i.resolved_path = pub.file_path
-  JOIN import_specifiers isp ON isp.import_id = i.id AND isp.kind = 'namespace'
+  CROSS JOIN imports i ON i.resolved_path = pub.file_path
+  CROSS JOIN import_specifiers isp ON isp.import_id = i.id AND isp.kind = 'namespace'
   CROSS JOIN params p
   JOIN "references" m ON m.name = p.old_name AND m.file_path = isp.file_path
   JOIN "references" recv
@@ -207,17 +209,18 @@ reference_rows AS (
     0,
     ''
   FROM target_symbols s
-  JOIN bindings b ON b.resolved_symbol_id = s.id
-  JOIN "references" r ON r.id = b.reference_id AND r.name = s.name
+  CROSS JOIN bindings b ON b.resolved_symbol_id = s.id
+  CROSS JOIN "references" r ON r.id = b.reference_id AND r.name = s.name
   WHERE b.resolution_kind = 'same-file'
     OR r.file_path IN (
       SELECT isp.file_path
       FROM published pub
-      JOIN imports i ON i.resolved_path = pub.file_path
-      JOIN import_specifiers isp ON isp.import_id = i.id
+      CROSS JOIN imports i ON i.resolved_path = pub.file_path
+      CROSS JOIN import_specifiers isp ON isp.import_id = i.id
+      CROSS JOIN params p
       WHERE isp.kind = 'named'
-        AND isp.imported_name = s.name
-        AND isp.local_name = s.name
+        AND isp.imported_name = p.old_name
+        AND isp.local_name = p.old_name
     )
 ),
 -- One row per token: a loop variable is a definition and a reference, a name
