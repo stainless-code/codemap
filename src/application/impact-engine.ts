@@ -1,6 +1,6 @@
 import { CALL_GRAPH_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
-import { createClassMembers } from "./class-members";
+import { createClassMembers, memberNameOf } from "./class-members";
 import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
@@ -448,10 +448,18 @@ interface Definition {
   scope_local_id: number;
   /** Stored under a member name, with its own scope as `scope_local_id`. */
   is_member: number;
+  name_column_start: number;
+  name_column_end: number;
+  signature: string;
 }
 
-const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, s.kind, s.line_start,
-              s.line_end, s.scope_local_id,
+/** `constructor(private save: () => void)` declares a property. */
+const KIND_SQL = `CASE WHEN s.kind = 'param' AND s.class_scope_id IS NOT NULL
+                THEN 'property' ELSE s.kind END`;
+
+const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, ${KIND_SQL} AS kind,
+              s.line_start, s.line_end, s.scope_local_id,
+              s.name_column_start, s.name_column_end, s.signature,
               s.kind IN ('method', 'getter', 'setter', 'property') AND EXISTS (
                 SELECT 1 FROM scopes own
                 WHERE own.file_path = s.file_path
@@ -543,7 +551,7 @@ function findCallSites(
       `SELECT c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind,
               COALESCE(c.provenance = 'creates', 0) AS creates,
-              s.kind AS callee_kind
+              ${KIND_SQL} AS callee_kind
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
        LEFT JOIN symbols s ON s.id = c.callee_symbol_id
@@ -734,8 +742,16 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
 }
 
 function definitionNode(definition: Definition): string {
-  const { file_path, scope_local_id, parent_name, name } = definition;
-  return `${file_path}\0${scope_local_id}\0${parent_name ?? ""}\0${name}`;
+  const { file_path, scope_local_id, parent_name } = definition;
+  const { name, isStatic, isPrivate } = memberNameOf(definition);
+  return [
+    file_path,
+    scope_local_id,
+    parent_name ?? "",
+    isStatic,
+    isPrivate,
+    name,
+  ].join("\0");
 }
 
 function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {

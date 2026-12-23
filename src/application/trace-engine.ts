@@ -224,6 +224,7 @@ function hopSymbols(
   const calls = db.query<HopSymbols>(
     `SELECT c.caller_symbol_id AS caller,
             CASE WHEN s.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
+              OR s.class_scope_id IS NOT NULL
               THEN s.id END AS callee
      FROM calls c
      LEFT JOIN symbols s ON s.id = c.callee_symbol_id

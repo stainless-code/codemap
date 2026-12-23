@@ -88,6 +88,22 @@ export const isPrivateName = (
   end: number,
 ): boolean => end - start === name.length + 1;
 
+/** Overloads, and a getter with its setter, are one member and share this. */
+export const memberNameOf = (
+  symbol: Pick<
+    MemberSymbol,
+    "name" | "name_column_start" | "name_column_end" | "signature"
+  >,
+): MemberName => ({
+  name: symbol.name,
+  isPrivate: isPrivateName(
+    symbol.name,
+    symbol.name_column_start,
+    symbol.name_column_end,
+  ),
+  isStatic: STATIC_SIGNATURE.test(symbol.signature),
+});
+
 const memberKey = (scopeId: number, member: MemberName): string =>
   `${scopeId}|${member.isStatic}|${member.isPrivate}|${member.name}`;
 
@@ -150,15 +166,7 @@ export function createClassMembers(
         });
         continue;
       }
-      const member: MemberName = {
-        name,
-        isPrivate: isPrivateName(
-          name,
-          symbol.name_column_start,
-          symbol.name_column_end,
-        ),
-        isStatic: STATIC_SIGNATURE.test(symbol.signature),
-      };
+      const member = memberNameOf(symbol);
       loaded.named.set(id, { owner, member });
       const key = memberKey(class_scope_id, member);
       // The last overload has the body. A setter is never what is called.
