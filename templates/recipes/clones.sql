@@ -1,5 +1,5 @@
-WITH params(min_tokens, min_count, path_prefix, include_tests) AS (
-  SELECT ?, ?, ?, ?
+WITH params(min_tokens, min_count, path_prefix, include_tests, group_limit) AS (
+  SELECT ?, ?, ?, ?, ?
 ),
 test_files(path) AS (
   SELECT f.path
@@ -38,12 +38,12 @@ grouped AS (
   SELECT DISTINCT group_id, mode, token_length, instance_count FROM scoped
 ),
 top_groups AS (
-  SELECT group_id, mode, token_length, instance_count, COUNT(*) OVER () AS total_groups
+  SELECT group_id, mode, token_length, instance_count
   FROM grouped
   CROSS JOIN params p
   WHERE instance_count >= p.min_count
   ORDER BY token_length DESC, instance_count DESC, group_id
-  LIMIT 50
+  LIMIT (SELECT group_limit FROM params)
 )
 SELECT
   s.group_id,
@@ -52,8 +52,7 @@ SELECT
   s.instance_count,
   s.file_path,
   s.line_start,
-  s.line_end,
-  t.total_groups
+  s.line_end
 FROM scoped s
 JOIN top_groups t ON t.group_id = s.group_id
 ORDER BY s.token_length DESC, s.instance_count DESC, s.group_id, s.file_path, s.line_start;

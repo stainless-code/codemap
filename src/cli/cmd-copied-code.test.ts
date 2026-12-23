@@ -15,28 +15,28 @@ const indexTs = join(import.meta.dir, "..", "index.ts");
 
 interface Row {
   file_path: string;
-  total_groups: number;
+  duplicate_count: number;
   name: string;
 }
 
 let root: string;
 let shapes: string;
+let many: string;
 
-function codemap(cwd: string, ...args: string[]): string {
+function run(cwd: string, ...args: string[]) {
   const proc = Bun.spawnSync([process.execPath, indexTs, ...args], {
     env: { ...process.env, CODEMAP_ROOT: cwd },
     stdout: "pipe",
     stderr: "pipe",
   });
   if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
-  return proc.stdout.toString();
+  return { out: proc.stdout.toString(), err: proc.stderr.toString() };
 }
 
-function recipe(id: string, params?: string, cwd = root): Row[] {
+function recipe(id: string, params?: string, cwd = root) {
   const flags = params ? ["--params", params] : [];
-  return JSON.parse(
-    codemap(cwd, "query", "--json", "--recipe", id, ...flags),
-  ) as Row[];
+  const { out, err } = run(cwd, "query", "--json", "--recipe", id, ...flags);
+  return Object.assign(JSON.parse(out) as Row[], { notice: err });
 }
 
 const write = (path: string, text: string, cwd = root) => {
@@ -70,7 +70,7 @@ beforeAll(() => {
 
   const fn = (name: string, lines: number, shape: string) =>
     `export function ${name}(value: number) {\n${shape.repeat(lines - 2)}}\n`;
-  codemap(root, "--full");
+  run(root, "--full");
 
   shapes = realpathSync(mkdtempSync(join(tmpdir(), "codemap-shapes-")));
   write("package.json", "{}", shapes);
@@ -89,12 +89,32 @@ beforeAll(() => {
     ].join(""),
     shapes,
   );
-  codemap(shapes, "--full");
+  run(shapes, "--full");
+
+  many = realpathSync(mkdtempSync(join(tmpdir(), "codemap-many-")));
+  write("package.json", "{}", many);
+  // A different number of statements gives every group a body of its own shape.
+  const shaped = (name: string, statements: number, loops: number) =>
+    `export function ${name}(v: number) {\n${"  v++;\n".repeat(statements)}${"  while (v) v--;\n".repeat(loops)}}\n`;
+  write(
+    "src/big.ts",
+    Array.from({ length: 12 }, (_, i) => shaped(`big${i}`, 30, 0)).join(""),
+    many,
+  );
+  write(
+    "src/pairs.ts",
+    Array.from({ length: 25 }, (_, i) =>
+      [shaped(`a${i}`, 6, i), shaped(`b${i}`, 6, i)].join(""),
+    ).join(""),
+    many,
+  );
+  run(many, "--full");
 }, 60_000);
 
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
   rmSync(shapes, { recursive: true, force: true });
+  rmSync(many, { recursive: true, force: true });
 });
 
 const files = (rows: Row[]) =>
@@ -105,7 +125,8 @@ describe("copied code", () => {
     const rows = recipe("clones");
 
     expect(files(rows)).toEqual(["src/one.ts", "src/two.ts"]);
-    expect(rows.map((r) => r.total_groups)).toEqual([1, 1]);
+    expect(rows.notice).not.toContain("groups");
+    expect(Object.keys(rows[0]!)).not.toContain("total_groups");
   });
 
   it("includes tests on request and says how many groups there are", () => {
@@ -113,7 +134,11 @@ describe("copied code", () => {
 
     expect(files(rows)).toEqual(["src/a.test.ts", "src/b.test.ts"]);
     expect(rows).toHaveLength(100);
-    expect(rows[0]!.total_groups).toBe(502);
+    expect(rows.notice).toContain("clones shows 50 of 502 groups");
+    expect(rows.notice).toContain("group_limit");
+    expect(recipe("clones", "include_tests=true,group_limit=-1")).toHaveLength(
+      1004,
+    );
   });
 
   it("ranks source files first, unless tests are included", () => {
@@ -123,6 +148,19 @@ describe("copied code", () => {
     ]);
     expect(files(recipe("clone-hotspots", "include_tests=true"))).toContain(
       "src/a.test.ts",
+    );
+  });
+
+  it("shows 20 groups of at most 10 places, with the real count", () => {
+    const rows = recipe("duplicates", undefined, many);
+
+    expect(rows).toHaveLength(10 + 19 * 2);
+    expect(rows.slice(0, 10).map((r) => r.duplicate_count)).toEqual(
+      Array(10).fill(12),
+    );
+    expect(rows.notice).toContain("duplicates shows 20 of 26 groups");
+    expect(recipe("duplicates", "group_limit=-1", many)).toHaveLength(
+      10 + 25 * 2,
     );
   });
 
@@ -138,7 +176,7 @@ describe("copied code", () => {
       "twiceLong1",
       "twiceLong2",
     ]);
-    expect(rows[0]!.total_groups).toBe(2);
+    expect(rows.notice).not.toContain("groups");
     expect(
       recipe("duplicates", "min_body_lines=2", shapes).map((r) => r.name),
     ).toContain("short1");

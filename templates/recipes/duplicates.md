@@ -1,13 +1,6 @@
 ---
 anchor: global
 category: Smells & quality
-identity:
-  - name
-  - kind
-  - file_path
-  - body_hash
-  - body_line_count
-  - duplicate_count
 params:
   - name: min_count
     type: number
@@ -29,6 +22,11 @@ params:
     required: false
     default: false
     description: Include copies in test files (test suites, *.test.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
+  - name: group_limit
+    type: number
+    required: false
+    default: 20
+    description: Maximum groups to return (default 20; -1 for all)
 actions:
   - type: review-duplicate-bodies
     auto_fixable: false
@@ -46,4 +44,4 @@ codemap query --recipe duplicates --params min_body_lines=2
 codemap query --recipe duplicates --params include_tests=true
 ```
 
-False positives are possible when unrelated functions share the same control-flow skeleton, or when sync vs async / generator flags differ but the block body matches — use `codemap snippet` before refactoring. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at 50 groups, never cutting one; `total_groups` on every row says how many match. Tests are left out unless `include_tests=true`.
+False positives are possible when unrelated functions share the same control-flow skeleton, or when sync vs async / generator flags differ but the block body matches — use `codemap snippet` before refactoring. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.

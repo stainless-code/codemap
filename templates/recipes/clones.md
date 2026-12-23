@@ -1,11 +1,6 @@
 ---
 anchor: global
 category: Smells & quality
-identity:
-  - mode
-  - token_length
-  - instance_count
-  - file_path
 params:
   - name: min_tokens
     type: number
@@ -27,6 +22,11 @@ params:
     required: false
     default: false
     description: Include copies in test files (test suites, *.test.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
+  - name: group_limit
+    type: number
+    required: false
+    default: 50
+    description: Maximum groups to return (default 50; -1 for all)
 actions:
   - type: review-clone-span
     auto_fixable: false
@@ -46,6 +46,6 @@ codemap query --recipe clones --params include_tests=true
 
 **`clones` vs `duplicates`:** `duplicates` compares one canonical hash per whole function body, so it catches structural twins but misses copy-paste inside larger functions, partial spans, and anything below function granularity. `clones` compares raw token runs anywhere in a file, so a block moved into a longer function still groups. `duplicates` needs no opt-in; `clones` costs a tokenisation pass plus a suffix-array build on every index run while enabled.
 
-Empty when the detector is off — that is the default. Results cap at 50 groups per query, longest first, and no group is cut mid-way. `total_groups` on every row says how many groups match, so you know how many are not shown. Tests are left out unless `include_tests=true`.
+Empty when the detector is off — that is the default. Results cap at `group_limit` groups (default 50), longest first, and no group is cut mid-way. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.
 
 The index stores every group, except runs repeated more than 100 times, which are boilerplate.
