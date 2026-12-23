@@ -45,6 +45,6 @@ WHERE name = 'count' AND is_write = 1;
 | `x++` / `delete x`          | 2× — `is_write=0` and `=1` |
 | `const x = 1` (init)        | 1× `is_write=1` only       |
 
-For app-wide rename: every row's `(file_path, line_start, column_start, column_end)` is a TextEdit-ready coordinate. Pair with `find-symbol-definitions` to anchor the rename.
+For app-wide rename: every row's `(file_path, line_start, column_start, column_end)` is a TextEdit-ready coordinate. Pair with `codemap show` to anchor the rename.
 
 This recipe is name-keyed — same-name refs in different scopes / from different imports all match. For bindings-precise resolution (refs that actually point at a specific symbol definition), use `find-symbol-references`.

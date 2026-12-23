@@ -9,13 +9,12 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "../application/affected-engine";
+import { affectedTestsScope } from "../application/affected-tests-query";
 import type { ImportGraph } from "../application/package-fallback";
 import {
   readPreparedQuery,
   reportQueryFreshness,
 } from "../application/query-freshness";
-import { buildRecipeScope } from "../application/query-recipes";
-import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { getCodemapConfig, getProjectRoot } from "../runtime";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 
@@ -278,7 +277,7 @@ async function resolveChangedPaths(opts: {
 }
 
 /**
- * Run `codemap affected`. Bootstraps, then executes the `affected-tests` recipe
+ * Run `codemap affected`. Bootstraps, then runs the affected-tests query
  * against a prepared index: with no usable index the run is answered from a
  * scoped index of the changed files' importer closure, so the first call in an
  * unindexed repo succeeds instead of erroring. `--no-auto-index` keeps the run
@@ -295,21 +294,19 @@ export async function runAffectedCmd(opts: AffectedOpts): Promise<void> {
     assertIndexExistsForReadOnlyRun(opts);
     // The summary looks one hop past the cap, so a scoped index covers it too.
     const planDepth =
-      opts.withSummary === true
-        ? affectedMaxDepth(opts.maxDepth) + 1
-        : opts.maxDepth;
-    const scope = buildRecipeScope("affected-tests", {
+      affectedMaxDepth(opts.maxDepth) + (opts.withSummary === true ? 1 : 0);
+    const scope = affectedTestsScope({
       changed_files: joinChangedPaths(opts.changedPaths),
       ...(opts.testGlob !== undefined ? { test_glob: opts.testGlob } : {}),
       ...(opts.testGlobOnly !== undefined
         ? { test_glob_only: opts.testGlobOnly }
         : {}),
-      ...(planDepth !== undefined ? { max_depth: planDepth } : {}),
+      max_depth: planDepth,
     });
     await readPreparedQuery(
       (freshness) => {
         reportQueryFreshness(freshness);
-        runRecipeAndPrintRows(opts, scope?.scannedGraph);
+        runRecipeAndPrintRows(opts, scope.scannedGraph);
       },
       {
         scope,
@@ -340,7 +337,7 @@ function assertIndexExistsForReadOnlyRun(opts: AffectedOpts): void {
   );
 }
 
-/** Execute `affected-tests` and render its rows (the body of `runAffectedCmd`). */
+/** Run the affected-tests query and render its rows (the body of `runAffectedCmd`). */
 function runRecipeAndPrintRows(
   opts: AffectedOpts,
   scannedGraph?: ImportGraph,
@@ -355,11 +352,6 @@ function runRecipeAndPrintRows(
   });
   if (!result.ok) {
     throw new Error(result.error);
-  }
-
-  if (opts.changedPaths.length > 0 && opts.noAutoIndex !== true) {
-    // Recency is a write; a read-only run must not attempt one.
-    tryRecordRecipeRun("affected-tests");
   }
 
   const rows = result.rows;

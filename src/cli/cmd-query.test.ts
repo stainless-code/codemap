@@ -480,15 +480,15 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     const r = parseQueryRest([
       "query",
       "--recipe",
-      "find-symbol-by-kind",
+      "find-import-sites",
       "--params",
-      "kind=function,name_pattern=%Query%",
+      "imported_name=foo,module=src/a.ts",
     ]);
     if (r.kind !== "run") throw new Error("expected run");
-    expect(r.recipeId).toBe("find-symbol-by-kind");
+    expect(r.recipeId).toBe("find-import-sites");
     expect(r.recipeParams).toEqual({
-      kind: "function",
-      name_pattern: "%Query%",
+      imported_name: "foo",
+      module: "src/a.ts",
     });
   });
 
@@ -496,17 +496,17 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     const r = parseQueryRest([
       "query",
       "--recipe",
-      "find-symbol-by-kind",
+      "find-import-sites",
       "--params",
-      "kind=const",
+      "imported_name=bar",
       "--params",
-      "kind=function",
-      "--params=name_pattern=a=b",
+      "imported_name=foo",
+      "--params=module=a=b",
     ]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.recipeParams).toEqual({
-      kind: "function",
-      name_pattern: "a=b",
+      imported_name: "foo",
+      module: "a=b",
     });
   });
 
@@ -1003,10 +1003,10 @@ describe("listQueryRecipeCatalog", () => {
 
 describe("getQueryRecipeActions", () => {
   it("returns the action template for a recipe with actions", () => {
-    const actions = getQueryRecipeActions("barrel-files");
+    const actions = getQueryRecipeActions("fan-in");
     expect(actions).toBeDefined();
-    expect(actions?.[0]?.type).toBe("split-barrel");
-    expect(actions?.[0]?.description).toMatch(/barrel/i);
+    expect(actions?.[0]?.type).toBe("review-stability");
+    expect(actions?.[0]?.description).toMatch(/fan-in/i);
   });
 
   it("returns undefined for recipes without actions", () => {
@@ -1024,16 +1024,6 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     const migrate = actions?.find((a) => a.type === "apply-migrate-deprecated");
     expect(migrate?.command).toBe(
       "codemap apply migrate-deprecated --params symbol=SYMBOL,replacement=REPLACEMENT --dry-run",
-    );
-    expect(
-      actions?.find((a) => a.type === "apply-deprecated-usages")?.command,
-    ).toBe(
-      "codemap apply deprecated-usages --params symbol=SYMBOL,replacement_message=MESSAGE --dry-run",
-    );
-    expect(
-      actions?.find((a) => a.type === "apply-add-jsdoc-deprecated")?.command,
-    ).toBe(
-      "codemap apply add-jsdoc-deprecated --params name=SYMBOL,replacement=REPLACEMENT --dry-run --force",
     );
   });
 
@@ -1093,15 +1083,6 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     });
     expect(actions?.[0]?.command).toBe(
       "codemap apply stale-imports --params in_file=src/widget,include_type_only=0 --dry-run --force",
-    );
-  });
-
-  it("markers-by-kind uses FROM_KIND/TO_KIND sentinels", () => {
-    const actions = getQueryRecipeActions("markers-by-kind");
-    expect(
-      actions?.find((a) => a.type === "apply-replace-marker-kind")?.command,
-    ).toBe(
-      "codemap apply replace-marker-kind --params from_kind=FROM_KIND,to_kind=TO_KIND --dry-run",
     );
   });
 });

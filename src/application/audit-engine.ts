@@ -114,7 +114,7 @@ export const V1_DELTAS: readonly AuditDeltaSpec[] = [
     sql: "SELECT path FROM files ORDER BY path",
     requiredColumns: ["path"],
     recipeIdHint:
-      'a query that returns `path` (e.g. `--recipe files-hashes` or `"SELECT path FROM files"`)',
+      'a query that returns `path` (e.g. `"SELECT path FROM files"`)',
   },
   {
     key: "dependencies",

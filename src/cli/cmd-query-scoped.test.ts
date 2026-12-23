@@ -138,14 +138,6 @@ describe("symbol recipes on a project without an index", () => {
     ["find-call-sites", "callee=createClient"],
     ["find-import-sites", "imported_name=ProductCard"],
     ["find-jsx-usages", "component_name=article"],
-    [
-      "deprecated-usages",
-      "symbol=now,replacement_message=Use Date.now() only.",
-    ],
-    [
-      "add-jsdoc-deprecated",
-      "name=createClient,replacement=createClientV2,in_file=src/api/",
-    ],
   ])("%s returns the golden rows from a partial index", (recipe, params) => {
     useFixture();
     const result = run(recipe, params);
@@ -298,12 +290,6 @@ describe("symbol recipes on a partial index", () => {
 describe("--ephemeral on a project without an index", () => {
   it.each([
     ["find-references", "name=ProductCard", "find-references"],
-    ["find-references", "name=ProductCard", "find-references"],
-    [
-      "affected-tests",
-      "changed_files=src/lib/complexity-fixture.ts",
-      "affected-tests-complexity",
-    ],
     [
       "stale-imports",
       "in_file=src/components/shop/ProductCard",

@@ -282,13 +282,8 @@ export function everydayJobs(options: {
 
     await cliJob(
       "First lookup without an index, recipe",
-      [
-        ...recipe,
-        "find-symbol-definitions",
-        "--params",
-        `name=${known.symbol}`,
-      ],
-      isLookup,
+      [...recipe, "find-call-sites", "--params", `callee=${known.symbol}`],
+      (answer) => rowsOf(answer).length > 0,
     );
     forget();
     await cliJob("First lookup without an index, `show`", show, isLookup);
@@ -324,12 +319,7 @@ export function everydayJobs(options: {
     );
     await cliJob(
       "First query after a commit",
-      [
-        ...recipe,
-        "find-symbol-definitions",
-        "--params",
-        "name=codemapMeasured0",
-      ],
+      ["show", "codemapMeasured0", "--json"],
       isAt(known.file),
     );
     const many = filesToEdit();

@@ -507,12 +507,7 @@ describe("MCP server — query_recipe tool", () => {
       });
       const actions = json[0].actions as Array<{ type: string }>;
       expect(actions.map((a) => a.type)).toEqual(
-        expect.arrayContaining([
-          "flag-caller",
-          "apply-migrate-deprecated",
-          "apply-deprecated-usages",
-          "apply-add-jsdoc-deprecated",
-        ]),
+        expect.arrayContaining(["flag-caller", "apply-migrate-deprecated"]),
       );
     } finally {
       await server.close();
@@ -2295,39 +2290,6 @@ describe("MCP server — affected tool", () => {
     }
   });
 
-  it("does not record recency when paths: []", async () => {
-    const { client, server } = await makeClient();
-    try {
-      const dbBefore = openDb();
-      let before = 0;
-      try {
-        before =
-          dbBefore
-            .query<{ run_count: number }>(
-              "SELECT run_count FROM recipe_recency WHERE recipe_id = 'affected-tests'",
-            )
-            .get()?.run_count ?? 0;
-      } finally {
-        closeDb(dbBefore);
-      }
-      await client.callTool({ name: "affected", arguments: { paths: [] } });
-      const dbAfter = openDb();
-      try {
-        const after =
-          dbAfter
-            .query<{ run_count: number }>(
-              "SELECT run_count FROM recipe_recency WHERE recipe_id = 'affected-tests'",
-            )
-            .get()?.run_count ?? 0;
-        expect(after).toBe(before);
-      } finally {
-        closeDb(dbAfter);
-      }
-    } finally {
-      await server.close();
-    }
-  });
-
   it("affected returns isError on non-integer max_depth (Zod rejects)", async () => {
     const { client, server } = await makeClient();
     try {
@@ -2352,30 +2314,6 @@ describe("MCP server — affected tool", () => {
       const json = readJson(r);
       expect(json.error).toContain("changed_since");
       expect(json.error).not.toContain("--changed-since");
-    } finally {
-      await server.close();
-    }
-  });
-
-  it("records recipe recency after a successful affected run", async () => {
-    seedAffectedGraph();
-    const { client, server } = await makeClient();
-    try {
-      await client.callTool({
-        name: "affected",
-        arguments: { paths: ["src/lib/util.ts"] },
-      });
-      const db = openDb();
-      try {
-        const row = db
-          .query<{ run_count: number }>(
-            "SELECT run_count FROM recipe_recency WHERE recipe_id = 'affected-tests'",
-          )
-          .get();
-        expect(row?.run_count).toBeGreaterThanOrEqual(1);
-      } finally {
-        closeDb(db);
-      }
     } finally {
       await server.close();
     }

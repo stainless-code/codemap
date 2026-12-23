@@ -94,7 +94,7 @@ describe("codemap recipes", () => {
     expect(text.exitCode).toBe(0);
     expect(text.out).toMatch(/find-references +[^\n]*\(anchor: symbol\)/);
     expect(text.out).toMatch(/duplicates +[^\n]*\(anchor: global\)/);
-    expect(text.out).toMatch(/affected-tests +[^\n]*\(anchor: file\)/);
+    expect(text.out).toMatch(/stale-imports +[^\n]*\(anchor: file\)/);
 
     const json = JSON.parse(runCli("recipes", "FIND-CALL-SITES", "--json").out);
     expect(json).toEqual([

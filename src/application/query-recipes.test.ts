@@ -183,21 +183,17 @@ describe("getQueryRecipeCatalogEntry (single-id lookup)", () => {
 
 describe("query-recipes shim — params metadata", () => {
   it("bundled parametrised recipe carries params in the catalog", () => {
-    const entry = getQueryRecipeCatalogEntry("find-symbol-by-kind");
-    expect(entry?.params).toEqual([
-      {
-        name: "kind",
-        type: "string",
-        required: true,
-        description:
-          "Symbol kind to match (function, const, let, var, class, interface, type, enum, method, ...)",
-      },
-      {
-        name: "name_pattern",
-        type: "string",
-        required: true,
-        description: "SQL LIKE pattern for the symbol name",
-      },
+    const entry = getQueryRecipeCatalogEntry("find-import-sites");
+    expect(
+      entry?.params?.map(({ name, type, required }) => ({
+        name,
+        type,
+        required,
+      })),
+    ).toEqual([
+      { name: "imported_name", type: "string", required: true },
+      { name: "module", type: "string", required: false },
     ]);
+    expect(entry?.params?.[0]?.description).toContain("source module");
   });
 });

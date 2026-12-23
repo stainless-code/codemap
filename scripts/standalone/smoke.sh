@@ -89,8 +89,8 @@ counts=$(codemap query --json "SELECT
 expected='[{"files":16,"symbols":14,"imports":13,"dependencies":13,"css_variables":1,"css_classes":1}]'
 [ "$counts" = "$expected" ] || fail "expected $expected, got $counts"
 
-recipe_rows=$(codemap query --recipe files-hashes --json | grep -o '"path":' | wc -l)
-[ "$recipe_rows" -eq 16 ] || fail "files-hashes returned $recipe_rows rows, expected 16"
+recipe_rows=$(codemap query --recipe files-largest --json | grep -o '"path":' | wc -l)
+[ "$recipe_rows" -eq 16 ] || fail "files-largest returned $recipe_rows rows, expected 16"
 
 codemap skill >"$work/skill.md"
 grep -q '^# Codemap' "$work/skill.md" || fail "codemap skill did not print the skill"

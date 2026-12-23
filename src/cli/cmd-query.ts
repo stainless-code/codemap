@@ -501,7 +501,7 @@ export function parseQueryRest(rest: string[]):
       return {
         kind: "error",
         message:
-          "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-symbol-definitions --params name=foo --print-plan",
+          "codemap: --print-plan requires --recipe <id>. Example: codemap query --recipe find-references --params name=foo --print-plan",
       };
     }
     if (
@@ -953,15 +953,15 @@ Flags:
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
                           JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
-                          stale-imports and add-jsdoc-deprecated compare what the finding is, so
-                          moved lines don't count; baselines of these two from 0.11 must be saved
+                          stale-imports compares what the finding is, so moved
+                          lines don't count; a baseline of it from 0.11 must be saved
                           again. Recipe actions, when defined, attach to the added rows only.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).
   --drop-baseline <name>  Delete a saved baseline. Exits 1 if the name doesn't exist.
   --recipe, -r <id>       Run recipe SQL by id (bundled or project-local; no SQL string on the command line).
   --params <k=v[,k=v]>    Bind params for a parametrised recipe. May be repeated;
                           last value wins on duplicate keys. Example:
-                          --params kind=function,name_pattern=%Query%
+                          --params min_crap=15,min_complexity=5
   --print-sql <id>        Print one recipe's SQL text to stdout (does not run the query). No DB.
   --print-plan            With --recipe and --params: print the project files a scoped index would
                           need for this run (symbol/file anchors) or "full" (global recipes).
@@ -981,7 +981,7 @@ Examples:
 
   # Answer without leaving anything in <state-dir> (npx mode)
   codemap query --json --ephemeral "SELECT COUNT(*) AS n FROM symbols"
-  codemap query --ephemeral --recipe find-symbol-definitions --params name=usePermissions
+  codemap query --ephemeral --recipe find-references --params name=usePermissions
 
   # Bundled recipe (full flag and short alias)
   codemap query --recipe fan-out
@@ -1014,8 +1014,8 @@ Examples:
   # Inspect recipes without touching the DB
   codemap recipes --json
   codemap query --print-sql fan-out
-  codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan
-  codemap query --recipe find-symbol-definitions --params name=usePermissions --print-plan --json
+  codemap query --recipe find-references --params name=usePermissions --print-plan
+  codemap query --recipe find-references --params name=usePermissions --print-plan --json
 
   # Decision surface: rows an agent can cite, and codemap verify can re-check
   codemap query --json -r fan-out --surface .codemap/surfaces/fan-out.json

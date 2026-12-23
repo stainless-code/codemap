@@ -43,7 +43,7 @@
         "import-specifiers-consumer",
         "function-params-createClient",
         "find-symbol-references",
-        "find-re-exported-bindings"
+        "bindings-re-exported"
       ]
     },
     {
@@ -69,9 +69,9 @@
       ],
       "goldenScenarios": [
         "index-summary",
-        "unresolved-call-sites",
+        "unresolved-calls-rows",
         "calls-method-ping-unresolved",
-        "calls-including-heuristic"
+        "calls-heuristic-rows"
       ],
       "knownGaps": [
         "method-call callee_symbol_id deferred until namespace/member resolve"
@@ -235,13 +235,9 @@
     },
     {
       "id": "tests.affected",
-      "description": "test_suites and affected-tests recipe",
+      "description": "test_suites, as `codemap affected` reads them",
       "fixtureFiles": ["src/__tests__/smoke.test.ts"],
-      "goldenScenarios": [
-        "find-skipped-tests",
-        "tests-by-file",
-        "affected-tests-direct"
-      ]
+      "goldenScenarios": ["find-skipped-tests", "tests-by-file"]
     },
     {
       "id": "recipes.project-local",

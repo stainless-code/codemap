@@ -315,7 +315,7 @@ export function classifyIntent(intent: string): {
         "churn-complexity-hotspots",
         "fan-in",
         "fan-out",
-        "barrel-files",
+        "find-barrel-files",
         "deprecated-symbols",
       ],
       hint: "churn-complexity-hotspots surfaces high-churn × high-complexity files; inspect fan-in / fan-out before moving symbols.",
@@ -324,8 +324,8 @@ export function classifyIntent(intent: string): {
   if (/bug|fix|debug|error|crash|broken|regress/.test(t)) {
     return {
       classified_as: "debug",
-      matched_recipes: ["markers-by-kind", "fan-in", "deprecated-symbols"],
-      hint: "Markers (TODO/FIXME) and deprecated-symbols often hint at known gotchas; fan-in shows the blast radius of a change.",
+      matched_recipes: ["fan-in", "deprecated-symbols"],
+      hint: "`sample_markers` (TODO/FIXME) and deprecated-symbols often hint at known gotchas; fan-in shows the blast radius of a change.",
     };
   }
   if (
@@ -346,33 +346,28 @@ export function classifyIntent(intent: string): {
   if (/test|coverage|spec|mock/.test(t)) {
     return {
       classified_as: "test",
-      matched_recipes: ["files-largest", "fan-in", "components-by-hooks"],
-      hint: "files-largest and fan-in surface high-leverage code worth testing first.",
+      matched_recipes: ["files-largest", "fan-in", "high-crap-score"],
+      hint: "fan-in and high-crap-score surface code worth testing first.",
     };
   }
   if (/add|implement|create|new feature|introduce|build/.test(t)) {
     return {
       classified_as: "feature",
-      matched_recipes: ["barrel-files", "components-by-hooks", "fan-out"],
-      hint: "barrel-files shows where new exports usually land; fan-out shows the dependency reach of starting points.",
+      matched_recipes: ["find-barrel-files", "fan-out"],
+      hint: "find-barrel-files shows where exports are collected; fan-out shows the dependency reach of starting points.",
     };
   }
   if (/explore|understand|read|tour|map|overview/.test(t)) {
     return {
       classified_as: "explore",
-      matched_recipes: [
-        "index-summary",
-        "fan-in",
-        "files-largest",
-        "barrel-files",
-      ],
+      matched_recipes: ["index-summary", "fan-in", "files-largest", "fan-out"],
       hint: "Start with index-summary for shape, fan-in for hubs, then drill into files-largest.",
     };
   }
   return {
     classified_as: "other",
-    matched_recipes: ["index-summary", "fan-in", "markers-by-kind"],
-    hint: "No specific category matched — the index-summary / fan-in / markers triple is a safe default.",
+    matched_recipes: ["index-summary", "fan-in", "files-largest"],
+    hint: "No specific category matched — the index-summary / fan-in / files-largest triple is a safe default.",
   };
 }
 

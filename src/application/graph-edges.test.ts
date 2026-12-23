@@ -138,10 +138,15 @@ describe("#272 resolved dynamic import() creates dependency edges", () => {
     await indexProject();
     const sql = getQueryRecipeSql("fan-in");
     expect(sql).toBeDefined();
-    const rows = query<{ to_path: string; fan_in: number }>(sql!);
+    const rows = query<{
+      to_path: string;
+      fan_in: number;
+      coverage_pct: number | null;
+    }>(sql!, [0]);
     expect(rows.find((r) => r.to_path === "src/lazy-child.ts")).toEqual({
       to_path: "src/lazy-child.ts",
       fan_in: 3,
+      coverage_pct: null,
     });
   });
 });

@@ -12,11 +12,7 @@ export interface HydrateEditRowsOpts {
   root?: string;
 }
 
-type EditRecipe =
-  | "stale-imports"
-  | "add-jsdoc-deprecated"
-  | "migrate-import-source"
-  | "replace-marker-kind";
+type EditRecipe = "stale-imports" | "migrate-import-source";
 
 interface ImportSpecifier {
   kind: "named" | "default";
@@ -32,16 +28,12 @@ interface LineInfo {
 
 const EDIT_RECIPES: ReadonlySet<string> = new Set([
   "stale-imports",
-  "add-jsdoc-deprecated",
   "migrate-import-source",
-  "replace-marker-kind",
 ]);
 
 const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
   "stale-imports": ["edit_kind", "edit_payload"],
-  "add-jsdoc-deprecated": ["edit_kind", "edit_column_start", "edit_prefix"],
   "migrate-import-source": ["before_pattern"],
-  "replace-marker-kind": ["column_start"],
 };
 
 const STALE_BEFORE = "\u0000codemap-stale-row";
@@ -131,44 +123,6 @@ function lineAt(source: string, lineNumber: number): LineInfo | undefined {
     return { text: raw.slice(0, -1), eol: "\r\n" };
   }
   return { text: raw, eol: fileEol(source) };
-}
-
-function jsdocAfter(
-  lineInfo: LineInfo,
-  row: Record<string, unknown>,
-): string | null {
-  if (row.edit_kind !== "jsdoc") return null;
-  const prefix = row.edit_prefix;
-  const column = row.edit_column_start;
-  if (
-    typeof prefix !== "string" ||
-    prefix.length === 0 ||
-    /[\r\n]/.test(prefix) ||
-    (prefix.endsWith(" */") ? prefix.slice(0, -3) : prefix).includes("*/") ||
-    typeof column !== "number" ||
-    !Number.isInteger(column) ||
-    column < 0 ||
-    column > lineInfo.text.length
-  ) {
-    return null;
-  }
-  const bom = lineInfo.text.startsWith("\uFEFF") ? "\uFEFF" : "";
-  const content = bom === "" ? lineInfo.text : lineInfo.text.slice(1);
-  const contentColumn = column - bom.length;
-  if (contentColumn < 0 || contentColumn > content.length) return null;
-  const beforeName = content
-    .slice(0, contentColumn)
-    .replace(/^[ \t]*/, "")
-    .trimEnd();
-  if (
-    !/^(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*$/.test(
-      beforeName,
-    )
-  ) {
-    return null;
-  }
-  const indent = /^[ \t]*/.exec(content)?.[0] ?? "";
-  return `${bom}${indent}${prefix}${lineInfo.eol}${content}`;
 }
 
 function parseSpecifiers(
@@ -474,18 +428,6 @@ function findStylesheetSource(
     : undefined;
 }
 
-/** In code only a comment holds a marker: `const TODO = 1` is a name. */
-function createMarkerFilter(filePath: string, text: string) {
-  const source = parseSource(filePath, text);
-  return (line: number, column: number): boolean => {
-    if (!source) return true;
-    const offset = source.offsetOf(line, column);
-    return source.comments.some(
-      (comment) => comment.start <= offset && offset < comment.end,
-    );
-  };
-}
-
 /** Fill hydrated edit rows from indexed files and current disk source, keyed by recipe. */
 export function hydrateEditRows<T>(
   rows: T[],
@@ -502,10 +444,6 @@ export function hydrateEditRows<T>(
     { kind: "source"; source: string; hash: string } | { kind: "other" }
   >();
   const importSources = new Map<string, Map<string, SourcePlace[]>>();
-  const markerFilters = new Map<
-    string,
-    ReturnType<typeof createMarkerFilter>
-  >();
   const out: T[] = [];
 
   for (const entry of rows) {
@@ -555,15 +493,6 @@ export function hydrateEditRows<T>(
       }
       continue;
     }
-    if (recipe === "replace-marker-kind") {
-      let isMarker = markerFilters.get(filePath);
-      if (!isMarker) {
-        isMarker = createMarkerFilter(filePath, file.source);
-        markerFilters.set(filePath, isMarker);
-      }
-      if (isMarker(lineStart, Number(row.column_start))) out.push(entry);
-      continue;
-    }
     if (recipe === "migrate-import-source") {
       let sources = importSources.get(filePath);
       if (!sources) {
@@ -589,10 +518,7 @@ export function hydrateEditRows<T>(
         out.push(conflictRow(row, lineStart, undefined) as T);
       continue;
     }
-    const after =
-      recipe === "add-jsdoc-deprecated"
-        ? jsdocAfter(lineInfo, row)
-        : staleImportsAfter(lineInfo, row);
+    const after = staleImportsAfter(lineInfo, row);
     if (after === null) continue;
     out.push(hydratedRow(row, lineInfo.text, after) as T);
   }

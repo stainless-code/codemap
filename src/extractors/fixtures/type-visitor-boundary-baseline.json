@@ -15918,7 +15918,7 @@
         "is_exported": 1,
         "is_default_export": 0,
         "members": null,
-        "doc_comment": "Structural metrics fixtures — `large-functions`, `high-cognitive-complexity`,\n`high-crap-score`, and `refactor-risk-ranking`.",
+        "doc_comment": "Structural metrics fixtures — `large-functions`, `high-cognitive-complexity`,\nand `high-crap-score`.",
         "value": null,
         "parent_name": null,
         "visibility": null,

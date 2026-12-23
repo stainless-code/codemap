@@ -397,8 +397,6 @@ export function buildRecipeScope(
  * reads them only for a param in {@link CROSS_FILE_PARAMS}.
  */
 const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
-  "add-jsdoc-deprecated",
-  "deprecated-usages",
   "find-call-sites",
   "find-import-sites",
   "find-jsx-usages",

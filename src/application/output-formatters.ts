@@ -7,7 +7,7 @@
  * `from_path`, in that priority); `line_start` (+ optional `line_end`) for
  * the SARIF region. Recipes without a location column emit `results: []`
  * (SARIF) or no output (annotations) plus a stderr warning — they're
- * aggregates (`index-summary`, `markers-by-kind`), not findings. See
+ * aggregates (`index-summary`), not findings. See
  * [`docs/architecture.md` § Output formatters](../../docs/architecture.md#cli-usage).
  *
  * Formatters are pure: take rows + recipe metadata, return a string.

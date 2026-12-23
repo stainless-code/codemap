@@ -56,8 +56,8 @@
       }
     },
     {
-      "id": "unresolved-call-sites",
-      "goldenId": "unresolved-call-sites",
+      "id": "unresolved-calls-rows",
+      "goldenId": "unresolved-calls-rows",
       "traditional": {
         "globs": ["src/lib/complexity-fixture.ts"],
         "regex": "relay\\s*\\(",

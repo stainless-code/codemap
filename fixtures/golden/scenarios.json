@@ -19,12 +19,6 @@
       "sql": "SELECT name, kind, file_path FROM symbols WHERE name = 'usePermissions'"
     },
     {
-      "id": "find-symbol-by-kind",
-      "prompt": "Parametrised recipe: functions matching usePermissions.",
-      "recipe": "find-symbol-by-kind",
-      "params": { "kind": "function", "name_pattern": "%usePermissions%" }
-    },
-    {
       "id": "rename-preview",
       "prompt": "Parametrised recipe: rename usePermissions to useAccess.",
       "recipe": "rename-preview",
@@ -314,55 +308,6 @@
       }
     },
     {
-      "id": "affected-tests-complexity",
-      "prompt": "Test file importing changed complexity fixture",
-      "recipe": "affected-tests",
-      "params": { "changed_files": "src/lib/complexity-fixture.ts" }
-    },
-    {
-      "id": "affected-tests-no-tests",
-      "prompt": "Changed file with no test importer returns empty",
-      "recipe": "affected-tests",
-      "params": { "changed_files": "src/api/client.ts" }
-    },
-    {
-      "id": "affected-tests-direct",
-      "prompt": "Changed test file is included at depth 0",
-      "recipe": "affected-tests",
-      "params": { "changed_files": "src/__tests__/smoke.test.ts" }
-    },
-    {
-      "id": "affected-tests-max-depth-0",
-      "prompt": "max_depth=0 excludes transitive test importers",
-      "recipe": "affected-tests",
-      "params": {
-        "changed_files": "src/lib/complexity-fixture.ts",
-        "max_depth": 0
-      }
-    },
-    {
-      "id": "affected-tests-test-glob",
-      "prompt": "test_glob replaces default suffix globs when no match",
-      "recipe": "affected-tests",
-      "params": {
-        "changed_files": "src/lib/complexity-fixture.ts",
-        "test_glob": "*.spec.ts"
-      }
-    },
-    {
-      "id": "affected-tests-multi-file",
-      "prompt": "Multi-file RS input uses MIN impact_depth across seeds",
-      "recipe": "affected-tests",
-      "params": {
-        "changed_files": "src/lib/complexity-fixture.ts\u001esrc/__tests__/smoke.test.ts"
-      }
-    },
-    {
-      "id": "find-async-functions",
-      "prompt": "Parametrised recipe: list async function-shaped symbols with return_type",
-      "recipe": "find-async-functions"
-    },
-    {
       "id": "find-dynamic-imports",
       "prompt": "Recipe: every dynamic import() site with specifier kind and async-fn context",
       "recipe": "find-dynamic-imports"
@@ -373,19 +318,14 @@
       "recipe": "find-barrel-files"
     },
     {
-      "id": "find-side-effect-files",
+      "id": "files-with-side-effects",
       "prompt": "Recipe: files with module-level side effects",
-      "recipe": "find-side-effect-files"
+      "sql": "SELECT path, is_barrel, has_side_effects FROM files WHERE has_side_effects = 1 ORDER BY path"
     },
     {
-      "id": "find-re-exported-bindings",
+      "id": "bindings-re-exported",
       "prompt": "Recipe: bindings resolved via re-export chains",
-      "recipe": "find-re-exported-bindings"
-    },
-    {
-      "id": "find-side-effect-imports",
-      "prompt": "Recipe: side-effect-only import statements",
-      "recipe": "find-side-effect-imports"
+      "sql": "SELECT r.file_path, r.name, r.line_start, r.column_start, b.resolution_kind FROM bindings b JOIN \"references\" r ON r.id = b.reference_id WHERE b.resolution_kind = 're-exported' ORDER BY r.file_path, r.line_start, r.column_start"
     },
     {
       "id": "find-jsx-usages",
@@ -407,11 +347,6 @@
       "id": "find-decorator-usage",
       "prompt": "Recipe: decorator sites",
       "recipe": "find-decorator-usage"
-    },
-    {
-      "id": "find-throws-jsdoc",
-      "prompt": "Recipe: @throws JSDoc tags",
-      "recipe": "find-throws-jsdoc"
     },
     {
       "id": "find-export-sites",
@@ -565,16 +500,6 @@
       "recipe": "visibility-tags"
     },
     {
-      "id": "files-hashes",
-      "prompt": "All indexed files with content_hash (recipe powers `codemap validate`)",
-      "recipe": "files-hashes"
-    },
-    {
-      "id": "barrel-files",
-      "prompt": "Top files by export count (barrel candidates)",
-      "recipe": "barrel-files"
-    },
-    {
       "id": "coverage-rows-after-ingest",
       "prompt": "Coverage rows after ingesting fixtures/minimal/coverage/coverage-final.json",
       "sql": "SELECT file_path, name, hit_statements, total_statements, coverage_pct FROM coverage ORDER BY file_path, line_start"
@@ -616,11 +541,6 @@
       "recipe": "worst-covered-exports"
     },
     {
-      "id": "unused-type-members",
-      "prompt": "Members of exported types whose owning type has no detectable importer (advisory; field-level enumeration of `unimported-exports`)",
-      "recipe": "unused-type-members"
-    },
-    {
       "id": "boundary-violations",
       "prompt": "Config-driven architecture boundary violations (ui-no-api)",
       "recipe": "boundary-violations"
@@ -634,11 +554,6 @@
       "id": "unimported-exports",
       "prompt": "Exports with no direct importer (orphanHelper)",
       "recipe": "unimported-exports"
-    },
-    {
-      "id": "components-by-hooks",
-      "prompt": "Components ranked by hooks_used count",
-      "recipe": "components-by-hooks"
     },
     {
       "id": "components-touching-deprecated",
@@ -661,11 +576,6 @@
       "recipe": "fan-out"
     },
     {
-      "id": "fan-out-sample-json",
-      "prompt": "Top fan-out files with json_group_array sample targets (JSON1)",
-      "recipe": "fan-out-sample-json"
-    },
-    {
       "id": "high-crap-score",
       "prompt": "High CRAP score with graph-estimated coverage tiers (min_crap=15)",
       "recipe": "high-crap-score",
@@ -681,11 +591,6 @@
       "id": "text-in-deprecated-functions",
       "prompt": "FTS TODO/FIXME/HACK in @deprecated functions with low coverage (requires fts5)",
       "recipe": "text-in-deprecated-functions"
-    },
-    {
-      "id": "markers-by-kind",
-      "prompt": "Marker inventory by kind (recipe form of markers-all-kinds)",
-      "recipe": "markers-by-kind"
     },
     {
       "id": "suppressions-orphan",
@@ -793,9 +698,9 @@
       "recipe": "shop-symbols"
     },
     {
-      "id": "unresolved-call-sites",
+      "id": "unresolved-calls-rows",
       "prompt": "Call sites still in unresolved_calls after phase-2 (relay in complexity-fixture)",
-      "recipe": "unresolved-call-sites"
+      "sql": "SELECT file_path, caller_scope, callee_name, line_start, column_start, reference_kind FROM unresolved_calls ORDER BY file_path, line_start, column_start"
     },
     {
       "id": "calls-createClient-resolved",
@@ -808,9 +713,9 @@
       "sql": "SELECT callee_name, is_method_call, callee_symbol_id, callee_resolution_kind FROM calls WHERE file_path = 'src/bench/method-call-sites.ts' ORDER BY line_start"
     },
     {
-      "id": "calls-including-heuristic",
+      "id": "calls-heuristic-rows",
       "prompt": "Heuristic call edges only (empty when synthesis.heuristicCalls off)",
-      "recipe": "calls-including-heuristic",
+      "sql": "SELECT file_path, caller_name, caller_scope, callee_name, line_start, provenance FROM calls WHERE provenance = 'heuristic' ORDER BY file_path, line_start, callee_name",
       "match": { "kind": "exact" }
     },
     {
@@ -819,31 +724,12 @@
       "sql": "SELECT s.name, t.catch_rethrows FROM try_catch t JOIN symbols s ON s.file_path = t.file_path AND s.kind = 'function' AND t.try_line_start >= s.line_start AND t.try_line_start <= s.line_end WHERE t.file_path = 'src/lib/complexity-fixture.ts' AND s.name IN ('catchInnerArrowRethrow', 'catchDirectRethrow') ORDER BY s.name"
     },
     {
-      "id": "replace-marker-kind",
-      "prompt": "Replace TODO markers with FIXME in notes",
-      "recipe": "replace-marker-kind",
-      "params": {
-        "from_kind": "TODO",
-        "to_kind": "FIXME",
-        "in_file": "src/notes"
-      }
-    },
-    {
       "id": "migrate-deprecated",
       "prompt": "Migrate call/import sites from deprecated symbol now to Date.now",
       "recipe": "migrate-deprecated",
       "params": {
         "symbol": "now",
         "replacement": "Date.now"
-      }
-    },
-    {
-      "id": "deprecated-usages",
-      "prompt": "Rewrite @deprecated JSDoc line on now()",
-      "recipe": "deprecated-usages",
-      "params": {
-        "symbol": "now",
-        "replacement_message": "Use Date.now() only."
       }
     },
     {
@@ -869,16 +755,6 @@
       "params": {
         "old_source": "~/api/client",
         "new_source": "~/api/client-v2"
-      }
-    },
-    {
-      "id": "add-jsdoc-deprecated",
-      "prompt": "Insert @deprecated JSDoc above createClient",
-      "recipe": "add-jsdoc-deprecated",
-      "params": {
-        "name": "createClient",
-        "replacement": "createClientV2",
-        "in_file": "src/api/"
       }
     },
     {
