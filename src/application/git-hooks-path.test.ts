@@ -8,7 +8,6 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -16,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 
+import { removeTree } from "../test-helpers/remove-tree";
 import {
   buildHookBlock,
   CODEMAP_HOOK_BEGIN,
@@ -35,31 +35,11 @@ interface Fixture {
 
 let fixture: Fixture | undefined;
 
-async function removeFixtureRoot(root: string): Promise<void> {
-  const deadline = Date.now() + (isWindows ? 10_000 : 0);
-  for (;;) {
-    try {
-      rmSync(root, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const retryable =
-        isWindows &&
-        (code === "EBUSY" ||
-          code === "EPERM" ||
-          code === "ENOTEMPTY" ||
-          code === "EACCES");
-      if (!retryable || Date.now() >= deadline) throw error;
-      await Bun.sleep(100);
-    }
-  }
-}
-
 afterEach(async () => {
   if (fixture !== undefined) {
     const root = fixture.root;
     fixture = undefined;
-    await removeFixtureRoot(root);
+    await removeTree(root);
   }
 });
 

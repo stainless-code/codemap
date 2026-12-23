@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -19,6 +18,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+import { removeTree } from "../test-helpers/remove-tree";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -103,7 +103,7 @@ afterEach(async () => {
   for (const release of releases) release();
   await stopServerIndexing();
   _resetServerIndexingForTests();
-  rmSync(root, { recursive: true, force: true });
+  await removeTree(root);
 });
 
 function init(options: { autoIndex?: boolean } = {}): void {
@@ -732,11 +732,12 @@ describe("limits and edge cases of a server", () => {
     acquireIndexLock(stateDir)();
     // Killed before the child opened the database: nothing to roll back.
     if (!existsSync(join(stateDir, "index.db"))) return;
-    const db = new Database(join(stateDir, "index.db"));
+    using db = new Database(join(stateDir, "index.db"));
+    // Windows can release the lock of a process a moment after its end.
+    db.run("PRAGMA busy_timeout = 10000");
     const files = db
       .query("SELECT name FROM sqlite_schema WHERE name = 'files'")
       .get();
-    db.close();
     expect(files).toBeNull();
   }, 60_000);
 });

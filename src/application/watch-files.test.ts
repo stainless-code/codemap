@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import { removeTree } from "../test-helpers/remove-tree";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -59,7 +60,7 @@ beforeEach(() => {
 afterEach(async () => {
   await watching?.stop();
   watching = undefined;
-  rmSync(root, { recursive: true, force: true });
+  await removeTree(root);
 });
 
 const at = (path: string) => join(root, path);

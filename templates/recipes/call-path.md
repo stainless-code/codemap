@@ -27,7 +27,7 @@ actions:
 
 Shortest call or import hop sequence when tracing how two symbols connect.
 
-Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges). When several paths are equally short, the first one by symbol or file name is returned, so repeated runs give the same answer.
+Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Two files that define the same function name stay separate: a hop goes on from the definition the call reaches. When several files define the name, an unresolved call reaches the definition in its own file, unless it is an import codemap can't follow. Such an import is matched by the name as written, so a renamed one (`import { wrap as w }`) is not followed. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges). When several paths are equally short, the first one by symbol or file name is returned, so repeated runs give the same answer.
 
 **`via` modes:**
 

@@ -6,7 +6,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +13,8 @@ import { delimiter, join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+import { removeTree } from "./test-helpers/remove-tree";
 
 const isWindows = process.platform === "win32";
 
@@ -31,26 +32,6 @@ function readPathEnv(): string {
     if (k.toLowerCase() === "path" && v !== undefined) return v;
   }
   return "";
-}
-
-async function removeTree(root: string): Promise<void> {
-  const deadline = Date.now() + (isWindows ? 10_000 : 0);
-  for (;;) {
-    try {
-      rmSync(root, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const retryable =
-        isWindows &&
-        (code === "EBUSY" ||
-          code === "EPERM" ||
-          code === "ENOTEMPTY" ||
-          code === "EACCES");
-      if (!retryable || Date.now() >= deadline) throw error;
-      await Bun.sleep(100);
-    }
-  }
 }
 
 function runCli(
