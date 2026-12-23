@@ -222,4 +222,29 @@ describe("every call has its own row", () => {
     },
     LIMIT_MS,
   );
+
+  it(
+    "updates resolutions when the file that defines the callee changes",
+    () => {
+      const rows = () =>
+        codemap(
+          "query",
+          "--json",
+          "SELECT c.callee_name, c.line_start, c.callee_resolution_kind, s.file_path, s.line_start AS target FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id ORDER BY c.file_path, c.line_start, c.column_start",
+        );
+      for (const lib of [
+        `\n${FILES["lib.ts"]}\n`,
+        "export function save() {}\n",
+        "export const unrelated = 1;\n",
+        `${FILES["lib.ts"]}\n`,
+      ]) {
+        writeFileSync(join(root, "lib.ts"), lib);
+        codemap("--files", "lib.ts");
+        const updated = rows();
+        codemap("--full");
+        expect(updated).toEqual(rows());
+      }
+    },
+    LIMIT_MS,
+  );
 });

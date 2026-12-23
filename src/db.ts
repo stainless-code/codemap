@@ -2045,25 +2045,18 @@ export function insertUnresolvedCalls(
   );
 }
 
-export function clearCallResolutionsForFiles(
+export function deleteUnresolvedCallsForFiles(
   db: CodemapDatabase,
   filePaths: readonly string[],
 ) {
   if (filePaths.length === 0) return;
   const placeholders = filePaths.map(() => "?").join(",");
-  db.run(
-    `UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL WHERE file_path IN (${placeholders})`,
-    [...filePaths],
-  );
   db.run(`DELETE FROM unresolved_calls WHERE file_path IN (${placeholders})`, [
     ...filePaths,
   ]);
 }
 
-export function clearAllCallResolutions(db: CodemapDatabase) {
-  db.run(
-    "UPDATE calls SET callee_symbol_id = NULL, callee_resolution_kind = NULL",
-  );
+export function deleteAllUnresolvedCalls(db: CodemapDatabase) {
   db.run("DELETE FROM unresolved_calls");
 }
 
@@ -2071,7 +2064,7 @@ export function updateCallResolution(
   db: CodemapDatabase,
   callId: number,
   calleeSymbolId: number | null,
-  calleeResolutionKind: string,
+  calleeResolutionKind: string | null,
 ) {
   db.run(
     "UPDATE calls SET callee_symbol_id = ?, callee_resolution_kind = ? WHERE id = ?",
