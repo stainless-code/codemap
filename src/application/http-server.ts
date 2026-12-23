@@ -497,11 +497,7 @@ function writeToolResult(
   if (result.ok && result.format === "json" && result.warning !== undefined) {
     res.setHeader("X-Codemap-Graph-Warning", asciiHeaderValue(result.warning));
   }
-  if (
-    result.ok &&
-    result.format === "json" &&
-    result.generalWarning !== undefined
-  ) {
+  if (result.ok && result.generalWarning !== undefined) {
     const existing = res.getHeader("X-Codemap-Warning");
     const general = asciiHeaderValue(result.generalWarning);
     res.setHeader(

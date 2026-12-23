@@ -1,27 +1,39 @@
 -- Exports with no resolved importer, including consumers through barrels.
 -- Incomplete or unconsumed barrel paths and unresolved named imports are
 -- evidence for review. Default exports are skipped as possible entry points.
-WITH resolved_specifiers AS (
+WITH params(path_prefix, row_limit) AS (
+  SELECT ?, ?
+),
+resolved_specifiers AS (
   SELECT DISTINCT i.resolved_path, s.imported_name, s.kind
   FROM imports i
   JOIN import_specifiers s ON s.import_id = i.id
   WHERE i.resolved_path IS NOT NULL
     AND s.kind != 'side-effect'
+  UNION
+  SELECT resolved_path, '*', 'lazy'
+  FROM dynamic_imports
+  WHERE resolved_path IS NOT NULL
 ),
 used_exports AS (
   SELECT e.id
   FROM resolved_specifiers s
   JOIN exports e ON e.file_path = s.resolved_path
-   AND (s.kind = 'namespace' OR e.name = s.imported_name)
+   AND (
+     s.kind = 'namespace'
+     OR (s.kind = 'lazy' AND e.kind != 'type')
+     OR e.name = s.imported_name
+   )
   UNION
   SELECT e.id
   FROM resolved_specifiers s
   JOIN re_export_chains r ON r.from_file = s.resolved_path
-   AND (s.kind = 'namespace' OR r.from_name = s.imported_name)
+   AND (s.kind IN ('namespace', 'lazy') OR r.from_name = s.imported_name)
    AND r.truncated = 0
   JOIN exports e ON e.file_path = r.to_file
    AND COALESCE(e.re_export_imported_name, e.name) = r.to_name
    AND e.is_re_export = 0
+   AND (s.kind != 'lazy' OR e.kind != 'type')
 ),
 unresolved_specifiers AS (
   SELECT i.file_path, i.source, s.imported_name
@@ -30,6 +42,54 @@ unresolved_specifiers AS (
   WHERE i.resolved_path IS NULL
     AND s.kind = 'named'
 ),
+-- A page that Next.js or another framework finds by its place needs no import.
+framework_folders(config, folder, stems) AS (
+  VALUES
+    ('next.config.*', 'pages/', NULL),
+    ('next.config.*', 'src/pages/', NULL),
+    ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
+    ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
+    ('astro.config.*', 'src/pages/', NULL),
+    ('nuxt.config.*', 'server/api/', NULL),
+    ('nuxt.config.*', 'server/routes/', NULL),
+    ('react-router.config.*', 'app/routes/', NULL),
+    ('remix.config.*', 'app/routes/', NULL)
+),
+code_files AS MATERIALIZED (
+  SELECT
+    path,
+    dir,
+    substr(path, length(dir) + 1) AS name
+  FROM (
+    SELECT path, rtrim(path, replace(path, '/', '')) AS dir
+    FROM files
+    WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+  )
+),
+framework_roots AS MATERIALIZED (
+  SELECT c.dir || ff.folder AS folder, ff.stems
+  FROM code_files c
+  JOIN framework_folders ff ON c.name GLOB ff.config
+),
+entry_files AS MATERIALIZED (
+  SELECT path
+  FROM code_files
+  WHERE name GLOB '+*'
+    OR (
+      (dir GLOB 'app/*' OR dir GLOB '*/app/*')
+      AND name IN (
+        'page.tsx', 'page.ts', 'page.jsx', 'page.js',
+        'layout.tsx', 'layout.ts', 'layout.jsx', 'layout.js',
+        'route.ts', 'route.js'
+      )
+    )
+  UNION
+  SELECT f.path
+  FROM framework_roots fr
+  JOIN code_files f ON substr(f.path, 1, length(fr.folder)) = fr.folder
+  WHERE fr.stems IS NULL
+    OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
+),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
   SELECT
@@ -37,8 +97,10 @@ unimported AS (
     e.kind,
     e.file_path,
     e.is_default,
-    e.re_export_source
+    e.re_export_source,
+    COALESCE(e.re_export_imported_name, e.name) AS local_name
   FROM exports e
+  CROSS JOIN params p
   LEFT JOIN suppressions s
     ON s.file_path = e.file_path
    AND s.recipe_id = 'unimported-exports'
@@ -47,6 +109,7 @@ unimported AS (
     AND e.is_default = 0
     AND e.kind != 're-export'
     AND s.id IS NULL
+    AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix
 )
 SELECT
   u.name,
@@ -54,6 +117,28 @@ SELECT
   u.file_path,
   u.is_default,
   u.re_export_source,
+  EXISTS (
+    SELECT 1
+    FROM symbols s
+    JOIN bindings b ON b.resolved_symbol_id = s.id
+    JOIN "references" r ON r.id = b.reference_id
+    WHERE s.file_path = u.file_path
+      AND s.name = u.local_name
+      AND s.parent_name IS NULL
+      AND r.file_path = s.file_path
+      AND r.is_write = 0
+      AND r.line_start NOT BETWEEN s.line_start AND s.line_end
+      AND NOT EXISTS (
+        SELECT 1 FROM exports e
+        WHERE e.file_path = r.file_path
+          AND e.is_re_export = 0
+          AND (
+            (e.local_line = r.line_start AND e.local_column = r.column_start)
+            OR (e.line_start = r.line_start AND e.column_start = r.column_start)
+          )
+      )
+  ) AS used_in_file,
+  u.file_path IN (SELECT path FROM entry_files) AS is_entry_file,
   CASE
     WHEN EXISTS (
       SELECT 1
@@ -175,5 +260,5 @@ SELECT
     ELSE '[]'
   END AS evidence_json
 FROM unimported u
-ORDER BY u.file_path, u.name
-LIMIT 50
+ORDER BY is_entry_file, used_in_file, u.file_path, u.name
+LIMIT (SELECT row_limit FROM params)

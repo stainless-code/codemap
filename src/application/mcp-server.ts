@@ -210,6 +210,11 @@ function wrapToolResult(r: PreparedToolResult, preserveEnvelope = false) {
       type: "text",
       text: formatIndexFreshnessMcpBlock(r.queryFreshness),
     });
+  if (r.generalWarning !== undefined)
+    content.push({
+      type: "text",
+      text: `${WARNING_MCP_PREFIX}${r.generalWarning}`,
+    });
   return { content };
 }
 
@@ -437,7 +442,7 @@ function registerIngestCoverageTool(server: McpServer, opts: ServerOpts): void {
     "ingest_coverage",
     withToolAnnotations("ingest_coverage", {
       description:
-        "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`worst-covered-exports`, `files-by-coverage`, `untested-and-dead`, `coverage-confirmed-dead`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
+        "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`worst-covered-exports`, `files-by-coverage`, `untested-and-dead`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
       inputSchema: ingestCoverageArgsSchema,
     }),
     async (args) =>

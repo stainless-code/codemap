@@ -32,19 +32,12 @@ interface Dependents {
   importers: Map<string, string>;
 }
 
-/**
- * Finds the files that depend on a whole own package, because their import of
- * it can't be followed to its source. Returns the same groups for every file of
- * a package, so that a walk can visit each group once.
- */
-export function createPackageDependents(
+/** Lists the imports of an own package that can't be followed to its source. */
+export function createUnfollowedImports(
   root: string,
-  { packagesAround, packagesMeantBy }: OwnPackages,
+  { packagesMeantBy }: OwnPackages,
   { importsOfPackage, isProjectFile }: ImportGraph,
 ) {
-  const known = new Map<string, Dependents[]>();
-  const innermost = (folder: string) => packagesAround(folder)[0]?.directory;
-
   /** Whether an import can mean this package without leading to its source. */
   function isOpen(
     ownPackage: OwnPackage,
@@ -96,6 +89,30 @@ export function createPackageDependents(
     };
   }
 
+  return (ownPackage: OwnPackage): NamedImport[] => {
+    const isCommittedBuild = createBuildCheck(ownPackage);
+    return [...importsOfPackage(ownPackage.name)].filter((entry) =>
+      isOpen(ownPackage, entry, isCommittedBuild),
+    );
+  };
+}
+
+/**
+ * Finds the files that depend on a whole own package, because their import of
+ * it can't be followed to its source. Returns the same groups for every file of
+ * a package, so that a walk can visit each group once.
+ */
+export function createPackageDependents(
+  root: string,
+  ownPackages: OwnPackages,
+  graph: ImportGraph,
+) {
+  const { packagesAround } = ownPackages;
+  const { isProjectFile } = graph;
+  const unfollowedImports = createUnfollowedImports(root, ownPackages, graph);
+  const known = new Map<string, Dependents[]>();
+  const innermost = (folder: string) => packagesAround(folder)[0]?.directory;
+
   /**
    * What an import can depend on, as far as the manifest says it for certain:
    * the source files of an entry without a build, the folder of the source that
@@ -127,10 +144,7 @@ export function createPackageDependents(
     if (cached !== undefined) return cached;
     const groups = new Map<string, Dependents>();
     const sourcesBySpecifier = new Map<string, string[]>();
-    const isCommittedBuild = createBuildCheck(ownPackage);
-    for (const entry of importsOfPackage(ownPackage.name)) {
-      if (!isOpen(ownPackage, entry, isCommittedBuild)) continue;
-      const { file, specifier } = entry;
+    for (const { file, specifier } of unfollowedImports(ownPackage)) {
       let sources = sourcesBySpecifier.get(specifier);
       if (sources === undefined) {
         sources = [...new Set(sourcesOf(ownPackage, specifier))].sort();

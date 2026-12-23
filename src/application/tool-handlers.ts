@@ -120,6 +120,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "./query-recipes";
+import { readRecipeNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
   RecipeParamValues,
@@ -179,14 +180,26 @@ export type ToolResult =
       generalWarning?: string;
       affectedSummary?: AffectedSummary;
     }
-  | { ok: true; format: "sarif"; payload: string }
-  | { ok: true; format: "annotations"; payload: string }
-  | { ok: true; format: "markdown"; payload: string }
-  | { ok: true; format: "mermaid"; payload: string }
-  | { ok: true; format: "diff"; payload: string }
-  | { ok: true; format: "diff-json"; payload: string }
-  | { ok: true; format: "codeclimate"; payload: string }
-  | { ok: true; format: "badge"; payload: string; badgeStyle: BadgeStyle }
+  | {
+      ok: true;
+      format:
+        | "sarif"
+        | "annotations"
+        | "markdown"
+        | "mermaid"
+        | "diff"
+        | "diff-json"
+        | "codeclimate";
+      payload: string;
+      generalWarning?: string;
+    }
+  | {
+      ok: true;
+      format: "badge";
+      payload: string;
+      badgeStyle: BadgeStyle;
+      generalWarning?: string;
+    }
   | { ok: false; error: string; status?: ErrorStatus };
 
 type ErrorStatus = 400 | 404 | 500 | 503;
@@ -518,6 +531,35 @@ export function handleQueryRecipe(
   args: QueryRecipeArgs,
   root: string,
 ): ToolResult {
+  return withRecipeNotices(
+    args.recipe,
+    args.params,
+    root,
+    answerQueryRecipe(args, root),
+  );
+}
+
+/** Adds what the rows of a recipe can't say to a successful answer. */
+function withRecipeNotices(
+  recipeId: string | undefined,
+  params: RecipeParamValues | undefined,
+  root: string,
+  result: ToolResult,
+): ToolResult {
+  if (!result.ok || recipeId === undefined) return result;
+  const resolved = resolveRecipeParams({
+    recipeId,
+    declared: getQueryRecipeParams(recipeId),
+    provided: params,
+  });
+  if (!resolved.ok) return result;
+  const notices = readRecipeNotices(recipeId, resolved.values, root);
+  return notices.length === 0
+    ? result
+    : { ...result, generalWarning: notices.join(" ") };
+}
+
+function answerQueryRecipe(args: QueryRecipeArgs, root: string): ToolResult {
   try {
     const badgeIncompat = badgeStyleIncompatibility(args.format, args);
     if (badgeIncompat !== undefined) return err(badgeIncompat);
@@ -712,6 +754,18 @@ export function handleDecisionSurface(
   args: DecisionSurfaceArgs,
   root: string,
 ): ToolResult {
+  return withRecipeNotices(
+    args.recipe,
+    args.params,
+    root,
+    answerDecisionSurface(args, root),
+  );
+}
+
+function answerDecisionSurface(
+  args: DecisionSurfaceArgs,
+  root: string,
+): ToolResult {
   try {
     if ((args.recipe == null) === (args.sql == null)) {
       return err("decision_surface: pass exactly one of `sql` or `recipe`.");
@@ -860,9 +914,12 @@ export interface GateArgs {
 
 type GateToolResult =
   | { ok: true; format: "json"; payload: GateEnvelope }
-  | (Extract<ToolResult, { format: GateFormat }> & {
+  | {
+      ok: true;
+      format: GateFormat;
+      payload: string;
       status: GateEnvelope["status"];
-    })
+    }
   | { ok: false; error: string; status?: ErrorStatus };
 
 export interface GatePreparedOutcome {

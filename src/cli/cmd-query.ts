@@ -44,6 +44,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "../application/query-recipes";
+import { readRecipeNotices } from "../application/recipe-notices";
 import {
   mergeParams,
   parseParamsCli,
@@ -1256,7 +1257,18 @@ export async function runQueryCmd(opts: {
 
     const readAndPrint = (freshness: IndexFreshness | null): void => {
       reportQueryFreshness(freshness);
+      printAnswer();
+      if (!recipeQuerySucceeded) return;
+      for (const notice of readRecipeNotices(
+        opts.recipeId,
+        bindValues.values,
+        getProjectRoot(),
+      )) {
+        console.error(notice);
+      }
+    };
 
+    const printAnswer = (): void => {
       // `--surface` reads the query exactly once and feeds both the artifact and
       // stdout from those rows. A second execution could see a refreshed index,
       // or return different rows for a non-deterministic statement, and leave
