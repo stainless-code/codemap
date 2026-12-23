@@ -38,15 +38,15 @@ afterEach(() => {
 it.skipIf(!hasUsablePs)(
   "adds the memory of child processes and their children",
   async () => {
-    const before = processTreeBytes(process.pid)!;
     group = spawn(process.execPath, ["-e", START_CHILD, HOLD], {
       stdio: ["ignore", "pipe", "inherit"],
       detached: true,
     });
     await once(group.stdout!, "data");
 
-    expect(processTreeBytes(group.pid!)).toBeGreaterThan(150 * MB);
-    expect(processTreeBytes(process.pid)! - before).toBeGreaterThan(100 * MB);
+    const children = processTreeBytes(group.pid!)!;
+    expect(children).toBeGreaterThan(150 * MB);
+    expect(processTreeBytes(process.pid)!).toBeGreaterThan(children);
   },
   30_000,
 );

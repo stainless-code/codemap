@@ -18,7 +18,7 @@ import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { openCodemapDatabase } from "../sqlite-db";
 import { extensionMatcher, readGitTree } from "./git-tree";
-import { getChangedFiles } from "./index-engine";
+import { DEFAULT_INCLUDE_GLOBS, getChangedFiles } from "./index-engine";
 import { computeResolverInputFingerprint } from "./index-fingerprint";
 
 let repo = "";
@@ -168,9 +168,12 @@ test("extensionMatcher agrees with the glob library", () => {
   const names = ["a.ts", ".ts", "a.d.ts", "a.TS", "ts", "a.tsx", "a.ts.bak"];
   write(...names, ...names.map((name) => `.dot/deep/${name}`), "a.md", "b.sh");
   const all = globSync(["**/*"], repo, { ignore: [".git/**"] });
-  for (const include of [DEFAULT_INCLUDE_PATTERNS, ["**/*.ts"]]) {
+  for (const [include, globs] of [
+    [DEFAULT_INCLUDE_PATTERNS, DEFAULT_INCLUDE_GLOBS],
+    [["**/*.ts"], ["**/*.ts"]],
+  ] as const) {
     expect(all.filter(extensionMatcher(include)!).sort()).toEqual(
-      globSync(include, repo, { ignore: [".git/**"] }).sort(),
+      globSync(globs, repo, { ignore: [".git/**"] }).sort(),
     );
   }
   expect(extensionMatcher(["**/*.ts", "docs/*.md"])).toBeUndefined();

@@ -288,7 +288,7 @@ function listGitFiles(root: string): Set<string> | undefined {
 }
 
 /** `ts` as `[tT][sS]`: ignoring case in the glob library would also skip `Build`. */
-const DEFAULT_INCLUDE_GLOBS = DEFAULT_INCLUDE_PATTERNS.map((pattern) =>
+export const DEFAULT_INCLUDE_GLOBS = DEFAULT_INCLUDE_PATTERNS.map((pattern) =>
   pattern.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
 );
 
