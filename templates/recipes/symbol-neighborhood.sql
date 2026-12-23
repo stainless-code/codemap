@@ -12,14 +12,14 @@ call_walk(sym, depth) AS (
   FROM call_walk cw
   CROSS JOIN params p
   CROSS JOIN calls c ON c.caller_name = cw.sym
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND cw.depth < p.max_depth
   UNION
   SELECT c.caller_name, cw.depth + 1
   FROM call_walk cw
   CROSS JOIN params p
   CROSS JOIN calls c ON c.callee_name = cw.sym
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND cw.depth < p.max_depth
 ),
 -- The center symbol stays at depth 0 here, so call_neighbors leaves it out.

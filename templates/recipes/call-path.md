@@ -27,11 +27,11 @@ actions:
 
 Shortest call or import hop sequence when tracing how two symbols connect.
 
-Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Two files that define the same function name stay separate: a hop goes on from the definition the call reaches. When several files define the name, an unresolved call reaches the definition in its own file, unless it is an import codemap can't follow. Such an import is matched by the name as written, so a renamed one (`import { wrap as w }`) is not followed. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges). When several paths are equally short, the first one by symbol or file name is returned, so repeated runs give the same answer.
+Shortest path between two symbols via a cycle-safe recursive walk on `calls`, with optional file-import fallback. Functions that share a name stay separate, in several files and within one: a hop goes on from the definition the call reaches. When several files define the name, an unresolved call reaches the definition in its own file, unless it is an import codemap can't follow. Such an import is matched by the name as written, so a renamed one (`import { wrap as w }`) is not followed. A method of an object is reached from the function that creates the object (`via = 'creates'`), because calls such as `store.save()` can't be tied to it. Excludes `provenance = 'heuristic'` rows (use `calls-including-heuristic` to inspect synthesized edges). When several paths are equally short, the first one by symbol or file name is returned, so repeated runs give the same answer.
 
 **`via` modes:**
 
-- **`calls`** (default) — symbol-level call edges only. Each row is a real `calls` site with a source line.
+- **`calls`** (default) — symbol-level edges only. Each row is a call with its source line, or the line where `caller_name` creates the method `callee_name` (`via = 'creates'`).
 - **`dependencies`** — file-level import path between files that define `from` and `to`. Rows use **file paths** as `caller_name` / `callee_name` and `line_start = 0`. Returns `[]` when both symbols live in the same file (no import hop).
 - **`all`** — call path when one exists; otherwise the shortest file-import path. Never mixes backends in one result.
 
@@ -43,4 +43,4 @@ codemap query --recipe call-path --params from=run,to=handshake,via=all
 codemap query --recipe call-path --params from=run,to=handshake,via=dependencies
 ```
 
-Returns one row per hop: `file_path`, `caller_name`, `callee_name`, `line_start`, `hop`, `via`.
+Returns one row per hop: `file_path`, `caller_name`, `callee_name`, `line_start`, `hop`, `via` (`calls` | `creates` | `dependencies`).

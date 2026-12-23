@@ -12,9 +12,9 @@
 import type {
   ArrowFunctionExpression,
   ClassElement,
-  Expression,
   Function,
   ParamPattern,
+  PropertyDefinition,
   PropertyKey,
   Span,
   TSSignature,
@@ -65,6 +65,18 @@ function propertyKeyName(key: PropertyKey): string | number | null {
   return null;
 }
 
+/** The name a member always has: `a`, `#a`, `"a"` and `["a"]`, but not `[a]`. */
+function memberName(key: PropertyKey, computed: boolean): string | null {
+  if (computed && key.type !== "Literal") return null;
+  return propertyKeyName(key)?.toString() || null;
+}
+
+/** Where the name itself stands: a quoted key without its quotes. */
+function keyToken(key: PropertyKey): Span {
+  const quote = key.type === "Literal" && typeof key.value === "string" ? 1 : 0;
+  return { start: key.start + quote, end: key.end - quote };
+}
+
 function parameterName(param: ParamPattern): string {
   if (param.type === "Identifier") return param.name;
   if (param.type === "AssignmentPattern") {
@@ -77,7 +89,7 @@ function parameterName(param: ParamPattern): string {
 }
 
 function isFunctionInit(
-  init: Expression | null,
+  init: VisitorNode<"Property">["value"] | null,
 ): init is Function | ArrowFunctionExpression {
   return (
     init?.type === "FunctionExpression" ||
@@ -212,6 +224,7 @@ function registerSymbolHandlers(
     }
 
     scopes.push(name, "function", lineStart, lineEnd);
+    scopes.setSymbol(symbolIndex);
     pushTypeParams(node.typeParameters, scopes.currentLocalId(), name, ctx);
     pushParams(
       node.params,
@@ -224,6 +237,59 @@ function registerSymbolHandlers(
     if (node.body && isComponentCandidate(name, isTsx)) {
       componentDetector.enter(name);
     }
+  }
+
+  /** Adds the row of a function that is stored under a fixed member name. */
+  function addMember(
+    value: Function | ArrowFunctionExpression,
+    memberKind: "method" | "getter" | "setter",
+    symbol: SymbolRow,
+  ): number {
+    const symbolIndex = symbols.length;
+    symbols.push(symbol);
+    ctx.claimedScopeNodes.add(value);
+    ctx.namedFunctions.set(value, {
+      name: symbol.name,
+      lineStart: symbol.line_start,
+      lineEnd: symbol.line_end,
+      symbolIndex,
+      memberKind,
+    });
+    return symbolIndex;
+  }
+
+  function addMethod(
+    node: Span,
+    key: PropertyKey,
+    computed: boolean,
+    value: VisitorNode<"Property">["value"],
+    memberKind: "method" | "getter" | "setter" = "method",
+  ) {
+    const name = memberName(key, computed);
+    if (!name || !isFunctionInit(value)) return;
+    // The name can stand below the start: `registry\n  .save = () => {}`.
+    const lineStart = offsetToLine(lineMap, key.start);
+    const lineEnd = offsetToLine(lineMap, node.end);
+    const symbolIndex = addMember(value, memberKind, {
+      file_path: relPath,
+      name,
+      kind: memberKind,
+      line_start: lineStart,
+      line_end: lineEnd,
+      signature: `${value.async ? "async " : ""}${buildFunctionSignature(name, value)}`,
+      is_exported: 0,
+      is_default_export: 0,
+      members: null,
+      doc_comment: findJsDoc(jsDocComments, node.start, source),
+      value: null,
+      parent_name: scopes.currentParent(),
+      visibility: null,
+      ...nameTokenColumns(keyToken(key), lineStart, lineMap),
+      body_line_count: lineEnd - lineStart + 1,
+      param_count: value.params?.length ?? 0,
+      ...functionShapeColumns(value),
+    });
+    complexity.markArrowSymbol(value, symbolIndex);
   }
 
   function collectModuleSignatures(program: Program) {
@@ -337,18 +403,20 @@ function registerSymbolHandlers(
         });
 
         if (init?.type === "ArrowFunctionExpression") {
-          ctx.declaratorArrowScopes.set(init, {
+          ctx.namedFunctions.set(init, {
             name,
             lineStart,
             lineEnd,
+            symbolIndex,
           });
           ctx.claimedScopeNodes.add(init);
           complexity.markArrowSymbol(init, symbolIndex);
         } else if (init?.type === "FunctionExpression") {
-          ctx.declaratorArrowScopes.set(init, {
+          ctx.namedFunctions.set(init, {
             name,
             lineStart,
             lineEnd,
+            symbolIndex,
           });
           ctx.claimedScopeNodes.add(init);
           complexity.markArrowSymbol(init, symbolIndex);
@@ -358,6 +426,34 @@ function registerSymbolHandlers(
         }
       }
     },
+    Property(node: VisitorNode<"Property">) {
+      const kind = { init: "method", get: "getter", set: "setter" } as const;
+      addMethod(node, node.key, node.computed, node.value, kind[node.kind]);
+    },
+    PropertyDefinition(node: VisitorNode<"PropertyDefinition">) {
+      const { value } = node;
+      const name = memberName(node.key, node.computed);
+      if (!name || !isFunctionInit(value) || ctx.namedFunctions.has(value)) {
+        return;
+      }
+      const parent = scopes.currentParent();
+      addMember(
+        value,
+        "method",
+        classFieldRow(ctx, jsDocComments, node, name, parent),
+      );
+    },
+    AssignmentExpression(node: VisitorNode<"AssignmentExpression">) {
+      const { left, operator, right } = node;
+      if (operator !== "=" || left.type !== "MemberExpression") return;
+      const isModuleExports =
+        left.object.type === "Identifier" &&
+        left.object.name === "module" &&
+        memberName(left.property, left.computed) === "exports";
+      if (isModuleExports) return;
+      addMethod(node, left.property, left.computed, right);
+    },
+
     "VariableDeclaration:exit"() {
       // ComponentRow push happens in `componentsExtractor` exit (chained).
     },
@@ -661,6 +757,7 @@ function registerSymbolHandlers(
         ...nameTokenColumns(node.id, classLineStart, lineMap),
         scope_local_id: scopes.currentLocalId(),
       };
+      const symbolIndex = symbols.length;
       symbols.push(child);
       recordClassHeritage(ctx, child, node);
       scopes.push(
@@ -669,6 +766,7 @@ function registerSymbolHandlers(
         classLineStart,
         offsetToLine(lineMap, node.end),
       );
+      scopes.setSymbol(symbolIndex);
       ctx.claimedScopeNodes.add(node);
       const classScopeLocalId = scopes.currentLocalId();
       pushTypeParams(node.typeParameters, classScopeLocalId, name, ctx);
@@ -681,7 +779,7 @@ function registerSymbolHandlers(
         symbols,
         jsDocComments,
         source,
-        complexity,
+        ctx,
       );
     },
     "ClassDeclaration:exit"(node: VisitorNode<"ClassDeclaration:exit">) {
@@ -706,9 +804,10 @@ function extractClassMembers(
   out: SymbolRow[],
   jsDocComments: JsDocEntry[],
   source: string,
-  complexity: ExtractContext["complexity"],
+  ctx: ExtractContext,
 ) {
   if (!members?.length) return;
+  const { complexity, namedFunctions } = ctx;
   for (const m of members) {
     if (m.type !== "MethodDefinition" && m.type !== "PropertyDefinition")
       continue;
@@ -755,35 +854,54 @@ function extractClassMembers(
         complexity.markArrowSymbol(fn, symbolIndex);
       }
     } else if (m.type === "PropertyDefinition") {
-      let prefix = "";
-      if (m.accessibility && m.accessibility !== "public") {
-        prefix += `${m.accessibility} `;
+      const symbol = classFieldRow(ctx, jsDocComments, m, name, className);
+      symbol.scope_local_id = classScopeLocalId;
+      if (!m.computed && isFunctionInit(m.value)) {
+        namedFunctions.set(m.value, {
+          name,
+          lineStart: symbol.line_start,
+          lineEnd: symbol.line_end,
+          symbolIndex: out.length,
+          memberKind: "method",
+        });
       }
-      if (m.static) prefix += "static ";
-      if (m.readonly) prefix += "readonly ";
-      const ta = m.typeAnnotation?.typeAnnotation;
-      const typeStr = ta ? stringifyTypeNode(ta) : null;
-      const sig = typeStr ? `${prefix}${name}: ${typeStr}` : `${prefix}${name}`;
-      const propLineStart = offsetToLine(lineMap, m.start);
-      out.push({
-        file_path: filePath,
-        name,
-        kind: "property",
-        line_start: propLineStart,
-        line_end: offsetToLine(lineMap, m.end),
-        signature: sig,
-        is_exported: 0,
-        is_default_export: 0,
-        members: null,
-        doc_comment: findJsDoc(jsDocComments, m.start, source),
-        value: extractLiteralValue(m.value),
-        parent_name: className,
-        visibility: null,
-        ...nameTokenColumns(m.key, propLineStart, lineMap),
-        scope_local_id: classScopeLocalId,
-      });
+      out.push(symbol);
     }
   }
+}
+
+function classFieldRow(
+  { relPath, lineMap, source }: ExtractContext,
+  jsDocComments: JsDocEntry[],
+  field: PropertyDefinition,
+  name: string,
+  parentName: string | null,
+): SymbolRow {
+  let prefix = "";
+  if (field.accessibility && field.accessibility !== "public") {
+    prefix += `${field.accessibility} `;
+  }
+  if (field.static) prefix += "static ";
+  if (field.readonly) prefix += "readonly ";
+  const annotation = field.typeAnnotation?.typeAnnotation;
+  const type = annotation ? stringifyTypeNode(annotation) : null;
+  const lineStart = offsetToLine(lineMap, field.start);
+  return {
+    file_path: relPath,
+    name,
+    kind: "property",
+    line_start: lineStart,
+    line_end: offsetToLine(lineMap, field.end),
+    signature: type ? `${prefix}${name}: ${type}` : `${prefix}${name}`,
+    is_exported: 0,
+    is_default_export: 0,
+    members: null,
+    doc_comment: findJsDoc(jsDocComments, field.start, source),
+    value: extractLiteralValue(field.value),
+    parent_name: parentName,
+    visibility: null,
+    ...nameTokenColumns(keyToken(field.key), lineStart, lineMap),
+  };
 }
 
 // Reusable substrate for Tier 4 (`function_params` will lift the

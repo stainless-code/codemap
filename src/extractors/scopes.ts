@@ -10,7 +10,7 @@ import type { VisitorObject } from "oxc-parser";
 import type { ScopeRow } from "../db";
 import { buildJsDocIndex } from "./jsdoc";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
-import type { ScopeTracker, TierExtractor } from "./types";
+import type { NamedFunction, ScopeTracker, TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
   NonNullable<VisitorObject[K]>
@@ -43,8 +43,12 @@ function enclosingClassName(
   return parent?.kind === "class" ? parent.owner_symbol_name : null;
 }
 
+const CALLER_KINDS = new Set(["function", "arrow", "method", "class"]);
+
 export function createScopeTracker(filePath: string): ScopeTracker {
-  let stack: { name: string; localId: number }[] = [];
+  let stack: { name: string; localId: number; segment: string }[] = [];
+  const members = new Set<number>();
+  const symbolOf = new Map<number, number>();
   let scopeStr = "";
   let lexicalParent = 0;
   const recorded: ScopeRow[] = [
@@ -60,16 +64,32 @@ export function createScopeTracker(filePath: string): ScopeTracker {
   ];
   let nextLocalId = 1;
 
+  /** Nearest enclosing scope that can be a caller; 0 for the module. */
+  function callerId(): number {
+    let localId = stack.at(-1)?.localId ?? 0;
+    while (localId !== 0) {
+      const { kind, owner_symbol_name, parent_local_id } = recorded[localId]!;
+      if (owner_symbol_name && CALLER_KINDS.has(kind)) return localId;
+      localId = parent_local_id ?? 0;
+    }
+    return 0;
+  }
+
   return {
-    push(name, kind, lineStart, lineEnd) {
+    push(name, kind, lineStart, lineEnd, isMember = false) {
       const parent = stack.at(-1)?.localId ?? lexicalParent;
       const localId = nextLocalId++;
-      stack.push({ name, localId });
       // Anonymous scopes (callbacks, catch, for body) need a stable token
       // so two sibling anons don't share `caller_scope` and dedup as one
-      // edge in `calls`.
-      const seg = name || `$anon_${localId}`;
-      scopeStr = scopeStr ? `${scopeStr}.${seg}` : seg;
+      // edge in `calls`. Members need one next to their name, because two
+      // objects can each hold a `run`.
+      let segment = name || `$anon_${localId}`;
+      if (isMember) {
+        members.add(localId);
+        segment = `$member_${localId}.${name}`;
+      }
+      stack.push({ name, localId, segment });
+      scopeStr = scopeStr ? `${scopeStr}.${segment}` : segment;
       recorded.push({
         file_path: filePath,
         local_id: localId,
@@ -82,7 +102,7 @@ export function createScopeTracker(filePath: string): ScopeTracker {
     },
     pop() {
       stack.pop();
-      scopeStr = stack.map((s) => s.name || `$anon_${s.localId}`).join(".");
+      scopeStr = stack.map((s) => s.segment).join(".");
     },
     enterModuleRoot() {
       const previousStack = stack;
@@ -112,24 +132,22 @@ export function createScopeTracker(filePath: string): ScopeTracker {
       return scopeStr;
     },
     currentCallerName() {
-      let localId = stack.length ? stack[stack.length - 1]!.localId : 0;
-      while (localId !== 0) {
-        const scope = recorded[localId]!;
-        if (
-          (scope.kind === "function" ||
-            scope.kind === "arrow" ||
-            scope.kind === "method" ||
-            scope.kind === "class") &&
-          scope.owner_symbol_name
-        ) {
-          return scope.owner_symbol_name;
-        }
-        localId = scope.parent_local_id ?? 0;
+      return recorded[callerId()]!.owner_symbol_name ?? "<module>";
+    },
+    currentCallerSymbol() {
+      return symbolOf.get(callerId());
+    },
+    setSymbol(symbolIndex) {
+      const localId = stack.at(-1)?.localId;
+      if (localId !== undefined && symbolIndex !== undefined) {
+        symbolOf.set(localId, symbolIndex);
       }
-      return "<module>";
     },
     top() {
       return stack[stack.length - 1]?.name;
+    },
+    isMember(localId) {
+      return members.has(localId);
     },
     currentLocalId() {
       return stack.length ? stack[stack.length - 1]!.localId : 0;
@@ -174,6 +192,7 @@ export const scopesExtractor: TierExtractor = {
         const inClassExpression =
           classExpressionScopes.at(-1) === scopes.currentLocalId();
         scopes.push(name, "method", lineStart, lineEnd);
+        scopes.setSymbol(ctx.complexity.getArrowSymbol(node.value));
         ctx.claimedScopeNodes.add(node);
         // Method bodies are FunctionExpression — mark them too so the
         // arrow handler doesn't re-push.
@@ -239,29 +258,9 @@ export const scopesExtractor: TierExtractor = {
       // VariableDeclaration / MethodDefinition / FunctionDeclaration
       // claim their arrows in `claimedScopeNodes` so we don't double-push.
       ArrowFunctionExpression(node: VisitorNode<"ArrowFunctionExpression">) {
-        const declarator = ctx.declaratorArrowScopes.get(node);
-        if (declarator !== undefined) {
-          scopes.push(
-            declarator.name,
-            "arrow",
-            declarator.lineStart,
-            declarator.lineEnd,
-          );
-          pushTypeParams(
-            node.typeParameters,
-            scopes.currentLocalId(),
-            declarator.name,
-            ctx,
-          );
-          pushParams(
-            node.params,
-            scopes.currentLocalId(),
-            declarator.name,
-            ctx,
-            jsDocComments,
-            source,
-            "arrow",
-          );
+        const named = ctx.namedFunctions.get(node);
+        if (named !== undefined) {
+          enterNamedFunction(node, named, "arrow");
           return;
         }
         if (ctx.claimedScopeNodes.has(node)) return;
@@ -282,44 +281,21 @@ export const scopesExtractor: TierExtractor = {
       "ArrowFunctionExpression:exit"(
         node: VisitorNode<"ArrowFunctionExpression:exit">,
       ) {
-        const declarator = ctx.declaratorArrowScopes.get(node);
-        if (declarator !== undefined) {
-          if (scopes.top() === declarator.name) scopes.pop();
+        const named = ctx.namedFunctions.get(node);
+        if (named !== undefined) {
+          if (scopes.top() === named.name) scopes.pop();
           return;
         }
         if (ctx.claimedScopeNodes.has(node)) return;
         if (scopes.top() === "") scopes.pop();
       },
       FunctionExpression(node: VisitorNode<"FunctionExpression">) {
-        const declarator = ctx.declaratorArrowScopes.get(node);
-        if (declarator === undefined) return;
-        scopes.push(
-          declarator.name,
-          "function",
-          declarator.lineStart,
-          declarator.lineEnd,
-        );
-        pushTypeParams(
-          node.typeParameters,
-          scopes.currentLocalId(),
-          declarator.name,
-          ctx,
-        );
-        pushParams(
-          node.params,
-          scopes.currentLocalId(),
-          declarator.name,
-          ctx,
-          jsDocComments,
-          source,
-          "function",
-        );
+        const named = ctx.namedFunctions.get(node);
+        if (named !== undefined) enterNamedFunction(node, named, "function");
       },
       "FunctionExpression:exit"(node: VisitorNode<"FunctionExpression:exit">) {
-        const declarator = ctx.declaratorArrowScopes.get(node);
-        if (declarator !== undefined && scopes.top() === declarator.name) {
-          scopes.pop();
-        }
+        const named = ctx.namedFunctions.get(node);
+        if (named !== undefined && scopes.top() === named.name) scopes.pop();
       },
       // `try { … } catch (err) { … }` — `err` is bound in the catch
       // body's own scope. Bindingless `catch { … }` (TS 4.4+) has no
@@ -401,6 +377,54 @@ export const scopesExtractor: TierExtractor = {
         if (scopes.top() === "") scopes.pop();
       },
     });
+
+    function enterNamedFunction(
+      node:
+        | VisitorNode<"ArrowFunctionExpression">
+        | VisitorNode<"FunctionExpression">,
+      { name, lineStart, lineEnd, symbolIndex, memberKind }: NamedFunction,
+      kind: "arrow" | "function",
+    ) {
+      const creator = scopes.currentCallerName();
+      const creatorSymbol = scopes.currentCallerSymbol();
+      const creatorScope = scopes.currentScope();
+      scopes.push(
+        name,
+        memberKind ? "method" : kind,
+        lineStart,
+        lineEnd,
+        memberKind !== undefined,
+      );
+      scopes.setSymbol(symbolIndex);
+      const localId = scopes.currentLocalId();
+      if (memberKind) {
+        const symbol = ctx.symbols[symbolIndex]!;
+        symbol.scope_local_id = localId;
+        if (creator !== "<module>") {
+          ctx.calls.push({
+            file_path: ctx.relPath,
+            caller_name: creator,
+            caller_scope: creatorScope,
+            callee_name: name,
+            line_start: symbol.line_start,
+            column_start: symbol.name_column_start ?? 0,
+            column_end: symbol.name_column_end ?? 0,
+            provenance: "creates",
+            caller_symbol_index: creatorSymbol,
+          });
+        }
+      }
+      pushTypeParams(node.typeParameters, localId, name, ctx);
+      pushParams(
+        node.params,
+        localId,
+        name,
+        ctx,
+        jsDocComments,
+        source,
+        memberKind ?? kind,
+      );
+    }
 
     function pushForScope(
       node: VisitorNode<"ForOfStatement"> | VisitorNode<"ForInStatement">,

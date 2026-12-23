@@ -20,6 +20,7 @@ import {
   insertFile,
   insertParseErrors,
   countParseErrorFiles,
+  firstSymbolIdAfter,
   insertSymbols,
   maxSymbolId,
   insertImports,
@@ -1017,7 +1018,9 @@ function insertParsedResults(
         if (parsed.typeHeritage?.length) {
           insertTypeHeritage(db, parsed.typeHeritage);
         }
-        if (parsed.calls?.length) insertCalls(db, parsed.calls);
+        if (parsed.calls?.length) {
+          insertCalls(db, parsed.calls, firstSymbolIdAfter(db, symbolIdFloor));
+        }
         const dynamicRows = persistDynamicImports(
           db,
           absPath,

@@ -130,6 +130,7 @@ export const callsExtractor: TierExtractor = {
             is_optional_chain: isOptionalChain(node, callee) ? 1 : 0,
             is_optional_member: isOptionalMember(callee) ? 1 : 0,
             provenance: "ast",
+            caller_symbol_index: scopes.currentCallerSymbol(),
           });
         }
       }
@@ -137,10 +138,7 @@ export const callsExtractor: TierExtractor = {
 
     Object.assign(visitor, {
       FunctionExpression(node: VisitorNode<"FunctionExpression">) {
-        if (
-          ctx.declaratorArrowScopes.has(node) ||
-          ctx.claimedScopeNodes.has(node)
-        )
+        if (ctx.namedFunctions.has(node) || ctx.claimedScopeNodes.has(node))
           return;
         anonymousExpressions.add(node);
         scopes.push(

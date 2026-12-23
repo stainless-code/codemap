@@ -208,7 +208,7 @@ describe("impact: callers that share a name", () => {
     expect(up("target", 1, "--summary").summary.nodes).toBe(5);
   });
 
-  it("says that --limit cut the answer when two functions share a row", () => {
+  it("says that --limit cut the answer when two functions share a name", () => {
     const names = (limit: string) => {
       const { matches, summary } = down(
         "openAll",
@@ -220,11 +220,12 @@ describe("impact: callers that share a name", () => {
       return [summary.terminated_by, ...matches.map((m) => m.name)];
     };
     expect(names("3")).toEqual(["limit", "east", "west", "assist"]);
-    expect(names("4")).toEqual(["limit", "east", "west", "assist", "eastLeaf"]);
-    expect(names("5")).toEqual([
+    expect(names("4")).toEqual(["limit", "east", "west", "assist", "assist"]);
+    expect(names("6")).toEqual([
       "exhausted",
       "east",
       "west",
+      "assist",
       "assist",
       "eastLeaf",
       "westLeaf",

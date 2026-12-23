@@ -132,6 +132,28 @@
     "via": "calls"
   },
   {
+    "name": "ping",
+    "kind": "method",
+    "file_path": "src/bench/method-call-sites.ts",
+    "line_start": 3,
+    "line_end": 5,
+    "signature": "ping(): number",
+    "edge": "indirect",
+    "depth": 2,
+    "via": "calls"
+  },
+  {
+    "name": "ping",
+    "kind": "method",
+    "file_path": "src/consumer.ts",
+    "line_start": 27,
+    "line_end": 27,
+    "signature": "ping()",
+    "edge": "indirect",
+    "depth": 2,
+    "via": "calls"
+  },
+  {
     "name": "optionalPing",
     "kind": "function",
     "file_path": "src/consumer.ts",

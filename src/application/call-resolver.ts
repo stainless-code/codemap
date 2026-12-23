@@ -277,6 +277,29 @@ export function resolveCalls(
   return db.transaction(() => resolveCallsInTransaction(db, options))();
 }
 
+/** A `creates` row stands at the name of the member that it leads to. */
+function resolveCreatedMembers(
+  db: CodemapDatabase,
+  filePaths: readonly string[] | undefined,
+): void {
+  const scope = filePaths?.length
+    ? "AND file_path IN (SELECT value FROM json_each(?))"
+    : "";
+  db.run(
+    `UPDATE calls SET
+       callee_resolution_kind = 'same-file',
+       callee_symbol_id = (
+         SELECT s.id FROM symbols s
+         WHERE s.name = calls.callee_name AND s.file_path = calls.file_path
+           AND s.line_start = calls.line_start
+           AND s.name_column_start = calls.column_start
+           AND s.kind IN ('method', 'getter', 'setter', 'property')
+       )
+     WHERE provenance = 'creates' ${scope}`,
+    scope ? [JSON.stringify(filePaths)] : [],
+  );
+}
+
 function resolveCallsInTransaction(
   db: CodemapDatabase,
   options?: { filePaths?: readonly string[] },
@@ -302,6 +325,8 @@ function resolveCallsInTransaction(
     params.push(...filePaths);
   }
   const calls = db.query<CallRowDb>(sql).all(...params);
+
+  resolveCreatedMembers(db, filePaths);
 
   const unresolvedRows: UnresolvedCallRow[] = [];
   let resolved = 0;

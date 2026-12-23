@@ -318,7 +318,7 @@ export function extractFileData(
     complexity: createComplexityTracker(symbols),
     componentDetector: createComponentDetector(),
     claimedScopeNodes: new WeakSet(),
-    declaratorArrowScopes: new WeakMap(),
+    namedFunctions: new WeakMap(),
     moduleHasSideEffects: false,
   };
 

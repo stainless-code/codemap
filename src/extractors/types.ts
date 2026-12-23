@@ -94,6 +94,7 @@ export interface ScopeTracker {
     kind?: Exclude<ScopeRow["kind"], "module">,
     lineStart?: number,
     lineEnd?: number,
+    isMember?: boolean,
   ): void;
   pop(): void;
   /** Place declarations at module scope while preserving lexical ancestry. */
@@ -108,7 +109,13 @@ export interface ScopeTracker {
    * `evented_calls` rows.
    */
   currentCallerName(): string;
+  /** That caller's index in `symbols`; `undefined` when it has no row. */
+  currentCallerSymbol(): number | undefined;
+  /** Links the current scope to the symbol that opened it. */
+  setSymbol(symbolIndex: number | undefined): void;
   top(): string | undefined;
+  /** Whether the scope is a function that only a member name leads to. */
+  isMember(localId: number): boolean;
   /** Per-file scope id for declaration ownership. `0` = module scope. */
   currentLocalId(): number;
   /** Per-file scope id at which identifier lookup begins. */
@@ -175,11 +182,17 @@ export interface ExtractContext {
    * callback arrows that still need a scope.
    */
   readonly claimedScopeNodes: WeakSet<object>;
-  /** Variable-declarator arrow/function inits: scope pushes on enter, not at declaration. */
-  readonly declaratorArrowScopes: WeakMap<
-    object,
-    { name: string; lineStart: number; lineEnd: number }
-  >;
+  /** Functions named by where they are stored: scope pushes on enter. */
+  readonly namedFunctions: WeakMap<object, NamedFunction>;
+}
+
+export interface NamedFunction {
+  name: string;
+  lineStart: number;
+  lineEnd: number;
+  symbolIndex: number;
+  /** Set for an object property, a class field and `x.y = function`. */
+  memberKind?: "method" | "getter" | "setter";
 }
 
 /**

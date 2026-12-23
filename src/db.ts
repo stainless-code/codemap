@@ -14,6 +14,10 @@ export const SCHEMA_VERSION = 43;
 /** Moat-A: default call-graph surfaces exclude callback-synthesis edges. */
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
+/** Calls, and links from a function to the methods of the objects it creates. */
+export const CALL_GRAPH_SQL =
+  "(provenance IS NULL OR provenance IN ('ast', 'creates'))";
+
 /**
  * `meta` key tracking the FTS5 state at the last reindex; mismatch with the
  * current resolved config triggers a forced `--full` rebuild
@@ -422,8 +426,11 @@ export function createTables(db: CodemapDatabase) {
         )
       ),
       provenance TEXT CHECK (
-        provenance IS NULL OR provenance IN ('ast', 'heuristic')
-      )
+        provenance IS NULL OR provenance IN ('ast', 'heuristic', 'creates')
+      ),
+      -- Same file as the call, so both are always replaced together. A foreign
+      -- key would need an index.
+      caller_symbol_id INTEGER
     ) STRICT;
 
     -- Phase-1 staging queue for call sites pending cross-file callee resolution.
@@ -1597,6 +1604,20 @@ export function maxSymbolId(db: CodemapDatabase): number {
     .get()!.m;
 }
 
+/** Lowest `symbols.id` above `floor`: the first row inserted after it. */
+export function firstSymbolIdAfter(
+  db: CodemapDatabase,
+  floor: number,
+): number | undefined {
+  return (
+    db
+      .query<{ id: number | null }>(
+        "SELECT MIN(id) AS id FROM symbols WHERE id > ?",
+      )
+      .get(floor)?.id ?? undefined
+  );
+}
+
 export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
@@ -2069,16 +2090,27 @@ export interface CallRow {
   is_constructor_call?: number;
   is_optional_chain?: number;
   is_optional_member?: number;
-  /** `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy ast-era rows. */
-  provenance?: "ast" | "heuristic" | null;
+  /**
+   * `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy
+   * ast-era rows. `creates` is no call: the caller builds the object, class
+   * instance or prototype that holds the callee.
+   */
+  provenance?: "ast" | "heuristic" | "creates" | null;
+  /** Index of the caller in the file's `symbols[]`; `caller_symbol_id` at insert. */
+  caller_symbol_index?: number;
 }
 
-export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
+/** `firstSymbolId` is the row ID of the file's first symbol. */
+export function insertCalls(
+  db: CodemapDatabase,
+  calls: CallRow[],
+  firstSymbolId?: number,
+) {
   batchInsert(
     db,
     calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (c, v) =>
       v.push(
         c.file_path,
@@ -2094,6 +2126,9 @@ export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {
         c.is_optional_chain ?? 0,
         c.is_optional_member ?? 0,
         c.provenance ?? null,
+        firstSymbolId === undefined || c.caller_symbol_index === undefined
+          ? null
+          : firstSymbolId + c.caller_symbol_index,
       ),
   );
 }
