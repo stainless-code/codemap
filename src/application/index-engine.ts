@@ -105,6 +105,7 @@ import {
   persistTypeHeritageResolution,
   resolveTypeHeritage,
   expandHeritageResolveScope,
+  withDescendantFiles,
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
@@ -1392,9 +1393,14 @@ export async function indexFiles(
   } else if (heritageScopePaths && heritageScopePaths.length > 0) {
     phases?.enter("heritage");
     const scope = expandHeritageResolveScope(db, heritageScopePaths);
-    callResolveScope = [...new Set([...scope, ...(bindingScopePaths ?? [])])];
     const heritageRows = resolveTypeHeritage(db, scope);
     persistTypeHeritageResolution(db, heritageRows);
+    callResolveScope = [
+      ...new Set([
+        ...withDescendantFiles(db, scope),
+        ...(bindingScopePaths ?? []),
+      ]),
+    ];
   }
 
   if (fullRebuild || (callResolveScope && callResolveScope.length > 0)) {

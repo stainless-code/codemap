@@ -827,8 +827,8 @@
       "sql": "SELECT callee_name, callee_resolution_kind, provenance FROM calls WHERE file_path = 'src/consumer.ts' AND callee_name = 'createClient'"
     },
     {
-      "id": "calls-method-ping-unresolved",
-      "prompt": "Method call ping() indexed but phase-2 leaves callee_symbol_id null",
+      "id": "calls-method-ping",
+      "prompt": "`this.ping()` leads to the method of its class",
       "sql": "SELECT callee_name, is_method_call, callee_symbol_id, callee_resolution_kind FROM calls WHERE file_path = 'src/bench/method-call-sites.ts' ORDER BY line_start"
     },
     {

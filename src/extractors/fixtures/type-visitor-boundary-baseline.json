@@ -18,7 +18,8 @@
         "visibility": null,
         "name_column_start": 13,
         "name_column_end": 24,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -36,7 +37,8 @@
         "visibility": null,
         "name_column_start": 27,
         "name_column_end": 34,
-        "scope_local_id": 2
+        "scope_local_id": 2,
+        "class_scope_id": 1
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -292,7 +294,8 @@
         "visibility": null,
         "name_column_start": 13,
         "name_column_end": 22,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -311,6 +314,7 @@
         "name_column_start": 10,
         "name_column_end": 16,
         "scope_local_id": 2,
+        "class_scope_id": 2,
         "body_line_count": 2,
         "param_count": 0,
         "return_type": null,
@@ -935,7 +939,8 @@
         "visibility": null,
         "name_column_start": 13,
         "name_column_end": 19,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -954,6 +959,7 @@
         "name_column_start": 12,
         "name_column_end": 16,
         "scope_local_id": 2,
+        "class_scope_id": 2,
         "body_line_count": 7,
         "param_count": 0,
         "return_type": null,
@@ -3938,7 +3944,8 @@
         "visibility": null,
         "name_column_start": 13,
         "name_column_end": 21,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
       }
     ],
     "imports": [],
@@ -9442,7 +9449,8 @@
         "visibility": null,
         "name_column_start": 13,
         "name_column_end": 24,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/bench/method-call-sites.ts",
@@ -9461,6 +9469,7 @@
         "name_column_start": 2,
         "name_column_end": 6,
         "scope_local_id": 1,
+        "class_scope_id": 1,
         "body_line_count": 3,
         "param_count": 0,
         "return_type": "number",
@@ -9488,6 +9497,7 @@
         "name_column_start": 2,
         "name_column_end": 5,
         "scope_local_id": 1,
+        "class_scope_id": 1,
         "body_line_count": 3,
         "param_count": 0,
         "return_type": "number",
@@ -9538,7 +9548,11 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 2,
+        "this_class": {
+          "scopeId": 1,
+          "isStatic": false
+        }
       }
     ],
     "scopes": [
@@ -19094,7 +19108,8 @@
         "visibility": null,
         "name_column_start": 13,
         "name_column_end": 16,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 6
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19112,7 +19127,8 @@
         "visibility": null,
         "name_column_start": 2,
         "name_column_end": 7,
-        "scope_local_id": 6
+        "scope_local_id": 6,
+        "class_scope_id": 6
       }
     ],
     "imports": [],

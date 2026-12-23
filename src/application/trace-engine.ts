@@ -223,7 +223,7 @@ function hopSymbols(
 ): (HopSymbols | undefined)[] {
   const calls = db.query<HopSymbols>(
     `SELECT c.caller_symbol_id AS caller,
-            CASE WHEN s.kind IN ('function', 'class') OR c.provenance = 'creates'
+            CASE WHEN s.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
               THEN s.id END AS callee
      FROM calls c
      LEFT JOIN symbols s ON s.id = c.callee_symbol_id
@@ -325,9 +325,27 @@ function collectNeighborFilesForCenter(
     .query<{ file_path: string; caller_name: string; callee_name: string }>(
       `SELECT file_path, caller_name, callee_name FROM calls
        WHERE (provenance IS NULL OR provenance = 'ast')
-         AND file_path = ? AND (caller_name = ? OR callee_name = ?)`,
+         AND file_path = ? AND (caller_name = ? OR callee_name = ?)
+       UNION
+       SELECT c.file_path, c.caller_name, s.name
+       FROM symbols s JOIN calls c ON c.callee_symbol_id = s.id
+       WHERE c.provenance = 'ast'
+         AND s.file_path = ? AND s.name = ? AND s.line_start = ?
+       UNION
+       SELECT t.file_path, c.caller_name, t.name
+       FROM calls c JOIN symbols t ON t.id = c.callee_symbol_id
+       WHERE c.provenance = 'ast' AND c.file_path = ? AND c.caller_name = ?`,
     )
-    .all(center.file_path, center.name, center.name) as {
+    .all(
+      center.file_path,
+      center.name,
+      center.name,
+      center.file_path,
+      center.name,
+      center.line_start,
+      center.file_path,
+      center.name,
+    ) as {
     file_path: string;
     caller_name: string;
     callee_name: string;

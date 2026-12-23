@@ -1,0 +1,8 @@
+[
+  {
+    "callee_name": "this.ping",
+    "is_method_call": 1,
+    "callee_symbol_id": 68,
+    "callee_resolution_kind": "same-file"
+  }
+]

@@ -13,6 +13,7 @@ import type {
   ArrowFunctionExpression,
   ClassElement,
   Function,
+  MethodDefinition,
   ParamPattern,
   PropertyDefinition,
   PropertyKey,
@@ -769,6 +770,7 @@ function registerSymbolHandlers(
       scopes.setSymbol(symbolIndex);
       ctx.claimedScopeNodes.add(node);
       const classScopeLocalId = scopes.currentLocalId();
+      child.class_scope_id = classScopeLocalId;
       pushTypeParams(node.typeParameters, classScopeLocalId, name, ctx);
       extractClassMembers(
         node.body?.body,
@@ -791,6 +793,20 @@ function registerSymbolHandlers(
   });
 }
 
+function isMethod(member: ClassElement): member is MethodDefinition {
+  return (
+    member.type === "MethodDefinition" ||
+    member.type === "TSAbstractMethodDefinition"
+  );
+}
+
+function isField(member: ClassElement): member is PropertyDefinition {
+  return (
+    member.type === "PropertyDefinition" ||
+    member.type === "TSAbstractPropertyDefinition"
+  );
+}
+
 // `parent_name` is set to `className` directly rather than via
 // `scopes.currentParent()` — members emit synchronously inside
 // ClassDeclaration before children visit, so the scope stack hasn't
@@ -809,12 +825,11 @@ function extractClassMembers(
   if (!members?.length) return;
   const { complexity, namedFunctions } = ctx;
   for (const m of members) {
-    if (m.type !== "MethodDefinition" && m.type !== "PropertyDefinition")
-      continue;
+    if (!isMethod(m) && !isField(m)) continue;
     const name = identifierKeyName(m.key);
     if (!name) continue;
 
-    if (m.type === "MethodDefinition") {
+    if (isMethod(m)) {
       const fn = m.value;
       const kind =
         m.kind === "get" ? "getter" : m.kind === "set" ? "setter" : "method";
@@ -822,6 +837,8 @@ function extractClassMembers(
       if (m.accessibility && m.accessibility !== "public") {
         prefix += `${m.accessibility} `;
       }
+      const isAbstract = m.type === "TSAbstractMethodDefinition";
+      if (isAbstract) prefix += "abstract ";
       if (m.static) prefix += "static ";
       if (fn?.async) prefix += "async ";
       const sig = `${prefix}${buildFunctionSignature(name, fn)}`;
@@ -844,7 +861,10 @@ function extractClassMembers(
         visibility: null,
         ...nameTokenColumns(m.key, methodLineStart, lineMap),
         scope_local_id: classScopeLocalId,
-        body_line_count: methodLineEnd - methodLineStart + 1,
+        class_scope_id: classScopeLocalId,
+        body_line_count: isAbstract
+          ? null
+          : methodLineEnd - methodLineStart + 1,
         param_count: fn?.params?.length ?? 0,
         ...functionShapeColumns(fn),
       });
@@ -853,9 +873,10 @@ function extractClassMembers(
       if (fn?.type === "FunctionExpression") {
         complexity.markArrowSymbol(fn, symbolIndex);
       }
-    } else if (m.type === "PropertyDefinition") {
+    } else {
       const symbol = classFieldRow(ctx, jsDocComments, m, name, className);
       symbol.scope_local_id = classScopeLocalId;
+      symbol.class_scope_id = classScopeLocalId;
       if (!m.computed && isFunctionInit(m.value)) {
         namedFunctions.set(m.value, {
           name,
@@ -881,6 +902,7 @@ function classFieldRow(
   if (field.accessibility && field.accessibility !== "public") {
     prefix += `${field.accessibility} `;
   }
+  if (field.type === "TSAbstractPropertyDefinition") prefix += "abstract ";
   if (field.static) prefix += "static ";
   if (field.readonly) prefix += "readonly ";
   const annotation = field.typeAnnotation?.typeAnnotation;
