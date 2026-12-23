@@ -51,6 +51,7 @@ WHERE s.kind = 'function'
     SELECT 1 FROM calls
     WHERE callee_name = s.name
       AND (provenance IS NULL OR provenance = 'ast')
+      AND callee_resolution_kind IS NOT 'library'
   )
   AND NOT EXISTS (
     SELECT 1

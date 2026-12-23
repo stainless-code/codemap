@@ -24,7 +24,7 @@
     "module_cycles": 2,
     "dynamic_imports": 2,
     "file_metrics": 50,
-    "unresolved_calls": 2,
+    "unresolved_calls": 0,
     "jsx_elements": 12,
     "async_calls": 1,
     "decorators": 1,

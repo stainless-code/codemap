@@ -101,9 +101,11 @@ SELECT name, kind, signature FROM symbols
 WHERE scope_local_id = 0 AND file_path LIKE '%utils%';
 
 -- Who calls function X? (fan-in)
+-- 'library' marks calls of a package's function or a test framework's global with that name.
 SELECT DISTINCT caller_name, file_path FROM calls
 WHERE callee_name = 'fetchUser'
-  AND (provenance IS NULL OR provenance = 'ast');
+  AND (provenance IS NULL OR provenance = 'ast')
+  AND callee_resolution_kind IS NOT 'library';
 
 -- What does function X call? (fan-out)
 SELECT DISTINCT callee_name FROM calls
@@ -113,6 +115,7 @@ WHERE caller_name = 'processUser'
 -- Most-called functions (import/call fan-in — not churn×complexity; use recipe churn-complexity-hotspots for that)
 SELECT callee_name, COUNT(DISTINCT file_path || ' ' || caller_scope) as fan_in FROM calls
 WHERE (provenance IS NULL OR provenance = 'ast')
+  AND callee_resolution_kind IS NOT 'library'
 GROUP BY callee_name ORDER BY fan_in DESC LIMIT 10;
 
 -- Callback-synthesis edges (opt-in; not type-checked — enable synthesis.heuristicCalls in config first)

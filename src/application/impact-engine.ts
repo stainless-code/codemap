@@ -624,7 +624,7 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
     SELECT 1 FROM imports i
     WHERE i.file_path = s.file_path
       AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
-        -- A require has no specifiers, and can end lines below the name.
+        -- A require can end lines below the name, and has no import_specifiers.
         OR (i.kind = 'require' AND s.signature NOT LIKE s.kind || ' %'
           OR EXISTS (
             SELECT 1 FROM import_specifiers p
@@ -680,13 +680,18 @@ function isMemberKind(kind: string | null): boolean {
   );
 }
 
-/** Imported from somewhere the index can't follow, a package for example. */
+/** Imported from somewhere the index can't follow, a build for example. */
 function isUnfollowedImport(call: CallSite): boolean {
   const kind = call.callee_resolution_kind;
   return (
     call.callee_symbol_id === null &&
     (kind === "imported" || kind === "re-exported")
   );
+}
+
+/** Calls a name that was imported from a library, so nothing in the project. */
+function isLibraryCall(call: CallSite): boolean {
+  return call.callee_resolution_kind === "library";
 }
 
 /** A bare name rarely means a member, so members count only among themselves. */
@@ -707,10 +712,22 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
   const { name: targetName, matched_in } = opts.target;
   const targetFiles = new Set(matched_in);
   const namesakes = findDefinitions(db, [targetName]).get(targetName) ?? [];
-  const targets = namesakes.filter((definition) =>
+  const inTargetFiles = namesakes.filter((definition) =>
     targetFiles.has(definition.file_path),
   );
+  const required = new Set(
+    findCallSites(db, "callee_name", [targetName])
+      .filter(isLibraryCall)
+      .map((call) => call.callee_symbol_id),
+  );
+  // A parameter, or a constant that holds something from a library, is only
+  // meant when nothing else has the name.
+  const isOwn = ({ id, kind }: Definition): boolean =>
+    kind !== "param" && !required.has(id);
+  const own = inTargetFiles.filter(isOwn);
+  const targets = own.length > 0 ? own : inTargetFiles;
   const targetIds = new Set(targets.map((definition) => definition.id));
+  const isDefined = namesakes.some(isOwn);
   const { replacedBy } = createClassMembers(db);
   const hop = (frontier: Caller[], depth: number): Caller[] => {
     const ids = new Set<number>();
@@ -773,6 +790,8 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
         isDirect ||
         isViaBase ||
         (!call.creates &&
+          !(isDefined && isLibraryCall(call)) &&
+          !call.callee_is_value &&
           !isAnotherCallable(call.callee_kind) &&
           (anywhere.has(call.callee_name) ||
             inFile.has(`${call.callee_name}\0${call.file_path}`) ||
@@ -954,11 +973,13 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
         (call.creates || isDefinition(call.callee_kind))
       ) {
         definition = byId.get(callee_symbol_id);
-      } else if (call.callee_is_value) {
+      } else if (call.callee_is_value || isLibraryCall(call)) {
         // Listed under a node of its own, so the walk ends here without
         // hiding the same name where another call can be followed.
         return {
-          node: `${file_path}\0${callee_symbol_id}`,
+          node: isLibraryCall(call)
+            ? `library\0${name}`
+            : `${file_path}\0${callee_symbol_id}`,
           name,
           file_path,
           byName: false,

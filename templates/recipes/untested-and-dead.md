@@ -22,7 +22,7 @@ Exported functions with no named callers and absent or zero coverage when invest
 
 Combines two evidence axes:
 
-1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling. Functions without a body, such as `declare function`, are left out.
+1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling; a call of a library's function or a test framework's global (`calls.callee_resolution_kind = 'library'`) doesn't count by its spelling. Functions without a body, such as `declare function`, are left out.
 2. **Runtime**: no `coverage` row OR `coverage_pct = 0` (treats both as "untested" via `COALESCE(c.coverage_pct, 0) = 0`).
 
 Functions that a lazy import (`import("./module")`) can load are left out, also through a barrel.
@@ -58,6 +58,6 @@ The recipe excludes import tokens by their exact positions and counts other boun
 
 ## Known limits
 
-- A call hides every exported function with the called name, in any file.
+- A call hides every exported function with the called name, in any file, unless it is known to call a library.
 - Value reads include functions passed as arguments and stored for later use. A read gives evidence of use without proving runtime invocation. Export specifiers and bare default-export identifiers do not count as reads for this recipe.
 - Computed member calls, qualified JSX tags, template code in `.vue` files, and the public API of a published package can escape the available evidence.

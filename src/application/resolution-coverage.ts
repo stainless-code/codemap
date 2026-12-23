@@ -94,21 +94,10 @@ export function computeResolutionCoverage(
   db: CodemapDatabase,
   opts: ResolutionCoverageContext = {},
 ): ResolutionCoverage {
-  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
-  const tsconfigPath =
-    opts.tsconfigPath === undefined
-      ? optionalRuntimeTsconfig()
-      : opts.tsconfigPath;
-  const packageName = root === null ? null : readPackageName(root);
-  const tsconfigs = createTsconfigReader(tsconfigPath);
-  const ownPackages = root === null ? undefined : createOwnPackages(root);
+  const isExternal = createExternalImportCheck(opts);
 
   const rows = db
-    .query<
-      Pick<ImportRow, "file_path" | "source" | "resolved_path"> & {
-        indexed: number;
-      }
-    >(
+    .query<ImportTarget & { indexed: number }>(
       `SELECT i.file_path AS file_path, i.source AS source,
               i.resolved_path AS resolved_path,
               CASE WHEN f.path IS NULL THEN 0 ELSE 1 END AS indexed
@@ -125,33 +114,17 @@ export function computeResolutionCoverage(
   const notIndexedBySpecifier = new Map<string, number>();
 
   for (const row of rows) {
-    if (row.resolved_path !== null) {
-      if (isDependencyInstallPath(row.resolved_path)) {
-        external++;
-      } else if (row.indexed === 1) {
-        resolved++;
-      } else {
-        notIndexed++;
-        increment(notIndexedBySpecifier, row.source);
-      }
-      continue;
-    }
-    const isExternal =
-      root !== null && isStylesheet(row.file_path)
-        ? isExternalCssImport(row.source, join(root, row.file_path))
-        : isExternalImportSpecifier(row.source, {
-            packageName,
-            isAlias: (source) =>
-              tsconfigs.isAlias(join(root ?? "", row.file_path), source),
-            isOwnPackage: (source) =>
-              ownPackages?.packageOfImport(row.file_path, source) !== undefined,
-          });
-    if (isExternal) {
+    if (isExternal(row)) {
       external++;
-      continue;
+    } else if (row.resolved_path === null) {
+      unresolved++;
+      increment(unresolvedBySpecifier, row.source);
+    } else if (row.indexed === 1) {
+      resolved++;
+    } else {
+      notIndexed++;
+      increment(notIndexedBySpecifier, row.source);
     }
-    unresolved++;
-    increment(unresolvedBySpecifier, row.source);
   }
 
   const local = resolved + unresolved + notIndexed;
@@ -167,6 +140,35 @@ export function computeResolutionCoverage(
         : Math.round(((unresolved + notIndexed) / local) * 1000) / 1000,
     top_unresolved: topCounts(unresolvedBySpecifier),
     top_not_indexed: topCounts(notIndexedBySpecifier),
+  };
+}
+
+type ImportTarget = Pick<ImportRow, "file_path" | "source" | "resolved_path">;
+
+/** Tells whether an import counts as external, by the rules above. */
+export function createExternalImportCheck(
+  opts: ResolutionCoverageContext = {},
+): (row: ImportTarget) => boolean {
+  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
+  const tsconfigPath =
+    opts.tsconfigPath === undefined
+      ? optionalRuntimeTsconfig()
+      : opts.tsconfigPath;
+  const packageName = root === null ? null : readPackageName(root);
+  const tsconfigs = createTsconfigReader(tsconfigPath);
+  const ownPackages = root === null ? undefined : createOwnPackages(root);
+
+  return ({ file_path, source, resolved_path }) => {
+    if (resolved_path !== null) return isDependencyInstallPath(resolved_path);
+    return root !== null && isStylesheet(file_path)
+      ? isExternalCssImport(source, join(root, file_path))
+      : isExternalImportSpecifier(source, {
+          packageName,
+          isAlias: (specifier) =>
+            tsconfigs.isAlias(join(root ?? "", file_path), specifier),
+          isOwnPackage: (specifier) =>
+            ownPackages?.packageOfImport(file_path, specifier) !== undefined,
+        });
   };
 }
 

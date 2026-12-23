@@ -23,6 +23,8 @@ import {
 import type { BindingIndexContext } from "./bindings-engine";
 import { createMemberCalls } from "./member-calls";
 import type { MemberCalls } from "./member-calls";
+import { createExternalImportCheck } from "./resolution-coverage";
+import { createTestGlobalCheck } from "./test-globals";
 
 export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
 
@@ -184,6 +186,7 @@ function loadModuleNames(
               substr(j.value, 6) AS name
        FROM imports i, json_each(i.specifiers) j
        WHERE i.kind = 'require' AND i.resolved_path IS NOT NULL
+         AND j.value LIKE '* as %'
          AND i.is_type_only = 0 ${scope}`,
     )
     .all(...(scope ? [JSON.stringify(filePaths)] : []));
@@ -255,6 +258,80 @@ function requireTarget(
   )?.target;
 }
 
+type LibraryNames = ReturnType<typeof createLibraryNames>;
+
+/** Tells whether a name in a file was imported or required from a library. */
+function createLibraryNames(
+  db: CodemapDatabase,
+  { importsByFile, symbolsById }: BindingIndexContext,
+) {
+  const isLibraryImport = createExternalImportCheck();
+  const known = new Map<string, boolean>();
+  const filesWithRequire = new Map<string, boolean>();
+  const anyRequire = db.query(
+    "SELECT 1 FROM imports WHERE file_path = ? AND kind = 'require' LIMIT 1",
+  );
+  const requiresOf = db.query<{
+    file_path: string;
+    source: string;
+    resolved_path: string | null;
+  }>(
+    `SELECT i.file_path, i.source, i.resolved_path
+     FROM symbols s
+     JOIN imports i ON i.file_path = s.file_path AND i.kind = 'require'
+       AND (i.line_number BETWEEN s.line_start AND s.line_end
+         -- The row of a destructured name covers only the line of the name.
+         OR i.line_number > s.line_end AND s.signature NOT LIKE s.kind || ' %'
+           AND EXISTS (SELECT 1 FROM json_each(i.specifiers) j WHERE j.value = s.name)
+           AND NOT EXISTS (
+             SELECT 1 FROM symbols o
+             WHERE o.file_path = s.file_path AND o.name = s.name AND o.id != s.id
+               AND o.line_start BETWEEN s.line_end AND i.line_number))
+     WHERE s.id = ? AND s.kind IN ('const', 'let', 'var')`,
+  );
+
+  function hasRequire(filePath: string): boolean {
+    let found = filesWithRequire.get(filePath);
+    if (found === undefined) {
+      found = anyRequire.get(filePath) != null;
+      filesWithRequire.set(filePath, found);
+    }
+    return found;
+  }
+
+  function isLibrary(filePath: string, name: string, id: number | null) {
+    if (id === null) {
+      const imported = importsByFile.get(filePath)?.get(name);
+      return (
+        imported !== undefined &&
+        isLibraryImport({
+          file_path: filePath,
+          source: imported.source,
+          resolved_path: imported.resolved_path ?? null,
+        })
+      );
+    }
+    if (symbolsById(id)?.file_path !== filePath) return false;
+    const rows = requiresOf.all(id);
+    return rows.length > 0 && rows.every(isLibraryImport);
+  }
+
+  return (
+    filePath: string,
+    name: string,
+    id: number | null | undefined,
+  ): boolean => {
+    if (id != null && !hasRequire(filePath)) return false;
+    const key = `${filePath}\0${name}\0${id}`;
+    let found = known.get(key);
+    if (found === undefined) {
+      found = isLibrary(filePath, name, id ?? null);
+      known.set(key, found);
+    }
+    return found;
+  };
+}
+
 function resolveOneCall(
   ctx: BindingIndexContext,
   db: CodemapDatabase,
@@ -262,6 +339,8 @@ function resolveOneCall(
   scopeLookup: CallScopeLookup,
   memberCalls: MemberCalls,
   moduleNames: ModuleNames,
+  isLibraryName: LibraryNames,
+  isTestGlobal: ReturnType<typeof createTestGlobalCheck>,
 ): CallTarget {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
@@ -351,9 +430,18 @@ function resolveOneCall(
   const assigned = calledModuleExport(ctx, moduleNames, call, result);
   if (assigned) return { symbolId: assigned.id, kind: "imported" };
 
-  return isCallResolved(result)
-    ? { symbolId: result.resolved_symbol_id, kind: result.resolution_kind }
-    : UNRESOLVED;
+  if (!isCallResolved(result)) {
+    return isTestGlobal(call.file_path, bindingName)
+      ? { symbolId: null, kind: "library" }
+      : UNRESOLVED;
+  }
+  const { resolved_symbol_id: symbolId, resolution_kind } = result;
+  return {
+    symbolId,
+    kind: isLibraryName(call.file_path, bindingName, symbolId)
+      ? "library"
+      : resolution_kind,
+  };
 }
 
 export interface ResolveCallsResult {
@@ -434,6 +522,8 @@ function resolveCallsInTransaction(
     contextFiles && new Set(contextFiles),
   );
   const moduleNames = loadModuleNames(db, filePaths);
+  const isLibraryName = createLibraryNames(db, ctx);
+  const isTestGlobal = createTestGlobalCheck(db);
   for (const call of calls) {
     const target = resolveOneCall(
       ctx,
@@ -442,6 +532,8 @@ function resolveCallsInTransaction(
       scopeLookup,
       memberCalls,
       moduleNames,
+      isLibraryName,
+      isTestGlobal,
     );
     if (
       target.symbolId !== call.callee_symbol_id ||

@@ -13,7 +13,7 @@ actions:
 
 Parse-resolved call sites with precise positions when locating calls to a function.
 
-List every parse-resolved call site of a named function with column-precise position (excludes `provenance = 'heuristic'` — same Moat-A filter as `call-path`). Foundation for app-wide rename and replace-deprecated-call recipes (Tier 6 extension of `rename-preview`). For callback-synthesis edges, query `calls` rows with `provenance = 'heuristic'`.
+List every parse-resolved call site of a named function with column-precise position (excludes `provenance = 'heuristic'` — same Moat-A filter as `call-path`). Foundation for app-wide rename and replace-deprecated-call recipes (Tier 6 extension of `rename-preview`). For callback-synthesis edges, query `calls` rows with `provenance = 'heuristic'`. The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
 
 ```bash
 codemap query --recipe find-call-sites --params callee=createClient
