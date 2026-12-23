@@ -278,7 +278,6 @@ export function real() {}
 
     for (const recipe of [
       "untested-and-dead",
-      "coverage-confirmed-dead",
       "worst-covered-exports",
       "text-in-deprecated-functions",
       "refactor-risk-ranking",

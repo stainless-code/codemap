@@ -336,12 +336,8 @@ export function classifyIntent(intent: string): {
   ) {
     return {
       classified_as: "cleanup",
-      matched_recipes: [
-        "coverage-confirmed-dead",
-        "untested-and-dead",
-        "unimported-exports",
-      ],
-      hint: "coverage-confirmed-dead splits high (ingested 0%) vs medium (unmeasured); run ingest-coverage before treating rows as measurement-confirmed.",
+      matched_recipes: ["untested-and-dead", "unimported-exports"],
+      hint: "untested-and-dead marks rows high (ingested 0%), medium (unmeasured) or low (entry file of a framework); run ingest-coverage before treating rows as measurement-confirmed.",
     };
   }
   if (/test|coverage|spec|mock/.test(t)) {

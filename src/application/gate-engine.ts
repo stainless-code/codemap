@@ -21,6 +21,7 @@ import {
 } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
+import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import { attachActions } from "./query-engine";
@@ -172,6 +173,10 @@ function evaluateGate(
         invalid: boolean;
         rows: unknown[];
       } => {
+        const missing = findMissingData(db, sql, recipe).find(
+          ({ isBlind }) => isBlind,
+        );
+        if (missing !== undefined) throw new Error(missing.message);
         let selected: unknown[] = found;
         if (baseRows !== undefined) {
           const identity =

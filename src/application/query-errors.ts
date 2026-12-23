@@ -102,6 +102,15 @@ function referencedTables(sql: string): string[] {
   return names;
 }
 
+/** The tables whose rows a query can't do without: a LEFT JOIN is optional. */
+export function requiredTables(sql: string): string[] {
+  return referencedTables(
+    sql
+      .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
+      .replaceAll(/\bLEFT\s+(?:OUTER\s+)?JOIN\b/gi, "LEFT"),
+  );
+}
+
 const READ_ONLY_HINT =
   "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
 

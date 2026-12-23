@@ -44,6 +44,7 @@ import {
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
 } from "../application/query-recipes";
+import { readAnswerNotices } from "../application/recipe-notices";
 import {
   mergeParams,
   parseParamsCli,
@@ -1082,7 +1083,7 @@ export async function runQueryCmd(opts: {
   // Recency tracker reads this in finally. Don't use process.exitCode:
   // --ci sets it to 1 on findings (success, not failure); exitCode also
   // poisons across calls when this helper runs multiple times per process.
-  let recipeQuerySucceeded = false;
+  let querySucceeded = false;
   // The mode is known before the bootstrap when the caller passes the flag, and
   // after it when the process was already booted ephemeral — so both feed the
   // refusals below and the handle-ownership test in finally.
@@ -1182,7 +1183,7 @@ export async function runQueryCmd(opts: {
             }),
           ),
         );
-        recipeQuerySucceeded = true;
+        querySucceeded = true;
         return;
       }
 
@@ -1198,7 +1199,7 @@ export async function runQueryCmd(opts: {
         });
         if (result.ok) {
           // exitCode=1 here is the --ci gating signal, not a failure.
-          recipeQuerySucceeded = true;
+          querySucceeded = true;
           if (result.exitCode !== 0) process.exitCode = result.exitCode;
         } else {
           process.exitCode = 1;
@@ -1217,13 +1218,28 @@ export async function runQueryCmd(opts: {
         adHoc: opts.recipeId === undefined,
         rows,
       });
-      if (code === 0) recipeQuerySucceeded = true;
+      if (code === 0) querySucceeded = true;
       if (code !== 0) process.exitCode = code;
     };
 
     const readAndPrint = (freshness: IndexFreshness | null): void => {
       reportQueryFreshness(freshness);
+      printAnswer();
+      if (!querySucceeded) return;
+      const { messages, isBlind } = readAnswerNotices(
+        {
+          sql: opts.sql,
+          recipeId: opts.recipeId,
+          bindValues: bindValues.values,
+          changedFiles,
+        },
+        getProjectRoot(),
+      );
+      for (const message of messages) console.error(message);
+      if (opts.ci === true && isBlind) process.exitCode = 1;
+    };
 
+    const printAnswer = (): void => {
       // `--surface` reads the query exactly once and feeds both the artifact and
       // stdout from those rows. A second execution could see a refreshed index,
       // or return different rows for a non-deterministic statement, and leave
@@ -1282,7 +1298,7 @@ export async function runQueryCmd(opts: {
           changedFiles,
           bindValues: bindValues.values,
         });
-        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
       }
       if (opts.baseline !== undefined) {
@@ -1299,7 +1315,7 @@ export async function runQueryCmd(opts: {
           bindValues: bindValues.values,
           adHoc: opts.recipeId === undefined,
         });
-        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
       }
 
@@ -1316,7 +1332,7 @@ export async function runQueryCmd(opts: {
           bindValues: bindValues.values,
           root: getProjectRoot(),
         });
-        if (process.exitCode !== 1 || before === 1) recipeQuerySucceeded = true;
+        if (process.exitCode !== 1 || before === 1) querySucceeded = true;
         return;
       }
 
@@ -1369,11 +1385,7 @@ export async function runQueryCmd(opts: {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, structuredErrors);
   } finally {
-    if (
-      opts.recipeId !== undefined &&
-      recipeQuerySucceeded &&
-      !isEphemeralMode()
-    ) {
+    if (opts.recipeId !== undefined && querySucceeded && !isEphemeralMode()) {
       tryRecordRecipeRun(opts.recipeId);
     }
     // Discard the in-memory database this run created: an ephemeral run leaves

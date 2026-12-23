@@ -66,7 +66,11 @@ function parityPayload(): {
     { id: "recipe-fan-out", recipe: "fan-out" },
     { id: "recipe-index-summary", recipe: "index-summary" },
     { id: "recipe-deprecated-symbols", recipe: "deprecated-symbols" },
-    { id: "recipe-untested-and-dead", recipe: "untested-and-dead" },
+    {
+      id: "recipe-untested-and-dead",
+      recipe: "untested-and-dead",
+      params: "row_limit=100",
+    },
     { id: "recipe-circular-imports", recipe: "circular-imports" },
     { id: "recipe-duplicates", recipe: "duplicates" },
     { id: "recipe-boundary-violations", recipe: "boundary-violations" },
