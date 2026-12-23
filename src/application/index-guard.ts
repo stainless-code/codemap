@@ -47,10 +47,10 @@ export interface CompleteIndexOptions {
  * Answer `read` from an index that covers the whole tree.
  *
  * This is the one guard between a partial (scoped) index and every reader that
- * answers over the whole index: gate, show/snippet, trace/explore/node, audit,
- * context, validate, impact, and `affected` outside the scoped path. None of them has to
- * know partial indexes exist — they call this wrapper and get one of three
- * outcomes:
+ * answers over the whole index without a refresh: audit, validate, gate, and
+ * the lookups (`readFreshLookup`) when a watcher keeps the index fresh or
+ * automatic indexing is off. None of them has to know partial indexes exist —
+ * they call this wrapper and get one of three outcomes:
  *
  * - the index is full: `answer` runs unchanged;
  * - there is no index, one whose first run is not finished, or one another

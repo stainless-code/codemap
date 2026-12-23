@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { getFts5Enabled } from "../runtime";
+import type { PreparedQueryScope } from "./scoped-index";
 import {
   buildSymbolSearchSql,
   formatSymbolSearchSqlForDisplay,
@@ -65,6 +66,19 @@ export type ShowLookupMode =
   | { ok: false; error: string };
 
 export type ResolvedShowLookupMode = Extract<ShowLookupMode, { ok: true }>;
+
+/** What a lookup by exact name reads: the files that mention the name. */
+export function exactLookupScope(
+  mode: ResolvedShowLookupMode,
+): PreparedQueryScope | undefined {
+  if (mode.kind !== "exact") return undefined;
+  return {
+    anchor: "symbol",
+    params: { name: mode.name },
+    sql: EXACT_NAME_LOOKUP_SQL,
+    mentionsOnly: true,
+  };
+}
 
 export interface ShowSnippetLookupArgs {
   name?: string | undefined;

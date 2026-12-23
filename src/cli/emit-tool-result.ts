@@ -1,4 +1,5 @@
-import type { ToolResult } from "../application/tool-handlers";
+import { reportQueryFreshness } from "../application/query-freshness";
+import type { PreparedToolResult } from "../application/tool-handlers";
 
 /** Tool-shaped MCP/HTTP handlers use {@link emitToolResult}; resource URIs use {@link emitJsonPayload}. */
 
@@ -31,13 +32,14 @@ export function emitJsonError(message: string): void {
 }
 
 /**
- * Print a transport-agnostic {@link ToolResult} the way MCP/HTTP JSON tools
+ * Print a transport-agnostic {@link PreparedToolResult} the way MCP/HTTP JSON tools
  * would — same payload shape, CLI error envelope on failure.
  */
 export function emitToolResult(
-  result: ToolResult,
+  result: PreparedToolResult,
   opts: EmitToolResultOpts,
 ): void {
+  reportQueryFreshness(result.queryFreshness ?? null);
   if (!result.ok) {
     if (opts.json) {
       console.log(JSON.stringify({ error: result.error }));

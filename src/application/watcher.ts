@@ -210,6 +210,7 @@ let watchActive = false;
 /** Debouncer + in-flight reindex state for index freshness metadata. */
 let watchDebouncer: Debouncer | undefined;
 let watchAwaitBatch: (() => Promise<void>) | undefined;
+let watchHoldsChange: (() => boolean) | undefined;
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
 /** Batches chained on `inFlight` but not yet running or still running. */
@@ -253,6 +254,21 @@ export async function drainWatchSync(timeoutMs = 1_000): Promise<void> {
   }
 }
 
+/** A file that is written all the time must not hold an answer back for longer. */
+const SEEN_CHANGES_WAIT_MS = 1_000;
+const SEEN_CHANGES_POLL_MS = 20;
+
+/**
+ * Wait until changes that the system has reported are queued. A backend holds
+ * them back for a moment, until a file is written completely.
+ */
+export async function awaitSeenChanges(): Promise<void> {
+  const deadline = performance.now() + SEEN_CHANGES_WAIT_MS;
+  while (watchHoldsChange?.() === true && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, SEEN_CHANGES_POLL_MS));
+  }
+}
+
 export function isWatchActive(): boolean {
   return watchActive;
 }
@@ -262,6 +278,7 @@ export function _resetWatchStateForTests(): void {
   watchActive = false;
   watchDebouncer = undefined;
   watchAwaitBatch = undefined;
+  watchHoldsChange = undefined;
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
   watchReindexPendingBatches = 0;
@@ -472,6 +489,8 @@ export interface WatchBackend {
     onEvent: (kind: WatchEventKind, absPath: string) => void;
     onError: (err: Error) => void;
   }): void;
+  /** Whether a change to such a path was seen, but not emitted yet. */
+  holdsChange?(isRelevant: (absPath: string) => boolean): boolean;
   /** Async to mirror chokidar's `.close()`. */
   stop(): Promise<void>;
 }
@@ -617,6 +636,18 @@ export function runWatchLoop(opts: WatchLoopOpts): {
     })();
   }
 
+  watchHoldsChange = () =>
+    backend.holdsChange?.((absPath) => {
+      const rel = toRelativePosix(opts.root, absPath);
+      if (isIgnored(rel)) return false;
+      // Without an extension it may be a folder that was moved or deleted.
+      return (
+        extname(rel) === "" ||
+        posix.basename(rel) === ".gitignore" ||
+        mayBeIncluded(rel)
+      );
+    }) === true;
+
   watchAwaitBatch = async () => {
     debouncer.flushNow();
     await Promise.all([primingDone, inFlight]);
@@ -644,6 +675,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       if (serverStopSignal()?.aborted !== true) await backend.stop();
       watchDebouncer = undefined;
       watchAwaitBatch = undefined;
+      watchHoldsChange = undefined;
       watchReindexInFlight = false;
       watchPrimeInFlight = false;
       watchActive = false;
@@ -662,6 +694,9 @@ function toRelativePosix(root: string, absPath: string): string {
   return sep === "/" ? rel : rel.split(sep).join("/");
 }
 
+const CHOKIDAR_STABLE_MS = 200;
+const CHOKIDAR_POLL_MS = 50;
+
 /**
  * Backend for Linux and other systems: chokidar v5 with `awaitWriteFinish`
  * (chunked-write detection — handles editors that write large files in chunks)
@@ -671,6 +706,7 @@ function createChokidarBackend(
   isIgnored: (relPath: string) => boolean,
 ): WatchBackend {
   let watcher: FSWatcher | undefined;
+  const heldSince = new Map<string, number>();
   return {
     start({ root, onEvent, onError }) {
       watcher = chokidar.watch(root, {
@@ -680,13 +716,32 @@ function createChokidarBackend(
         // polls file size until stable, defaulting to 2s. We use a
         // shorter window since codemap reindex is cheap on a single
         // file and we'd rather react quickly.
-        awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 },
+        awaitWriteFinish: {
+          stabilityThreshold: CHOKIDAR_STABLE_MS,
+          pollInterval: CHOKIDAR_POLL_MS,
+        },
         ignored: (path) => isIgnored(toRelativePosix(root, path)),
       });
       watcher.on("add", (p) => onEvent("add", p));
       watcher.on("change", (p) => onEvent("change", p));
       watcher.on("unlink", (p) => onEvent("unlink", p));
       watcher.on("error", (err) => onError(err as Error));
+      watcher.on("raw", (_event, name, details) => {
+        const { watchedPath } = details as { watchedPath: string };
+        // A watched folder reports the name inside it, a file its own name.
+        const isOwnName = !name || posix.basename(watchedPath) === name;
+        const path = isOwnName ? watchedPath : join(watchedPath, name);
+        heldSince.set(path, performance.now());
+      });
+    },
+    holdsChange(isRelevant) {
+      const emittedBefore =
+        performance.now() - CHOKIDAR_STABLE_MS - 2 * CHOKIDAR_POLL_MS;
+      for (const [path, since] of heldSince) {
+        if (since < emittedBefore) heldSince.delete(path);
+        else if (isRelevant(path)) return true;
+      }
+      return false;
     },
     async stop() {
       if (watcher !== undefined) {

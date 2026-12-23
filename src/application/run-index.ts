@@ -628,6 +628,7 @@ export function runCodemapIndexIfNeeded<T>(
       try {
         const db = openDb();
         let mode: "full" | "incremental" | undefined;
+        let hasWritten = false;
         try {
           mode = selectMode(db, context);
           // The run itself would turn into a full rebuild, in this process.
@@ -639,6 +640,7 @@ export function runCodemapIndexIfNeeded<T>(
             mode = "full";
           }
           if (mode !== undefined && !(mode === "full" && useChild)) {
+            hasWritten = true;
             result = await runCodemapIndexBody(
               db,
               { mode, quiet: true },
@@ -647,7 +649,7 @@ export function runCodemapIndexIfNeeded<T>(
             mode = undefined;
           }
         } finally {
-          closeDb(db);
+          closeDb(db, { readonly: !hasWritten });
         }
         // Awaited so an async reader keeps the queue slot and lock until it finishes.
         if (mode === undefined) return await read(result);

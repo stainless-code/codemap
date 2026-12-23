@@ -1,7 +1,12 @@
-import { withCompleteIndex } from "../application/index-guard";
+import type { IndexFreshness } from "../application/index-freshness";
+import {
+  readFreshLookup,
+  reportQueryFreshness,
+} from "../application/query-freshness";
 import { buildShowResult } from "../application/show-engine";
 import type { ShowResult } from "../application/show-engine";
 import {
+  exactLookupScope,
   executeShowLookup,
   formatShowSearchSqlForQuery,
   resolveShowLookupMode,
@@ -120,9 +125,8 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
       return;
     }
 
-    // A lookup over a partial (scoped) index would answer for the files a plan
-    // happened to cover; the guard upgrades or refuses first.
-    await withCompleteIndex("codemap show", () => {
+    const answer = (freshness: IndexFreshness | null) => {
+      reportQueryFreshness(freshness);
       const db = openDb();
       try {
         const { matches, warning } = executeShowLookup(db, mode, {
@@ -150,7 +154,8 @@ export async function runShowCmd(opts: ShowOpts): Promise<void> {
       } finally {
         closeDb(db, { readonly: true });
       }
-    });
+    };
+    await readFreshLookup("codemap show", answer, exactLookupScope(mode));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     emitErrorMaybeJson(msg, opts.json);

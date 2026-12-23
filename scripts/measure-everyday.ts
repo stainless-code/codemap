@@ -292,6 +292,7 @@ export function everydayJobs(options: {
     );
     forget();
     await cliJob("First lookup without an index, `show`", show, isLookup);
+    await runCli(["--full"]);
 
     await cliJob("CLI: symbol lookup", show, isLookup);
     await cliJob(

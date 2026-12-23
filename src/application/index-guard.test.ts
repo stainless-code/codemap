@@ -212,12 +212,24 @@ describe("index guard — every whole-index reader", () => {
     });
   }
 
-  it("show upgrades and answers when automatic indexing is on", async () => {
+  it("impact upgrades and answers when automatic indexing is on", async () => {
     init({ autoIndex: true });
     await writeScopedIndex();
-    const result = await handleShow({ name: SYMBOL }, root);
+    const result = await handleImpact({ target: SYMBOL });
     expect(result.ok).toBe(true);
     expect(coverageState()).toBe("full");
+  }, 120_000);
+
+  it("show by name answers from a partial index that covers the name", async () => {
+    init({ autoIndex: true });
+    await writeScopedIndex();
+    const partial = await handleShow({ name: SYMBOL }, root);
+    expect(coverageState()).toBe("partial");
+    await handleImpact({ target: SYMBOL });
+    const full = await handleShow({ name: SYMBOL }, root);
+    expect(coverageState()).toBe("full");
+    if (!partial.ok || !full.ok) throw new Error("show failed");
+    expect(partial.payload).toEqual(full.payload);
   }, 120_000);
 });
 
@@ -1063,12 +1075,12 @@ describe("CLI transports", () => {
     expect(`${result.out}${result.err}`).toMatch(/partial/i);
   }, 180_000);
 
-  it("rebuilds for `codemap show` when automatic indexing is on", async () => {
+  it("rebuilds for `codemap impact` when automatic indexing is on", async () => {
     init({ autoIndex: true });
     await writeScopedIndex();
     configureAutoIndex(true);
 
-    const result = await runCli(["show", SYMBOL, "--json"]);
+    const result = await runCli(["impact", SYMBOL, "--json"]);
     expect(result.exitCode).toBe(0);
     expect(result.out).toContain(SYMBOL);
     expect(metaCoverage()).toBe("full");

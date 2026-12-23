@@ -80,11 +80,10 @@ import type { GateEnvelope, GateFormat } from "./gate-engine";
 import { findImpact } from "./impact-engine";
 import type { ImpactBackend, ImpactDirection } from "./impact-engine";
 import { PartialIndexError } from "./index-coverage";
-import { getCurrentCommit, runtimeIndexContext } from "./index-engine";
+import { getCurrentCommit } from "./index-engine";
 import type { IndexFreshness } from "./index-freshness";
 import { computeIndexFreshness } from "./index-freshness";
 import { assertReadableIndex, withCompleteIndex } from "./index-guard";
-import { inspectIndex } from "./index-inspection";
 import { IndexLockHeldError } from "./index-lock";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
 import { runIngestCoverageOnDb } from "./ingest-coverage-run";
@@ -106,7 +105,12 @@ import {
   compareQueryBaseline,
 } from "./query-baseline";
 import { executeQuery } from "./query-engine";
-import { assertSchemaIsCurrent, readPreparedQuery } from "./query-freshness";
+import {
+  assertSchemaIsCurrent,
+  checkIndexFreshness,
+  readFreshLookup,
+  readPreparedQuery,
+} from "./query-freshness";
 import {
   buildRecipeScope,
   getQueryRecipeActionsRendered,
@@ -131,7 +135,11 @@ import {
   withOneIndexWait,
 } from "./server-indexing";
 import { buildShowResult, buildSnippetResult } from "./show-engine";
-import { executeShowLookup, resolveShowLookupMode } from "./show-search-mode";
+import {
+  executeShowLookup,
+  resolveShowLookupMode,
+  exactLookupScope,
+} from "./show-search-mode";
 import {
   composeExploreResult,
   composeNodeResult,
@@ -194,19 +202,31 @@ export async function withPreparedQuery(
   scope?: PreparedQueryScope | undefined,
 ): Promise<PreparedToolResult> {
   try {
-    return await readPreparedQuery(
-      (freshness) => {
-        const result = query();
-        return freshness === null
-          ? result
-          : { ...result, queryFreshness: freshness };
-      },
-      { scope },
-    );
+    return await readPreparedQuery(withFreshness(query), { scope });
   } catch (error) {
     return indexReadErr(error);
   }
 }
+
+/** {@link readFreshLookup} for a tool. */
+async function withFreshLookup(
+  tool: string,
+  answer: () => ToolResult,
+  scope?: PreparedQueryScope,
+): Promise<PreparedToolResult> {
+  try {
+    return await readFreshLookup(tool, withFreshness(answer), scope);
+  } catch (error) {
+    return indexReadErr(error);
+  }
+}
+
+const withFreshness =
+  (answer: () => ToolResult) =>
+  (freshness: IndexFreshness | null): PreparedToolResult => ({
+    ...answer(),
+    ...(freshness === null ? {} : { queryFreshness: freshness }),
+  });
 
 /** Gate handler: prepares the index, evaluates under the read lock, and wraps errors. */
 export async function withPreparedGate(
@@ -908,22 +928,9 @@ function combineGateFreshness(
 function readGateFreshnessLocked(realCheck: boolean): IndexFreshness | null {
   const db = openReadonlyDb();
   try {
-    if (!realCheck) return computeIndexFreshness(db);
-    const wouldRefresh = inspectIndex(db, runtimeIndexContext()) !== undefined;
-    const cheap = computeIndexFreshness(db);
-    if (!wouldRefresh && !cheap.pending_sync) {
-      // The refresh decision says the index is current; a commit-only drift
-      // stamp is not evidence that a gate answer is old.
-      return { ...cheap, warning: null };
-    }
-    if (cheap.warning !== null) return cheap;
-    const withDisk = computeIndexFreshness(db, { include_disk_drift: true });
-    if (withDisk.warning !== null) return withDisk;
-    return {
-      ...cheap,
-      warning:
-        "Index is stale; run `codemap` to refresh it before trusting gate results.",
-    };
+    return realCheck
+      ? checkIndexFreshness(db, "gate results")
+      : computeIndexFreshness(db);
   } finally {
     closeDb(db, { readonly: true });
   }
@@ -1203,27 +1210,24 @@ export interface ContextArgs {
   include_codebase_map?: boolean;
 }
 
-export async function handleContext(args: ContextArgs): Promise<ToolResult> {
-  try {
-    // Hubs, markers and the codebase map are whole-tree answers: a scoped index
-    // would summarize a subset, so the guard owns this read too.
-    const envelope = await withCompleteIndex("codemap context", () => {
-      const db = openDb();
-      try {
-        return buildContextEnvelope(db, getProjectRoot(), {
+export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
+  // Hubs, markers and the codebase map are whole-tree answers: a scoped index
+  // would summarize a subset, so the guard owns this read too.
+  return withFreshLookup("codemap context", () => {
+    const db = openDb();
+    try {
+      return ok(
+        buildContextEnvelope(db, getProjectRoot(), {
           compact: args.compact === true,
           intent: args.intent ?? null,
           include_snippets: args.include_snippets,
           include_codebase_map: args.include_codebase_map,
-        });
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    });
-    return ok(envelope);
-  } catch (e) {
-    return indexReadErr(e);
-  }
+        }),
+      );
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  });
 }
 
 // === validate ===============================================================
@@ -1393,7 +1397,10 @@ export interface ShowArgs {
   with_fts?: boolean;
 }
 
-export function handleShow(args: ShowArgs, root: string): Promise<ToolResult> {
+export function handleShow(
+  args: ShowArgs,
+  root: string,
+): Promise<PreparedToolResult> {
   return handleShowLike("codemap show", args, root, (lookup) => {
     const result = buildShowResult(lookup.matches);
     if (lookup.warning !== undefined) result.warning = lookup.warning;
@@ -1422,7 +1429,7 @@ export interface SnippetArgs {
 export function handleSnippet(
   args: SnippetArgs,
   root: string,
-): Promise<ToolResult> {
+): Promise<PreparedToolResult> {
   return handleShowLike("codemap snippet", args, root, (lookup, db) => {
     const result = buildSnippetResult({
       db,
@@ -1442,28 +1449,23 @@ async function handleShowLike<T>(
     lookup: ReturnType<typeof executeShowLookup>,
     db: ReturnType<typeof openDb>,
   ) => T,
-): Promise<ToolResult> {
-  try {
-    const mode = resolveShowLookupMode(args, root);
-    if (!mode.ok) return err(mode.error, 400);
+): Promise<PreparedToolResult> {
+  const mode = resolveShowLookupMode(args, root);
+  if (!mode.ok) return err(mode.error, 400);
 
-    // A lookup over a scoped index would answer for the files a plan happened
-    // to cover, so the guard owns the read.
-    return await withCompleteIndex(read, () => {
-      const db = openDb();
-      try {
-        const lookup = executeShowLookup(db, mode, {
-          withFtsCli: args.with_fts === true,
-          exactKind: args.kind,
-        });
-        return ok(build(lookup, db));
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    });
-  } catch (e) {
-    return indexReadErr(e);
-  }
+  const answer = () => {
+    const db = openDb();
+    try {
+      const lookup = executeShowLookup(db, mode, {
+        withFtsCli: args.with_fts === true,
+        exactKind: args.kind,
+      });
+      return ok(build(lookup, db));
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  };
+  return withFreshLookup(read, answer, exactLookupScope(mode));
 }
 
 // === affected ===============================================================
@@ -1581,37 +1583,34 @@ export interface ImpactArgs {
   summary?: boolean;
 }
 
-export async function handleImpact(args: ImpactArgs): Promise<ToolResult> {
-  try {
-    // The walk reads edges the scoped plans may never have written for the rest
-    // of the tree, so a blast radius over a partial index is not an answer.
-    const payload = await withCompleteIndex("codemap impact", () => {
-      const db = openReadonlyDb();
-      try {
-        const inPath =
-          args.in !== undefined && args.in.length > 0
-            ? toProjectRelative(getProjectRoot(), args.in)
-            : undefined;
-        const result = findImpact(db, {
-          target: args.target,
-          direction: args.direction,
-          via: args.via,
-          depth: args.depth,
-          limit: args.limit,
-          inPath,
-        });
-        // mirrors cmd-impact.ts: trim `matches`, keep `summary.nodes`.
-        return args.summary === true
+export function handleImpact(args: ImpactArgs): Promise<PreparedToolResult> {
+  // The walk reads edges the scoped plans may never have written for the rest
+  // of the tree, so a blast radius over a partial index is not an answer.
+  return withFreshLookup("codemap impact", () => {
+    const db = openReadonlyDb();
+    try {
+      const inPath =
+        args.in !== undefined && args.in.length > 0
+          ? toProjectRelative(getProjectRoot(), args.in)
+          : undefined;
+      const result = findImpact(db, {
+        target: args.target,
+        direction: args.direction,
+        via: args.via,
+        depth: args.depth,
+        limit: args.limit,
+        inPath,
+      });
+      // mirrors cmd-impact.ts: trim `matches`, keep `summary.nodes`.
+      return ok(
+        args.summary === true
           ? { ...result, matches: [] as typeof result.matches }
-          : result;
-      } finally {
-        closeDb(db, { readonly: true });
-      }
-    });
-    return ok(payload);
-  } catch (e) {
-    return indexReadErr(e);
-  }
+          : result,
+      );
+    } finally {
+      closeDb(db, { readonly: true });
+    }
+  });
 }
 
 // === trace / explore / node =================================================
@@ -1632,39 +1631,35 @@ export interface TraceArgs {
   budget_chars?: number;
 }
 
-export async function handleTrace(
+export function handleTrace(
   args: TraceArgs,
   root: string,
-): Promise<ToolResult> {
-  try {
-    return await withCompleteIndex("codemap trace", () => {
-      const pathResult = executeCallPath({
-        root,
-        from: args.from,
-        to: args.to,
-        maxDepth: args.max_depth,
-        via: args.via,
-      });
-      if (!pathResult.ok) {
-        return err(
-          pathResult.error,
-          pathResult.kind === "internal" ? 500 : undefined,
-        );
-      }
-      const payload = composeTraceResult({
-        root,
-        from: args.from,
-        to: args.to,
-        via: args.via,
-        path: pathResult.rows,
-        budgetChars: args.budget_chars,
-      });
-      tryRecordRecipeRun("call-path");
-      return ok(payload);
+): Promise<PreparedToolResult> {
+  return withFreshLookup("codemap trace", () => {
+    const pathResult = executeCallPath({
+      root,
+      from: args.from,
+      to: args.to,
+      maxDepth: args.max_depth,
+      via: args.via,
     });
-  } catch (e) {
-    return indexReadErr(e);
-  }
+    if (!pathResult.ok) {
+      return err(
+        pathResult.error,
+        pathResult.kind === "internal" ? 500 : undefined,
+      );
+    }
+    const payload = composeTraceResult({
+      root,
+      from: args.from,
+      to: args.to,
+      via: args.via,
+      path: pathResult.rows,
+      budgetChars: args.budget_chars,
+    });
+    tryRecordRecipeRun("call-path");
+    return ok(payload);
+  });
 }
 
 export const exploreArgsSchema = {
@@ -1683,31 +1678,27 @@ export interface ExploreArgs {
   budget_chars?: number;
 }
 
-export async function handleExplore(
+export function handleExplore(
   args: ExploreArgs,
   root: string,
-): Promise<ToolResult> {
-  try {
-    return await withCompleteIndex("codemap explore", () => {
-      const composed = composeExploreResult({
-        root,
-        names: args.names,
-        depth: args.depth,
-        kind: args.kind,
-        budgetChars: args.budget_chars,
-      });
-      if (!composed.ok) {
-        return err(
-          composed.error,
-          composed.kind === "internal" ? 500 : undefined,
-        );
-      }
-      tryRecordRecipeRun("symbol-neighborhood");
-      return ok(composed.result);
+): Promise<PreparedToolResult> {
+  return withFreshLookup("codemap explore", () => {
+    const composed = composeExploreResult({
+      root,
+      names: args.names,
+      depth: args.depth,
+      kind: args.kind,
+      budgetChars: args.budget_chars,
     });
-  } catch (e) {
-    return indexReadErr(e);
-  }
+    if (!composed.ok) {
+      return err(
+        composed.error,
+        composed.kind === "internal" ? 500 : undefined,
+      );
+    }
+    tryRecordRecipeRun("symbol-neighborhood");
+    return ok(composed.result);
+  });
 }
 
 export const nodeArgsSchema = {
@@ -1726,36 +1717,32 @@ export interface NodeArgs {
   budget_chars?: number;
 }
 
-export async function handleNode(
+export function handleNode(
   args: NodeArgs,
   root: string,
-): Promise<ToolResult> {
-  try {
-    return await withCompleteIndex("codemap node", () => {
-      const inPath =
-        args.in !== undefined && args.in.length > 0
-          ? toProjectRelative(root, args.in)
-          : undefined;
-      const composed = composeNodeResult({
-        root,
-        name: args.name,
-        kind: args.kind,
-        inPath,
-        includeSnippets: args.include_snippets,
-        budgetChars: args.budget_chars,
-      });
-      if (!composed.ok) {
-        return err(
-          composed.error,
-          composed.kind === "internal" ? 500 : undefined,
-        );
-      }
-      tryRecordRecipeRun("symbol-neighborhood");
-      return ok(composed.result);
+): Promise<PreparedToolResult> {
+  return withFreshLookup("codemap node", () => {
+    const inPath =
+      args.in !== undefined && args.in.length > 0
+        ? toProjectRelative(root, args.in)
+        : undefined;
+    const composed = composeNodeResult({
+      root,
+      name: args.name,
+      kind: args.kind,
+      inPath,
+      includeSnippets: args.include_snippets,
+      budgetChars: args.budget_chars,
     });
-  } catch (e) {
-    return indexReadErr(e);
-  }
+    if (!composed.ok) {
+      return err(
+        composed.error,
+        composed.kind === "internal" ? 500 : undefined,
+      );
+    }
+    tryRecordRecipeRun("symbol-neighborhood");
+    return ok(composed.result);
+  });
 }
 
 // === apply ==================================================================

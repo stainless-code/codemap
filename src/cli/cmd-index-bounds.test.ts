@@ -651,9 +651,9 @@ describe("index bounds — --files coverage", () => {
     expect(coverageState(root)).toBe("partial");
     expect(indexedPaths(root)).toEqual(["lib.js"]);
 
-    const show = await runCli(root, ["show", "helper", "--json"]);
-    expect(show.exitCode).toBe(0);
-    expect(show.out).toContain("helper");
+    const impact = await runCli(root, ["impact", "helper", "--json"]);
+    expect(impact.exitCode).toBe(0);
+    expect(impact.out).toContain("helper");
     expect(coverageState(root)).toBe("full");
     expect(indexedPaths(root)).toEqual(["index.js", "lib.js"]);
   }, 120_000);
