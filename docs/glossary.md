@@ -155,11 +155,11 @@ React components (PascalCase + JSX return or hook usage). PascalCase functions t
 
 ### `symbols.complexity` / cyclomatic complexity / McCabe
 
-Per-function decision-point count (REAL column on `symbols`). Computed by the parser walker per the McCabe formula: `1 + (decision points)`. Counted nodes: `if`, `while`, `do…while`, `for`, `for…in`, `for…of`, `case X:` (not `default:`), `&&`, `||`, `??`, `?:`, `catch`. Function-shaped symbols only (top-level `function`, named arrow/const, class and object methods); non-functions and class fields get `complexity = NULL`. Joins to `coverage` for `high-complexity-untested` (cyclomatic ≥ 10 ⨯ coverage < 50%). See also [`symbols.cognitive_complexity`](#symbolscognitive_complexity--cognitive-complexity).
+Per-function decision-point count (REAL column on `symbols`). Computed by the parser walker per the McCabe formula: `1 + (decision points)`. Counted nodes: `if`, `while`, `do…while`, `for`, `for…in`, `for…of`, `case X:` (not `default:`), `&&`, `||`, `??`, `?:`, `catch`. Function-shaped symbols only (top-level `function`, named arrow/const, class and object methods); non-functions and class fields get `complexity = NULL`. Joins to `coverage` for `high-crap-score`. See also [`symbols.cognitive_complexity`](#symbolscognitive_complexity--cognitive-complexity).
 
 ### `symbols.cognitive_complexity` / cognitive complexity
 
-SonarSource-inspired cognitive complexity (INTEGER on `symbols`) for the same function-shaped symbols as cyclomatic `complexity`. Penalizes nested control flow; computed in the same parser walk as McCabe. Recipes: `high-cognitive-complexity` (`min_score` default 15, Sonar rule threshold); `high-complexity-untested` includes the column while filtering on cyclomatic `complexity`.
+Cognitive complexity (INTEGER on `symbols`) for the same function-shaped symbols as cyclomatic `complexity`, by Sonar's rules: `if`, `?:`, `switch`, loops and `catch` add 1 plus the number of these around them; `else if`, `else` and labelled `break` / `continue` add 1; each run of the same `&&` or `||` adds 1; `??` adds nothing. Not applied: a nested function does not add to the outer one (it has its own score), and recursion is not counted. Computed in the same parser walk as McCabe. Recipe: `high-cognitive-complexity` (`min_score` default 15, Sonar rule threshold; `min_nesting` default 0).
 
 ### `symbols.body_hash` / structural duplicate bodies
 
@@ -179,7 +179,7 @@ Output mode rendering `{from, to, label?, kind?}` rows as a Mermaid `flowchart L
 
 ### CRAP score / `high-crap-score` / `coverage_source` / `effective_coverage_pct`
 
-Change Risk Anti-Patterns score per published formula: `CC² × (1 - effective_coverage/100)³ + CC` where `CC = symbols.complexity`. Bundled recipe **`high-crap-score`** ranks symbols at or above `min_crap` (default 30). **`effective_coverage_pct`** uses ingested **`coverage.coverage_pct`** when a row exists (**`coverage_source: measured`**), else graph-estimated tiers from test reachability (**`coverage_source: estimated`**: 85% direct test reference, 40% file reachable from tests via value-only **`dependencies`**, 0% otherwise). Heuristic only — not execution coverage; prefer **`codemap ingest-coverage`** before CI gates. Complements **`high-complexity-untested`** when coverage is not ingested.
+Change Risk Anti-Patterns score per published formula: `CC² × (1 - effective_coverage/100)³ + CC` where `CC = symbols.complexity`. Bundled recipe **`high-crap-score`** ranks symbols at or above `min_crap` (default 30). **`effective_coverage_pct`** uses ingested **`coverage.coverage_pct`** when a row exists (**`coverage_source: measured`**), else graph-estimated tiers from test reachability (**`coverage_source: estimated`**: 85% direct test reference, 40% file reachable from tests via value-only **`dependencies`**, 0% otherwise). Heuristic only — not execution coverage; prefer **`codemap ingest-coverage`** before CI gates. Params `min_complexity` and `max_coverage` narrow it to complex, barely tested symbols. An estimated score only gives an order.
 
 ### `coverage` (table)
 

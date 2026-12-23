@@ -305,7 +305,7 @@ export function classifyIntent(intent: string): {
       matched_recipes: [
         "churn-complexity-hotspots",
         "refactor-risk-ranking",
-        "high-complexity-untested",
+        "high-crap-score",
         "fan-in",
       ],
       hint: "churn-complexity-hotspots ranks files by git churn × complexity (distinct from `hotspots` alias → fan-in); pair with refactor-risk-ranking and snippet before large edits.",

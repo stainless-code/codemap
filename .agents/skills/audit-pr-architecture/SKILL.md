@@ -97,8 +97,8 @@ bun src/index.ts audit --base origin/main --json   # delta vs base ref
 bun src/index.ts query --json --recipe untested-and-dead
 bun src/index.ts query --json --recipe unimported-exports
 bun src/index.ts query --json --recipe duplicates
-# high-complexity-untested: ingest coverage first or COALESCE treats missing as 0%
-bun src/index.ts query --json --recipe high-complexity-untested
+# complex + undertested: without ingested coverage the values are estimates
+bun src/index.ts query --json --recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50
 ```
 
 Apply these verdicts to results:
@@ -108,7 +108,7 @@ Apply these verdicts to results:
 | Function size ≥60 LoC (`line_end - line_start` on `symbols`) in a wrapper / orchestrator | **Wrapper doing orchestration**, not adapter wiring.     |
 | `unimported-exports` row added by the PR                                                 | **Public-surface bloat** — drop the `export`.            |
 | `untested-and-dead` row co-located with files moved during the PR                        | **Dead leftover from the move** — delete.                |
-| `high-complexity-untested` row added by the PR                                           | **Untested orchestration** — split or test before merge. |
+| `high-crap-score` row (params above) added by the PR                                     | **Untested orchestration** — split or test before merge. |
 | Unused dependency in `package.json`                                                      | Out of scope for this audit unless the PR added it.      |
 
 Duplication / structural-clone detection ships via `symbols.body_hash` and the `duplicates` recipe — see [glossary § body_hash](../../../docs/glossary.md#symbolsbody_hash--structural-duplicate-bodies). For diff review, eyeball clones or use ad-hoc text grep.

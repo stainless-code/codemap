@@ -168,10 +168,9 @@ Needs coverage and/or churn data in the index — see [Coverage & churn](/guides
 | `worst-covered-exports`      | Worst-covered exported functions (test-writing targets)                                         |
 | `files-by-coverage`          | Files ranked ascending by statement coverage                                                    |
 | `coverage-confirmed-dead`    | Structurally dead exports with an explicit coverage `confidence` column                         |
-| `high-crap-score`            | Symbols ranked by CRAP (`CC² × (1 − coverage/100)³ + CC`) — check `coverage_source`             |
+| `high-crap-score`            | Symbols ranked by CRAP (`CC² × (1 − coverage/100)³ + CC`) — check `coverage_source`; filter with `min_complexity` and `max_coverage` |
 | `churn-complexity-hotspots`  | Files/symbols by churn × cyclomatic complexity (not the `hotspots` alias → `fan-in`)            |
 | `refactor-risk-ranking`      | Files by `(fan_in + 1) × (100 − avg_coverage_pct)`                                              |
-| `high-complexity-untested`   | Functions with cyclomatic complexity ≥ 10 and measured coverage &lt; 50%                        |
 
 ## Apply / migrate
 
@@ -195,8 +194,7 @@ Diff-shape rows (`file_path`, `line_start`, `before_pattern`, `after_pattern`) f
 | `clones`                   | Copy-pasted token spans grouped across files (opt-in `clones.enabled`) |
 | `clone-hotspots`           | Files ranked by duplicated code tokens (opt-in `clones.enabled`)       |
 | `large-functions`          | Functions / methods with `body_line_count` ≥ 50                      |
-| `deeply-nested-functions`  | Functions with nesting depth ≥ 4                                     |
-| `high-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15)          |
+| `high-cognitive-complexity` | Functions above cognitive-complexity threshold (default 15); `min_nesting` for deeply nested ones |
 | `find-await-in-loop`       | `await` sites inside loop bodies                                     |
 | `find-swallowed-errors`    | `catch` bodies that only log to `console.*`                          |
 | `find-leftover-console`    | Every `console.*` call site                                          |

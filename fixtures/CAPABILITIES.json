@@ -171,7 +171,8 @@
         "coverage-confirmed-dead-no-ingest",
         "refactor-risk-ranking",
         "files-by-coverage",
-        "high-crap-score"
+        "high-crap-score",
+        "high-crap-score-complex-untested"
       ],
       "setup": ["ingest-coverage"]
     },

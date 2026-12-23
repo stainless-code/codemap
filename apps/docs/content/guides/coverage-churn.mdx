@@ -36,7 +36,7 @@ Config `churn.file` can replace git-derived churn. Manually ingested rows are pr
 
 | After ingest                         | Recipe ids                                                                 |
 | ------------------------------------ | -------------------------------------------------------------------------- |
-| Coverage                             | `worst-covered-exports`, `files-by-coverage`, `coverage-confirmed-dead`, `untested-and-dead`, `high-complexity-untested`, `text-in-deprecated-functions` |
+| Coverage                             | `worst-covered-exports`, `files-by-coverage`, `coverage-confirmed-dead`, `untested-and-dead`, `text-in-deprecated-functions` |
 | Coverage (improves / overrides)      | `high-crap-score`, `refactor-risk-ranking`                                 |
 | Churn (git default or ingest/config) | `churn-complexity-hotspots`                                                |
 
@@ -44,4 +44,6 @@ Empty `file_churn` → check `context` / `churn_hint`. Full catalog: [Recipes](/
 
 ## high-crap-score caveat
 
-Without measured coverage, `high-crap-score` can still emit rows using **graph-estimated** coverage tiers (85% / 40% / 0%). Parse `coverage_source` on each row before CI gates — prefer `ingest-coverage` first so scores use measured data.
+Without measured coverage, `high-crap-score` can still emit rows using **graph-estimated** coverage tiers (85% / 40% / 0%). Parse `coverage_source` on each row before CI gates — prefer `ingest-coverage` first so scores use measured data. An estimated score only gives an order.
+
+For complex code that is barely tested: `codemap query --recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.
