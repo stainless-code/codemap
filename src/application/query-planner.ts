@@ -992,9 +992,26 @@ function namePredicatesAreExact(sql: string): boolean {
   const sources = [{ table: "symbols", column: "name" }, ...NAME_KEYED_SOURCES];
   for (const source of sources) {
     if (!readsTable(sql, source.table)) continue;
-    if (!namePredicateIsExact(sql, source.column)) return false;
+    const predicates =
+      "dotted" in source ? withoutDottedSuffix(sql, source.column) : sql;
+    if (!namePredicateIsExact(predicates, source.column)) return false;
   }
   return true;
+}
+
+/**
+ * `substr(column, -length(x) - 1) = '.' || x` matches the names that end in
+ * `.x`, which the lookup for dotted names already reads.
+ */
+function withoutDottedSuffix(sql: string, column: string): string {
+  const name = String.raw`(?:\w+\.)?\w+`;
+  return sql.replace(
+    new RegExp(
+      String.raw`substr\(\s*(?:\w+\.)?${column}\s*,\s*-length\((${name})\)\s*-\s*1\s*\)\s*=\s*'\.'\s*\|\|\s*\1(?![\w.])`,
+      "gi",
+    ),
+    "0",
+  );
 }
 
 /**

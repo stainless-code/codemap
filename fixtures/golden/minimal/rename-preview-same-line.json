@@ -35,7 +35,7 @@
     "line_end": 6,
     "before_pattern": "sameLineTarget",
     "after_pattern": "sameLineTargetNext",
-    "location_kind": "reference",
+    "location_kind": "call_site",
     "chain_depth": 0,
     "column_start": 34
   }

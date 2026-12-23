@@ -1933,8 +1933,7 @@ export function pruneCloneTokenStreams(db: CodemapDatabase) {
 }
 
 /**
- * Function-scoped call edge, deduped per `(caller_scope, callee_name)` per
- * file. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
+ * One call site. `caller_scope` is the dot-joined enclosing scope (e.g. `UserService.run`)
  * so same-named methods in different classes stay distinct. A call inside
  * an unnamed callback carries the nearest enclosing named owner as
  * `caller_name` (`<module>` at top level); `caller_scope` keeps the
@@ -2305,7 +2304,7 @@ export interface ReferenceRow {
   /** Matches `scopes.local_id` within the same file (`0` = module scope). */
   scope_local_id: number;
   is_write: number;
-  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence, unlike the deduped `calls` row. */
+  /** 1 when this member occurrence is optional access (`obj?.fn`); per occurrence. */
   is_optional_member?: number;
   /** 1 when the token is both key and value: `{ size }`, `const { size } = o`. */
   is_shorthand?: number;
