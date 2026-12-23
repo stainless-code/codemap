@@ -169,6 +169,11 @@ export function pushParams(
       p?.type === "AssignmentPattern" && p.right
         ? source.slice(p.right.start, p.right.end)
         : null;
+    // `/** … */ @Inject(…) a`: a parameter's comment stands before its decorator.
+    const decorator =
+      p && "decorators" in p && !p.type.endsWith("Pattern")
+        ? p.decorators?.[0]
+        : undefined;
     for (const parsed of walkPattern(p)) {
       const { id, typeAnnotation, isRest, isOptional } = parsed;
       const lineStart = offsetToLine(lineMap, id.start);
@@ -189,7 +194,11 @@ export function pushParams(
         is_exported: 0,
         is_default_export: 0,
         members: null,
-        doc_comment: findJsDoc(jsDocComments, id.start, source),
+        doc_comment:
+          findJsDoc(jsDocComments, id.start, source) ??
+          (decorator
+            ? findJsDoc(jsDocComments, decorator.start, source)
+            : null),
         value: null,
         parent_name: parentName,
         visibility: null,

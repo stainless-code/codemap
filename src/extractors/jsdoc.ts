@@ -30,9 +30,9 @@ export function cleanJsDoc(raw: string): string {
 }
 
 // What may stand between a doc comment and the name it documents: blanks,
-// comments, `export`, parameter modifiers and simple decorators.
+// comments, `export` and parameter modifiers. One token, matched in place.
 const BEFORE_DECLARATION_RE =
-  /^(?:\s|\/\/[^\n]*(?=\n|$)|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|(?:export|default|public|private|protected|readonly|override)\b|\.\.\.|@[\w$.]+(?:\([^()]*\))?)*$/;
+  /\s+|\/\/[^\n]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|(?:export|default|public|private|protected|readonly|override)\b|\.\.\./y;
 
 /** The doc comment right before `nodeStart`, with or without semicolons. */
 export function findJsDoc(
@@ -55,8 +55,11 @@ export function findJsDoc(
   }
   if (best < 0) return null;
   const doc = docs[best];
-  if (!BEFORE_DECLARATION_RE.test(source.slice(doc.end, nodeStart))) {
-    return null;
+  let at = doc.end;
+  while (at < nodeStart) {
+    BEFORE_DECLARATION_RE.lastIndex = at;
+    if (!BEFORE_DECLARATION_RE.test(source)) return null;
+    at = BEFORE_DECLARATION_RE.lastIndex;
   }
   return doc.text || null;
 }

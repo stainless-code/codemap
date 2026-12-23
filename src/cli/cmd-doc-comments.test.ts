@@ -56,10 +56,52 @@ const SOURCE = [
   "export function pick(value: any) { return value }",
 ].join("\n");
 
+const BLOCKS = [
+  "{",
+  "  /** @internal */",
+  "  function dup(value: string): void",
+  "  function dup(value: any) {}",
+  "}",
+  "{",
+  "  function dup() {}",
+  "}",
+].join("\n");
+
+const METHODS = [
+  "export class Runner {",
+  "  /** @beta */",
+  "  run(value: string): void;",
+  "  run(value: number): void;",
+  "  run(value: any) {}",
+  "  stop() {}",
+  "}",
+].join("\n");
+
+const DECORATED = [
+  "export class Service {",
+  "  constructor(",
+  "    /** @internal */ @Inject(forwardRef(() => Service)) private a: Service,",
+  "    @Inject() b: Service",
+  "  ) {}",
+  "}",
+].join("\n");
+
+const tagged = (file: string) =>
+  JSON.parse(
+    codemap(
+      "query",
+      "--json",
+      `SELECT name, line_start, visibility FROM symbols WHERE file_path = '${file}' AND visibility IS NOT NULL ORDER BY line_start`,
+    ),
+  );
+
 beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "codemap-doc-comments-")));
   writeFileSync(join(root, "package.json"), "{}");
   writeFileSync(join(root, "a.ts"), SOURCE);
+  writeFileSync(join(root, "blocks.ts"), BLOCKS);
+  writeFileSync(join(root, "methods.ts"), METHODS);
+  writeFileSync(join(root, "decorated.ts"), DECORATED);
   codemap("--full");
 });
 
@@ -74,7 +116,7 @@ describe("a doc comment belongs to the declaration right after it", () => {
         codemap(
           "query",
           "--json",
-          "SELECT name, visibility, doc_comment LIKE '%@deprecated%' AS deprecated FROM symbols WHERE doc_comment IS NOT NULL ORDER BY line_start",
+          "SELECT name, visibility, doc_comment LIKE '%@deprecated%' AS deprecated FROM symbols WHERE doc_comment IS NOT NULL AND file_path = 'a.ts' ORDER BY line_start",
         ),
       ),
     ).toEqual([
@@ -85,6 +127,25 @@ describe("a doc comment belongs to the declaration right after it", () => {
       { name: "key", visibility: "private", deprecated: 0 },
       { name: "Widget", visibility: "public", deprecated: 0 },
       { name: "pick", visibility: "public", deprecated: 0 },
+    ]);
+  });
+
+  it("gives an overload comment to its own function only", () => {
+    expect(tagged("blocks.ts")).toEqual([
+      { name: "dup", line_start: 4, visibility: "internal" },
+    ]);
+  });
+
+  it("gives the implementation of an overloaded method the first comment", () => {
+    expect(tagged("methods.ts")).toEqual([
+      { name: "run", line_start: 3, visibility: "beta" },
+      { name: "run", line_start: 5, visibility: "beta" },
+    ]);
+  });
+
+  it("keeps a parameter comment above a decorator with nested brackets", () => {
+    expect(tagged("decorated.ts")).toEqual([
+      { name: "a", line_start: 3, visibility: "internal" },
     ]);
   });
 });

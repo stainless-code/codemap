@@ -224,6 +224,7 @@ function registerSymbolHandlers(
     });
     ctx.claimedScopeNodes.add(node);
     if (node.body) {
+      overloadDocs.delete(overloadKey(name));
       complexity.pushFor(symbolIndex);
       complexity.markArrowSymbol(node, symbolIndex);
     }
@@ -822,6 +823,8 @@ function extractClassMembers(
 ) {
   if (!members?.length) return;
   const { complexity, namedFunctions } = ctx;
+  // The first overload signature's comment is the implementation's too.
+  const overloadDocs = new Map<string, string>();
   for (const m of members) {
     if (m.type !== "MethodDefinition" && m.type !== "PropertyDefinition")
       continue;
@@ -841,6 +844,13 @@ function extractClassMembers(
       const sig = `${prefix}${buildFunctionSignature(name, fn)}`;
       const methodLineStart = offsetToLine(lineMap, m.start);
       const methodLineEnd = offsetToLine(lineMap, m.end);
+      const ownDoc = findJsDoc(jsDocComments, m.start, source);
+      const overload = `${m.static} ${m.kind} ${name}`;
+      const doc = ownDoc ?? (fn?.body ? overloadDocs.get(overload) : null);
+      if (fn?.body) overloadDocs.delete(overload);
+      else if (ownDoc && !overloadDocs.has(overload)) {
+        overloadDocs.set(overload, ownDoc);
+      }
       const symbolIndex = out.length;
       out.push({
         file_path: filePath,
@@ -852,7 +862,7 @@ function extractClassMembers(
         is_exported: 0,
         is_default_export: 0,
         members: null,
-        doc_comment: findJsDoc(jsDocComments, m.start, source),
+        doc_comment: doc ?? null,
         value: null,
         parent_name: className,
         visibility: null,
