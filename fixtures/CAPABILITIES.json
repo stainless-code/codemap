@@ -70,7 +70,7 @@
       "goldenScenarios": [
         "call-resolution-stats",
         "unresolved-call-sites",
-        "calls-method-ping-unresolved",
+        "calls-method-ping",
         "calls-including-heuristic"
       ],
       "knownGaps": [

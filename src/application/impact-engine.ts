@@ -503,6 +503,21 @@ function isAnotherCallable(kind: string | null): boolean {
   return kind === "function" || kind === "class";
 }
 
+/** A call that resolved to one of these leads there and nowhere else. */
+function isDefinition(kind: string | null): boolean {
+  return isAnotherCallable(kind) || isMemberKind(kind);
+}
+
+/** Written `this.name` or `super.name`, never the bare name. */
+function isMemberKind(kind: string | null): boolean {
+  return (
+    kind === "method" ||
+    kind === "getter" ||
+    kind === "setter" ||
+    kind === "property"
+  );
+}
+
 /** Imported from somewhere the index can't follow, a package for example. */
 function isUnfollowedImport(call: CallSite): boolean {
   const kind = call.callee_resolution_kind;
@@ -708,7 +723,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     // A resolved alias or `ns.fn` names a symbol that the written name does not.
     const unknownIds = calls.flatMap(({ callee_symbol_id, callee_kind }) =>
       callee_symbol_id !== null &&
-      isAnotherCallable(callee_kind) &&
+      isDefinition(callee_kind) &&
       !byId.has(callee_symbol_id)
         ? [callee_symbol_id]
         : [],
@@ -741,7 +756,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       let byName = false;
       if (
         callee_symbol_id !== null &&
-        (call.creates || isAnotherCallable(call.callee_kind))
+        (call.creates || isDefinition(call.callee_kind))
       ) {
         definition = byId.get(callee_symbol_id);
       } else {
@@ -754,7 +769,10 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       }
       return {
         node: definition === undefined ? name : definitionNode(definition),
-        name,
+        name:
+          definition !== undefined && isMemberKind(call.callee_kind)
+            ? definition.name
+            : name,
         file_path,
         definition,
         byName,

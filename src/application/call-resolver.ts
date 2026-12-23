@@ -20,6 +20,8 @@ import {
   resolveNamespaceValueMember,
 } from "./bindings-engine";
 import type { BindingIndexContext } from "./bindings-engine";
+import { createClassMembers } from "./class-members";
+import type { ClassMembers } from "./class-members";
 
 export const META_UNRESOLVED_CALLS_RESIDUAL = "unresolved_calls_residual";
 
@@ -30,7 +32,10 @@ interface CallRowDb {
   callee_name: string;
   line_start: number;
   column_start: number;
+  column_end: number;
   is_method_call: number;
+  this_class_scope_id: number | null;
+  this_is_static: number;
 }
 
 /** Member / `this` chains: resolve the terminal identifier name. */
@@ -156,11 +161,23 @@ function resolveOneCall(
   db: CodemapDatabase,
   call: CallRowDb,
   scopeLookup: CallScopeLookup,
+  classMembers: ClassMembers,
 ): { resolved: boolean; queue: boolean } {
   if (call.is_method_call) {
     const [receiver, member, ...rest] = call.callee_name.split(".");
     if (!receiver || !member || rest.length)
       return { resolved: false, queue: false };
+    if (receiver === "this" || receiver === "super") {
+      const target = classMembers.calledThroughThis(call, receiver, member);
+      if (!target) return { resolved: false, queue: false };
+      updateCallResolution(
+        db,
+        call.id,
+        target.id,
+        target.file_path === call.file_path ? "same-file" : "imported",
+      );
+      return { resolved: true, queue: false };
+    }
     const imported = ctx.importsByFile.get(call.file_path)?.get(receiver);
     if (imported?.imported_name === "*") {
       const namespace = db
@@ -316,7 +333,7 @@ function resolveCallsInTransaction(
   );
   const createdAt = new Date().toISOString();
 
-  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, is_method_call FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
+  let sql = `SELECT id, file_path, caller_scope, callee_name, line_start, column_start, column_end, is_method_call, this_class_scope_id, this_is_static FROM calls WHERE ${CALLS_AST_ONLY_SQL}`;
   const params: string[] = [];
   if (filePaths?.length) {
     const placeholders = filePaths.map(() => "?").join(",");
@@ -331,8 +348,15 @@ function resolveCallsInTransaction(
   let resolved = 0;
 
   const scopeLookup = new CallScopeLookup(db);
+  const classMembers = createClassMembers(db);
   for (const call of calls) {
-    const { resolved: ok, queue } = resolveOneCall(ctx, db, call, scopeLookup);
+    const { resolved: ok, queue } = resolveOneCall(
+      ctx,
+      db,
+      call,
+      scopeLookup,
+      classMembers,
+    );
     if (ok) {
       resolved++;
     } else if (queue) {

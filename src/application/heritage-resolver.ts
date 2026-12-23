@@ -729,6 +729,32 @@ export function expandHeritageResolveScope(
   return [...scope];
 }
 
+/**
+ * `paths` and every file with a class below one of theirs, at any depth: calls
+ * through `this` there can lead to a member of a class in `paths`.
+ */
+export function withDescendantFiles(
+  db: CodemapDatabase,
+  paths: readonly string[],
+): string[] {
+  const children = new Map<string, string[]>();
+  for (const { base_file_path, child_file_path } of db
+    .query<{ base_file_path: string; child_file_path: string }>(
+      `SELECT DISTINCT base_file_path, child_file_path FROM type_heritage
+       WHERE relation = 'extends' AND base_file_path != child_file_path`,
+    )
+    .all()) {
+    const list = children.get(base_file_path);
+    if (list) list.push(child_file_path);
+    else children.set(base_file_path, [child_file_path]);
+  }
+  const scope = new Set(paths);
+  for (const path of scope) {
+    for (const child of children.get(path) ?? []) scope.add(child);
+  }
+  return [...scope];
+}
+
 /** SQLite caps one statement's parameters; chunk `IN` lists well under it. */
 const IN_CHUNK = 400;
 

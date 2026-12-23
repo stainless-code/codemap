@@ -721,6 +721,9 @@ function buildSymbolPlan(
         // those too would only pull in unrelated neighbours of call sites.
         addIndexNeighbours(db, files, [...declarations]);
       }
+      if (sql !== undefined && readsTable(sql, "calls")) {
+        addClassChainFiles(db, files);
+      }
       return {
         anchor: "symbol",
         mode: "scoped",
@@ -821,6 +824,7 @@ function symbolPlanTables(
     if (scope === "calls") tables.add("calls");
     tables.add("dependencies");
   }
+  if (tables.has("calls")) tables.add("type_heritage");
   return [...tables];
 }
 
@@ -1235,6 +1239,22 @@ export function reverseDependencyClosure(
   return seen;
 }
 
+/**
+ * Files of the classes above the ones in `files`: `this.name()` leads to a
+ * member of a base class only when every class in between is indexed.
+ */
+function addClassChainFiles(db: CodemapDatabase, files: Set<string>): void {
+  const basesOf = db.query<{ base_file_path: string }>(
+    `SELECT DISTINCT base_file_path FROM type_heritage
+     WHERE child_file_path = ? AND relation = 'extends' AND base_file_path IS NOT NULL`,
+  );
+  for (const file of files) {
+    for (const { base_file_path } of basesOf.all(file)) {
+      files.add(base_file_path);
+    }
+  }
+}
+
 /** Files declaring `names`, and the names first discovered by this call. */
 function collectSymbolFiles(
   db: CodemapDatabase,
@@ -1288,9 +1308,19 @@ function callClosureFiles(
            UNION
            SELECT DISTINCT caller_name AS name, file_path FROM calls
              WHERE callee_name IN (${placeholders})
-               AND ${CALL_GRAPH_SQL}`,
+               AND ${CALL_GRAPH_SQL}
+           UNION
+           SELECT DISTINCT m.name, c.file_path FROM calls c
+             JOIN symbols m ON m.id = c.callee_symbol_id
+             WHERE c.caller_name IN (${placeholders})
+               AND c.this_class_scope_id IS NOT NULL
+           UNION
+           SELECT DISTINCT c.caller_name, c.file_path FROM symbols m
+             JOIN calls c ON c.callee_symbol_id = m.id
+             WHERE m.name IN (${placeholders})
+               AND c.this_class_scope_id IS NOT NULL`,
         )
-        .all(...chunk, ...chunk);
+        .all(...chunk, ...chunk, ...chunk, ...chunk);
       for (const row of rows) {
         discovered.push(row.name);
         files.add(row.file_path);
