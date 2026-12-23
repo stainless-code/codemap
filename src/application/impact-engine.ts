@@ -344,33 +344,37 @@ function walk(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
 /**
  * Visit each node once, at its shortest depth, so the work grows with nodes
  * and edges and a cycle ends by itself. `neighbours` returns every node one
- * hop from the frontier, in result order. The walk stops after the level that
- * reaches `rowCap`, because deeper rows sort last.
+ * hop from the frontier, in result order. The walk stops at `rowCap` matches,
+ * because deeper rows sort last. Nodes with one `matchOf` can end up as one
+ * match, so they count once.
  */
 function breadthFirst<T extends { node: string }>(
   seeds: { nodes: T[]; visited: Iterable<string> },
   opts: Pick<WalkOpts, "depthLimit" | "rowCap">,
   neighbours: (frontier: T[], depth: number) => T[],
+  matchOf: (row: T) => string = (row) => row.node,
 ): Array<T & { depth: number }> {
   const visited = new Set(seeds.visited);
+  const matches = new Set<string>();
   const rows: Array<T & { depth: number }> = [];
   let frontier = seeds.nodes;
-  for (
-    let depth = 0;
-    depth < opts.depthLimit && frontier.length > 0 && rows.length < opts.rowCap;
-    depth++
-  ) {
+  for (let depth = 0; depth < opts.depthLimit && frontier.length > 0; depth++) {
     const next: T[] = [];
     for (const row of neighbours(frontier, depth)) {
       if (visited.has(row.node)) continue;
       visited.add(row.node);
       next.push(row);
       rows.push({ ...row, depth: depth + 1 });
+      matches.add(matchOf(row));
+      if (matches.size >= opts.rowCap) return rows;
     }
     frontier = next;
   }
-  return rows.slice(0, opts.rowCap);
+  return rows;
 }
+
+const nameInFile = (row: { name: string; file_path: string }): string =>
+  `${row.name}\0${row.file_path}`;
 
 interface Definition {
   id: number;
@@ -629,7 +633,12 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     scope: "",
     line: 0,
   };
-  const rows = breadthFirst({ nodes: [seed], visited: [] }, opts, hop);
+  const rows = breadthFirst(
+    { nodes: [seed], visited: [] },
+    opts,
+    hop,
+    nameInFile,
+  );
   const definitions = findDefinitionsByFile(
     db,
     rows.map((row) => row.name),
@@ -767,16 +776,19 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
 
   const seed = { node: "", name: targetName, file_path: "", byName: false };
   const visited = [targetName, ...targets.map(definitionNode)];
-  return breadthFirst<Callee>({ nodes: [seed], visited }, opts, hop).map(
-    (row) => ({
-      depth: row.depth,
-      direction: "down",
-      edge: "calls",
-      kind: "symbol",
-      name: row.name,
-      file_path: row.file_path,
-    }),
-  );
+  return breadthFirst<Callee>(
+    { nodes: [seed], visited },
+    opts,
+    hop,
+    nameInFile,
+  ).map((row) => ({
+    depth: row.depth,
+    direction: "down",
+    edge: "calls",
+    kind: "symbol",
+    name: row.name,
+    file_path: row.file_path,
+  }));
 }
 
 function walkFileGraph(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {

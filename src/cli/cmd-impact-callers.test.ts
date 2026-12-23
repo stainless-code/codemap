@@ -72,6 +72,20 @@ const FILES: Record<string, string> = {
   ].join("\n"),
   "leaf.ts": "export function leaf(){}",
 
+  "assist.ts": [
+    "export function openAll(){ west(); east(); }",
+    "function west(){",
+    "  function assist(){ westLeaf(); }",
+    "  assist();",
+    "}",
+    "function east(){",
+    "  function assist(){ eastLeaf(); }",
+    "  assist();",
+    "}",
+    "function westLeaf(){}",
+    "function eastLeaf(){}",
+  ].join("\n"),
+
   "dup1.ts": "export function dup(){ inner1(); }\nfunction inner1(){}",
   "dup2.ts": "export function dup(){ inner2(); }\nfunction inner2(){}",
   "of1.ts": "import { dup } from './dup1'; export function usesOne(){ dup(); }",
@@ -192,6 +206,29 @@ describe("impact: callers that share a name", () => {
     expect(limited.matches).toHaveLength(4);
     expect(limited.summary.terminated_by).toBe("limit");
     expect(up("target", 1, "--summary").summary.nodes).toBe(5);
+  });
+
+  it("says that --limit cut the answer when two functions share a row", () => {
+    const names = (limit: string) => {
+      const { matches, summary } = down(
+        "openAll",
+        "--depth",
+        "0",
+        "--limit",
+        limit,
+      );
+      return [summary.terminated_by, ...matches.map((m) => m.name)];
+    };
+    expect(names("3")).toEqual(["limit", "east", "west", "assist"]);
+    expect(names("4")).toEqual(["limit", "east", "west", "assist", "eastLeaf"]);
+    expect(names("5")).toEqual([
+      "exhausted",
+      "east",
+      "west",
+      "assist",
+      "eastLeaf",
+      "westLeaf",
+    ]);
   });
 
   it("keeps a caller whose import can't be followed to one definition", () => {
