@@ -7,6 +7,16 @@ params:
     required: false
     default: 30
     description: Minimum CRAP score threshold (industry default 30)
+  - name: min_complexity
+    type: number
+    required: false
+    default: 1
+    description: Minimum cyclomatic complexity (default 1)
+  - name: max_coverage
+    type: number
+    required: false
+    default: 100
+    description: Maximum effective coverage in percent, measured or estimated (default 100)
 actions:
   - type: review-crap-score
     auto_fixable: false
@@ -25,9 +35,12 @@ Ranks symbols by **CRAP score** — `CC² × (1 - effective_coverage/100)³ + CC
 | **40%** | Symbol's `file_path` is dependency-reachable from any test file, within 50 imports            |
 | **0%**  | Otherwise                                                                                     |
 
-Estimates are **heuristics**, not execution coverage — prefer `codemap ingest-coverage` before CI gates. Composes with `high-complexity-untested` (cyclomatic + measured-only today).
+Without ingested coverage the score is an estimate that only gives an order: use it to decide what to look at first, not to say how well a symbol is tested. Run `codemap ingest-coverage` before CI gates.
 
 ```bash
 codemap query --recipe high-crap-score --json
 codemap query --recipe high-crap-score --params min_crap=15 --json
+codemap query --recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50 --json
 ```
+
+The last one lists complex, barely tested symbols whatever their score.

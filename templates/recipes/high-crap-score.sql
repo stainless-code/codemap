@@ -3,8 +3,8 @@
 -- Without ingest-coverage, effective coverage uses static tiers from test reachability:
 -- 85% direct reference from a test file; 40% file dependency-reachable from tests; 0% otherwise.
 WITH RECURSIVE
-params(min_crap) AS (
-  SELECT COALESCE(?, 30)
+params(min_crap, min_complexity, max_coverage) AS (
+  SELECT COALESCE(?, 30), COALESCE(?, 1), COALESCE(?, 100)
 ),
 test_files(path) AS (
   SELECT DISTINCT f.path
@@ -108,5 +108,7 @@ SELECT
 FROM scored s
 CROSS JOIN params p
 WHERE s.crap_score >= p.min_crap
+  AND s.complexity >= p.min_complexity
+  AND s.effective_coverage_pct <= p.max_coverage
 ORDER BY s.crap_score DESC, s.complexity DESC, s.file_path, s.name
 LIMIT 50

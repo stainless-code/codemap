@@ -1,0 +1,12 @@
+[
+  {
+    "name": "deeplyNested",
+    "kind": "function",
+    "file_path": "src/lib/complexity-fixture.ts",
+    "line_start": 6,
+    "line_end": 20,
+    "cognitive_complexity": 10,
+    "complexity": 5,
+    "nesting_depth": 4
+  }
+]

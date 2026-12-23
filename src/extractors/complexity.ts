@@ -9,7 +9,12 @@
  * at the tracked index.
  */
 
-import type { VisitorObject } from "oxc-parser";
+import type {
+  Expression,
+  LogicalExpression,
+  Span,
+  VisitorObject,
+} from "oxc-parser";
 
 import type { SymbolRow } from "../db";
 import type { ComplexityTracker, TierExtractor } from "./types";
@@ -24,7 +29,8 @@ interface StackFrame {
   currentDepth: number;
   maxDepth: number;
   cognitive: number;
-  cognitiveNest: number;
+  /** The nested parts of each open construct. A part's condition is outside. */
+  cognitiveNest: Span[][];
 }
 
 export function createComplexityTracker(
@@ -40,7 +46,7 @@ export function createComplexityTracker(
         currentDepth: 0,
         maxDepth: 0,
         cognitive: 0,
-        cognitiveNest: 0,
+        cognitiveNest: [],
       });
     },
     popTop() {
@@ -72,41 +78,65 @@ export function createComplexityTracker(
     getArrowSymbol(node) {
       return arrowMap.get(node);
     },
-    cognitiveStructural(opts?: { elseIf?: boolean }) {
+    cognitiveStructural(position) {
       const top = stack[stack.length - 1];
       if (!top) return;
-      const nestLevel = opts?.elseIf
-        ? Math.max(0, top.cognitiveNest - 1)
-        : top.cognitiveNest;
-      top.cognitive += 1 + nestLevel;
+      const level = top.cognitiveNest.filter((parts) =>
+        parts.some((p) => p.start <= position && position < p.end),
+      ).length;
+      top.cognitive += 1 + level;
     },
     cognitiveFlat() {
       const top = stack[stack.length - 1];
       if (!top) return;
       top.cognitive += 1;
     },
-    enterCognitiveNest() {
-      const top = stack[stack.length - 1];
-      if (top) top.cognitiveNest++;
+    enterCognitiveNest(parts) {
+      stack[stack.length - 1]?.cognitiveNest.push(parts);
     },
     exitCognitiveNest() {
-      const top = stack[stack.length - 1];
-      if (top && top.cognitiveNest > 0) top.cognitiveNest--;
+      stack[stack.length - 1]?.cognitiveNest.pop();
     },
   };
+}
+
+/** The operators of one chain from left to right, type assertions set aside. */
+function logicalChain(
+  expression: Expression,
+  seen: WeakSet<object>,
+): LogicalExpression["operator"][] {
+  switch (expression.type) {
+    case "TSAsExpression":
+    case "TSSatisfiesExpression":
+    case "TSNonNullExpression":
+    case "TSTypeAssertion":
+    case "TSInstantiationExpression": {
+      return logicalChain(expression.expression, seen);
+    }
+    case "LogicalExpression": {
+      seen.add(expression);
+      return [
+        ...logicalChain(expression.left, seen),
+        expression.operator,
+        ...logicalChain(expression.right, seen),
+      ];
+    }
+    default: {
+      return [];
+    }
+  }
 }
 
 export const complexityExtractor: TierExtractor = {
   tierId: "complexity",
   register(visitor, ctx) {
     const { complexity } = ctx;
-    // Else-if chains reuse the parent `if`'s cognitive nesting level (Sonar
-    // spec) — mark alternate `IfStatement` nodes on the parent enter.
     const elseIfNodes = new WeakSet<object>();
+    const chainedLogicals = new WeakSet<object>();
 
-    const nest = () => {
-      complexity.cognitiveStructural({});
-      complexity.enterCognitiveNest();
+    const nest = (node: Span, ...parts: Span[]) => {
+      complexity.cognitiveStructural(node.start);
+      complexity.enterCognitiveNest(parts);
       complexity.enterNest();
       complexity.increment();
     };
@@ -114,20 +144,32 @@ export const complexityExtractor: TierExtractor = {
       complexity.exitCognitiveNest();
       complexity.exitNest();
     };
+    const nestBody = (node: Span & { body: Span }) => nest(node, node.body);
+    // An `else if` continues its `if`: one point and no further level.
     const nestIf = (node: VisitorNode<"IfStatement">) => {
-      if (node.alternate?.type === "IfStatement") {
-        elseIfNodes.add(node.alternate);
-      }
+      const { consequent, alternate } = node;
       const isElseIf = elseIfNodes.has(node);
-      complexity.cognitiveStructural({ elseIf: isElseIf });
-      if (!isElseIf) complexity.enterCognitiveNest();
-      complexity.enterNest();
+      if (isElseIf) complexity.cognitiveFlat();
+      else complexity.cognitiveStructural(node.start);
+
+      const parts: Span[] = [consequent];
+      if (alternate?.type === "IfStatement") {
+        elseIfNodes.add(alternate);
+      } else if (alternate) {
+        complexity.cognitiveFlat();
+        parts.push(alternate);
+      }
+      complexity.enterCognitiveNest(parts);
+      if (!isElseIf) complexity.enterNest();
       complexity.increment();
     };
     const unnestIf = (node: VisitorNode<"IfStatement">) => {
-      if (!elseIfNodes.has(node)) complexity.exitCognitiveNest();
+      complexity.exitCognitiveNest();
+      if (!elseIfNodes.has(node)) complexity.exitNest();
       elseIfNodes.delete(node);
-      complexity.exitNest();
+    };
+    const labelledJump = (node: { label: object | null }) => {
+      if (node.label) complexity.cognitiveFlat();
     };
 
     Object.assign(visitor, {
@@ -152,20 +194,29 @@ export const complexityExtractor: TierExtractor = {
       // increments (+1 + nesting) on the same shapes.
       IfStatement: nestIf,
       "IfStatement:exit": unnestIf,
-      WhileStatement: nest,
+      WhileStatement: nestBody,
       "WhileStatement:exit": unnest,
-      DoWhileStatement: nest,
+      DoWhileStatement: nestBody,
       "DoWhileStatement:exit": unnest,
-      ForStatement: nest,
+      ForStatement: nestBody,
       "ForStatement:exit": unnest,
-      ForInStatement: nest,
+      ForInStatement: nestBody,
       "ForInStatement:exit": unnest,
-      ForOfStatement: nest,
+      ForOfStatement: nestBody,
       "ForOfStatement:exit": unnest,
-      ConditionalExpression: nest, // `a ? b : c`
+      ConditionalExpression(node: VisitorNode<"ConditionalExpression">) {
+        nest(node, node.consequent, node.alternate); // `a ? b : c`
+      },
       "ConditionalExpression:exit": unnest,
-      CatchClause: nest,
+      CatchClause: nestBody,
       "CatchClause:exit": unnest,
+      SwitchStatement(node: VisitorNode<"SwitchStatement">) {
+        complexity.cognitiveStructural(node.start);
+        complexity.enterCognitiveNest(node.cases);
+      },
+      "SwitchStatement:exit"() {
+        complexity.exitCognitiveNest();
+      },
       SwitchCase(node: VisitorNode<"SwitchCase">) {
         // `default:` is the fall-through arm, not a decision point — only
         // count `case X:` arms. SwitchCase is a child of SwitchStatement;
@@ -173,19 +224,21 @@ export const complexityExtractor: TierExtractor = {
         // nesting bump (switch arms are sibling, not depth).
         if (node.test !== null && node.test !== undefined) {
           complexity.increment();
-          complexity.cognitiveFlat();
         }
       },
+      BreakStatement: labelledJump,
+      ContinueStatement: labelledJump,
       LogicalExpression(node: VisitorNode<"LogicalExpression">) {
         // `&&`, `||`, `??` introduce branching paths; `&` / `|` are bitwise
         // (not decision points; AST shapes them as BinaryExpression).
-        if (
-          node.operator === "&&" ||
-          node.operator === "||" ||
-          node.operator === "??"
-        ) {
-          complexity.increment();
-          complexity.cognitiveFlat();
+        complexity.increment();
+        if (chainedLogicals.has(node)) return;
+        let previous: string | undefined;
+        for (const operator of logicalChain(node, chainedLogicals)) {
+          if (operator !== "??" && operator !== previous) {
+            complexity.cognitiveFlat();
+          }
+          previous = operator;
         }
       },
     });
