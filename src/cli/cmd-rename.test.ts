@@ -804,3 +804,169 @@ describe("--define-in tells variables of sibling blocks apart", () => {
     });
   });
 });
+
+async function expectRefusal(
+  files: Record<string, string>,
+  args: string[],
+  ...messages: string[]
+) {
+  await project.index(files);
+  const run = await project.run(["rename", ...args, "--yes", "--json"]);
+  expect(run.exitCode, run.out + run.err).toBe(1);
+  const { error } = JSON.parse(run.out) as { error: string };
+  for (const message of messages) expect(error).toContain(message);
+  expect(project.read(Object.keys(files))).toEqual(files);
+}
+
+const lines = (...parts: string[]) => `${parts.join("\n")}\n`;
+
+describe("--define-in and the variables of a `for` loop", () => {
+  const loops = lines(
+    "export function f() {",
+    "  const i = 0;",
+    "  for (let i = 1; i < 5; i++) {",
+    "    console.log(i);",
+    "  }",
+    "  for (let i = 10, j = i; i < 15; i++) {",
+    "    for (let i = 0; i < j; i++) console.log(() => i);",
+    "    console.log(() => i);",
+    "  }",
+    "  return i;",
+    "}",
+  );
+
+  it("asks which one is meant", async () => {
+    await expectRefusal(
+      { "a.ts": loops },
+      ["i", "idx", "--define-in", "a.ts"],
+      "a.ts:2 (const), a.ts:3 (let), a.ts:6 (let), a.ts:7 (let)",
+    );
+  });
+
+  it.each([
+    [2, [1, 9]],
+    [3, [2, 3]],
+    [6, [5, 7]],
+    [7, [6]],
+  ])("renames only the variable of line %s", async (line, changed) => {
+    const after = loops
+      .split("\n")
+      .map((text, at) =>
+        changed.includes(at) ? text.replaceAll(/\bi\b/g, "idx") : text,
+      )
+      .join("\n");
+    await expectRename({
+      before: { "a.ts": loops },
+      args: ["i", "idx", "--define-in", "a.ts", "--define-line", `${line}`],
+      after: { "a.ts": after },
+    });
+  });
+
+  it("asks which one is meant when only loops declare the name", async () => {
+    await expectRefusal(
+      {
+        "a.ts": lines(
+          "for (let i = 0; i < 1; i++) console.log(i);",
+          "for (let i = 0; i < 2; i++) console.log(i);",
+        ),
+      },
+      ["i", "idx", "--define-in", "a.ts"],
+      "a.ts:1 (let), a.ts:2 (let)",
+    );
+  });
+});
+
+describe("--define-line on one of two merged declarations", () => {
+  const merged = lines(
+    "export const Foo = 1;",
+    "export type Foo = { a: number };",
+    "export type Bar = string;",
+    "export function f() {",
+    "  const Foo = 2;",
+    "  return Foo;",
+    "}",
+  );
+
+  it.each([
+    ["Bar", '"Bar" is already used at a.ts:3'],
+    ["string", '"string" is a reserved word for types'],
+  ])("checks both before it writes %s", async (name, message) => {
+    await expectRefusal(
+      { "a.ts": merged },
+      ["Foo", name, "--define-in", "a.ts", "--define-line", "1"],
+      message,
+    );
+  });
+
+  it("leaves a block's declaration out of the checks with --kind", async () => {
+    const source = lines(
+      "export const x = 1;",
+      "{ class x {} new x(); }",
+      "export const y = x;",
+    );
+    await expectRename({
+      before: { "a.ts": source },
+      args: ["x", "string", "--define-in", "a.ts", "--kind", "const"],
+      after: {
+        "a.ts": lines(
+          "export const string = 1;",
+          "{ class x {} new x(); }",
+          "export const y = string;",
+        ),
+      },
+    });
+  });
+});
+
+describe("a variable of a block whose name is also exported", () => {
+  it("is renamed although an importer has the new name", async () => {
+    const block = lines(
+      "export const x = 1;",
+      "{",
+      "  const x = 2;",
+      "  console.log(x);",
+      "}",
+    );
+    await expectRename({
+      before: {
+        "a.ts": block,
+        "b.ts": lines(
+          'import { x } from "./a";',
+          "const z = 99;",
+          "export const y = x + z;",
+        ),
+      },
+      args: ["x", "z", "--define-in", "a.ts", "--define-line", "3"],
+      after: {
+        "a.ts": block
+          .replace("const x = 2", "const z = 2")
+          .replace("log(x)", "log(z)"),
+      },
+    });
+  });
+});
+
+describe("a file that only `export {}` makes a module", () => {
+  it("keeps its private names out of the unread files", async () => {
+    await project.index({
+      "lib.ts": lines("function fn() {}", "fn();", "export {};"),
+      "comp.vue": lines("<script>", "fn();", "</script>"),
+    });
+    const run = await project.run([
+      ...["rename", "fn", "go", "--dry-run", "--json"],
+    ]);
+    expect(run.exitCode, run.out + run.err).toBe(0);
+    expect(JSON.parse(run.out).skipped_uses ?? []).toEqual([]);
+  });
+
+  it("is no global script that can take a name", async () => {
+    await expectRename({
+      before: {
+        "global.ts": "function fn() {}\nfn();\n",
+        "module.ts": lines("const go = 1;", "console.log(go);", "export {};"),
+      },
+      args: ["fn", "go"],
+      after: { "global.ts": "function go() {}\ngo();\n" },
+    });
+  });
+});
