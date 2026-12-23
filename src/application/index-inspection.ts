@@ -12,6 +12,11 @@ import {
   computeResolverInputFingerprint,
   readIndexFingerprint,
 } from "./index-fingerprint";
+import {
+  haveClonesSettingsChanged,
+  isConfiguredAnew,
+  withIndexSettings,
+} from "./index-settings";
 
 /** Whether a refresh can only be a full rebuild, whatever changed on disk. */
 export function needsFullRebuild(
@@ -29,7 +34,7 @@ export function inspectIndex(
 }
 
 /** `undefined` when only a full rebuild can bring the index up to date. */
-function inspectInputs(db: CodemapDatabase, { config }: IndexContext) {
+function inspectInputs(db: CodemapDatabase, context: IndexContext) {
   if (
     schemaNeedsRebuild(db) ||
     !db
@@ -43,6 +48,8 @@ function inspectInputs(db: CodemapDatabase, { config }: IndexContext) {
     return undefined;
   }
 
+  const { config } = withIndexSettings(db, context);
+  if (haveClonesSettingsChanged(db, config)) return undefined;
   const previous = readIndexFingerprint(db);
   const tree =
     getMeta(db, "last_indexed_commit") === "" ? undefined : readGitTree(config);
@@ -57,7 +64,12 @@ function inspectInputs(db: CodemapDatabase, { config }: IndexContext) {
   // imports, so the `resolved_path` values match the fingerprint that is
   // persisted.
   if (previous?.extraction !== current.extraction) return undefined;
-  return { previous, current, tree };
+  return {
+    previous,
+    current,
+    tree,
+    isConfiguredAnew: isConfiguredAnew(db, config),
+  };
 }
 
 function inspectChanges(
@@ -73,6 +85,7 @@ function inspectChanges(
   const filesChanged = diff.changed.length > 0 || diff.deleted.length > 0;
   if (
     filesChanged ||
+    inputs.isConfiguredAnew ||
     previous.boundaries !== current.boundaries ||
     previous.rules !== current.rules ||
     previous.churn !== current.churn

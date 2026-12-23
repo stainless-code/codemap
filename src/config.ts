@@ -538,6 +538,13 @@ export interface ResolvedCodemapConfig {
     readonly minTokens: number;
     readonly mode: "strict";
   };
+  /** `fts5` and `clones` as the config file has them, without the CLI flags. */
+  readonly configured: {
+    readonly fts5: CodemapUserConfig["fts5"] | null;
+    readonly clones: CodemapUserConfig["clones"] | null;
+  };
+  /** When this process read the config file. */
+  readonly loadedAt: number;
   readonly autoIndex: boolean;
   readonly watchSyncTimeoutMs: number;
   /**
@@ -783,6 +790,11 @@ export function resolveCodemapConfig(
     tsconfigPath,
     fts5,
     clones,
+    configured: {
+      fts5: parsed?.fts5 ?? null,
+      clones: parsed?.clones ?? null,
+    },
+    loadedAt: Date.now(),
     boundaries,
     rules,
     autoIndex: parsed?.autoIndex !== false,
