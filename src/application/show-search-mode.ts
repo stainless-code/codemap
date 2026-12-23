@@ -18,19 +18,6 @@ import { findSymbolsByName } from "./show-engine";
 import type { SymbolMatch } from "./show-engine";
 import { toProjectRelative } from "./validate-engine";
 
-/** True when a `name:` pattern has no unescaped LIKE metacharacters (`%`, `_`). */
-export function isExactNamePattern(pattern: string): boolean {
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === "\\" && i + 1 < pattern.length) {
-      i++;
-      continue;
-    }
-    if (c === "%" || c === "_") return false;
-  }
-  return true;
-}
-
 /**
  * Fast tier: single `name:` token, no wildcards, no kind/path/in/free-text —
  * route to equality lookup (`name = ?`) instead of `name LIKE`.
@@ -44,7 +31,7 @@ export function resolveExactNameFromParsedQuery(
   if (parsed.inGlob !== undefined) return undefined;
   if (parsed.namePatterns.length !== 1) return undefined;
   const pattern = parsed.namePatterns[0]!;
-  if (!isExactNamePattern(pattern)) return undefined;
+  if (pattern.includes("%")) return undefined;
   return pattern;
 }
 
