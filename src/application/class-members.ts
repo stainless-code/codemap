@@ -236,7 +236,8 @@ export function createClassMembers(
 
   const ownMember = (owner: Owner, member: MemberName): Member | undefined => {
     const { members } = load(owner.file_path);
-    for (const { class_scope_id } of declarations(owner)) {
+    // A class expression has members but no declaration.
+    for (const { class_scope_id } of [owner, ...declarations(owner)]) {
       const found = members.get(memberKey(class_scope_id, member));
       if (found) return found;
     }

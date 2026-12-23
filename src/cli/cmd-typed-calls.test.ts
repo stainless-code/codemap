@@ -252,6 +252,62 @@ describe("trace", () => {
   });
 });
 
+describe("a class behind a namespace import", () => {
+  it("is followed when the name means the import", () => {
+    write({
+      "namespace.ts": [
+        'import * as lib from "./index";',
+        'import * as outside from "outside";',
+        "const store = new lib.Store();",
+        "store.save();",
+        "class Holder { people = new lib.People(); find() { this.people.find(); } }",
+        "export function other(lib: any) { const s = new lib.Store(); s.save(); }",
+        "export function missing() { const s = new lib.Nothing(); s.save(); }",
+        "export function pack() { const s = new outside.Store(); s.save(); }",
+      ].join("\n"),
+    });
+    expect(targets("namespace.ts")).toEqual([
+      "3 lib.Store > store.ts:3",
+      "4 store.save > store.ts:2",
+      "5 lib.People > users.ts:8",
+      "5 this.people.find > users.ts:10",
+      "6 lib.Store > ?",
+      "6 s.save > ?",
+      "7 lib.Nothing > ?",
+      "7 s.save > ?",
+      "8 outside.Store > ?",
+      "8 s.save > ?",
+    ]);
+  });
+});
+
+describe("the signatures of an interface member", () => {
+  it("count as one member", () => {
+    write({
+      "overloads.ts": [
+        "export interface Finder { find(id: number): void; }",
+        "export interface Finder {",
+        "  find(id: string): void;",
+        "  find(id: string, limit: number): void;",
+        "}",
+        "export class Index implements Finder { find() {} }",
+        "export function first(f: Finder) { f.find(1); }",
+        'export function second(f: Finder) { f.find("a"); }',
+      ].join("\n"),
+      "far.ts": [
+        'import type { Finder } from "./overloads";',
+        "export class Far implements Finder { find() {} }",
+      ].join("\n"),
+    });
+    const both = (edge: string) => [
+      `1 ${edge} first overloads.ts`,
+      `1 ${edge} second overloads.ts`,
+    ];
+    expect(callers("find", "overloads.ts")).toEqual(both("called_by"));
+    expect(callers("find", "far.ts")).toEqual(both("called_via_base"));
+  });
+});
+
 describe("an updated index", () => {
   it(
     "equals a rebuilt one, also when only a type on the way changes",
@@ -273,6 +329,7 @@ describe("an updated index", () => {
         ["store.ts", "extends Base", ""],
         ["index.ts", 'export * from "./store";', ""],
         ["users.ts", "extends Reader", ""],
+        ["store.ts", "class Store", "class Shop"],
         ["users.ts", "nested: Reader", "nested: string"],
       ];
       for (const [name, from, to] of edits) {
