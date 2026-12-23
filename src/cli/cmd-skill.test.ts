@@ -2,13 +2,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
   cpSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -16,7 +14,10 @@ import {
   checkConsumerPointers,
   EXPECTED_POINTER_VERSION,
 } from "../application/agent-content";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { parseAgentContentRest } from "./cmd-skill";
+
+const tempDir = tempDirs();
 
 describe("parseAgentContentRest", () => {
   it("returns help on --help / -h", () => {
@@ -278,12 +279,12 @@ describe("checkConsumerPointers (staleness detection)", () => {
   }
 
   it("returns no entries when .agents/ is empty", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const root = tempDir("codemap-pointer-");
     expect(checkConsumerPointers(root)).toEqual([]);
   });
 
   it("flags a stamped-but-old pointer as stale by version", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const root = tempDir("codemap-pointer-");
     seedSkill(root, "# Pointer\n\n<!-- codemap-pointer-version: 0 -->\n");
     const [status] = checkConsumerPointers(root);
     expect(status?.presentVersion).toBe(0);
@@ -292,7 +293,7 @@ describe("checkConsumerPointers (staleness detection)", () => {
   });
 
   it("flags a fat unstamped file as legacy", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const root = tempDir("codemap-pointer-");
     seedSkill(root, "x\n".repeat(100));
     const [status] = checkConsumerPointers(root);
     expect(status?.presentVersion).toBeNull();
@@ -300,7 +301,7 @@ describe("checkConsumerPointers (staleness detection)", () => {
   });
 
   it("does not flag a short unstamped user-managed file", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const root = tempDir("codemap-pointer-");
     seedSkill(root, "# My own skill\n\nNothing to see here.\n");
     const [status] = checkConsumerPointers(root);
     expect(status?.presentVersion).toBeNull();
@@ -308,7 +309,7 @@ describe("checkConsumerPointers (staleness detection)", () => {
   });
 
   it("accepts the current bundled pointer as fresh", () => {
-    const root = mkdtempSync(join(tmpdir(), "codemap-pointer-"));
+    const root = tempDir("codemap-pointer-");
     seedSkill(
       root,
       `<!-- codemap-pointer-version: ${EXPECTED_POINTER_VERSION} -->\n`,
@@ -323,7 +324,7 @@ describe("codemap skill section files", () => {
   let extraSection: string;
 
   beforeAll(() => {
-    pkg = mkdtempSync(join(tmpdir(), "codemap-skill-pkg-"));
+    pkg = tempDir("codemap-skill-pkg-");
     for (const entry of ["src", "templates", "package.json"]) {
       cpSync(join(repoRoot, entry), join(pkg, entry), { recursive: true });
     }

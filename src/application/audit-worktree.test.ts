@@ -16,6 +16,7 @@ import { closeEphemeralDatabase, createTables } from "../db";
 import type { CodemapDatabase } from "../db";
 import { initCodemap, resetCodemapForTest } from "../runtime";
 import { openCodemapDatabase } from "../sqlite-db";
+import { tempDirs } from "../test-helpers/temp-dirs";
 import { runAuditFromRef } from "./audit-engine";
 import {
   _wipeCacheForTests,
@@ -25,6 +26,8 @@ import {
   resolveMergeBase,
   resolveSha,
 } from "./audit-worktree";
+
+const tempDir = tempDirs();
 
 // Production `audit-worktree.ts` already strips GIT_* env vars on its
 // own git spawns; the fixture-side helpers below mirror that for the
@@ -80,7 +83,7 @@ function commitFiles(message: string, files: Record<string, string>): string {
 }
 
 beforeEach(() => {
-  projectRoot = mkdtempSync(join(tmpdir(), "audit-base-"));
+  projectRoot = tempDir("audit-base-");
   git(["init", "-q", "-b", "main"]);
   git(["config", "user.email", "test@example.com"]);
   git(["config", "user.name", "Test"]);
@@ -95,10 +98,6 @@ beforeEach(() => {
   headSha = commitFiles("head", {
     "src/b.ts": "export const b = 2;\n",
   });
-});
-
-afterEach(() => {
-  rmSync(projectRoot, { recursive: true, force: true });
 });
 
 describe("ephemeral mode", () => {
@@ -333,6 +332,28 @@ describe("populateWorktree + lookupCacheEntry", () => {
       const tmps = entries.filter((e) => e.startsWith(".tmp."));
       expect(tmps).toEqual([]);
     }
+  });
+
+  it("removes the temp dir of a run that was stopped, keeps a running one's", async () => {
+    const stopped = Bun.spawn(["git", "--version"], { stdout: "ignore" });
+    await stopped.exited;
+    const cacheRoot = join(projectRoot, ".codemap/audit-cache");
+    const orphan = `.tmp.${headSha}.${stopped.pid}.1.x`;
+    const running = `.tmp.${headSha}.${process.pid}.1.x`;
+    const unknown = ".tmp.of-something-else";
+    mkdirSync(join(cacheRoot, orphan), { recursive: true });
+    mkdirSync(join(cacheRoot, unknown));
+    mkdirSync(join(cacheRoot, running));
+
+    await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: async () => {},
+    });
+
+    expect(existsSync(join(cacheRoot, orphan))).toBe(false);
+    expect(existsSync(join(cacheRoot, unknown))).toBe(true);
+    expect(existsSync(join(cacheRoot, running))).toBe(true);
   });
 
   it("eviction does not delete the freshly-populated entry (protectPath)", async () => {

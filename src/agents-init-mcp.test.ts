@@ -2,12 +2,10 @@ import { describe, expect, it } from "bun:test";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -26,6 +24,9 @@ import {
 import { getAgentsInitMcpTargetDef } from "./agents-init-mcp-registry";
 import { buildCodemapMcpSpawn } from "./codemap-invocation";
 import type { ResolvedCodemapInvocation } from "./codemap-invocation";
+import { tempDirs } from "./test-helpers/temp-dirs";
+
+const tempDir = tempDirs();
 
 const NPM_LOCAL_INVOCATION: ResolvedCodemapInvocation = {
   command: "npx",
@@ -228,7 +229,7 @@ describe("normalizeExistingVsCodeMcpFile", () => {
 
 describe("verifyCodemapMcpServersFile", () => {
   it("throws when codemap entry is missing after write", () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-verify-"));
+    const dir = tempDir("codemap-agents-mcp-verify-");
     const path = join(dir, "mcp.json");
     try {
       writeFileSync(
@@ -251,9 +252,7 @@ describe("verifyCodemapMcpServersFile", () => {
 
 describe("applyAgentsInitMcp", () => {
   it("does not freeze a project pin into MCP config when codemap is installed", async () => {
-    const dir = mkdtempSync(
-      join(tmpdir(), "codemap-agents-mcp-pin-installed-"),
-    );
+    const dir = tempDir("codemap-agents-mcp-pin-installed-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".codemap"), { recursive: true });
@@ -278,7 +277,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("does not follow a project pin when codemap is not installed", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-pin-declared-"));
+    const dir = tempDir("codemap-agents-mcp-pin-declared-");
     try {
       writeFileSync(
         join(dir, "package.json"),
@@ -308,12 +307,8 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("tolerates a broken project pin during init", async () => {
-    const installed = mkdtempSync(
-      join(tmpdir(), "codemap-agents-mcp-bad-pin-installed-"),
-    );
-    const declared = mkdtempSync(
-      join(tmpdir(), "codemap-agents-mcp-bad-pin-declared-"),
-    );
+    const installed = tempDir("codemap-agents-mcp-bad-pin-installed-");
+    const declared = tempDir("codemap-agents-mcp-bad-pin-declared-");
     try {
       seedInstalledCodemapProject(installed);
       mkdirSync(join(installed, ".codemap"), { recursive: true });
@@ -350,7 +345,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes pnpm exec spawn when pnpm-lock is present", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-pnpm-"));
+    const dir = tempDir("codemap-agents-mcp-pnpm-");
     try {
       seedPnpmInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
@@ -374,7 +369,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes bunx spawn when bun.lock is present", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-bun-"));
+    const dir = tempDir("codemap-agents-mcp-bun-");
     try {
       seedBunInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
@@ -397,8 +392,8 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes all default project MCP files", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-all-"));
-    const fakeHome = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-home-"));
+    const dir = tempDir("codemap-agents-mcp-all-");
+    const fakeHome = tempDir("codemap-agents-mcp-home-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir, homeDir: fakeHome });
@@ -476,7 +471,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("is idempotent for Amazon Q dual MCP files on re-run", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-q-idem-"));
+    const dir = tempDir("codemap-agents-mcp-q-idem-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({
@@ -507,7 +502,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes project .vscode/mcp.json when vscode target selected", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-vs-"));
+    const dir = tempDir("codemap-agents-mcp-vs-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir, targets: ["vscode"] });
@@ -532,8 +527,8 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes project .cline/mcp.json when cline target selected", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-cl-"));
-    const fakeHome = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-cl-home-"));
+    const dir = tempDir("codemap-agents-mcp-cl-");
+    const fakeHome = tempDir("codemap-agents-mcp-cl-home-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({
@@ -551,8 +546,8 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes Windsurf global config only when windsurf target selected", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-ws-"));
-    const fakeHome = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-ws-home-"));
+    const dir = tempDir("codemap-agents-mcp-ws-");
+    const fakeHome = tempDir("codemap-agents-mcp-ws-home-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({
@@ -571,7 +566,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("writes Cursor and Claude project MCP files", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir });
@@ -603,7 +598,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("merges into existing .vscode/mcp.json without clobbering other servers", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-vs-merge-"));
+    const dir = tempDir("codemap-agents-mcp-vs-merge-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".vscode"), { recursive: true });
@@ -647,7 +642,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("is idempotent on vscode re-run", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-vs-idem-"));
+    const dir = tempDir("codemap-agents-mcp-vs-idem-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir, targets: ["vscode"] });
@@ -662,7 +657,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("upgrades stale vscode codemap entry without --root on re-run", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-vs-upgrade-"));
+    const dir = tempDir("codemap-agents-mcp-vs-upgrade-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".vscode"), { recursive: true });
@@ -702,7 +697,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("merges into existing .cursor/mcp.json without clobbering other servers", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".cursor"), { recursive: true });
@@ -734,7 +729,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("is idempotent on re-run", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
@@ -749,7 +744,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("leaves an entry equal to what codemap writes completely untouched", () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       const path = join(dir, "mcp.json");
       const original =
@@ -770,7 +765,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects invalid JSON without --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".cursor"), { recursive: true });
@@ -790,7 +785,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects non-object mcpServers without --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".cursor"), { recursive: true });
@@ -811,7 +806,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects invalid mcpServers shape even with --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       mkdirSync(join(dir, ".cursor"), { recursive: true });
       writeFileSync(
@@ -840,7 +835,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects invalid VS Code servers shape even with --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-vscode-"));
+    const dir = tempDir("codemap-agents-mcp-vscode-");
     try {
       mkdirSync(join(dir, ".vscode"), { recursive: true });
       writeFileSync(
@@ -869,7 +864,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects unparseable MCP JSON even with --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       mkdirSync(join(dir, ".cursor"), { recursive: true });
       writeFileSync(join(dir, ".cursor", "mcp.json"), "{ not json", "utf-8");
@@ -892,7 +887,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects unparseable Claude .mcp.json even with --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       writeFileSync(join(dir, ".mcp.json"), "{ not json", "utf-8");
       const lines = await captureLogLines(async () => {
@@ -911,7 +906,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects unparseable .claude/settings.json even with --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       mkdirSync(join(dir, ".claude"), { recursive: true });
       writeFileSync(
@@ -937,7 +932,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("coerces malformed permissions.allow with --force without dropping other keys", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".claude"), { recursive: true });
@@ -975,7 +970,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("merges Claude files without clobbering foreign servers or permissions", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       writeFileSync(
@@ -1030,7 +1025,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("rejects malformed permissions.allow without --force", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-"));
+    const dir = tempDir("codemap-agents-mcp-");
     try {
       seedInstalledCodemapProject(dir);
       mkdirSync(join(dir, ".claude"), { recursive: true });
@@ -1048,7 +1043,7 @@ describe("applyAgentsInitMcp", () => {
   });
 
   it("merges Amazon Q default.json without clobbering foreign keys", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-mcp-q-"));
+    const dir = tempDir("codemap-agents-mcp-q-");
     try {
       mkdirSync(join(dir, ".amazonq"), { recursive: true });
       writeFileSync(

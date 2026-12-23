@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { SCHEMA_VERSION } from "../db";
 import { isEphemeralMode } from "../runtime";
+import { isProcessAlive } from "./session-lifecycle";
 
 /**
  * Strip GIT_* env vars before spawning a git command.
@@ -377,7 +378,10 @@ function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
     if (name.startsWith(".tmp.")) {
       // Sweep orphan temp dirs older than 10 min — must be from crashed runs
       // because successful populates rename the dir away within seconds.
-      if (now - stat.mtimeMs > 10 * 60 * 1000) {
+      // A stopped run (Ctrl-C) skips `finally`: its pid in the name is dead.
+      const pid = Number(name.split(".")[3]);
+      const isStopped = Number.isInteger(pid) && !isProcessAlive(pid);
+      if (isStopped || now - stat.mtimeMs > 10 * 60 * 1000) {
         removeWorktree(path);
       }
       continue;
