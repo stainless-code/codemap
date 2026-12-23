@@ -368,7 +368,6 @@ const JSX_OPTIONS = [
   "jsx",
   "jsxFactory",
   "jsxFragmentFactory",
-  "jsxImportSource",
   "reactNamespace",
 ] as const;
 const OUTPUT_OPTIONS = ["outDir", "declarationDir"] as const;

@@ -58,8 +58,7 @@ export function createImportUses(db: CodemapDatabase, root: string) {
       pragma("jsxImportSource") !== undefined ||
       (runtime !== "classic" &&
         factory === undefined &&
-        (AUTOMATIC_JSX.has(options.jsx) ||
-          options.jsxImportSource !== undefined));
+        AUTOMATIC_JSX.has(options.jsx));
     if (isAutomatic) return new Set();
     const namespace = String(options.reactNamespace ?? "React");
     return new Set(

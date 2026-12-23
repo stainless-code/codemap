@@ -54,7 +54,7 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 
 ## Names that are kept
 
-- **`React` with classic JSX.** In a file with JSX, `React` (or the factory that `jsxFactory` or `@jsx` names) is kept unless the JSX is compiled the automatic way: a tsconfig with `jsx` set to `react-jsx`, `react-jsxdev` or `preserve`, `jsxImportSource`, or the matching pragma. A file without a tsconfig that says so keeps it. If your own build compiles `preserve` JSX the classic way, check `React` rows before you apply them.
+- **`React` with classic JSX.** In a file with JSX, `React` (or the factory that `jsxFactory` or `@jsx` names) is kept unless the JSX is compiled the automatic way: a tsconfig with `jsx` set to `react-jsx`, `react-jsxdev` or `preserve`, or the matching pragma. A file without a tsconfig that says so keeps it. If your own build compiles `preserve` JSX the classic way, check `React` rows before you apply them.
 - **`{@link Name}`.** TypeScript counts it as a use, so the name stays. It is in `unused_names` and `link_only_names`. When a statement has nothing else to remove, its row has no edit, and apply passes it by.
 
 ## False positives (review required)

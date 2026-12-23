@@ -212,6 +212,10 @@ export const C = () => <div />;
       "native/tsconfig.json": tsconfig("react-native"),
       "native/a.tsx": component,
       "unset/a.jsx": component,
+      "source/tsconfig.json": JSON.stringify({
+        compilerOptions: { jsx: "react", jsxImportSource: "react" },
+      }),
+      "source/a.tsx": component,
       "pragma/tsconfig.json": tsconfig("react-jsx"),
       "pragma/a.tsx": `/** @jsxRuntime classic */\n${component}`,
       "factory/tsconfig.json": tsconfig("react-jsx"),
@@ -227,6 +231,7 @@ export const C = () => <div />;
       "classic/a.tsx",
       "native/a.tsx",
       "unset/a.jsx",
+      "source/a.tsx",
       "pragma/a.tsx",
     ]) {
       expect([file, unused(file)]).toEqual([file, ["useState"]]);
