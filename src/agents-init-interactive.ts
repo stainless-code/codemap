@@ -14,14 +14,11 @@ import {
 import type { AgentsInitLinkMode } from "./agents-init";
 import { runAgentsInit, targetsNeedLinkMode } from "./agents-init";
 import type { AgentsInitTarget } from "./agents-init-targets";
-import { canInstallGitHooks } from "./application/git-hooks";
-import { watchDisabledReason } from "./application/watch-policy";
 import type { CodemapInvocationMode } from "./codemap-invocation";
 
 export interface RunAgentsInitInteractiveOptions {
   projectRoot: string;
   force: boolean;
-  gitHooks?: "install" | "uninstall";
   mcp?: boolean;
   mcpInvocation?: CodemapInvocationMode;
 }
@@ -161,24 +158,6 @@ export async function runAgentsInitInteractive(
     return false;
   }
 
-  let gitHooks = opts.gitHooks;
-  if (
-    gitHooks === undefined &&
-    canInstallGitHooks(opts.projectRoot) &&
-    watchDisabledReason(opts.projectRoot) !== null
-  ) {
-    const offerHooks = await confirm({
-      message:
-        "File watcher is unreliable here — install git hooks for background codemap sync after commit/merge/checkout?",
-      initialValue: true,
-    });
-    if (isCancel(offerHooks)) {
-      cancel("Cancelled.");
-      return false;
-    }
-    if (offerHooks) gitHooks = "install";
-  }
-
   let mcp = opts.mcp;
   if (mcp === undefined) {
     const offerMcp = await confirm({
@@ -198,7 +177,6 @@ export async function runAgentsInitInteractive(
     force: opts.force,
     targets,
     linkMode,
-    gitHooks,
     mcp,
     mcpInvocation: opts.mcpInvocation,
   });

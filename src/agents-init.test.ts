@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -26,18 +25,9 @@ import {
 } from "./agents-init";
 import { CODEMAP_MCP_PERMISSION_ALLOW } from "./agents-init-mcp";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
-import {
-  buildHookBlock,
-  isCodemapHookInstalled,
-} from "./application/git-hooks";
 import { installCleanGitEnv } from "./test/clean-git-env";
 
 installCleanGitEnv();
-
-function initGitRepo(dir: string): void {
-  const init = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
-  if (init.status !== 0) throw new Error(init.stderr);
-}
 
 describe("runAgentsInit", () => {
   it("copies templates into .agents/", async () => {
@@ -189,82 +179,6 @@ describe("runAgentsInit", () => {
     }
   });
 
-  it("runAgentsInit --git-hooks on existing .agents/ without --force installs hooks only", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      mkdirSync(join(dir, ".agents"), { recursive: true });
-      initGitRepo(dir);
-      writeFileSync(join(dir, ".agents", "USER.md"), "keep", "utf-8");
-      expect(
-        await runAgentsInit({ projectRoot: dir, gitHooks: "install" }),
-      ).toBe(true);
-      expect(readFileSync(join(dir, ".agents", "USER.md"), "utf-8")).toBe(
-        "keep",
-      );
-      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("runAgentsInit --git-hooks --mcp on existing .agents/ installs hooks and MCP", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      mkdirSync(join(dir, ".agents"), { recursive: true });
-      initGitRepo(dir);
-      writeFileSync(join(dir, ".agents", "USER.md"), "keep", "utf-8");
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          gitHooks: "install",
-          mcp: true,
-        }),
-      ).toBe(true);
-      expect(readFileSync(join(dir, ".agents", "USER.md"), "utf-8")).toBe(
-        "keep",
-      );
-      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
-      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
-      expect(existsSync(join(dir, ".mcp.json"))).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("runAgentsInit --git-hooks --targets cursor on existing .agents/ composes hooks and wiring", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      mkdirSync(join(dir, ".agents", "rules"), { recursive: true });
-      mkdirSync(join(dir, ".agents", "skills", "codemap"), {
-        recursive: true,
-      });
-      initGitRepo(dir);
-      writeFileSync(
-        join(dir, ".agents", "rules", "codemap.md"),
-        `${CODMAP_INIT_MANAGED}\n`,
-        "utf-8",
-      );
-      writeFileSync(
-        join(dir, ".agents", "skills", "codemap", "SKILL.md"),
-        `${CODMAP_INIT_MANAGED}\n`,
-        "utf-8",
-      );
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          gitHooks: "install",
-          targets: ["cursor"],
-        }),
-      ).toBe(true);
-      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
-      expect(existsSync(join(dir, ".cursor", "rules", "codemap.mdc"))).toBe(
-        true,
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("runAgentsInit --mcp --targets cursor on existing .agents/ composes MCP and wiring", async () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
     try {
@@ -294,34 +208,6 @@ describe("runAgentsInit", () => {
         true,
       );
       expect(existsSync(join(dir, ".mcp.json"))).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("runAgentsInit --no-git-hooks --mcp uninstalls hooks and writes MCP", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "codemap-agents-"));
-    try {
-      initGitRepo(dir);
-      writeFileSync(
-        join(dir, ".git", "hooks", "post-commit"),
-        `echo keep\n${buildHookBlock()}`,
-        "utf-8",
-      );
-      expect(
-        await runAgentsInit({
-          projectRoot: dir,
-          gitHooks: "uninstall",
-          mcp: true,
-        }),
-      ).toBe(true);
-      const hook = readFileSync(
-        join(dir, ".git", "hooks", "post-commit"),
-        "utf-8",
-      );
-      expect(hook).toContain("echo keep");
-      expect(hook).not.toContain("CODEMAP_HOOK_BEGIN");
-      expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
