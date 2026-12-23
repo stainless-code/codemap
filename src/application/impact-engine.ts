@@ -525,7 +525,9 @@ const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
     -- The signature of a destructured name has no 'const'.
     OR s.signature LIKE s.kind || ' %'
     OR (SELECT COUNT(*) FROM symbols o WHERE o.name = s.name
-          AND o.kind IN ('function', 'method', 'class')) != 1)
+          AND o.kind IN ('function', 'method', 'class')
+          -- An abstract method has no body to go on from.
+          AND NOT (o.kind = 'method' AND o.body_line_count IS NULL)) != 1)
   AND NOT EXISTS (
     SELECT 1 FROM imports i
     WHERE i.file_path = s.file_path

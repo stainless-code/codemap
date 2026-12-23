@@ -8,6 +8,8 @@ declared(name, file_path) AS NOT MATERIALIZED (
   SELECT s.name, s.file_path
   FROM symbols s
   WHERE s.kind IN ('function', 'class', 'method')
+    -- An abstract method has no body to go on from.
+    AND NOT (s.kind = 'method' AND s.body_line_count IS NULL)
     AND NOT (
       s.kind = 'method'
       AND EXISTS (

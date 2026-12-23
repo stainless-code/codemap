@@ -85,6 +85,26 @@ const neighbors = (command: "explore" | "node", name: string) =>
     .map((row) => `${row.edge} ${row.name}`);
 
 const FILES: Record<string, string> = {
+  "port.ts": [
+    "export abstract class Port {",
+    "  abstract transmit(): void;",
+    "}",
+    "export const ports: Port[] = [];",
+  ].join("\n"),
+  "cable.ts": [
+    'import { Port } from "./port";',
+    "export class Cable extends Port {",
+    "  transmit() { pulse(); }",
+    "}",
+    "function pulse() {}",
+  ].join("\n"),
+  "sender.ts": [
+    'import { ports } from "./port";',
+    "export function send() {",
+    "  const { transmit } = ports[0]!;",
+    "  transmit();",
+    "}",
+  ].join("\n"),
   "package.json": "{}",
   "base.ts": [
     "export abstract class Root {",
@@ -264,6 +284,14 @@ describe("trace, explore, node and find-symbol-references", () => {
       "leaf base.ts:17",
     ]);
     expect(trace("run", "save").path).toHaveLength(1);
+  });
+
+  it("an abstract method doesn't hide the only one with a body", () => {
+    expect(callees("send", "sender.ts", 2)).toEqual([
+      "1 calls transmit",
+      "2 calls pulse",
+    ]);
+    expect(trace("send", "pulse").path).toHaveLength(2);
   });
 
   it("explore and node name callers and callees", () => {
