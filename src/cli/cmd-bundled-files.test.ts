@@ -186,3 +186,64 @@ describe("bundled files and the watcher", () => {
     }
   }, 60_000);
 });
+
+const EDGES = [
+  "SELECT path FROM files ORDER BY path",
+  "SELECT file_path, source, resolved_path FROM imports ORDER BY 1, 2",
+  "SELECT file_path, source_text, resolved_path FROM dynamic_imports ORDER BY 1, 2",
+  "SELECT from_path, to_path, kind FROM dependencies ORDER BY 1, 2",
+];
+
+/** Everything after `--full` is compared with a second index built from scratch. */
+const edges = (...state: string[]) =>
+  EDGES.map((sql) => JSON.parse(codemap(...state, "query", "--json", sql)));
+
+describe.each([true, false])(
+  "an import of a left-out file, in Git: %p",
+  (inGit) => {
+    it("stays as in a full index through later runs", () => {
+      const commit = () => {
+        if (!inGit) return;
+        git("add", "-A");
+        git("commit", "-q", "-m", "c");
+      };
+      const rebuilt = () => {
+        const state = join(root, ".codemap-rebuilt");
+        rmSync(state, { recursive: true, force: true });
+        codemap("--state-dir", state, "--full");
+        return edges("--state-dir", state);
+      };
+      const importer = (value: number) =>
+        [
+          'import "./vendor.min.js";',
+          'import { wide } from "./wide.js";',
+          'export const later = () => import("./vendor.min.js");',
+          `export const used = [wide, ${value}];`,
+        ].join("\n");
+      if (inGit) git("init", "-q");
+      write(".gitignore", ".codemap*/\n");
+      write("app/main.js", importer(1));
+      write("app/vendor.min.js", "export const vendor = 1;\n");
+      write("app/wide.js", readable("wide"));
+      commit();
+      codemap("--full");
+
+      const steps: [string, () => void][] = [
+        ["edit the importer", () => write("app/main.js", importer(2))],
+        [
+          "edit the target",
+          () => write("app/vendor.min.js", "export const vendor = 2;\n"),
+        ],
+        ["minify a file", () => write("app/wide.js", minified("wide"))],
+        ["edit the importer again", () => write("app/main.js", importer(3))],
+        ["turn it back", () => write("app/wide.js", readable("wide"))],
+      ];
+      for (const [step, change] of steps) {
+        change();
+        commit();
+        codemap();
+        expect({ step, edges: edges() }).toEqual({ step, edges: rebuilt() });
+      }
+    }, 120_000);
+  },
+);

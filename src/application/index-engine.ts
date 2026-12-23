@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { isAbsolute, join, normalize, posix, sep } from "node:path";
 
@@ -724,13 +724,20 @@ function refreshUnchangedModuleEdges(
   removedPaths: string[],
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
-  { config: { root }, resolver }: IndexContext,
+  { config, resolver }: IndexContext,
 ): string[] {
+  const { root } = config;
   const changed = new Set<string>();
   for (const path of removedPaths) {
+    // An import of a file that is only left out still resolves to it.
+    const onDisk = existsSync(join(root, path)) && isBundledFile(config, path);
     for (const sql of [
-      "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
-      "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+      ...(onDisk
+        ? []
+        : [
+            "UPDATE imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+            "UPDATE dynamic_imports SET resolved_path = NULL WHERE resolved_path = ? RETURNING file_path",
+          ]),
       "DELETE FROM dependencies WHERE to_path = ? RETURNING from_path AS file_path",
     ]) {
       for (const row of db.query<{ file_path: string }>(sql).all(path)) {
