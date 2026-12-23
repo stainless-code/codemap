@@ -20,7 +20,11 @@ import {
 import { inspectIndex } from "./index-inspection";
 import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
-import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
+import {
+  readsChurn,
+  runScopedIndexQuery,
+  scopeCanBePartial,
+} from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { withinIndexWait, withOneIndexWait } from "./server-indexing";
 import type { IndexWait } from "./server-indexing";
@@ -41,6 +45,11 @@ export interface PreparedQueryOptions {
   noAutoIndex?: boolean | undefined;
   scope?: PreparedQueryScope | undefined;
   label?: string | undefined;
+  /**
+   * `false` lets a commit that changes no indexed file pass without a look at
+   * the Git history. Without it the SQL of `scope` decides.
+   */
+  readsChurn?: boolean | undefined;
 }
 
 function watcherHasWork(): boolean {
@@ -82,11 +91,14 @@ export function readPreparedQuery<T>(
  * {@link readPreparedQuery} for lookups (`show`, `impact`, `context`, …). They
  * trust a running watcher instead of checking the whole project themselves, and
  * say that the index is outdated when they may not refresh it.
+ *
+ * A lookup that reads `file_churn` has to say so with `needsChurn`.
  */
 export async function readFreshLookup<T>(
   label: string,
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
   scope?: PreparedQueryScope,
+  needsChurn = false,
 ): Promise<T> {
   const { autoIndex, databasePath } = getCodemapConfig();
   if (databasePath === ":memory:") return read(null);
@@ -98,17 +110,21 @@ export async function readFreshLookup<T>(
       });
       return withCompleteIndex(label, () => read(null));
     }
-    if (autoIndex) return readPreparedQuery(read, { label, scope });
+    if (autoIndex) {
+      return readPreparedQuery(read, { label, scope, readsChurn: needsChurn });
+    }
     return withCompleteIndex(label, async () =>
-      read(await readCheckedFreshness()),
+      read(await readCheckedFreshness(needsChurn)),
     );
   });
 }
 
-async function readCheckedFreshness(): Promise<IndexFreshness> {
+async function readCheckedFreshness(
+  needsChurn: boolean,
+): Promise<IndexFreshness> {
   const db = openReadonlyDb();
   try {
-    return await checkIndexFreshness(db, "answers");
+    return await checkIndexFreshness(db, "answers", needsChurn);
   } finally {
     closeDb(db, { readonly: true });
   }
@@ -118,8 +134,9 @@ async function readCheckedFreshness(): Promise<IndexFreshness> {
 export async function checkIndexFreshness(
   db: CodemapDatabase,
   results: string,
+  needsChurn = true,
 ): Promise<IndexFreshness> {
-  const { mode } = await inspectIndex(db, runtimeIndexContext());
+  const { mode } = await inspectIndex(db, runtimeIndexContext(), needsChurn);
   const wouldRefresh = mode !== undefined;
   const cheap = computeIndexFreshness(db);
   if (!wouldRefresh && !cheap.pending_sync) {
@@ -198,6 +215,7 @@ async function refreshAndRead<T>(
     if (scoped !== undefined) return await scoped.read;
   }
 
+  const needsChurn = opts.readsChurn ?? readsChurn(opts.scope ?? {});
   const started = performance.now();
   let watchDeadline: number | undefined;
   let refresh: IndexRefresh | null = null;
@@ -222,7 +240,7 @@ async function refreshAndRead<T>(
         // without nesting the index queue.
         if (readIndexCoverage(db).coverage === "partial")
           return { mode: "full" };
-        const check = await inspectIndex(db, context);
+        const check = await inspectIndex(db, context, needsChurn);
         wait.assertWaiting();
         return check;
       },

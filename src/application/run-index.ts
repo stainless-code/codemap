@@ -542,7 +542,12 @@ export function runCodemapIndexIfNeeded<T>(
             hasWritten = true;
             result = await runCodemapIndexBody(
               db,
-              { mode, quiet: true, snapshot: checked.snapshot },
+              {
+                mode,
+                quiet: true,
+                snapshot: checked.snapshot,
+                keepChurn: checked.skipChurn,
+              },
               context,
             );
             mode = undefined;
@@ -603,6 +608,8 @@ interface IndexBodyOptions extends RunIndexOptions {
   countRows?: boolean | undefined;
   /** Do not walk the Git history, unless the run becomes a full one. */
   skipChurn?: boolean | undefined;
+  /** The same, but only for a run that changes no file. */
+  keepChurn?: boolean | undefined;
   /** What the check before this run read, under the same lock. */
   snapshot?: IndexSnapshot | undefined;
   /** What a partial index covers after this run, unless it becomes a full one. */
@@ -914,12 +921,16 @@ async function refreshIndexTables(
   }
 
   const churnChanged = previous?.churn !== fingerprint.churn;
-  let churnCurrent = true;
+  let churn = fingerprint.churn;
   if (options.skipChurn === true && result.mode !== "full") {
-    churnCurrent = false;
+    churn = "";
+  } else if (options.keepChurn === true && churnMode === "idle" && previous) {
+    // The rows are right for the commit they were made for. A later run that
+    // needs them sees that commit and adds the ones after it.
+    churn = previous.churn;
   } else if (churnMode !== "idle" || churnChanged || previous === undefined) {
     phases?.enter("churn");
-    const churn = refreshFileChurn(db, {
+    const refresh = refreshFileChurn(db, {
       quiet,
       mode: churnChanged ? "full" : churnMode,
       // An earlier run left churn out, for files that this one doesn't know.
@@ -929,7 +940,8 @@ async function refreshIndexTables(
       since: config.churn.since,
       churnFile: config.churn.file,
     });
-    churnCurrent = churn.ok || (head === "" && config.churn.file === null);
+    const isCurrent = refresh.ok || (head === "" && config.churn.file === null);
+    if (!isCurrent) churn = "";
   }
   phases?.enter("stats");
   // Without a changed file the stored coverage still holds: another manifest or
@@ -958,10 +970,7 @@ async function refreshIndexTables(
       result.mode === "files" ||
       previous !== undefined
     ) {
-      persistIndexFingerprint(db, {
-        ...fingerprint,
-        churn: churnCurrent ? fingerprint.churn : "",
-      });
+      persistIndexFingerprint(db, { ...fingerprint, churn });
     }
     persistIndexSettings(db, config);
     persistClonesSettings(db, config, result.mode === "full");

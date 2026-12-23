@@ -19,6 +19,7 @@ import { readPreparedQuery } from "./application/query-freshness";
 import { assertAdHocSqlAllowed } from "./application/recipes-loader";
 import { runCodemapIndex } from "./application/run-index";
 import type { RunIndexOptions } from "./application/run-index";
+import { readsChurn } from "./application/scoped-index";
 import { gateArgsSchema, runPreparedGate } from "./application/tool-handlers";
 import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
@@ -224,7 +225,7 @@ export class Codemap {
         rows: this.query(sql),
         index_freshness: freshness ?? readCheapIndexFreshness(),
       }),
-      options?.noAutoIndex,
+      { noAutoIndex: options?.noAutoIndex, readsChurn: readsChurn({ sql }) },
     );
   }
 

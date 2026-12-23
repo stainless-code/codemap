@@ -38,6 +38,8 @@ export interface IndexSnapshot {
 /** The run that brings the index up to date; without `mode` it already is. */
 export interface IndexCheck {
   mode?: "full" | "incremental";
+  /** The run may leave `file_churn` behind: this answer doesn't read it. */
+  skipChurn?: boolean;
   snapshot?: IndexSnapshot;
 }
 
@@ -52,10 +54,16 @@ export async function needsFullRebuild(
   return inspectInputs(db, config, tree) === undefined;
 }
 
-/** Git runs beside the look at the files; each takes about half of a check. */
+/**
+ * Git runs beside the look at the files; each takes about half of a check.
+ *
+ * @param readsChurn - `false` for an answer that doesn't read `file_churn`. A
+ * commit of files that the index already knows changes nothing else.
+ */
 export async function inspectIndex(
   db: CodemapDatabase,
   context: IndexContext,
+  readsChurn = true,
 ): Promise<IndexCheck> {
   const listedAt = Date.now();
   const config = readUsableConfig(db, context);
@@ -67,7 +75,7 @@ export async function inspectIndex(
   } catch {
     // An index without its tables: the check below says what follows from it.
   }
-  return inspectChanges(db, config, listedAt, await tree, look);
+  return inspectChanges(db, config, listedAt, await tree, look, readsChurn);
 }
 
 /** Without a commit there may be no Git work tree, and a walk has to do. */
@@ -105,18 +113,15 @@ function inspectInputs(
 ) {
   const previous = readIndexFingerprint(db);
   const resolverInputs = computeResolverInputFingerprint(config, tree);
-  const current = computeIndexFingerprint(
-    config,
-    tree?.head ?? getCurrentCommit(config.root),
-    resolverInputs,
-  );
+  const head = tree?.head ?? getCurrentCommit(config.root);
+  const current = computeIndexFingerprint(config, head, resolverInputs);
   // Resolver inputs — the configured tsconfig, every file it `extends`, and
   // every in-root and ancestor package.json — live in `extraction`. Any refresh
   // re-syncs the module resolver from that same snapshot before resolving
   // imports, so the `resolved_path` values match the fingerprint that is
   // persisted.
   if (previous?.extraction !== current.extraction) return undefined;
-  return { previous, current, resolverInputs };
+  return { previous, current, resolverInputs, head };
 }
 
 function inspectChanges(
@@ -125,32 +130,34 @@ function inspectChanges(
   listedAt: number,
   tree: GitTree | undefined,
   look?: IndexedFilesLook,
+  readsChurn = true,
 ): IndexCheck {
   const inputs = inspectInputs(db, config, tree);
   if (inputs === undefined) return { mode: "full" };
-  const { previous, current, resolverInputs } = inputs;
+  const { previous, current, resolverInputs, head } = inputs;
 
   const changes = getChangedFiles(db, config, tree, look);
   if (changes === null) return { mode: "full" };
-  if (
+  const isBehind =
     haveFilesChanged(changes) ||
     isConfiguredAnew(db, config) ||
     previous.boundaries !== current.boundaries ||
-    previous.rules !== current.rules ||
-    previous.churn !== current.churn
-  ) {
-    return {
-      mode: "incremental",
-      snapshot: {
-        listedAt,
-        tree,
-        resolverInputs,
-        fingerprint: current,
-        changes,
-      },
-    };
-  }
-  return {};
+    previous.rules !== current.rules;
+  const isChurnBehind = previous.churn !== current.churn;
+  // The new commit is recorded, so that the next check need not ask for its diff.
+  const hasMoved = getMeta(db, "last_indexed_commit") !== head;
+  if (!isBehind && !(isChurnBehind && (readsChurn || hasMoved))) return {};
+  return {
+    mode: "incremental",
+    skipChurn: !readsChurn,
+    snapshot: {
+      listedAt,
+      tree,
+      resolverInputs,
+      fingerprint: current,
+      changes,
+    },
+  };
 }
 
 function haveFilesChanged({ changed, deleted }: ChangedFiles): boolean {

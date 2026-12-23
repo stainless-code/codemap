@@ -289,12 +289,13 @@ describe("getChangedFiles", () => {
 
 describe.skipIf(process.platform === "win32")("codemap query", () => {
   /** Paths `query` answers with, and the Git commands it ran for that. */
-  function query(root = repo) {
+  const indexTs = join(import.meta.dir, "..", "index.ts");
+
+  function query(root = repo, sql = "SELECT path FROM files") {
     const log = join(repo, "git.log");
     writeFileSync(log, "");
-    const indexTs = join(import.meta.dir, "..", "index.ts");
     const result = Bun.spawnSync(
-      [process.execPath, indexTs, "query", "--json", "SELECT path FROM files"],
+      [process.execPath, indexTs, "query", "--json", sql],
       {
         cwd: root,
         env: {
@@ -408,6 +409,47 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     for (const name of ["ls-files", "status", "merge-base", "diff"]) {
       expect([name, timesRun(afterCommit, name)]).toEqual([name, 1]);
     }
+  }, 60_000);
+
+  test("reads the history after a commit only for an answer about it", () => {
+    write("a.ts");
+    wrapGit(`case "$*" in *" log "*) echo log >> '${repo}/git.log';; esac`);
+    commit();
+    query();
+    const editAndCommit = (times: string) => {
+      writeFileSync(join(repo, "a.ts"), `export const times = ${times};`);
+      query();
+      commit();
+    };
+
+    editAndCommit("2");
+    const afterCommit = query();
+    expect(afterCommit.indexed).toBe("incremental");
+    expect(afterCommit.commands).not.toContain("log");
+    expect(query().commands).toEqual(fast);
+
+    const churn =
+      "SELECT file_path || ' ' || commit_count AS path FROM file_churn";
+    const history = query(repo, churn);
+    expect(history.commands).toContain("log");
+    expect(history.paths).toContain("a.ts 2");
+    expect(query(repo, churn).commands).toEqual(fast);
+
+    editAndCommit("3");
+    query();
+    write("b.ts");
+    query();
+    expect(query(repo, churn)).toMatchObject({
+      paths: expect.arrayContaining(["a.ts 3"]),
+      commands: fast,
+    });
+
+    editAndCommit("4");
+    Bun.spawnSync([process.execPath, indexTs, "context"], { cwd: repo });
+    expect(query(repo, churn)).toMatchObject({
+      paths: expect.arrayContaining(["a.ts 4"]),
+      commands: fast,
+    });
   }, 60_000);
 
   test("works in a folder whose name has a line break", () => {
