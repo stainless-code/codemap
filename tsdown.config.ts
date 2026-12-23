@@ -3,18 +3,19 @@ import { defineConfig } from "tsdown";
 const outDir = "dist";
 
 export default defineConfig({
-  entry: [
-    "src/index.ts",
-    "src/index-child.ts",
-    "src/memory-sampler-worker.ts",
-    "src/parse-worker-node.ts",
-    "src/parse-worker.ts",
-  ],
+  entry: {
+    index: "src/cli-entry.ts",
+    library: "src/index.ts",
+    "index-child": "src/index-child.ts",
+    "memory-sampler-worker": "src/memory-sampler-worker.ts",
+    "parse-worker-node": "src/parse-worker-node.ts",
+    "parse-worker": "src/parse-worker.ts",
+  },
   outDir,
   format: "esm",
   platform: "node",
   dts: true,
-  /** CLI `codemap` runs `dist/index.mjs`; shebang only on the main chunk (not workers). */
+  /** CLI `codemap` runs `dist/index.mjs`; shebang only there. */
   banner: ({ fileName }) =>
     fileName === "index.mjs" ? { js: "#!/usr/bin/env node\n" } : undefined,
   deps: {

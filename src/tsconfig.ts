@@ -1,9 +1,10 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { ResolverFactory } from "oxc-resolver";
+import type { ResolverFactory } from "oxc-resolver";
 
 import { NEAREST_TSCONFIG } from "./constants";
+import { oxcResolver } from "./lazy-packages";
 
 /** The effective `paths` and `baseUrl` of one tsconfig, as absolute paths. */
 interface PathMapping {
@@ -73,7 +74,7 @@ export function createTsconfigReader(setting: string | null) {
     }
     const key = `${directory}\0${specifier}`;
     if (!packageBases.has(key)) {
-      packageResolver ??= new ResolverFactory({
+      packageResolver ??= new (oxcResolver().ResolverFactory)({
         extensions: [".json"],
         mainFields: ["tsconfig"],
         mainFiles: ["tsconfig.json"],

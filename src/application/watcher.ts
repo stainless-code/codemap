@@ -2,12 +2,12 @@ import { lstatSync, unwatchFile, watchFile } from "node:fs";
 import type { Stats } from "node:fs";
 import { extname, join, posix, relative, resolve, sep } from "node:path";
 
-import chokidar from "chokidar";
 import type { FSWatcher } from "chokidar";
 
 import { DEFAULT_INCLUDE_PATTERNS } from "../config";
 import { closeDb, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
+import { chokidar } from "../lazy-packages";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
 import { createBusyPaths } from "./busy-paths";
 import { findOuterIgnoreFiles, includeExtensionMatcher } from "./git-tree";
@@ -714,7 +714,7 @@ function createChokidarBackend(
   const busyPaths = createBusyPaths();
   return {
     start({ root, onEvent, onError }) {
-      watcher = chokidar.watch(root, {
+      watcher = chokidar().watch(root, {
         ignoreInitial: true,
         atomic: true,
         // See chokidar docs § Persistence — `awaitWriteFinish: true`

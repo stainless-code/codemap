@@ -5,7 +5,7 @@ How **@stainless-code/codemap** is built and published. **Doc index:** [README.m
 ## Build & publish surface
 
 - **`bun run build`** → **tsdown** (`tsdown.config.ts`) → **`dist/`** (main **`index.mjs`**, lazy CLI chunks from **`src/cli/main.ts`**, workers, shared chunks) + types. **`prepublishOnly`** runs **`check`** (build, format, lint, tests, typecheck, golden queries, agent-eval harness smoke).
-- **`package.json`**: **`bin`** and **`exports`** → **`./dist/index.mjs`**; **`files`**: **`CHANGELOG.md`**, **`dist/`**, **`templates/`** — no `src/` on npm.
+- **`package.json`**: **`bin`** → **`./dist/index.mjs`**, the command; **`exports`** → **`./dist/library.mjs`**, the API; **`files`**: **`CHANGELOG.md`**, **`dist/`**, **`templates/`** — no `src/` on npm.
 
 The `templates/` directory ships three subtrees — two parallel agent trees plus bundled recipes:
 
@@ -17,7 +17,7 @@ The `templates/` directory ships three subtrees — two parallel agent trees plu
 
 Published tarballs match **`package.json` `files`**: **`CHANGELOG.md`**, **`dist/`**, **`templates/`** (no `src/`). **`bun run pack`**, then point the consumer at **`file:…/stainless-code-codemap-*.tgz`**, or use **`file:/path/to/repo`** after build, or **`bun link`**. If **`better-sqlite3`** fails in the consumer, **`npm rebuild better-sqlite3`** (native addon must match that Node).
 
-**Engines** (`package.json`): **Node** `>=22.14.0` (**`better-sqlite3` 13** segfaults on Node 22.12/22.13, so codemap needs 22.14+ even though **`oxc-parser`**'s floor is 22.12). **Bun** `>=1.0.31`. **Native bindings:** `better-sqlite3`, `lightningcss`, `oxc-parser`, `oxc-resolver` (NAPI); **`tinyglobby`** and **`zod`** are JS-only. **`zod`** validates `<state-dir>/config.{ts,js,json}` at runtime (**`codemapUserConfigSchema`** in **`src/config.ts`**); see [architecture.md § User config](./architecture.md#user-config).
+**Engines** (`package.json`): **Node** `>=22.14.0` (**`better-sqlite3` 13** segfaults on Node 22.12/22.13, so codemap needs 22.14+ even though **`oxc-parser`**'s floor is 22.12). **Bun** `>=1.0.31`. **Native bindings:** `better-sqlite3`, `lightningcss`, `oxc-parser`, `oxc-resolver` (NAPI); **`tinyglobby`** and **`zod`** are JS-only. **`zod`** validates `<state-dir>/config.{ts,js,json}` at runtime (**`codemapUserConfigSchema`** in **`src/config-schema.ts`**); see [architecture.md § User config](./architecture.md#user-config).
 
 ## Node vs Bun
 

@@ -1,11 +1,12 @@
 import { extname, join } from "node:path";
 
-import { ResolverFactory } from "oxc-resolver";
+import type { ResolverFactory } from "oxc-resolver";
 
 import { NEAREST_TSCONFIG } from "./constants";
 import type { ImportKind, ImportRow, DependencyRow } from "./db";
 import { createDiskSpelling } from "./disk-spelling";
 import type { DiskSpelling } from "./disk-spelling";
+import { oxcResolver } from "./lazy-packages";
 import {
   createOwnPackages,
   isDeclarationFile,
@@ -248,7 +249,7 @@ export function createModuleResolver(
         const options = resolverOptions(kind, importKind, tsconfig, conditions);
         if (modules !== undefined) options.modules = modules;
         if (onlyDeclarations) Object.assign(options, DECLARATION_OPTIONS);
-        factory = new ResolverFactory(options);
+        factory = new (oxcResolver().ResolverFactory)(options);
         factories.set(key, factory);
       }
       try {

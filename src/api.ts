@@ -24,7 +24,8 @@ import { gateArgsSchema, runPreparedGate } from "./application/tool-handlers";
 import type { GateArgs } from "./application/tool-handlers";
 import type { IndexResult } from "./application/types";
 import { loadUserConfig, resolveCodemapConfig } from "./config";
-import type { CodemapUserConfig } from "./config";
+import { parseCodemapUserConfig } from "./config-schema";
+import type { CodemapUserConfig } from "./config-schema";
 import { closeDb, EPHEMERAL_NO_AUTO_INDEX_MESSAGE, openDb } from "./db";
 import { configureResolver } from "./resolver";
 import {
@@ -112,10 +113,7 @@ export async function createCodemap(
         : process.cwd();
 
   const loaded = await loadUserConfig(root, options.configFile);
-  const merged: CodemapUserConfig = {
-    ...loaded,
-    ...options.config,
-  };
+  const merged = parseCodemapUserConfig({ ...loaded, ...options.config });
   // The mode guards (leave ephemeral, enter ephemeral, one root per process)
   // live in `initCodemap` so the CLI / MCP / HTTP boot path gets them too.
   const nextConfig = resolveCodemapConfig(root, merged, {
