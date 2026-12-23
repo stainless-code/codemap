@@ -26,7 +26,9 @@ function codemap(...args: string[]) {
     stdout: "pipe",
     stderr: "pipe",
   });
-  if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
+  if (proc.exitCode !== 0) {
+    throw new Error(`${proc.stdout.toString()}${proc.stderr.toString()}`);
+  }
   return { out: proc.stdout.toString(), err: proc.stderr.toString() };
 }
 
@@ -199,8 +201,15 @@ describe("package-usage", () => {
 
 describe("a recipe without a file column", () => {
   it("answers with --changed-since too", () => {
-    const git = (...args: string[]) =>
-      Bun.spawnSync(["git", ...args], { cwd: root, env: fixtureGitEnv() });
+    // CI machines have no Git identity.
+    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    const git = (...args: string[]) => {
+      const { exitCode, stderr } = Bun.spawnSync(
+        ["git", ...identity, "-c", "commit.gpgsign=false", ...args],
+        { cwd: root, env: fixtureGitEnv() },
+      );
+      if (exitCode !== 0) throw new Error(stderr.toString());
+    };
     git("init", "-q");
     git("add", ".");
     git("commit", "-qm", "start");
