@@ -9,7 +9,7 @@ import type { CodemapDatabase, BindValues } from "./sqlite-db";
  *  after a rebuild-forcing DDL change, or when the same files now give other
  *  rows (NOT for additive tables/columns).
  *  See `docs/architecture.md` § Schema Versioning. */
-export const SCHEMA_VERSION = 42;
+export const SCHEMA_VERSION = 43;
 
 /** Moat-A: default call-graph surfaces exclude callback-synthesis edges. */
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";

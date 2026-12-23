@@ -1906,6 +1906,11 @@ export function createGonePathMatcher(
       }
       return { candidates: [joined], explained: true };
     }
+    const conditions = new Set([
+      "node",
+      ...(kind === "both" ? ["import", "require"] : [kind]),
+      ...tsconfigs.conditionsFor(resolve(resolvedRoot, importer)),
+    ]);
     const relativeTo = (paths: string[]): string[] =>
       paths.map(relOf).filter((path) => path !== "");
     const mapped = tsconfigs
@@ -1917,7 +1922,7 @@ export function createGonePathMatcher(
     if (specifier.startsWith("#")) {
       const pkg = nearestPackage(importerDirAbs);
       if (pkg?.imports !== undefined) {
-        const targets = matchPatternMap(pkg.imports, specifier, kind);
+        const targets = matchPatternMap(pkg.imports, specifier, conditions);
         if (targets.length > 0) {
           return {
             candidates: targets.map((target) =>
@@ -1941,7 +1946,7 @@ export function createGonePathMatcher(
       const candidates = [
         rest === "" ? pkg.dirRel : posix.join(pkg.dirRel, rest),
       ];
-      const exported = workspaceExportTarget(pkg, rest, kind);
+      const exported = workspaceExportTarget(pkg, rest, conditions);
       for (const target of exported) {
         candidates.push(posix.join(pkg.dirRel, target.replace(/^\.\//u, "")));
       }
@@ -2023,30 +2028,23 @@ interface WorkspacePackage {
 }
 
 /**
- * Targets a condition map selects, in declared order: `node` and the row's
- * `import`/`require` kind first, `default` only when neither is present.
- * Every selected target is returned — for matching, a superset is safe.
+ * Every target that a condition map can select for `conditions` or `default`.
+ * Which one it is depends on their order and on the files that exist; for
+ * matching, a superset is safe.
  */
-function conditionTargets(value: unknown, kind: SpecifierKind): string[] {
+function conditionTargets(
+  value: unknown,
+  conditions: ReadonlySet<string>,
+): string[] {
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) {
-    return value.flatMap((entry) => conditionTargets(entry, kind));
+    return value.flatMap((entry) => conditionTargets(entry, conditions));
   }
   if (typeof value === "object" && value !== null) {
     const record = value as Record<string, unknown>;
-    const accepted = (key: string): boolean =>
-      key === "node" ||
-      (kind === "both" ? key === "import" || key === "require" : key === kind);
-    const out: string[] = [];
-    for (const key of Object.keys(record)) {
-      if (key !== "default" && accepted(key)) {
-        out.push(...conditionTargets(record[key], kind));
-      }
-    }
-    if (out.length === 0 && "default" in record) {
-      out.push(...conditionTargets(record.default, kind));
-    }
-    return out;
+    return Object.keys(record)
+      .filter((key) => key === "default" || conditions.has(key))
+      .flatMap((key) => conditionTargets(record[key], conditions));
   }
   return [];
 }
@@ -2066,7 +2064,7 @@ function packageBaseName(specifier: string): string {
 function matchPatternMap(
   map: Record<string, unknown>,
   specifier: string,
-  kind: SpecifierKind,
+  conditions: ReadonlySet<string>,
 ): string[] {
   let best:
     | { capture: string; prefixLength: number; target: unknown }
@@ -2074,7 +2072,7 @@ function matchPatternMap(
   for (const [pattern, target] of Object.entries(map)) {
     const star = pattern.indexOf("*");
     if (star === -1) {
-      if (pattern === specifier) return conditionTargets(target, kind);
+      if (pattern === specifier) return conditionTargets(target, conditions);
       continue;
     }
     const prefix = pattern.slice(0, star);
@@ -2092,7 +2090,7 @@ function matchPatternMap(
     }
   }
   if (best === undefined) return [];
-  return conditionTargets(best.target, kind).map((target) =>
+  return conditionTargets(best.target, conditions).map((target) =>
     target.replace("*", best.capture),
   );
 }
@@ -2101,22 +2099,22 @@ function matchPatternMap(
 function workspaceExportTarget(
   pkg: WorkspacePackage,
   rest: string,
-  kind: SpecifierKind,
+  conditions: ReadonlySet<string>,
 ): string[] {
   const exp = pkg.exports;
   if (typeof exp === "string") return rest === "" ? [exp] : [];
   if (Array.isArray(exp)) {
-    return rest === "" ? conditionTargets(exp, kind) : [];
+    return rest === "" ? conditionTargets(exp, conditions) : [];
   }
   if (typeof exp !== "object" || exp === null) return [];
   const record = exp as Record<string, unknown>;
   const keys = Object.keys(record);
   if (!keys.some((key) => key.startsWith("."))) {
     // Top-level condition map: it is the "." target.
-    return rest === "" ? conditionTargets(record, kind) : [];
+    return rest === "" ? conditionTargets(record, conditions) : [];
   }
   const key = rest === "" ? "." : `./${rest}`;
-  if (key in record) return conditionTargets(record[key], kind);
+  if (key in record) return conditionTargets(record[key], conditions);
   let best:
     | { capture: string; prefixLength: number; target: unknown }
     | undefined;
@@ -2135,7 +2133,7 @@ function workspaceExportTarget(
     }
   }
   if (best === undefined) return [];
-  return conditionTargets(best.target, kind).map((target) =>
+  return conditionTargets(best.target, conditions).map((target) =>
     target.replace("*", best.capture),
   );
 }
@@ -2250,7 +2248,7 @@ function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   );
 }
 
-/** Resolution memo keyed by import kind, importer kind, importer directory, and specifier. */
+/** Resolution memo for the importers of one directory that resolve alike. */
 export class ResolutionCache {
   private readonly cache = new Map<string, string | null>();
 
@@ -2263,7 +2261,14 @@ export class ResolutionCache {
     // `extensionAlias` is chosen from the importer's own extension
     // (`src/resolver.ts`), so a `.ts` and a `.js` importer in one directory
     // resolving the same specifier can land on different files.
-    const key = `${kind}\u0000${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
+    // Two of them can also belong to tsconfigs with other `customConditions`.
+    const key = [
+      kind,
+      importerKind(absoluteImporter),
+      dirname(absoluteImporter),
+      specifier,
+      ...resolver.conditionsFor(absoluteImporter),
+    ].join("\u0000");
     const cached = this.cache.get(key);
     if (cached !== undefined) return cached;
     const resolved = resolver.resolveModuleSpecifier(
