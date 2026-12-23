@@ -920,15 +920,18 @@ code_files AS MATERIALIZED (
     WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
   )
 ),
+package_folders AS MATERIALIZED (
+  SELECT substr(path, 1, length(path) - length('package.json')) AS dir
+  FROM files
+  WHERE path = 'package.json' OR path GLOB '*/package.json'
+),
 next_apps AS MATERIALIZED (
   SELECT DISTINCT COALESCE(
     (
-      SELECT substr(m.path, 1, length(m.path) - length('package.json'))
-      FROM files m
-      WHERE (m.path = 'package.json' OR m.path GLOB '*/package.json')
-        AND substr(i.file_path, 1, length(m.path) - length('package.json'))
-          = substr(m.path, 1, length(m.path) - length('package.json'))
-      ORDER BY length(m.path) DESC
+      SELECT m.dir
+      FROM package_folders m
+      WHERE substr(i.file_path, 1, length(m.dir)) = m.dir
+      ORDER BY length(m.dir) DESC
       LIMIT 1
     ),
     ''
@@ -967,7 +970,10 @@ entry_files AS MATERIALIZED (
   UNION
   SELECT f.path
   FROM framework_roots fr
-  JOIN code_files f ON substr(f.path, 1, length(fr.folder)) = fr.folder
+  -- The paths in a folder sort between "folder/" and "folder0".
+  CROSS JOIN files p
+    ON p.path > fr.folder AND p.path < rtrim(fr.folder, '/') || '0'
+  CROSS JOIN code_files f ON f.path = p.path
   WHERE fr.stems IS NULL
     OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
 )

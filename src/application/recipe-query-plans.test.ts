@@ -85,3 +85,14 @@ it("deprecated-symbols looks up unresolved imports by name", () => {
     );
   });
 });
+
+it.each(["unimported-exports", "untested-and-dead"])(
+  "%s looks up the files of a framework folder by path",
+  (recipe) => {
+    withSchema((db) => {
+      expect(tableAccess(db, recipe, 2, "p")).toContain(
+        "SEARCH p USING COVERING INDEX sqlite_autoindex_files_1 (path>? AND path<?)",
+      );
+    });
+  },
+);

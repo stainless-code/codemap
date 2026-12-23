@@ -12,6 +12,9 @@ lazily_loaded AS (
   JOIN re_export_chains r ON r.from_file = d.resolved_path
   JOIN symbols s ON s.file_path = r.to_file
    AND (s.name = r.to_name OR (s.is_default_export = 1 AND r.to_name = 'default'))
+),
+entry_files AS MATERIALIZED (
+  SELECT path FROM framework_entry_files
 )
 SELECT
   s.name,
@@ -19,11 +22,11 @@ SELECT
   s.line_start,
   COALESCE(c.coverage_pct, 0) AS coverage_pct,
   CASE
-    WHEN s.file_path IN (SELECT path FROM framework_entry_files) THEN 'low'
+    WHEN s.file_path IN (SELECT path FROM entry_files) THEN 'low'
     WHEN c.coverage_pct = 0 THEN 'high'
     ELSE 'medium'
   END AS confidence,
-  s.file_path IN (SELECT path FROM framework_entry_files) AS is_entry_file
+  s.file_path IN (SELECT path FROM entry_files) AS is_entry_file
 FROM symbols s
 CROSS JOIN params p
 LEFT JOIN coverage c
