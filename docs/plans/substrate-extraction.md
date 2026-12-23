@@ -195,7 +195,7 @@ Each tier is one tracer-bullet PR: parser visitor change + schema migration + 1-
 
 **Shipped:** `calls.{line_start,column_*,args_count,is_method_call,is_constructor_call,is_optional_chain}`; `exports` position columns + `is_re_export`; `symbols`/`markers` column anchors; `import_specifiers` child table (`import_id` nullable for side-effect rows).
 
-**Flagship recipes:** `find-call-sites`, `find-export-sites`, `find-symbol-definitions`, `find-import-sites`.
+**Flagship recipes:** `find-call-sites`, `find-export-sites`, `find-import-sites`.
 
 ### Tier 2 — `references` + `scopes` + `bindings` — **SHIPPED 2026-05-15**
 
