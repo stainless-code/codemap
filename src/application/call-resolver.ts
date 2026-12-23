@@ -228,9 +228,12 @@ function requireTarget(
   const bound = moduleNames.get(`${filePath}\0${name}`);
   if (!bound) return undefined;
   if (binding.resolved_symbol_id == null) {
-    // `import =` declares no symbol, so nothing else may answer for the name.
-    return binding.resolution_kind === "unresolved"
-      ? bound[0]?.target
+    // `import =` declares no symbol, so nothing else may answer for the name,
+    // and two of them in one file can't be told apart.
+    const [first, ...others] = bound;
+    return binding.resolution_kind === "unresolved" &&
+      others.every(({ target }) => target === first?.target)
+      ? first?.target
       : undefined;
   }
   const declaration = ctx.symbolsById(binding.resolved_symbol_id);
