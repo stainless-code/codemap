@@ -11,6 +11,7 @@ installCodemapTestTeardown();
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb, reconcileBoundaryRules } from "../db";
 import { initCodemap } from "../runtime";
+import { getQueryRecipeSql } from "./query-recipes";
 import { runCodemapIndex } from "./run-index";
 
 let projectRoot: string;
@@ -158,15 +159,15 @@ describe("boundary_rules — schema + reconciler", () => {
     }
   });
 
-  it("boundary-violations recipe joins dependencies × boundary_rules via GLOB", () => {
+  it("rule-violations recipe matches the resolved target of an import via GLOB", () => {
     const db = openDb();
     try {
-      // Minimal fixture: two files + one violating edge + one allowed edge.
+      // Minimal fixture: two files + one violating import + one allowed import.
       db.run(
         "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES ('src/ui/button.ts', 'h1', 1, 1, 'typescript', 1, 1), ('src/server/db.ts', 'h2', 1, 1, 'typescript', 1, 1), ('src/shared/util.ts', 'h3', 1, 1, 'typescript', 1, 1)",
       );
       db.run(
-        "INSERT INTO dependencies (from_path, to_path) VALUES ('src/ui/button.ts', 'src/server/db.ts'), ('src/ui/button.ts', 'src/shared/util.ts')",
+        "INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number) VALUES ('src/ui/button.ts', '../server/db', 'src/server/db.ts', '[]', 0, 4), ('src/ui/button.ts', '../shared/util', 'src/shared/util.ts', '[]', 0, 5)",
       );
       reconcileBoundaryRules(db, [
         {
@@ -179,25 +180,17 @@ describe("boundary_rules — schema + reconciler", () => {
       const rows = db
         .query<{
           file_path: string;
-          to_path: string;
+          line: number;
+          matched_value: string;
           rule_name: string;
-        }>(
-          `SELECT
-             d.from_path AS file_path,
-             d.to_path,
-             b.name AS rule_name
-           FROM dependencies d
-           JOIN boundary_rules b
-             ON b.action = 'deny'
-            AND d.from_path GLOB b.from_glob
-            AND d.to_path GLOB b.to_glob
-           ORDER BY d.from_path, d.to_path`,
-        )
-        .all();
-      expect(rows).toEqual([
+        }>(getQueryRecipeSql("rule-violations")!)
+        .all("boundary");
+      expect(rows).toHaveLength(1);
+      expect(rows).toMatchObject([
         {
           file_path: "src/ui/button.ts",
-          to_path: "src/server/db.ts",
+          line: 4,
+          matched_value: "src/server/db.ts",
           rule_name: "ui-cant-touch-server",
         },
       ]);

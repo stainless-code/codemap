@@ -73,7 +73,7 @@ function parityPayload(): {
     },
     { id: "recipe-circular-imports", recipe: "circular-imports" },
     { id: "recipe-duplicates", recipe: "duplicates" },
-    { id: "recipe-boundary-violations", recipe: "boundary-violations" },
+    { id: "recipe-rule-violations", recipe: "rule-violations" },
     {
       id: "recipe-find-symbol-definitions",
       recipe: "find-symbol-definitions",

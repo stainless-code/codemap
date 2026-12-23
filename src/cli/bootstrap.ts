@@ -22,7 +22,7 @@ Query:
 Outcome aliases (thin wrappers around \`query --recipe <id>\`; pass-through flags):
   codemap dead-code         # query --recipe untested-and-dead
   codemap deprecated        # query --recipe deprecated-symbols
-  codemap boundaries        # query --recipe boundary-violations
+  codemap boundaries        # query --recipe rule-violations --params kind=boundary
   codemap hotspots          # query --recipe fan-in
   codemap coverage-gaps     # query --recipe worst-covered-exports
 

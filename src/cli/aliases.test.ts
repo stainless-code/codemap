@@ -14,7 +14,7 @@ describe("OUTCOME_ALIASES", () => {
 
   it("every aliased recipe id exists in the bundled catalog", () => {
     const catalog = new Set(listQueryRecipeCatalog().map((r) => r.id));
-    for (const recipeId of Object.values(OUTCOME_ALIASES)) {
+    for (const [recipeId] of Object.values(OUTCOME_ALIASES)) {
       expect(catalog.has(recipeId)).toBe(true);
     }
   });
@@ -70,7 +70,9 @@ describe("resolveOutcomeAlias", () => {
     ).toEqual([
       "query",
       "--recipe",
-      "boundary-violations",
+      "rule-violations",
+      "--params",
+      "kind=boundary",
       "--ci",
       "--changed-since",
       "origin/main",

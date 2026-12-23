@@ -626,13 +626,14 @@
       "recipe": "unused-type-members"
     },
     {
-      "id": "boundary-violations",
+      "id": "rule-violations-boundary",
       "prompt": "Config-driven architecture boundary violations (ui-no-api)",
-      "recipe": "boundary-violations"
+      "recipe": "rule-violations",
+      "params": { "kind": "boundary" }
     },
     {
       "id": "rule-violations",
-      "prompt": "Config-driven banned imports and calls (rule pack)",
+      "prompt": "Config-driven boundaries, banned imports and banned calls",
       "recipe": "rule-violations"
     },
     {

@@ -189,11 +189,11 @@ export interface BuildContextEnvelopeOpts {
 /** Static codemap CLI/MCP routing rows for `codebase_map.cli_entry_hints`. */
 export function buildCliEntryHints(): ContextCliEntryHint[] {
   const hints: ContextCliEntryHint[] = [];
-  for (const [alias, recipeId] of Object.entries(OUTCOME_ALIASES)) {
+  for (const [alias, recipeArgs] of Object.entries(OUTCOME_ALIASES)) {
     hints.push({
       surface: "cli",
       id: alias,
-      maps_to: `query --recipe ${recipeId}`,
+      maps_to: `query --recipe ${recipeArgs.join(" ")}`,
     });
   }
   const mcpNotes: Partial<

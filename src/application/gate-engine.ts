@@ -25,6 +25,7 @@ import { findMissingData } from "./missing-data";
 import { formatGateAnnotations, formatGateSarif } from "./output-formatters";
 import { renderGateComment } from "./pr-comment-engine";
 import { attachActions } from "./query-engine";
+import type { QueryBindValue } from "./query-engine";
 import {
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
@@ -124,7 +125,7 @@ function evaluateGate(
     throw new Error(`Gate "${name}" recipe: unknown recipe "${recipe}".`);
 
   const source = recipe === undefined ? "sql" : "recipe";
-  let bindValues;
+  let bindValues: QueryBindValue[] | undefined;
   let signalParams: Record<string, string> = {};
   let signalIdentity: readonly string[] | undefined;
   if (recipe === undefined) {
@@ -173,9 +174,11 @@ function evaluateGate(
         invalid: boolean;
         rows: unknown[];
       } => {
-        const missing = findMissingData(db, sql, recipe).find(
-          ({ isBlind }) => isBlind,
-        );
+        const missing = findMissingData(db, {
+          sql,
+          recipeId: recipe,
+          bindValues: bindValues ?? [],
+        }).find(({ isBlind }) => isBlind);
         if (missing !== undefined) throw new Error(missing.message);
         let selected: unknown[] = found;
         if (baseRows !== undefined) {

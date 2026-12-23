@@ -44,7 +44,7 @@ export function readAnswerNotices(
 ): AnswerNotices {
   const db = openReadonlyDb();
   try {
-    const missing = findMissingData(db, sql, recipeId);
+    const missing = findMissingData(db, { sql, recipeId, bindValues });
     const notices = missing.map(({ message }) => message);
     if (recipeId !== undefined && DEAD_CODE_RECIPES.has(recipeId)) {
       notices.push(

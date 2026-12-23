@@ -807,8 +807,8 @@ export function createTables(db: CodemapDatabase) {
     -- Config-derived: reconcileBoundaryRules clears and re-fills from
     -- .codemap/config boundaries on every index pass. Dropped on --full
     -- like the other index tables (unlike query_baselines / coverage /
-    -- file_churn_ingest which are user data and persist). Joined against
-    -- dependencies by the bundled boundary-violations recipe.
+    -- file_churn_ingest which are user data and persist). Joined by the
+    -- bundled rule-violations recipe.
     CREATE TABLE IF NOT EXISTS boundary_rules (
       name      TEXT PRIMARY KEY,
       from_glob TEXT NOT NULL,

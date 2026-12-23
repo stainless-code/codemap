@@ -22,8 +22,8 @@ search:
 ```bash
 codemap query --recipe deprecated-symbols --format sarif
 codemap query --recipe deprecated-symbols --ci
-codemap query --recipe boundary-violations --format codeclimate
-codemap query --recipe boundary-violations --format badge --badge-style json
+codemap query --recipe rule-violations --format codeclimate
+codemap query --recipe rule-violations --format badge --badge-style json
 codemap audit --base origin/main --format sarif
 ```
 

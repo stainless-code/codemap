@@ -95,11 +95,11 @@ describe("in-repo test bench CLI smoke — fixtures/minimal", () => {
     expect(rows[0]?.actions?.length).toBeGreaterThan(0);
   });
 
-  it("query --format sarif emits SARIF for boundary-violations", async () => {
+  it("query --format sarif emits SARIF for rule-violations", async () => {
     const r = await runCli([
       "query",
       "--recipe",
-      "boundary-violations",
+      "rule-violations",
       "--format",
       "sarif",
     ]);

@@ -1,20 +1,40 @@
 ---
 anchor: global
 category: CI / dead code / boundaries
+params:
+  - name: kind
+    type: string
+    required: false
+    default: ""
+    description: 'Only one kind of rule: boundary, banned-import or banned-call (default "", all of them)'
 actions:
   - type: review-rule-violation
     description: "Either change the import or call to satisfy the rule, narrow or remove the rule in config, or document the exception. Codemap never auto-fixes."
 ---
 
-Imports and calls matching a config-declared rule pack.
+Imports and calls that break a boundary or a rule of your config.
 
-Surfaces rows for the `rules:` entries declared in `.codemap/config.ts`. Each row is one match: a `banned-import` (`kind`) whose module specifier or resolved path matches the rule's `source`, or a `banned-call` whose `callee_name` matches the rule's `callee`. A rule's optional `from` glob scopes the match to specific files. Rows are predicates, not verdicts — `kind` and `rule_name` tell a gate or agent which rule matched.
+Each row is one place in the code that breaks one rule. `kind` says what sort of rule it is:
 
-Rows include **`line`** (also aliased as **`line_start`** for the SARIF / annotation formatters), **`matched_value`** (the specifier, resolved path, or callee that matched), **`message`** (the rule's configured message, or `NULL`), **`reason`** (`banned_import_match` | `banned_call_match`), and **`evidence_json`** (the matched rule tuple) so agents can cite why the row fired without re-querying the rule tables. `banned-import` evidence carries `matched_via` — `import` for an import statement, `re-export` for a barrel.
+| `kind`          | Comes from    | Finds                                                               | `matched_value`                          |
+| --------------- | ------------- | ------------------------------------------------------------------- | ---------------------------------------- |
+| `boundary`      | `boundaries:` | An import from a file in `from_glob` of a project file in `to_glob` | The imported file                        |
+| `banned-import` | `rules:`      | An import whose specifier or resolved path matches `source`         | The specifier, or else the resolved path |
+| `banned-call`   | `rules:`      | A call whose name (`calls.callee_name`) matches `callee`            | The name of the call                     |
 
-`banned-import` reads every import statement in `imports`, so bare specifiers (`import x from "lodash"`) are matched even when they never resolve to a project file. It also reads barrel re-exports — `export { default } from "lodash"` and `export * from "lodash"` live in `exports.re_export_source`, not `imports`, and are matched from there. Re-export rows are per statement, not per exported name: a wrapped multi-line `export { … } from "banned"` yields one row, anchored on the `export` keyword's line. `banned-call` reads AST call edges in `calls` only — callback-synthesis edges (`provenance = 'heuristic'`) are excluded.
+Rows are predicates, not verdicts: `kind` and `rule_name` tell a gate or agent which rule matched.
 
-Both `// codemap-ignore-next-line rule-violations` and `codemap-ignore-file rule-violations` directives are honored; a suppressed match never becomes a row. For a re-export the directive applies to the statement line, so one above `export {` covers every name inside the braces.
+Every row has **`line`** (also as **`line_start`** for the SARIF, annotation and Code Climate formats), **`message`** (for a boundary "`from_glob` must not import `to_glob`"; for the others the `message` of the rule, or `NULL`), **`reason`** (`boundary_deny_match` | `banned_import_match` | `banned_call_match`), and **`evidence_json`** (the rule that matched), so agents can cite why the row is there without reading the rule tables.
+
+`boundary` and `banned-import` read every import, and **`matched_via`** says which form it has:
+
+- `import`: an import statement or a `require()`.
+- `re-export`: `export { x } from "mod"` or `export * from "mod"`. One row per statement, at the line of the `export` keyword.
+- `lazy`: `import("mod")` with a plain string.
+
+Type-only imports count too. `banned-call` reads calls that are written in the code; guessed ones (`provenance = 'heuristic'`) are left out.
+
+`// codemap-ignore-next-line rule-violations` and `// codemap-ignore-file rule-violations` remove a match of every kind. For a re-export the comment goes above the `export` keyword and covers all names in the braces. For an `import()` over several lines, `line` is the line of the string, so the comment goes right above the string.
 
 ## Configure
 
@@ -24,6 +44,13 @@ Both `// codemap-ignore-next-line rule-violations` and `codemap-ignore-file rule
 import { defineConfig } from "@stainless-code/codemap";
 
 export default defineConfig({
+  boundaries: [
+    {
+      name: "ui-cant-touch-server",
+      from_glob: "src/ui/**",
+      to_glob: "src/server/**",
+    },
+  ],
   rules: [
     {
       kind: "banned-import",
@@ -42,7 +69,11 @@ export default defineConfig({
 });
 ```
 
-`from` defaults to `*` (every indexed file). `source` and `callee` are SQLite `GLOB` patterns — an exact string matches exactly, `*` / `?` / `[abc]` add glob semantics. SQLite's `*` matches any sequence of characters **including `/`**, so `src/ui/*` matches at any depth. SQLite has no single-segment wildcard: `[^/]` consumes one character and a following `*` crosses `/` again, so `src/ui/[^/]*` still matches `src/ui/forms/Input.tsx`. To confine a query to direct children of one directory, filter twice in ad-hoc SQL:
+Use a boundary to keep folders of the project apart. It looks at the file that an import leads to, so an alias or a relative path makes no difference. Use `banned-import` for packages: `lodash` is no file of the project, so a boundary never sees it.
+
+The `action` of a boundary is `"deny"` when you leave it out. `"allow"` has no effect yet. `from` of a rule defaults to `*` (every indexed file).
+
+All globs are SQLite `GLOB` patterns: an exact string matches exactly, and `*` / `?` / `[abc]` add glob semantics. SQLite's `*` matches any sequence of characters **including `/`**, so `src/ui/*` matches at any depth. SQLite has no single-segment wildcard: `[^/]` consumes one character and a following `*` crosses `/` again, so `src/ui/[^/]*` still matches `src/ui/forms/Input.tsx`. To confine a query to direct children of one directory, filter twice in ad-hoc SQL:
 
 ```sql
 SELECT file_path, source FROM imports
@@ -50,35 +81,49 @@ WHERE file_path GLOB 'src/ui/*'
   AND file_path NOT GLOB 'src/ui/*/*';
 ```
 
-A rule's `from` is one glob and can't stop at one directory level, because every `*` crosses `/`. For a single-level rule, keep `from` wide and filter `file_path` in the gate or in ad-hoc SQL as above.
+The glob of a rule can't stop at one directory level, because every `*` crosses `/`. For a single-level rule, keep the glob wide and filter `file_path` in the gate or in ad-hoc SQL as above.
 
-Rules are reconciled on the next index pass. Editing `rules` alone is enough to trigger one: the auto-index freshness check hashes the resolved rule set, so an auto-indexing query refreshes the tables before it reads.
+Rules are reconciled on the next index pass. Editing `boundaries` or `rules` alone is enough to trigger one: the auto-index freshness check hashes them, so an auto-indexing query refreshes the tables before it reads.
+
+If no rule of the kind you ask for is configured, the answer is empty and a message says so. A gate on this recipe fails then, because an empty list proves nothing.
 
 ## Use
 
 ```bash
 codemap query --recipe rule-violations --json
+codemap query --recipe rule-violations --params kind=banned-import --json
+codemap boundaries --json   # the same as --params kind=boundary
 codemap query --recipe rule-violations --format sarif > findings.sarif
 codemap query --recipe rule-violations --format annotations
 codemap query --recipe rule-violations --format codeclimate > gl-code-quality-report.json
 ```
 
-SARIF / annotations / codeclimate consume `file_path` + `line_start` and emit one finding per row. SARIF rule id is `codemap.rule-violations`; the per-rule `name` is in the row body via `rule_name`.
+SARIF, annotations and Code Climate have one finding per row, at its line. The SARIF rule id is `codemap.rule-violations`; the name of your rule is in the text of the finding.
 
 Gate example (`.codemap/config.ts`):
 
 ```ts
 export default defineConfig({
-  rules: [{ kind: "banned-call", name: "no-eval", callee: "eval" }],
+  boundaries: [
+    { name: "ui-no-server", from_glob: "src/ui/**", to_glob: "src/server/**" },
+  ],
   gates: [
-    { name: "no-eval", recipe: "rule-violations", max: 0, level: "error" },
+    {
+      name: "architecture",
+      recipe: "rule-violations",
+      params: { kind: "boundary" },
+      max: 0,
+      level: "error",
+    },
   ],
 });
 ```
 
 ## What it does not cover
 
-- Dynamic `import()` inside expressions — those land in `dynamic_imports`, not `imports`.
-- Re-export chains: a rule matches the specifier written in the re-exporting file, so banned `lodash` reached through `export * from "./inner"` (where `inner` itself re-exports `lodash`) is not a row. Ban the intermediate module or follow `re_export_chains`.
-- Specifier-level rules (e.g. "don't import this one named export") — use `unimported-exports` or ad-hoc SQL over `import_specifiers`.
+- Boundaries for an import that can't be resolved. In a monorepo whose dependencies aren't installed, that can be every import from one package to another. A `banned-import` on the specifier still works.
+- `import()` with a computed path or a template string. Codemap can't tell which file it loads.
+- `import("mod").Name` inside a type.
+- Re-export chains: a rule matches the module written in the file itself, so a banned `lodash` or a forbidden folder reached through `export * from "./inner"` is not a row. Ban the module in between or follow `re_export_chains`.
+- Rules for one imported name (e.g. "don't import this one named export"): use `unimported-exports` or ad-hoc SQL over `import_specifiers`.
 - Auto-fix. Rows are findings; the call is yours.

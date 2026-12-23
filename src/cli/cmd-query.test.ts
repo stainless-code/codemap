@@ -848,7 +848,7 @@ describe("parseQueryRest — --format flag", () => {
         "badge",
         "--summary",
         "-r",
-        "boundary-violations",
+        "rule-violations",
       ]);
       expect(r.kind).toBe("error");
       if (r.kind === "error") {
@@ -881,7 +881,7 @@ describe("parseQueryRest — --format flag", () => {
         "codeclimate",
         "--summary",
         "-r",
-        "boundary-violations",
+        "rule-violations",
       ]);
       expect(r.kind).toBe("error");
       if (r.kind === "error") {
@@ -929,7 +929,7 @@ describe("parseQueryRest — --format flag", () => {
         "badge",
         "--baseline",
         "-r",
-        "boundary-violations",
+        "rule-violations",
       ]);
       expect(r.kind).toBe("error");
       if (r.kind === "error") expect(r.message).toContain("badge");
@@ -944,7 +944,7 @@ describe("parseQueryRest — --format flag", () => {
       "--badge-style",
       "json",
       "-r",
-      "boundary-violations",
+      "rule-violations",
     ]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.format).toBe("badge");
@@ -959,7 +959,7 @@ describe("parseQueryRest — --format flag", () => {
       "--badge-style",
       "xml",
       "-r",
-      "boundary-violations",
+      "rule-violations",
     ]);
     expect(r.kind).toBe("error");
     if (r.kind === "error") expect(r.message).toContain("xml");
@@ -971,7 +971,7 @@ describe("parseQueryRest — --format flag", () => {
       "--format=badge",
       "--badge-style=json",
       "-r",
-      "boundary-violations",
+      "rule-violations",
     ]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.badgeStyle).toBe("json");
@@ -983,7 +983,7 @@ describe("parseQueryRest — --format flag", () => {
       "--badge-style",
       "json",
       "-r",
-      "boundary-violations",
+      "rule-violations",
     ]);
     expect(r.kind).toBe("error");
     if (r.kind === "error") {

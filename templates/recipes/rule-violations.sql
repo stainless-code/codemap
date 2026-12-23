@@ -1,114 +1,121 @@
--- Honors `// codemap-ignore-{next-line,file} rule-violations` via the
--- suppressions LEFT JOIN on each branch.
-SELECT
-  i.file_path AS file_path,
-  i.line_number AS line,
-  i.line_number AS line_start,
-  r.name AS rule_name,
-  'banned-import' AS kind,
-  CASE
-    WHEN i.source GLOB r.source_glob THEN i.source
-    ELSE i.resolved_path
-  END AS matched_value,
-  r.message AS message,
-  'banned_import_match' AS reason,
-  json_array(
-    json_object(
-      'rule_name', r.name,
-      'kind', 'banned-import',
-      'source_glob', r.source_glob,
-      'matched_value', CASE
-        WHEN i.source GLOB r.source_glob THEN i.source
-        ELSE i.resolved_path
-      END,
-      'matched_via', 'import'
+-- `imports` holds no barrel re-exports and no `import()`. `exports` has one row
+-- per exported name; `statement_line_start` is the line of their shared
+-- `export` keyword, so `DISTINCT` leaves one row per statement.
+WITH import_sites AS (
+  SELECT
+    file_path,
+    line_number AS line,
+    source,
+    resolved_path AS target,
+    'import' AS matched_via
+  FROM imports
+  UNION ALL
+  SELECT DISTINCT
+    file_path,
+    statement_line_start,
+    re_export_source,
+    re_export_resolved_path,
+    're-export'
+  FROM exports
+  WHERE is_re_export = 1
+    AND re_export_source IS NOT NULL
+    AND statement_line_start IS NOT NULL
+  UNION ALL
+  SELECT file_path, line_start, source_text, resolved_path, 'lazy'
+  FROM dynamic_imports
+  WHERE source_kind = 'literal'
+),
+violations AS (
+  SELECT
+    s.file_path,
+    s.line,
+    b.name AS rule_name,
+    'boundary' AS kind,
+    s.target AS matched_value,
+    s.matched_via,
+    b.from_glob || ' must not import ' || b.to_glob AS message,
+    'boundary_deny_match' AS reason,
+    json_array(
+      json_object(
+        'rule_name', b.name,
+        'kind', 'boundary',
+        'from_glob', b.from_glob,
+        'to_glob', b.to_glob,
+        'matched_value', s.target,
+        'matched_via', s.matched_via
+      )
+    ) AS evidence_json
+  FROM import_sites s
+  JOIN files target ON target.path = s.target
+  JOIN boundary_rules b
+    ON b.action = 'deny'
+   AND s.file_path GLOB b.from_glob
+   AND s.target GLOB b.to_glob
+  UNION ALL
+  SELECT
+    s.file_path,
+    s.line,
+    r.name,
+    'banned-import',
+    CASE WHEN s.source GLOB r.source_glob THEN s.source ELSE s.target END,
+    s.matched_via,
+    r.message,
+    'banned_import_match',
+    json_array(
+      json_object(
+        'rule_name', r.name,
+        'kind', 'banned-import',
+        'source_glob', r.source_glob,
+        'matched_value',
+          CASE WHEN s.source GLOB r.source_glob THEN s.source ELSE s.target END,
+        'matched_via', s.matched_via
+      )
     )
-  ) AS evidence_json
-FROM imports i
-JOIN banned_import_rules r
-  ON i.file_path GLOB r.from_glob
- AND (i.source GLOB r.source_glob OR i.resolved_path GLOB r.source_glob)
+  FROM import_sites s
+  JOIN banned_import_rules r
+    ON s.file_path GLOB r.from_glob
+   AND (s.source GLOB r.source_glob OR s.target GLOB r.source_glob)
+  UNION ALL
+  SELECT
+    c.file_path,
+    c.line_start,
+    r.name,
+    'banned-call',
+    c.callee_name,
+    NULL,
+    r.message,
+    'banned_call_match',
+    json_array(
+      json_object(
+        'rule_name', r.name,
+        'kind', 'banned-call',
+        'callee_glob', r.callee_glob,
+        'matched_value', c.callee_name
+      )
+    )
+  FROM calls c
+  JOIN banned_call_rules r
+    ON c.file_path GLOB r.from_glob
+   AND c.callee_name GLOB r.callee_glob
+  WHERE c.provenance IS NULL OR c.provenance = 'ast'
+)
+SELECT
+  v.file_path,
+  v.line,
+  v.line AS line_start,
+  v.rule_name,
+  v.kind,
+  v.matched_value,
+  v.matched_via,
+  v.message,
+  v.reason,
+  v.evidence_json
+FROM violations v
+-- Honors `// codemap-ignore-{next-line,file} rule-violations`.
 LEFT JOIN suppressions sup
-  ON sup.file_path = i.file_path
+  ON sup.file_path = v.file_path
  AND sup.recipe_id = 'rule-violations'
- AND (sup.line_number = 0 OR sup.line_number = i.line_number)
+ AND (sup.line_number = 0 OR sup.line_number = v.line)
 WHERE sup.id IS NULL
-UNION ALL
--- Barrel re-exports (`export … from "mod"`, `export * from "mod"`) never reach
--- `imports`, so read the specifier from `exports` directly, matching the same
--- `source OR resolved_path` pair the import branch above uses. `exports`
--- carries one row per exported name, so a wrapped multi-line
--- export { … } from "mod" yields several rows; `statement_line_start` is the
--- shared `export` keyword line, so `DISTINCT` collapses them into one row per
--- statement and the suppression check runs against that line.
-SELECT DISTINCT
-  e.file_path,
-  e.statement_line_start AS line,
-  e.statement_line_start AS line_start,
-  r.name,
-  'banned-import',
-  CASE
-    WHEN e.re_export_source GLOB r.source_glob THEN e.re_export_source
-    ELSE e.re_export_resolved_path
-  END,
-  r.message,
-  'banned_import_match',
-  json_array(
-    json_object(
-      'rule_name', r.name,
-      'kind', 'banned-import',
-      'source_glob', r.source_glob,
-      'matched_value', CASE
-        WHEN e.re_export_source GLOB r.source_glob THEN e.re_export_source
-        ELSE e.re_export_resolved_path
-      END,
-      'matched_via', 're-export'
-    )
-  )
-FROM exports e
-JOIN banned_import_rules r
-  ON e.file_path GLOB r.from_glob
- AND (
-   e.re_export_source GLOB r.source_glob
-   OR e.re_export_resolved_path GLOB r.source_glob
- )
-LEFT JOIN suppressions sup
-  ON sup.file_path = e.file_path
- AND sup.recipe_id = 'rule-violations'
- AND (
-   sup.line_number = 0
-   OR sup.line_number = e.statement_line_start
- )
-WHERE e.is_re_export = 1
-  AND e.re_export_source IS NOT NULL
-  AND e.statement_line_start IS NOT NULL
-  AND sup.id IS NULL
-UNION ALL
-SELECT
-  c.file_path,
-  c.line_start,
-  c.line_start,
-  r.name,
-  'banned-call',
-  c.callee_name,
-  r.message,
-  'banned_call_match',
-  json_array(
-    json_object(
-      'rule_name', r.name,
-      'kind', 'banned-call',
-      'callee_glob', r.callee_glob,
-      'matched_value', c.callee_name
-    )
-  )
-FROM calls c
-JOIN banned_call_rules r
-  ON c.file_path GLOB r.from_glob
- AND c.callee_name GLOB r.callee_glob
-LEFT JOIN suppressions sup
-  ON sup.file_path = c.file_path
- AND sup.recipe_id = 'rule-violations'
- AND (sup.line_number = 0 OR sup.line_number = c.line_start)
-WHERE (c.provenance IS NULL OR c.provenance = 'ast')
-  AND sup.id IS NULL
-ORDER BY kind, rule_name, file_path, line;
+  AND COALESCE(?, '') IN ('', v.kind)
+ORDER BY v.kind, v.rule_name, v.file_path, v.line, v.matched_value;

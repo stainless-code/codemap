@@ -218,7 +218,7 @@
       ],
       "goldenScenarios": [
         "boundary-rules-ui-no-api",
-        "boundary-violations",
+        "rule-violations-boundary",
         "rule-violations",
         "suppressions-orphan"
       ]

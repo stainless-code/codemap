@@ -209,7 +209,7 @@ describe("createCodemap", () => {
         ],
       },
       mode: "incremental",
-      sql: getQueryRecipeSql("boundary-violations"),
+      sql: getQueryRecipeSql("rule-violations"),
     },
     {
       input: "churn.halfLifeDays",

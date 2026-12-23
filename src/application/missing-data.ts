@@ -1,6 +1,8 @@
 import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
+import type { QueryBindValue } from "./query-engine";
 import { requiredTables } from "./query-errors";
+import { getQueryRecipeParams } from "./query-recipes";
 
 /** Why the rows of a query can't be trusted to be all there is. */
 export interface MissingData {
@@ -58,11 +60,42 @@ const SOURCES: readonly {
   },
 ];
 
+const RULE_RECIPE = "rule-violations";
+
+/** The rules of the config, by the `kind` that `rule-violations` gives them. */
+const RULE_KINDS = {
+  boundary: {
+    table: "boundary_rules",
+    find: "SELECT 1 FROM boundary_rules WHERE action = 'deny' LIMIT 1",
+    missing: "No boundaries are configured that forbid an import",
+    option: '"boundaries"',
+  },
+  "banned-import": {
+    table: "banned_import_rules",
+    find: "SELECT 1 FROM banned_import_rules LIMIT 1",
+    missing: "No banned-import rules are configured",
+    option: '"rules"',
+  },
+  "banned-call": {
+    table: "banned_call_rules",
+    find: "SELECT 1 FROM banned_call_rules LIMIT 1",
+    missing: "No banned-call rules are configured",
+    option: '"rules"',
+  },
+} as const;
+
 /** Names the data that a query needs and the index doesn't have. */
 export function findMissingData(
   db: CodemapDatabase,
-  sql: string,
-  recipeId: string | undefined,
+  {
+    sql,
+    recipeId,
+    bindValues,
+  }: {
+    sql: string;
+    recipeId: string | undefined;
+    bindValues: readonly QueryBindValue[];
+  },
 ): MissingData[] {
   const tables = new Set(requiredTables(sql));
   if (recipeId !== undefined && COVERAGE_RECIPES.has(recipeId)) {
@@ -72,6 +105,12 @@ export function findMissingData(
     (source) =>
       source.tables.some((table) => tables.has(table)) && source.isMissing(db),
   ).map(({ message }) => ({ message, isBlind: true }));
+  const rules = missingRules(
+    db,
+    tables,
+    recipeId === RULE_RECIPE ? askedRuleKind(bindValues) : undefined,
+  );
+  if (rules !== undefined) missing.push({ message: rules, isBlind: true });
   if (recipeId !== undefined && EXPORT_RECIPES.has(recipeId)) {
     const unreadable = findUnreadableExports(db);
     if (unreadable !== undefined) missing.push(unreadable);
@@ -81,6 +120,42 @@ export function findMissingData(
 
 function isEmpty(db: CodemapDatabase, table: "coverage" | "file_churn") {
   return db.query(`SELECT 1 FROM ${table} LIMIT 1`).get() == null;
+}
+
+function askedRuleKind(
+  bindValues: readonly QueryBindValue[],
+): string | undefined {
+  const position = (getQueryRecipeParams(RULE_RECIPE) ?? []).findIndex(
+    ({ name }) => name === "kind",
+  );
+  const kind = bindValues[position];
+  return typeof kind === "string" && kind !== "" ? kind : undefined;
+}
+
+function missingRules(
+  db: CodemapDatabase,
+  tables: ReadonlySet<string>,
+  kind: string | undefined,
+): string | undefined {
+  if (kind !== undefined && !Object.hasOwn(RULE_KINDS, kind)) {
+    return `"${kind}" is no kind of rule, so this answer is empty. The kinds are ${Object.keys(RULE_KINDS).join(", ")}.`;
+  }
+  const read = Object.entries(RULE_KINDS)
+    .filter(
+      ([name, { table }]) =>
+        tables.has(table) && (kind === undefined || kind === name),
+    )
+    .map(([, rules]) => rules);
+  const [first] = read;
+  if (
+    first === undefined ||
+    read.some(({ find }) => db.query(find).get() != null)
+  ) {
+    return undefined;
+  }
+  const missing = read.length === 1 ? first.missing : "No rules are configured";
+  const options = [...new Set(read.map(({ option }) => option))].join(" or ");
+  return `${missing}, so this answer says nothing about the code. Add ${options} to the Codemap config; the next index run reads them.`;
 }
 
 const NAMED_FILES = 3;

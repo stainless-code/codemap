@@ -1,0 +1,14 @@
+[
+  {
+    "file_path": "src/components/shop/ApiBridge.tsx",
+    "line": 1,
+    "line_start": 1,
+    "rule_name": "ui-no-api",
+    "kind": "boundary",
+    "matched_value": "src/api/client.ts",
+    "matched_via": "import",
+    "message": "src/components/** must not import src/api/**",
+    "reason": "boundary_deny_match",
+    "evidence_json": "[{\"rule_name\":\"ui-no-api\",\"kind\":\"boundary\",\"from_glob\":\"src/components/**\",\"to_glob\":\"src/api/**\",\"matched_value\":\"src/api/client.ts\",\"matched_via\":\"import\"}]"
+  }
+]
