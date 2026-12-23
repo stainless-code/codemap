@@ -432,6 +432,8 @@ interface CallSite {
   /** Kind of the symbol the callee resolved to. */
   callee_kind: string | null;
   callee_resolution_kind: string | null;
+  /** {@link UNKNOWN_VALUE_SQL} */
+  callee_is_value: number;
   /** Not a call: the caller creates the object that holds the callee. */
   creates: number;
 }
@@ -494,6 +496,51 @@ function indexById(
   return new Map([...byName.values()].flat().map((d) => [d.id, d]));
 }
 
+/**
+ * A function, class or class field with calls named like the symbol `s`, or an
+ * export of that name.
+ */
+const offersName = (module: string): string =>
+  `(EXISTS (SELECT 1 FROM symbols m
+            WHERE m.file_path = ${module} AND m.name = s.name
+              AND (m.kind IN ('function', 'method', 'class')
+                OR m.kind = 'property' AND EXISTS (
+                  SELECT 1 FROM calls body
+                  WHERE body.file_path = m.file_path AND body.caller_name = m.name)))
+    OR EXISTS (SELECT 1 FROM exports x
+               WHERE x.file_path = ${module} AND x.name = s.name)
+    OR EXISTS (SELECT 1 FROM re_export_chains r
+               WHERE r.from_file = ${module} AND r.from_name = s.name))`;
+
+/**
+ * A parameter or constant of the calling file whose value nothing points to, so
+ * that going on by its name would be a guess: no `require` or `import()` on its
+ * line, no function of that name here or in an imported module, and no call
+ * filed under it. A destructured name is a member of something, so it also
+ * leads on when one function in the project has it.
+ */
+const UNKNOWN_VALUE_SQL = `s.kind IN ('param', 'const', 'let', 'var')
+  AND s.file_path = c.file_path
+  AND (s.kind = 'param'
+    -- The signature of a destructured name has no 'const'.
+    OR s.signature LIKE s.kind || ' %'
+    OR (SELECT COUNT(*) FROM symbols o WHERE o.name = s.name
+          AND o.kind IN ('function', 'method', 'class')) != 1)
+  AND NOT EXISTS (
+    SELECT 1 FROM imports i
+    WHERE i.file_path = s.file_path
+      AND (i.kind = 'require' AND i.line_number BETWEEN s.line_start AND s.line_end
+        OR ${offersName("i.resolved_path")}))
+  AND NOT EXISTS (
+    SELECT 1 FROM dynamic_imports d
+    WHERE d.file_path = s.file_path
+      AND (d.line_start BETWEEN s.line_start AND s.line_end
+        OR ${offersName("d.resolved_path")}))
+  AND NOT ${offersName("s.file_path")}
+  AND NOT EXISTS (
+    SELECT 1 FROM calls own
+    WHERE own.file_path = s.file_path AND own.caller_name = s.name)`;
+
 /** Calls and `creates` links whose `column` is one of `values`. */
 function findCallSites(
   db: CodemapDatabase,
@@ -506,7 +553,8 @@ function findCallSites(
       `SELECT c.file_path, c.line_start, c.caller_name, c.caller_symbol_id, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind,
               COALESCE(c.provenance = 'creates', 0) AS creates,
-              s.kind AS callee_kind
+              s.kind AS callee_kind,
+              COALESCE(${UNKNOWN_VALUE_SQL}, 0) AS callee_is_value
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
        LEFT JOIN symbols s ON s.id = c.callee_symbol_id
@@ -782,6 +830,16 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): WalkedNode[] {
         (call.creates || isDefinition(call.callee_kind))
       ) {
         definition = byId.get(callee_symbol_id);
+      } else if (call.callee_is_value) {
+        // Listed under a node of its own, so the walk ends here without
+        // hiding the same name where another call can be followed.
+        return {
+          node: `${file_path}\0${callee_symbol_id}`,
+          name,
+          file_path,
+          byName: false,
+          created: false,
+        };
       } else {
         const named = callables.get(name);
         const local = named?.byFile.get(file_path);
