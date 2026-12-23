@@ -170,6 +170,37 @@ const FILES: Record<string, string> = {
     "  tick() { this.save(); this.now(); this.make(); }",
     "}",
   ].join("\n"),
+  "same.ts": [
+    "export class S {",
+    "  static make() { leafStatic(); }",
+    "  make() { leafInst(); }",
+    "  static bootStatic() { this.make(); }",
+    "  bootInst() { this.make(); }",
+    "  #open() { leafPriv(); }",
+    "  open() { leafPub(); }",
+    "  callPriv() { this.#open(); }",
+    "  callPub() { this.open(); }",
+    "}",
+    "export function leafStatic() {}",
+    "export function leafInst() {}",
+    "export function leafPriv() {}",
+    "export function leafPub() {}",
+  ].join("\n"),
+  "edge.ts": [
+    "export class ParamHolder {",
+    "  constructor(private cb: () => void) {}",
+    "  tickOnce() { this.cb(); }",
+    "}",
+    "export class Vault {",
+    "  #secret() {}",
+    "  unlock() { this.#secret(); }",
+    "  later() {",
+    "    return () => {",
+    "      this.#secret();",
+    "    };",
+    "  }",
+    "}",
+  ].join("\n"),
 };
 
 function write(files: Record<string, string>): void {
@@ -255,6 +286,7 @@ describe("impact", () => {
     ).toEqual([
       "1 flush base.ts",
       "2 save base.ts",
+      "2 stop base.ts",
       "2 flush store.ts",
       "3 load store.ts",
       "3 run store.ts",
@@ -264,6 +296,47 @@ describe("impact", () => {
       "2 calls flush",
       "3 calls leaf",
     ]);
+  });
+});
+
+describe("two members with one name in a class", () => {
+  const walk = (target: string, direction: string) =>
+    impact(target, direction, "--depth", "3").matches.map(
+      (m) => `${m.depth} ${m.name} ${m.line_start}`,
+    );
+
+  it("impact keeps static and instance members apart", () => {
+    expect(walk("leafStatic", "up")).toEqual(["1 make 2", "2 bootStatic 4"]);
+    expect(walk("leafInst", "up")).toEqual(["1 make 3", "2 bootInst 5"]);
+    expect(walk("bootStatic", "down")).toEqual(["1 make 2", "2 leafStatic 11"]);
+    expect(walk("bootInst", "down")).toEqual(["1 make 3", "2 leafInst 12"]);
+  });
+
+  it("impact keeps #open and open apart", () => {
+    expect(walk("leafPriv", "up")).toEqual(["1 open 6", "2 callPriv 8"]);
+    expect(walk("leafPub", "up")).toEqual(["1 open 7", "2 callPub 9"]);
+    expect(walk("callPriv", "down")).toEqual(["1 open 6", "2 leafPriv 13"]);
+    expect(walk("callPub", "down")).toEqual(["1 open 7", "2 leafPub 14"]);
+  });
+});
+
+describe("a constructor parameter that declares a property", () => {
+  it("trace finds the path to it", () => {
+    const { path, snippets } = trace("tickOnce", "cb");
+    expect(path).toMatchObject([
+      { caller_name: "tickOnce", callee_name: "this.cb", line_start: 3 },
+    ]);
+    expect(snippets.map((s) => `${s.name} ${s.line_start}`)).toEqual([
+      "tickOnce 3",
+      "cb 2",
+    ]);
+  });
+
+  it("impact names it with its line in both directions", () => {
+    expect(impact("tickOnce", "down").matches).toMatchObject([
+      { depth: 1, name: "cb", file_path: "src/edge.ts", line_start: 2 },
+    ]);
+    expect(callers("cb", "edge.ts")).toEqual(["tickOnce edge.ts:3"]);
   });
 });
 
@@ -321,6 +394,31 @@ describe("trace, explore, node and find-symbol-references", () => {
         is_write: 0,
         resolution_kind: "imported",
       },
+    ]);
+  });
+
+  it("find-symbol-references lists the calls to a #private method", () => {
+    expect(
+      json<Record<string, unknown>[]>(
+        "query",
+        "--json",
+        "--recipe",
+        "find-symbol-references",
+        "--params",
+        "name=secret,file_path=src/edge.ts",
+      ),
+    ).toMatchObject([
+      {
+        line_start: 7,
+        column_start: 18,
+        column_end: 25,
+        kind: "member",
+        is_write: 0,
+        resolution_kind: "same-file",
+        scope_kind: "method",
+        scope_owner: "unlock",
+      },
+      { line_start: 10, scope_kind: "method", scope_owner: "later" },
     ]);
   });
 });

@@ -80,7 +80,14 @@ Output (JSON, all cases):
     "summary": { "nodes": N, "max_depth_reached": N, "by_kind": {...},
                  "terminated_by": "depth|limit|exhausted" },
     "skipped_backends"?: [ {backend, reason}, ... ],
-    "skipped_scope"?: { "reason": "..." } }
+    "skipped_scope"?: { "reason": "..." },
+    "via_base"?: [ {member, file_path, line_start}, ... ],
+    "possible_calls"?: { "name": "*.save", "count": N } }
+
+For a method: a caller through the interface it implements, or through the base
+method it overrides, has the edge "called_via_base", because the call may run
+another class. "possible_calls" counts the calls of that name whose class
+codemap can't tell, so no callers doesn't mean unused when it is there.
 
 A scoped (partial) index covers only the files earlier scoped runs needed; the
 walk needs edges for the whole tree, so impact refuses and asks for a complete
@@ -335,6 +342,12 @@ function renderTerminal(result: ImpactResult, summaryOnly: boolean): void {
         m.kind === "symbol" ? `${m.name} (${m.file_path || "?"})` : m.file_path;
       console.log(`  [${m.depth}] ${m.direction} ${m.edge} ${label}`);
     }
+  }
+  if (result.possible_calls !== undefined) {
+    const { name, count } = result.possible_calls;
+    console.log(
+      `# ${count} ${count === 1 ? "call" : "calls"} of ${name}() could not be tied to a definition`,
+    );
   }
   console.log(
     `# nodes=${summary.nodes} max_depth=${summary.max_depth_reached} terminated_by=${summary.terminated_by}`,

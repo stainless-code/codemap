@@ -41,6 +41,8 @@ import {
   extractLiteralValue,
   stringifyTypeNode,
   stringifyTypeParams,
+  typeNameOf,
+  valueTypeName,
 } from "./type-stringify";
 import type { ExtractContext, TierExtractor } from "./types";
 
@@ -215,6 +217,7 @@ function registerSymbolHandlers(
   // Overload signatures have no row, so their comment is the function's.
   const overloadDocs = new Map<string, string | null>();
   const overloadKey = (name: string) => `${scopes.currentLocalId()} ${name}`;
+  const interfaces = new WeakMap<object, SymbolRow>();
   const moduleContexts: {
     scopeCount: number;
     restoreScope: (() => void) | undefined;
@@ -476,7 +479,14 @@ function registerSymbolHandlers(
           scope_local_id: scopes.currentLocalId(),
           body_line_count: fn ? lineEnd - lineStart + 1 : null,
           param_count: fn ? (fn.params?.length ?? 0) : null,
-          ...(fn ? functionShapeColumns(fn) : {}),
+          ...(fn
+            ? functionShapeColumns(fn)
+            : {
+                type_name: valueTypeName(
+                  decl.id.typeAnnotation?.typeAnnotation,
+                  init,
+                ),
+              }),
         });
 
         if (fn) {
@@ -604,8 +614,19 @@ function registerSymbolHandlers(
         scope_local_id: scopes.currentLocalId(),
       };
       symbols.push(child);
+      interfaces.set(node.body, child);
       extractObjectMembers(node.body?.body, name, ctx, jsDocComments);
       recordInterfaceHeritage(ctx, child, node);
+    },
+
+    TSInterfaceBody(node: VisitorNode<"TSInterfaceBody">) {
+      const owner = interfaces.get(node);
+      if (owner === undefined) return;
+      owner.class_scope_id = scopes.currentLocalId();
+      for (const member of node.body) {
+        const row = interfaceMemberRow(ctx, jsDocComments, member, owner);
+        if (row) symbols.push(row);
+      }
     },
 
     TSModuleDeclaration(node: TSModuleDeclaration | TSGlobalDeclaration) {
@@ -981,6 +1002,10 @@ function extractClassMembers(
           : methodLineEnd - methodLineStart + 1,
         param_count: fn?.params?.length ?? 0,
         ...functionShapeColumns(fn),
+        type_name:
+          kind === "getter"
+            ? typeNameOf(fn?.returnType?.typeAnnotation)
+            : undefined,
       });
       // Method bodies are FunctionExpression nodes — mark for the same
       // push/pop bridge as named arrow inits (see complexityExtractor).
@@ -1005,6 +1030,58 @@ function extractClassMembers(
       out.push(symbol);
     }
   }
+}
+
+const SIGNATURE_KINDS = {
+  method: "method",
+  get: "getter",
+  set: "setter",
+} as const;
+
+function interfaceMemberRow(
+  { relPath, lineMap, source }: ExtractContext,
+  jsDocComments: JsDocEntry[],
+  member: TSSignature,
+  owner: SymbolRow,
+): SymbolRow | undefined {
+  const isMethodSignature = member.type === "TSMethodSignature";
+  if (!isMethodSignature && member.type !== "TSPropertySignature") return;
+  const name = memberName(member.key, member.computed);
+  if (!name) return;
+  const annotation = isMethodSignature
+    ? member.returnType?.typeAnnotation
+    : member.typeAnnotation?.typeAnnotation;
+  const type = annotation ? stringifyTypeNode(annotation) : null;
+  const params = isMethodSignature
+    ? `${stringifyTypeParams(member.typeParameters)}(${member.params.map(parameterName).join(", ")})`
+    : "";
+  const lineStart = offsetToLine(lineMap, member.start);
+  return {
+    file_path: relPath,
+    name,
+    kind: isMethodSignature ? SIGNATURE_KINDS[member.kind] : "property",
+    line_start: lineStart,
+    line_end: offsetToLine(lineMap, member.end),
+    signature: `${name}${params}${type ? `: ${type}` : ""}`,
+    is_exported: 0,
+    is_default_export: 0,
+    members: null,
+    doc_comment: findJsDoc(jsDocComments, member.start, source),
+    value: null,
+    parent_name: owner.name,
+    visibility: null,
+    ...nameTokenColumns(keyToken(member.key), lineStart, lineMap),
+    scope_local_id: owner.class_scope_id ?? 0,
+    class_scope_id: owner.class_scope_id,
+    type_name:
+      isMethodSignature && member.kind !== "get"
+        ? undefined
+        : typeNameOf(annotation),
+    ...(isMethodSignature && {
+      param_count: member.params.length,
+      return_type: type,
+    }),
+  };
 }
 
 function classFieldRow(
@@ -1036,6 +1113,7 @@ function classFieldRow(
     members: null,
     doc_comment: findJsDoc(jsDocComments, field.start, source),
     value: extractLiteralValue(field.value),
+    type_name: valueTypeName(annotation, field.value),
     parent_name: parentName,
     visibility: null,
     ...nameTokenColumns(keyToken(field.key), lineStart, lineMap),
