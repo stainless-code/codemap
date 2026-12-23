@@ -3,7 +3,7 @@ import type { ApplyInputRow, SkippedUseRow } from "./apply-engine";
 import type { RenameExports } from "./rename-exports";
 import { moduleObjectFiles, namespaceExportNames } from "./rename-modules";
 import type { ModuleLookup, ModuleValue } from "./rename-modules";
-import { childNodes, isAstNode } from "./rename-source";
+import { childNodes, isAstNode, isModuleSource } from "./rename-source";
 import type { AstNode, RenameSource, SourceReader } from "./rename-source";
 
 interface SkippedContext {
@@ -634,9 +634,12 @@ export function findSkippedRenameUses(
     `SELECT 1 FROM imports WHERE file_path = ?
      UNION ALL SELECT 1 FROM exports WHERE file_path = ?`,
   );
-  const isSeenOutside = [...definitionFiles].some(
-    (file) => exports.publishes(file) || !isModuleFile.get(file, file),
-  );
+  const isSeenOutside = [...definitionFiles].some((file) => {
+    if (exports.publishes(file)) return true;
+    if (isModuleFile.get(file, file)) return false;
+    const source = reader.sourceOf(file);
+    return !source || !isModuleSource(source);
+  });
   if (isSeenOutside) {
     for (const file of context.unreadFiles) {
       for (const line of nameLines(reader.textOf(file) ?? "", name)) {

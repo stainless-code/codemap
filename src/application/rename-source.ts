@@ -72,7 +72,27 @@ function parseProgram(file: string, text: string) {
   return jsx.errors.length === 0 ? jsx : plain;
 }
 
-const BLOCKS = new Set(["BlockStatement", "StaticBlock", "SwitchStatement"]);
+const BLOCKS = new Set([
+  "BlockStatement",
+  "StaticBlock",
+  "SwitchStatement",
+  // `for (let i = 0; …)`: the index has a scope for `for of` and `for in` only.
+  "ForStatement",
+]);
+
+const MODULE_STATEMENTS = new Set([
+  "ImportDeclaration",
+  "ExportNamedDeclaration",
+  "ExportDefaultDeclaration",
+  "ExportAllDeclaration",
+  "TSExportAssignment",
+  "TSImportEqualsDeclaration",
+]);
+
+/** Whether a file has its own scope. `export {}` is enough, and has no row. */
+export function isModuleSource({ program }: RenameSource): boolean {
+  return program.body.some((node) => MODULE_STATEMENTS.has(node.type));
+}
 
 export function parseSource(
   file: string,

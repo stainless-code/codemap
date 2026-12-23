@@ -2,6 +2,7 @@ import type { CodemapDatabase } from "../db";
 import { loadRenameExports } from "./rename-exports";
 import type { RenameExports } from "./rename-exports";
 import type { ModuleLookup } from "./rename-modules";
+import { isModuleSource } from "./rename-source";
 import type { RenameSource, TextRange } from "./rename-source";
 
 export interface RenameRequest {
@@ -107,21 +108,29 @@ function findTargets(
     );
 }
 
-/** Everything the recipe renames: `kind` takes same-named neighbours along. */
+/**
+ * Everything the recipe renames: `kind` and `--define-line` pick one
+ * declaration, and the others of its scope and block go with it.
+ */
 function withNeighbours(
   db: CodemapDatabase,
   request: RenameRequest,
   matched: readonly TargetSymbol[],
+  blockStart: (target: TargetSymbol) => number | undefined,
 ): readonly TargetSymbol[] {
   const names = matched.filter((target) => !MEMBER_KINDS.has(target.kind));
-  if (request.kind === null || names.length === 0) return matched;
+  const isPicked = request.kind !== null || request.defineLine !== null;
+  if (!isPicked || names.length === 0) return matched;
   return findTargets(db, { ...request, defineLine: null }, null).filter(
     (target) =>
       !MEMBER_KINDS.has(target.kind) &&
       names.some(
         (name) =>
           name.file_path === target.file_path &&
-          name.scope_local_id === target.scope_local_id,
+          name.scope_local_id === target.scope_local_id &&
+          // Without --define-in the recipe renames every block's declaration.
+          (request.defineIn === null ||
+            blockStart(name) === blockStart(target)),
       ),
   );
 }
@@ -503,29 +512,31 @@ function scriptCollision({
   request: { newName },
   clashes,
   definitionFiles,
-}: CollisionContext & { definitionFiles: ReadonlySet<string> }) {
-  const scripts = db
-    .query<ScopedName & { file_path: string }>(
-      `SELECT s.file_path, s.name_line AS line_start, s.scope_local_id, s.kind
-       FROM symbols s
-       WHERE s.name = ? AND s.scope_local_id = 0 AND s.file_path LIKE '%ts%'
-         AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
-         AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.file_path = s.file_path)
-         AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.file_path = s.file_path)`,
-    )
-    .all(newName)
-    .filter((at) => /\.[cm]?tsx?$/.test(at.file_path) && clashes(at));
-  const taken = scripts[0];
-  if (!taken) return undefined;
-  const isModuleFile = db.query(
+  sourceOf,
+}: CollisionContext & {
+  definitionFiles: ReadonlySet<string>;
+  sourceOf: (file: string) => RenameSource | undefined;
+}) {
+  const hasRows = db.query(
     `SELECT 1 FROM imports WHERE file_path = ?
      UNION ALL SELECT 1 FROM exports WHERE file_path = ?`,
   );
-  return [...definitionFiles].some(
-    (file) => /\.[cm]?tsx?$/.test(file) && !isModuleFile.get(file, file),
-  )
-    ? place(taken)
-    : undefined;
+  const isScript = (file: string) => {
+    if (!/\.[cm]?tsx?$/.test(file) || hasRows.get(file, file)) return false;
+    const source = sourceOf(file);
+    return !source || !isModuleSource(source);
+  };
+  if (![...definitionFiles].some(isScript)) return undefined;
+  const taken = db
+    .query<ScopedName & { file_path: string }>(
+      `SELECT file_path, name_line AS line_start, scope_local_id, kind
+       FROM symbols
+       WHERE name = ? AND scope_local_id = 0
+         AND kind NOT IN ('method', 'property', 'getter', 'setter')`,
+    )
+    .all(newName)
+    .find((at) => clashes(at) && isScript(at.file_path));
+  return taken && place(taken);
 }
 
 /** Refuse a rename that would break code or that codemap can't follow. */
@@ -557,7 +568,15 @@ export function checkRename(
     request.defineIn === null ? undefined : context.sourceOf(request.defineIn),
   );
   if ("problem" in meant) return refuse(meant.problem);
-  const targets = withNeighbours(db, request, matched);
+  const targets = withNeighbours(
+    db,
+    request,
+    matched,
+    (target) =>
+      context
+        .sourceOf(target.file_path)
+        ?.blockOf(target.line_start, target.name_column_start)?.start,
+  );
   if (targets.length === 0) {
     return refuse(missingTargetProblem(db, request, context.brokenFiles));
   }
@@ -600,8 +619,12 @@ export function checkRename(
   };
   const taken =
     exportCollision(collision, exports) ??
-    scriptCollision({ ...collision, definitionFiles }) ??
-    collisionProblem(collision, renamed, rows);
+    scriptCollision({
+      ...collision,
+      definitionFiles,
+      sourceOf: context.sourceOf,
+    }) ??
+    collisionProblem(collision, renamed, rows.filter(meant.isMeant));
   if (taken) {
     return refuse(
       `"${request.newName}" is already used at ${taken}, so the rename would change what the code means. Choose another name.`,
