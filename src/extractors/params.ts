@@ -229,6 +229,10 @@ export function pushParams(
         name_column_start: id.start - lineStartOffset,
         name_column_end: id.end - lineStartOffset,
         scope_local_id: scopeLocalId,
+        class_scope_id:
+          p?.type === "TSParameterProperty"
+            ? ctx.thisClass.current()?.scopeId
+            : undefined,
       });
       if (parentName) {
         functionParams.push({

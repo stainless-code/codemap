@@ -69,6 +69,9 @@ function calleeFromNode(callee: Expression): {
     } else if (cursor?.type === "ThisExpression") {
       segments.unshift("this");
       calleeName = segments.join(".");
+    } else if (cursor?.type === "Super") {
+      segments.unshift("super");
+      calleeName = segments.join(".");
     }
     tokenStart = callee.property.start;
     tokenEnd = callee.property.end;
@@ -131,6 +134,9 @@ export const callsExtractor: TierExtractor = {
             is_optional_member: isOptionalMember(callee) ? 1 : 0,
             provenance: "ast",
             caller_symbol_index: scopes.currentCallerSymbol(),
+            this_class: /^(this|super)\./.test(calleeName)
+              ? ctx.thisClass.current()
+              : undefined,
           });
         }
       }

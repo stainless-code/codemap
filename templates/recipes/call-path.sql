@@ -59,13 +59,15 @@ call_walk(node, file, symbol, hops_left) AS (
     -- Only a direct self-call counts as a path from a symbol to itself.
     AND p."from" != p."to"
   UNION
-  -- Resolved calls to any definition, under whatever name: an alias, `ns.name`.
+  -- Resolved calls to any definition, under whatever name: an alias, `ns.name`,
+  -- `this.name`.
   SELECT
     c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
     cw.hops_left + 1
   FROM call_walk cw
   CROSS JOIN params p
-  CROSS JOIN symbols d ON d.name = cw.node AND d.kind IN ('function', 'class')
+  CROSS JOIN symbols d ON d.name = cw.node
+    AND d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
   CROSS JOIN calls c ON c.callee_symbol_id = d.id
   WHERE cw.file IS NULL
     AND (c.provenance IS NULL OR c.provenance = 'ast')
@@ -154,7 +156,8 @@ call_step(
     c.id, c.caller_name, c.file_path, COALESCE(c.caller_symbol_id, 0),
     c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
   FROM call_nearest n
-  CROSS JOIN symbols d ON d.name = n.node AND d.kind IN ('function', 'class')
+  CROSS JOIN symbols d ON d.name = n.node
+    AND d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
   CROSS JOIN calls c ON c.callee_symbol_id = d.id
   WHERE n.file IS NULL
     AND (c.provenance IS NULL OR c.provenance = 'ast')

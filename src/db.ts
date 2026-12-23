@@ -274,7 +274,8 @@ export function createTables(db: CodemapDatabase) {
       return_type TEXT,
       is_async INTEGER NOT NULL DEFAULT 0,
       is_generator INTEGER NOT NULL DEFAULT 0,
-      body_hash TEXT
+      body_hash TEXT,
+      class_scope_id INTEGER
     ) STRICT;
 
     -- One row per indexed file. Pure counters from the AST walk.
@@ -423,7 +424,9 @@ export function createTables(db: CodemapDatabase) {
       ),
       -- Same file as the call, so both are always replaced together. A foreign
       -- key would need an index.
-      caller_symbol_id INTEGER
+      caller_symbol_id INTEGER,
+      this_class_scope_id INTEGER,
+      this_is_static INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     -- Phase-1 staging queue for call sites pending cross-file callee resolution.
@@ -1350,6 +1353,8 @@ export interface SymbolRow {
   name_column_end?: number;
   /** Scope where the NAME is declared (parent of the body's own scope). Joins scopes.local_id. Defaults to 0 (module). */
   scope_local_id?: number;
+  /** A class and its members share the `scopes.local_id` of the class body. */
+  class_scope_id?: number | null;
   /** Body line count (line_end - line_start + 1) for function-shaped symbols. NULL otherwise. */
   body_line_count?: number | null;
   /** Param count for function-shaped symbols. NULL otherwise. */
@@ -1471,8 +1476,8 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
   batchInsert(
     db,
     symbols,
-    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export, members, doc_comment, value, parent_name, visibility, complexity, cognitive_complexity, name_column_start, name_column_end, scope_local_id, body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, body_hash, class_scope_id)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (s, v) =>
       v.push(
         s.file_path,
@@ -1500,6 +1505,7 @@ export function insertSymbols(db: CodemapDatabase, symbols: SymbolRow[]) {
         s.is_async ?? 0,
         s.is_generator ?? 0,
         s.body_hash ?? null,
+        s.class_scope_id ?? null,
       ),
   );
 }
@@ -1950,6 +1956,8 @@ export interface CallRow {
   provenance?: "ast" | "heuristic" | "creates" | null;
   /** Index of the caller in the file's `symbols[]`; `caller_symbol_id` at insert. */
   caller_symbol_index?: number;
+  /** For calls through `this` or `super`: the scope of that class. */
+  this_class?: { scopeId: number; isStatic: boolean } | undefined;
 }
 
 /** `firstSymbolId` is the row ID of the file's first symbol. */
@@ -1961,8 +1969,8 @@ export function insertCalls(
   batchInsert(
     db,
     calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id, this_class_scope_id, this_is_static)",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     (c, v) =>
       v.push(
         c.file_path,
@@ -1981,6 +1989,8 @@ export function insertCalls(
         firstSymbolId === undefined || c.caller_symbol_index === undefined
           ? null
           : firstSymbolId + c.caller_symbol_index,
+        c.this_class?.scopeId ?? null,
+        c.this_class?.isStatic ? 1 : 0,
       ),
   );
 }
