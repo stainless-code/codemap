@@ -727,9 +727,11 @@ function createChokidarBackend(
       watcher.on("unlink", (p) => onEvent("unlink", p));
       watcher.on("error", (err) => onError(err as Error));
       watcher.on("raw", (_event, name, details) => {
-        const { watchedPath } = details as { watchedPath: string };
+        // With polling, `name` is the whole path and there is no `watchedPath`.
+        const { watchedPath = name } = details as { watchedPath?: string };
         // A watched folder reports the name inside it, a file its own name.
-        const isOwnName = !name || posix.basename(watchedPath) === name;
+        const isOwnName =
+          !name || name === watchedPath || posix.basename(watchedPath) === name;
         const path = isOwnName ? watchedPath : join(watchedPath, name);
         heldSince.set(path, performance.now());
       });

@@ -489,6 +489,34 @@ describe("files that Git ignores", () => {
   }, 20_000);
 });
 
+describe("on Linux", () => {
+  it.skipIf(process.platform === "win32").each(["0", "1"])(
+    "indexes changes with CHOKIDAR_USEPOLLING=%s",
+    async (polling) => {
+      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+      const before = process.env.CHOKIDAR_USEPOLLING;
+      process.env.CHOKIDAR_USEPOLLING = polling;
+      Object.defineProperty(process, "platform", { value: "linux" });
+      try {
+        await start();
+      } finally {
+        Object.defineProperty(process, "platform", platform);
+        if (before === undefined) delete process.env.CHOKIDAR_USEPOLLING;
+        else process.env.CHOKIDAR_USEPOLLING = before;
+      }
+      write("src/a.ts", "export const changed = 1;\n");
+      write("src/n.ts", "export const n = 1;\n");
+      await settled();
+      expect(indexed()).toEqual({
+        ...START,
+        "src/a.ts": "changed",
+        "src/n.ts": "n",
+      });
+    },
+    20_000,
+  );
+});
+
 describe("include", () => {
   it("is what a server watches, too", async () => {
     write(".codemap/config.json", '{"include":["src/**/*.ts","src/**/*.vue"]}');
