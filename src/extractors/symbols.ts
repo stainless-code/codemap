@@ -147,7 +147,7 @@ function registerSymbolHandlers(
   const directlyExported = new WeakSet<object>();
   const moduleSignatures = new WeakSet<object>();
   // Overload signatures have no row, so their comment is the function's.
-  const overloadDocs = new Map<string, string>();
+  const overloadDocs = new Map<string, string | null>();
   const overloadKey = (name: string) => `${scopes.currentLocalId()} ${name}`;
   const moduleContexts: {
     scopeCount: number;
@@ -334,7 +334,7 @@ function registerSymbolHandlers(
     FunctionDeclaration: emitFunction,
     TSDeclareFunction(node: Function) {
       const doc = findJsDoc(jsDocComments, node.start, source);
-      if (node.id && doc && !overloadDocs.has(overloadKey(node.id.name))) {
+      if (node.id && !overloadDocs.has(overloadKey(node.id.name))) {
         overloadDocs.set(overloadKey(node.id.name), doc);
       }
       if (
@@ -824,7 +824,7 @@ function extractClassMembers(
   if (!members?.length) return;
   const { complexity, namedFunctions } = ctx;
   // The first overload signature's comment is the implementation's too.
-  const overloadDocs = new Map<string, string>();
+  const overloadDocs = new Map<string, string | null>();
   for (const m of members) {
     if (m.type !== "MethodDefinition" && m.type !== "PropertyDefinition")
       continue;
@@ -848,7 +848,7 @@ function extractClassMembers(
       const overload = `${m.static} ${m.kind} ${name}`;
       const doc = ownDoc ?? (fn?.body ? overloadDocs.get(overload) : null);
       if (fn?.body) overloadDocs.delete(overload);
-      else if (ownDoc && !overloadDocs.has(overload)) {
+      else if (!overloadDocs.has(overload)) {
         overloadDocs.set(overload, ownDoc);
       }
       const symbolIndex = out.length;

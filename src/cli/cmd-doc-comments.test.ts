@@ -65,6 +65,10 @@ const BLOCKS = [
   "{",
   "  function dup() {}",
   "}",
+  "function part(value: string): void",
+  "/** @internal */",
+  "function part(value: number): void",
+  "function part(value: any) {}",
 ].join("\n");
 
 const METHODS = [
@@ -74,6 +78,10 @@ const METHODS = [
   "  run(value: number): void;",
   "  run(value: any) {}",
   "  stop() {}",
+  "  part(value: string): void;",
+  "  /** @beta */",
+  "  part(value: number): void;",
+  "  part(value: any) {}",
   "}",
 ].join("\n");
 
@@ -141,6 +149,7 @@ describe("a doc comment belongs to the declaration right after it", () => {
     expect(tagged("methods.ts")).toEqual([
       { name: "run", line_start: 3, visibility: "beta" },
       { name: "run", line_start: 5, visibility: "beta" },
+      { name: "part", line_start: 9, visibility: "beta" },
     ]);
   });
 
