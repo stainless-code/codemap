@@ -64,7 +64,8 @@ found AS (
     ON recv.file_path = m.file_path AND recv.line_start = m.line_start
    AND recv.name = isp.local_name AND recv.scope_local_id = m.scope_local_id
    AND recv.kind != 'member'
-   AND m.column_start - recv.column_end IN (1, 2)
+   -- `.` is one column and `?.` two; `wrap(ns).old()` has two as well.
+   AND m.column_start - recv.column_end = 1 + m.is_optional_member
   CROSS JOIN bindings rb ON rb.reference_id = recv.id AND rb.resolution_kind = 'imported'
 ),
 -- Imports, exports, closing tags and the declaration's own body are not uses.
