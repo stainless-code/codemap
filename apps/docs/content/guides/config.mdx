@@ -68,8 +68,8 @@ Import resolution depends on every `tsconfig.json` in and above the project (or 
 | `excludeDirNames`  | Directory name segments to skip (replaces defaults when set)         |
 | `skipBundledFiles` | Leave out bundled tool files and minified code (default `true`)     |
 | `tsconfigPath`     | One tsconfig for all aliases (default: nearest); `null` disables     |
-| `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins               |
-| `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins |
+| `fts5`             | Opt-in full-text (`source_fts`); CLI `--with-fts` wins until this changes |
+| `clones`           | Opt-in token-level clone detection (`clone_groups` / `clone_instances`); CLI `--with-clones` wins until this changes |
 | `boundaries`       | Which folders must not import which → `codemap boundaries`, `rule-violations` recipe |
 | `rules`            | Declarative banned imports/calls → `rule-violations` recipe            |
 | `synthesis`        | e.g. `heuristicCalls` for opt-in heuristic call edges                |

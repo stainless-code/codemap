@@ -22,7 +22,9 @@ Queries and lookups such as `show` or `impact` update an outdated index before t
 
 After an upgrade that changes the index format, the next command or server call rebuilds the index by itself. With `autoIndex: false`, it asks you to run `codemap --full`.
 
-Use `--full` after toggling `fts5` / `--with-fts`, or when the index is clearly wrong.
+A change of `fts5` or `clones` in the config takes effect with the next command. `--with-fts` and `--with-clones` last until that setting changes in the config; to end them, set `fts5: false` or `clones: { enabled: false }`. A running server reads the config when it starts, and follows an index that a later command built with another setting.
+
+Use `--full` when the index is clearly wrong.
 
 `--files` refreshes only the paths you list. On a project without an index it leaves a partial index: whole-project reads rebuild it when automatic indexing is on, or refuse with the `codemap --full` hint when it is off. On an existing full index it stays full. Symbolic links, and paths through them, are skipped by full, incremental, `--files`, watcher, and scoped indexing alike, and replacing an indexed file with a link removes its old rows. `--files` and watcher paths are normalized before comparison or storage, extending a partial index recounts its include set, and `query --print-plan` skips symlinked anchors with a note while reading the tree without writing to the state directory.
 

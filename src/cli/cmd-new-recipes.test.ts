@@ -253,13 +253,14 @@ describe("copies-of-file", () => {
   });
 
   it("says when copied-code detection is off", () => {
-    codemap("--full");
+    write(".codemap/config.json", '{ "clones": { "enabled": false } }');
     try {
       const { rows, err } = recipe("copies-of-file", "target=src/first.ts");
 
       expect(rows).toEqual([]);
       expect(err).toContain("Copied-code detection is off");
     } finally {
+      rmSync(join(root, ".codemap/config.json"));
       codemap("--full", "--with-clones");
     }
   });

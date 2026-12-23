@@ -16,11 +16,7 @@ import {
   setMeta,
 } from "../db";
 import type { CodemapDatabase } from "../db";
-import { CLONE_TOKEN_VERSION } from "../extractors/clone-tokens";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
-
-/** `meta` key recording the clone settings the derived pass was built with. */
-const META_CLONES_SETTINGS_KEY = "clones_settings";
 import { isBundledFile } from "./bundled-files";
 import { refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
@@ -58,6 +54,12 @@ import {
   PATIENT_LOCK_WAIT_MS,
   waitForIndexLock,
 } from "./index-lock";
+import {
+  haveClonesSettingsChanged,
+  persistClonesSettings,
+  persistIndexSettings,
+  withIndexSettings,
+} from "./index-settings";
 import { PhaseRecorder, printPerformanceReport } from "./phase-recorder";
 import {
   computeResolutionCoverage,
@@ -112,50 +114,6 @@ function detectClonesToggleChange(
   if (lastEnabled === wantEnabled) return false;
   console.error(
     `[clones] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so clone_token_streams covers every file.`,
-  );
-  return true;
-}
-
-/**
- * `meta` value for {@link META_CLONES_SETTINGS_KEY}: the clone settings the
- * cached stream table + derived groups were built with — `[enabled, minTokens,
- * mode, tokenVersion]`. The version is part of the value so a stream-format
- * change forces a rebuild and old and new streams never mix (#420). Kept in
- * `run-index` (not `db.ts`) to stay within the clone-toggle scope; a later
- * cleanup may move it next to `META_CLONES_ENABLED_KEY`.
- */
-function clonesSettingsValue(config: IndexContext["config"]): string {
-  return JSON.stringify([
-    config.clones.enabled,
-    config.clones.minTokens,
-    config.clones.mode,
-    CLONE_TOKEN_VERSION,
-  ]);
-}
-
-/**
- * Clone settings that change results (`enabled`, `minTokens`, `mode`) must
- * invalidate the derived pass: an `minTokens` edit leaves the extraction
- * fingerprint untouched, so an unchanged tree would go idle and keep stale
- * groups. A missing settings record means the index predates it (legacy or
- * first run) — with clones enabled the stream cache may be partial, so force
- * a full rebuild instead of seeding silently.
- *
- * Scoped (`files`) runs are deliberately out of scope: they claim partial
- * coverage by construction and re-derive the clone pass over the cached
- * streams, so promoting them would defeat scoping (the call site gates on
- * `mode === "incremental"`).
- */
-function detectClonesSettingsChange(
-  db: CodemapDatabase,
-  config: IndexContext["config"],
-): boolean {
-  const want = clonesSettingsValue(config);
-  const last = getMeta(db, META_CLONES_SETTINGS_KEY);
-  if (last === undefined) return config.clones.enabled;
-  if (last === want) return false;
-  console.error(
-    `[clones] settings change detected; upgrading this run to a full rebuild so clone groups are recomputed.`,
   );
   return true;
 }
@@ -551,11 +509,7 @@ export function refreshStaleIndex(): Promise<IndexResult | null> {
   // The check and an incremental run are synchronous and would block requests.
   if (isServerIndexing()) return enqueueIndexRun(refreshIndexInChild);
   return runCodemapIndexIfNeeded(
-    (db, context) => {
-      const mode = inspectIndex(db, context);
-      if (mode === "full") return mode;
-      return detectClonesSettingsChange(db, context.config) ? "full" : mode;
-    },
+    inspectIndex,
     (result) => result,
     PATIENT_LOCK_WAIT_MS,
   );
@@ -564,11 +518,7 @@ export function refreshStaleIndex(): Promise<IndexResult | null> {
 /** Rebuild an index that a targeted run could only promote to a full one. */
 export async function rebuildOutdatedIndex(): Promise<boolean> {
   return runCodemapIndexIfNeeded(
-    (db, context) =>
-      needsFullRebuild(db, context) ||
-      detectClonesSettingsChange(db, context.config)
-        ? "full"
-        : undefined,
+    (db, context) => (needsFullRebuild(db, context) ? "full" : undefined),
     (result) => result !== null,
     PATIENT_LOCK_WAIT_MS,
   );
@@ -611,14 +561,6 @@ export function runCodemapIndexIfNeeded<T>(
         let hasWritten = false;
         try {
           mode = selectMode(db, context);
-          // The run itself would turn into a full rebuild, in this process.
-          if (
-            useChild &&
-            mode === "incremental" &&
-            detectClonesSettingsChange(db, context.config)
-          ) {
-            mode = "full";
-          }
           if (mode !== undefined && !(mode === "full" && useChild)) {
             hasWritten = true;
             result = await runCodemapIndexBody(
@@ -721,16 +663,17 @@ function collectForRebuild(
 async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
-  context: IndexContext,
+  given: IndexContext,
   phases?: PhaseRecorder,
 ): Promise<IndexResult> {
-  const { config } = context;
   const quiet = options.quiet ?? false;
   const startedAt = performance.now();
   const listedAt = Date.now();
   let mode: IndexMode = options.mode ?? "incremental";
 
   const needsSchemaRebuild = schemaNeedsRebuild(db);
+  const context = withIndexSettings(db, given);
+  const { config } = context;
   const tree =
     mode === "incremental" && !needsSchemaRebuild && !context.fromArchive
       ? readGitTree(config)
@@ -757,8 +700,12 @@ async function refreshIndexTables(
     if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
     // Only whole-tree incremental runs: a scoped (`files`) run declares partial
     // coverage and re-derives the clone pass anyway, so it must not promote.
-    if (mode === "incremental" && detectClonesSettingsChange(db, config))
+    if (mode === "incremental" && haveClonesSettingsChanged(db, config)) {
+      console.error(
+        `[clones] settings change detected; upgrading this run to a full rebuild so clone groups are recomputed.`,
+      );
       mode = "full";
+    }
     if (
       previous === undefined
         ? mode === "incremental" &&
@@ -1024,20 +971,8 @@ async function refreshIndexTables(
         churn: churnCurrent ? fingerprint.churn : "",
       });
     }
-    // Record the settings this run's clone pass used, so the next run can
-    // see a later settings edit (and a full rebuild's dropAll wipe is healed
-    // here, after indexFiles reseeded the other clone meta). Only a full
-    // rebuild recomputes clones over the whole tree: a scoped (`files`), idle
-    // or partial pass must never certify settings, or the next incremental
-    // run would see a matching value and keep stale/partial groups.
-    // A partial pass under different settings does rewrite the derived groups,
-    // so it drops the record: reverting the edit must still force a rebuild.
-    const clonesSettings = clonesSettingsValue(config);
-    if (result.mode === "full") {
-      setMeta(db, META_CLONES_SETTINGS_KEY, clonesSettings);
-    } else if (getMeta(db, META_CLONES_SETTINGS_KEY) !== clonesSettings) {
-      deleteMeta(db, META_CLONES_SETTINGS_KEY);
-    }
+    persistIndexSettings(db, config);
+    persistClonesSettings(db, config, result.mode === "full");
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") {
       markFullCoverage(db);

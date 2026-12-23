@@ -209,6 +209,10 @@ describe("CLI --performance report when nothing changed", () => {
     const on = indexWithReport("--full", "--with-clones");
     expect((on.report as { clones_ms: number }).clones_ms).toBeGreaterThan(0);
 
+    writeFileSync(
+      join(root, ".codemap", "config.json"),
+      JSON.stringify({ clones: { enabled: false } }),
+    );
     rmSync(reportPath);
     const off = indexWithReport("--full");
     expect((off.report as { clones_ms: number }).clones_ms).toBe(0);
