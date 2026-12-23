@@ -21,7 +21,6 @@ function run(command: string[]) {
   });
   return {
     exitCode: result.exitCode,
-    signal: result.signalCode,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -34,12 +33,20 @@ const codemap = (state: string, ...args: string[]) =>
     ...["--root", root, "--state-dir", state, ...args],
   ]);
 
+const KILLED = "killed at the statement";
+/** Windows reports no signal for a killed process. */
+const expectKilled = (update: ReturnType<typeof run>) => {
+  expect(update.stdout).toContain(KILLED);
+  expect(update.exitCode).not.toBe(0);
+};
+
 /** An update that dies at its first statement with this text or parameter. */
 const killedUpdate = (state: string, statement: string, options: object) =>
   run([
     process.execPath,
     "-e",
     `
+    const { writeSync } = await import("node:fs");
     const { bootstrapCodemap } = await import(${JSON.stringify(join(src, "cli/bootstrap-codemap.ts"))});
     const { openDb } = await import(${JSON.stringify(join(src, "db.ts"))});
     const { runCodemapIndex } = await import(${JSON.stringify(join(src, "application/run-index.ts"))});
@@ -48,6 +55,7 @@ const killedUpdate = (state: string, statement: string, options: object) =>
     const run = db.run.bind(db);
     db.run = (sql, params) => {
       if ([sql, ...(params ?? [])].join(" ").includes(${JSON.stringify(statement)})) {
+        writeSync(1, ${JSON.stringify(KILLED)});
         process.kill(process.pid, "SIGKILL");
       }
       run(sql, params);
@@ -117,9 +125,7 @@ describe("an update that is killed", () => {
           'import { target } from "./target";\n\nexport function caller() {\n  return target();\n}\nexport const added = target;\n',
         );
         try {
-          expect(killedUpdate(state, statement, options).signal).toBe(
-            "SIGKILL",
-          );
+          expectKilled(killedUpdate(state, statement, options));
 
           expect(answersOf(state)).toEqual(expected);
 
@@ -156,13 +162,13 @@ describe("a killed run keeps rows and what the index says about them together", 
     expect(rows(state, paths)).toEqual([{ path: "src/target.ts" }]);
     const claimed = rows(state, claim);
 
-    expect(
+    expectKilled(
       killedUpdate(state, "index_coverage_files", {
         mode: "files",
         files: ["src/caller.ts"],
         quiet: true,
-      }).signal,
-    ).toBe("SIGKILL");
+      }),
+    );
 
     expect(rows(state, paths)).toEqual([{ path: "src/target.ts" }]);
     expect(rows(state, claim)).toEqual(claimed);
@@ -181,12 +187,12 @@ describe("a killed run keeps rows and what the index says about them together", 
       }),
     );
 
-    expect(
+    expectKilled(
       killedUpdate(state, "INTO file_churn", {
         mode: "incremental",
         quiet: true,
-      }).signal,
-    ).toBe("SIGKILL");
+      }),
+    );
 
     expect(rows(state, "SELECT name FROM boundary_rules")).toEqual([]);
     rmSync(join(root, ".codemap"), { recursive: true, force: true });
