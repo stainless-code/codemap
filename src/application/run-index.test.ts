@@ -1259,7 +1259,7 @@ describe("runCodemapIndex", () => {
                   "SELECT name, coverage_pct FROM coverage WHERE file_path = 'a.ts'",
                 )
                 .all(),
-            ).toEqual([{ name: "a", coverage_pct: 100 }]);
+            ).toEqual([{ name: "<module>", coverage_pct: 100 }]);
           } finally {
             closeDb(db);
           }

@@ -868,11 +868,11 @@ Three meta keys (`coverage_last_ingested_at` / `_path` / `_format`) record fresh
 | Column           | Type    | Description                                                                                              |
 | ---------------- | ------- | -------------------------------------------------------------------------------------------------------- |
 | file_path        | TEXT PK | Project-relative path; matches `symbols.file_path`. Forward-slashed (Windows paths normalised on ingest) |
-| name             | TEXT PK | Symbol name (matches `symbols.name`). Same `(file_path, name, line_start)` is unique by construction     |
-| line_start       | INT PK  | Symbol's starting line (matches `symbols.line_start`). Disambiguates re-declared names                   |
+| name             | TEXT PK | Function or method name (matches `symbols.name`), or `<module>` for the statements outside every one     |
+| line_start       | INT PK  | Its starting line (matches `symbols.line_start`); 0 for `<module>`. Disambiguates re-declared names      |
 | coverage_pct     | REAL    | Percentage 0.0–100.0; `NULL` when `total_statements = 0` (zero-statement scope; not the same as 0%)      |
 | hit_statements   | INTEGER | Count of statements with `s[id] > 0` after the innermost-wins projection                                 |
-| total_statements | INTEGER | Count of statements that projected onto this symbol                                                      |
+| total_statements | INTEGER | Count of statements (LCOV and V8: lines) counted for this row                                            |
 
 Bundled recipes consuming the table — `untested-and-dead`, `files-by-coverage`, `worst-covered-exports`. Each ships a frontmatter `actions` block (per PR #26) so agents see per-row follow-up hints in `--json` output.
 

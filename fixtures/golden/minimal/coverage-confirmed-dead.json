@@ -140,16 +140,6 @@
     "reason": "no_callers_and_coverage_unmeasured"
   },
   {
-    "name": "FormatPrice",
-    "kind": "function",
-    "file_path": "src/components/shop/ShopButton.tsx",
-    "line_start": 4,
-    "coverage_pct": 0,
-    "caller_count": 0,
-    "confidence": "medium",
-    "reason": "no_callers_and_coverage_unmeasured"
-  },
-  {
     "name": "prefetch",
     "kind": "function",
     "file_path": "src/consumer.ts",
@@ -218,6 +208,16 @@
     "caller_count": 0,
     "confidence": "medium",
     "reason": "no_callers_and_coverage_unmeasured"
+  },
+  {
+    "name": "FormatPrice",
+    "kind": "function",
+    "file_path": "src/components/shop/ShopButton.tsx",
+    "line_start": 4,
+    "coverage_pct": 0,
+    "caller_count": 0,
+    "confidence": "high",
+    "reason": "no_callers_and_zero_coverage"
   },
   {
     "name": "_epochSeconds",

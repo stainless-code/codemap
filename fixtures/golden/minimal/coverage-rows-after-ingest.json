@@ -1,37 +1,30 @@
 [
   {
-    "file_path": "src/components/shop/ProductCard.tsx",
-    "name": "ProductCard",
-    "hit_statements": 2,
-    "total_statements": 2,
-    "coverage_pct": 100
+    "file_path": "src/api/client.ts",
+    "name": "<module>",
+    "hit_statements": 0,
+    "total_statements": 1,
+    "coverage_pct": 0
   },
   {
     "file_path": "src/components/shop/ProductCard.tsx",
-    "name": "spread",
-    "hit_statements": 1,
-    "total_statements": 1,
+    "name": "ProductCard",
+    "hit_statements": 3,
+    "total_statements": 3,
     "coverage_pct": 100
   },
   {
     "file_path": "src/components/shop/ShopButton.tsx",
-    "name": "cents",
+    "name": "FormatPrice",
     "hit_statements": 0,
     "total_statements": 1,
     "coverage_pct": 0
   },
   {
     "file_path": "src/components/shop/ShopButton.tsx",
-    "name": "perms",
-    "hit_statements": 1,
-    "total_statements": 1,
-    "coverage_pct": 100
-  },
-  {
-    "file_path": "src/components/shop/ShopButton.tsx",
-    "name": "_stamp",
-    "hit_statements": 1,
-    "total_statements": 1,
+    "name": "ShopButton",
+    "hit_statements": 2,
+    "total_statements": 2,
     "coverage_pct": 100
   },
   {

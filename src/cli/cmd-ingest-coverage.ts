@@ -43,8 +43,7 @@ Flags:
 Output (JSON):
   { "format": "istanbul"|"lcov"|"v8",
     "ingested": { "symbols": N, "files": M },
-    "skipped": { "unmatched_files": K, "statements_no_symbol": S,
-                 "outside_root": O },
+    "skipped": { "unmatched_files": K, "outside_root": O },
     "pruned_orphans": O }
 
 Examples:
@@ -149,7 +148,7 @@ export async function runIngestCoverageCmd(
 function renderTerminal(result: IngestResult, sourcePath: string): void {
   console.log(`# ingest-coverage format=${result.format} source=${sourcePath}`);
   console.log(
-    `  ingested: ${result.ingested.symbols} symbols / ${result.ingested.files} files`,
+    `  ingested: ${result.ingested.symbols} functions / ${result.ingested.files} files`,
   );
   if (result.skipped.outside_root > 0) {
     console.log(
@@ -161,11 +160,6 @@ function renderTerminal(result: IngestResult, sourcePath: string): void {
   if (unmatchedOnly > 0) {
     console.log(
       `  skipped:  ${unmatchedOnly} unmatched file(s) outside project root`,
-    );
-  }
-  if (result.skipped.statements_no_symbol > 0) {
-    console.log(
-      `  skipped:  ${result.skipped.statements_no_symbol} statement(s) outside any symbol range`,
     );
   }
   if (result.pruned_orphans > 0) {
