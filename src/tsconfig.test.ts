@@ -153,11 +153,15 @@ describe("the files of a tsconfig are the ones TypeScript finds", () => {
     });
   }
 
-  it("for a pattern that is the root of the disk", () => {
-    const { codemap, typescript } = included({ exclude: ["/"] });
-    expect(codemap).toEqual(typescript);
-    expect(codemap).toEqual([]);
-  });
+  // On Windows, TypeScript matches "/" with no file, because paths start with a drive.
+  it.skipIf(process.platform === "win32")(
+    "for a pattern that is the root of the disk",
+    () => {
+      const { codemap, typescript } = included({ exclude: ["/"] });
+      expect(codemap).toEqual(typescript);
+      expect(codemap).toEqual([]);
+    },
+  );
 
   it("for random configs, also extended ones", () => {
     let seed = 565;
