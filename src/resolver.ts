@@ -118,6 +118,7 @@ function unconfiguredResolver(): never {
 const unconfiguredModuleResolver: ModuleResolver = {
   resolveImports: unconfiguredResolver,
   resolveModuleSpecifier: unconfiguredResolver,
+  conditionsFor: unconfiguredResolver,
   createLocalModuleResolver: unconfiguredResolver,
   refreshModuleResolution: () => {},
   syncResolverInputs: () => {},
@@ -328,6 +329,10 @@ export function createModuleResolver(
     return deps;
   }
 
+  function conditionsFor(absoluteFilePath: string): readonly string[] {
+    return tsconfigReader().conditionsFor(absoluteFilePath);
+  }
+
   /** Resolve a string module specifier from `absoluteFilePath`; null when external/unresolvable. */
   function resolveModuleSpecifier(
     absoluteFilePath: string,
@@ -398,6 +403,7 @@ export function createModuleResolver(
   return {
     resolveImports,
     resolveModuleSpecifier,
+    conditionsFor,
     refreshModuleResolution,
     syncResolverInputs,
     createLocalModuleResolver,

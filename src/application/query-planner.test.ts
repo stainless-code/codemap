@@ -59,6 +59,7 @@ function stubResolver(
       seen.push(specifier);
       return resolve(specifier);
     },
+    conditionsFor: () => [],
     createLocalModuleResolver: () => {
       throw new Error("the planner only resolves specifiers");
     },

@@ -2248,7 +2248,7 @@ function isImportCandidate(specifier: string, hints: CandidateHints): boolean {
   );
 }
 
-/** Resolution memo keyed by import kind, importer kind, importer directory, and specifier. */
+/** Resolution memo for the importers of one directory that resolve alike. */
 export class ResolutionCache {
   private readonly cache = new Map<string, string | null>();
 
@@ -2261,7 +2261,14 @@ export class ResolutionCache {
     // `extensionAlias` is chosen from the importer's own extension
     // (`src/resolver.ts`), so a `.ts` and a `.js` importer in one directory
     // resolving the same specifier can land on different files.
-    const key = `${kind}\u0000${importerKind(absoluteImporter)}\u0000${dirname(absoluteImporter)}\u0000${specifier}`;
+    // Two of them can also belong to tsconfigs with other `customConditions`.
+    const key = [
+      kind,
+      importerKind(absoluteImporter),
+      dirname(absoluteImporter),
+      specifier,
+      ...resolver.conditionsFor(absoluteImporter),
+    ].join("\u0000");
     const cached = this.cache.get(key);
     if (cached !== undefined) return cached;
     const resolved = resolver.resolveModuleSpecifier(

@@ -226,6 +226,54 @@ describe("customConditions come from the tsconfig of the importing file", () => 
     },
     LIMIT_MS,
   );
+
+  it(
+    "`null` in the nearest one, for a file that none includes",
+    async () => {
+      workspace();
+      write({
+        "tsconfig.json": {
+          files: [],
+          references: [{ path: "./tsconfig.lib.json" }],
+          compilerOptions: { customConditions: null },
+        },
+        "tsconfig.lib.json": { include: ["lib/*"], ...conditions("acme") },
+      });
+      expect((await targets())["app/use.ts"]).toBe(BUILD);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "`affected` without an index keeps files of one folder apart",
+    async () => {
+      workspace({ acme: "./src/index.ts", other: "./src/other.ts" });
+      write({
+        "tsconfig.json": {
+          files: [],
+          references: [
+            { path: "./tsconfig.app.json" },
+            { path: "./tsconfig.test.json" },
+          ],
+        },
+        "tsconfig.app.json": {
+          include: ["app/*"],
+          exclude: ["app/*.test.ts"],
+          ...conditions("other"),
+        },
+        "tsconfig.test.json": {
+          include: ["app/*.test.ts"],
+          ...conditions("acme"),
+        },
+        "app/z.test.ts": USE,
+        "packages/lib/src/other.ts": "export function fn() { return 2 }\n",
+      });
+      expect(await json("affected", SOURCE)).toMatchObject([
+        { test_path: "app/z.test.ts" },
+      ]);
+    },
+    LIMIT_MS,
+  );
 });
 
 describe("customConditions in `exports`", () => {

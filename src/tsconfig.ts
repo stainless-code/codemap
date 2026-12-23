@@ -285,8 +285,8 @@ export function createTsconfigReader(setting: string | null) {
     return (
       owner?.conditions ??
       withSiblings(path)
-        .map((config) => mergedOf(config).conditions ?? NO_CONDITIONS)
-        .find((conditions) => conditions.length > 0) ??
+        .map((config) => mergedOf(config).conditions)
+        .find((conditions) => conditions !== undefined) ??
       NO_CONDITIONS
     );
   }
