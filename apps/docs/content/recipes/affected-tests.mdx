@@ -36,7 +36,8 @@ What `"exhausted"` doesn't cover:
 - It covers imports only, plus any `testReads` declarations (below). A test that reads a file without a declaration is not in the list, so also run everything when a config, SQL or fixture file changes.
 - It describes the index that was read. With `--no-auto-index` or `autoIndex: false`, that index can be behind the files on disk. Run `codemap` first to refresh it.
 - After a deletion, an importer whose bare specifier no project mapping expands (an alias from a tsconfig that cannot be read, a nested package.json `main`) can be missed. Those runs report `terminated_by: "unresolved"` instead of `"exhausted"` and warn that the result may be incomplete.
-- Imports of this project's own packages by name are covered, also when they lead to a build: see [Packages that export a build](#packages-that-export-a-build). A relative path into build output (`../dist/index.js`) is not.
+- A `package.json` that can't be read or parsed hides the name of its package. When an affected file lies in that folder, the run reports `"unresolved"` and names the file.
+- Imports of this project's own packages by name are covered, also when they lead to a build: see [Packages that export a build](#packages-that-export-a-build). Two cases are not, and the run still reports `"exhausted"`: a relative path into build output (`../dist/index.js`), and a committed build that Codemap takes for source. It recognizes a build in `dist`, `build` or `out`, in a file that Git ignores, and in a JavaScript file with the name of a TypeScript file in the same package (`lib/index.js` and `src/index.ts`).
 
 `--with-summary` needs `--json` and prints an object instead of the array:
 
@@ -56,7 +57,7 @@ What `"exhausted"` doesn't cover:
 | ------------------- | ----------------------------------------------------------------------------------------- |
 | `tests`             | Number of rows in `matches`                                                               |
 | `max_depth_reached` | Deepest hop the walk reached, counting every file, not only tests                         |
-| `terminated_by`     | `"depth"` when `max_depth` left files unvisited, `"unresolved"` when a deleted file's importer could not be mapped, else `"exhausted"` |
+| `terminated_by`     | `"depth"` when `max_depth` left files unvisited, `"unresolved"` when an import could not be checked against a deleted file, or a `package.json` could not be read, else `"exhausted"` |
 | `coverage`          | How much of the repo is indexed: files indexed, files in total, and `anchor_count`, the number of files a scoped index was built for. Without a usable index, only the changed files and what imports them are indexed, and it reports `"partial"`. An old full index is refreshed first. Both need automatic indexing (`autoIndex`, on by default) |
 | `warnings`          | Present when part of the answer could not be mapped, or a `testReads` entry is broken; names each broken entry |
 
@@ -76,9 +77,11 @@ A test that only this rule finds has a `package_fallback` field. It names the im
 }
 ```
 
+- A test that followed imports reach within `max_depth` is never marked. One that they reach only after more hops can be.
 - Files named `*.test.*` or `*.spec.*` don't count as a part of the package that others import.
 - A subpath (`@me/lib/v4`) stands for the folder of its source, if `exports` names a TypeScript source file next to the build. Else it stands for the whole package.
-- When every file that the package names for the import is TypeScript source, for example in a package that isn't installed, only those files count.
+- When every file that the package names for the import is TypeScript source, for example in a package that isn't installed, only those files count, with everything they import.
+- When two packages have the same name, the path that the import leads to, or the package of the importing file, decides. If neither does, both count.
 - A package is any folder with a `package.json` that has a `name`. It doesn't have to be installed or part of `include`.
 
 The rule can select many more tests than needed when most packages depend on one that exports a build. Let the import lead to the source, for example with `paths` in `tsconfig.json`, and Codemap follows it file by file.

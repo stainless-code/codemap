@@ -1,6 +1,14 @@
 /** `affected` where an import of an own package can't be followed (#566). */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { cpSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { createRenameProject } from "../test-helpers/rename-project";
@@ -466,6 +474,242 @@ describe("codemap affected with an `exports` map", () => {
       expect(await affectedTests("packages/lib/src/deep.ts")).toEqual([
         "packages/app/require.test.cjs",
       ]);
+    },
+    LIMIT_MS,
+  );
+});
+
+describe("codemap affected agrees with a full index", () => {
+  function link(name: string, folder: string): void {
+    const target = join(project.root, "node_modules", name);
+    mkdirSync(dirname(target), { recursive: true });
+    symlinkSync(join(project.root, folder), target, "junction");
+  }
+
+  const twoTargets = {
+    "package.json": { private: true, workspaces: ["packages/*"] },
+    "packages/lib/package.json": { name: "@me/lib", main: "./dist/index.js" },
+    "packages/lib/src/index.ts": "export const x = 1;\n",
+    "packages/dual/package.json": {
+      name: "dual",
+      exports: { import: "./src/esm.ts", require: "./src/cjs.ts" },
+    },
+    "packages/dual/src/esm.ts": "export const x = 1;\n",
+    "packages/dual/src/cjs.ts": 'export * from "@me/lib";\n',
+    "app/check.test.ts": 'const { x } = require("dual");\nx;\n',
+  };
+
+  for (const changed of [
+    "packages/lib/src/index.ts",
+    "packages/dual/src/cjs.ts",
+  ]) {
+    it(
+      `on a package with another target for \`require\`, from ${changed}`,
+      async () => {
+        write(twoTargets);
+        link("dual", "packages/dual");
+        expect(await affectedTests(changed)).toEqual(["app/check.test.ts"]);
+      },
+      LIMIT_MS,
+    );
+  }
+
+  it(
+    "on test calls in every notation",
+    async () => {
+      const calls = [
+        'test /* why */ ("x", () => {});',
+        'test // why\n("x", () => {});',
+        'test?.("x", () => {});',
+        '(test)("x", () => {});',
+        'test . /* why */ skip("x", () => {});',
+        'describe.each([1])("x", () => {});',
+        'it<number>("x", () => {});',
+      ];
+      write({
+        ...LIB,
+        ...Object.fromEntries(
+          calls.map((call, index) => [
+            `app/${index}.ts`,
+            `import "@me/lib";\n${call}\n`,
+          ]),
+        ),
+        "app/none.ts": 'import "@me/lib";\n/x/.test("test (1)");\n',
+      });
+      expect(await affectedTests("packages/lib/src/deep.ts")).toEqual(
+        calls.map((_, index) => `app/${index}.ts`),
+      );
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "when a package is only reached after several hops",
+    async () => {
+      write({
+        ...LIB,
+        "tools/a.ts": "export const x = 1;\n",
+        "tools/b.ts": 'export * from "./a";\n',
+        "tools/c.ts": 'export * from "./b";\n',
+        "packages/lib/src/index.ts": 'export * from "../../../tools/c";\n',
+        "app/lib.test.ts": importing("@me/lib"),
+      });
+      const paths = async () =>
+        (await project.run(["affected", "tools/a.ts", "--json"])).out;
+      const first = await paths();
+      expect(JSON.parse(first)).toMatchObject([
+        { test_path: "app/lib.test.ts", impact_depth: 4 },
+      ]);
+      expect((await project.run(["--full"])).exitCode).toBe(0);
+      expect(await paths()).toBe(first);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "on a folder import that leads through a manifest",
+    async () => {
+      write({
+        "lib/package.json": { name: "@me/lib", main: "./src/main.ts" },
+        "lib/src/main.ts": "export const x = 1;\n",
+        "test/folder.test.ts": importing("../lib"),
+      });
+      expect(await affectedTests("lib/src/main.ts")).toEqual([
+        "test/folder.test.ts",
+      ]);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "on two packages with one name",
+    async () => {
+      write({
+        ".gitignore": "node_modules\ndist\n",
+        "one/package.json": { name: "twin", main: "./dist/index.js" },
+        "one/src/index.ts": "export const x = 1;\n",
+        "one/self.test.ts": importing("twin"),
+        "two/package.json": { name: "twin", main: "./dist/index.js" },
+        "two/src/index.ts": "export const x = 1;\n",
+        "two/dist/index.js": "export const x = 1;\n",
+        "two/app/package.json": { name: "two-app" },
+        "two/app/linked.test.ts": importing("twin"),
+        "two/app/relayed.test.ts": 'export * from "twin";\n',
+        "other/open.test.ts": importing("twin"),
+      });
+      mkdirSync(join(project.root, "two/app/node_modules"));
+      symlinkSync(
+        join(project.root, "two"),
+        join(project.root, "two/app/node_modules/twin"),
+        "junction",
+      );
+      expect(await affectedTests("one/src/index.ts")).toEqual([
+        "one/self.test.ts",
+        "other/open.test.ts",
+      ]);
+      expect(
+        (await ask(["two/src/index.ts"])).rows.map((row) => row.test_path),
+      ).toEqual([
+        "other/open.test.ts",
+        "two/app/linked.test.ts",
+        "two/app/relayed.test.ts",
+      ]);
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "on a package that is linked from a copy which Git ignores",
+    async () => {
+      write({
+        ...LIB,
+        ".gitignore": "node_modules\npublish\n",
+        "packages/lib/publish/package.json": { name: "@me/lib" },
+        "packages/lib/publish/index.js": "export const x = 1;\n",
+        "app/lib.test.ts": importing("@me/lib"),
+      });
+      Bun.spawnSync(["git", "init", "-q"], { cwd: project.root });
+      link("@me/lib", "packages/lib/publish");
+      expect(await affectedTests("packages/lib/src/deep.ts")).toEqual([
+        "app/lib.test.ts",
+      ]);
+    },
+    LIMIT_MS,
+  );
+
+  for (const [entry, build] of [
+    ["lib/index.js", { "packages/lib/lib/index.js": "exports.x = 1;\n" }],
+    [
+      "esm/index.js",
+      {
+        "packages/lib/esm/index.js": "export const x = 1;\n",
+        "packages/lib/esm/package.json": { name: "@me/lib", type: "module" },
+      },
+    ],
+  ] as const) {
+    it(
+      `on a build that is committed as ${entry}`,
+      async () => {
+        write({
+          ...LIB,
+          ...build,
+          "packages/lib/package.json": { name: "@me/lib", main: entry },
+          "app/lib.test.ts": importing("@me/lib"),
+        });
+        link("@me/lib", "packages/lib");
+        expect(await affectedTests("packages/lib/src/deep.ts")).toEqual([
+          "app/lib.test.ts",
+        ]);
+      },
+      LIMIT_MS,
+    );
+  }
+
+  it(
+    "on a manifest that can't be read",
+    async () => {
+      write({
+        ...LIB,
+        "tools/a.ts": "export const x = 1;\n",
+        "packages/lib/package.json": '{ "name": "@me/lib", ',
+        "packages/lib/src/deep.ts": 'export * from "../../../tools/a";\n',
+        "other/package.json": "{",
+        "other/a.ts": "export const x = 1;\n",
+        "app/lib.test.ts": importing("@me/lib"),
+      });
+      for (const changed of ["packages/lib/src/index.ts", "tools/a.ts"]) {
+        const run = await project.run(["affected", changed]);
+        expect(run.err).toContain(
+          "packages/lib/package.json could not be read",
+        );
+        expect(run.err).not.toContain("other/package.json");
+      }
+      await project.run(["--full"]);
+      const full = await ask(["packages/lib/src/index.ts"]);
+      expect(full).toMatchObject({ rows: [], terminatedBy: "unresolved" });
+    },
+    LIMIT_MS,
+  );
+
+  it(
+    "without a manifest that a link inside the project leads to",
+    async () => {
+      const outside = mkdtempSync(join(tmpdir(), "codemap-outside-"));
+      try {
+        writeFileSync(join(outside, "package.json"), '{ "name": "secret" }');
+        write({
+          "package.json": "{}",
+          "src/a.ts": "export const x = 1;\n",
+          "app/secret.test.ts": importing("secret"),
+        });
+        symlinkSync(
+          join(outside, "package.json"),
+          join(project.root, "src/package.json"),
+        );
+        expect(await affectedTests("src/a.ts")).toEqual([]);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
     },
     LIMIT_MS,
   );

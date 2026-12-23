@@ -1,22 +1,16 @@
-import { posix } from "node:path";
+import { readdirSync } from "node:fs";
+import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { matchesDefaultTestSuffix } from "../glob-match";
+import { resolveModuleSpecifier } from "../resolver";
 import {
-  createPackagesAround,
   exportedFiles,
   isInFolder,
   ownImportLacksSourceEdge,
   packageNameOfSpecifier,
 } from "./own-packages";
-import type { OwnPackage } from "./own-packages";
-
-/** An import by package name and the project file it resolves to, if any. */
-export interface NamedImport {
-  file: string;
-  specifier: string;
-  resolvedPath: string | null;
-}
+import type { NamedImport, OwnPackage, OwnPackages } from "./own-packages";
 
 /** The imports between the project's files. */
 export interface ImportGraph {
@@ -45,26 +39,61 @@ interface Dependents {
  */
 export function createPackageDependents(
   root: string,
+  { packagesAround, packagesMeantBy }: OwnPackages,
   { importsOfPackage, isProjectFile }: ImportGraph,
 ) {
-  const packagesAround = createPackagesAround(root);
   const known = new Map<string, Dependents[]>();
   const innermost = (folder: string) => packagesAround(folder)[0]?.directory;
 
-  function isFollowed(
+  /** Whether an import can mean this package without leading to its source. */
+  function isOpen(
     ownPackage: OwnPackage,
-    resolvedPath: string | null,
+    entry: NamedImport,
+    isCommittedBuild: (path: string) => boolean,
   ): boolean {
-    if (resolvedPath === null || !isProjectFile(resolvedPath)) return false;
-    if (!ownImportLacksSourceEdge(ownPackage, resolvedPath)) return true;
-    // Another folder of the project can hold a package with the same name.
-    const namesakes = packagesAround(posix.dirname(resolvedPath)).filter(
-      ({ name }) => name === ownPackage.name,
-    );
+    const meant = packagesMeantBy(entry, isProjectFile);
+    if (meant?.every(({ directory }) => directory !== ownPackage.directory)) {
+      return false;
+    }
+    const { resolvedPath } = entry;
     return (
-      namesakes.length > 0 &&
-      namesakes.every((other) => !ownImportLacksSourceEdge(other, resolvedPath))
+      resolvedPath === null ||
+      !isProjectFile(resolvedPath) ||
+      ownImportLacksSourceEdge(ownPackage, resolvedPath) ||
+      isCommittedBuild(resolvedPath)
     );
+  }
+
+  /**
+   * Recognizes JavaScript that has a TypeScript file of the same name in the
+   * package: `lib/index.js` next to `src/index.ts`.
+   */
+  function createBuildCheck({ directory }: OwnPackage) {
+    let folders: string[] | undefined;
+    const known = new Map<string, boolean>();
+    const check = (path: string): boolean => {
+      const [, name] = /^(.+)\.[cm]?jsx?$/.exec(path) ?? [];
+      if (name === undefined) return false;
+      folders ??= [directory, ...foldersIn(root, directory)];
+      const segments = posix.relative(directory, name).split("/");
+      return segments.some((_, index) =>
+        folders?.some((folder) =>
+          TYPESCRIPT_EXTENSIONS.some((extension) =>
+            isProjectFile(
+              posix.join(folder, ...segments.slice(index)) + extension,
+            ),
+          ),
+        ),
+      );
+    };
+    return (path: string): boolean => {
+      let isBuild = known.get(path);
+      if (isBuild === undefined) {
+        isBuild = check(path);
+        known.set(path, isBuild);
+      }
+      return isBuild;
+    };
   }
 
   /**
@@ -98,10 +127,10 @@ export function createPackageDependents(
     if (cached !== undefined) return cached;
     const groups = new Map<string, Dependents>();
     const sourcesBySpecifier = new Map<string, string[]>();
-    for (const { file, specifier, resolvedPath } of importsOfPackage(
-      ownPackage.name,
-    )) {
-      if (isFollowed(ownPackage, resolvedPath)) continue;
+    const isCommittedBuild = createBuildCheck(ownPackage);
+    for (const entry of importsOfPackage(ownPackage.name)) {
+      if (!isOpen(ownPackage, entry, isCommittedBuild)) continue;
+      const { file, specifier } = entry;
       let sources = sourcesBySpecifier.get(specifier);
       if (sources === undefined) {
         sources = [...new Set(sourcesOf(ownPackage, specifier))].sort();
@@ -134,6 +163,18 @@ export function createPackageDependents(
         ),
       );
   };
+}
+
+const TYPESCRIPT_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"];
+
+function foldersIn(root: string, directory: string): string[] {
+  try {
+    return readdirSync(join(root, directory), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== "node_modules")
+      .map((entry) => posix.join(directory, entry.name));
+  } catch {
+    return [];
+  }
 }
 
 /** How a walk got to a file. */
@@ -245,8 +286,8 @@ function entryTargets(
 }
 
 /** The graph of a full index. */
-export function indexedGraph(db: CodemapDatabase): ImportGraph {
-  let byPackage: Map<string, NamedImport[]> | undefined;
+export function indexedGraph(db: CodemapDatabase, root: string): ImportGraph {
+  let byPackage: Map<string, IndexedImport[]> | undefined;
   const indexed = db.query("SELECT 1 FROM files WHERE path = ?");
   const suites = db.query("SELECT 1 FROM test_suites WHERE file_path = ?");
   const edges = db.query<{ importer: string; target: string }>(
@@ -255,23 +296,41 @@ export function indexedGraph(db: CodemapDatabase): ImportGraph {
   );
   return {
     importersOf: (targets) => targets.flatMap((target) => edges.all(target)),
-    importsOfPackage: (name) =>
-      (byPackage ??= groupByPackage(indexedImports(db))).get(name) ?? [],
+    importsOfPackage(name) {
+      byPackage ??= groupByPackage(indexedImports(db));
+      return (byPackage.get(name) ?? []).map((entry) =>
+        entry.isReExport && entry.resolvedPath === null
+          ? {
+              ...entry,
+              resolvedPath: resolveModuleSpecifier(
+                join(root, entry.file),
+                entry.specifier,
+              ),
+            }
+          : entry,
+      );
+    },
     isProjectFile: (path) => Boolean(indexed.get(path)),
     hasTestSuite: (file) => Boolean(suites.get(file)),
   };
 }
 
-function indexedImports(db: CodemapDatabase): NamedImport[] {
+interface IndexedImport extends NamedImport {
+  /** The index keeps the target of a re-export only if it holds that file. */
+  isReExport: number;
+}
+
+function indexedImports(db: CodemapDatabase): IndexedImport[] {
   return db
-    .query<NamedImport>(
-      `SELECT file_path AS file, source AS specifier, resolved_path AS resolvedPath
+    .query<IndexedImport>(
+      `SELECT file_path AS file, source AS specifier,
+              resolved_path AS resolvedPath, 0 AS isReExport
        FROM imports
        UNION ALL
-       SELECT file_path, re_export_source, re_export_resolved_path
+       SELECT file_path, re_export_source, re_export_resolved_path, 1
        FROM exports WHERE re_export_source IS NOT NULL
        UNION ALL
-       SELECT file_path, source_text, resolved_path
+       SELECT file_path, source_text, resolved_path, 0
        FROM dynamic_imports
        WHERE source_kind = 'literal' AND source_text IS NOT NULL`,
     )

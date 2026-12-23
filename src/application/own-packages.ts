@@ -1,5 +1,14 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
+
+import { rejectUnsafeProjectRelativePath } from "../path-containment";
+
+/** An import by package name and the project path it resolves to, if any. */
+export interface NamedImport {
+  file: string;
+  specifier: string;
+  resolvedPath: string | null;
+}
 
 /** A named package of the project and its root-relative folder (`"."` at the root). */
 export interface OwnPackage {
@@ -10,47 +19,113 @@ export interface OwnPackage {
   module: unknown;
 }
 
-function readOwnPackage(
-  root: string,
-  directory: string,
-): OwnPackage | undefined {
+type Manifest = OwnPackage | "unreadable" | undefined;
+
+function readManifest(root: string, directory: string): Manifest {
+  const file = posix.join(directory, "package.json");
+  const path = join(root, file);
   try {
-    const manifest: Partial<OwnPackage> | null = JSON.parse(
-      readFileSync(join(root, directory, "package.json"), "utf8"),
-    );
+    if (!statSync(path).isFile()) return undefined;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : "unreadable";
+  }
+  if (rejectUnsafeProjectRelativePath(root, file)) return undefined;
+  try {
+    const text = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
+    const manifest: Partial<OwnPackage> | null = JSON.parse(text);
     if (typeof manifest?.name !== "string") return undefined;
     const { name, exports, main, module } = manifest;
     return { name, directory, exports, main, module };
   } catch {
-    return undefined;
+    return "unreadable";
   }
 }
 
+export type OwnPackages = ReturnType<typeof createOwnPackages>;
+
 /**
- * Finds the project's own packages that hold a folder, innermost first. It
- * reads the manifests above the folder from disk, so neither `include` nor an
- * install decides what counts as a package.
+ * Finds the project's own packages in the manifests above a folder. It reads
+ * them from disk, so neither `include` nor an install decides what counts as a
+ * package.
  */
-export function createPackagesAround(root: string) {
-  const known = new Map<string, readonly OwnPackage[]>();
-  return function packagesAround(folder: string): readonly OwnPackage[] {
-    let packages = known.get(folder);
-    if (packages === undefined) {
-      if (isOutsideOwnCode(folder)) {
-        packages = [];
-      } else {
-        const outer =
-          folder === "." ? [] : packagesAround(posix.dirname(folder));
-        const own = readOwnPackage(root, folder);
-        packages = own === undefined ? outer : [own, ...outer];
-      }
-      known.set(folder, packages);
+export function createOwnPackages(root: string) {
+  const known = new Map<string, Surroundings>();
+
+  function surroundingsOf(folder: string): Surroundings {
+    let found = known.get(folder);
+    if (found === undefined) {
+      found = isOutsideOwnCode(folder) ? NOTHING : lookAround(folder);
+      known.set(folder, found);
     }
-    return packages;
+    return found;
+  }
+
+  function lookAround(folder: string): Surroundings {
+    const outer =
+      folder === "." ? NOTHING : surroundingsOf(posix.dirname(folder));
+    const manifest = readManifest(root, folder);
+    if (manifest === undefined) return outer;
+    return manifest === "unreadable"
+      ? {
+          packages: outer.packages,
+          unreadable: [posix.join(folder, "package.json"), ...outer.unreadable],
+        }
+      : { ...outer, packages: [manifest, ...outer.packages] };
+  }
+
+  /** The packages that hold a folder, innermost first. */
+  const packagesAround = (folder: string) => surroundingsOf(folder).packages;
+
+  /**
+   * The packages that an import by name means, as far as the path it resolves
+   * to or the importing file tells it; `undefined` when every package with the
+   * name is possible.
+   */
+  function packagesMeantBy(
+    { file, specifier, resolvedPath }: NamedImport,
+    isProjectFile: (path: string) => boolean,
+  ): OwnPackage[] | undefined {
+    const name = packageNameOfSpecifier(specifier);
+    if (resolvedPath === null) {
+      const [home] = packagesAround(posix.dirname(file));
+      return home?.name === name ? [home] : undefined;
+    }
+    // A build can hold a manifest with the name of its package. It is not part
+    // of the project, or the package names it as an entry.
+    const [holder, ...outer] = packagesAround(
+      posix.dirname(resolvedPath),
+    ).filter(
+      (ownPackage) =>
+        ownPackage.name === name &&
+        (isProjectFile(resolvedPath) ||
+          isProjectFile(posix.join(ownPackage.directory, "package.json"))),
+    );
+    if (holder === undefined) return undefined;
+    return [
+      holder,
+      ...outer.filter(({ directory, exports, main, module }) =>
+        exportedFiles([exports, main, module]).some((path) =>
+          isInFolder(holder.directory, posix.join(directory, path)),
+        ),
+      ),
+    ];
+  }
+
+  return {
+    packagesAround,
+    packagesMeantBy,
+    /** Manifests above a folder that can hide a package, innermost first. */
+    unreadableAround: (folder: string) => surroundingsOf(folder).unreadable,
   };
 }
 
-export type PackagesAround = ReturnType<typeof createPackagesAround>;
+interface Surroundings {
+  packages: readonly OwnPackage[];
+  unreadable: readonly string[];
+}
+
+const NOTHING: Surroundings = { packages: [], unreadable: [] };
 
 function isOutsideOwnCode(folder: string): boolean {
   return (

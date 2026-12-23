@@ -4,7 +4,7 @@
  */
 
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, posix, resolve } from "node:path";
 
 import { appendRows } from "../append-rows";
 import { closeDb, openDb, openReadonlyDb } from "../db";
@@ -23,6 +23,7 @@ import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
+import { createOwnPackages } from "./own-packages";
 import {
   createPackageDependents,
   indexedGraph,
@@ -360,6 +361,8 @@ interface AffectedWalk {
   deepest: number;
   /** A file past the cap was left unvisited. */
   isCut: boolean;
+  /** Manifests that can hide a package whose files the walk reached. */
+  unreadableManifests: Set<string>;
 }
 
 function walkAffected(
@@ -389,8 +392,9 @@ function walkAffected(
     const graph =
       scannedGraph !== undefined && readIndexCoverage(db).coverage === "partial"
         ? scannedGraph
-        : indexedGraph(db);
-    const packageDependents = createPackageDependents(root, graph);
+        : indexedGraph(db, root);
+    const ownPackages = createOwnPackages(root);
+    const packageDependents = createPackageDependents(root, ownPackages, graph);
     const usesPackages = [...followed.keys()].some(
       (file) => packageDependents(file).length > 0,
     );
@@ -404,9 +408,21 @@ function walkAffected(
         )
       : new Map<string, ReachedFile>();
 
-    const walk: AffectedWalk = { packageTests: [], deepest: 0, isCut: false };
+    const walk: AffectedWalk = {
+      packageTests: [],
+      deepest: 0,
+      isCut: false,
+      unreadableManifests: new Set(),
+    };
+    const visit = (file: string, depth: number): void => {
+      walk.deepest = Math.max(walk.deepest, depth);
+      if (matchesDefaultTestSuffix(file)) return;
+      for (const path of ownPackages.unreadableAround(posix.dirname(file))) {
+        walk.unreadableManifests.add(path);
+      }
+    };
     for (const [file, depth] of followed) {
-      if (depth <= maxDepth) walk.deepest = Math.max(walk.deepest, depth);
+      if (depth <= maxDepth) visit(file, depth);
       else if ((reached.get(file)?.depth ?? depth) > maxDepth)
         walk.isCut = true;
     }
@@ -416,7 +432,7 @@ function walkAffected(
         walk.isCut = true;
         continue;
       }
-      walk.deepest = Math.max(walk.deepest, depth);
+      visit(file, depth);
       if (
         unfollowedImport !== undefined &&
         isTest(file, () => graph.hasTestSuite(file))
@@ -460,6 +476,22 @@ function incompleteImportWarning(unmappable: readonly string[]): string {
   const examples = sorted.slice(0, 3).join(", ");
   const more = sorted.length > 3 ? `, and ${sorted.length - 3} more` : "";
   return `codemap affected: some imports could not be mapped to files (${examples}${more}), so this result may be incomplete.`;
+}
+
+/** What keeps an answer open, as warnings. */
+function openEndWarnings(
+  { unmappable }: UnresolvedScan,
+  { unreadableManifests }: AffectedWalk,
+): string[] {
+  const warnings: string[] = [];
+  if (unmappable.length > 0) warnings.push(incompleteImportWarning(unmappable));
+  if (unreadableManifests.size > 0) {
+    const paths = [...unreadableManifests].sort().join(", ");
+    warnings.push(
+      `codemap affected: ${paths} could not be read, so tests that import this package by name may be missing.`,
+    );
+  }
+  return warnings;
 }
 
 function mergeAffectedRows(
@@ -737,10 +769,7 @@ export function executeAffectedTests(opts: AffectedRunOpts):
     0,
   );
 
-  const warnings: string[] = [];
-  if (scan.unmappable.length > 0) {
-    warnings.push(incompleteImportWarning(scan.unmappable));
-  }
+  const warnings = openEndWarnings(scan, walk);
   if (assessment.warnings.length > 0) {
     warnings.push(assessment.warnings.join("; "));
   }
@@ -819,12 +848,8 @@ export function summarizeAffected(opts: {
     assessment.selected.length > 0 && maxDepth >= 1
       ? Math.max(walk.deepest, 1)
       : walk.deepest;
-  const warnings = [
-    ...(scan.unmappable.length > 0
-      ? [incompleteImportWarning(scan.unmappable)]
-      : []),
-    ...readWarnings,
-  ];
+  const openEnds = openEndWarnings(scan, walk);
+  const warnings = [...openEnds, ...readWarnings];
   const db = openReadonlyDb();
   try {
     return {
@@ -832,7 +857,7 @@ export function summarizeAffected(opts: {
       max_depth_reached: deepest,
       terminated_by: walk.isCut
         ? "depth"
-        : scan.unmappable.length > 0
+        : openEnds.length > 0
           ? "unresolved"
           : "exhausted",
       coverage: summaryCoverage(readIndexCoverage(db)),

@@ -3,22 +3,23 @@ import { extname, join } from "node:path";
 
 import { parseSync } from "oxc-parser";
 
-import type { ImportKind } from "../db";
 import { extractFileData } from "../parser";
 import { getRuntimeModuleResolver } from "../resolver";
 import { groupByPackage } from "./package-fallback";
 import type { ImportGraph } from "./package-fallback";
 import { ResolutionCache } from "./query-planner";
-import type { SpecifierIndex } from "./query-planner";
+import type { ScannedImport, SpecifierIndex } from "./query-planner";
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
-const TEST_CALL =
-  /(?<![.\w$])(?:describe|it|test|suite|context)\s*(?:\.\s*\w+\s*)?[(<`]/;
-
-interface ScannedImport {
-  specifier: string;
-  kind: ImportKind;
-}
+/**
+ * Anything that can be a test call, comments and `(test)?.skip<T>` included.
+ * Parsing decides; this only spares files without one.
+ */
+const TEST_CALL = new RegExp(
+  String.raw`(?<![\w$]|(?<!\.\.)\.)(?:describe|it|test|suite|context)\b` +
+    String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n])|[)!?.]|\b(?:skip|only|todo|each)\b)*` +
+    "[(<`]",
+);
 
 /**
  * The graph of the files on disk, for a partial index. `specifiers` can hold
@@ -59,10 +60,10 @@ export function scannedGraph(
 
   function candidatesOfTargets(): Map<string, Set<string>> {
     const candidates = new Map<string, Set<string>>();
-    for (const [file, names] of specifiers) {
+    for (const [file, entries] of specifiers) {
       if (!canImport(file)) continue;
-      for (const specifier of names) {
-        const target = resolve(file, { specifier, kind: "import" });
+      for (const entry of entries) {
+        const target = resolve(file, entry);
         if (target === null || target === file) continue;
         const files = candidates.get(target);
         if (files) files.add(file);
@@ -115,8 +116,8 @@ function candidatesOfPackages(specifiers: SpecifierIndex) {
   return groupByPackage(
     [...specifiers]
       .filter(([file]) => canImport(file))
-      .flatMap(([file, names]) =>
-        names.map((specifier) => ({ file, specifier })),
+      .flatMap(([file, entries]) =>
+        entries.map(({ specifier }) => ({ file, specifier })),
       ),
   );
 }

@@ -86,12 +86,15 @@ Flags:
   --json                Emit JSON array of {test_path, impact_depth,
                         package_fallback?, actions?}. package_fallback names an
                         import of one of the project's packages that leads to a
-                        build: the test counts as dependent on that whole package.
+                        build or nowhere: the test counts as dependent on that
+                        package as a whole, or on its entry files if all are
+                        TypeScript.
   --with-summary        With --json, emit {matches, summary} instead: the same
                         rows, plus {tests, max_depth_reached, terminated_by,
                         coverage}. terminated_by is "depth" when max_depth left
-                        files unvisited, "unresolved" when an importer of a
-                        deleted file could not be mapped, else "exhausted".
+                        files unvisited, "unresolved" when an import could
+                        not be checked against a deleted file or a package.json
+                        could not be read, else "exhausted".
   --help, -h            Show this help.
 
 Examples:

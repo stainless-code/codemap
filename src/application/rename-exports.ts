@@ -55,7 +55,9 @@ export function loadRenameExports(
       facts = exportsStatement.all(file).map((fact) => ({
         ...fact,
         module:
-          fact.source === null ? undefined : follow(fact.source, fact.path),
+          fact.source === null
+            ? undefined
+            : follow(file, fact.source, fact.path),
       }));
       factsByFile.set(file, facts);
     }
@@ -139,7 +141,7 @@ export function loadRenameExports(
           fact.source_name ?? name,
         );
         return namespace
-          ? (follow(namespace.source, namespace.path)?.file ?? null)
+          ? (follow(file, namespace.source, namespace.path)?.file ?? null)
           : null;
       }
       const target = fact.module?.file ?? null;

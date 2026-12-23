@@ -829,6 +829,22 @@ describe("codemap rename lists what it leaves alone", () => {
     ).toEqual(["packages/app/use.ts:1", "packages/app/use.ts:2"]);
   });
 
+  it("uses of a package inside a package with the same name", async () => {
+    const manifest = '{ "name": "own", "main": "./dist/index.js" }\n';
+    expect(
+      await renameAndList(
+        {
+          "package.json": manifest,
+          "src/index.ts": "export const other = 1;\n",
+          "nested/package.json": manifest,
+          "nested/src/index.ts": fnLib,
+          "nested/use.ts": 'import * as lib from "own";\nlib.fn();\n',
+        },
+        ["fn", "go", "--define-in", "nested/src/index.ts"],
+      ),
+    ).toEqual(["nested/use.ts:2"]);
+  });
+
   it("only what an unbuilt package entry can hold", async () => {
     expect(
       await renameAndList(

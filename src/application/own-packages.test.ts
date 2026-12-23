@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createPackagesAround } from "./own-packages";
+import { createOwnPackages } from "./own-packages";
 
 let root: string;
 
@@ -21,7 +21,9 @@ function write(folder: string, manifest: string): void {
 }
 
 const namesAround = (folder: string) =>
-  createPackagesAround(root)(folder).map(({ name }) => name);
+  createOwnPackages(root)
+    .packagesAround(folder)
+    .map(({ name }) => name);
 
 it("sees a package that changes while the process runs", () => {
   write(".", '{ "name": "before" }');
