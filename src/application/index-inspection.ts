@@ -50,7 +50,9 @@ export async function needsFullRebuild(
 ): Promise<boolean> {
   const config = readUsableConfig(db, context);
   if (config === undefined) return true;
-  const tree = hasCommit(db) ? await startGitTree(config) : undefined;
+  const tree = hasCommit(db)
+    ? (await startGitTree(config, () => {})).tree
+    : undefined;
   return inspectInputs(db, config, tree) === undefined;
 }
 
@@ -68,14 +70,18 @@ export async function inspectIndex(
   const listedAt = Date.now();
   const config = readUsableConfig(db, context);
   if (config === undefined) return { mode: "full" };
-  const tree = hasCommit(db) ? startGitTree(config) : undefined;
-  let look: IndexedFilesLook | undefined;
-  try {
-    look = lookAtIndexedFiles(db, config);
-  } catch {
-    // An index without its tables: the check below says what follows from it.
-  }
-  return inspectChanges(db, config, listedAt, await tree, look, readsChurn);
+  const look = (): IndexedFilesLook | undefined => {
+    try {
+      return lookAtIndexedFiles(db, config);
+    } catch {
+      // An index without its tables: the check below says what follows from it.
+      return undefined;
+    }
+  };
+  const { tree, seen } = hasCommit(db)
+    ? await startGitTree(config, look)
+    : { tree: undefined, seen: look() };
+  return inspectChanges(db, config, listedAt, tree, seen, readsChurn);
 }
 
 /** Without a commit there may be no Git work tree, and a walk has to do. */

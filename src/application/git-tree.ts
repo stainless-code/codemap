@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 
 import { isDefaultInclude } from "../config";
 import type { ResolvedCodemapConfig } from "../config";
@@ -46,7 +46,9 @@ function gitOptions(root: string) {
   return {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" },
+    // Without optional locks, `git status` leaves the index file as it is: it
+    // can't get in the way of a commit, and `repositoryState` only sees others.
+    env: { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
     maxBuffer: GIT_PATH_BUFFER_BYTES,
   } as const;
 }
@@ -92,36 +94,105 @@ const STATUS_WITH_IGNORED = [
   ".",
 ];
 
+/** How often to look at most when the repository changes during each look. */
+const MAX_LOOKS = 3;
+
 /** `undefined` without a Git work tree or a first commit. */
 export function readGitTree(
   config: ResolvedCodemapConfig,
+  looks = MAX_LOOKS,
 ): GitTree | undefined {
   const { root } = config;
-  const position = git(root, POSITION);
-  if (position === undefined) return undefined;
-  const staged = git(root, TRACKED);
-  const status = staged && git(root, STATUS_WITH_IGNORED);
-  return toGitTree(config, position, staged, status);
+  for (let look = 1; ; look++) {
+    const before = repositoryState(root);
+    const position = git(root, POSITION);
+    if (position === undefined) return undefined;
+    // In this order a file that is added or committed in between is in one of
+    // the two answers at least, should this be the last look.
+    const status = git(root, STATUS_WITH_IGNORED);
+    const staged = status && git(root, TRACKED);
+    const tree = toGitTree(config, position, staged, status);
+    if (look === looks || repositoryState(root) === before) return tree;
+  }
 }
 
 /**
- * {@link readGitTree} while the caller goes on: `git status` takes about as
- * long as everything else in a check. The three answers can be from before and
- * after the same commit or checkout. That hides nothing from the next check,
- * which lists the files again and looks at the time of each.
+ * {@link readGitTree} beside `look`: `git status` takes about as long as
+ * everything else in a check. The three answers belong together only while
+ * nobody commits or checks out, and `look` has to fit them; otherwise all of it
+ * is done again. A file that `git add` moves between two answers would be in
+ * neither, and count as deleted.
  */
-export function startGitTree(
+export async function startGitTree<T>(
   config: ResolvedCodemapConfig,
-): Promise<GitTree | undefined> {
+  look: () => T,
+): Promise<{ tree: GitTree | undefined; seen: T }> {
   const { root } = config;
-  const position = startGit(root, POSITION);
-  const status = startGit(root, STATUS_WITH_IGNORED);
-  // Too much output for a pipe that nobody empties meanwhile, and fast.
-  const staged = git(root, TRACKED);
-  return Promise.all([position, status]).then(
-    ([position, status]) =>
-      position && toGitTree(config, position, staged, status),
-  );
+  for (let attempt = 1; attempt < MAX_LOOKS; attempt++) {
+    const before = repositoryState(root);
+    // No repository, or one that only Git finds.
+    if (before === undefined) break;
+    const answers = Promise.all([
+      startGit(root, POSITION),
+      startGit(root, STATUS_WITH_IGNORED),
+    ]);
+    // Too much output for a pipe that nobody empties meanwhile, and fast.
+    const staged = git(root, TRACKED);
+    const seen = look();
+    const [position, status] = await answers;
+    const tree = position && toGitTree(config, position, staged, status);
+    if (repositoryState(root) === before) return { tree, seen };
+  }
+  const tree = readGitTree(config, 1);
+  return { tree, seen: look() };
+}
+
+/**
+ * Changes with every `git add`, commit and checkout. `undefined` when there is
+ * no repository to be found.
+ */
+function repositoryState(root: string): string | undefined {
+  try {
+    const repository = findRepository(root);
+    if (repository === undefined) return undefined;
+    const { gitDir, index } = repository;
+    return [index, join(gitDir, "HEAD"), join(gitDir, "logs", "HEAD")]
+      .map((path) => {
+        const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+        return stat && [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join();
+      })
+      .join(";");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The files of Git for the work tree that holds `root`, without a process. A
+ * linked work tree and a submodule have a `.git` file that names the folder.
+ */
+function findRepository(
+  root: string,
+): { gitDir: string; index: string } | undefined {
+  const { GIT_DIR: givenDir, GIT_INDEX_FILE: givenIndex } = process.env;
+  const inWorkTree = (top: string, gitDir: string) => ({
+    gitDir,
+    index: givenIndex ? resolve(top, givenIndex) : join(gitDir, "index"),
+  });
+  if (givenDir) return inWorkTree(root, resolve(root, givenDir));
+  for (let top = root; ; top = dirname(top)) {
+    const path = join(top, ".git");
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (stat?.isFile()) {
+      const [, target] = /^gitdir: (.+)/.exec(readFileSync(path, "utf8")) ?? [];
+      return target === undefined
+        ? undefined
+        : inWorkTree(top, resolve(top, target.trimEnd()));
+    }
+    // Git also passes a `.git` folder that is no repository.
+    if (stat && existsSync(join(path, "HEAD"))) return inWorkTree(top, path);
+    if (dirname(top) === top) return undefined;
+  }
 }
 
 function toGitTree(
