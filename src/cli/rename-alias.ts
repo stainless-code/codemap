@@ -203,6 +203,17 @@ export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
       i = defineIn.nextIndex;
       continue;
     }
+    const defineLine = readFlagOperand("--define-line", a, tail, i);
+    if (defineLine !== null) {
+      if (!/^[1-9]\d*$/.test(defineLine.value ?? "")) {
+        return renameError(
+          'codemap rename: "--define-line" requires a line number.',
+        );
+      }
+      params = mergeParams(params, { define_line: defineLine.value! });
+      i = defineLine.nextIndex;
+      continue;
+    }
     const inFile = readFlagOperand("--in-file", a, tail, i);
     if (inFile !== null) {
       if (inFile.value === undefined || inFile.value.startsWith("-")) {
@@ -303,18 +314,21 @@ export function resolveRenameAlias(rest: string[]): RenameAliasResult | null {
 
 export function printRenameAliasHelp(): void {
   console.log(`Usage:
-  codemap rename <old> <new> [--define-in <file_path>] [--in-file <prefix>] [--kind <k>] [apply flags...]
+  codemap rename <old> <new> [--define-in <file_path> [--define-line <n>]] [--in-file <prefix>] [--kind <k>] [apply flags...]
   codemap rename --params old=<old>,new=<new>[,define_in=<file_path>] [apply flags...]
 
 Alias for \`codemap apply rename-preview\` — homonym-safe renames pass \`--define-in\`
-to anchor the file where the symbol is defined. \`--in-file\` only narrows output row paths.
+to anchor the file where the symbol is defined; when that file has several definitions
+of the name, the rename stops and lists them, and \`--define-line\` picks one.
+\`--in-file\` only narrows output row paths.
 
 The rename stops with an error, and changes nothing, when the new name is not
 valid or already used there, when the old name is unknown, for class members
 and exported members of a namespace, and when the file with the definition has
 a syntax error. Uses that are left
 alone (dynamic imports, nested namespaces, JSDoc types, …) are listed by file
-and line. Comments, strings and obj[name] are not checked.
+and line, and so are the lines with the name in .vue, .svelte and .mdx files,
+which codemap does not read. Comments, strings and obj[name] are not checked.
 
 Apply flags pass through: --dry-run, --yes, --force, --json, --until-empty,
 --max-passes N, --commit "<msg>".

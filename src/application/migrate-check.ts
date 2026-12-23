@@ -141,7 +141,7 @@ function findUses(
            WHERE i.file_path = r.file_path AND i.local_name = r.name
              AND i.imported_name IN (?, 'default')))
          AND NOT (r.file_path = s.file_path AND (
-           r.line_start = s.line_start AND r.column_start = s.name_column_start
+           r.line_start = s.name_line AND r.column_start = s.name_column_start
            OR r.line_start > s.line_start AND r.line_start < s.line_end
            OR EXISTS (
              SELECT 1 FROM exports e
@@ -233,6 +233,7 @@ function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
         exports,
         lookup,
         brokenFiles: brokenFilesWithName(db, symbol, reader),
+        unreadFiles: [],
       }),
     ],
     inFile,

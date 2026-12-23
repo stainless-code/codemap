@@ -1,5 +1,5 @@
-WITH RECURSIVE params(old_name, new_name, kind_filter, in_file, include_tests, include_re_exports, define_in) AS (
-  SELECT ?, ?, ?, ?, ?, ?, ?
+WITH RECURSIVE params(old_name, new_name, kind_filter, in_file, include_tests, include_re_exports, define_in, define_line) AS (
+  SELECT ?, ?, ?, ?, ?, ?, ?, ?
 ),
 -- matched_symbols intentionally does NOT filter by `in_file`. `in_file` narrows
 -- the OUTPUT rows (sites whose own `file_path` is under the prefix), so when a
@@ -11,6 +11,7 @@ matched_symbols AS (
   WHERE s.name = p.old_name
     AND s.name != 'this'
     AND (p.define_in IS NULL OR s.file_path = p.define_in)
+    AND (p.define_line IS NULL OR s.name_line = p.define_line)
     AND (p.kind_filter IS NULL OR s.kind = p.kind_filter)
     AND (
       p.include_tests
@@ -61,7 +62,7 @@ definition_rows AS (
   SELECT
     0 AS priority,
     file_path,
-    line_start,
+    name_line AS line_start,
     line_end,
     name_column_start AS column_start,
     'definition' AS location_kind,

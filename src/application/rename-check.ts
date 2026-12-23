@@ -10,6 +10,7 @@ export interface RenameRequest {
   kind: string | null;
   includeTests: boolean;
   defineIn: string | null;
+  defineLine: number | null;
 }
 
 interface TargetSymbol {
@@ -79,7 +80,7 @@ function findTargets(
 ): TargetSymbol[] {
   return db
     .query<TargetSymbol>(
-      `SELECT s.id, s.name, s.file_path, s.kind, s.line_start, s.name_column_start,
+      `SELECT s.id, s.name, s.file_path, s.kind, s.name_line AS line_start, s.name_column_start,
               s.signature, s.parent_name, s.scope_local_id, s.is_exported,
               sc.kind AS scope_kind,
               ${MODULE_SIGNATURE_SQL} AS module_signature
@@ -89,10 +90,17 @@ function findTargets(
        WHERE s.name = ?
          AND s.file_path = COALESCE(?, s.file_path)
          AND s.kind = COALESCE(?, s.kind)
+         AND s.name_line = COALESCE(?, s.name_line)
          AND (? OR (s.file_path NOT LIKE '%test.%' AND s.file_path NOT LIKE '%spec.%'))
-       ORDER BY s.file_path, s.line_start`,
+       ORDER BY s.file_path, s.name_line`,
     )
-    .all(request.oldName, request.defineIn, kind, request.includeTests ? 1 : 0);
+    .all(
+      request.oldName,
+      request.defineIn,
+      kind,
+      request.defineLine,
+      request.includeTests ? 1 : 0,
+    );
 }
 
 /** Everything the recipe renames: `kind` takes same-named neighbours along. */
@@ -103,7 +111,7 @@ function withNeighbours(
 ): readonly TargetSymbol[] {
   const names = matched.filter((target) => !MEMBER_KINDS.has(target.kind));
   if (request.kind === null || names.length === 0) return matched;
-  return findTargets(db, request, null).filter(
+  return findTargets(db, { ...request, defineLine: null }, null).filter(
     (target) =>
       !MEMBER_KINDS.has(target.kind) &&
       names.some(
@@ -135,7 +143,7 @@ function missingTargetProblem(
   request: RenameRequest,
   brokenFiles: readonly string[],
 ): string {
-  const { oldName, defineIn, kind } = request;
+  const { oldName, defineIn, defineLine, kind } = request;
   if (
     defineIn !== null &&
     !db.query("SELECT 1 FROM files WHERE path = ?").get(defineIn)
@@ -146,12 +154,29 @@ function missingTargetProblem(
     db,
     defineIn === null ? brokenFiles : [defineIn],
   );
-  const where = defineIn === null ? "" : ` in ${defineIn}`;
+  const on = defineLine === null ? "" : ` on line ${defineLine}`;
+  const where = defineIn === null ? "" : ` in ${defineIn}${on}`;
   const other = kind === null ? undefined : findTargets(db, request, null)[0];
   if (other) {
     return `no ${kind} named "${oldName}"${where}. ${place(other)} has a ${other.kind} with that name.`;
   }
   return `no symbol named "${oldName}"${where}.${broken ? ` ${broken}` : ""}`;
+}
+
+/** `--define-in` means one definition: declarations of one scope share it. */
+function severalDefinitionsProblem(
+  { oldName, defineIn }: RenameRequest,
+  matched: readonly TargetSymbol[],
+): string | undefined {
+  if (defineIn === null) return undefined;
+  const names = matched.filter((target) => !MEMBER_KINDS.has(target.kind));
+  if (new Set(names.map((target) => target.scope_local_id)).size < 2) {
+    return undefined;
+  }
+  const list = names
+    .map((target) => `${place(target)} (${target.kind})`)
+    .join(", ");
+  return `${defineIn} has more than one definition of "${oldName}": ${list}. Add --define-line <line> (define_line), or --kind when only one of them has that kind.`;
 }
 
 function isModule(signature: string | null): boolean {
@@ -265,7 +290,7 @@ interface CollisionContext {
   clashes: (named: { kind: string }) => boolean;
 }
 
-const DECLARATIONS_SQL = `SELECT line_start, scope_local_id, kind, name_column_start
+const DECLARATIONS_SQL = `SELECT name_line AS line_start, scope_local_id, kind, name_column_start
   FROM symbols WHERE file_path = ? AND name = ?
     AND kind NOT IN ('method', 'property', 'getter', 'setter')`;
 
@@ -435,7 +460,7 @@ function scriptCollision({
 }: CollisionContext & { definitionFiles: ReadonlySet<string> }) {
   const scripts = db
     .query<ScopedName & { file_path: string }>(
-      `SELECT s.file_path, s.line_start, s.scope_local_id, s.kind
+      `SELECT s.file_path, s.name_line AS line_start, s.scope_local_id, s.kind
        FROM symbols s
        WHERE s.name = ? AND s.scope_local_id = 0 AND s.file_path LIKE '%ts%'
          AND s.kind NOT IN ('method', 'property', 'getter', 'setter')
@@ -475,11 +500,13 @@ export function checkRename(
   const nameProblem = newNameProblem(request);
   if (nameProblem) return refuse(nameProblem);
 
-  const targets = withNeighbours(
-    db,
-    request,
-    findTargets(db, request, request.kind),
-  );
+  if (request.defineLine !== null && request.defineIn === null) {
+    return refuse("--define-line needs --define-in with the file.");
+  }
+  const matched = findTargets(db, request, request.kind);
+  const several = severalDefinitionsProblem(request, matched);
+  if (several) return refuse(several);
+  const targets = withNeighbours(db, request, matched);
   if (targets.length === 0) {
     return refuse(missingTargetProblem(db, request, context.brokenFiles));
   }

@@ -155,7 +155,7 @@ codemap apply <recipe> --yes --until-empty [--max-passes N]
 codemap apply <recipe> --yes --commit "<msg>"
 codemap apply --rows - --yes
 codemap apply --diff-input <file> --dry-run
-codemap rename <old> <new> [--define-in <file>] [--kind …] [apply flags…]
+codemap rename <old> <new> [--define-in <file> [--define-line <n>]] [--kind …] [apply flags…]
 codemap ingest-coverage <path> [--runtime] [--json]
 codemap ingest-churn <path> [--json]
 codemap pr-comment <file|->

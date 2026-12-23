@@ -9,7 +9,11 @@ import {
   canonicalizeProjectFilePath,
   isWithinProjectRoot,
 } from "../path-containment";
-import { getApplyAutoApplyRecipes, getDatabasePath } from "../runtime";
+import {
+  getApplyAutoApplyRecipes,
+  getCodemapConfig,
+  getDatabasePath,
+} from "../runtime";
 import { parseUnifiedDiffToRows } from "./apply-diff-input";
 import { applyDiffPayload } from "./apply-engine";
 import type {
@@ -24,6 +28,7 @@ import { applyRowsError } from "./apply-row-schema";
 import { gitSpawnEnv } from "./audit-worktree";
 import { hydrateEditRows } from "./edit-rows";
 import { withQueryRows } from "./index-engine";
+import { collectFiles } from "./index-engine";
 import { MIGRATE_CHECKS } from "./migrate-check";
 import type { ApplyCheck, Refusal } from "./migrate-check";
 import { readPreparedQuery } from "./query-freshness";
@@ -197,7 +202,16 @@ function checkRenameRun(
   rows: Record<string, unknown>[],
   opts: ApplyFromRecipeOpts,
 ): ApplyCheck {
-  const [oldName, newName, kind, inFile, tests, reExports, defineIn] = values;
+  const [
+    oldName,
+    newName,
+    kind,
+    inFile,
+    tests,
+    reExports,
+    defineIn,
+    defineLine,
+  ] = values;
   const reader = createSourceReader(opts.projectRoot);
   const context = {
     db,
@@ -215,6 +229,7 @@ function checkRenameRun(
       kind: kind === null ? null : String(kind),
       includeTests: tests === null || Boolean(tests),
       defineIn: defineIn === null ? null : String(defineIn),
+      defineLine: defineLine === null ? null : Number(defineLine),
     },
     context.rows,
     { ...context, sourceOf: reader.sourceOf },
@@ -222,11 +237,18 @@ function checkRenameRun(
   if ("refusal" in check) {
     return opts.isRepeat && rows.length === 0 ? [] : check;
   }
-  const skipped = findSkippedRenameUses({ ...context, exports: check.exports });
+  const config = getCodemapConfig();
+  const skipped = findSkippedRenameUses({
+    ...context,
+    exports: check.exports,
+    unreadFiles: collectFiles({
+      config: { ...config, include: ["**/*.{vue,svelte,mdx}"] },
+    }),
+  });
   if (inFile === null && tests && reExports) return skipped;
   const all = db
     .query<SkippedUseRow>(sql)
-    .all(oldName, newName, kind, null, 1, 1, defineIn);
+    .all(oldName, newName, kind, null, 1, 1, defineIn, defineLine);
   const seen = new Set(
     [...rows, ...skipped].map((row) =>
       JSON.stringify([row.file_path, row.line_start]),
