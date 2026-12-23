@@ -379,12 +379,13 @@ export function buildRecipeScope(
     provided,
   });
   if (!resolved.ok) return undefined;
+  const params = recipeParamValuesFromResolved(entry.params, resolved.values);
   return {
     anchor: entry.anchor,
-    params: recipeParamValuesFromResolved(entry.params, resolved.values),
+    params,
     sql: entry.sql,
     plan: entry.plan,
-    mentionsOnly: isMentionsOnlyRecipe(entry),
+    mentionsOnly: isMentionsOnlyRecipe(entry, params),
   };
 }
 
@@ -392,13 +393,13 @@ export function buildRecipeScope(
  * Bundled recipes whose rows each come from parsing one file, matched by
  * `<name> = ?`. No import, alias or re-export in another file can change them.
  * A recipe that reads `bindings`, `dependencies`, `type_heritage` or
- * `imports.resolved_path`, or that walks calls, does not belong here.
+ * `imports.resolved_path`, or that walks calls, does not belong here, unless it
+ * reads them only for a param in {@link CROSS_FILE_PARAMS}.
  */
 const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "add-jsdoc-deprecated",
   "deprecated-usages",
   "find-call-sites",
-  "find-export-sites",
   "find-import-sites",
   "find-jsx-usages",
   "find-references",
@@ -406,11 +407,21 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-write-sites",
 ]);
 
+/** The param that makes a recipe listed above follow imports to other files. */
+const CROSS_FILE_PARAMS: Readonly<Record<string, string>> = {
+  "find-import-sites": "module",
+};
+
 /** A project recipe has its own SQL, also when it reuses a bundled id. */
 export function isMentionsOnlyRecipe(
   entry: Pick<QueryRecipeCatalogEntry, "id" | "source">,
+  params: RecipeParamValues | undefined,
 ): boolean {
-  return entry.source === "bundled" && MENTIONS_ONLY_RECIPES.has(entry.id);
+  if (entry.source !== "bundled" || !MENTIONS_ONLY_RECIPES.has(entry.id)) {
+    return false;
+  }
+  const crossFile = CROSS_FILE_PARAMS[entry.id];
+  return crossFile === undefined || !params?.[crossFile];
 }
 
 export function getQueryRecipeIdentity(

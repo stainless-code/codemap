@@ -63,18 +63,18 @@ function jsxElementName(node: JSXElementName | null | undefined): {
     };
   }
   if (node.type === "JSXMemberExpression") {
-    const object = jsxElementName(node.object);
-    const prop = node.property?.name ?? "";
+    const object = jsxElementName(node.object).component_name;
     return {
-      component_name: prop,
-      namespace_prefix: object.component_name || object.namespace_prefix,
-      is_lowercase: /^[a-z]/.test(prop) ? 1 : 0,
+      component_name: `${object}.${node.property?.name ?? ""}`,
+      namespace_prefix: object,
+      is_lowercase: 0,
     };
   }
   if (node.type === "JSXNamespacedName") {
+    const namespace = node.namespace?.name ?? "";
     return {
-      component_name: node.name?.name ?? "",
-      namespace_prefix: node.namespace?.name ?? null,
+      component_name: `${namespace}:${node.name?.name ?? ""}`,
+      namespace_prefix: namespace,
       is_lowercase: 0,
     };
   }

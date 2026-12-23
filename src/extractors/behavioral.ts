@@ -7,6 +7,7 @@ import type {
   CatchClause,
   Decorator,
   Expression,
+  ParamPattern,
   PropertyKey,
   VisitorObject,
 } from "oxc-parser";
@@ -87,9 +88,23 @@ function memberName(key: PropertyKey): string | null {
   return null;
 }
 
+/** `null` for a destructured parameter, which has no name of its own. */
+function parameterBinding(param: ParamPattern) {
+  let pattern = param.type === "TSParameterProperty" ? param.parameter : param;
+  if (pattern.type === "AssignmentPattern") pattern = pattern.left;
+  if (pattern.type === "RestElement") pattern = pattern.argument;
+  return pattern.type === "Identifier" ? pattern : null;
+}
+
 function decoratorName(node: Decorator, source: string): string {
   const expr = node.expression;
   if (expr?.type === "Identifier") return expr.name;
+  if (
+    expr?.type === "MemberExpression" &&
+    expr.property?.type === "Identifier"
+  ) {
+    return expr.property.name;
+  }
   if (expr?.type === "CallExpression") {
     const callee = expr.callee;
     if (callee?.type === "Identifier") return callee.name;
@@ -376,6 +391,17 @@ export const behavioralExtractor: TierExtractor = {
           node.kind === "get" || node.kind === "set" ? "accessor" : "method";
         for (const dec of node.decorators ?? []) {
           recordDecorator(dec, kind, targetLine, memberName(node.key));
+        }
+        for (const param of node.value.params) {
+          const binding = parameterBinding(param);
+          for (const dec of param.decorators ?? []) {
+            recordDecorator(
+              dec,
+              "parameter",
+              offsetToLine(lineMap, (binding ?? param).start),
+              binding?.name ?? null,
+            );
+          }
         }
       },
 

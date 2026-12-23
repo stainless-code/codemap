@@ -182,14 +182,14 @@ const FILE_LIST_SEPARATOR = "\u001e";
 const NAME_KEYED_SOURCES: readonly {
   table: string;
   column: string;
-  /** Also match a dotted callee suffix (`this.foo` when planning `foo`). */
+  /** Also match a dotted suffix (`this.foo`, `<Ui.foo>` when planning `foo`). */
   dotted?: boolean;
 }[] = [
   { table: "references", column: "name" },
   { table: "calls", column: "callee_name", dotted: true },
   { table: "exports", column: "name" },
   { table: "import_specifiers", column: "imported_name" },
-  { table: "jsx_elements", column: "component_name" },
+  { table: "jsx_elements", column: "component_name", dotted: true },
 ];
 
 /**

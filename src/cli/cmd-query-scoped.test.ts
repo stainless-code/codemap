@@ -136,7 +136,6 @@ describe("symbol recipes on a project without an index", () => {
     ["find-references", "name=ProductCard"],
     ["find-write-sites", "name=perms"],
     ["find-call-sites", "callee=createClient"],
-    ["find-export-sites", "name=ProductCard"],
     ["find-import-sites", "imported_name=ProductCard"],
     ["find-jsx-usages", "component_name=article"],
     [
@@ -161,6 +160,7 @@ describe("symbol recipes on a project without an index", () => {
   it.each([
     ["find-symbol-references", "name=createClient,file_path=src/api/client.ts"],
     ["migrate-deprecated", "symbol=now,replacement=Date.now"],
+    ["find-export-sites", "name=ProductCard"],
   ])("%s reads other files too, so it indexes fully", (recipe, params) => {
     useFixture();
     const result = run(recipe, params);
@@ -174,9 +174,23 @@ describe("symbol recipes on a project without an index", () => {
     write("src/b.ts", 'import { target } from "./a";\nexport { target };\n');
     write("src/c.ts", "export const targetExtra = 1;\n");
     write("src/d.ts", "export const other = 1;\n");
-    const result = run("find-export-sites", "name=target");
-    expect(paths(result.out)).toEqual(["src/a.ts", "src/b.ts"]);
+    const result = run("find-references", "name=target");
+    expect(new Set(paths(result.out))).toEqual(
+      new Set(["src/a.ts", "src/b.ts"]),
+    );
     expect(result.coverage).toEqual({ indexed: 2, total: 4 });
+  });
+
+  it("indexes fully for find-import-sites with a module", () => {
+    write("src/a.ts", "export const target = 1;\n");
+    write("src/barrel.ts", 'export * from "./a";\n');
+    write("src/b.ts", 'import { target } from "./barrel";\ntarget;\n');
+    const result = run(
+      "find-import-sites",
+      "imported_name=target,module=src/a.ts",
+    );
+    expect(paths(result.out)).toEqual(["src/b.ts"]);
+    expect(result.coverage).toBeUndefined();
   });
 
   it("answers an unknown name without indexing a file", () => {

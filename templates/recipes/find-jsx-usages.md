@@ -5,12 +5,12 @@ params:
   - name: component_name
     type: string
     required: true
-    description: JSX component or HTML tag name (`ProductCard`, `article`, …).
+    description: Tag name as written (`ProductCard`, `article`, `Sidebar.Tab`, `motion.div`).
 actions:
   - type: navigate-to-jsx-usages
     description: Each row is one JSX element occurrence with line/column bounds.
   - type: apply-rename-preview
-    description: "Component tag rename — uses `component_name` as `old`; replace NEW before apply (includes member/namespaced JSX)."
+    description: "Component tag rename — uses `component_name` as `old`; replace NEW before apply. A dotted tag (`Sidebar.Tab`) names a member, which rename-preview does not rename."
     command: codemap apply rename-preview --params old={{component_name}},new=NEW --dry-run
   - type: apply-migrate-jsx-prop
     description: "Attribute rename on matching elements — replace OLD_ATTR/NEW_ATTR; `component_name` binds from query param."
@@ -20,6 +20,8 @@ actions:
 JSX element sites when locating uses of a component or HTML tag.
 
 JSX element rows from the `jsx_elements` substrate (Tier 3).
+
+`component_name` is the tag as written and has to match in full: `Tab` does not list `<Sidebar.Tab>`, and `div` does not list `<motion.div>`.
 
 ```bash
 codemap query --recipe find-jsx-usages --params component_name=article

@@ -608,7 +608,7 @@ One row per leaf parameter binding, ordered by `position`. Pattern params (`func
 | owner_kind   | TEXT       | Disambiguates same-name function vs method in the same file    |
 | position     | INTEGER    | 0-based index in the params array                              |
 | name         | TEXT       | Leaf binding name                                              |
-| type_text    | TEXT       | Stringified type annotation (NULL for untyped params)          |
+| type_text    | TEXT       | Type annotation as written (NULL for untyped params)           |
 | default_text | TEXT       | Raw default-expression source (NULL when no default)           |
 | is_rest      | INTEGER    | 1 for `...rest` params                                         |
 | is_optional  | INTEGER    | 1 for `?` or AssignmentPattern (default-valued) params         |
@@ -658,7 +658,7 @@ One row per indexed TS/JS file. Line classification is regex-light (blank if `/^
 
 ### `re_export_chains` — Materialised re-export resolution (`STRICT, WITHOUT ROWID`)
 
-One row per `(from_file, from_name)` re-export. Local and explicit exports take precedence over star exports, and stars exclude `default`. When star paths reach different terminal bindings for the same name, the row is omitted. Paths to the same binding produce one row with the shortest hop count. Name discovery and chain resolution stop at 10 hops. A star barrel with no indexed target retains a truncated `*` row. A default re-export uses the terminal local declaration or identifier name when available. Anonymous defaults use `to_name = 'default'`. Star routing retains a name → branches table per barrel only while it fits `STAR_ROUTE_CACHE_LIMITS` (branch references); past that ceiling the barrel keeps a file → targets index within the reach-entry budget (`STAR_ROUTE_CACHE_LIMITS.totalReachEntries`) and answers each lookup from the files that export the name, so overlapping barrels never retain the full name × target cross-product. When a pass spends the reach-entry budget too, the remaining barrels fall back to scanning their targets' reaches per lookup. Memory stays bounded; CPU degrades only past both budgets. Powers the `barrel-chains` recipe.
+One row per `(from_file, from_name)` re-export. Local and explicit exports take precedence over star exports, and stars exclude `default`. When star paths reach different terminal bindings for the same name, the row is omitted. Paths to the same binding produce one row with the shortest hop count. Name discovery and chain resolution stop at 10 hops. A star barrel with no indexed target retains a truncated `*` row. A default re-export uses the terminal local declaration or identifier name when available. Anonymous defaults use `to_name = 'default'`. Star routing retains a name → branches table per barrel only while it fits `STAR_ROUTE_CACHE_LIMITS` (branch references); past that ceiling the barrel keeps a file → targets index within the reach-entry budget (`STAR_ROUTE_CACHE_LIMITS.totalReachEntries`) and answers each lookup from the files that export the name, so overlapping barrels never retain the full name × target cross-product. When a pass spends the reach-entry budget too, the remaining barrels fall back to scanning their targets' reaches per lookup. Memory stays bounded; CPU degrades only past both budgets. Gives `find-export-sites` its `to_file` / `to_name` / `truncated`.
 
 | Column    | Type    | Description                                          |
 | --------- | ------- | ---------------------------------------------------- |
@@ -699,10 +699,11 @@ Every JSX element and attribute in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs
 
 | Column (elements) | Type       | Description                            |
 | ----------------- | ---------- | -------------------------------------- |
-| component_name    | TEXT       | Tag name (`ProductCard`, `article`, …) |
+| component_name    | TEXT       | Tag name as written (`Sidebar.Tab`)    |
+| namespace_prefix  | TEXT       | `Sidebar` in `Sidebar.Tab`, else NULL  |
 | is_self_closing   | INTEGER    | 1 for `<Foo />`                        |
 | is_fragment       | INTEGER    | 1 for `<>…</>`                         |
-| is_lowercase      | INTEGER    | 1 for native HTML tags                 |
+| is_lowercase      | INTEGER    | 1 for native HTML tags (no dot or `:`) |
 | parent_element_id | INTEGER FK | Parent element row                     |
 | children_count    | INTEGER    | Direct JSX child element count         |
 
@@ -1109,8 +1110,8 @@ few seconds.
 
 Symbol-anchored plans are scoped for the bundled recipes whose rows each come
 from parsing one file, matched by `<name column> = ?`: `find-symbol-definitions`,
-`find-references`, `find-write-sites`, `find-call-sites`, `find-export-sites`,
-`find-import-sites`, `find-jsx-usages`, `add-jsdoc-deprecated`, and
+`find-references`, `find-write-sites`, `find-call-sites`, `find-import-sites`
+(without `module`), `find-jsx-usages`, `add-jsdoc-deprecated`, and
 `deprecated-usages` (`MENTIONS_ONLY_RECIPES` in
 `src/application/query-recipes.ts`). Nothing in another file can change such a
 row, so the files that contain the name as a whole word are the complete plan,
@@ -1120,6 +1121,8 @@ they stand for. Everything else indexes fully:
 - `find-symbol-references` and `migrate-deprecated` read bindings, which follow
   imports. A file that imports an aliased re-export, or an `export *` barrel on
   the way, never contains the name.
+- `find-export-sites`, and `find-import-sites` with `module`, follow
+  re-exports the same way.
 - `symbol-neighborhood`, `type-ancestors`, and `type-descendants` walk a graph.
 - A project recipe has its own SQL, also when it reuses a bundled id.
 - `default` (`import x from "…"` is stored under that name without spelling it)

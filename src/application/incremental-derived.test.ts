@@ -46,6 +46,12 @@ for (const mode of ["incremental", "files"] as const) {
           ),
         )
         .all(...params);
+    const chains = () =>
+      db
+        .query<Record<string, unknown>>(
+          "SELECT from_file, from_name, to_file, to_name, hops, truncated FROM re_export_chains ORDER BY hops DESC, from_file, from_name",
+        )
+        .all();
     const snapshot = () => ({
       bindings: db
         .query<Record<string, unknown>>(
@@ -76,7 +82,7 @@ for (const mode of ["incremental", "files"] as const) {
         )
         .all(),
       cycles: recipe("circular-imports"),
-      chains: recipe("barrel-chains"),
+      chains: chains(),
     });
     const update = async (...files: string[]) => {
       await runCodemapIndex(db, { mode, files, quiet: true });
@@ -165,9 +171,7 @@ for (const mode of ["incremental", "files"] as const) {
       ).toHaveLength(0);
       put("barrel.ts", "export { value } from './other';\n");
       await update("barrel.ts");
-      expect(
-        recipe("barrel-chains").filter((row) => row.to_file === "other.ts"),
-      ).toEqual([
+      expect(chains().filter((row) => row.to_file === "other.ts")).toEqual([
         expect.objectContaining({
           from_file: "outer.ts",
           to_file: "other.ts",

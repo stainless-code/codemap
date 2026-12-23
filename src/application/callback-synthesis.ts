@@ -186,12 +186,15 @@ function loadJsxComponentEdges(
     filePaths && filePaths.length > 0
       ? `AND comp.file_path IN (${filePaths.map(() => "?").join(",")})`
       : "";
+  // `<Sidebar.Tab>` renders the component `Tab`.
+  const rendered = `CASE WHEN je.namespace_prefix IS NULL THEN je.component_name
+    ELSE substr(je.component_name, length(je.namespace_prefix) + 2) END`;
   const sql = `
     SELECT
       comp.file_path AS file_path,
       comp.name AS caller_name,
       comp.name AS caller_scope,
-      je.component_name AS callee_name,
+      ${rendered} AS callee_name,
       je.line_start AS line_start,
       je.column_start AS column_start,
       je.column_end AS column_end
@@ -204,8 +207,8 @@ function loadJsxComponentEdges(
       AND je.line_start <= host.line_end
       AND je.is_lowercase = 0
       AND je.is_fragment = 0
-      AND je.component_name != comp.name
-    JOIN components child_comp ON child_comp.name = je.component_name
+      AND ${rendered} != comp.name
+    JOIN components child_comp ON child_comp.name = ${rendered}
       AND (
         child_comp.file_path = comp.file_path
         OR EXISTS (

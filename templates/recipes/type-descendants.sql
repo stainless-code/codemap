@@ -97,9 +97,23 @@ SELECT
   d.descendant_kind,
   d.descendant_file_path,
   d.descendant_line_start,
-  d.relation
+  d.relation,
+  NULL AS unresolved_base
 FROM descendants d
 CROSS JOIN params p
 WHERE (p.kind_filter IS NULL OR p.kind_filter = '' OR d.descendant_kind = p.kind_filter)
-  AND (p.file_path IS NULL OR p.file_path = '' OR d.descendant_file_path = p.file_path)
-ORDER BY d.depth ASC, d.relation ASC, d.descendant_name ASC, d.descendant_file_path ASC;
+UNION ALL
+SELECT
+  1,
+  th.child_name,
+  th.child_kind,
+  th.child_file_path,
+  th.child_line_start,
+  th.relation,
+  COALESCE(th.base_qualified_name, th.base_simple_name)
+FROM type_heritage th
+CROSS JOIN params p
+WHERE th.base_simple_name = p.symbol_name
+  AND th.resolution_kind IN ('unresolved', 'qualified-unresolved')
+  AND (p.kind_filter IS NULL OR p.kind_filter = '' OR th.child_kind = p.kind_filter)
+ORDER BY unresolved_base, depth, relation, descendant_name, descendant_file_path;

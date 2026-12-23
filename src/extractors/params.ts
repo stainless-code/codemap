@@ -149,6 +149,29 @@ export function pushTypeParams(
   }
 }
 
+/**
+ * The annotation as written, on one line and without comments. The stringified
+ * form of the signature leaves out function types, object types and literals,
+ * which a search by type has to see.
+ */
+function writtenType(
+  type: TSType,
+  ctx: ExtractContext,
+  source: string,
+): string {
+  let text = "";
+  let from = type.start;
+  for (const comment of ctx.comments) {
+    if (comment.start < from || comment.end > type.end) continue;
+    text += `${source.slice(from, comment.start)} `;
+    from = comment.end;
+  }
+  return (text + source.slice(from, type.end))
+    .replace(/\s*\n\s*/g, " ")
+    .replace(/^[|&]\s*/, "")
+    .trim();
+}
+
 export function pushParams(
   params: ParamPattern[] | undefined,
   scopeLocalId: number,
@@ -204,7 +227,9 @@ export function pushParams(
           owner_kind: ownerKind,
           position: i,
           name: id.name,
-          type_text: typeStr,
+          type_text: typeAnnotation
+            ? writtenType(typeAnnotation, ctx, source)
+            : null,
           default_text: defaultText,
           is_rest: isRest ? 1 : 0,
           is_optional: isOptional ? 1 : 0,
