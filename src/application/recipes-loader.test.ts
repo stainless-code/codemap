@@ -800,7 +800,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
   it("anchors symbol lookups on the symbol and whole-repo recipes on global", () => {
     const anchor = (id: string) =>
       bundled.find((recipe) => recipe.id === id)?.anchor;
-    expect(anchor("find-symbol-definitions")).toBe("symbol");
+    expect(anchor("find-references")).toBe("symbol");
     expect(anchor("find-call-sites")).toBe("symbol");
     expect(anchor("affected-tests")).toBe("file");
     expect(anchor("duplicates")).toBe("global");

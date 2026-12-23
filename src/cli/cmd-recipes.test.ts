@@ -92,9 +92,7 @@ describe("codemap recipes", () => {
   it("shows the planner anchor in text and JSON for bundled recipes", () => {
     const text = runCli("recipes");
     expect(text.exitCode).toBe(0);
-    expect(text.out).toMatch(
-      /find-symbol-definitions +[^\n]*\(anchor: symbol\)/,
-    );
+    expect(text.out).toMatch(/find-references +[^\n]*\(anchor: symbol\)/);
     expect(text.out).toMatch(/duplicates +[^\n]*\(anchor: global\)/);
     expect(text.out).toMatch(/affected-tests +[^\n]*\(anchor: file\)/);
 

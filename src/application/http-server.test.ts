@@ -2159,10 +2159,10 @@ it("reports partial coverage for a symbol recipe over HTTP and MCP", async () =>
   await createCodemap({ root: benchDir });
   serverHandle = await startServer();
   const http = await postTool(serverHandle.port, "query_recipe", {
-    recipe: "find-symbol-definitions",
+    recipe: "find-references",
     params: { name: "A" },
   });
-  expect(http.json).toMatchObject([{ file_path: "src/a.ts", name: "A" }]);
+  expect(http.json).toMatchObject([{ file_path: "src/a.ts" }]);
   expect(http.headers.get("X-Codemap-Warning")).toContain(
     "1 of 2 files indexed; scoped to A;",
   );
@@ -2178,7 +2178,7 @@ it("reports partial coverage for a symbol recipe over HTTP and MCP", async () =>
     ]);
     const mcp = await client.callTool({
       name: "query_recipe",
-      arguments: { recipe: "find-symbol-definitions", params: { name: "B" } },
+      arguments: { recipe: "find-references", params: { name: "B" } },
     });
     expect(mcp.content).toMatchObject([
       { type: "text", text: expect.stringContaining('"src/b.ts"') },
@@ -2208,7 +2208,7 @@ it("builds the full index for a churn recipe after a scoped lookup", async () =>
   serverHandle = await startServer();
   const { port } = serverHandle;
   const lookup = await postTool(port, "query_recipe", {
-    recipe: "find-symbol-definitions",
+    recipe: "find-references",
     params: { name: "A" },
   });
   expect(lookup.headers.get("X-Codemap-Auto-Indexed")).toContain(

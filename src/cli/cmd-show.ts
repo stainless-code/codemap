@@ -78,7 +78,8 @@ Flags:
   --help, -h         Show this help.
 
 Output (JSON, all cases):
-  { "matches": [ {name, kind, file_path, line_start, line_end, signature, ...}, ... ],
+  { "matches": [ {name, kind, file_path, line_start, line_end, signature,
+                  name_column_start, name_column_end, ...}, ... ],
     "disambiguation"?: { "n": <count>, "by_kind": {...}, "files": [...], "hint": "..." },
     "warning"?: "<fts fallback message>" }
 

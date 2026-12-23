@@ -420,12 +420,6 @@
       "params": { "name": "ProductCard" }
     },
     {
-      "id": "find-symbol-definitions",
-      "prompt": "Parametrised recipe: where is ProductCard defined? (name-token-precise)",
-      "recipe": "find-symbol-definitions",
-      "params": { "name": "ProductCard" }
-    },
-    {
       "id": "find-import-sites",
       "prompt": "Parametrised recipe: where is ProductCard imported (specifier-precise)?",
       "recipe": "find-import-sites",

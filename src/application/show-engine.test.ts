@@ -244,6 +244,8 @@ describe("readSymbolSource — line slicing + stale detection (Q-6)", () => {
       line_start: lineStart,
       line_end: lineEnd,
       signature: "function x(): void",
+      name_column_start: 0,
+      name_column_end: 0,
       is_exported: 0,
       parent_name: null,
       visibility: null,

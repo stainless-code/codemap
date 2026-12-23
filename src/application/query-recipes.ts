@@ -403,7 +403,6 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-import-sites",
   "find-jsx-usages",
   "find-references",
-  "find-symbol-definitions",
   "find-write-sites",
 ]);
 

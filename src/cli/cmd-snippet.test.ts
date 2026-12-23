@@ -166,6 +166,8 @@ describe("renderSnippetTerminal", () => {
             line_start: 1,
             line_end: 2,
             signature: "function foo(): void",
+            name_column_start: 0,
+            name_column_end: 0,
             is_exported: 1,
             parent_name: null,
             visibility: null,

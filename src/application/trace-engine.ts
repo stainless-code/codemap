@@ -281,17 +281,12 @@ function snippetsForNeighborhoodRows(opts: {
     const key = symbolKey(row.name, row.file_path);
     if (seen.has(key)) continue;
     seen.add(key);
-    matches.push({
+    const match = findSymbolsByName(opts.db, {
       name: row.name,
       kind: row.kind,
-      file_path: row.file_path,
-      line_start: row.line_start,
-      line_end: row.line_end,
-      signature: row.signature,
-      is_exported: 0,
-      parent_name: null,
-      visibility: null,
-    });
+      inPath: row.file_path,
+    }).find((found) => found.line_start === row.line_start);
+    if (match) matches.push(match);
   }
   return snippetsForSymbolMatches({
     db: opts.db,

@@ -1057,15 +1057,6 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     );
   });
 
-  it("find-symbol-definitions renders rename-preview command from name param", () => {
-    const actions = getQueryRecipeActionsRendered("find-symbol-definitions", {
-      name: "Bar",
-    });
-    expect(
-      actions?.find((a) => a.type === "apply-rename-preview")?.command,
-    ).toBe("codemap apply rename-preview --params old=Bar,new=NEW --dry-run");
-  });
-
   it("find-symbol-references renders rename-preview command from name param", () => {
     const actions = getQueryRecipeActionsRendered("find-symbol-references", {
       name: "Foo",
@@ -1140,14 +1131,14 @@ describe("parseQueryRest --print-plan", () => {
     const r = parseQueryRest([
       "query",
       "-r",
-      "find-symbol-definitions",
+      "find-references",
       "--params",
       "name=foo",
       "--print-plan",
     ]);
     expect(r).toEqual({
       kind: "printPlan",
-      recipeId: "find-symbol-definitions",
+      recipeId: "find-references",
       recipeParams: { name: "foo" },
       json: false,
     });
@@ -1160,7 +1151,7 @@ describe("parseQueryRest --print-plan", () => {
       "--params",
       "name=foo",
       "-r",
-      "find-symbol-definitions",
+      "find-references",
       "--print-plan",
     ]);
     expect(r.kind).toBe("printPlan");

@@ -358,10 +358,10 @@ describe("the other answers about a method", () => {
     expect(lines("run", "blue")).toEqual(["run:5", "blue:2"]);
   });
 
-  it("find-symbol-definitions points at the name, also on a later line", () => {
-    expect(recipe("find-symbol-definitions", "name=late")).toMatchObject([
-      { line_start: 6, name_column_start: 3, name_column_end: 7 },
-    ]);
+  it("show points at the name, also on a later line", () => {
+    expect(JSON.parse(codemap("show", "late", "--json")).matches).toMatchObject(
+      [{ line_start: 6, name_column_start: 3, name_column_end: 7 }],
+    );
   });
 
   it("a class field is a property, with quotes and without", () => {

@@ -717,14 +717,8 @@ function readHubExportSnippet(opts: {
       projectRoot: opts.projectRoot,
       match: {
         file_path: opts.filePath,
-        name: "",
-        kind: "",
         line_start: opts.lineStart,
         line_end: opts.lineStart,
-        signature: "",
-        is_exported: 1,
-        parent_name: null,
-        visibility: null,
       },
       indexedContentHash: opts.indexedContentHash,
     });

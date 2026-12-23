@@ -129,7 +129,7 @@ function writeExactFileRecipe(id = "team-exact-file"): void {
 
 const SYMBOL_ARGS = [
   "--recipe",
-  "find-symbol-definitions",
+  "find-references",
   "--params",
   "name=usePermissions",
 ];
@@ -187,7 +187,7 @@ describe("query --print-plan — symbol anchor", () => {
     const result = runCli(
       "query",
       "--recipe",
-      "find-symbol-definitions",
+      "find-references",
       "--print-plan",
     );
     expect(result.exitCode).toBe(1);
@@ -298,7 +298,7 @@ describe("query --print-plan — symbol anchor", () => {
   it("ignores an empty dotted segment instead of matching everything", () => {
     const plan = printPlanJson(
       "--recipe",
-      "find-symbol-definitions",
+      "find-references",
       "--params",
       "name=usePermissions.",
     );
@@ -1131,12 +1131,7 @@ describe("query --print-plan — stale index", () => {
   it("text-scans instead of trusting an index that predates an added symbol", () => {
     index();
     write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
-    const args = [
-      "--recipe",
-      "find-symbol-definitions",
-      "--params",
-      "name=newcomerFn",
-    ];
+    const args = ["--recipe", "find-references", "--params", "name=newcomerFn"];
     const plan = printPlanJson(...args);
     // The index has no `newcomerFn` row; the disk scan does.
     expect(plan.files).toContain("src/lib/newcomer.ts");
@@ -1185,12 +1180,7 @@ describe("query --print-plan — stale index", () => {
     write("state/config.json", JSON.stringify({ autoIndex: false }));
     index();
     write("src/lib/newcomer.ts", "export function newcomerFn(): void {}\n");
-    const args = [
-      "--recipe",
-      "find-symbol-definitions",
-      "--params",
-      "name=newcomerFn",
-    ];
+    const args = ["--recipe", "find-references", "--params", "name=newcomerFn"];
     // The run with `autoIndex: false` reads the same stale index, so the plan
     // must match it rather than scan files the run would never see.
     const plan = printPlanJson(...args);

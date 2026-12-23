@@ -825,7 +825,7 @@ describe("index bounds — audit concurrency and print-plan", () => {
     const result = await runCli(root, [
       "query",
       "--recipe",
-      "find-symbol-definitions",
+      "find-references",
       "--params",
       "name=zzz",
       "--print-plan",
