@@ -3,7 +3,6 @@ anchor: global
 category: Graphs & types
 identity:
   - file_path
-  - kind
 params:
   - name: include_type_only
     type: boolean
