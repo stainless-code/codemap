@@ -260,7 +260,8 @@ SELECT file_path, name, kind, framework FROM test_suites
 WHERE is_skipped = 1 OR is_only = 1 OR is_todo = 1;
 
 -- Files participating in an import cycle
-SELECT cycle_id, file_path FROM module_cycles ORDER BY cycle_id, file_path;
+-- (kind 'type' exists only through type-only imports; path is the shortest cycle)
+SELECT cycle_id, kind, path FROM module_cycles WHERE kind <> 'type' ORDER BY cycle_id, file_path;
 
 -- Re-export chains longer than one hop (barrel files)
 SELECT from_file, from_name, to_file, to_name, hops

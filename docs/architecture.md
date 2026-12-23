@@ -505,6 +505,7 @@ Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS
 | column_start            | INTEGER    | 0-based byte column of the name token                                      |
 | column_end              | INTEGER    | One-past-last column                                                       |
 | statement_line_start    | INTEGER    | 1-based line of the `export` keyword on a re-export; NULL on local exports |
+| is_type_only            | INTEGER    | 1 for `export type …`, also from another module, and for exported types    |
 
 ### `components` — React components (detected by PascalCase + JSX return or hook usage) (`STRICT`)
 
@@ -671,13 +672,15 @@ One row per `(from_file, from_name)` re-export. Local and explicit exports take 
 
 ### `module_cycles` — Files participating in import cycles (`STRICT`)
 
-SCCs of size ≥ 2 from `dependencies`, plus size-1 SCCs with a self-edge. Computed via Tarjan after the full index pass. Non-cyclic files have no row.
+SCCs of size ≥ 2 from `dependencies`. Computed via Tarjan after each index pass that changes edges, once per `kind`: over static imports, then with lazy ones, then with type-only ones. A file is listed with the first group that it is in. Non-cyclic files have no row.
 
-| Column     | Type    | Description                                                 |
-| ---------- | ------- | ----------------------------------------------------------- |
-| file_path  | TEXT PK | FK → `files(path)` CASCADE                                  |
-| cycle_id   | INTEGER | Per-PR auto-numbered cycle id (shared across cycle members) |
-| cycle_size | INTEGER | Number of files in the cycle                                |
+| Column     | Type    | Description                                                                  |
+| ---------- | ------- | ---------------------------------------------------------------------------- |
+| file_path  | TEXT PK | FK → `files(path)` CASCADE                                                   |
+| cycle_id   | INTEGER | Per-PR auto-numbered cycle id (shared across cycle members)                  |
+| cycle_size | INTEGER | Number of files in the cycle, also those listed with a stronger kind         |
+| kind       | TEXT    | Weakest import that the cycle needs: `static`, `lazy` (`import()`) or `type` |
+| path       | TEXT    | Shortest way from the file back to itself: `a.ts -> b.ts -lazy-> a.ts`       |
 
 ### `dynamic_imports` — Dynamic `import()` sites (`STRICT`)
 

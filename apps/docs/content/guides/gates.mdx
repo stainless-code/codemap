@@ -40,7 +40,7 @@ Fetch `origin/main` and enough history to resolve its merge base with `HEAD`. Bo
 }
 ```
 
-This counts recipe rows absent at the base, not cycles. The recipe returns participating files with cycle metadata. Inspect its rows before adopting this policy, since regrouping cycles can change row identity. Inherited rows do not count toward the limit.
+This counts files that are in no cycle at the base, not cycles. Type-only imports do not count. A file that was already in a cycle does not count again when it gets another one, or when one of its imports becomes lazy or stops being lazy. Inherited rows do not count toward the limit.
 
 ## Allow a dead-code budget
 

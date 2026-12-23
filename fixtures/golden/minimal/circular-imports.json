@@ -2,11 +2,15 @@
   {
     "cycle_id": 1,
     "cycle_size": 2,
-    "file_path": "src/lib/cache.ts"
+    "kind": "static",
+    "file_path": "src/lib/cache.ts",
+    "path": "src/lib/cache.ts -> src/lib/store.ts -> src/lib/cache.ts"
   },
   {
     "cycle_id": 1,
     "cycle_size": 2,
-    "file_path": "src/lib/store.ts"
+    "kind": "static",
+    "file_path": "src/lib/store.ts",
+    "path": "src/lib/store.ts -> src/lib/cache.ts -> src/lib/store.ts"
   }
 ]
