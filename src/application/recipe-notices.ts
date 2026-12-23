@@ -136,9 +136,8 @@ function cutNotice(
           .get(...values)?.n ?? 0
       );
     }
-    const columns = group === undefined ? "file_path" : `file_path, ${group}`;
     const found = filterRowsByChangedFiles(
-      db.query(`SELECT ${columns} FROM ${rows}`).all(...values),
+      db.query(`SELECT * FROM ${rows}`).all(...values),
       changedFiles,
     );
     return group === undefined

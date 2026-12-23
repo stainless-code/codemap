@@ -25,6 +25,6 @@ codemap query --recipe package-usage
 codemap query --recipe package-usage --params package=zod
 ```
 
-Imports, `export … from`, `require` and literal `import()` count. Node built-ins and the project's own packages are left out. `name` is `default` for a default import, `*` for a namespace import, and `(require)`, `(lazy)` or `(side effect)` when no name is given. An alias that could not be resolved can show up as a library.
+Imports, `export … from`, `require` and literal `import()` count. Node built-ins and the project's own packages are left out. `name` is `default` for a default import, `*` for a namespace import, and `(require)`, `(lazy)` or `(side effect)` when no name is given. `type_only_files` counts imports only: a re-export (`export type … from`) counts as a use at runtime. An alias that could not be resolved can show up as a library.
 
 If the list is cut at `row_limit`, a message names the total.

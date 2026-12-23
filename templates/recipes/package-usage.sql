@@ -9,7 +9,7 @@ uses AS (
   LEFT JOIN import_specifiers s ON s.import_id = i.id AND s.kind != 'side-effect'
   WHERE i.resolved_path IS NULL
   UNION ALL
-  SELECT e.re_export_source, e.file_path, COALESCE(e.re_export_imported_name, e.name), e.kind = 'type'
+  SELECT e.re_export_source, e.file_path, COALESCE(e.re_export_imported_name, e.name), 0
   FROM exports e
   WHERE e.is_re_export = 1 AND e.re_export_resolved_path IS NULL
   UNION ALL

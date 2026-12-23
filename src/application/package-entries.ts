@@ -47,8 +47,11 @@ export function persistPackageEntries(db: CodemapDatabase, root: string): void {
     const folder = posix.dirname(manifestPath);
     rows.push([manifestPath, name, "package", null, null]);
     for (const { subpath, target } of declaredEntries(manifest)) {
-      for (const file of sourcesOf(folder, target, indexed)) {
-        rows.push([manifestPath, name, "export", subpath, file]);
+      for (const { file, star } of sourcesOf(folder, target, indexed)) {
+        // `./icons/*` is stored as the subpaths it stands for: `./icons/home`.
+        const own =
+          star === undefined ? subpath : subpath.replaceAll("*", () => star);
+        rows.push([manifestPath, name, "export", own, file]);
       }
     }
   }
@@ -104,13 +107,14 @@ function isSubpathMap(value: unknown): value is Record<string, unknown> {
 
 /**
  * The indexed files that `target` of the manifest in `folder` stands for. A
- * build output is not indexed, so its source is looked for under `src/`.
+ * build output is not indexed, so its source is looked for under `src/`. `star`
+ * is what a `*` in `target` stands for.
  */
 function sourcesOf(
   folder: string,
   target: string,
   indexed: ReadonlySet<string>,
-): string[] {
+): { file: string; star?: string }[] {
   const relative = posix.normalize(target);
   if (relative.startsWith("..") || posix.isAbsolute(relative)) return [];
   const inFolder = (path: string): string => posix.join(folder, path);
@@ -123,18 +127,22 @@ function sourcesOf(
   }
   if (relative.includes("*")) {
     const patterns = candidates.map((path) => wildcard(inFolder(stem(path))));
-    return [...indexed].filter((file) =>
-      patterns.some((pattern) => pattern.test(stem(file))),
-    );
+    return [...indexed].flatMap((file) => {
+      for (const pattern of patterns) {
+        const star = pattern.exec(stem(file))?.[1];
+        if (star !== undefined) return [{ file, star }];
+      }
+      return [];
+    });
   }
   for (const path of candidates) {
     const exact = inFolder(path);
-    if (indexed.has(exact)) return [exact];
+    if (indexed.has(exact)) return [{ file: exact }];
     const base = inFolder(stem(path));
     for (const end of ["", "/index"]) {
       for (const extension of EXTENSIONS) {
         const file = `${base}${end}.${extension}`;
-        if (indexed.has(file)) return [file];
+        if (indexed.has(file)) return [{ file }];
       }
     }
   }
@@ -149,5 +157,7 @@ function wildcard(path: string): RegExp {
   const escaped = path
     .split("*")
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${escaped.join(".*")}$`);
+  // Every further `*` stands for the same text as the first.
+  const [first, second, ...more] = escaped;
+  return new RegExp(`^${[`${first}(.*)${second}`, ...more].join("\\1")}$`);
 }

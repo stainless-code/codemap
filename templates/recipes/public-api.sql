@@ -22,8 +22,7 @@ named AS (
     e.file_path,
     e.line_start,
     e.re_export_source,
-    e.re_export_resolved_path,
-    ROW_NUMBER() OVER (PARTITION BY e.name ORDER BY w.depth, e.file_path) AS choice
+    ROW_NUMBER() OVER (PARTITION BY e.name ORDER BY w.depth, e.file_path, e.kind = 'type') AS choice
   FROM walk w
   JOIN exports e ON e.file_path = w.file
   WHERE e.name != '*' AND NOT (w.via_star = 1 AND e.name = 'default')
@@ -38,7 +37,7 @@ found AS (
   SELECT
     n.name,
     COALESCE(d.kind, n.kind) AS kind,
-    COALESCE(d.file_path, n.re_export_resolved_path, n.file_path) AS file_path,
+    COALESCE(d.file_path, n.file_path) AS file_path,
     COALESCE(d.line_start, n.line_start) AS line_start,
     n.re_export_source
   FROM named n

@@ -9,6 +9,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { fixtureGitEnv } from "../test-helpers/git-env";
+
 const indexTs = join(import.meta.dir, "..", "index.ts");
 
 let root: string;
@@ -54,7 +56,11 @@ beforeAll(() => {
     "packages/kit/package.json",
     JSON.stringify({
       name: "@scope/kit",
-      exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" },
+      exports: {
+        ".": "./src/index.ts",
+        "./extra": "./src/extra.ts",
+        "./icons/*": "./src/icons/*.ts",
+      },
     }),
   );
   write(
@@ -70,6 +76,15 @@ beforeAll(() => {
     "export type T = string;",
     "export const own = 2;",
     "export default 3;",
+  );
+  write("packages/kit/src/icons/home.ts", "export const home = 1;");
+  write("packages/kit/src/icons/nav/up.ts", "export const up = 1;");
+  write(
+    "packages/kit/src/shapes.ts",
+    "// a comment",
+    "export interface Merged {}",
+    "export const Merged = 1;",
+    'export * as all from "./extra";',
   );
   write("packages/kit/src/extra.ts", "export const extra = 1;");
   write("src/server.ts", 'import { a } from "../packages/kit/src/a";', "a;");
@@ -143,6 +158,26 @@ describe("public-api", () => {
       column(recipe("public-api", "entry=@scope/kit/extra").rows, "name"),
     ).toEqual(["extra"]);
   });
+
+  it("takes a subpath that a wildcard of the package covers", () => {
+    const names = (entry: string) =>
+      column(recipe("public-api", `entry=${entry}`).rows, "name");
+
+    expect(names("@scope/kit/icons/home")).toEqual(["home"]);
+    expect(names("@scope/kit/icons/nav/up")).toEqual(["up"]);
+  });
+
+  it("points at the export of a namespace, and shows a merged name as a value", () => {
+    const file = "packages/kit/src/shapes.ts";
+    const { rows } = recipe("public-api", `entry=${file}`);
+
+    expect(
+      rows.map((r) => [r["name"], r["kind"], r["file_path"], r["line_start"]]),
+    ).toEqual([
+      ["Merged", "value", file, 3],
+      ["all", "re-export", file, 4],
+    ]);
+  });
 });
 
 describe("package-usage", () => {
@@ -159,6 +194,27 @@ describe("package-usage", () => {
     const { rows } = recipe("package-usage", "package=zod");
 
     expect(column(rows, "name").sort()).toEqual(["*", "ZodError", "z"]);
+  });
+});
+
+describe("a recipe without a file column", () => {
+  it("answers with --changed-since too", () => {
+    const git = (...args: string[]) =>
+      Bun.spawnSync(["git", ...args], { cwd: root, env: fixtureGitEnv() });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "start");
+    codemap("--full", "--with-clones");
+    for (const flags of [
+      ["package-usage"],
+      ["copies-of-file", "--params", "target=src/first.ts"],
+    ]) {
+      const { out } = codemap(
+        ...["query", "--json", "--changed-since", "HEAD", "--recipe"],
+        ...flags,
+      );
+      expect(JSON.parse(out)).not.toEqual([]);
+    }
   });
 });
 
