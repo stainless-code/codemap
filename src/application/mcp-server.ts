@@ -498,7 +498,7 @@ function registerSnippetTool(server: McpServer, opts: ServerOpts): void {
     "snippet",
     withToolAnnotations("snippet", {
       description:
-        "Same lookup tiers as `show` (fast: exact `name` with optional `kind`/`in`, or lone `name:Token` without wildcards → equality index; slow: substring LIKE, multi-field query, or free text with optional `with_fts` — FTS matches file bodies and returns every symbol in matching files) but each match carries `source` (file lines from disk at line_start..line_end) plus `stale` (true when content_hash drifted since indexing — line range may have shifted; agent decides whether to act or re-index) and `missing` (true when file is gone). Returns `{matches, disambiguation?, warning?}`; source/stale/missing are additive fields on each match.",
+        "Same lookup tiers as `show` (fast: exact `name` with optional `kind`/`in`, or lone `name:Token` without `%` → equality index; slow: `name:` with `%` as wildcard, multi-field query, or free text with optional `with_fts` — FTS matches file bodies and returns every symbol in matching files) but each match carries `source` (file lines from disk at line_start..line_end) plus `stale` (true when content_hash drifted since indexing — line range may have shifted; agent decides whether to act or re-index) and `missing` (true when file is gone). Returns `{matches, disambiguation?, warning?}`; source/stale/missing are additive fields on each match.",
       inputSchema: snippetArgsSchema,
     }),
     async (args) => wrapToolResult(await handleSnippet(args, opts.root)),
