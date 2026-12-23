@@ -20,11 +20,15 @@ import {
 import { inspectIndex } from "./index-inspection";
 import { buildQueryPlan } from "./query-planner";
 import { runCodemapIndexIfNeeded } from "./run-index";
-import { runScopedIndexQuery, scopeCanBePartial } from "./scoped-index";
+import {
+  readsChurn,
+  runScopedIndexQuery,
+  scopeCanBePartial,
+} from "./scoped-index";
 import type { PreparedQueryScope } from "./scoped-index";
 import { withinIndexWait, withOneIndexWait } from "./server-indexing";
 import type { IndexWait } from "./server-indexing";
-import type { IndexResult } from "./types";
+import type { IndexRefresh } from "./types";
 import {
   awaitSeenChanges,
   drainWatchSync,
@@ -41,6 +45,11 @@ export interface PreparedQueryOptions {
   noAutoIndex?: boolean | undefined;
   scope?: PreparedQueryScope | undefined;
   label?: string | undefined;
+  /**
+   * `false` lets a commit that changes no indexed file pass without a look at
+   * the Git history. Without it the SQL of `scope` decides.
+   */
+  readsChurn?: boolean | undefined;
 }
 
 function watcherHasWork(): boolean {
@@ -82,11 +91,14 @@ export function readPreparedQuery<T>(
  * {@link readPreparedQuery} for lookups (`show`, `impact`, `context`, …). They
  * trust a running watcher instead of checking the whole project themselves, and
  * say that the index is outdated when they may not refresh it.
+ *
+ * A lookup that reads `file_churn` has to say so with `needsChurn`.
  */
 export async function readFreshLookup<T>(
   label: string,
   read: (freshness: IndexFreshness | null) => T | Promise<T>,
   scope?: PreparedQueryScope,
+  needsChurn = false,
 ): Promise<T> {
   const { autoIndex, databasePath } = getCodemapConfig();
   if (databasePath === ":memory:") return read(null);
@@ -98,26 +110,34 @@ export async function readFreshLookup<T>(
       });
       return withCompleteIndex(label, () => read(null));
     }
-    if (autoIndex) return readPreparedQuery(read, { label, scope });
-    return withCompleteIndex(label, () => read(readCheckedFreshness()));
+    if (autoIndex) {
+      return readPreparedQuery(read, { label, scope, readsChurn: needsChurn });
+    }
+    return withCompleteIndex(label, async () =>
+      read(await readCheckedFreshness(needsChurn)),
+    );
   });
 }
 
-function readCheckedFreshness(): IndexFreshness {
+async function readCheckedFreshness(
+  needsChurn: boolean,
+): Promise<IndexFreshness> {
   const db = openReadonlyDb();
   try {
-    return checkIndexFreshness(db, "answers");
+    return await checkIndexFreshness(db, "answers", needsChurn);
   } finally {
     closeDb(db, { readonly: true });
   }
 }
 
 /** Freshness with the check a refresh makes, for a run that may not refresh. */
-export function checkIndexFreshness(
+export async function checkIndexFreshness(
   db: CodemapDatabase,
   results: string,
-): IndexFreshness {
-  const wouldRefresh = inspectIndex(db, runtimeIndexContext()) !== undefined;
+  needsChurn = true,
+): Promise<IndexFreshness> {
+  const { mode } = await inspectIndex(db, runtimeIndexContext(), needsChurn);
+  const wouldRefresh = mode !== undefined;
   const cheap = computeIndexFreshness(db);
   if (!wouldRefresh && !cheap.pending_sync) {
     // The refresh decision says the index is current; a commit-only drift
@@ -195,9 +215,10 @@ async function refreshAndRead<T>(
     if (scoped !== undefined) return await scoped.read;
   }
 
+  const needsChurn = opts.readsChurn ?? readsChurn(opts.scope ?? {});
   const started = performance.now();
   let watchDeadline: number | undefined;
-  let refresh: IndexResult | null = null;
+  let refresh: IndexRefresh | null = null;
   const deferred = Symbol("watcher pending");
   for (;;) {
     if (watcherHasWork()) {
@@ -207,18 +228,21 @@ async function refreshAndRead<T>(
 
     let watcherPending = false;
     const result = await runCodemapIndexIfNeeded(
-      (db, context) => {
+      async (db, context) => {
         wait.assertWaiting();
         watcherPending = watcherHasWork();
-        if (watcherPending) return undefined;
+        if (watcherPending) return {};
         // A partial index must never answer a run the scoped path declined
         // (a whole-repo recipe, or a plan the planner cannot scope). Trust the
         // coverage marker over the commit stamp: only a full rebuild covers
         // the tree. This is the whole-index guard's upgrade done inside the
         // slot this loop already holds — the guard cannot wrap this loop
         // without nesting the index queue.
-        if (readIndexCoverage(db).coverage === "partial") return "full";
-        return inspectIndex(db, context);
+        if (readIndexCoverage(db).coverage === "partial")
+          return { mode: "full" };
+        const check = await inspectIndex(db, context, needsChurn);
+        wait.assertWaiting();
+        return check;
       },
       (indexed) => {
         refresh = indexed ?? refresh;

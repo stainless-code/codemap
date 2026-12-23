@@ -1,4 +1,4 @@
-import { globSync as tinyglobbySync } from "tinyglobby";
+import { tinyglobby } from "./lazy-packages";
 
 export interface GlobOptions {
   /** Glob patterns to skip (e.g. `["**\/node_modules/**", "**\/.git/**"]`). */
@@ -15,7 +15,7 @@ export function globSync(
   cwd: string,
   options?: GlobOptions,
 ): string[] {
-  return tinyglobbySync(pattern as string | string[], {
+  return tinyglobby().globSync(pattern as string | string[], {
     cwd,
     dot: true,
     absolute: false,

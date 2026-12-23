@@ -58,6 +58,7 @@ import { tryRecordRecipeRun } from "../application/recipe-recency";
 import { assertAdHocSqlAllowed } from "../application/recipes-loader";
 import type { RecipeAction } from "../application/recipes-loader";
 import { withRowKey } from "../application/row-identity";
+import { readsChurn } from "../application/scoped-index";
 import {
   closeDb,
   deleteQueryBaseline,
@@ -1354,6 +1355,7 @@ export async function runQueryCmd(opts: {
         opts.recipeId === undefined
           ? undefined
           : buildRecipeScope(opts.recipeId, opts.recipeParams),
+      readsChurn: readsChurn(opts),
     };
     const runRead = async (): Promise<void> => {
       if (isEphemeralMode()) {

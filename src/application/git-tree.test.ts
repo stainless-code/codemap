@@ -5,7 +5,9 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -66,6 +68,7 @@ function changesSince(
   try {
     createTables(db);
     setMeta(db, "last_indexed_commit", head);
+    setMeta(db, "indexed_at", "0");
     for (const path of paths) {
       insertFile(db, {
         path,
@@ -73,7 +76,7 @@ function changesSince(
         size: 1,
         line_count: 1,
         language: "ts",
-        last_modified: 0,
+        last_modified: Math.floor(statSync(join(root, path)).mtimeMs),
         indexed_at: 0,
       });
     }
@@ -235,6 +238,27 @@ describe("getChangedFiles", () => {
     });
   });
 
+  test.each([undefined, "--assume-unchanged", "--skip-worktree"])(
+    "sees behind a mark for Git (%p)",
+    (mark) => {
+      const files = ["edited.ts", "gone.ts", "same.ts", "src/moved.ts"];
+      write(...files);
+      const head = commit();
+      const change = () => {
+        if (mark) git(repo, "update-index", mark, ...files);
+        writeFileSync(join(repo, "edited.ts"), "edited");
+        rmSync(join(repo, "gone.ts"));
+        // The moved file keeps its time.
+        renameSync(join(repo, "src"), join(repo, "dist"));
+        symlinkSync("dist", join(repo, "src"));
+      };
+      expect(changesSince(head, repo, files, change)).toEqual({
+        changed: ["edited.ts"],
+        deleted: ["gone.ts", "src/moved.ts"],
+      });
+    },
+  );
+
   test("finds new files of an include pattern that needs a walk", () => {
     write("a.ts", "docs/a.custom");
     writeFileSync(join(repo, ".gitignore"), "gen/\n");
@@ -265,12 +289,13 @@ describe("getChangedFiles", () => {
 
 describe.skipIf(process.platform === "win32")("codemap query", () => {
   /** Paths `query` answers with, and the Git commands it ran for that. */
-  function query(root = repo) {
+  const indexTs = join(import.meta.dir, "..", "index.ts");
+
+  function query(root = repo, sql = "SELECT path FROM files") {
     const log = join(repo, "git.log");
     writeFileSync(log, "");
-    const indexTs = join(import.meta.dir, "..", "index.ts");
     const result = Bun.spawnSync(
-      [process.execPath, indexTs, "query", "--json", "SELECT path FROM files"],
+      [process.execPath, indexTs, "query", "--json", sql],
       {
         cwd: root,
         env: {
@@ -283,7 +308,8 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     const rows = JSON.parse(result.stdout.toString()) as { path: string }[];
     return {
       paths: rows.map((row) => row.path).sort(),
-      commands: readFileSync(log, "utf8").trim().split("\n"),
+      // Sorted, because some of them run at the same time.
+      commands: readFileSync(log, "utf8").trim().split("\n").sort(),
       indexed: /Auto-indexed \((\w+)\)/.exec(result.stderr.toString())?.[1],
     };
   }
@@ -302,8 +328,8 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     chmodSync(join(repo, "bin/git"), 0o755);
   }
 
-  const fast = ["rev-parse", "ls-files", "status"];
-  const slow = [...fast, "ls-files", "status"];
+  const fast = ["ls-files", "rev-parse", "status"];
+  const slow = [...fast, "ls-files", "status"].sort();
 
   test.each([
     ["nothing special", "", fast],
@@ -350,6 +376,81 @@ describe.skipIf(process.platform === "win32")("codemap query", () => {
     },
     60_000,
   );
+
+  test("asks Git for the status beside its other work", () => {
+    write("a.ts");
+    // Listing the files can only end well once the status is on its way.
+    wrapGit(`if [ "$1" = ls-files ]; then
+      for i in $(seq 50); do grep -q status '${repo}/git.log' && break; sleep 0.1; done
+      grep -q status '${repo}/git.log' || echo alone >> '${repo}/git.log'
+    fi`);
+    commit();
+    query();
+    expect(query().commands).toEqual(fast);
+  }, 60_000);
+
+  test("checks once, also when it has to update the index", () => {
+    write("a.ts");
+    wrapGit();
+    commit();
+    query();
+    const timesRun = (commands: string[], name: string) =>
+      commands.filter((command) => command === name).length;
+
+    write("b.ts");
+    const { commands, indexed } = query();
+    expect(indexed).toBe("incremental");
+    for (const name of ["ls-files", "status"]) {
+      expect([name, timesRun(commands, name)]).toEqual([name, 1]);
+    }
+
+    commit();
+    const afterCommit = query().commands;
+    for (const name of ["ls-files", "status", "merge-base", "diff"]) {
+      expect([name, timesRun(afterCommit, name)]).toEqual([name, 1]);
+    }
+  }, 60_000);
+
+  test("reads the history after a commit only for an answer about it", () => {
+    write("a.ts");
+    wrapGit(`case "$*" in *" log "*) echo log >> '${repo}/git.log';; esac`);
+    commit();
+    query();
+    const editAndCommit = (times: string) => {
+      writeFileSync(join(repo, "a.ts"), `export const times = ${times};`);
+      query();
+      commit();
+    };
+
+    editAndCommit("2");
+    const afterCommit = query();
+    expect(afterCommit.indexed).toBe("incremental");
+    expect(afterCommit.commands).not.toContain("log");
+    expect(query().commands).toEqual(fast);
+
+    const churn =
+      "SELECT file_path || ' ' || commit_count AS path FROM file_churn";
+    const history = query(repo, churn);
+    expect(history.commands).toContain("log");
+    expect(history.paths).toContain("a.ts 2");
+    expect(query(repo, churn).commands).toEqual(fast);
+
+    editAndCommit("3");
+    query();
+    write("b.ts");
+    query();
+    expect(query(repo, churn)).toMatchObject({
+      paths: expect.arrayContaining(["a.ts 3"]),
+      commands: fast,
+    });
+
+    editAndCommit("4");
+    Bun.spawnSync([process.execPath, indexTs, "context"], { cwd: repo });
+    expect(query(repo, churn)).toMatchObject({
+      paths: expect.arrayContaining(["a.ts 4"]),
+      commands: fast,
+    });
+  }, 60_000);
 
   test("works in a folder whose name has a line break", () => {
     write("odd\nname/a.ts");

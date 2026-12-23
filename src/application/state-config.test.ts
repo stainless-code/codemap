@@ -16,32 +16,32 @@ afterEach(() => {
 });
 
 describe("ensureStateConfig — self-healing JSON reconciler (D8 + D11)", () => {
-  it("no-op when no config file exists", () => {
-    const r = ensureStateConfig(stateDir);
+  it("no-op when no config file exists", async () => {
+    const r = await ensureStateConfig(stateDir);
     expect(r).toEqual({ found: undefined, written: false, warnings: [] });
   });
 
-  it("steady-state: well-formed JSON with sorted keys is not rewritten", () => {
+  it("steady-state: well-formed JSON with sorted keys is not rewritten", async () => {
     const body = `${JSON.stringify(
       { include: ["**/*.ts"], tsconfigPath: "tsconfig.json" },
       null,
       2,
     )}\n`;
     writeFileSync(join(stateDir, "config.json"), body, "utf-8");
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r.written).toBe(false);
     expect(r.warnings).toEqual([]);
     expect(readFileSync(join(stateDir, "config.json"), "utf-8")).toBe(body);
   });
 
-  it("normalises key order alphabetically (drift → write)", () => {
+  it("normalises key order alphabetically (drift → write)", async () => {
     const unsorted = `${JSON.stringify(
       { tsconfigPath: "tsconfig.json", include: ["**/*.ts"] },
       null,
       2,
     )}\n`;
     writeFileSync(join(stateDir, "config.json"), unsorted, "utf-8");
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r.written).toBe(true);
     const after = readFileSync(join(stateDir, "config.json"), "utf-8");
     expect(after.indexOf("include")).toBeLessThan(
@@ -49,13 +49,13 @@ describe("ensureStateConfig — self-healing JSON reconciler (D8 + D11)", () => 
     );
   });
 
-  it("prunes unknown keys with a warning", () => {
+  it("prunes unknown keys with a warning", async () => {
     writeFileSync(
       join(stateDir, "config.json"),
       JSON.stringify({ include: ["**/*.ts"], bogus: 1 }, null, 2),
       "utf-8",
     );
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r.written).toBe(true);
     expect(r.warnings.some((w) => w.includes("bogus"))).toBe(true);
     const after = JSON.parse(
@@ -65,9 +65,9 @@ describe("ensureStateConfig — self-healing JSON reconciler (D8 + D11)", () => 
     expect(after.include).toEqual(["**/*.ts"]);
   });
 
-  it("warns + leaves file alone on invalid JSON", () => {
+  it("warns + leaves file alone on invalid JSON", async () => {
     writeFileSync(join(stateDir, "config.json"), "{not json", "utf-8");
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r.written).toBe(false);
     expect(r.warnings[0]).toContain("invalid JSON");
     expect(readFileSync(join(stateDir, "config.json"), "utf-8")).toBe(
@@ -75,29 +75,29 @@ describe("ensureStateConfig — self-healing JSON reconciler (D8 + D11)", () => 
     );
   });
 
-  it("warns on schema violation (e.g. wrong type) without writing", () => {
+  it("warns on schema violation (e.g. wrong type) without writing", async () => {
     writeFileSync(
       join(stateDir, "config.json"),
       JSON.stringify({ include: "not-an-array" }, null, 2),
       "utf-8",
     );
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r.written).toBe(false);
     expect(r.warnings.some((w) => w.includes("include"))).toBe(true);
   });
 
-  it("TS config path: validate-only — never rewrites user code", () => {
+  it("TS config path: validate-only — never rewrites user code", async () => {
     const userCode = `export default { include: ["**/*.ts"] }\n`;
     writeFileSync(join(stateDir, "config.ts"), userCode, "utf-8");
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r).toMatchObject({ found: "config.ts", written: false });
     expect(readFileSync(join(stateDir, "config.ts"), "utf-8")).toBe(userCode);
   });
 
-  it("config.ts wins over config.json (D8 search order)", () => {
+  it("config.ts wins over config.json (D8 search order)", async () => {
     writeFileSync(join(stateDir, "config.ts"), `export default {}\n`, "utf-8");
     writeFileSync(join(stateDir, "config.json"), `{}`, "utf-8");
-    const r = ensureStateConfig(stateDir);
+    const r = await ensureStateConfig(stateDir);
     expect(r.found).toBe("config.ts");
   });
 });

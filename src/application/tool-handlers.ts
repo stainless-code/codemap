@@ -199,9 +199,13 @@ export type PreparedToolResult = ToolResult & {
 export async function withPreparedQuery(
   query: () => ToolResult,
   scope?: PreparedQueryScope | undefined,
+  needsChurn?: boolean | undefined,
 ): Promise<PreparedToolResult> {
   try {
-    return await readPreparedQuery(withFreshness(query), { scope });
+    return await readPreparedQuery(withFreshness(query), {
+      scope,
+      readsChurn: needsChurn,
+    });
   } catch (error) {
     return indexReadErr(error);
   }
@@ -212,9 +216,15 @@ async function withFreshLookup(
   tool: string,
   answer: () => ToolResult,
   scope?: PreparedQueryScope,
+  needsChurn?: boolean,
 ): Promise<PreparedToolResult> {
   try {
-    return await readFreshLookup(tool, withFreshness(answer), scope);
+    return await readFreshLookup(
+      tool,
+      withFreshness(answer),
+      scope,
+      needsChurn,
+    );
   } catch (error) {
     return indexReadErr(error);
   }
@@ -984,11 +994,13 @@ function combineGateFreshness(
 }
 
 /** Read freshness from the index while the caller holds the queue slot and lock. */
-function readGateFreshnessLocked(realCheck: boolean): IndexFreshness | null {
+async function readGateFreshnessLocked(
+  realCheck: boolean,
+): Promise<IndexFreshness | null> {
   const db = openReadonlyDb();
   try {
     return realCheck
-      ? checkIndexFreshness(db, "gate results")
+      ? await checkIndexFreshness(db, "gate results")
       : computeIndexFreshness(db);
   } finally {
     closeDb(db, { readonly: true });
@@ -1013,7 +1025,7 @@ async function withGateOptOut<T>(
       "codemap gate",
       async () => {
         assertSchemaIsCurrent(config.databasePath);
-        const freshness = readGateFreshnessLocked(true);
+        const freshness = await readGateFreshnessLocked(true);
         const value = await read();
         return { value, freshness: reportableGateFreshness(freshness) };
       },
@@ -1074,7 +1086,7 @@ export async function runPreparedGate(
     let finalFreshness: IndexFreshness | null = null;
     const envelope = await runGates(gates, root, args.base, (read) =>
       runExclusiveIndexOperation(async () => {
-        finalFreshness = readGateFreshnessLocked(false);
+        finalFreshness = await readGateFreshnessLocked(false);
         return await read();
       }),
     );
@@ -1098,7 +1110,7 @@ export async function runPreparedGate(
   let finalFreshness: IndexFreshness | null = null;
   const envelope = await runGates(gates, root, args.base, (read) =>
     runExclusiveIndexOperation(async () => {
-      finalFreshness = readGateFreshnessLocked(true);
+      finalFreshness = await readGateFreshnessLocked(true);
       return await read();
     }),
   );
@@ -1272,7 +1284,7 @@ export interface ContextArgs {
 export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
   // Hubs, markers and the codebase map are whole-tree answers: a scoped index
   // would summarize a subset, so the guard owns this read too.
-  return withFreshLookup("codemap context", () => {
+  const answer = () => {
     const db = openDb();
     try {
       return ok(
@@ -1286,7 +1298,9 @@ export function handleContext(args: ContextArgs): Promise<PreparedToolResult> {
     } finally {
       closeDb(db, { readonly: true });
     }
-  });
+  };
+  // It counts the rows of `file_churn`.
+  return withFreshLookup("codemap context", answer, undefined, true);
 }
 
 // === validate ===============================================================
@@ -1609,7 +1623,7 @@ async function answerAffected(
       );
     }
 
-    return await withPreparedQuery(run, scope);
+    return await withPreparedQuery(run, scope, false);
   } catch (e) {
     return indexReadErr(e);
   }

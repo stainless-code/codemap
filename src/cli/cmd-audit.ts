@@ -361,7 +361,7 @@ export async function runAuditCmd(opts: {
     // and clears the partial marker.
     if (!opts.noIndex) {
       await runCodemapIndexIfNeeded(
-        () => "incremental",
+        () => ({ mode: "incremental" }),
         () => undefined,
       );
     }
