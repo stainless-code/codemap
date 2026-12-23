@@ -1,0 +1,127 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { ImpactResult } from "../application/impact-engine";
+import { fixtureGitEnv } from "../test-helpers/git-env";
+
+const indexTs = join(import.meta.dir, "..", "index.ts");
+
+let root: string;
+
+function down(target: string): string[] {
+  const proc = Bun.spawnSync(
+    [
+      process.execPath,
+      indexTs,
+      "impact",
+      target,
+      "--direction",
+      "down",
+      "--depth",
+      "0",
+      "--json",
+    ],
+    {
+      env: { ...fixtureGitEnv(), CODEMAP_ROOT: root },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  if (proc.exitCode !== 0) throw new Error(proc.stderr.toString());
+  return (JSON.parse(proc.stdout.toString()) as ImpactResult).matches
+    .map((m) => `${m.depth} ${m.name}`)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+const FILES: Record<string, string> = {
+  "n1.ts": `export function next() { return stepOne(); }
+export function onSave() { return stepOne(); }
+export function load() { return stepOne(); }
+export function stepOne() {}
+`,
+  "n2.ts": `export function next() { return stepTwo(); }
+export function stepTwo() {}
+`,
+  "callback.ts": `export function handler(req: unknown, next: () => void) { return next(); }
+export function destructured({ next }: { next(): void }) { next(); }
+export function loop(all: (() => void)[]) { for (const next of all) next(); }
+`,
+  "constant.ts": `const next = makeNext();
+export function top() { next(); }
+export function local() { const onSave = useCallback(); onSave(); }
+export function wrapped() { const load = memo(() => {}); load(); }
+export function member(store: any) { const { next } = store; next(); }
+export function onlyOne(store: any) { const { onSave } = store; onSave(); }
+export function plain(store: any) { const stepTwo = store.pick(); stepTwo(); }
+`,
+  "required.js": `function fromRequire() {
+  const {
+    load,
+  } = require("./n1");
+  load();
+}
+`,
+  "imported.ts": `export async function fromImport() {
+  const { load } = await import("./n1");
+  load();
+}
+export function fromThen() {
+  return import("./n1").then(({ load }) => load());
+}
+`,
+};
+
+beforeAll(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "impact-values-")));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "package.json"), "{}\n");
+  for (const [name, source] of Object.entries(FILES)) {
+    writeFileSync(join(root, "src", name), source);
+  }
+  const index = Bun.spawnSync([process.execPath, indexTs, "--full"], {
+    env: { ...fixtureGitEnv(), CODEMAP_ROOT: root },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (index.exitCode !== 0) throw new Error(index.stderr.toString());
+});
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("impact down: a call to a value the index doesn't know", () => {
+  it.each(["handler", "destructured", "loop"])(
+    "lists what %s calls and ends there",
+    (name) => {
+      expect(down(name)).toEqual(["1 next"]);
+    },
+  );
+
+  it("ends at a constant of the same file", () => {
+    expect(down("top")).toEqual(["1 next"]);
+    expect(down("local")).toEqual(["1 onSave", "1 useCallback"]);
+    expect(down("wrapped")).toEqual(["1 load", "1 memo"]);
+  });
+
+  it("goes on from a destructured name that one function has", () => {
+    expect(down("member")).toEqual(["1 next"]);
+    expect(down("plain")).toEqual(["1 stepTwo", "1 store.pick"]);
+    expect(down("onlyOne")).toEqual(["1 onSave", "2 stepOne"]);
+  });
+
+  it.each(["fromRequire", "fromImport", "fromThen"])(
+    "goes on when %s loads the value",
+    (name) => {
+      expect(down(name)).toContain("2 stepOne");
+    },
+  );
+});
