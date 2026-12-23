@@ -99,9 +99,7 @@ export async function readFreshLookup<T>(
       return withCompleteIndex(label, () => read(null));
     }
     if (autoIndex) return readPreparedQuery(read, { label, scope });
-    return withCompleteIndex(label, () =>
-      read(existsSync(databasePath) ? readCheckedFreshness() : null),
-    );
+    return withCompleteIndex(label, () => read(readCheckedFreshness()));
   });
 }
 
@@ -173,7 +171,8 @@ async function refreshAndRead<T>(
         // partial answer stays visible instead of looking like the whole tree.
         return allowPartial ? read(readCheapIndexFreshness()) : read(null);
       },
-      { allowPartial, allowUpgrade: false },
+      // Without an index the query itself fails and names the way out.
+      { allowPartial, allowUpgrade: false, mayBeAbsent: true },
     );
   }
 

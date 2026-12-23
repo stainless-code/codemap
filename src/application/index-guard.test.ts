@@ -295,6 +295,9 @@ describe("index guard — the bypass", () => {
 
   it("answers a full index without indexing again", async () => {
     init({ autoIndex: false });
+    const db = openDb();
+    await runCodemapIndex(db, { mode: "full", quiet: true });
+    closeDb(db);
     const value = await withCompleteIndex("codemap show", () => "answered");
     expect(value).toBe("answered");
   });

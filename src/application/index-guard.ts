@@ -55,8 +55,8 @@ export interface CompleteIndexOptions {
  * - the index is full: `answer` runs unchanged;
  * - there is no index, one whose first run is not finished, or one another
  *   codemap version wrote: with automatic indexing on it is built first, like a
- *   partial one. Otherwise it is refused, except that an absent index is left to
- *   the caller's own path;
+ *   partial one. Otherwise it is refused, unless the caller has its own answer
+ *   without an index;
  * - the index exists but its coverage cannot be read (locked or damaged):
  *   {@link UnreadableIndexError}, because a failed read is not evidence of
  *   completeness;
@@ -100,7 +100,6 @@ async function ensureCompleteIndex(
   if (typeof index === "object" && !partial) return;
   if (index === ABSENT_INDEX_MESSAGE && options.mayBeAbsent) return;
   if (options.allowUpgrade === false || !getCodemapConfig().autoIndex) {
-    if (index === ABSENT_INDEX_MESSAGE) return;
     throw typeof index === "string"
       ? new PartialIndexError(index)
       : partialIndexRefusal(read, index);

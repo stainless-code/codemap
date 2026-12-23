@@ -3,7 +3,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   appendFileSync,
+  chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -155,6 +157,52 @@ describe("lookups after files changed", () => {
     const old = codemap(state, "show", "edited", "--json");
     expect(old.stdout).toBe(before.stdout);
   }, 120_000);
+
+  it("name `codemap --full` without an index when automatic indexing is off", () => {
+    const state = join(folder, "state");
+    mkdirSync(state);
+    writeFileSync(join(state, "config.json"), '{ "autoIndex": false }');
+
+    for (const args of [...LOOKUPS, ["context"], ["validate"]]) {
+      const { stdout, stderr, status } = codemap(state, ...args);
+      expect({ args, status, output: stdout + stderr }).toEqual({
+        args,
+        status: 1,
+        output: expect.stringContaining(
+          "There is no index. Run `codemap --full`.",
+        ),
+      });
+      expect(existsSync(join(state, "index.db"))).toBe(false);
+    }
+  }, 120_000);
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "say what to do when codemap can't write to its folder",
+    () => {
+      const state = join(folder, "state");
+      codemap(state, "--full");
+      const empty = join(folder, "empty");
+      mkdirSync(empty);
+      for (const dir of [state, empty]) chmodSync(dir, 0o500);
+      try {
+        for (const stateDir of [state, join(empty, "state")]) {
+          for (const args of LOOKUPS) {
+            const { stdout, stderr, status } = codemap(stateDir, ...args);
+            expect({ args, status, output: stdout + stderr }).toEqual({
+              args,
+              status: 1,
+              output: expect.stringMatching(
+                /can't write to .*state\. Make this folder writable, or choose another one with `--state-dir <folder>`/,
+              ),
+            });
+          }
+        }
+      } finally {
+        for (const dir of [state, empty]) chmodSync(dir, 0o700);
+      }
+    },
+    120_000,
+  );
 });
 
 const TOOLS: [string, (name: string) => object][] = [
