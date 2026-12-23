@@ -24,6 +24,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { affectedTestsScope } from "./affected-tests-query";
 import { readResourceGuarded } from "./resource-handlers";
 
 installCodemapTestTeardown();
@@ -49,7 +50,6 @@ import { withCompleteIndex } from "./index-guard";
 import { acquireIndexLock } from "./index-lock";
 import { createMcpServer } from "./mcp-server";
 import { readPreparedQuery } from "./query-freshness";
-import { buildRecipeScope } from "./query-recipes";
 import * as resolutionCoverage from "./resolution-coverage";
 import { runCodemapIndex, runScopedIndexFiles } from "./run-index";
 import {
@@ -322,7 +322,8 @@ describe("index guard — the bypass", () => {
 
   it("still answers a scoped recipe run from a covering partial index", async () => {
     init({ autoIndex: true });
-    const scope = buildRecipeScope("affected-tests", {
+    const scope = affectedTestsScope({
+      max_depth: 50,
       changed_files: ANCHOR,
     });
     expect(scope).toBeDefined();
@@ -486,7 +487,8 @@ describe("stale importer edges", () => {
     };
     const run = () =>
       readPreparedQuery((freshness) => freshness, {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: "src/lib/anchor.ts",
         }),
       });

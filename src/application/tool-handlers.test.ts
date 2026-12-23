@@ -19,7 +19,12 @@ import { upsertQueryBaseline } from "../db";
 import { hashContent } from "../hash";
 import { configureResolver } from "../resolver";
 import { getDatabasePath, initCodemap } from "../runtime";
+import {
+  writeRenameMarkerRecipe,
+  writeSymbolsByKindRecipe,
+} from "../test-helpers/project-recipe";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { affectedTestsScope } from "./affected-tests-query";
 import { gitSpawnEnv } from "./audit-worktree";
 import { computeEvidenceHash } from "./decision-surface";
 import {
@@ -27,7 +32,7 @@ import {
   META_COVERAGE_STATE,
   readIndexCoverage,
 } from "./index-coverage";
-import { buildRecipeScope } from "./query-recipes";
+import { _resetRecipesCacheForTests } from "./query-recipes";
 import {
   applyRowsArgsSchema,
   handleApply,
@@ -347,12 +352,17 @@ describe("handleQuery baseline", () => {
 });
 
 describe("handleQueryRecipe baseline", () => {
+  beforeEach(() => {
+    writeSymbolsByKindRecipe(projectRoot);
+    _resetRecipesCacheForTests();
+  });
+
   it("diffs recipe rows with the actions next to added", () => {
     const db = openDb();
     try {
       upsertQueryBaseline(db, {
         name: "funcs",
-        recipe_id: "find-symbol-by-kind",
+        recipe_id: "symbols-by-kind",
         sql: "SELECT name FROM symbols WHERE kind = 'function'",
         rows_json: JSON.stringify([]),
         row_count: 0,
@@ -364,7 +374,7 @@ describe("handleQueryRecipe baseline", () => {
     }
     const result = handleQueryRecipe(
       {
-        recipe: "find-symbol-by-kind",
+        recipe: "symbols-by-kind",
         params: { kind: "function", name_pattern: "%Query%" },
         baseline: "funcs",
       },
@@ -386,7 +396,7 @@ describe("handleQueryRecipe baseline", () => {
   it("returns 404 for missing baseline", () => {
     const result = handleQueryRecipe(
       {
-        recipe: "find-symbol-by-kind",
+        recipe: "symbols-by-kind",
         params: { kind: "function", name_pattern: "%Query%" },
         baseline: "missing-baseline",
       },
@@ -402,7 +412,7 @@ describe("handleQueryRecipe baseline", () => {
   it("rejects baseline + group_by", () => {
     const result = handleQueryRecipe(
       {
-        recipe: "find-symbol-by-kind",
+        recipe: "symbols-by-kind",
         baseline: "funcs",
         group_by: "directory",
       },
@@ -553,10 +563,15 @@ describe("handleIngestCoverage", () => {
 });
 
 describe("handleQueryRecipe params", () => {
+  beforeEach(() => {
+    writeSymbolsByKindRecipe(projectRoot);
+    _resetRecipesCacheForTests();
+  });
+
   it("binds nested params object for query_recipe", () => {
     const result = handleQueryRecipe(
       {
-        recipe: "find-symbol-by-kind",
+        recipe: "symbols-by-kind",
         params: { kind: "function", name_pattern: "%Query%" },
       },
       projectRoot,
@@ -587,7 +602,7 @@ describe("handleQueryRecipe params", () => {
   it("returns validation error for missing required params", () => {
     const result = handleQueryRecipe(
       {
-        recipe: "find-symbol-by-kind",
+        recipe: "symbols-by-kind",
         params: { kind: "function" },
       },
       projectRoot,
@@ -785,11 +800,8 @@ describe("handleApply", () => {
   it("rejects yes without force when recipe is not auto_fixable", async () => {
     const result = await handleApply(
       {
-        recipe: "add-jsdoc-deprecated",
-        params: {
-          name: "runQuery",
-          replacement: "Use runQry instead.",
-        },
+        recipe: "migrate-deprecated",
+        params: { symbol: "runQuery", replacement: "runQry" },
         yes: true,
       },
       projectRoot,
@@ -801,6 +813,8 @@ describe("handleApply", () => {
   });
 
   it("returns fixpoint envelope fields on until_empty dry_run", async () => {
+    writeRenameMarkerRecipe(projectRoot);
+    _resetRecipesCacheForTests();
     writeFileSync(
       join(projectRoot, "src", "marked.ts"),
       "// FIXME: todo item\nexport const MARKED = 1;\n",
@@ -826,7 +840,7 @@ describe("handleApply", () => {
     }
     const result = await handleApply(
       {
-        recipe: "replace-marker-kind",
+        recipe: "rename-marker",
         params: { from_kind: "FIXME", to_kind: "XXX" },
         dry_run: true,
         until_empty: true,
@@ -1337,7 +1351,8 @@ describe("partial-index refusals", () => {
     initCodemap(resolveCodemapConfig(projectRoot, { autoIndex: false }));
     const result = await withPreparedQuery(
       () => ({ ok: true, format: "json", payload: null }),
-      buildRecipeScope("affected-tests", {
+      affectedTestsScope({
+        max_depth: 50,
         changed_files: "src/other.ts",
       }),
     );

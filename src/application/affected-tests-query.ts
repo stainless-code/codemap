@@ -1,6 +1,25 @@
+import type { RecipeParamValues } from "./recipe-params";
+import type { PreparedQueryScope } from "./scoped-index";
+
+export const AFFECTED_DEFAULT_MAX_DEPTH = 50;
+
+export const AFFECTED_TEST_ACTIONS = [
+  {
+    type: "run-affected-tests",
+    description:
+      "Test file paths only — CI composes the exit policy and runner command.",
+  },
+];
+
+/**
+ * Test files that reach the changed files through `dependencies`. Binds, in
+ * order: the changed paths joined by ASCII RS, the test GLOB or null, the depth
+ * cap, and 1 to select by file name only.
+ */
+export const AFFECTED_TESTS_SQL = `
 WITH RECURSIVE
 params(changed_raw, test_glob, max_depth, test_glob_only) AS (
-  SELECT ?, ?, COALESCE(?, 50), ?
+  SELECT ?, ?, ?, ?
 ),
 split(value, remainder) AS (
   SELECT
@@ -45,8 +64,8 @@ changed_files(path) AS (
   FROM split
   WHERE length(trim(value)) > 0
 ),
--- One row per depth, so an import cycle costs nothing extra. `files` lists every
--- file found so far; those from index `known` on were found at this depth.
+-- One row per depth, so an import cycle costs nothing extra. 'files' lists every
+-- file found so far; those from index 'known' on were found at this depth.
 levels(depth, known, files) AS (
   SELECT 0, 0, (SELECT json_group_array(path) FROM changed_files)
   UNION ALL
@@ -140,4 +159,17 @@ SELECT
   iw.depth AS impact_depth
 FROM impact_walk iw
 JOIN test_files tf ON tf.path = iw.file_path
-ORDER BY impact_depth ASC, tf.path ASC;
+ORDER BY impact_depth ASC, tf.path ASC
+`;
+
+/** What a scoped index must cover for {@link AFFECTED_TESTS_SQL}. */
+export function affectedTestsScope(
+  params: RecipeParamValues & { changed_files: string; max_depth: number },
+): PreparedQueryScope {
+  return {
+    anchor: "file",
+    params,
+    sql: AFFECTED_TESTS_SQL,
+    plan: { scope: "importers", depthParam: "max_depth", prefixParams: [] },
+  };
+}

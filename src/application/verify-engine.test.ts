@@ -459,7 +459,7 @@ describe("validateSurfaceForVerify", () => {
     (badParams as { params: unknown }).params = [];
     expect(validateSurfaceForVerify(badParams)).toContain("params");
 
-    const nonStringParam = makeSurface({ recipeId: "find-symbol-definitions" });
+    const nonStringParam = makeSurface({ recipeId: "find-references" });
     (nonStringParam as { params: unknown }).params = { name: 123 };
     expect(validateSurfaceForVerify(nonStringParam)).toContain("params");
   });
@@ -490,9 +490,9 @@ describe("resolveSurfaceBinds", () => {
 
   it("binds a known recipe's params in declaration order", () => {
     const surface = makeSurface({
-      recipeId: "find-symbol-definitions",
-      params: { name: "entry" },
-      param_order: ["name"],
+      recipeId: "find-call-sites",
+      params: { callee: "entry" },
+      param_order: ["callee"],
     });
     expect(resolveSurfaceBinds(surface)).toEqual({
       ok: true,

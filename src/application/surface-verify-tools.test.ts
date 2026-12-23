@@ -1377,6 +1377,10 @@ describe("decision_surface -> verify on a cold index", () => {
   it("answers valid through the MCP handlers with auto-index on", async () => {
     const root = makeProject();
     projectRoot = root;
+    writeFileSync(
+      join(root, "src", "entry.ts"),
+      "export function entry() { return 1; }\nentry();\n",
+    );
     // No CLI seed: no index exists, and nothing indexes the project before
     // the first tool call — auto-index must build what the calls need.
     initCodemap(resolveCodemapConfig(root, undefined));
@@ -1386,7 +1390,7 @@ describe("decision_surface -> verify on a cold index", () => {
     const { client, server } = await makeMcpClient(root);
     mcpServer = server;
     const made = await callMcp(client, "decision_surface", {
-      recipe: "find-symbol-definitions",
+      recipe: "find-references",
       params: { name: "entry" },
     });
     expect(made.isError).toBe(false);

@@ -197,10 +197,7 @@ describe("every call has its own row", () => {
       ]);
 
       // main: save, old; run: this.insertImages, console.log; chain: 12.
-      expect(
-        recipe<{ total_calls: number }>("call-resolution-stats")[0]!
-          .total_calls,
-      ).toBe(16);
+      expect(recipe<{ calls: number }>("index-summary")[0]!.calls).toBe(16);
     },
     LIMIT_MS,
   );

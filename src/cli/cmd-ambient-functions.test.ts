@@ -291,11 +291,7 @@ export function real() {}
     codemap("--full");
     codemap("ingest-coverage", "coverage.json");
 
-    for (const recipe of [
-      "untested-and-dead",
-      "worst-covered-exports",
-      "refactor-risk-ranking",
-    ]) {
+    for (const recipe of ["untested-and-dead", "worst-covered-exports"]) {
       const rows = JSON.parse(
         codemap("query", "--json", "--recipe", recipe),
       ) as { file_path: string }[];

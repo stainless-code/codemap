@@ -128,19 +128,11 @@ function goldenRows(id: string): Record<string, unknown>[] {
 
 describe("symbol recipes on a project without an index", () => {
   it.each([
-    ["find-symbol-definitions", "name=ProductCard"],
+    ["find-references", "name=ProductCard"],
     ["find-references", "name=ProductCard"],
     ["find-call-sites", "callee=createClient"],
     ["find-import-sites", "imported_name=ProductCard"],
     ["find-jsx-usages", "component_name=article"],
-    [
-      "deprecated-usages",
-      "symbol=now,replacement_message=Use Date.now() only.",
-    ],
-    [
-      "add-jsdoc-deprecated",
-      "name=createClient,replacement=createClientV2,in_file=src/api/",
-    ],
   ])("%s returns the golden rows from a partial index", (recipe, params) => {
     useFixture();
     const result = run(recipe, params);
@@ -190,7 +182,7 @@ describe("symbol recipes on a project without an index", () => {
 
   it("answers an unknown name without indexing a file", () => {
     write("src/a.ts", "export const a = 1;\n");
-    const result = run("find-symbol-definitions", "name=missing");
+    const result = run("find-references", "name=missing");
     expect(result.exitCode).toBe(0);
     expect(result.out).toEqual([]);
     expect(result.coverage).toEqual({ indexed: 0, total: 1 });
@@ -199,7 +191,7 @@ describe("symbol recipes on a project without an index", () => {
   it("finds a name that the source spells with an escape", () => {
     write("src/a.ts", "export const t\\u0061rget = 1;\n");
     write("src/b.ts", "export const other = 1;\n");
-    const result = run("find-symbol-definitions", "name=target");
+    const result = run("find-references", "name=target");
     expect(paths(result.out)).toEqual(["src/a.ts"]);
     expect(result.coverage).toEqual({ indexed: 1, total: 2 });
   });
@@ -216,14 +208,14 @@ describe("symbol recipes on a project without an index", () => {
     write("src/a.ts", "export const target = 1;\n");
     write("src/b.ts", "export const other = 1;\n");
     write(
-      ".codemap/recipes/find-symbol-definitions.sql",
+      ".codemap/recipes/find-references.sql",
       "SELECT count(*) AS n FROM symbols WHERE ? IS NOT NULL\n",
     );
     write(
-      ".codemap/recipes/find-symbol-definitions.md",
+      ".codemap/recipes/find-references.md",
       "---\nparams:\n  - name: name\n    type: string\n    required: true\n---\n\nCount.\n",
     );
-    const result = run("find-symbol-definitions", "name=target");
+    const result = run("find-references", "name=target");
     expect(result.out).toEqual([{ n: 2 }]);
     expect(result.coverage).toBeUndefined();
   });
@@ -235,14 +227,14 @@ describe("symbol recipes on a partial index", () => {
     write("src/b.ts", "export const target = 2;\n");
     write("src/c.ts", "export const other = 1;\n");
     write("src/d.ts", "export const more = 1;\n");
-    expect(paths(run("find-symbol-definitions", "name=target").out)).toEqual([
+    expect(paths(run("find-references", "name=target").out)).toEqual([
       "src/a.ts",
       "src/b.ts",
     ]);
   });
 
   it("adds the files of a second name", () => {
-    const result = run("find-symbol-definitions", "name=other");
+    const result = run("find-references", "name=other");
     expect(paths(result.out)).toEqual(["src/c.ts"]);
     expect(result.coverage).toEqual({ indexed: 3, total: 4 });
   });
@@ -251,14 +243,14 @@ describe("symbol recipes on a partial index", () => {
     write("src/a.ts", "export const renamed = 1;\n");
     rmSync(join(root, "src/b.ts"));
     write("src/d.ts", "export const target = 3;\n");
-    const result = run("find-symbol-definitions", "name=target");
+    const result = run("find-references", "name=target");
     expect(paths(result.out)).toEqual(["src/d.ts"]);
   });
 
   it("drops rows of a file that git ignores now", () => {
     spawn("git", "init", "-q", root);
     write(".gitignore", "src/b.ts\n");
-    const result = run("find-symbol-definitions", "name=target");
+    const result = run("find-references", "name=target");
     expect(paths(result.out)).toEqual(["src/a.ts"]);
   });
 
@@ -270,19 +262,11 @@ describe("symbol recipes on a partial index", () => {
   });
 
   it("with --no-auto-index answers only a name it covers", () => {
-    const covered = run(
-      "find-symbol-definitions",
-      "name=target",
-      "--no-auto-index",
-    );
+    const covered = run("find-references", "name=target", "--no-auto-index");
     expect(paths(covered.out)).toEqual(["src/a.ts", "src/b.ts"]);
     expect(covered.coverage).toEqual({ indexed: 2, total: 4 });
 
-    const uncovered = run(
-      "find-symbol-definitions",
-      "name=other",
-      "--no-auto-index",
-    );
+    const uncovered = run("find-references", "name=other", "--no-auto-index");
     expect(uncovered.exitCode).toBe(1);
     expect(JSON.stringify(uncovered.out)).toContain("src/c.ts");
   });
@@ -300,13 +284,7 @@ describe("symbol recipes on a partial index", () => {
 
 describe("--ephemeral on a project without an index", () => {
   it.each([
-    ["find-symbol-definitions", "name=ProductCard", "find-symbol-definitions"],
     ["find-references", "name=ProductCard", "find-references"],
-    [
-      "affected-tests",
-      "changed_files=src/lib/complexity-fixture.ts",
-      "affected-tests-complexity",
-    ],
     [
       "stale-imports",
       "in_file=src/components/shop/ProductCard",
@@ -349,7 +327,7 @@ describe("--ephemeral on a project without an index", () => {
   it("creates no state folder", () => {
     write("src/a.ts", "export const target = 1;\n");
     write("src/b.ts", "export const other = 1;\n");
-    const result = run("find-symbol-definitions", "name=target", "--ephemeral");
+    const result = run("find-references", "name=target", "--ephemeral");
     expect(paths(result.out)).toEqual(["src/a.ts"]);
     expect(readdirSync(root)).toEqual(["src"]);
   });
@@ -357,11 +335,11 @@ describe("--ephemeral on a project without an index", () => {
   it("ignores an index on disk that is out of date", () => {
     write("src/a.ts", "export const target = 1;\n");
     write("src/b.ts", "export const other = 1;\n");
-    run("find-symbol-definitions", "name=target");
+    run("find-references", "name=target");
     write("src/b.ts", "export const target = 2;\n");
     const before = snapshotTree(root);
     expect(Object.keys(before)).toContain(".codemap/index.db");
-    const result = run("find-symbol-definitions", "name=target", "--ephemeral");
+    const result = run("find-references", "name=target", "--ephemeral");
     expect(paths(result.out)).toEqual(["src/a.ts", "src/b.ts"]);
     expect(snapshotTree(root)).toEqual(before);
   });
@@ -422,7 +400,7 @@ describe("churn after a scoped lookup", () => {
     ["ad-hoc SQL", [AD_HOC], 3],
   ] as const)("%s builds the full index with churn", (_name, args, rows) => {
     commitAll();
-    expect(run("find-symbol-definitions", "name=target").coverage).toEqual({
+    expect(run("find-references", "name=target").coverage).toEqual({
       indexed: 1,
       total: expect.any(Number),
     });
@@ -448,7 +426,7 @@ describe("churn after a scoped lookup", () => {
     ["ad-hoc SQL", [AD_HOC]],
   ] as const)("%s is refused when nothing may be indexed", (_name, args) => {
     commitAll();
-    run("find-symbol-definitions", "name=target");
+    run("find-references", "name=target");
     const flag = cli("query", "--json", "--no-auto-index", ...args);
     expect(flag.exitCode).toBe(1);
     expect(flag.out).toContain("codemap --full");
@@ -463,7 +441,7 @@ describe("churn after a scoped lookup", () => {
     const gates = [{ name: "churn", sql: AD_HOC, level: "error", max: 0 }];
     write(".codemap/config.json", JSON.stringify({ gates }));
     commitAll();
-    run("find-symbol-definitions", "name=target");
+    run("find-references", "name=target");
     write(".codemap/config.json", JSON.stringify({ gates, autoIndex: false }));
     const refused = cli("gate", "--json");
     expect(refused.exitCode).not.toBe(0);
@@ -478,7 +456,7 @@ describe("churn after a scoped lookup", () => {
   });
 
   it("keeps imported churn, also for files that are not indexed yet", () => {
-    run("find-symbol-definitions", "name=target");
+    run("find-references", "name=target");
     write(
       "churn.json",
       JSON.stringify([
@@ -489,16 +467,14 @@ describe("churn after a scoped lookup", () => {
     expect(imported.exitCode).toBe(0);
     expect(JSON.parse(imported.out)).toMatchObject({ ingested: 1 });
 
-    expect(run("find-symbol-definitions", "name=other").coverage?.indexed).toBe(
-      2,
-    );
+    expect(run("find-references", "name=other").coverage?.indexed).toBe(2);
     expect(JSON.parse(cli("query", "--json", AD_HOC).out)).toEqual([
       { file_path: "src/b.ts", commit_count: 7 },
     ]);
   });
 
   it("still refuses imported churn that names no file of the project", () => {
-    run("find-symbol-definitions", "name=target");
+    run("find-references", "name=target");
     write("dist/bundle.js", "export const built = 1;\n");
     write(
       "churn.json",

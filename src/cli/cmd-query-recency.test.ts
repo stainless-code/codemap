@@ -195,9 +195,9 @@ it("builds a missing recipe index and honors both opt-outs", async () => {
     "query",
     "--json",
     "-r",
-    "find-symbol-definitions",
+    "find-references",
     "--params",
-    "name=entry",
+    "name=VALUE",
   ];
   const optedOut = await runCli([...args, "--no-auto-index"]);
   expect(optedOut.exitCode).toBe(1);
@@ -209,9 +209,11 @@ it("builds a missing recipe index and honors both opt-outs", async () => {
   const indexed = await runCli(args);
   expect(indexed.exitCode).toBe(0);
   expect(indexed.err).toMatch(
-    /^Auto-indexed \(scoped\) 1 file\(s\) in \d+ms\.\nIndex coverage: partial — 1 of 3 files indexed \(scoped to entry\)\.\n@codemap\/actions .+\n$/,
+    /^Auto-indexed \(scoped\) 1 file\(s\) in \d+ms\.\nIndex coverage: partial — 1 of 3 files indexed \(scoped to VALUE\)\.\n@codemap\/actions .+\n$/,
   );
-  expect(JSON.parse(indexed.out)).toMatchObject([{ name: "entry" }]);
+  expect(JSON.parse(indexed.out)).toMatchObject([
+    { file_path: "src/entry.ts" },
+  ]);
   expect((await runCli(["--root", projectRoot, "--full"])).exitCode).toBe(0);
   writeFileSync(
     join(projectRoot, "src", "entry.ts"),

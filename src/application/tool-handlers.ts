@@ -42,6 +42,7 @@ import {
   resolveAffectedChangedPaths,
   summarizeAffected,
 } from "./affected-engine";
+import { affectedTestsScope } from "./affected-tests-query";
 import { answerActions } from "./answer-notes";
 import type { AnswerNotes } from "./answer-notes";
 import type { ApplyJsonPayload } from "./apply-engine";
@@ -113,7 +114,6 @@ import {
   readPreparedQuery,
 } from "./query-freshness";
 import {
-  buildRecipeScope,
   getQueryRecipeActionsRendered,
   getQueryRecipeIdentity,
   getQueryRecipeParams,
@@ -1566,7 +1566,7 @@ async function answerAffected(
     if (!pathsResult.ok) return err(pathsResult.error);
     const changedPaths = pathsResult.paths;
 
-    const scope = buildRecipeScope("affected-tests", {
+    const scope = affectedTestsScope({
       changed_files: joinChangedPaths(changedPaths),
       ...(args.test_glob !== undefined ? { test_glob: args.test_glob } : {}),
       ...(args.test_glob_only !== undefined
@@ -1582,19 +1582,14 @@ async function answerAffected(
         testGlob: args.test_glob,
         maxDepth: args.max_depth,
         testGlobOnly: args.test_glob_only,
-        scannedGraph: scope?.scannedGraph,
+        scannedGraph: scope.scannedGraph,
       });
-      if (!result.ok) {
-        return err(result.error, result.kind === "internal" ? 500 : undefined);
-      }
-      if (changedPaths.length > 0) {
-        tryRecordRecipeRun("affected-tests");
-      }
+      if (!result.ok) return err(result.error);
       const affectedSummary = summarizeAffected({
         changedPaths,
         maxDepth: args.max_depth,
         tests: result.rows.length,
-        scannedGraph: scope?.scannedGraph,
+        scannedGraph: scope.scannedGraph,
       });
       const { ok: _ok, rows, ...notes } = result;
       return ok(rows, { ...notes, affectedSummary });

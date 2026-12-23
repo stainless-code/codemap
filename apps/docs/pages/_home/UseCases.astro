@@ -3,16 +3,19 @@ import { contentHref } from "blume/components/content/base-href.ts";
 
 const cases = [
   {
-    question: "Where is createCodemap defined?",
-    recipe: "find-symbol-definitions",
+    question: "Where is createCodemap used?",
+    answer: "find-references",
+    href: "/recipes",
   },
   {
     question: "Which tests does this change touch?",
-    recipe: "affected-tests",
+    answer: "codemap affected",
+    href: "/guides/affected",
   },
   {
     question: "What depends on this file?",
-    recipe: "fan-in",
+    answer: "fan-in",
+    href: "/recipes/fan-in",
   },
 ];
 ---
@@ -24,7 +27,7 @@ const cases = [
       Ask structure, not grep.
     </h2>
     <p class="mx-auto mt-4 max-w-lg text-balance text-muted-foreground">
-      Common agent questions map to one bundled recipe — CLI, MCP, or HTTP.
+      Common agent questions map to one recipe or command — CLI, MCP, or HTTP.
     </p>
   </div>
 
@@ -33,13 +36,13 @@ const cases = [
       cases.map((item) => (
         <a
           class="group flex flex-col gap-2 rounded-blume border border-border px-5 py-4 text-left transition-colors hover:border-foreground/40 sm:flex-row sm:items-center sm:justify-between"
-          href={contentHref(`/recipes/${item.recipe}`)}
+          href={contentHref(item.href)}
         >
           <span class="font-medium text-foreground text-sm sm:text-base">
             {item.question}
           </span>
           <code class="shrink-0 font-mono text-accent text-xs sm:text-sm">
-            {item.recipe}
+            {item.answer}
             <span class="ml-1 text-muted-foreground transition-opacity group-hover:text-foreground">
               →
             </span>

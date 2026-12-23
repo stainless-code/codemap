@@ -75,8 +75,8 @@ function parityPayload(): {
     { id: "recipe-duplicates", recipe: "duplicates" },
     { id: "recipe-rule-violations", recipe: "rule-violations" },
     {
-      id: "recipe-find-symbol-definitions",
-      recipe: "find-symbol-definitions",
+      id: "recipe-find-references",
+      recipe: "find-references",
       params: "name=usePermissions",
     },
     {
@@ -354,13 +354,15 @@ describe("codemap query --ephemeral (CLI)", () => {
       await runQueryCmd({
         root,
         configFile: undefined,
-        sql: getQueryRecipeSql("find-symbol-definitions")!,
-        recipeId: "find-symbol-definitions",
+        sql: getQueryRecipeSql("find-references")!,
+        recipeId: "find-references",
         recipeParams: { name: "ProductCard" },
         json: true,
         ephemeral: true,
       });
-      expect(String(log.mock.calls[0]?.[0])).toContain("ProductCard");
+      expect(String(log.mock.calls[0]?.[0])).toContain(
+        "src/components/shop/index.ts",
+      );
       expect(error.mock.calls.join("\n")).toContain("Index coverage: partial");
       expect(churn).not.toHaveBeenCalled();
     } finally {
@@ -391,8 +393,8 @@ describe("codemap query --ephemeral (CLI)", () => {
       await runQueryCmd({
         root,
         configFile: undefined,
-        sql: getQueryRecipeSql("find-symbol-definitions")!,
-        recipeId: "find-symbol-definitions",
+        sql: getQueryRecipeSql("find-references")!,
+        recipeId: "find-references",
         recipeParams: { name: "ProductCard" },
         json: true,
         ephemeral: true,

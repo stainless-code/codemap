@@ -493,20 +493,15 @@ function snippetsForNeighbours(
   };
   center.forEach(add);
   for (const neighbour of neighbours) {
-    const { name, kind, file_path, line_start, line_end } = neighbour;
+    const { name, kind, file_path, line_start } = neighbour;
     if (name === undefined || kind === undefined) continue;
-    if (line_start === undefined || line_end === undefined) continue;
-    add({
+    if (line_start === undefined) continue;
+    const match = findSymbolsByName(db, {
       name,
       kind,
-      file_path,
-      line_start,
-      line_end,
-      signature: neighbour.signature ?? "",
-      is_exported: 0,
-      parent_name: null,
-      visibility: null,
-    });
+      inPath: file_path,
+    }).find((found) => found.line_start === line_start);
+    if (match) add(match);
   }
   return snippetsForSymbolMatches({
     db,

@@ -141,8 +141,7 @@ This document measures **indexed SQL vs traditional glob/read** on an existing d
 
 **`codemap query --recipe <id>`** expands to the same SQL as pasting that string after **`codemap query`** ([README § CLI](../README.md#cli) — **`--print-sql`**). There is no extra query cost beyond parsing argv — **recipe vs hand-written SQL is not a separate benchmark**.
 
-- **`fan-out-sample`** uses **`GROUP_CONCAT`** for sample targets (portable).
-- **`fan-out-sample-json`** uses **`json_group_array`** in the same shape (requires SQLite JSON1). Prefer **`fan-out-sample`** when JSON1 is unavailable.
+- **`fan-out`** uses **`GROUP_CONCAT`** for sample targets (portable).
 
 ### Results
 
@@ -292,7 +291,7 @@ bun run measure n8n --everyday --build 0.12.0 --build dist/index.mjs   # compare
 
 One run does these jobs, in this order:
 
-1. **First lookup without an index:** a function by its name, with the recipe `find-symbol-definitions` and then, again without an index, with `codemap show`.
+1. **First lookup without an index:** a function by its name, with the recipe `find-call-sites` for its callers and then, again without an index, with `codemap show`.
 2. **On the finished index:** `show`, `impact` (direct callers) and the recipe `fan-in`, which reads the whole repository. First from the command line, then from one running MCP server. The server's time to its first answer counts from the start of its process.
 3. **Updates:** `codemap` after one edited file, a query after that edit was committed, and `codemap` after 200 more edited files.
 4. **The MCP server without an index,** from its start to the first right answer.

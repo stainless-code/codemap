@@ -456,26 +456,6 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     expect(parseQueryRest(["query", "--json", "--help"]).kind).toBe("help");
   });
 
-  it("parses --recipe fan-out-sample-json", () => {
-    const r = parseQueryRest(["query", "--recipe", "fan-out-sample-json"]);
-    const sql = getQueryRecipeSql("fan-out-sample-json");
-    expect(sql).toBeDefined();
-    expect(r).toEqual({
-      badgeStyle: "markdown",
-      kind: "run",
-      sql: sql!,
-      json: false,
-      format: "text",
-      ci: false,
-      summary: false,
-      changedSince: undefined,
-      recipeId: "fan-out-sample-json",
-      groupBy: undefined,
-      saveBaseline: undefined,
-      baseline: undefined,
-    });
-  });
-
   it("parses --recipe fan-out", () => {
     const r = parseQueryRest(["query", "--recipe", "fan-out"]);
     const sql = getQueryRecipeSql("fan-out");
@@ -500,15 +480,15 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     const r = parseQueryRest([
       "query",
       "--recipe",
-      "find-symbol-by-kind",
+      "find-import-sites",
       "--params",
-      "kind=function,name_pattern=%Query%",
+      "imported_name=foo,module=src/a.ts",
     ]);
     if (r.kind !== "run") throw new Error("expected run");
-    expect(r.recipeId).toBe("find-symbol-by-kind");
+    expect(r.recipeId).toBe("find-import-sites");
     expect(r.recipeParams).toEqual({
-      kind: "function",
-      name_pattern: "%Query%",
+      imported_name: "foo",
+      module: "src/a.ts",
     });
   });
 
@@ -516,17 +496,17 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     const r = parseQueryRest([
       "query",
       "--recipe",
-      "find-symbol-by-kind",
+      "find-import-sites",
       "--params",
-      "kind=const",
+      "imported_name=bar",
       "--params",
-      "kind=function",
-      "--params=name_pattern=a=b",
+      "imported_name=foo",
+      "--params=module=a=b",
     ]);
     if (r.kind !== "run") throw new Error("expected run");
     expect(r.recipeParams).toEqual({
-      kind: "function",
-      name_pattern: "a=b",
+      imported_name: "foo",
+      module: "a=b",
     });
   });
 
@@ -543,9 +523,9 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
       expect(r.message).toContain("only be used with --recipe");
   });
 
-  it("parses --json --recipe fan-out-sample", () => {
-    const r = parseQueryRest(["query", "--json", "--recipe", "fan-out-sample"]);
-    const sql = getQueryRecipeSql("fan-out-sample");
+  it("parses --json --recipe fan-out", () => {
+    const r = parseQueryRest(["query", "--json", "--recipe", "fan-out"]);
+    const sql = getQueryRecipeSql("fan-out");
     expect(sql).toBeDefined();
     expect(r).toEqual({
       badgeStyle: "markdown",
@@ -556,7 +536,7 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
       ci: false,
       summary: false,
       changedSince: undefined,
-      recipeId: "fan-out-sample",
+      recipeId: "fan-out",
       groupBy: undefined,
       saveBaseline: undefined,
       baseline: undefined,
@@ -1023,10 +1003,10 @@ describe("listQueryRecipeCatalog", () => {
 
 describe("getQueryRecipeActions", () => {
   it("returns the action template for a recipe with actions", () => {
-    const actions = getQueryRecipeActions("barrel-files");
+    const actions = getQueryRecipeActions("fan-in");
     expect(actions).toBeDefined();
-    expect(actions?.[0]?.type).toBe("split-barrel");
-    expect(actions?.[0]?.description).toMatch(/barrel/i);
+    expect(actions?.[0]?.type).toBe("review-stability");
+    expect(actions?.[0]?.description).toMatch(/fan-in/i);
   });
 
   it("returns undefined for recipes without actions", () => {
@@ -1045,25 +1025,6 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
     expect(migrate?.command).toBe(
       "codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run",
     );
-    expect(
-      actions?.find((a) => a.type === "apply-deprecated-usages")?.command,
-    ).toBe(
-      "codemap apply deprecated-usages --params symbol={{row.name}},replacement_message=MESSAGE --dry-run",
-    );
-    expect(
-      actions?.find((a) => a.type === "apply-add-jsdoc-deprecated")?.command,
-    ).toBe(
-      "codemap apply add-jsdoc-deprecated --params name={{row.name}},replacement=REPLACEMENT --dry-run --force",
-    );
-  });
-
-  it("find-symbol-definitions renders rename-preview command from name param", () => {
-    const actions = getQueryRecipeActionsRendered("find-symbol-definitions", {
-      name: "Bar",
-    });
-    expect(
-      actions?.find((a) => a.type === "apply-rename-preview")?.command,
-    ).toBe("codemap apply rename-preview --params old=Bar,new=NEW --dry-run");
   });
 
   it("find-symbol-references renders rename-preview command from name param", () => {
@@ -1124,15 +1085,6 @@ describe("getQueryRecipeActionsRendered — audit→apply pairs (C.6)", () => {
       "codemap apply stale-imports --params in_file=src/widget,include_type_only=0 --dry-run --force",
     );
   });
-
-  it("markers-by-kind takes the old kind from the row", () => {
-    const actions = getQueryRecipeActions("markers-by-kind");
-    expect(
-      actions?.find((a) => a.type === "apply-replace-marker-kind")?.command,
-    ).toBe(
-      "codemap apply replace-marker-kind --params from_kind={{row.kind}},to_kind=TO_KIND --dry-run",
-    );
-  });
 });
 
 describe("parseQueryRest --print-plan", () => {
@@ -1140,14 +1092,14 @@ describe("parseQueryRest --print-plan", () => {
     const r = parseQueryRest([
       "query",
       "-r",
-      "find-symbol-definitions",
+      "find-references",
       "--params",
       "name=foo",
       "--print-plan",
     ]);
     expect(r).toEqual({
       kind: "printPlan",
-      recipeId: "find-symbol-definitions",
+      recipeId: "find-references",
       recipeParams: { name: "foo" },
       json: false,
     });
@@ -1160,7 +1112,7 @@ describe("parseQueryRest --print-plan", () => {
       "--params",
       "name=foo",
       "-r",
-      "find-symbol-definitions",
+      "find-references",
       "--print-plan",
     ]);
     expect(r.kind).toBe("printPlan");

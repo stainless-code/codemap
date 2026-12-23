@@ -116,7 +116,6 @@ WHERE (provenance IS NULL OR provenance = 'ast')
 GROUP BY callee_name ORDER BY fan_in DESC LIMIT 10;
 
 -- Callback-synthesis edges (opt-in; not type-checked — enable synthesis.heuristicCalls in config first)
--- codemap query --recipe calls-including-heuristic
 SELECT file_path, caller_name, callee_name, line_start, provenance
 FROM calls WHERE provenance = 'heuristic' ORDER BY file_path, line_start;
 
@@ -183,8 +182,6 @@ SELECT name, file_path, hooks_used
 FROM components WHERE hooks_used LIKE '%useTheme%';
 
 -- Components with most hooks (complexity indicator)
--- `json_array_length` requires SQLite JSON1. For a portable ranking, use
--- `codemap query --json --recipe components-by-hooks` (comma-based count on the stored JSON array).
 SELECT name, file_path,
   json_array_length(hooks_used) as hook_count
 FROM components ORDER BY hook_count DESC LIMIT 15;

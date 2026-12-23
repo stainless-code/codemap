@@ -60,7 +60,7 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 ## False positives (review required)
 
 - Value used only via `import()` dynamic load, globals, or stringly dispatch — not in the references table.
-- Specifier kept for side effects on the imported module (prefer `find-side-effect-imports`).
+- Specifier kept for side effects on the imported module (`import_specifiers` rows with `kind = 'side-effect'`).
 - Type-only imports omitted by default; enable `include_type_only=true` when auditing types.
 
 `auto_fixable: false` — always preview with `--format diff-json` or `--dry-run` before `--force`.

@@ -8,7 +8,12 @@ import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import { QUERY_RECIPES, getQueryRecipeSql } from "./query-recipes";
+import {
+  QUERY_RECIPES,
+  getQueryRecipeSql,
+  getQueryRecipeParams,
+} from "./query-recipes";
+import { resolveRecipeParams } from "./recipe-params";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
@@ -302,11 +307,10 @@ export function classifyIntent(intent: string): {
       classified_as: "refactor-priority",
       matched_recipes: [
         "churn-complexity-hotspots",
-        "refactor-risk-ranking",
         "high-crap-score",
         "fan-in",
       ],
-      hint: "churn-complexity-hotspots ranks files by git churn × complexity (distinct from `hotspots` alias → fan-in); pair with refactor-risk-ranking and snippet before large edits.",
+      hint: "churn-complexity-hotspots ranks files by git churn × complexity (distinct from `hotspots` alias → fan-in); pair with fan-in and snippet before large edits.",
     };
   }
   if (/refactor|rename|restructur|extract|move\b/.test(t)) {
@@ -316,7 +320,7 @@ export function classifyIntent(intent: string): {
         "churn-complexity-hotspots",
         "fan-in",
         "fan-out",
-        "barrel-files",
+        "find-barrel-files",
         "deprecated-symbols",
       ],
       hint: "churn-complexity-hotspots surfaces high-churn × high-complexity files; inspect fan-in / fan-out before moving symbols.",
@@ -325,8 +329,8 @@ export function classifyIntent(intent: string): {
   if (/bug|fix|debug|error|crash|broken|regress/.test(t)) {
     return {
       classified_as: "debug",
-      matched_recipes: ["markers-by-kind", "fan-in", "deprecated-symbols"],
-      hint: "Markers (TODO/FIXME) and deprecated-symbols often hint at known gotchas; fan-in shows the blast radius of a change.",
+      matched_recipes: ["fan-in", "deprecated-symbols"],
+      hint: "`sample_markers` (TODO/FIXME) and deprecated-symbols often hint at known gotchas; fan-in shows the blast radius of a change.",
     };
   }
   if (
@@ -343,33 +347,28 @@ export function classifyIntent(intent: string): {
   if (/test|coverage|spec|mock/.test(t)) {
     return {
       classified_as: "test",
-      matched_recipes: ["files-largest", "fan-in", "components-by-hooks"],
-      hint: "files-largest and fan-in surface high-leverage code worth testing first.",
+      matched_recipes: ["files-largest", "fan-in", "high-crap-score"],
+      hint: "fan-in and high-crap-score surface code worth testing first.",
     };
   }
   if (/add|implement|create|new feature|introduce|build/.test(t)) {
     return {
       classified_as: "feature",
-      matched_recipes: ["barrel-files", "components-by-hooks", "fan-out"],
-      hint: "barrel-files shows where new exports usually land; fan-out shows the dependency reach of starting points.",
+      matched_recipes: ["find-barrel-files", "fan-out"],
+      hint: "find-barrel-files shows where exports are collected; fan-out shows the dependency reach of starting points.",
     };
   }
   if (/explore|understand|read|tour|map|overview/.test(t)) {
     return {
       classified_as: "explore",
-      matched_recipes: [
-        "index-summary",
-        "fan-in",
-        "files-largest",
-        "barrel-files",
-      ],
+      matched_recipes: ["index-summary", "fan-in", "files-largest", "fan-out"],
       hint: "Start with index-summary for shape, fan-in for hubs, then drill into files-largest.",
     };
   }
   return {
     classified_as: "other",
-    matched_recipes: ["index-summary", "fan-in", "markers-by-kind"],
-    hint: "No specific category matched — the index-summary / fan-in / markers triple is a safe default.",
+    matched_recipes: ["index-summary", "fan-in", "files-largest"],
+    hint: "No specific category matched — the index-summary / fan-in / files-largest triple is a safe default.",
   };
 }
 
@@ -529,8 +528,14 @@ export function readFanInHubs(
 ): FanInHubRow[] {
   const base = getQueryRecipeSql("fan-in");
   if (base === undefined) return [];
+  const defaults = resolveRecipeParams({
+    recipeId: "fan-in",
+    declared: getQueryRecipeParams("fan-in"),
+    provided: undefined,
+  });
+  if (!defaults.ok) return [];
   const { sql, params } = capRecipeSqlLimit(base, limit);
-  return db.query(sql).all(...params) as FanInHubRow[];
+  return db.query(sql).all(...defaults.values, ...params) as FanInHubRow[];
 }
 
 export function capRecipeSqlLimit(
@@ -713,14 +718,8 @@ function readHubExportSnippet(opts: {
       projectRoot: opts.projectRoot,
       match: {
         file_path: opts.filePath,
-        name: "",
-        kind: "",
         line_start: opts.lineStart,
         line_end: opts.lineStart,
-        signature: "",
-        is_exported: 1,
-        parent_name: null,
-        visibility: null,
       },
       indexedContentHash: opts.indexedContentHash,
     });

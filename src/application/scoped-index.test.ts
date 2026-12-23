@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
+import { affectedTestsScope } from "./affected-tests-query";
 
 installCodemapTestTeardown();
 
@@ -84,12 +85,12 @@ async function fullIndexSync(): Promise<unknown> {
   }
 }
 
-/** Run `affected-tests` through the prepared-query path, as the CLI does. */
+/** Run the affected query through the prepared-query path, as the CLI does. */
 async function affectedScoped(changed: string[]): Promise<unknown[]> {
-  const scope = buildRecipeScope("affected-tests", {
+  const scope = affectedTestsScope({
+    max_depth: 50,
     changed_files: changed.join("\u001e"),
   });
-  expect(scope).toBeDefined();
   return readPreparedQuery(
     () => {
       const result = executeAffectedTests({ root, changedPaths: changed });
@@ -207,7 +208,8 @@ describe("scoped indexing — file-anchored recipes", () => {
         return result.rows;
       },
       {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: changed.join("\u001e"),
         }),
         noAutoIndex: true,
@@ -233,7 +235,8 @@ describe("scoped indexing — file-anchored recipes", () => {
         return undefined;
       },
       {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: "src/lib/complexity-fixture.ts",
         }),
       },
@@ -272,7 +275,8 @@ describe("scoped indexing — file-anchored recipes", () => {
         return undefined;
       },
       {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: "src/lib/complexity-fixture.ts",
         }),
       },
@@ -325,7 +329,8 @@ describe("scoped indexing — file-anchored recipes", () => {
   it("plans a closure from the disk, never from a partial index", async () => {
     writeTwoChains();
     await affectedScoped([CHAIN_A]);
-    const scope = buildRecipeScope("affected-tests", {
+    const scope = affectedTestsScope({
+      max_depth: 50,
       changed_files: CHAIN_B,
     });
     expect(scope).toBeDefined();
@@ -354,7 +359,8 @@ describe("scoped indexing — file-anchored recipes", () => {
   it("plans the importers of an anchor deleted before the first index", async () => {
     writeTwoChains();
     rmSync(join(root, CHAIN_A));
-    const scope = buildRecipeScope("affected-tests", {
+    const scope = affectedTestsScope({
+      max_depth: 50,
       changed_files: CHAIN_A,
     });
     expect(scope).toBeDefined();
@@ -416,7 +422,8 @@ describe("scoped indexing — file-anchored recipes", () => {
   it("refuses an anchor the partial index does not cover when auto-index is off", async () => {
     writeTwoChains();
     await affectedScoped([CHAIN_A]);
-    const scope = buildRecipeScope("affected-tests", {
+    const scope = affectedTestsScope({
+      max_depth: 50,
       changed_files: CHAIN_B,
     });
     expect(scope).toBeDefined();
@@ -476,7 +483,8 @@ describe("scoped indexing — file-anchored recipes", () => {
       // No rows were written for it, so a run that needs it must refuse
       // rather than answer from a partial index.
       const ran = await readPreparedQuery(() => "ran", {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: "src/lib/hidden.ts",
         }),
         noAutoIndex: true,
@@ -500,7 +508,8 @@ describe("scoped indexing — file-anchored recipes", () => {
         return "read";
       },
       {
-        scope: buildRecipeScope("affected-tests", {
+        scope: affectedTestsScope({
+          max_depth: 50,
           changed_files: "src/lib/complexity-fixture.ts",
         }),
       },

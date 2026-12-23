@@ -15,7 +15,8 @@ export interface SymbolSearchSql {
 }
 
 const SYMBOL_COLUMNS = `name, kind, file_path, line_start, line_end, signature,
-                      is_exported, parent_name, visibility`;
+                      name_line, name_column_start, name_column_end, is_exported, parent_name,
+                      visibility`;
 
 /**
  * Build parameterized SQL for a parsed field-qualified search. Moat-A clean:

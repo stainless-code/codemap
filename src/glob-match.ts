@@ -60,8 +60,8 @@ function globBody(glob: string): string {
 }
 
 /**
- * Suffixes the `affected-tests` recipe matches by default when `test_glob`
- * is omitted. Mirrors the `GLOB` list in `templates/recipes/affected-tests.sql`.
+ * Suffixes `codemap affected` matches by default when `test_glob`
+ * is omitted. Mirrors the `GLOB` list in `AFFECTED_TESTS_SQL`.
  */
 export const DEFAULT_TEST_SUFFIXES: readonly string[] = [
   ".test.ts",

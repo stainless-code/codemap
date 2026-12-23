@@ -9,4 +9,3 @@
 - Rows use the names of `impact`: `edge` is `called_by`, `calls`, `created_by` or `creates`, no longer `caller`, `callee` or `indirect`. The column `via` is gone. In `explore`, `symbol` says which name a row belongs to.
 - Neighbouring files are listed as files (`depends_on`, `depended_on_by`), at most 20 per direction, no longer as every name that they export.
 - `explore --depth 0` walks without a limit, as in `impact`.
-- The recipe `symbol-neighborhood` is gone. Use `impact` for callers and callees, or `node` to get them with definitions and source.

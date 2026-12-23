@@ -13,12 +13,6 @@ actions:
   - type: apply-migrate-deprecated
     description: "Rewrite call/import sites — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier."
     command: codemap apply migrate-deprecated --params symbol={{row.name}},replacement=REPLACEMENT --dry-run
-  - type: apply-deprecated-usages
-    description: "Rewrite the @deprecated JSDoc line — fill `{{row.name}}` with the row's `name`, MESSAGE with the deprecation text."
-    command: codemap apply deprecated-usages --params symbol={{row.name}},replacement_message=MESSAGE --dry-run
-  - type: apply-add-jsdoc-deprecated
-    description: "Insert @deprecated JSDoc when the symbol is not yet tagged — fill `{{row.name}}` with the row's `name`, REPLACEMENT with the new identifier."
-    command: codemap apply add-jsdoc-deprecated --params name={{row.name}},replacement=REPLACEMENT --dry-run --force
 ---
 
 What is deprecated, how much it is still used, and where.
@@ -44,4 +38,4 @@ codemap deprecated
 codemap query --recipe deprecated-symbols --params places=true --format json
 ```
 
-Pair with [`migrate-deprecated`](./migrate-deprecated.md) and [`deprecated-usages`](./deprecated-usages.md) for writes; `actions[].command` is the apply hint (fill `{{row.name}}` from the row, and choose `REPLACEMENT` / `MESSAGE`).
+Pair with [`migrate-deprecated`](./migrate-deprecated.md) for writes; `actions[].command` is the apply hint (fill `{{row.name}}` from the row, and choose `REPLACEMENT`).

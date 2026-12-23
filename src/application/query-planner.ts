@@ -249,7 +249,7 @@ interface FileAnchorSelection {
   /**
    * Exact paths absent from disk, kept with the value as supplied: the
    * persisted index can still hold their edges (a file deleted after the last
-   * index), and `affected-tests` reads those edges.
+   * index), and `codemap affected` reads those edges.
    */
   missing: { value: string; relPath: string }[];
 }
@@ -424,7 +424,7 @@ function filePlanTables(anchors: FileAnchorSelection): string[] {
 /**
  * Re-admit a supplied path that is gone from disk but still in the index. Its
  * edges are what the recipe walks, so dropping the seed would under-cover the
- * run `affected-tests` answers from those same persisted rows.
+ * run `codemap affected` answers from those same persisted rows.
  */
 function keepPersistedSeeds(
   db: CodemapDatabase,
@@ -1197,7 +1197,7 @@ function addIndexNeighbours(
 
 /**
  * Reverse `dependencies` closure: every file that transitively imports one of
- * `seeds`, within `depth` hops — the walk `affected-tests` performs. Breadth
+ * `seeds`, within `depth` hops — the walk `codemap affected` performs. Breadth
  * first in JS (one `IN` query per level) rather than a recursive CTE. It keeps
  * each file once; the recipe's SQL keeps one row per file and depth. Both reach
  * the same files within the depth cap. Returns each file's shortest depth.
@@ -2200,7 +2200,7 @@ function workspaceExportTarget(
 
 /**
  * Reverse closure without an index: repeat the importer prefilter and resolver
- * confirmation one hop at a time, to `depth` hops — the walk `affected-tests`
+ * confirmation one hop at a time, to `depth` hops — the walk `codemap affected`
  * performs on `dependencies`. Mirrors {@link reverseDependencyClosure}: the
  * seeds are depth 0, and every importer of a reached file is one hop further.
  * Repeating is what follows barrel files: a barrel imports the anchor, and the

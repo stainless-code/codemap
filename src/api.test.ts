@@ -199,7 +199,7 @@ describe("createCodemap", () => {
       input: "synthesis.heuristicCalls",
       config: { synthesis: { heuristicCalls: true } },
       mode: "full",
-      sql: getQueryRecipeSql("call-resolution-stats"),
+      sql: getQueryRecipeSql("index-summary"),
     },
     {
       input: "boundaries",

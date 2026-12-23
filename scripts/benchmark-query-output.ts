@@ -38,8 +38,8 @@ const SCENARIOS: Scenario[] = [
     ],
   },
   {
-    label: "recipe fan-out-sample",
-    args: ["query", "--json", "--recipe", "fan-out-sample"],
+    label: "recipe fan-out",
+    args: ["query", "--json", "--recipe", "fan-out"],
   },
 ];
 

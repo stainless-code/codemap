@@ -56,17 +56,8 @@
       }
     },
     {
-      "id": "call-resolution-stats",
-      "goldenId": "call-resolution-stats",
-      "traditional": {
-        "globs": ["**/*.{ts,tsx}"],
-        "regex": "createClient\\s*\\(",
-        "mode": "files"
-      }
-    },
-    {
-      "id": "unresolved-call-sites",
-      "goldenId": "unresolved-call-sites",
+      "id": "unresolved-calls-rows",
+      "goldenId": "unresolved-calls-rows",
       "traditional": {
         "globs": ["src/lib/complexity-fixture.ts"],
         "regex": "relay\\s*\\(",

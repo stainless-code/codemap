@@ -1,62 +1,77 @@
 [
   {
     "to_path": "src/utils/date.ts",
-    "fan_in": 3
+    "fan_in": 3,
+    "coverage_pct": 33.33
   },
   {
     "to_path": "src/api/client.ts",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": 0
   },
   {
     "to_path": "src/bench/rename-complete/lib.ts",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": null
   },
   {
     "to_path": "src/components/shop/ShopButton.tsx",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": 66.67
   },
   {
     "to_path": "src/lib/cache.ts",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": null
   },
   {
     "to_path": "src/lib/complexity-fixture.ts",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": null
   },
   {
     "to_path": "src/usePermissions.ts",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": 100
   },
   {
     "to_path": "src/utils/format.ts",
-    "fan_in": 2
+    "fan_in": 2,
+    "coverage_pct": 50
   },
   {
     "to_path": "src/api/decorated.ts",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   },
   {
     "to_path": "src/bench/call-attribution/exports.tsx",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   },
   {
     "to_path": "src/bench/clone-block-a.ts",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   },
   {
     "to_path": "src/bench/homonym-helper-a.ts",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   },
   {
     "to_path": "src/bench/homonym-helper-b.ts",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   },
   {
     "to_path": "src/bench/jsx-synthesis/ChildCard.tsx",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   },
   {
     "to_path": "src/bench/jsx-ui-namespace.ts",
-    "fan_in": 1
+    "fan_in": 1,
+    "coverage_pct": null
   }
 ]

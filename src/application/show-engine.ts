@@ -15,6 +15,11 @@ export interface SymbolMatch {
   line_start: number;
   line_end: number;
   signature: string;
+  /** Line of the name, which can be below `line_start`. */
+  name_line: number;
+  /** Offsets of the name from the start of `name_line`; the end is exclusive. */
+  name_column_start: number;
+  name_column_end: number;
   is_exported: number;
   parent_name: string | null;
   visibility: string | null;
@@ -71,7 +76,8 @@ export function findSymbolsByName(
   }
 
   const sql = `SELECT name, kind, file_path, line_start, line_end, signature,
-                      is_exported, parent_name, visibility
+                      name_line, name_column_start, name_column_end, is_exported, parent_name,
+                      visibility
                FROM symbols
                WHERE ${clauses.join(" AND ")}
                ORDER BY file_path ASC, line_start ASC`;
@@ -109,7 +115,7 @@ export interface ReadSourceResult {
 }
 
 export interface ReadSymbolSourceOpts {
-  match: SymbolMatch;
+  match: Pick<SymbolMatch, "file_path" | "line_start" | "line_end">;
   projectRoot: string;
   /**
    * The indexed `content_hash` for `match.file_path` — same value

@@ -54,6 +54,6 @@ codemap query --recipe find-references --params name=count,writes_only=true
 
 Not listed: `o["x"]`, private `#x`, the keys of an object literal (`{ x: 1 }`) and class fields.
 
-For app-wide rename: every row's `(file_path, line_start, column_start, column_end)` is a TextEdit-ready coordinate. Pair with `find-symbol-definitions` to anchor the rename.
+For app-wide rename: every row's `(file_path, line_start, column_start, column_end)` is a TextEdit-ready coordinate. Pair with `codemap show` to anchor the rename.
 
 This recipe is name-keyed — same-name refs in different scopes / from different imports all match. For bindings-precise resolution (refs that actually point at a specific symbol definition), use `find-symbol-references`.

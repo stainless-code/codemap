@@ -1381,7 +1381,7 @@ export function deleteFileData(db: CodemapDatabase, filePath: string) {
 /**
  * Header row for every indexed file; all other rows FK `file_path` here with
  * `ON DELETE CASCADE`. `content_hash` is SHA-256 hex (see `src/hash.ts`) and
- * drives incremental staleness detection + the `files-hashes` recipe.
+ * drives incremental staleness detection.
  */
 export interface FileRow {
   path: string;

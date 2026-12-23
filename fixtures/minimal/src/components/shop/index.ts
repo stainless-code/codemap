@@ -1,5 +1,5 @@
 // Barrel re-export — exercises `re_export_source` on `exports` rows + the
-// `barrel-files` recipe (top files by export count).
+// `find-barrel-files` recipe.
 export { FormatPrice, ShopButton } from "./ShopButton";
 export { ProductCard } from "./ProductCard";
 // Star barrel — `exports.name = '*'` + star-resolved `re_export_chains`.

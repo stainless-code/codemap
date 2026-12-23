@@ -9,8 +9,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { writeSymbolsByKindRecipe } from "../test-helpers/project-recipe";
+
 const PREFIX = "@codemap/actions ";
-const FIND = ["query", "--recipe", "find-symbol-by-kind"];
+const FIND = ["query", "--recipe", "symbols-by-kind"];
 const TWO_ROWS = [...FIND, "--params", "kind=function,name_pattern=old%"];
 const ACTIONS = [
   {
@@ -48,6 +50,7 @@ function run(...args: string[]) {
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "codemap-recipe-actions-"));
   write("package.json", '{"name":"shop"}\n');
+  writeSymbolsByKindRecipe(root);
   write(
     "src/a.ts",
     "/** @deprecated use newOne */\nexport function oldOne() {}\n/** @deprecated use newTwo */\nexport function oldTwo() {}\n",

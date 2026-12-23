@@ -187,9 +187,9 @@ describe("readResource — codemap://recipes (recency inline)", () => {
     expect(fanOut!.last_run_at).toBe(ts);
     expect(fanOut!.run_count).toBe(7);
     // Untouched recipes still null/0.
-    const barrel = entries.find((e) => e.id === "barrel-files");
-    expect(barrel?.last_run_at).toBeNull();
-    expect(barrel?.run_count).toBe(0);
+    const largest = entries.find((e) => e.id === "files-largest");
+    expect(largest?.last_run_at).toBeNull();
+    expect(largest?.run_count).toBe(0);
   });
 
   it("reads live every call (no stale cache between reads)", () => {

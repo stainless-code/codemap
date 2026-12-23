@@ -365,31 +365,3 @@ describe("migrate-import-source", () => {
     });
   });
 });
-
-describe("replace-marker-kind", () => {
-  it("changes the marker, not a name or a string", async () => {
-    const run = await apply(
-      "replace-marker-kind",
-      "from_kind=TODO,to_kind=FIXME",
-      {
-        "a.ts": lines(
-          "const TODO = 1;",
-          'export const s = "TODO: text";',
-          "export const MY_TODO = TODO; // TODO: one",
-          "/* TODO two */",
-        ),
-        "b.md": "TODOS and TODO: three\n",
-      },
-    );
-    expect(run.exitCode).toBe(0);
-    expect(run.changed).toEqual({
-      "a.ts": lines(
-        "const TODO = 1;",
-        'export const s = "TODO: text";',
-        "export const MY_TODO = TODO; // FIXME: one",
-        "/* FIXME two */",
-      ),
-      "b.md": "TODOS and FIXME: three\n",
-    });
-  });
-});

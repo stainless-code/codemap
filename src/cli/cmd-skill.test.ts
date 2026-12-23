@@ -212,7 +212,6 @@ describe("codemap skill CLI", () => {
       "**Launching:**",
       "**Determinism:**",
       "**Example: top files by dependency fan-out**",
-      "**JSON array samples (JSON1):**",
       "## Recipe catalog (auto-generated)",
       "## Schema reference (auto-generated)",
       "### `symbols`",

@@ -59,9 +59,9 @@ try {
   $links = codemap query --json "SELECT COUNT(*) AS links FROM dependencies WHERE from_path LIKE 'src/%' AND to_path LIKE 'src/%'"
   if ($links -ne '[{"links":13}]') { throw "smoke: expected 13 links between src/ paths, got $links" }
 
-  $recipe = codemap query --recipe files-hashes --json | Out-String
+  $recipe = codemap query --recipe files-largest --json | Out-String
   $recipeRows = [regex]::Matches($recipe, '"path":').Count
-  if ($recipeRows -ne 16) { throw "smoke: files-hashes returned $recipeRows rows, expected 16" }
+  if ($recipeRows -ne 16) { throw "smoke: files-largest returned $recipeRows rows, expected 16" }
 
   if (-not ((codemap skill) -match '^# Codemap')) { throw 'smoke: codemap skill did not print the skill' }
 

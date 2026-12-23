@@ -13,13 +13,10 @@ export interface MissingData {
 
 /** Recipes that answer from the exports of a file. */
 export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
-  "barrel-files",
   "find-export-sites",
   "public-api",
-  "refactor-risk-ranking",
   "unimported-exports",
   "untested-and-dead",
-  "unused-type-members",
   "worst-covered-exports",
 ]);
 

@@ -5,7 +5,7 @@ when: Use when previewing or applying recipe rows, renames, or affected tests.
 
 **Apply workflow (discover → preview → apply):**
 
-1. **Discover** — `query_recipe` / `query --recipe <id> --format diff-json` (or audit `added` rows from a baseline diff), or read recipes (`deprecated-symbols`, `find-symbol-references`, `find-jsx-usages`, …) whose frontmatter links apply twins via `actions[].command`. Bundled diff-shape ids: `rename-preview`, `migrate-import-source`, `replace-marker-kind`, `stale-imports`, `migrate-deprecated`, `deprecated-usages`, `migrate-jsx-prop`, `add-jsdoc-deprecated`. With `--json`, `actions[].command` comes once per answer, not on each row (where: `codemap skill recipes`). Codemap fills `{{param}}` from `--params` or the default. You fill `{{row.name}}` with that column of the row you act on, and choose tokens such as `NEW` or `REPLACEMENT`.
+1. **Discover** — `query_recipe` / `query --recipe <id> --format diff-json` (or audit `added` rows from a baseline diff), or read recipes (`deprecated-symbols`, `find-symbol-references`, `find-jsx-usages`, …) whose frontmatter links apply twins via `actions[].command`. Bundled diff-shape ids: `rename-preview`, `migrate-import-source`, `stale-imports`, `migrate-deprecated`, `migrate-jsx-prop`. With `--json`, `actions[].command` comes once per answer, not on each row (where: `codemap skill recipes`). Codemap fills `{{param}}` from `--params` or the default. You fill `{{row.name}}` with that column of the row you act on, and choose tokens such as `NEW` or `REPLACEMENT`.
 2. **Preview** — `apply` with `dry_run: true` (or CLI `--dry-run`) — same conflict envelope as writes; zero disk mutation.
 3. **Apply** — `apply` with `yes: true` (+ `force: true` when frontmatter has `auto_fixable: false` and allowlist does not cover the id). Re-index (`codemap` / watcher) before a second pass if hunks may have shifted.
 4. **Commit (optional)** — CLI `--commit "<msg>"` or MCP `commit_message` on recipe `apply` / `apply_diff_input` after a clean apply; with `until_empty`, only when `terminated_by` is `empty`. Refused before writing (naming the files) when a file the run would edit has uncommitted changes — commit or stash those first, or omit `--commit` / leave out `commit_message`.
@@ -15,12 +15,11 @@ when: Use when previewing or applying recipe rows, renames, or affected tests.
 
 **diff-json preview:** each hunk includes `ambiguity_count` (occurrences of `before_pattern` on the line that no row claimed); rows sharing one line collapse into a single hunk and apply edits each claimed occurrence right-to-left.
 
-**Affected tests:** **`codemap affected`** (CLI) for CI/shell (`stdin`, `--changed-since`). **`affected`** MCP/HTTP tool or **`query_recipe`** with `recipe: "affected-tests"` for agents. Path sources on CLI: positional → `--stdin` → `--changed-since` → default `HEAD`. On MCP/HTTP: `paths` array → else `changed_since` / `HEAD`. Example:
+**Affected tests:** **`codemap affected`** (CLI) for CI/shell (`stdin`, `--changed-since`). **`affected`** MCP/HTTP tool for agents. Path sources on CLI: positional → `--stdin` → `--changed-since` → default `HEAD`. On MCP/HTTP: `paths` array → else `changed_since` / `HEAD`. Example:
 
 ```bash
 codemap affected --json
 codemap affected --json --with-summary   # {matches, summary}: is the list complete?
 git diff --name-only origin/main | codemap affected --stdin --json
-# MCP/HTTP: affected { paths: ["src/foo.ts"] }  — or query_recipe fallback:
-codemap query --json --recipe affected-tests --params changed_files=src/foo.ts
+# MCP/HTTP: affected { paths: ["src/foo.ts"] }
 ```

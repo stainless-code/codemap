@@ -26,19 +26,3 @@ GROUP BY from_path
 ORDER BY deps DESC, from_path ASC
 LIMIT 10
 ```
-
-**Same ranking, plus up to five sample targets per file** (`fan-out-sample`):
-
-```sql
-SELECT d.from_path,
-  COUNT(*) AS deps,
-  (SELECT GROUP_CONCAT(to_path, ' | ')
-   FROM (SELECT to_path FROM dependencies d2 WHERE d2.from_path = d.from_path ORDER BY to_path ASC LIMIT 5))
-    AS sample_targets
-FROM dependencies d
-GROUP BY d.from_path
-ORDER BY deps DESC, d.from_path ASC
-LIMIT 10
-```
-
-**JSON array samples (JSON1):** use **`codemap query --json --recipe fan-out-sample-json`** — or replace **`GROUP_CONCAT`** with **`json_group_array(to_path)`** in the inner subquery if your SQLite build has JSON1.

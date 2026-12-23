@@ -7,10 +7,7 @@ export const CURATED_POPULAR = [
   { route: "/guides/audit-baselines", label: "Audit & baselines" },
   { route: "/concepts/why-codemap", label: "Why Codemap" },
   { route: "/reference/cli", label: "CLI reference" },
-  {
-    route: "/recipes/find-symbol-definitions",
-    label: "find-symbol-definitions",
-  },
+  { route: "/guides/affected", label: "Affected tests" },
   { route: "/guides/github-action", label: "GitHub Action" },
   { route: "/concepts/schema-overview", label: "Schema overview" },
 ] as const;
