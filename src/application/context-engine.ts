@@ -302,11 +302,10 @@ export function classifyIntent(intent: string): {
       classified_as: "refactor-priority",
       matched_recipes: [
         "churn-complexity-hotspots",
-        "refactor-risk-ranking",
         "high-crap-score",
         "fan-in",
       ],
-      hint: "churn-complexity-hotspots ranks files by git churn × complexity (distinct from `hotspots` alias → fan-in); pair with refactor-risk-ranking and snippet before large edits.",
+      hint: "churn-complexity-hotspots ranks files by git churn × complexity (distinct from `hotspots` alias → fan-in); pair with fan-in and snippet before large edits.",
     };
   }
   if (/refactor|rename|restructur|extract|move\b/.test(t)) {
@@ -534,7 +533,7 @@ export function readFanInHubs(
   const base = getQueryRecipeSql("fan-in");
   if (base === undefined) return [];
   const { sql, params } = capRecipeSqlLimit(base, limit);
-  return db.query(sql).all(...params) as FanInHubRow[];
+  return db.query(sql).all(0, ...params) as FanInHubRow[];
 }
 
 export function capRecipeSqlLimit(

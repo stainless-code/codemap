@@ -456,26 +456,6 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
     expect(parseQueryRest(["query", "--json", "--help"]).kind).toBe("help");
   });
 
-  it("parses --recipe fan-out-sample-json", () => {
-    const r = parseQueryRest(["query", "--recipe", "fan-out-sample-json"]);
-    const sql = getQueryRecipeSql("fan-out-sample-json");
-    expect(sql).toBeDefined();
-    expect(r).toEqual({
-      badgeStyle: "markdown",
-      kind: "run",
-      sql: sql!,
-      json: false,
-      format: "text",
-      ci: false,
-      summary: false,
-      changedSince: undefined,
-      recipeId: "fan-out-sample-json",
-      groupBy: undefined,
-      saveBaseline: undefined,
-      baseline: undefined,
-    });
-  });
-
   it("parses --recipe fan-out", () => {
     const r = parseQueryRest(["query", "--recipe", "fan-out"]);
     const sql = getQueryRecipeSql("fan-out");
@@ -543,9 +523,9 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
       expect(r.message).toContain("only be used with --recipe");
   });
 
-  it("parses --json --recipe fan-out-sample", () => {
-    const r = parseQueryRest(["query", "--json", "--recipe", "fan-out-sample"]);
-    const sql = getQueryRecipeSql("fan-out-sample");
+  it("parses --json --recipe fan-out", () => {
+    const r = parseQueryRest(["query", "--json", "--recipe", "fan-out"]);
+    const sql = getQueryRecipeSql("fan-out");
     expect(sql).toBeDefined();
     expect(r).toEqual({
       badgeStyle: "markdown",
@@ -556,7 +536,7 @@ describe("parseQueryRest (continued — these were mis-nested in a prior PR)", (
       ci: false,
       summary: false,
       changedSince: undefined,
-      recipeId: "fan-out-sample",
+      recipeId: "fan-out",
       groupBy: undefined,
       saveBaseline: undefined,
       baseline: undefined,

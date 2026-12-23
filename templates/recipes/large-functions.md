@@ -17,4 +17,4 @@ codemap query --recipe large-functions
 
 Body line count = `line_end - line_start + 1` for function-shaped symbols. `param_count` is the function's parameter count. NULL for non-function symbols (consts, types, interfaces).
 
-For deeper refactor signals, combine with `refactor-risk-ranking`.
+For deeper refactor signals, combine with `fan-in`.

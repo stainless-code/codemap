@@ -1,42 +1,52 @@
 [
   {
     "from_path": "src/consumer.ts",
-    "deps": 8
+    "deps": 8,
+    "sample_targets": "src/api/client.ts | src/api/decorated.ts | src/components/shop/index.ts | src/lib/cache.ts | src/lib/complexity-fixture.ts"
   },
   {
     "from_path": "src/components/shop/index.ts",
-    "deps": 4
+    "deps": 4,
+    "sample_targets": "src/components/shop/ApiBridge.tsx | src/components/shop/ProductCard.tsx | src/components/shop/ShopButton.default.ts | src/components/shop/ShopButton.tsx"
   },
   {
     "from_path": "src/bench/rename-complete/consumer.ts",
-    "deps": 2
+    "deps": 2,
+    "sample_targets": "src/bench/rename-complete/barrel.ts | src/bench/rename-complete/homonym.ts"
   },
   {
     "from_path": "src/components/shop/ProductCard.tsx",
-    "deps": 2
+    "deps": 2,
+    "sample_targets": "src/usePermissions.ts | src/utils/date.ts"
   },
   {
     "from_path": "src/components/shop/ShopButton.tsx",
-    "deps": 2
+    "deps": 2,
+    "sample_targets": "src/usePermissions.ts | src/utils/date.ts"
   },
   {
     "from_path": "src/__tests__/smoke.test.ts",
-    "deps": 1
+    "deps": 1,
+    "sample_targets": "src/lib/complexity-fixture.ts"
   },
   {
     "from_path": "src/bench/call-attribution/usage.tsx",
-    "deps": 1
+    "deps": 1,
+    "sample_targets": "src/bench/call-attribution/exports.tsx"
   },
   {
     "from_path": "src/bench/clone-block-b.ts",
-    "deps": 1
+    "deps": 1,
+    "sample_targets": "src/bench/clone-block-a.ts"
   },
   {
     "from_path": "src/bench/homonym-consumer-a.ts",
-    "deps": 1
+    "deps": 1,
+    "sample_targets": "src/bench/homonym-helper-a.ts"
   },
   {
     "from_path": "src/bench/homonym-consumer-b.ts",
-    "deps": 1
+    "deps": 1,
+    "sample_targets": "src/bench/homonym-helper-b.ts"
   }
 ]

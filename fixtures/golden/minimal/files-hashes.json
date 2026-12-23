@@ -253,7 +253,7 @@
   },
   {
     "path": "src/lib/complexity-fixture.ts",
-    "content_hash": "5c81e8408bf1c322f82cafb8347029d46db4688f864b393fda0f943102d71186",
+    "content_hash": "730326f1328a7e299b84a315d3451633ca378ea712d8001d88308e1040ae903f",
     "language": "ts",
     "line_count": 105
   },

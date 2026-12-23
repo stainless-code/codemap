@@ -281,7 +281,6 @@ export function real() {}
       "coverage-confirmed-dead",
       "worst-covered-exports",
       "text-in-deprecated-functions",
-      "refactor-risk-ranking",
     ]) {
       const rows = JSON.parse(
         codemap("query", "--json", "--recipe", recipe),

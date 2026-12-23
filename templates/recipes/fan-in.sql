@@ -1,5 +1,19 @@
-SELECT to_path, COUNT(*) AS fan_in
-FROM dependencies
-GROUP BY to_path
-ORDER BY fan_in DESC, to_path ASC
+WITH importers AS (
+  SELECT to_path, COUNT(*) AS fan_in
+  FROM dependencies
+  GROUP BY to_path
+),
+measured AS (
+  SELECT
+    file_path,
+    ROUND(100.0 * SUM(hit_statements) / NULLIF(SUM(total_statements), 0), 2) AS coverage_pct
+  FROM coverage
+  GROUP BY file_path
+)
+SELECT i.to_path, i.fan_in, m.coverage_pct
+FROM importers i
+LEFT JOIN measured m ON m.file_path = i.to_path
+LEFT JOIN files f ON f.path = i.to_path
+WHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)
+ORDER BY i.fan_in DESC, i.to_path ASC
 LIMIT 15
