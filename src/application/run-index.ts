@@ -47,7 +47,6 @@ import type { IndexContext } from "./index-engine";
 import {
   computeIndexFingerprint,
   computeResolverInputFingerprint,
-  invalidateIndexFingerprint,
   persistIndexFingerprint,
   readIndexFingerprint,
 } from "./index-fingerprint";
@@ -677,6 +676,15 @@ function beginIndexRebuild(db: CodemapDatabase, ephemeral?: boolean): void {
   else beginJoinedTransaction(db);
 }
 
+/**
+ * One transaction for all tables of an update, like {@link beginIndexRebuild}:
+ * an update that is killed halfway leaves the previous index. An in-memory
+ * index can't roll back, because a rebuild turned its journal off.
+ */
+function beginIndexUpdate(db: CodemapDatabase, ephemeral?: boolean): void {
+  if (ephemeral !== true) beginJoinedTransaction(db);
+}
+
 /** Publish the rebuilt index to every reader, or go back to the previous one. */
 function endIndexRebuild(
   db: CodemapDatabase,
@@ -761,9 +769,6 @@ async function refreshIndexTables(
     ) {
       mode = "full";
     }
-    // Incremental and targeted writes may commit before derived tables finish.
-    // Publish the fingerprint again only after a complete run.
-    if (previous !== undefined) invalidateIndexFingerprint(db);
   }
 
   // Boundary rules and rule packs track the resolved config exactly. The
@@ -832,6 +837,7 @@ async function refreshIndexTables(
       } else {
         churnMode = "incremental";
         churnChangedPaths = targetFiles;
+        beginIndexUpdate(db, config.ephemeral);
         const run = await targetedReindex(
           db,
           targetFiles,
@@ -863,6 +869,7 @@ async function refreshIndexTables(
           deletedCount = diff.deleted.length;
           const indexedPaths = diff.existingPaths;
           for (const f of diff.changed) indexedPaths.add(f);
+          beginIndexUpdate(db, config.ephemeral);
           const run = await indexFiles(
             db,
             diff.changed,
@@ -1006,10 +1013,9 @@ async function refreshIndexTables(
     // A rebuild covers the tree, so any earlier scoped bookkeeping is stale.
     if (result.mode === "full") markFullCoverage(db);
   })();
-  if (result.mode === "full") {
-    phases?.enter("commit");
-    endIndexRebuild(db, "COMMIT");
-  }
+  phases?.enter("commit");
+  if (result.mode === "full") endIndexRebuild(db, "COMMIT");
+  else endJoinedTransaction(db, "COMMIT");
   const performanceReport = phases?.finish(result.elapsedMs);
   if (!quiet && result.idle !== true) {
     printResolutionCoverage(resolutionCoverage);

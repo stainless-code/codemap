@@ -336,7 +336,3 @@ export function persistIndexFingerprint(
     [extraction, boundaries, rules, churn].join(":"),
   );
 }
-
-export function invalidateIndexFingerprint(db: CodemapDatabase): void {
-  db.run("DELETE FROM meta WHERE key = ?", [META_INDEX_FINGERPRINT]);
-}

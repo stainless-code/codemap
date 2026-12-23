@@ -16,7 +16,7 @@ codemap --files src/a.ts …      # targeted paths after edits
 codemap validate --json         # per-file stale / missing / unindexed / rejected
 ```
 
-A full rebuild replaces the index in one step. Until it is complete, commands and servers read the previous index or wait, and an interrupted rebuild leaves the previous index as it was. It needs free disk space of about the size of `.codemap/index.db`.
+A full rebuild replaces the index in one step. Until it is complete, commands and servers read the previous index or wait, and an interrupted rebuild leaves the previous index as it was. It needs free disk space of about the size of `.codemap/index.db`. The same goes for an update of changed files: if it is killed, the previous index stays.
 
 Queries and lookups such as `show` or `impact` update an outdated index before they answer. With `autoIndex: false` they answer from the index as it is, and the lookups say when it is outdated or missing. `validate` only compares the index with the disk.
 
