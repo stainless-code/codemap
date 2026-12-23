@@ -1,8 +1,8 @@
 import { getMeta, META_CLONES_ENABLED_KEY, META_FTS5_ENABLED_KEY } from "../db";
 import type { CodemapDatabase } from "../db";
 import type { QueryBindValue } from "./query-engine";
-import { requiredTables } from "./query-errors";
 import { getQueryRecipeParams } from "./query-recipes";
+import { sqlSources } from "./sql-sources";
 
 /** Why the rows of a query can't be trusted to be all there is. */
 export interface MissingData {
@@ -95,7 +95,11 @@ export function findMissingData(
     bindValues: readonly QueryBindValue[];
   },
 ): MissingData[] {
-  const tables = new Set(requiredTables(sql));
+  const tables = new Set(
+    sqlSources(sql)
+      .filter(({ isOptional }) => !isOptional)
+      .map(({ table }) => table),
+  );
   if (recipeId !== undefined && COVERAGE_RECIPES.has(recipeId)) {
     tables.add("coverage");
   }
@@ -181,17 +185,15 @@ function findUnreadableExports(db: CodemapDatabase): MissingData | undefined {
     .map(({ file_path }) => file_path)
     .filter((file) => !isToolConfig(file));
   if (files.length === 0) return undefined;
-  const readable =
-    db
-      .query<{ files: number }>(
-        "SELECT COUNT(DISTINCT file_path) AS files FROM exports",
-      )
-      .get()?.files ?? 0;
+  const readable = db
+    .query<{ file_path: string }>("SELECT DISTINCT file_path FROM exports")
+    .all()
+    .filter(({ file_path }) => !isToolConfig(file_path)).length;
   const named = files.slice(0, NAMED_FILES).join(", ");
   const others = files.length - NAMED_FILES;
   const rest = others > 0 ? ` and ${others} more` : "";
   return {
-    message: `${files.length} ${files.length === 1 ? "file exports" : "files export"} with \`module.exports\` or \`exports.name\`, which Codemap can't read, so what they export is missing here: ${named}${rest}.`,
+    message: `${files.length} ${files.length === 1 ? "file exports" : "files export"} with \`module.exports\` or \`exports.name\`, which Codemap can't read, so what they export is missing here: ${named}${rest}. \`codemap affected\` still follows their imports. To get their exports too, write them with ES \`export\`.`,
     isBlind: files.length > readable,
   };
 }

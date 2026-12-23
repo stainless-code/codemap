@@ -90,9 +90,16 @@ function cutNotice(
           changedFiles,
         ).length;
   };
-  const total = countRows(-1);
-  // The limit cuts the list before the filter sees it.
-  const shown = changedFiles === undefined ? limit : countRows(limit);
+  let total: number;
+  let shown: number;
+  try {
+    total = countRows(-1);
+    // The limit cuts the list before the filter sees it.
+    shown = changedFiles === undefined ? limit : countRows(limit);
+  } catch {
+    // Nor one without `file_path`. The answer matters more than this message.
+    return undefined;
+  }
   return total > shown
     ? `${recipeId} shows ${shown} of ${total} rows${changedFiles === undefined ? "" : " in changed files"}. For the rest, raise the parameter row_limit (-1 for all) or pass a folder as path_prefix.`
     : undefined;

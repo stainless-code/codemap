@@ -82,7 +82,7 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 [`recipe-notices.ts`](../src/application/recipe-notices.ts) adds what rows can't say. The CLI prints it to stderr, MCP adds an `@codemap/warning` block, HTTP sets `X-Codemap-Warning`.
 
-- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a `LEFT JOIN` is optional, except in the recipes of `COVERAGE_RECIPES`. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
+- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional, except in the recipes of `COVERAGE_RECIPES`. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
 - **Dead-code recipes**: `row_limit` cut the list, or imports of own packages can't be followed.
 
 A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
