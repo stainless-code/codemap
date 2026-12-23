@@ -65,7 +65,9 @@ export function logWatchDisabled(label: string, reason: string): void {
   // eslint-disable-next-line no-console -- intentional bootstrap log on stderr
   console.error(`${label}: watcher disabled — ${reason}.`);
   // eslint-disable-next-line no-console -- intentional bootstrap log on stderr
-  console.error(`${label}: set CODEMAP_FORCE_WATCH=1 to override.`);
+  console.error(
+    `${label}: queries still check for changed files first. Set CODEMAP_FORCE_WATCH=1 to turn it on anyway.`,
+  );
 }
 
 /** Apply policy after CLI/env resolved the requested watch flag. Logs once when disabled. */
