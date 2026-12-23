@@ -112,8 +112,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
   --write        With --mcp, write the MCP config (alone it implies --mcp --write)
   --mcp-invocation <global|auto>  MCP config calls a global codemap on PATH (global) or package-manager detection (auto, default); only prints unless --write is given (global: npm install -g @stainless-code/codemap or brew install stainless-code/tap/codemap)
   --link-mode    symlink | copy — when a rule mirror is selected (default: symlink)
-  --git-hooks    Install background incremental index hooks (post-commit, post-merge, post-checkout)
-  --no-git-hooks Remove codemap blocks from git hooks
 `);
       return;
     }
@@ -130,7 +128,6 @@ Copies bundled agent templates into .agents/ under the project root. A bare run 
       projectRoot: root,
       force: parsed.force,
       interactive: parsed.interactive,
-      gitHooks: parsed.gitHooks,
       mcp: parsed.mcp,
       write: parsed.write,
       targets: parsed.targets,

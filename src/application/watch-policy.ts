@@ -66,7 +66,7 @@ export function logWatchDisabled(label: string, reason: string): void {
   console.error(`${label}: watcher disabled — ${reason}.`);
   // eslint-disable-next-line no-console -- intentional bootstrap log on stderr
   console.error(
-    `${label}: set CODEMAP_FORCE_WATCH=1 to override, or run \`codemap agents init --git-hooks\` for background sync on git events.`,
+    `${label}: queries still check for changed files first. Set CODEMAP_FORCE_WATCH=1 to turn it on anyway.`,
   );
 }
 

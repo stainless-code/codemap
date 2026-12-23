@@ -26,7 +26,6 @@ import {
   CODMAP_POINTER_BEGIN,
   runAgentsInit,
 } from "../src/agents-init.ts";
-import { isCodemapHookInstalled } from "../src/application/git-hooks.ts";
 import { tempDirs } from "../src/test-helpers/temp-dirs";
 import { installCleanGitEnv } from "../src/test/clean-git-env.ts";
 
@@ -95,7 +94,7 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
     }
   });
 
-  it("fresh init wires bundled templates, pointers, MCP, and git hooks (copy mode)", async () => {
+  it("fresh init wires bundled templates, pointers, and MCP (copy mode)", async () => {
     const dir = copyDummyCorpus();
     try {
       initGitRepo(dir);
@@ -112,7 +111,6 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
             "gemini-md",
           ],
           linkMode: "copy",
-          gitHooks: "install",
         }),
       ).toBe(true);
       await applyAgentsInitMcp({ projectRoot: dir, targets: ["cursor"] });
@@ -136,7 +134,6 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         CODMAP_POINTER_BEGIN,
       );
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
-      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
 
       const mcp = JSON.parse(
         readFileSync(join(dir, ".cursor", "mcp.json"), "utf-8"),
@@ -429,10 +426,6 @@ describe("agents init on fixtures/minimal dummy corpus", () => {
         "fixture note",
       );
       expect(existsSync(join(dir, ".cursor", "mcp.json"))).toBe(true);
-
-      const hooksOnly = runCli(dir, ["agents", "init", "--git-hooks"]);
-      expect(hooksOnly.exitCode).toBe(0);
-      expect(isCodemapHookInstalled(dir, "post-commit")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

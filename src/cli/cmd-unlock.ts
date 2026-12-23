@@ -11,7 +11,7 @@ Flags:
   --help, -h Show this help
 
 When indexing fails with "Index already running", another codemap process
-(MCP, watch, git hook, or CLI) may hold the lock. If that process died,
+(MCP, watch or CLI) may hold the lock. If that process died,
 run \`codemap unlock\`. See <state-dir>/errors.log for per-file parse failures.
 `);
 }

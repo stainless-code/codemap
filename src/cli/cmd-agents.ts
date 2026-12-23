@@ -28,7 +28,6 @@ export type ParseAgentsInitRestResult =
       kind: "run";
       force: boolean;
       interactive: boolean;
-      gitHooks?: "install" | "uninstall";
       mcp?: boolean;
       write: boolean;
       targets?: AgentsInitTarget[];
@@ -49,8 +48,6 @@ const INIT_FLAGS_NO_VALUE = new Set([
   "--write",
   "--all",
   "--detect",
-  "--git-hooks",
-  "--no-git-hooks",
   "--help",
   "-h",
 ]);
@@ -85,7 +82,6 @@ export function parseAgentsInitRest(
   let all = false;
   let detect = false;
   let mcpInvocation: CodemapInvocationMode | undefined;
-  let gitHooks: "install" | "uninstall" | undefined;
 
   for (let i = 0; i < initRest.length; i++) {
     const a = initRest[i];
@@ -164,8 +160,6 @@ export function parseAgentsInitRest(
       else if (a === "--write") write = true;
       else if (a === "--all") all = true;
       else if (a === "--detect") detect = true;
-      else if (a === "--git-hooks") gitHooks = "install";
-      else if (a === "--no-git-hooks") gitHooks = "uninstall";
       continue;
     }
     if (a.startsWith("-")) {
@@ -187,11 +181,6 @@ export function parseAgentsInitRest(
   if (write) mcp = true;
   if (mcpInvocation !== undefined && !interactive) mcp = true;
 
-  if (gitHooks !== undefined && interactive) {
-    return combo(
-      "codemap: --git-hooks / --no-git-hooks cannot be combined with --interactive.",
-    );
-  }
   if (all && targetsRaw.length > 0) {
     return combo("codemap: --all cannot be combined with --targets.");
   }
@@ -280,7 +269,6 @@ export function parseAgentsInitRest(
     kind: "run",
     force,
     interactive,
-    gitHooks,
     mcp,
     write,
     targets,
@@ -297,7 +285,6 @@ export interface RunAgentsInitCmdOptions {
   projectRoot: string;
   force: boolean;
   interactive: boolean;
-  gitHooks?: "install" | "uninstall";
   mcp?: boolean;
   write?: boolean;
   targets?: AgentsInitTarget[];
@@ -328,7 +315,6 @@ export async function runAgentsInitCmd(
             ? resolve(process.cwd(), opts.dir)
             : opts.projectRoot,
         force: opts.force,
-        gitHooks: opts.gitHooks,
         mcp: opts.mcp,
         mcpInvocation: opts.mcpInvocation,
       });
@@ -337,7 +323,6 @@ export async function runAgentsInitCmd(
     return await runAgentsInit({
       projectRoot: opts.projectRoot,
       force: opts.force,
-      gitHooks: opts.gitHooks,
       mcp: mcpRequested ? true : undefined,
       mcpWrite: mcpRequested ? opts.write === true : undefined,
       targets: opts.targets,

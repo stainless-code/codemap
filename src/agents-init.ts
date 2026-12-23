@@ -24,12 +24,6 @@ import type { AgentsInitMcpTarget } from "./agents-init-mcp-registry";
 import { AGENTS_INIT_TARGET_IDS } from "./agents-init-targets";
 import type { AgentsInitTarget } from "./agents-init-targets";
 import { resolveAgentsTemplateDir } from "./agents-template-path";
-import type { GitHooksInstallPlan } from "./application/git-hooks";
-import {
-  installGitHooks,
-  planGitHooksInstall,
-  uninstallGitHooks,
-} from "./application/git-hooks";
 import { ensureStateGitignore, resolveStateDir } from "./application/state-dir";
 import type { CodemapInvocationMode } from "./codemap-invocation";
 
@@ -356,8 +350,6 @@ export interface AgentsInitOptions {
    * Default \`symlink\`.
    */
   linkMode?: AgentsInitLinkMode;
-  /** Install or remove opt-in git hooks for background incremental index. */
-  gitHooks?: "install" | "uninstall";
   /** Write MCP config for supported integrations (see `docs/agents.md`). */
   mcp?: boolean;
   /** Alias for `targets` from `--agent` (merged with `targets`). */
@@ -871,37 +863,10 @@ function applyMaybeAgentsInitTargetsOnExisting(
   return targetsOk;
 }
 
-function applyGitHooksInstall(
-  root: string,
-  plan: GitHooksInstallPlan | undefined,
-): boolean {
-  if (plan === undefined) return true;
-  const result = installGitHooks(root, undefined, plan);
-  if (!result.installed) {
-    if (result.guidance !== undefined) console.error(result.guidance);
-    for (const warning of result.warnings) console.error(warning);
-  }
-  const scope = result.linkedWorktree
-    ? "; they run for all worktrees of the repository"
-    : " for background codemap sync";
-  if (result.written.length > 0) {
-    const verb = result.installed
-      ? "Installed git hooks"
-      : "Wrote codemap blocks to git hooks";
-    console.log(
-      `  ${verb} (${result.written.join(", ")}) in ${result.hooksDir}${scope}`,
-    );
-  }
-  for (const hookPath of result.madeExecutable) {
-    console.log(`  Made ${hookPath} executable so Git runs it`);
-  }
-  return result.installed;
-}
-
 /**
  * Copy bundled `rules/` and `skills/` into `<projectRoot>/.agents/`, optional integrations, `.gitignore` hint.
  * **`--force`** deletes only template-backed files, then writes those files again with per-file copies — your other files under **`.agents/`**, **`rules/`**, or **`skills/`** stay.
- * @returns `false` when `.agents/` exists and `--force` was not used (unless only side effects like `--git-hooks` / `--mcp`), or when `--git-hooks` could not install because `core.hooksPath` is set.
+ * @returns `false` when `.agents/` exists and `--force` was not used (unless only side effects like `--targets` / `--mcp`).
  */
 export async function runAgentsInit(
   options: AgentsInitOptions,
@@ -923,42 +888,6 @@ export async function runAgentsInit(
     }
   }
 
-  if (options.gitHooks === "uninstall") {
-    const result = uninstallGitHooks(root);
-    for (const warning of result.broken) console.error(warning);
-    if (result.cleaned.length > 0) {
-      const verb = result.manualCleanup.length > 0 ? "Cleaned" : "Removed";
-      console.log(`  ${verb} codemap blocks from ${result.cleaned.join(", ")}`);
-      if (result.sharedHooksDir !== undefined) {
-        console.log(
-          `  Shared hooks folder ${result.sharedHooksDir}; this applies to all worktrees of the repository`,
-        );
-      }
-    } else if (
-      result.manualCleanup.length === 0 &&
-      result.broken.length === 0
-    ) {
-      console.log("  There was nothing to remove from git hooks");
-    }
-    if (result.manualCleanup.length > 0) {
-      console.log(
-        `  Codemap blocks are still in ${result.manualCleanup.join(", ")}; clean them by hand`,
-      );
-    }
-    for (const skipped of result.skippedOutside) {
-      console.log(
-        `  Left hooks folder outside the project untouched: ${skipped}`,
-      );
-    }
-    const targetsOk = applyMaybeAgentsInitTargetsOnExisting(
-      options,
-      root,
-      scope,
-    );
-    await maybeApplyAgentsInitMcp(options, root, scope);
-    return result.broken.length === 0 && targetsOk;
-  }
-
   const templateRoot = resolveAgentsTemplateDir();
   if (!existsSync(templateRoot)) {
     throw new Error(
@@ -970,8 +899,6 @@ export async function runAgentsInit(
   const templateSkills = join(templateRoot, "skills");
   const bundledRuleFiles = listRegularFilesRecursive(templateRules);
   const bundledSkillFiles = listRegularFilesRecursive(templateSkills);
-  const hookPlan =
-    options.gitHooks === "install" ? planGitHooksInstall(root) : undefined;
 
   const destRoot = join(root, ".agents");
   const destRules = join(destRoot, "rules");
@@ -985,7 +912,6 @@ export async function runAgentsInit(
     }
     if (!options.force) {
       const sideEffect =
-        options.gitHooks === "install" ||
         options.mcp === true ||
         options.mcpWrite === true ||
         scope.integrations.length > 0;
@@ -995,14 +921,13 @@ export async function runAgentsInit(
         );
         return false;
       }
-      const hooksOk = applyGitHooksInstall(root, hookPlan);
       const targetsOk = applyMaybeAgentsInitTargetsOnExisting(
         options,
         root,
         scope,
       );
       await maybeApplyAgentsInitMcp(options, root, scope);
-      return hooksOk && targetsOk;
+      return targetsOk;
     }
     removeBundledPathsIfExist(destRules, bundledRuleFiles);
     removeBundledPathsIfExist(destSkills, bundledSkillFiles);
@@ -1042,9 +967,7 @@ export async function runAgentsInit(
 
   ensureGitignoreCodemapPattern(root);
 
-  const hooksOk = applyGitHooksInstall(root, hookPlan);
-
   await maybeApplyAgentsInitMcp(options, root, scope);
 
-  return hooksOk && targetsOk;
+  return targetsOk;
 }

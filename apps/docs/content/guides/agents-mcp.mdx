@@ -23,7 +23,6 @@ codemap agents init --mcp --write          # write MCP config
 codemap agents init --interactive          # -i; TTY multiselect
 codemap agents init --agent cursor --mcp --write
 codemap agents init --mcp --write --mcp-invocation global  # call a global codemap on PATH
-codemap agents init --git-hooks            # background index on git events
 ```
 
 A bare run writes only `.agents/` (plus codemap state under `.codemap/`). `--force` refreshes only bundled template paths under `.agents/` (and IDE mirrors marked `<!-- codemap-init:managed -->`). Your other rules stay.
@@ -69,7 +68,7 @@ Optional IDE mirrors for rules/skills: Cursor, Windsurf, Continue, Cline, Amazon
 
 Long-running `codemap mcp` stays up for the IDE session (no idle timeout). At session start, call **`context`** — project root, schema version, recipe cards, hub leaders, and `index_freshness` (`pending_sync`, `commit_drift`, optional `warning`).
 
-Watcher is default-ON for `mcp` / `serve`. Opt out: `--no-watch` or `CODEMAP_WATCH=0`. When the watcher is off (e.g. WSL `/mnt/*`), use `codemap agents init --git-hooks`.
+Watcher is default-ON for `mcp` / `serve`. Opt out: `--no-watch` or `CODEMAP_WATCH=0`. Without a watcher (e.g. on WSL `/mnt/*`), queries still [update an outdated index](/concepts/index-lifecycle) before they answer.
 
 Tool taxonomy and resources: [MCP reference](/reference/mcp). Allowlist: `CODEMAP_MCP_TOOLS` — see [Env](/reference/env).
 
