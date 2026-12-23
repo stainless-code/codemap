@@ -98,7 +98,7 @@ WHERE parent_name = 'UserService' ORDER BY name;
 
 -- Top-level symbols only (skip nested helpers)
 SELECT name, kind, signature FROM symbols
-WHERE parent_name IS NULL AND file_path LIKE '%utils%';
+WHERE scope_local_id = 0 AND file_path LIKE '%utils%';
 
 -- Who calls function X? (fan-in)
 SELECT DISTINCT caller_name, file_path FROM calls

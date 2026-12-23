@@ -9,10 +9,14 @@ import type { CodemapDatabase, BindValues } from "./sqlite-db";
  *  after a rebuild-forcing DDL change, or when the same files now give other
  *  rows (NOT for additive tables/columns).
  *  See `docs/architecture.md` § Schema Versioning. */
-export const SCHEMA_VERSION = 42;
+export const SCHEMA_VERSION = 43;
 
 /** Moat-A: default call-graph surfaces exclude callback-synthesis edges. */
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
+
+/** Calls, and links from a function to the methods of the objects it creates. */
+export const CALL_GRAPH_SQL =
+  "(provenance IS NULL OR provenance IN ('ast', 'creates'))";
 
 /**
  * `meta` key tracking the FTS5 state at the last reindex; mismatch with the
@@ -422,7 +426,7 @@ export function createTables(db: CodemapDatabase) {
         )
       ),
       provenance TEXT CHECK (
-        provenance IS NULL OR provenance IN ('ast', 'heuristic')
+        provenance IS NULL OR provenance IN ('ast', 'heuristic', 'creates')
       )
     ) STRICT;
 
@@ -2069,8 +2073,12 @@ export interface CallRow {
   is_constructor_call?: number;
   is_optional_chain?: number;
   is_optional_member?: number;
-  /** `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy ast-era rows. */
-  provenance?: "ast" | "heuristic" | null;
+  /**
+   * `ast` from parse; `heuristic` from callback-synthesis pass; NULL = legacy
+   * ast-era rows. `creates` is no call: the caller builds the object, class
+   * instance or prototype that holds the callee.
+   */
+  provenance?: "ast" | "heuristic" | "creates" | null;
 }
 
 export function insertCalls(db: CodemapDatabase, calls: CallRow[]) {

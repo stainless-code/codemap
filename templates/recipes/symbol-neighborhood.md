@@ -26,7 +26,7 @@ Call and file dependency neighbors when gathering context around a symbol.
 
 Budget-capped bidirectional survey around a symbol: callers and callees from `calls`, plus one-hop file dependencies (export names from adjacent files via `dependencies`).
 
-**Depth semantics:** `depth=0` → `[]`. `depth=1` → direct call neighbors plus file-import neighbors. `depth>1` → expands transitively through the call graph; rows at hop ≥ 2 use `edge=indirect`. A call neighbor is reported at its nearest depth only. File-dependency rows are always `depth=1` when included.
+**Depth semantics:** `depth=0` → `[]`. `depth=1` → direct call neighbors plus file-import neighbors. `depth>1` → expands transitively through the call graph; rows at hop ≥ 2 use `edge=indirect`, and so does the link between a method of an object and the function that creates the object. A call neighbor is reported at its nearest depth only. File-dependency rows are always `depth=1` when included.
 
 **Homonyms:** joins `symbols` by `name` only — multiple definitions of the same name each appear as separate rows (same as `find-call-sites`).
 

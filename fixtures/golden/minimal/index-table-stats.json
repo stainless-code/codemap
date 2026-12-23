@@ -1,7 +1,7 @@
 [
   {
     "files": 59,
-    "symbols": 160,
+    "symbols": 162,
     "imports": 33,
     "exports": 83,
     "components": 6,
@@ -9,7 +9,7 @@
     "markers": 7,
     "type_members": 18,
     "type_heritage": 11,
-    "calls": 89,
+    "calls": 90,
     "css_vars": 2,
     "css_classes": 2,
     "css_keyframes": 1,

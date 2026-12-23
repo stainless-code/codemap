@@ -3,6 +3,7 @@ import { builtinModules } from "node:module";
 import { basename, dirname, extname, posix, resolve } from "node:path";
 
 import { NEAREST_TSCONFIG } from "../constants";
+import { CALL_GRAPH_SQL } from "../db";
 import type { ImportKind } from "../db";
 import { createDiskSpelling } from "../disk-spelling";
 import { discoverWorkspaceRoots } from "../group-by";
@@ -1266,11 +1267,11 @@ function callClosureFiles(
         .query<{ name: string; file_path: string }>(
           `SELECT DISTINCT callee_name AS name, file_path FROM calls
              WHERE caller_name IN (${placeholders})
-               AND (provenance IS NULL OR provenance = 'ast')
+               AND ${CALL_GRAPH_SQL}
            UNION
            SELECT DISTINCT caller_name AS name, file_path FROM calls
              WHERE callee_name IN (${placeholders})
-               AND (provenance IS NULL OR provenance = 'ast')`,
+               AND ${CALL_GRAPH_SQL}`,
         )
         .all(...chunk, ...chunk);
       for (const row of rows) {

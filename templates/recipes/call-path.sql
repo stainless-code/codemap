@@ -2,11 +2,42 @@ WITH RECURSIVE
 params("from", "to", max_depth, via_mode) AS (
   SELECT ?, ?, COALESCE(?, 10), COALESCE(?, 'calls')
 ),
+-- Definitions that a bare name can mean, also from another file. Members, that is
+-- functions in an object, a class field or behind `x.y =`, have their own scope.
+declared(name, file_path) AS NOT MATERIALIZED (
+  SELECT s.name, s.file_path
+  FROM symbols s
+  WHERE s.kind IN ('function', 'class', 'method')
+    AND NOT (
+      s.kind = 'method'
+      AND EXISTS (
+        SELECT 1
+        FROM scopes own
+        WHERE own.file_path = s.file_path
+          AND own.local_id = s.scope_local_id
+          AND own.kind = 'method'
+      )
+    )
+),
+members(name, file_path) AS NOT MATERIALIZED (
+  SELECT s.name, s.file_path
+  FROM symbols s
+  WHERE s.kind IN ('method', 'getter', 'setter', 'property')
+    AND EXISTS (
+      SELECT 1
+      FROM scopes own
+      WHERE own.file_path = s.file_path
+        AND own.local_id = s.scope_local_id
+        AND own.kind = 'method'
+    )
+),
 -- A node is a name in one file: two files can each define a `run`. A NULL file
 -- stands for every definition of the name, which only "to" can.
 -- A call leads to the definition it resolves to. An unresolved one leads to the
 -- definition in its own file. From other files it counts only when no second
--- file defines the name, or when it is an import the index can't follow.
+-- file defines the name, or when it is an import the index can't follow, and
+-- never when the definition is a member. A `creates` link leads from a function
+-- to the members of the objects it creates, in the same file.
 -- Each arm looks its calls up by index, so that thousands of files with one name
 -- don't each read all the calls of that name. For the same reason the calls from
 -- other files are followed once per name, from a row whose file is ''.
@@ -23,7 +54,7 @@ call_walk(node, file, hops_left) AS (
   CROSS JOIN calls c ON c.callee_name = cw.node
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE cw.file IS NULL
-    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = cw.node)
     AND cw.hops_left + 1 < p.max_depth
     -- Only a direct self-call counts as a path from a symbol to itself.
@@ -55,13 +86,21 @@ call_walk(node, file, hops_left) AS (
   CROSS JOIN params p
   CROSS JOIN calls c ON c.callee_name = cw.node AND c.file_path = cw.file
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
     AND cw.hops_left + 1 < p.max_depth
   UNION
   SELECT cw.node, '', cw.hops_left
   FROM call_walk cw
   WHERE cw.file != ''
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM members m WHERE m.name = cw.node AND m.file_path = cw.file
+      )
+      OR EXISTS (
+        SELECT 1 FROM declared d WHERE d.name = cw.node AND d.file_path = cw.file
+      )
+    )
   UNION
   SELECT c.caller_name, c.file_path, cw.hops_left + 1
   FROM call_walk cw
@@ -80,11 +119,9 @@ call_walk(node, file, hops_left) AS (
       -- Stops at the first pair of files.
       OR NOT EXISTS (
         SELECT 1
-        FROM symbols d
-        CROSS JOIN symbols e
-          ON e.name = d.name AND e.kind IN ('function', 'class', 'method')
-            AND e.file_path > d.file_path
-        WHERE d.name = cw.node AND d.kind IN ('function', 'class', 'method')
+        FROM declared d
+        CROSS JOIN declared e ON e.name = d.name AND e.file_path > d.file_path
+        WHERE d.name = cw.node
       )
     )
 ),
@@ -96,8 +133,16 @@ call_nearest AS (
 ),
 name_nearest AS (
   SELECT node, file, MIN(hops_left) AS hops_left
-  FROM call_nearest
+  FROM call_nearest cn
   WHERE file IS NOT NULL
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM members m WHERE m.name = cn.node AND m.file_path = cn.file
+      )
+      OR EXISTS (
+        SELECT 1 FROM declared d WHERE d.name = cn.node AND d.file_path = cn.file
+      )
+    )
   GROUP BY node
 ),
 -- The calls that lead one hop nearer, by the same rules.
@@ -109,7 +154,7 @@ call_step(id, caller, file, callee, next_node, next_file, hops_left) AS (
   CROSS JOIN calls c ON c.callee_name = n.node
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
   WHERE n.file IS NULL
-    AND (c.provenance IS NULL OR c.provenance = 'ast')
+    AND (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class') OR r.name = n.node)
   UNION ALL
   SELECT
@@ -137,7 +182,7 @@ call_step(id, caller, file, callee, next_node, next_file, hops_left) AS (
   FROM call_nearest n
   CROSS JOIN calls c ON c.callee_name = n.node AND c.file_path = n.file
   LEFT JOIN symbols r ON r.id = c.callee_symbol_id
-  WHERE (c.provenance IS NULL OR c.provenance = 'ast')
+  WHERE (c.provenance IS NULL OR c.provenance IN ('ast', 'creates'))
     AND (r.id IS NULL OR r.kind NOT IN ('function', 'class'))
   UNION ALL
   SELECT
@@ -155,11 +200,9 @@ call_step(id, caller, file, callee, next_node, next_file, hops_left) AS (
       )
       OR NOT EXISTS (
         SELECT 1
-        FROM symbols d
-        CROSS JOIN symbols e
-          ON e.name = d.name AND e.kind IN ('function', 'class', 'method')
-            AND e.file_path > d.file_path
-        WHERE d.name = n.node AND d.kind IN ('function', 'class', 'method')
+        FROM declared d
+        CROSS JOIN declared e ON e.name = d.name AND e.file_path > d.file_path
+        WHERE d.name = n.node
       )
     )
 ),
@@ -185,7 +228,8 @@ call_route(hop, call_id, node, file, hops_left) AS (
       -- From a name to itself, the call has to stay in the caller's file.
       AND (
         p."from" != p."to"
-        OR CASE
+        OR c.provenance IS NOT 'creates'
+        AND CASE
           WHEN r.kind IN ('function', 'class') THEN r.file_path = c.file_path
           ELSE c.callee_symbol_id IS NOT NULL
             OR COALESCE(c.callee_resolution_kind, '')
@@ -278,7 +322,7 @@ SELECT
   c.callee_name,
   c.line_start,
   cr.hop,
-  'calls' AS via
+  CASE c.provenance WHEN 'creates' THEN 'creates' ELSE 'calls' END AS via
 FROM call_route cr
 JOIN calls c ON c.id = cr.call_id
 UNION ALL

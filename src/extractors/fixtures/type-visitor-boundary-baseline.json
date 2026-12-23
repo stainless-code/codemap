@@ -36,7 +36,7 @@
         "visibility": null,
         "name_column_start": 27,
         "name_column_end": 34,
-        "scope_local_id": 1
+        "scope_local_id": 2
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -50,7 +50,7 @@
         "members": null,
         "doc_comment": null,
         "value": null,
-        "parent_name": null,
+        "parent_name": "handler",
         "visibility": null,
         "name_column_start": 38,
         "name_column_end": 47,
@@ -81,7 +81,18 @@
     "markers": [],
     "typeMembers": [],
     "typeHeritage": [],
-    "calls": [],
+    "calls": [
+      {
+        "file_path": "__edge__/class-arrow-complexity.ts",
+        "caller_name": "ArrowHolder",
+        "caller_scope": "ArrowHolder",
+        "callee_name": "handler",
+        "line_start": 1,
+        "column_start": 27,
+        "column_end": 34,
+        "provenance": "creates"
+      }
+    ],
     "scopes": [
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -104,11 +115,11 @@
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
         "local_id": 2,
-        "kind": "arrow",
+        "kind": "method",
         "parent_local_id": 1,
-        "line_start": 0,
-        "line_end": 0,
-        "owner_symbol_name": null
+        "line_start": 1,
+        "line_end": 1,
+        "owner_symbol_name": "handler"
       }
     ],
     "references": [
@@ -170,7 +181,22 @@
       "interface_count": 0,
       "export_count": 1
     },
-    "functionParams": [],
+    "functionParams": [
+      {
+        "file_path": "__edge__/class-arrow-complexity.ts",
+        "owner_name": "handler",
+        "owner_kind": "method",
+        "position": 0,
+        "name": "n",
+        "type_text": "number",
+        "default_text": null,
+        "is_rest": 0,
+        "is_optional": 0,
+        "line_start": 1,
+        "column_start": 38,
+        "column_end": 47
+      }
+    ],
     "runtimeMarkers": [],
     "testSuites": [],
     "dynamicImports": [],
@@ -12924,6 +12950,33 @@
       },
       {
         "file_path": "src/consumer.ts",
+        "name": "ping",
+        "kind": "method",
+        "line_start": 27,
+        "line_end": 27,
+        "signature": "ping()",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "run",
+        "visibility": null,
+        "name_column_start": 17,
+        "name_column_end": 21,
+        "body_line_count": 1,
+        "param_count": 0,
+        "return_type": null,
+        "is_async": 0,
+        "is_generator": 0,
+        "scope_local_id": 4,
+        "complexity": 1,
+        "nesting_depth": 0,
+        "cognitive_complexity": 0,
+        "body_hash": null
+      },
+      {
+        "file_path": "src/consumer.ts",
         "name": "optionalPing",
         "kind": "function",
         "line_start": 33,
@@ -13367,7 +13420,17 @@
       {
         "file_path": "src/consumer.ts",
         "caller_name": "run",
-        "caller_scope": "run.$anon_4",
+        "caller_scope": "run",
+        "callee_name": "ping",
+        "line_start": 27,
+        "column_start": 17,
+        "column_end": 21,
+        "provenance": "creates"
+      },
+      {
+        "file_path": "src/consumer.ts",
+        "caller_name": "ping",
+        "caller_scope": "run.$member_4.ping",
         "callee_name": "now",
         "line_start": 27,
         "column_start": 29,
@@ -13525,11 +13588,11 @@
       {
         "file_path": "src/consumer.ts",
         "local_id": 4,
-        "kind": "arrow",
+        "kind": "method",
         "parent_local_id": 3,
-        "line_start": 0,
-        "line_end": 0,
-        "owner_symbol_name": null
+        "line_start": 27,
+        "line_end": 27,
+        "owner_symbol_name": "ping"
       },
       {
         "file_path": "src/consumer.ts",
@@ -15442,7 +15505,35 @@
   },
   "src/lib/cjs-helper.cjs": {
     "parseErrors": [],
-    "symbols": [],
+    "symbols": [
+      {
+        "file_path": "src/lib/cjs-helper.cjs",
+        "name": "helper",
+        "kind": "method",
+        "line_start": 2,
+        "line_end": 2,
+        "signature": "helper()",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": null,
+        "visibility": null,
+        "name_column_start": 8,
+        "name_column_end": 14,
+        "body_line_count": 1,
+        "param_count": 0,
+        "return_type": null,
+        "is_async": 0,
+        "is_generator": 0,
+        "scope_local_id": 1,
+        "complexity": 1,
+        "nesting_depth": 0,
+        "cognitive_complexity": 0,
+        "body_hash": null
+      }
+    ],
     "imports": [],
     "importSpecifiers": [],
     "exports": [],
@@ -15458,17 +15549,17 @@
         "kind": "module",
         "parent_local_id": null,
         "line_start": 1,
-        "line_end": 1,
+        "line_end": 2,
         "owner_symbol_name": null
       },
       {
         "file_path": "src/lib/cjs-helper.cjs",
         "local_id": 1,
-        "kind": "arrow",
+        "kind": "method",
         "parent_local_id": 0,
-        "line_start": 0,
-        "line_end": 0,
-        "owner_symbol_name": null
+        "line_start": 2,
+        "line_end": 2,
+        "owner_symbol_name": "helper"
       }
     ],
     "references": [

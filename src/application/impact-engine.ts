@@ -1,4 +1,6 @@
+import { CALL_GRAPH_SQL } from "../db";
 import type { CodemapDatabase } from "../db";
+import { memberSegment } from "../extractors/scopes";
 import { readSnapshot } from "./read-snapshot";
 import {
   graphEmptyWarning,
@@ -24,6 +26,8 @@ export interface ImpactNode {
   edge:
     | "called_by"
     | "calls"
+    | "created_by"
+    | "creates"
     | "depends_on"
     | "depended_on_by"
     | "imports"
@@ -386,7 +390,17 @@ interface Definition {
   line_end: number;
   /** The scope it is declared in; overload signatures share it. */
   scope_local_id: number;
+  /** Stored under a member name, with its own scope as `scope_local_id`. */
+  is_member: number;
 }
+
+const DEFINITION_SQL = `s.id, s.file_path, s.name, s.parent_name, s.kind, s.line_start,
+              s.line_end, s.scope_local_id,
+              s.kind IN ('method', 'getter', 'setter', 'property') AND EXISTS (
+                SELECT 1 FROM scopes own
+                WHERE own.file_path = s.file_path
+                  AND own.local_id = s.scope_local_id AND own.kind = 'method'
+              ) AS is_member`;
 
 interface CallSite {
   file_path: string;
@@ -398,6 +412,8 @@ interface CallSite {
   /** Kind of the symbol the callee resolved to. */
   callee_kind: string | null;
   callee_resolution_kind: string | null;
+  /** Not a call: the caller creates the object that holds the callee. */
+  creates: number;
 }
 
 /** A function in one file: `scope` tells `A.run` from `B.run`. */
@@ -408,6 +424,7 @@ interface Caller {
   scope: string;
   /** Line of one call in it, which tells two nested namesakes apart. */
   line: number;
+  creates: boolean;
 }
 
 interface Callee {
@@ -419,6 +436,7 @@ interface Callee {
   definition?: Definition | undefined;
   /** Without one definition, the walk goes on for every caller of the name. */
   byName: boolean;
+  created: boolean;
 }
 
 function findDefinitions(
@@ -428,8 +446,7 @@ function findDefinitions(
   const byName = new Map<string, Definition[]>();
   const rows = db
     .query<Definition>(
-      `SELECT s.id, s.file_path, s.name, s.parent_name, s.kind, s.line_start,
-              s.line_end, s.scope_local_id
+      `SELECT ${DEFINITION_SQL}
        FROM json_each(?) wanted
        CROSS JOIN symbols s ON s.name = wanted.value
        ORDER BY s.file_path, s.line_start`,
@@ -485,7 +502,7 @@ function definitionsAt(
   return inScope.filter((d) => d.scope_local_id === inner.scope_local_id);
 }
 
-/** AST calls whose `column` is one of `values`. */
+/** Calls and `creates` links whose `column` is one of `values`. */
 function findCallSites(
   db: CodemapDatabase,
   column: "callee_name" | "callee_symbol_id" | "caller_name",
@@ -496,11 +513,12 @@ function findCallSites(
     .query<CallSite>(
       `SELECT c.file_path, c.line_start, c.caller_name, c.caller_scope, c.callee_name,
               c.callee_symbol_id, c.callee_resolution_kind,
+              COALESCE(c.provenance = 'creates', 0) AS creates,
               s.kind AS callee_kind
        FROM json_each(?) wanted
        CROSS JOIN calls c ON c.${column} = wanted.value
        LEFT JOIN symbols s ON s.id = c.callee_symbol_id
-       WHERE c.provenance IS NULL OR c.provenance = 'ast'`,
+       WHERE ${CALL_GRAPH_SQL}`,
     )
     .all(JSON.stringify([...values]));
 }
@@ -508,13 +526,21 @@ function findCallSites(
 /** `caller_scope` without anonymous blocks, up to the caller itself. */
 function callerScope(name: string, scope: string): string {
   if (name === "<module>") return "";
-  const parts = scope.split(".").filter((part) => !part.startsWith("$anon_"));
-  const end = parts.lastIndexOf(name);
-  return end < 0 ? name : parts.slice(0, end + 1).join(".");
+  const named = scope.replace(/\$anon_\d+(?:\.|$)/g, "").replace(/\.$/, "");
+  // The name of a member can have dots in it: `"a.b"() {}`.
+  const start = `.${named}.`.lastIndexOf(`.${name}.`);
+  return start < 0 ? name : named.slice(0, start + name.length);
+}
+
+function isMemberCaller(call: CallSite): boolean {
+  const scope = callerScope(call.caller_name, call.caller_scope);
+  const holder = scope.slice(0, -call.caller_name.length);
+  return /\$member_\d+\.$/.test(holder);
 }
 
 function isInScope(definition: Definition, scope: string): boolean {
-  const { name, parent_name } = definition;
+  const { name, parent_name, scope_local_id, is_member } = definition;
+  if (is_member) return scope.endsWith(memberSegment(scope_local_id, name));
   if (parent_name === null) return scope === name;
   const tail = `${parent_name}.${name}`;
   return scope === tail || scope.endsWith(`.${tail}`);
@@ -537,9 +563,13 @@ function isUnfollowedImport(call: CallSite): boolean {
   );
 }
 
+/** A bare name rarely means a member, so members count only among themselves. */
 function isShared(definitions: Definition[]): boolean {
+  const declared = definitions.filter((definition) => !definition.is_member);
   const places = new Set<string>();
-  for (const { file_path, parent_name, kind } of definitions) {
+  for (const { file_path, parent_name, kind } of declared.length > 0
+    ? declared
+    : definitions) {
     if (isAnotherCallable(kind) || kind === "method") {
       places.add(`${file_path}\0${parent_name}`);
     }
@@ -568,8 +598,11 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     /** `name\0file` for names whose unresolved calls count from that file only. */
     const inFile = new Set<string>();
     const names = new Set<string>();
+    /** Names that an import the index can't follow may lead to. */
+    const importable = new Set<string>();
     if (depth === 0) {
       names.add(targetName);
+      importable.add(targetName);
       for (const definition of targets) ids.add(definition.id);
       if (!opts.scoped || !isShared(namesakes)) anywhere.add(targetName);
       else for (const file of targetFiles) inFile.add(`${targetName}\0${file}`);
@@ -588,10 +621,13 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
         const key = `${name}\0${file_path}`;
         names.add(name);
         const declared = inFiles.get(name)?.get(file_path);
+        let isMember = false;
         for (const definition of definitionsAt(declared, scope, line)) {
           ids.add(definition.id);
+          isMember ||= definition.is_member === 1;
         }
-        if (shared.get(name) === true) inFile.add(key);
+        if (!isMember) importable.add(name);
+        if (isMember || shared.get(name) === true) inFile.add(key);
         else anywhere.add(name);
       }
     }
@@ -603,10 +639,11 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     for (const call of calls) {
       const isCalled =
         (call.callee_symbol_id !== null && ids.has(call.callee_symbol_id)) ||
-        (!isAnotherCallable(call.callee_kind) &&
+        (!call.creates &&
+          !isAnotherCallable(call.callee_kind) &&
           (anywhere.has(call.callee_name) ||
             inFile.has(`${call.callee_name}\0${call.file_path}`) ||
-            (isUnfollowedImport(call) && names.has(call.callee_name))));
+            (isUnfollowedImport(call) && importable.has(call.callee_name))));
       if (!isCalled) continue;
       const scope = callerScope(call.caller_name, call.caller_scope);
       const caller = {
@@ -615,8 +652,11 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
         file_path: call.file_path,
         scope,
         line: call.line_start,
+        creates: call.creates === 1,
       };
-      if (!isTarget(caller)) callers.set(caller.node, caller);
+      if (isTarget(caller)) continue;
+      if (caller.creates && callers.has(caller.node)) continue;
+      callers.set(caller.node, caller);
     }
     return [...callers.values()].sort(
       (a, b) =>
@@ -632,6 +672,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     file_path: "",
     scope: "",
     line: 0,
+    creates: false,
   };
   const rows = breadthFirst(
     { nodes: [seed], visited: [] },
@@ -647,7 +688,7 @@ function walkCallers(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     const node: ImpactNode = {
       depth: row.depth,
       direction: "up",
-      edge: "called_by",
+      edge: row.creates ? "created_by" : "called_by",
       kind: "symbol",
       name: row.name,
       file_path: row.file_path,
@@ -690,7 +731,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     const inFiles = findDefinitionsByFile(db, names);
     return findCallSites(db, "caller_name", names).filter(
       (call) =>
-        byName.has(call.caller_name) ||
+        (byName.has(call.caller_name) && !isMemberCaller(call)) ||
         definitionsAt(
           inFiles.get(call.caller_name)?.get(call.file_path),
           callerScope(call.caller_name, call.caller_scope),
@@ -729,8 +770,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
     );
     for (const definition of db
       .query<Definition>(
-        `SELECT s.id, s.file_path, s.name, s.parent_name, s.kind, s.line_start,
-              s.line_end, s.scope_local_id
+        `SELECT ${DEFINITION_SQL}
          FROM json_each(?) wanted
          CROSS JOIN symbols s ON s.id = wanted.value`,
       )
@@ -754,7 +794,10 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
       const { callee_name: name, file_path, callee_symbol_id } = call;
       let definition: Definition | undefined;
       let byName = false;
-      if (callee_symbol_id !== null && isAnotherCallable(call.callee_kind)) {
+      if (
+        callee_symbol_id !== null &&
+        (call.creates || isAnotherCallable(call.callee_kind))
+      ) {
         definition = byId.get(callee_symbol_id);
       } else {
         const named = callables.get(name);
@@ -770,11 +813,18 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
         file_path,
         definition,
         byName,
+        created: call.creates === 1,
       };
     });
   };
 
-  const seed = { node: "", name: targetName, file_path: "", byName: false };
+  const seed = {
+    node: "",
+    name: targetName,
+    file_path: "",
+    byName: false,
+    created: false,
+  };
   const visited = [targetName, ...targets.map(definitionNode)];
   return breadthFirst<Callee>(
     { nodes: [seed], visited },
@@ -784,7 +834,7 @@ function walkCallees(db: CodemapDatabase, opts: WalkOpts): ImpactNode[] {
   ).map((row) => ({
     depth: row.depth,
     direction: "down",
-    edge: "calls",
+    edge: row.created ? "creates" : "calls",
     kind: "symbol",
     name: row.name,
     file_path: row.file_path,

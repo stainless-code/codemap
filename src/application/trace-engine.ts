@@ -170,7 +170,7 @@ function symbolKey(name: string, filePath: string): string {
 }
 
 function isCallHopSnippetEligible(hop: CallPathHop): boolean {
-  return hop.via === "calls" && hop.line_start > 0;
+  return hop.via !== "dependencies" && hop.line_start > 0;
 }
 
 function snippetsForSymbolMatches(opts: {
@@ -220,7 +220,7 @@ function lookupResolvedCallee(
        JOIN symbols s ON s.id = c.callee_symbol_id
        WHERE c.file_path = ? AND c.line_start = ?
          AND c.caller_name = ? AND c.callee_name = ?
-         AND s.kind IN ('function', 'class')
+         AND (s.kind IN ('function', 'class') OR c.provenance = 'creates')
        LIMIT 1`,
     )
     .get(hop.file_path, hop.line_start, hop.caller_name, hop.callee_name);

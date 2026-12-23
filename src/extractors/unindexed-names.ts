@@ -67,7 +67,7 @@ export function trackUnindexedNames(ctx: ExtractContext): {
 
   /** Lists type parameters only where the scope extractors do not. */
   const typeParameterNames = (node: Function) =>
-    ctx.declaratorArrowScopes.has(node) ||
+    ctx.namedFunctions.has(node) ||
     (ctx.claimedScopeNodes.has(node) && node.params.length > 0)
       ? declaredNames()
       : signatureNames({ typeParameters: node.typeParameters });
@@ -97,7 +97,7 @@ export function trackUnindexedNames(ctx: ExtractContext): {
       "TSEmptyBodyFunctionExpression:exit": exit,
       ArrowFunctionExpression(node) {
         enter(
-          ctx.declaratorArrowScopes.has(node)
+          ctx.namedFunctions.has(node)
             ? declaredNames()
             : signatureNames({ typeParameters: node.typeParameters }),
         );
