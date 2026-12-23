@@ -61,6 +61,7 @@ describe("migrate-deprecated", () => {
         "/** @deprecated */",
         "export function now() { return 1; }",
         "export function nowish() { return 2; }",
+        "export function clock() { return 3; }",
       ),
       "b.ts": lines(
         'import { nowish, now } from "./a";',
@@ -346,7 +347,7 @@ describe("migrate-import-source", () => {
     );
     expect(run).toMatchObject({
       exitCode: 0,
-      listed: ["a.tsx:7", "a.tsx:8"],
+      listed: ["a.tsx:8"],
     });
     expect(run.changed).toEqual({
       "a.tsx": lines(
@@ -356,7 +357,7 @@ describe("migrate-import-source", () => {
         "} from 'preact';",
         'import dom from "react-dom";',
         'const again = require("preact");',
-        'export { useState } from "react";',
+        'export { useState } from "preact";',
         'export const later = () => import("react");',
       ),
       "b.js": 'import react from "preact";\nexport const a = <b />;\n',

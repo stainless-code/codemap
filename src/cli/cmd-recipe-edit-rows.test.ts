@@ -338,7 +338,11 @@ describe("recipe edit rows match source text", () => {
     expect(
       byFile.get("src/all-unused.ts")?.map((r) => r.after_pattern),
     ).toEqual([""]);
-    expect(byFile.get("src/multi-line.ts")).toBeUndefined();
+    expect(
+      byFile
+        .get("src/multi-line.ts")
+        ?.map((r) => [r.line_start, r.before_pattern, r.after_pattern]),
+    ).toEqual([[3, "  unused", ""]]);
 
     const dry = await runCli(root, [
       "apply",
@@ -386,7 +390,9 @@ describe("recipe edit rows match source text", () => {
       'import def from "./default-lib";',
     );
     expect(read(root, "src/all-unused.ts")).not.toContain("./lib");
-    expect(read(root, "src/multi-line.ts")).toContain('} from "./lib";');
+    expect(read(root, "src/multi-line.ts")).toBe(
+      'import {\n  used,\n\n} from "./lib";\nexport const ml = used;\n',
+    );
     for (const rel of [
       "src/quotes.ts",
       "src/single-quote.ts",

@@ -4,12 +4,13 @@ WITH params(in_file, include_type_only) AS (
 specifiers AS (
   SELECT
     isp.*,
+    i.line_number AS statement_line,
+    i.line_end AS statement_line_end,
     p.include_type_only AS include_type_only
   FROM import_specifiers isp
   JOIN imports i ON i.id = isp.import_id
   CROSS JOIN params p
-  WHERE i.line_end = i.line_number
-    AND isp.line = i.line_number
+  WHERE i.line_end IS NOT NULL
     AND (isp.imported_line IS NULL OR isp.imported_line = isp.line)
     AND isp.specifier_column_start IS NOT NULL
     AND isp.specifier_column_end IS NOT NULL
@@ -33,7 +34,7 @@ marked AS (
           FROM "references" r
           WHERE r.file_path = s.file_path
             AND r.name = s.local_name
-            AND r.line_start != s.line
+            AND r.line_start NOT BETWEEN s.statement_line AND s.statement_line_end
         )
         AND NOT EXISTS (
           SELECT 1
@@ -48,28 +49,30 @@ marked AS (
 ),
 ordered AS (
   SELECT * FROM marked
-  ORDER BY import_id, file_path, line, specifier_column_start
+  ORDER BY import_id, line, specifier_column_start
 ),
 unused AS (
-  SELECT import_id, file_path, line, json_group_array(local_name) AS unused_names
+  SELECT import_id, json_group_array(local_name) AS unused_names
   FROM (
-    SELECT import_id, file_path, line, local_name
+    SELECT import_id, local_name
     FROM marked
     WHERE is_unused = 1
-    ORDER BY import_id, file_path, line, local_name
+    ORDER BY import_id, local_name
   )
-  GROUP BY import_id, file_path, line
+  GROUP BY import_id
 ),
 grouped AS (
   SELECT
     file_path,
-    line,
+    statement_line,
+    statement_line_end,
     import_id,
     MAX(source) AS source,
     COUNT(*) AS sib_count,
     SUM(is_unused) AS unused_count,
     json_group_array(
       json_object(
+        'name', local_name,
         'kind', kind,
         'start', specifier_column_start,
         'end', specifier_column_end,
@@ -77,22 +80,24 @@ grouped AS (
       )
     ) AS edit_payload
   FROM ordered
-  GROUP BY import_id, file_path, line
+  GROUP BY import_id
 )
 SELECT
   g.file_path,
-  g.line AS line_start,
-  g.line AS line_end,
+  g.statement_line AS line_start,
+  g.statement_line_end AS line_end,
   g.source,
   u.unused_names,
-  CASE WHEN g.unused_count = g.sib_count THEN 'line' ELSE 'import' END AS edit_kind,
+  '[]' AS link_only_names,
+  CASE
+    WHEN g.statement_line_end > g.statement_line THEN 'statement'
+    WHEN g.unused_count = g.sib_count THEN 'line'
+    ELSE 'import'
+  END AS edit_kind,
   g.edit_payload,
   CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
   0 AS chain_depth
 FROM grouped g
-JOIN unused u
-  ON u.import_id = g.import_id
- AND u.file_path = g.file_path
- AND u.line = g.line
+JOIN unused u ON u.import_id = g.import_id
 WHERE g.unused_count > 0
-ORDER BY g.file_path, g.line;
+ORDER BY g.file_path, g.statement_line;
