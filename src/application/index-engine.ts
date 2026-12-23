@@ -28,6 +28,7 @@ import {
   insertFile,
   insertParseErrors,
   countParseErrorFiles,
+  filesWithCallsThrough,
   firstSymbolIdAfter,
   insertSymbols,
   maxSymbolId,
@@ -73,6 +74,7 @@ import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
 import type { ParsedFile } from "../parse-worker";
 import {
   canonicalFsPath,
@@ -119,11 +121,11 @@ import {
   persistTypeHeritageResolution,
   resolveTypeHeritage,
   expandHeritageResolveScope,
-  withDescendantFiles,
+  withBarrels,
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
-import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
+import { persistPackageEntries } from "./package-entries";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -394,6 +396,8 @@ export function normalizeTargets(
   ];
 }
 
+/** `meta` key: the bundled and minified files that were on disk, as JSON. */
+export const META_LEFT_OUT_FILES = "left_out_files";
 /** `meta` key: when the last whole run started to look at the files. */
 export const META_FILES_LISTED_AT = "files_listed_at";
 /** Some file systems store times in steps of two seconds. */
@@ -443,21 +447,26 @@ function findNewFiles(
   config: ResolvedCodemapConfig,
   tree: GitTree,
   indexed: ReadonlyMap<string, string>,
+  leftOut: string[],
 ): string[] {
   const { root, include, excludeDirNames } = config;
   const safeDirs = new Set<string>();
   const isIncluded = extensionMatcher(include);
   if (isIncluded === undefined) {
-    return collectFiles({ config }).filter((path) => !indexed.has(path));
+    return collectFiles({ config, bundled: leftOut }).filter(
+      (path) => !indexed.has(path),
+    );
   }
-  return [...tree.files].filter(
-    (path) =>
+  return [...tree.files].filter((path) => {
+    const isNew =
       !indexed.has(path) &&
       isIncluded(path) &&
       !isPathExcluded(path, excludeDirNames) &&
-      indexablePathStat(root, path, safeDirs)?.isFile() === true &&
-      !isBundledFile(config, path),
-  );
+      indexablePathStat(root, path, safeDirs)?.isFile() === true;
+    if (!isNew || !isBundledFile(config, path)) return isNew;
+    leftOut.push(path);
+    return false;
+  });
 }
 
 /** Reused between {@link getChangedFiles} and {@link indexFiles} so the incremental path reads + hashes each file once, not twice. */
@@ -499,6 +508,8 @@ export function getChangedFiles(
   sourceCache: ChangedSourceCache;
   /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call. */
   existingHashes: Map<string, string>;
+  /** Files on disk that are not indexed because they are bundled or minified. */
+  leftOut?: string[];
   unreadable?: UnreadableFile[];
 } | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
@@ -510,9 +521,12 @@ export function getChangedFiles(
     const diffDeletedFromCommit: string[] = [];
     let diffFiles: string[] = [];
     let snapshotPaths: Set<string> | undefined;
+    const leftOut: string[] = [];
     if (lastCommit === "") {
       if (getCurrentCommit(root) !== "") return null;
-      snapshotPaths = new Set(collectFiles({ config: resolved }));
+      snapshotPaths = new Set(
+        collectFiles({ config: resolved, bundled: leftOut }),
+      );
     } else {
       tree ??= readGitTree(resolved);
       if (tree === undefined) return null;
@@ -602,7 +616,12 @@ export function getChangedFiles(
     if (tree !== undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
-      for (const path of findNewFiles(resolved, tree, existingHashes)) {
+      for (const path of findNewFiles(
+        resolved,
+        tree,
+        existingHashes,
+        leftOut,
+      )) {
         candidates.add(path);
       }
       for (const path of [...existingHashes.keys(), ...candidates]) {
@@ -684,6 +703,7 @@ export function getChangedFiles(
       existingPaths,
       sourceCache,
       existingHashes,
+      leftOut,
       unreadable,
     };
   } catch {
@@ -756,6 +776,7 @@ function refreshUnchangedModuleEdges(
   removedPaths: string[],
   addedPaths: Set<string>,
   indexedPaths: Set<string>,
+  leftOutAdded: ReadonlySet<string>,
   { config, resolver }: IndexContext,
 ): string[] {
   const { root } = config;
@@ -789,14 +810,13 @@ function refreshUnchangedModuleEdges(
   const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
   for (const { candidates, update, resolve } of [
     {
-      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
-                   WHERE resolved_path IS NULL OR ? OR lower(file_path) LIKE '%.css'`,
+      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
-                   WHERE source_kind = 'literal' AND source_text <> '' AND (resolved_path IS NULL OR ?)`,
+                   WHERE source_kind = 'literal' AND source_text <> ''`,
       update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
       resolve: resolver.resolveModuleSpecifier,
     },
@@ -809,16 +829,27 @@ function refreshUnchangedModuleEdges(
         resolved_path: string | null;
         kind: ImportKind;
       }>(candidates)
-      .all(Number(addedPaths.size > 0));
+      .all();
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
+      const canMove =
+        row.resolved_path === null ||
+        addedPaths.size > 0 ||
+        leftOutAdded.size > 0 ||
+        isStylesheet(row.file_path) ||
+        isChangedPackage(row.source);
+      if (!canMove) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
       if (isStylesheet(row.file_path) || isChangedPackage(row.source)) {
         const isNewEdge = target !== null && addedPaths.has(target);
         if (target === row.resolved_path && !isNewEdge) continue;
       } else if (
         !target ||
-        !(row.resolved_path === null ? indexedPaths : addedPaths).has(target)
+        !(
+          (row.resolved_path === null ? indexedPaths : addedPaths).has(
+            target,
+          ) || leftOutAdded.has(target)
+        )
       ) {
         continue;
       }
@@ -1164,6 +1195,8 @@ export async function indexFiles(
     existingHashes?: Map<string, string>;
     /** When set, incremental branch deletes these paths inside the same transaction as re-indexing. */
     deletedPaths?: string[];
+    /** Left-out files that appeared or went away: imports can lead to them. */
+    leftOut?: { added: readonly string[]; gone: readonly string[] };
     /** Test hook for the batch size of a full rebuild. */
     batchFiles?: number;
   },
@@ -1326,10 +1359,18 @@ export async function indexFiles(
           .map((parsed) => parsed.relPath),
       ]),
     ].filter((path) => existingHashes.has(path) && !parsedPaths.has(path));
+    // One that is indexed again is gone from the left-out files, not from disk.
+    removedPaths.push(
+      ...(options?.leftOut?.gone ?? []).filter(
+        (path) => !parsedPaths.has(path),
+      ),
+    );
+    const leftOutAdded = new Set(options?.leftOut?.added);
     const addedPaths = new Set(
       [...parsedPaths].filter((path) => !existingHashes.has(path)),
     );
-    const fileSetChanged = removedPaths.length > 0 || addedPaths.size > 0;
+    const fileSetChanged =
+      removedPaths.length > 0 || addedPaths.size > 0 || leftOutAdded.size > 0;
     // Files can come and go without this process noticing: in ignored folders,
     // in `node_modules`, or indexed by another process.
     resolver.refreshModuleResolution();
@@ -1375,6 +1416,7 @@ export async function indexFiles(
             removedPaths,
             addedPaths,
             indexedPaths,
+            leftOutAdded,
             context,
           )
         : [];
@@ -1424,6 +1466,7 @@ export async function indexFiles(
   setMeta(db, "project_root", root);
 
   persistFileBarrelFlags(db);
+  persistPackageEntries(db, root);
 
   // Refresh both old and new consumers after replacing the source rows.
   if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
@@ -1456,8 +1499,9 @@ export async function indexFiles(
     persistTypeHeritageResolution(db, heritageRows);
     callResolveScope = [
       ...new Set([
-        ...withDescendantFiles(db, scope),
+        ...scope,
         ...(bindingScopePaths ?? []),
+        ...filesWithCallsThrough(db, [...withBarrels(db, heritageScopePaths)]),
       ]),
     ];
   }

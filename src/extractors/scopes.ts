@@ -10,6 +10,7 @@ import type { VisitorObject } from "oxc-parser";
 import type { ScopeRow } from "../db";
 import { buildJsDocIndex } from "./jsdoc";
 import { pushDestructuredVars, pushParams, pushTypeParams } from "./params";
+import { memberName } from "./symbols";
 import type { NamedFunction, ScopeTracker, TierExtractor } from "./types";
 
 type VisitorNode<K extends keyof VisitorObject> = Parameters<
@@ -26,17 +27,13 @@ function nodeLocationLine(node: unknown, edge: "start" | "end"): number {
   return typeof line === "number" ? line : 0;
 }
 
-/**
- * Name of the nearest enclosing class scope, or NULL when the walk sits inside
- * a class expression (which pushes no class scope) or outside any class.
- */
+/** Name of the class around a constructor, NULL for a class expression. */
 function enclosingClassName(
   scopes: ScopeTracker,
   fromLocalId: number,
 ): string | null {
-  // A constructor's method scope sits directly in its class scope. A class
-  // expression has none, so stop at the direct parent: walking further would
-  // attribute its parameters to an unrelated outer class.
+  // A constructor's method scope sits directly in its class scope. Walking
+  // further would attribute its parameters to an unrelated outer class.
   const recorded = scopes.getRecorded();
   const parentId = recorded[fromLocalId]?.parent_local_id ?? null;
   const parent = parentId === null ? undefined : recorded[parentId];
@@ -169,28 +166,12 @@ export const scopesExtractor: TierExtractor = {
   register(visitor, ctx) {
     const { scopes, comments, source } = ctx;
     const jsDocComments = buildJsDocIndex(comments);
-    // Class expressions push no scope, so a constructor's direct parent can be
-    // an enclosing class (e.g. `Inner = class { constructor() {} }` in a field
-    // initializer). Record the scope each class expression starts in: a
-    // constructor whose parent scope is that one belongs to the expression.
-    const classExpressionScopes: number[] = [];
     Object.assign(visitor, {
-      ClassExpression() {
-        classExpressionScopes.push(scopes.currentLocalId());
-      },
-      "ClassExpression:exit"() {
-        classExpressionScopes.pop();
-      },
       MethodDefinition(node: VisitorNode<"MethodDefinition">) {
-        const name =
-          node.key && "name" in node.key && typeof node.key.name === "string"
-            ? node.key.name
-            : undefined;
+        const name = memberName(node.key, node.computed);
         if (!name) return;
         const lineStart = nodeLocationLine(node, "start");
         const lineEnd = nodeLocationLine(node, "end");
-        const inClassExpression =
-          classExpressionScopes.at(-1) === scopes.currentLocalId();
         scopes.push(name, "method", lineStart, lineEnd);
         scopes.setSymbol(ctx.complexity.getArrowSymbol(node.value));
         ctx.claimedScopeNodes.add(node);
@@ -221,12 +202,11 @@ export const scopesExtractor: TierExtractor = {
                 ? "setter"
                 : "method";
           // `function_params` keys a constructor's parameters by its class, so
-          // keep that owner name when there is one (class expressions have no
-          // class scope, so they report the method name).
-          const ownerName =
-            isConstructor && !inClassExpression
-              ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
-              : name;
+          // keep that owner name when there is one (the scope of a class
+          // expression has none, so it reports the method name).
+          const ownerName = isConstructor
+            ? (enclosingClassName(scopes, scopes.currentLocalId()) ?? name)
+            : name;
           pushTypeParams(
             node.value.typeParameters,
             scopes.currentLocalId(),
@@ -245,10 +225,7 @@ export const scopesExtractor: TierExtractor = {
         }
       },
       "MethodDefinition:exit"(node: VisitorNode<"MethodDefinition:exit">) {
-        const name =
-          node.key && "name" in node.key && typeof node.key.name === "string"
-            ? node.key.name
-            : undefined;
+        const name = memberName(node.key, node.computed);
         if (name && scopes.top() === name) {
           scopes.pop();
         }

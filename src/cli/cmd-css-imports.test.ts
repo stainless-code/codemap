@@ -169,7 +169,7 @@ describe("CSS @import edges", () => {
     });
   }, 60_000);
 
-  it("treats a query or hash like a script import does", () => {
+  it("leads to the file with a query, like a script import does", () => {
     const imports = ["./a.css?inline", "./a.css#top"];
     for (const [importer, keyword] of [
       ["src/main.css", "@import"],
@@ -181,10 +181,10 @@ describe("CSS @import edges", () => {
       });
       codemap(root, "--full");
       expect(targets(root)).toEqual({
-        "./a.css?inline": "src/a.css?inline",
+        "./a.css?inline": "src/a.css",
         "./a.css#top": "src/a.css#top",
       });
-      expect(edges(root)).toEqual([]);
+      expect(edges(root)).toEqual([`${importer} > src/a.css`]);
     }
   }, 60_000);
 
@@ -223,16 +223,32 @@ describe("CSS @import edges", () => {
     const steps: [change: () => void, expected: string[]][] = [
       [
         () => write(root, { "src/b.css": "", "src/c.css": "" }),
-        ["src/main.css > src/a.css", "src/main.css > src/b.css"],
+        [
+          "src/QUERY.CSS > src/a.css",
+          "src/QUERY.CSS > src/c.css",
+          "src/main.css > src/a.css",
+          "src/main.css > src/b.css",
+        ],
       ],
-      [() => rmSync(join(root, "src/a.css")), ["src/main.css > src/b.css"]],
+      [
+        () => rmSync(join(root, "src/a.css")),
+        ["src/QUERY.CSS > src/c.css", "src/main.css > src/b.css"],
+      ],
       [
         () => renameSync(join(root, "src/b.css"), join(root, "src/a.css")),
-        ["src/main.css > src/a.css"],
+        [
+          "src/QUERY.CSS > src/a.css",
+          "src/QUERY.CSS > src/c.css",
+          "src/main.css > src/a.css",
+        ],
       ],
       [
         () => write(root, { "src/main.css": '\n@import "./c.css";\n' }),
-        ["src/main.css > src/c.css"],
+        [
+          "src/QUERY.CSS > src/a.css",
+          "src/QUERY.CSS > src/c.css",
+          "src/main.css > src/c.css",
+        ],
       ],
     ];
     for (const [change, expected] of steps) {

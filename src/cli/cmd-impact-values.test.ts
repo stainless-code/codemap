@@ -121,6 +121,15 @@ export function callWrapped() { made("g"); }
   "use-equals.ts": `import tsReq = require("./raw");
 export function callEquals() { tsReq("b"); }
 `,
+  "use-two.ts": `export namespace A {
+  import same = require("./raw");
+  export function callA() { same("a"); }
+}
+export namespace B {
+  import same = require("./n1");
+  export function callB() { same("b"); }
+}
+`,
   "mixed.ts": `import { stepOne } from "./n1";
 export function middleware(next: () => void) { stepOne(); next(); }
 export class Router { reset() { stepLocal(); } }
@@ -241,6 +250,10 @@ describe("impact: an export = function under another name", () => {
     ]) {
       expect(down(caller!)).toEqual([`1 ${name}`, "2 inside"]);
     }
+  });
+
+  it("takes no guess when one name stands for two modules", () => {
+    expect(up("config", "src/raw.ts").join()).not.toMatch(/callA|callB/);
   });
 
   it("renames the function without its other names", () => {

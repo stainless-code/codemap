@@ -1,18 +1,6 @@
 WITH params(min_tokens, min_count, path_prefix, include_tests, group_limit) AS (
   SELECT ?, ?, ?, ?, ?
 ),
-test_files(path) AS (
-  SELECT f.path
-  FROM files f
-  WHERE '/' || f.path GLOB '*/__tests__/*'
-    OR '/' || f.path GLOB '*/__mocks__/*'
-    OR '/' || f.path GLOB '*/test/*'
-    OR '/' || f.path GLOB '*/tests/*'
-    OR f.path GLOB '*.test.*'
-    OR f.path GLOB '*.spec.*'
-    OR f.path GLOB '*.e2e.*'
-    OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path)
-),
 filtered AS (
   SELECT
     g.id AS group_id,

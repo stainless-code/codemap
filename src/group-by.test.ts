@@ -186,6 +186,26 @@ describe("discoverWorkspaceRoots", () => {
     }
   });
 
+  it("follows `**` and leaves out what `!` excludes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codemap-ws-"));
+    try {
+      for (const path of [
+        "libs/a",
+        "libs/b/c",
+        "libs/b/fixtures/d",
+        "libs/a/node_modules/e",
+      ]) {
+        mkdirSync(join(dir, path), { recursive: true });
+        writeFileSync(join(dir, path, "package.json"), "{}");
+      }
+      const workspaces = ["!**/fixtures/**", "./libs/**/", "!libs/none"];
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ workspaces }));
+      expect(discoverWorkspaceRoots(dir)).toEqual(["libs/b/c", "libs/a"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns [] when no workspaces are declared", () => {
     const dir = mkdtempSync(join(tmpdir(), "codemap-ws-"));
     try {

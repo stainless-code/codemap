@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { CodemapDatabase, ImportRow } from "../db";
 import { getMeta, setMeta } from "../db";
+import { createOwnPackages } from "../own-packages";
 import { isStylesheet } from "../resolver";
 import { getProjectRoot, getTsconfigPath } from "../runtime";
 import { createTsconfigReader } from "../tsconfig";
-import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
 
 /**
  * Import resolution coverage — how much of the dependency graph the index
@@ -21,7 +21,7 @@ import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
  * count as `not_indexed`.
  *
  * When a path is absent, relative and absolute paths, `#` subpaths, tsconfig
- * aliases, and package self-references count as unresolved. Other bare
+ * aliases, and the project's own packages count as unresolved. Other bare
  * specifiers count as external. Aliases are the `paths` of the configured
  * tsconfig, or of every tsconfig above the importing file.
  *
@@ -82,6 +82,7 @@ export const GRAPH_UNRESOLVED_MIN_LOCAL_SPECIFIERS = 5;
 interface SpecifierClassifierContext {
   packageName: string | null;
   isAlias: (source: string) => boolean;
+  isOwnPackage: (source: string) => boolean;
 }
 
 /**
@@ -145,8 +146,8 @@ export function computeResolutionCoverage(
 type ImportTarget = Pick<ImportRow, "file_path" | "source" | "resolved_path">;
 
 /** Tells whether an import counts as external, by the rules above. */
-function createExternalImportCheck(
-  opts: ResolutionCoverageContext,
+export function createExternalImportCheck(
+  opts: ResolutionCoverageContext = {},
 ): (row: ImportTarget) => boolean {
   const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
   const tsconfigPath =
@@ -155,6 +156,7 @@ function createExternalImportCheck(
       : opts.tsconfigPath;
   const packageName = root === null ? null : readPackageName(root);
   const tsconfigs = createTsconfigReader(tsconfigPath);
+  const ownPackages = root === null ? undefined : createOwnPackages(root);
 
   return ({ file_path, source, resolved_path }) => {
     if (resolved_path !== null) return isDependencyInstallPath(resolved_path);
@@ -164,43 +166,10 @@ function createExternalImportCheck(
           packageName,
           isAlias: (specifier) =>
             tsconfigs.isAlias(join(root ?? "", file_path), specifier),
+          isOwnPackage: (specifier) =>
+            ownPackages?.packageOfImport(file_path, specifier) !== undefined,
         });
   };
-}
-
-/**
- * Tells whether an import surely leads to a library: it is external, and no
- * package of the project has that name. An own package that isn't installed
- * looks like a library otherwise.
- */
-export function createLibraryImportCheck(
-  db: CodemapDatabase,
-  opts: ResolutionCoverageContext = {},
-): (row: ImportTarget) => boolean {
-  const root = opts.root === undefined ? optionalRuntimeRoot() : opts.root;
-  const isExternal = createExternalImportCheck(opts);
-  let ownNames: ReadonlySet<string> | undefined;
-  return (row) => {
-    if (!isExternal(row)) return false;
-    ownNames ??= root === null ? new Set() : ownPackageNames(db, root);
-    return !ownNames.has(packageNameOfSpecifier(row.source));
-  };
-}
-
-/** Names of the packages that hold an indexed file. */
-function ownPackageNames(db: CodemapDatabase, root: string): Set<string> {
-  const { packagesAround } = createOwnPackages(root);
-  const folders = new Set(
-    db
-      .query<{ path: string }>("SELECT path FROM files")
-      .all()
-      .map(({ path }) => posix.dirname(path)),
-  );
-  return new Set(
-    [...folders].flatMap((folder) =>
-      packagesAround(folder).map(({ name }) => name),
-    ),
-  );
 }
 
 /** The most frequent specifiers, `count` desc then `specifier` asc. */
@@ -368,7 +337,7 @@ export function isExternalImportSpecifier(
   if (name !== null && (source === name || source.startsWith(`${name}/`))) {
     return false;
   }
-  return true;
+  return !context.isOwnPackage(source);
 }
 
 function isExternalCssImport(source: string, importerPath: string): boolean {

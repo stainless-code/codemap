@@ -78,7 +78,7 @@ const importing = (specifier: string) =>
   `import { x } from "${specifier}";\nexport const y = x;\n`;
 
 const LIB = {
-  "packages/lib/package.json": { name: "@me/lib", main: "./dist/index.js" },
+  "packages/lib/package.json": { name: "@me/lib", main: "./dist/bundle.js" },
   "packages/lib/src/index.ts": 'export * from "./deep";\n',
   "packages/lib/src/deep.ts": "export const x = 1;\n",
 };
@@ -91,7 +91,7 @@ const WORKSPACE = {
   "packages/app/by-name.test.ts": importing("@me/lib"),
   "packages/app/src/main.ts": importing("@me/lib"),
   "packages/app/src/main.test.ts": importing("./main"),
-  "packages/other/package.json": { name: "@me/other", main: "dist/index.js" },
+  "packages/other/package.json": { name: "@me/other", main: "dist/bundle.js" },
   "packages/other/src/index.ts": "export const x = 1;\n",
   "packages/other/src/other.test.ts": importing("@me/other"),
 };
@@ -100,7 +100,7 @@ describe("codemap affected in a workspace whose packages export a build", () => 
   function install(how: string): void {
     const target = join(project.root, "node_modules/@me/lib");
     const source = join(project.root, "packages/lib");
-    write({ "packages/lib/dist/index.js": "export const x = 1;\n" });
+    write({ "packages/lib/dist/bundle.js": "export const x = 1;\n" });
     mkdirSync(dirname(target), { recursive: true });
     if (how === "linked") symlinkSync(source, target, "junction");
     else cpSync(source, target, { recursive: true });
@@ -226,7 +226,7 @@ describe("codemap affected in a workspace whose packages export a build", () => 
     async () => {
       write({
         ...WORKSPACE,
-        "packages/app/package.json": { name: "app", main: "./dist/main.js" },
+        "packages/app/package.json": { name: "app", main: "./dist/bundle.js" },
         "packages/web/package.json": { name: "web" },
         "packages/web/web.test.ts": importing("app"),
       });
@@ -329,8 +329,8 @@ describe("codemap affected in a workspace whose packages export a build", () => 
 describe("codemap affected with an `exports` map", () => {
   const source = (path: string) => ({
     "@me/source": `./src/${path}.ts`,
-    types: `./dist/${path}.d.ts`,
-    default: `./dist/${path}.js`,
+    types: `./dist/${path}-bundle.d.ts`,
+    default: `./dist/${path}-bundle.js`,
   });
   const app = (...specifiers: string[]) =>
     Object.fromEntries(
@@ -488,7 +488,7 @@ describe("codemap affected agrees with a full index", () => {
 
   const twoTargets = {
     "package.json": { private: true, workspaces: ["packages/*"] },
-    "packages/lib/package.json": { name: "@me/lib", main: "./dist/index.js" },
+    "packages/lib/package.json": { name: "@me/lib", main: "./dist/bundle.js" },
     "packages/lib/src/index.ts": "export const x = 1;\n",
     "packages/dual/package.json": {
       name: "dual",

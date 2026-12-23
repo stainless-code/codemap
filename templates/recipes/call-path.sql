@@ -88,7 +88,11 @@ call_walk(node, file, symbol, hops_left) AS (
   FROM call_walk cw
   CROSS JOIN params p
   CROSS JOIN symbols d ON d.name = cw.node
-    AND d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
+    AND (
+      d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
+      -- `constructor(private save: () => void)` declares a property.
+      OR d.class_scope_id IS NOT NULL
+    )
   CROSS JOIN calls c ON c.callee_symbol_id = d.id
   WHERE cw.file IS NULL
     AND (c.provenance IS NULL OR c.provenance = 'ast')
@@ -184,7 +188,11 @@ call_step(
     c.callee_name, n.node, n.file, n.symbol, n.hops_left + 1
   FROM call_nearest n
   CROSS JOIN symbols d ON d.name = n.node
-    AND d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
+    AND (
+      d.kind IN ('function', 'class', 'method', 'getter', 'setter', 'property')
+      -- `constructor(private save: () => void)` declares a property.
+      OR d.class_scope_id IS NOT NULL
+    )
   CROSS JOIN calls c ON c.callee_symbol_id = d.id
   WHERE n.file IS NULL
     AND (c.provenance IS NULL OR c.provenance = 'ast')

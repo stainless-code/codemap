@@ -21,7 +21,7 @@ params:
     type: boolean
     required: false
     default: false
-    description: Include copies in test files (test suites, *.test.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
+    description: Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
   - name: group_limit
     type: number
     required: false

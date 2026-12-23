@@ -3,14 +3,16 @@ import { join, posix } from "node:path";
 
 import type { CodemapDatabase } from "../db";
 import { matchesDefaultTestSuffix } from "../glob-match";
-import { isDeclarationFile, resolveModuleSpecifier } from "../resolver";
 import {
+  entryOf,
   exportedFiles,
+  isDeclarationFile,
   isInFolder,
   ownImportLacksSourceEdge,
   packageNameOfSpecifier,
-} from "./own-packages";
-import type { NamedImport, OwnPackage, OwnPackages } from "./own-packages";
+} from "../own-packages";
+import type { NamedImport, OwnPackage, OwnPackages } from "../own-packages";
+import { resolveModuleSpecifier } from "../resolver";
 
 /** The imports between the project's files. */
 export interface ImportGraph {
@@ -264,39 +266,13 @@ function addSmallest(
 }
 
 /** The files that a manifest names for a subpath (`"."`, `"./v4"`). */
-function entryTargets(
-  { exports, main, module }: OwnPackage,
-  subpath: string,
-): string[] {
+function entryTargets(ownPackage: OwnPackage, subpath: string): string[] {
+  const { exports, main, module } = ownPackage;
   if (exports === undefined || exports === null) {
     return subpath === "." ? exportedFiles([main, module]) : [subpath];
   }
-  const keys = typeof exports === "object" ? Object.keys(exports) : [];
-  if (!keys.some((key) => key.startsWith("."))) {
-    return subpath === "." ? exportedFiles(exports) : [];
-  }
-  const entries = exports as Record<string, unknown>;
-  if (subpath in entries) return exportedFiles(entries[subpath]);
-  let longest = "";
-  let targets: string[] = [];
-  for (const key of keys) {
-    const [prefix = "", suffix] = key.split("*");
-    if (
-      suffix === undefined ||
-      prefix.length <= longest.length ||
-      subpath.length < prefix.length + suffix.length ||
-      !subpath.startsWith(prefix) ||
-      !subpath.endsWith(suffix)
-    ) {
-      continue;
-    }
-    longest = prefix;
-    const rest = subpath.slice(prefix.length, subpath.length - suffix.length);
-    targets = exportedFiles(entries[key]).map((target) =>
-      target.replaceAll("*", rest),
-    );
-  }
-  return targets;
+  const { entry, rest } = entryOf(exports, subpath);
+  return exportedFiles(entry).map((target) => target.replaceAll("*", rest));
 }
 
 /** The graph of a full index. */

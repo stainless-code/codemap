@@ -1,0 +1,28 @@
+---
+anchor: global
+category: Graphs & types
+params:
+  - name: target
+    type: string
+    required: true
+    description: Project-relative file
+  - name: row_limit
+    type: number
+    required: false
+    default: 200
+    description: Maximum rows to return (default 200; -1 for all)
+actions:
+  - type: review-importers
+    auto_fixable: false
+    description: "Update these files when you move or split the target."
+---
+
+Which files import a file, and which names they take.
+
+```bash
+codemap query --recipe importers-of-file --params target=src/utils/date.ts
+```
+
+One row per importing file and `kind`: `import`, `require`, `re-export` or `dynamic`. `names` is empty for a side-effect import, a `require` and an `import()`. Only direct importers are listed: a file that imports through a barrel imports the barrel, which shows up as `re-export`.
+
+If the list is cut at `row_limit`, a message names the total.

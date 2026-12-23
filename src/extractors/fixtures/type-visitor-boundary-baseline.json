@@ -24,10 +24,10 @@
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
         "name": "handler",
-        "kind": "property",
+        "kind": "method",
         "line_start": 1,
         "line_end": 1,
-        "signature": "handler",
+        "signature": "handler(n)",
         "is_exported": 0,
         "is_default_export": 0,
         "members": null,
@@ -37,8 +37,17 @@
         "visibility": null,
         "name_column_start": 27,
         "name_column_end": 34,
+        "body_line_count": 1,
+        "param_count": 1,
+        "return_type": null,
+        "is_async": 0,
+        "is_generator": 0,
         "scope_local_id": 2,
-        "class_scope_id": 1
+        "class_scope_id": 1,
+        "complexity": 2,
+        "nesting_depth": 1,
+        "cognitive_complexity": 1,
+        "body_hash": null
       },
       {
         "file_path": "__edge__/class-arrow-complexity.ts",
@@ -277,7 +286,8 @@
         "visibility": null,
         "name_column_start": 31,
         "name_column_end": 68,
-        "scope_local_id": 1
+        "scope_local_id": 1,
+        "type_name": "ClassMethodDecoratorContext"
       },
       {
         "file_path": "__edge__/decorators.ts",
@@ -928,7 +938,29 @@
         "visibility": null,
         "name_column_start": 10,
         "name_column_end": 15,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "__edge__/nested-scopes.ts",
+        "name": "draw",
+        "kind": "method",
+        "line_start": 1,
+        "line_end": 1,
+        "signature": "draw(): void",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Shape",
+        "visibility": null,
+        "name_column_start": 18,
+        "name_column_end": 22,
+        "scope_local_id": 1,
+        "class_scope_id": 1,
+        "param_count": 0,
+        "return_type": "void"
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1131,7 +1163,8 @@
         "visibility": null,
         "name_column_start": 48,
         "name_column_end": 79,
-        "scope_local_id": 7
+        "scope_local_id": 7,
+        "type_name": "PropertyDescriptor"
       }
     ],
     "imports": [],
@@ -1200,7 +1233,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 3
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1216,7 +1249,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 3
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1232,7 +1265,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 3
       },
       {
         "file_path": "__edge__/nested-scopes.ts",
@@ -1248,7 +1281,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 3
       }
     ],
     "scopes": [
@@ -1868,7 +1901,69 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 32,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "call",
+        "kind": "method",
+        "line_start": 2,
+        "line_end": 2,
+        "signature": "call(args): void",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "RestParamShapes",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 6,
+        "scope_local_id": 1,
+        "class_scope_id": 1,
+        "param_count": 1,
+        "return_type": "void"
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "after",
+        "kind": "method",
+        "line_start": 3,
+        "line_end": 3,
+        "signature": "after(value, rest): void",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "RestParamShapes",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 7,
+        "scope_local_id": 1,
+        "class_scope_id": 1,
+        "param_count": 2,
+        "return_type": "void"
+      },
+      {
+        "file_path": "__edge__/rest-parameters.ts",
+        "name": "f",
+        "kind": "property",
+        "line_start": 6,
+        "line_end": 6,
+        "signature": "f",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "RestParamShapes",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 3,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       }
     ],
     "imports": [],
@@ -2945,7 +3040,46 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 29,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/api/client.ts",
+        "name": "baseUrl",
+        "kind": "property",
+        "line_start": 6,
+        "line_end": 6,
+        "signature": "baseUrl: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "ClientConfig",
+        "visibility": null,
+        "name_column_start": 11,
+        "name_column_end": 18,
+        "scope_local_id": 1,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/api/client.ts",
+        "name": "timeout",
+        "kind": "property",
+        "line_start": 7,
+        "line_end": 7,
+        "signature": "timeout: number",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "ClientConfig",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 9,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/api/client.ts",
@@ -2963,7 +3097,46 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 26,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
+      },
+      {
+        "file_path": "src/api/client.ts",
+        "name": "socketUrl",
+        "kind": "property",
+        "line_start": 11,
+        "line_end": 11,
+        "signature": "socketUrl: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Transport",
+        "visibility": null,
+        "name_column_start": 11,
+        "name_column_end": 20,
+        "scope_local_id": 2,
+        "class_scope_id": 2
+      },
+      {
+        "file_path": "src/api/client.ts",
+        "name": "handshakeMs",
+        "kind": "property",
+        "line_start": 12,
+        "line_end": 12,
+        "signature": "handshakeMs: number",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Transport",
+        "visibility": null,
+        "name_column_start": 11,
+        "name_column_end": 22,
+        "scope_local_id": 2,
+        "class_scope_id": 2
       },
       {
         "file_path": "src/api/client.ts",
@@ -3008,7 +3181,8 @@
         "visibility": null,
         "name_column_start": 29,
         "name_column_end": 50,
-        "scope_local_id": 3
+        "scope_local_id": 3,
+        "type_name": "ClientConfig"
       },
       {
         "file_path": "src/api/client.ts",
@@ -3416,7 +3590,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 6
       },
       {
         "file_path": "src/api/client.ts",
@@ -3432,7 +3606,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 5
+        "caller_symbol_index": 9
       },
       {
         "file_path": "src/api/client.ts",
@@ -3448,7 +3622,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 5
+        "caller_symbol_index": 9
       },
       {
         "file_path": "src/api/client.ts",
@@ -3464,7 +3638,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 9
+        "caller_symbol_index": 13
       },
       {
         "file_path": "src/api/client.ts",
@@ -3480,7 +3654,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 13
+        "caller_symbol_index": 17
       }
     ],
     "scopes": [
@@ -5365,7 +5539,46 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 26,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "name": "quantity",
+        "kind": "property",
+        "line_start": 6,
+        "line_end": 6,
+        "signature": "quantity: number",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "OrderLine",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 10,
+        "scope_local_id": 1,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "name": "unitPrice",
+        "kind": "property",
+        "line_start": 7,
+        "line_end": 7,
+        "signature": "unitPrice: number",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "OrderLine",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 11,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5383,7 +5596,65 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 22,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
+      },
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "name": "id",
+        "kind": "property",
+        "line_start": 11,
+        "line_end": 11,
+        "signature": "id: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Order",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 4,
+        "scope_local_id": 2,
+        "class_scope_id": 2
+      },
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "name": "status",
+        "kind": "property",
+        "line_start": 12,
+        "line_end": 12,
+        "signature": "status: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Order",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 8,
+        "scope_local_id": 2,
+        "class_scope_id": 2
+      },
+      {
+        "file_path": "src/bench/clone-block-a.ts",
+        "name": "lines",
+        "kind": "property",
+        "line_start": 13,
+        "line_end": 13,
+        "signature": "lines: OrderLine[]",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Order",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 7,
+        "scope_local_id": 2,
+        "class_scope_id": 2
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5666,7 +5937,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5682,7 +5953,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5698,7 +5969,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 7
       },
       {
         "file_path": "src/bench/clone-block-a.ts",
@@ -5714,7 +5985,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 2
+        "caller_symbol_index": 7
       }
     ],
     "scopes": [
@@ -9117,7 +9388,27 @@
         "visibility": null,
         "name_column_start": 10,
         "name_column_end": 24,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
+        "name": "label",
+        "kind": "property",
+        "line_start": 2,
+        "line_end": 2,
+        "signature": "label: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "ChildCardProps",
+        "visibility": null,
+        "name_column_start": 11,
+        "name_column_end": 16,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/bench/jsx-synthesis/ChildCard.tsx",
@@ -9162,7 +9453,8 @@
         "visibility": null,
         "name_column_start": 26,
         "name_column_end": 47,
-        "scope_local_id": 2
+        "scope_local_id": 2,
+        "type_name": "ChildCardProps"
       }
     ],
     "imports": [],
@@ -11926,7 +12218,46 @@
         "visibility": null,
         "name_column_start": 10,
         "name_column_end": 26,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/components/shop/ProductCard.tsx",
+        "name": "id",
+        "kind": "property",
+        "line_start": 5,
+        "line_end": 5,
+        "signature": "id: number",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "ProductCardProps",
+        "visibility": null,
+        "name_column_start": 11,
+        "name_column_end": 13,
+        "scope_local_id": 1,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/components/shop/ProductCard.tsx",
+        "name": "title",
+        "kind": "property",
+        "line_start": 6,
+        "line_end": 6,
+        "signature": "title: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "ProductCardProps",
+        "visibility": null,
+        "name_column_start": 11,
+        "name_column_end": 16,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -11971,7 +12302,8 @@
         "visibility": null,
         "name_column_start": 28,
         "name_column_end": 51,
-        "scope_local_id": 2
+        "scope_local_id": 2,
+        "type_name": "ProductCardProps"
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -12149,7 +12481,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 1
+        "caller_symbol_index": 3
       },
       {
         "file_path": "src/components/shop/ProductCard.tsx",
@@ -12165,7 +12497,7 @@
         "is_optional_chain": 0,
         "is_optional_member": 0,
         "provenance": "ast",
-        "caller_symbol_index": 1
+        "caller_symbol_index": 3
       }
     ],
     "scopes": [
@@ -13357,7 +13689,8 @@
         "name_column_end": 28,
         "scope_local_id": 3,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "type_name": "ClientConfig"
       },
       {
         "file_path": "src/consumer.ts",
@@ -15067,7 +15400,8 @@
         "name_column_end": 32,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "type_name": "Map"
       },
       {
         "file_path": "src/lib/cache.ts",
@@ -18090,7 +18424,8 @@
         "name_column_end": 35,
         "scope_local_id": 0,
         "body_line_count": null,
-        "param_count": null
+        "param_count": null,
+        "type_name": "Map"
       },
       {
         "file_path": "src/lib/store.ts",
@@ -19113,7 +19448,27 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 31,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/types/heritage-qualified.ts",
+        "name": "imported",
+        "kind": "property",
+        "line_start": 4,
+        "line_end": 4,
+        "signature": "imported",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "ImportedMammal",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 10,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -19149,7 +19504,27 @@
         "visibility": null,
         "name_column_start": 19,
         "name_column_end": 32,
-        "scope_local_id": 2
+        "scope_local_id": 2,
+        "class_scope_id": 3
+      },
+      {
+        "file_path": "src/types/heritage-qualified.ts",
+        "name": "q",
+        "kind": "property",
+        "line_start": 9,
+        "line_end": 9,
+        "signature": "q: boolean",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "QualifiedBase",
+        "visibility": null,
+        "name_column_start": 4,
+        "name_column_end": 5,
+        "scope_local_id": 3,
+        "class_scope_id": 3
       },
       {
         "file_path": "src/types/heritage-qualified.ts",
@@ -19167,7 +19542,8 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 31,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 4
       }
     ],
     "imports": [
@@ -19439,7 +19815,27 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 23,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/types/hierarchy.ts",
+        "name": "species",
+        "kind": "property",
+        "line_start": 2,
+        "line_end": 2,
+        "signature": "species: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Animal",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 9,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19457,7 +19853,27 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 23,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
+      },
+      {
+        "file_path": "src/types/hierarchy.ts",
+        "name": "warmBlooded",
+        "kind": "property",
+        "line_start": 6,
+        "line_end": 6,
+        "signature": "warmBlooded: boolean",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Mammal",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 13,
+        "scope_local_id": 2,
+        "class_scope_id": 2
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19475,7 +19891,27 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 20,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 3
+      },
+      {
+        "file_path": "src/types/hierarchy.ts",
+        "name": "name",
+        "kind": "property",
+        "line_start": 10,
+        "line_end": 10,
+        "signature": "name: string",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Pet",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 6,
+        "scope_local_id": 3,
+        "class_scope_id": 3
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19493,7 +19929,8 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 21,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 4
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -19511,7 +19948,8 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 28,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 5
       },
       {
         "file_path": "src/types/hierarchy.ts",
@@ -20019,7 +20457,27 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 23,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
+      },
+      {
+        "file_path": "src/types/homonym-mammal.ts",
+        "name": "unrelated",
+        "kind": "property",
+        "line_start": 2,
+        "line_end": 2,
+        "signature": "unrelated: boolean",
+        "is_exported": 0,
+        "is_default_export": 0,
+        "members": null,
+        "doc_comment": null,
+        "value": null,
+        "parent_name": "Mammal",
+        "visibility": null,
+        "name_column_start": 2,
+        "name_column_end": 11,
+        "scope_local_id": 1,
+        "class_scope_id": 1
       }
     ],
     "imports": [],
@@ -20244,7 +20702,8 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 23,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 1
       },
       {
         "file_path": "src/types/type-cycle.ts",
@@ -20262,7 +20721,8 @@
         "visibility": null,
         "name_column_start": 17,
         "name_column_end": 23,
-        "scope_local_id": 0
+        "scope_local_id": 0,
+        "class_scope_id": 2
       }
     ],
     "imports": [],

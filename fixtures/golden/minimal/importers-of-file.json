@@ -1,0 +1,14 @@
+[
+  {
+    "file_path": "src/components/shop/ShopButton.default.ts",
+    "kind": "import",
+    "line_start": 2,
+    "names": "ShopButton"
+  },
+  {
+    "file_path": "src/components/shop/index.ts",
+    "kind": "re-export",
+    "line_start": 3,
+    "names": "FormatPrice,ShopButton"
+  }
+]

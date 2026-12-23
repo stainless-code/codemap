@@ -722,7 +722,7 @@ function buildSymbolPlan(
         addIndexNeighbours(db, files, [...declarations]);
       }
       if (sql !== undefined && readsTable(sql, "calls")) {
-        addClassChainFiles(db, files);
+        addMemberCallSources(db, files, names);
       }
       return {
         anchor: "symbol",
@@ -824,7 +824,7 @@ function symbolPlanTables(
     if (scope === "calls") tables.add("calls");
     tables.add("dependencies");
   }
-  if (tables.has("calls")) tables.add("type_heritage");
+  if (tables.has("calls")) tables.add("call_sources");
   return [...tables];
 }
 
@@ -1240,18 +1240,29 @@ export function reverseDependencyClosure(
 }
 
 /**
- * Files of the classes above the ones in `files`: `this.name()` leads to a
- * member of a base class only when every class in between is indexed.
+ * Files that decide where calls of members called `names` lead: the types and
+ * base classes on the way. Without them a partial index can't tie the call.
  */
-function addClassChainFiles(db: CodemapDatabase, files: Set<string>): void {
-  const basesOf = db.query<{ base_file_path: string }>(
-    `SELECT DISTINCT base_file_path FROM type_heritage
-     WHERE child_file_path = ? AND relation = 'extends' AND base_file_path IS NOT NULL`,
-  );
-  for (const file of files) {
-    for (const { base_file_path } of basesOf.all(file)) {
-      files.add(base_file_path);
-    }
+function addMemberCallSources(
+  db: CodemapDatabase,
+  files: Set<string>,
+  names: Iterable<string>,
+): void {
+  for (const { path } of db
+    .query<{ path: string }>(
+      `WITH callers(file_path) AS (
+         SELECT DISTINCT c.file_path
+         FROM json_each(?) wanted
+         CROSS JOIN symbols m ON m.name = wanted.value AND m.class_scope_id IS NOT NULL
+         CROSS JOIN calls c ON c.callee_symbol_id = m.id
+       )
+       SELECT source_path AS path FROM callers JOIN call_sources USING (file_path)
+       UNION
+       SELECT resolved_path FROM callers JOIN imports USING (file_path)
+       WHERE resolved_path IS NOT NULL`,
+    )
+    .all(JSON.stringify([...names]))) {
+    files.add(path);
   }
 }
 
@@ -1313,12 +1324,12 @@ function callClosureFiles(
            SELECT DISTINCT m.name, c.file_path FROM calls c
              JOIN symbols m ON m.id = c.callee_symbol_id
              WHERE c.caller_name IN (${placeholders})
-               AND c.this_class_scope_id IS NOT NULL
+               AND m.class_scope_id IS NOT NULL
            UNION
            SELECT DISTINCT c.caller_name, c.file_path FROM symbols m
              JOIN calls c ON c.callee_symbol_id = m.id
              WHERE m.name IN (${placeholders})
-               AND c.this_class_scope_id IS NOT NULL`,
+               AND m.class_scope_id IS NOT NULL`,
         )
         .all(...chunk, ...chunk, ...chunk, ...chunk);
       for (const row of rows) {
@@ -1328,6 +1339,7 @@ function callClosureFiles(
     }
     frontier = collectSymbolFiles(db, discovered, seen, files);
   }
+  addMemberCallSources(db, files, seen);
   return files;
 }
 

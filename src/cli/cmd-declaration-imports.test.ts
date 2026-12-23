@@ -208,12 +208,12 @@ describe("an own package with declarations", () => {
     "app/lib.test.ts": 'import { fn } from "@me/lib";\nfn();\n',
   });
 
-  const builtTypes = { main: "dist/index.js", types: "dist/index.d.ts" };
+  const builtTypes = { main: "dist/bundle.js", types: "dist/bundle.d.ts" };
   const build = {
-    "packages/lib/dist/index.d.ts": "export declare function fn(): number;\n",
+    "packages/lib/dist/bundle.d.ts": "export declare function fn(): number;\n",
   };
   for (const [name, manifest, more] of [
-    ["types and a build", { main: "dist/index.js", types: "index.d.ts" }, {}],
+    ["types and a build", { main: "dist/bundle.js", types: "index.d.ts" }, {}],
     [
       "built types that Git ignores",
       builtTypes,

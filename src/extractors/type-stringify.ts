@@ -165,6 +165,48 @@ export function buildFunctionSignature(
   return sig;
 }
 
+/** `Store` for `Store`, `Store<T>` and `Store | null`; nothing for other types. */
+export function typeNameOf(
+  type: TSType | null | undefined,
+): string | undefined {
+  switch (type?.type) {
+    case "TSTypeReference": {
+      return type.typeName.type === "Identifier"
+        ? type.typeName.name
+        : undefined;
+    }
+    case "TSParenthesizedType": {
+      return typeNameOf(type.typeAnnotation);
+    }
+    case "TSUnionType": {
+      const [only, ...others] = type.types.filter(
+        ({ type: kind }) =>
+          kind !== "TSNullKeyword" && kind !== "TSUndefinedKeyword",
+      );
+      return others.length === 0 ? typeNameOf(only) : undefined;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
+/** The type a variable or field is declared with, or the class it starts with. */
+export function valueTypeName(
+  annotation: TSType | null | undefined,
+  init: Expression | null | undefined,
+): string | undefined {
+  if (annotation) return typeNameOf(annotation);
+  if (init?.type !== "NewExpression") return undefined;
+  const { callee } = init;
+  if (callee.type === "Identifier") return callee.name;
+  return callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier"
+    ? `${callee.object.name}.${callee.property.name}`
+    : undefined;
+}
+
 /** Structured function-shape columns for Tier 4 (`symbols.return_type`, etc.). */
 export function functionShapeColumns(
   node: Function | ArrowFunctionExpression,

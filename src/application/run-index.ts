@@ -39,6 +39,7 @@ import {
   indexFiles,
   isIndexableProjectPath,
   META_FILES_LISTED_AT,
+  META_LEFT_OUT_FILES,
   normalizeTargets,
   runtimeIndexContext,
   targetedReindex,
@@ -703,8 +704,11 @@ async function runCodemapIndexBody(
   }
 }
 
-function collectForRebuild(context: IndexContext, quiet: boolean): string[] {
-  const bundled: string[] = [];
+function collectForRebuild(
+  context: IndexContext,
+  quiet: boolean,
+  bundled: string[],
+): string[] {
   const files = collectFiles({ ...context, bundled });
   if (!quiet && bundled.length > 0) {
     console.log(
@@ -774,12 +778,15 @@ async function refreshIndexTables(
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
   let runFailed = false;
+  /** The left-out files of a run that looked at the whole tree. */
+  let leftOut: string[] = [];
+  let isWholeTree = false;
   try {
     if (mode === "full") {
       churnMode = "full";
       if (!quiet) console.log("  Full rebuild requested...");
       phases?.enter("collect");
-      const files = collectForRebuild(context, quiet);
+      const files = collectForRebuild(context, quiet, leftOut);
       if (options.mode === "files") {
         const discovered = new Set(files);
         for (const path of options.files ?? []) {
@@ -859,7 +866,30 @@ async function refreshIndexTables(
             `  Incremental: ${diff.changed.length} changed, ${diff.deleted.length} deleted`,
           );
         }
-        if (diff.changed.length > 0 || diff.deleted.length > 0) {
+        const before = new Set<string>(
+          JSON.parse(getMeta(db, META_LEFT_OUT_FILES) ?? "[]") as string[],
+        );
+        // A file that this run stops indexing is left out from now on.
+        leftOut = [
+          ...(diff.leftOut ?? []),
+          ...diff.deleted.filter(
+            (path) =>
+              existsSync(resolve(config.root, path)) &&
+              isBundledFile(config, path),
+          ),
+        ];
+        isWholeTree = true;
+        const now = new Set(leftOut);
+        const leftOutChange = {
+          added: (diff.leftOut ?? []).filter((path) => !before.has(path)),
+          gone: [...before].filter((path) => !now.has(path)),
+        };
+        if (
+          diff.changed.length > 0 ||
+          diff.deleted.length > 0 ||
+          leftOutChange.added.length > 0 ||
+          leftOutChange.gone.length > 0
+        ) {
           churnMode = diff.changed.length === 0 ? "deletions" : "incremental";
           churnChangedPaths = diff.changed;
           deletedCount = diff.deleted.length;
@@ -876,6 +906,7 @@ async function refreshIndexTables(
               existingHashes: diff.existingHashes,
               phases,
               deletedPaths: diff.deleted,
+              leftOut: leftOutChange,
               commit,
             },
             context,
@@ -909,7 +940,7 @@ async function refreshIndexTables(
           );
         }
         phases?.enter("collect");
-        const files = collectForRebuild(context, quiet);
+        const files = collectForRebuild(context, quiet, leftOut);
         phases?.enter("other");
         beginIndexRebuild(db, config.ephemeral);
         const run = await indexFiles(
@@ -978,6 +1009,8 @@ async function refreshIndexTables(
       setMeta(db, "last_indexed_commit", commit);
     if (result.mode !== "files")
       setMeta(db, META_FILES_LISTED_AT, String(listedAt));
+    if (result.mode === "full" || isWholeTree)
+      setMeta(db, META_LEFT_OUT_FILES, JSON.stringify(leftOut));
     // Every run that wrote rows records what it extracted from, a scoped
     // (`files`) run included: without it a later run cannot see that the
     // resolver inputs moved, and hash-based skipping keeps the stale edges.

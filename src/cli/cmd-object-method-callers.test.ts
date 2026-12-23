@@ -385,22 +385,35 @@ describe("the other answers about a method", () => {
     ]);
   });
 
-  it("a class field is a property, with quotes and without", () => {
+  it("a class field that holds a function is a method, with quotes and without", () => {
     expect(
       query(
-        `SELECT name, kind, complexity, body_hash, signature, parent_name FROM symbols
+        `SELECT name, kind, complexity, signature, parent_name FROM symbols
          WHERE file_path = 'src/odd.ts' AND name IN ('quoted', 'plain', 'inner') ORDER BY line_start`,
       ),
-    ).toEqual(
-      ["quoted", "plain", "inner"].map((name) => ({
-        name,
-        kind: "property",
-        complexity: null,
-        body_hash: null,
-        signature: name,
-        parent_name: name === "inner" ? null : "Quoted",
-      })),
-    );
+    ).toEqual([
+      {
+        name: "quoted",
+        kind: "method",
+        complexity: 2,
+        signature: "quoted(n)",
+        parent_name: "Quoted",
+      },
+      {
+        name: "plain",
+        kind: "method",
+        complexity: 2,
+        signature: "plain(n)",
+        parent_name: "Quoted",
+      },
+      {
+        name: "inner",
+        kind: "method",
+        complexity: 1,
+        signature: "inner()",
+        parent_name: "Expression",
+      },
+    ]);
   });
 
   it("show finds it with the function that creates it", () => {
