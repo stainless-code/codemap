@@ -1445,7 +1445,7 @@ describe("codemap affected — own-package name imports", () => {
     );
     write("packages/lib/package.json", libPackageJson);
     write("packages/lib/src/index.ts", "export const hello = 1;\n");
-    write("packages/lib/dist/index.js", "export const hello = 1;\n");
+    write("packages/lib/dist/bundle.js", "export const hello = 1;\n");
     write(
       "packages/app/package.json",
       JSON.stringify({
@@ -1470,7 +1470,7 @@ describe("codemap affected — own-package name imports", () => {
 
   const DIST_LIB = JSON.stringify({
     name: "@me/lib",
-    main: "./dist/index.js",
+    main: "./dist/bundle.js",
   });
 
   const APP_TEST = "packages/app/src/a.test.ts";
@@ -1542,7 +1542,7 @@ describe("codemap affected — own-package name imports", () => {
       JSON.stringify({
         name: "@me/lib",
         exports: {
-          ".": { custom: "./src/index.ts", default: "./dist/index.js" },
+          ".": { custom: "./src/index.ts", default: "./dist/bundle.js" },
         },
       }),
       true,
@@ -1591,11 +1591,11 @@ describe("codemap affected — own-package name imports", () => {
       "package.json",
       JSON.stringify({
         name: "selfpkg",
-        exports: { "./sub": "./dist/sub.js" },
+        exports: { "./sub": "./dist/sub-bundle.js" },
       }),
     );
     write("src/sub.ts", "export const sub = 1;\n");
-    write("dist/sub.js", "export const sub = 1;\n");
+    write("dist/sub-bundle.js", "export const sub = 1;\n");
     write(
       "src/uses.ts",
       'import { sub } from "selfpkg/sub";\nexport const uses = sub;\n',

@@ -873,10 +873,10 @@ describe("MCP transports", () => {
     );
     write(
       "packages/lib/package.json",
-      JSON.stringify({ name: "@me/lib", main: "./dist/index.js" }),
+      JSON.stringify({ name: "@me/lib", main: "./dist/bundle.js" }),
     );
     write("packages/lib/src/index.ts", "export const hello = 1;\n");
-    write("packages/lib/dist/index.js", "export const hello = 1;\n");
+    write("packages/lib/dist/bundle.js", "export const hello = 1;\n");
     write(
       "packages/app/package.json",
       JSON.stringify({

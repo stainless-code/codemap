@@ -15,6 +15,7 @@ import {
   globMatches,
   matchesDefaultTestSuffix,
 } from "../glob-match";
+import { createOwnPackages } from "../own-packages";
 import {
   canonicalFsPath,
   projectRelativePathFromResolved,
@@ -23,7 +24,6 @@ import { getCodemapConfig, getDatabasePath, getProjectRoot } from "../runtime";
 import type { ImpactTermination } from "./impact-engine";
 import { readIndexCoverage } from "./index-coverage";
 import type { IndexCoverage } from "./index-coverage";
-import { createOwnPackages } from "./own-packages";
 import {
   createPackageDependents,
   indexedGraph,

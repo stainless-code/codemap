@@ -6,7 +6,9 @@ import { NEAREST_TSCONFIG } from "../constants";
 import { getMeta, SCHEMA_VERSION, setMeta } from "../db";
 import type { CodemapDatabase } from "../db";
 import { globSync } from "../glob-sync";
+import { readPnpmPatterns } from "../group-by";
 import { hashContent } from "../hash";
+import { declaredDependencies, linksOwnPackage } from "../own-packages";
 import { createTsconfigReader } from "../tsconfig";
 import type { GitTree } from "./git-tree";
 
@@ -66,11 +68,14 @@ function inputKey(root: string, absolutePath: string): string {
  * - `types` / `typings` — `mainFields` of the lookup for declaration files.
  * - `exports` — `exportsFields`, matched against `conditionNames`.
  * - `imports` — `importsFields`, the `#` internal map.
- * - `name` — self-reference (`import "<name>/sub"` resolves through `exports`).
+ * - `name` — self-reference (`import "<name>/sub"` resolves through `exports`),
+ *   and imports of the package from others in the project.
+ * - `workspaces` — the packages that others can import by name.
  *
  * Deliberately not read: `browser` (needs `aliasFields`, which is unset) and
  * `type` (`moduleType` is off), so plugin or dependency metadata — a version
- * bump, `scripts`, `dependencies` — never forces a rebuild. A resolver option
+ * bump, `scripts` — never forces a rebuild. Neither do `dependencies`, except
+ * where {@link npmCopiesOfOwnPackages} says so. A resolver option
  * change that starts reading a new field must add it here.
  */
 const MANIFEST_FIELDS = [
@@ -81,10 +86,17 @@ const MANIFEST_FIELDS = [
   "typings",
   "exports",
   "imports",
+  "workspaces",
 ] as const;
 
-/** Resolver-relevant slice of one `package.json`; raw content when unparsable. */
-function manifestFingerprint(path: string): string | null {
+/**
+ * Resolver-relevant slice of one `package.json`; raw content when unparsable.
+ * A manifest that can be read joins `manifests`.
+ */
+function manifestFingerprint(
+  path: string,
+  manifests: Record<string, unknown>[] = [],
+): string | null {
   let source: string;
   try {
     source = readFileSync(path, "utf8");
@@ -94,6 +106,7 @@ function manifestFingerprint(path: string): string | null {
   }
   try {
     const manifest = JSON.parse(source) as Record<string, unknown>;
+    if (typeof manifest === "object") manifests.push({ ...manifest, path });
     return hashContent(
       JSON.stringify(MANIFEST_FIELDS.map((field) => manifest[field] ?? null)),
     );
@@ -101,6 +114,31 @@ function manifestFingerprint(path: string): string | null {
     // Malformed JSON can become valid later: hash the bytes so any edit shows.
     return hashContent(source);
   }
+}
+
+/**
+ * Own packages that a manifest declares in a version that only npm has. A
+ * version or range counts only when that changes.
+ */
+function npmCopiesOfOwnPackages(manifests: Record<string, unknown>[]): string {
+  const versions = new Map<unknown, unknown[]>();
+  for (const { name, version } of manifests) {
+    versions.set(name, [...(versions.get(name) ?? []), version]);
+  }
+  return hashContent(
+    JSON.stringify(
+      manifests
+        .flatMap((manifest) =>
+          Object.entries(declaredDependencies(manifest)).flatMap(
+            ([name, range]) =>
+              (versions.get(name) ?? [])
+                .filter((version) => !linksOwnPackage(range, version))
+                .map(() => `${String(manifest.path)}\0${name}`),
+          ),
+        )
+        .sort(),
+    ),
+  );
 }
 
 /**
@@ -227,15 +265,26 @@ export function computeResolverInputFingerprint(
     : discoverManifestPaths(config);
   // A walk leaves out links, but the resolver follows a linked root config.
   const tsconfigs = [join(root, "tsconfig.json")];
+  const parsed: Record<string, unknown>[] = [];
   for (const manifest of manifests.paths) {
     if (basename(manifest) === "tsconfig.json") {
       tsconfigs.push(join(root, manifest));
       continue;
     }
-    const fingerprint = manifestFingerprint(join(root, manifest));
+    const fingerprint = manifestFingerprint(join(root, manifest), parsed);
     // A walk can name a file that nobody can read; Git's snapshot can't.
     if (fingerprint !== null) {
       files.set(manifest.split(sep).join("/"), fingerprint);
+    }
+  }
+  files.set("npm copies of own packages", npmCopiesOfOwnPackages(parsed));
+  for (const folder of new Set([".", ...manifests.paths.map(dirname)])) {
+    const patterns = readPnpmPatterns(join(root, folder));
+    if (patterns.length > 0) {
+      files.set(
+        `${folder.split(sep).join("/")}/pnpm-workspace.yaml`,
+        hashContent(JSON.stringify(patterns)),
+      );
     }
   }
   for (const manifest of discoverAncestorManifestPaths(root)) {

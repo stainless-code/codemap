@@ -63,13 +63,13 @@ const conditions = (...names: string[]) => ({
   compilerOptions: { customConditions: names },
 });
 const SOURCE = "packages/lib/src/index.ts";
-const BUILD = "packages/lib/dist/index.js";
+const BUILD = "packages/lib/dist/bundle.js";
 const USE = 'import { fn } from "@me/lib";\nfn();\n';
 
 function workspace(entry: unknown = { acme: "./src/index.ts" }) {
   const exports =
     typeof entry === "object" && entry !== null && !("default" in entry)
-      ? { ...entry, default: "./dist/index.js" }
+      ? { ...entry, default: "./dist/bundle.js" }
       : entry;
   write({
     "package.json": { private: true, workspaces: ["packages/*"] },
@@ -280,14 +280,14 @@ describe("customConditions in `exports`", () => {
   beforeEach(() => write({ "tsconfig.json": conditions("acme") }));
 
   for (const [name, entry, target] of [
-    ["first", { acme: "./src/index.ts", import: "./dist/index.js" }, SOURCE],
-    ["second", { import: "./dist/index.js", acme: "./src/index.ts" }, BUILD],
+    ["first", { acme: "./src/index.ts", import: "./dist/bundle.js" }, SOURCE],
+    ["second", { import: "./dist/bundle.js", acme: "./src/index.ts" }, BUILD],
     ["nested", { import: { acme: "./src/index.ts" } }, SOURCE],
     ["for `require` only", { require: { acme: "./src/index.ts" } }, BUILD],
     ["without its file", { acme: "./src/gone.ts" }, BUILD],
     [
       "after `default`",
-      { default: "./dist/index.js", acme: "./src/index.ts" },
+      { default: "./dist/bundle.js", acme: "./src/index.ts" },
       BUILD,
     ],
   ] as const) {

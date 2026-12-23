@@ -65,6 +65,7 @@ import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
 import type { ParsedFile } from "../parse-worker";
 import { indexablePathStat } from "../path-containment";
 import { getRuntimeModuleResolver, isStylesheet } from "../resolver";
@@ -108,7 +109,6 @@ import {
 } from "./heritage-resolver";
 import { reportIndexProgress } from "./index-lock";
 import { persistJsxElementsAndAttributes } from "./jsx-persist";
-import { createOwnPackages, packageNameOfSpecifier } from "./own-packages";
 import type { PhaseRecorder } from "./phase-recorder";
 import type { QueryBindValue } from "./query-engine";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
@@ -732,14 +732,13 @@ function refreshUnchangedModuleEdges(
   const resolveLocal = resolver.createLocalModuleResolver(isChangedPackage);
   for (const { candidates, update, resolve } of [
     {
-      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports
-                   WHERE resolved_path IS NULL OR ? OR lower(file_path) LIKE '%.css'`,
+      candidates: `SELECT id, file_path, source, resolved_path, kind FROM imports`,
       update: "UPDATE imports SET resolved_path = ? WHERE id = ?",
       resolve: resolveLocal,
     },
     {
       candidates: `SELECT id, file_path, source_text AS source, resolved_path, 'import' AS kind FROM dynamic_imports
-                   WHERE source_kind = 'literal' AND source_text <> '' AND (resolved_path IS NULL OR ?)`,
+                   WHERE source_kind = 'literal' AND source_text <> ''`,
       update: "UPDATE dynamic_imports SET resolved_path = ? WHERE id = ?",
       resolve: resolver.resolveModuleSpecifier,
     },
@@ -752,9 +751,15 @@ function refreshUnchangedModuleEdges(
         resolved_path: string | null;
         kind: ImportKind;
       }>(candidates)
-      .all(Number(addedPaths.size > 0));
+      .all();
     for (const row of rows) {
       if (parsedPaths.has(row.file_path)) continue;
+      const canMove =
+        row.resolved_path === null ||
+        addedPaths.size > 0 ||
+        isStylesheet(row.file_path) ||
+        isChangedPackage(row.source);
+      if (!canMove) continue;
       const target = resolve(join(root, row.file_path), row.source, row.kind);
       if (isStylesheet(row.file_path) || isChangedPackage(row.source)) {
         const isNewEdge = target !== null && addedPaths.has(target);
