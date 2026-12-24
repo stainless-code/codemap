@@ -95,6 +95,30 @@ describe("codeownersGlobToRegex", () => {
     expect(re.test("src/foo.test.ts")).toBe(true);
     expect(re.test("docs/cli/foo.test.ts")).toBe(false);
   });
+
+  it.each<[pattern: string, matching: string[], others: string[]]>([
+    ["*", ["a.js", "docs/a/b.md"], []],
+    ["*.js", ["a.js", "src/deep/a.js"], ["a.jsx"]],
+    ["docs/*", ["docs/a.md"], ["docs/build/a.md", "pkg/docs/a.md"]],
+    ["docs/*.md", ["docs/a.md"], ["docs/build/a.md", "pkg/docs/a.md"]],
+    ["docs/api/", ["docs/api/v1/a.md"], ["docs/api", "pkg/docs/api/a.md"]],
+    ["src/**/gen", ["src/gen/a.ts", "src/x/y/gen/a.ts"], ["pkg/src/gen/a.ts"]],
+    ["apps/", ["apps/web/a.ts", "pkg/apps/a.ts"], ["myapps/a.ts"]],
+    ["apps", ["apps/web/a.ts", "pkg/apps/a.ts"], ["myapps/a.ts"]],
+    [
+      "/apps/github",
+      ["apps/github", "apps/github/x/a.ts"],
+      ["apps/github2/a.ts", "pkg/apps/github/a.ts"],
+    ],
+    ["/packages/*/src", ["packages/a/src/i.ts"], ["packages/a/b/src/i.ts"]],
+    ["/packages/a*", ["packages/ab.ts", "packages/ab/i.ts"], ["packages/b.ts"]],
+    ["**/logs", ["logs/a.md", "deeply/nested/logs/x/a.md"], ["mylogs/a.md"]],
+    ["file?.ts", ["file1.ts"], ["file12.ts", "file.ts"]],
+  ])("matches %s like GitHub", (pattern, matching, others) => {
+    const paths = [...matching, ...others];
+    const re = codeownersGlobToRegex(pattern);
+    expect(paths.filter((path) => re.test(path))).toEqual(matching);
+  });
 });
 
 describe("loadCodeowners", () => {
