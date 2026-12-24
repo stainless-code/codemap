@@ -628,8 +628,9 @@ async function runCodemapIndexBody(
   context: IndexContext,
 ): Promise<IndexRun> {
   const phases = options.performance ? new PhaseRecorder() : undefined;
+  const reading: { history?: ReturnType<typeof readChurnHistoryAhead> } = {};
   try {
-    return await refreshIndexTables(db, options, context, phases);
+    return await refreshIndexTables(db, options, context, reading, phases);
   } catch (error) {
     try {
       endIndexRebuild(db, "ROLLBACK");
@@ -644,6 +645,8 @@ async function runCodemapIndexBody(
     }
     throw error;
   } finally {
+    // Nobody waits for it after an error.
+    reading.history?.cancel();
     phases?.stop();
   }
 }
@@ -666,6 +669,8 @@ async function refreshIndexTables(
   db: CodemapDatabase,
   options: IndexBodyOptions,
   given: IndexContext,
+  /** What the caller has to stop when this fails. */
+  reading: { history?: ReturnType<typeof readChurnHistoryAhead> },
   phases?: PhaseRecorder,
 ): Promise<IndexRun> {
   const quiet = options.quiet ?? false;
@@ -742,10 +747,9 @@ async function refreshIndexTables(
   /** The left-out files of a run that looked at the whole tree. */
   let leftOut: string[] = [];
   let isWholeTree = false;
-  let history: ReturnType<typeof readChurnHistoryAhead> | undefined;
   const startRebuild = () => {
     if (head !== "" && config.churn.file === null) {
-      history = readChurnHistoryAhead({
+      reading.history = readChurnHistoryAhead({
         projectRoot: config.root,
         head,
         since: config.churn.since,
@@ -935,7 +939,6 @@ async function refreshIndexTables(
     }
   } catch (error) {
     runFailed = true;
-    history?.cancel();
     throw error;
   } finally {
     try {
@@ -969,7 +972,7 @@ async function refreshIndexTables(
       halfLifeDays: config.churn.halfLifeDays,
       since: config.churn.since,
       churnFile: config.churn.file,
-      history: await history?.result,
+      history: await reading.history?.result,
     });
     const isCurrent = refresh.ok || (head === "" && config.churn.file === null);
     if (!isCurrent) churn = "";
