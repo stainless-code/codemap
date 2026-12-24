@@ -736,41 +736,6 @@ describe("ephemeral base snapshots", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }, 120_000);
-
-  test("an introduced gate refuses before any git process starts", async () => {
-    const root = gitFixture();
-    const noGit = mkdtempSync(join(realpathSync(tmpdir()), "codemap-no-git-"));
-    const originalPath = process.env.PATH;
-    try {
-      const cm = await createCodemap({
-        root,
-        ephemeral: true,
-        config: {
-          gates: [
-            {
-              name: "findings",
-              level: "error",
-              scope: "introduced",
-              sql: "SELECT path FROM files",
-            },
-          ],
-        },
-      });
-      await cm.queryAsync("SELECT COUNT(*) AS n FROM files");
-      process.env.PATH = noGit;
-      const refusal = await cm
-        .gate({ base: "HEAD~1" })
-        .catch((err: Error) => err);
-      expect(String(refusal)).toMatch(
-        /ephemeral mode can't evaluate base-scoped gates/,
-      );
-    } finally {
-      process.env.PATH = originalPath;
-      closeEphemeralDatabase();
-      rmSync(noGit, { recursive: true, force: true });
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 120_000);
 });
 
 describe("ephemeral read seams", () => {

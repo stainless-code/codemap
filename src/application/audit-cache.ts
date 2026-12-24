@@ -214,6 +214,7 @@ async function populateWorktreeAndUse<T>(
       gitTop: top,
       sha: opts.sha,
       prefixSegments: segments,
+      withJsonOutsidePrefix: true,
       destRoot: tmpPath,
       indexPath,
     });

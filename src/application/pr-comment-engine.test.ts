@@ -298,6 +298,7 @@ describe("renderGateComment signal ids", () => {
         { file_path: "src/b.ts", line_start: 2, signal_id: ID },
         { from_path: "src/c.ts", to_path: "src/d.ts", signal_id: ID },
       ]).gates,
+      [],
     );
     expect(md).toContain(ID);
     expect(md.split(ID)).toHaveLength(4);
@@ -311,7 +312,7 @@ describe("renderGateComment signal ids", () => {
       line_start: 1,
       signal_id: `sig_${i.toString(16).padStart(32, "0")}`,
     }));
-    const md = renderGateComment("fail", gateWith(rows).gates);
+    const md = renderGateComment("fail", gateWith(rows).gates, []);
     expect(md).toContain("… and 25 more");
     expect(md).toContain(rows[0]!.signal_id);
     expect(md).toContain(rows[49]!.signal_id);

@@ -57,9 +57,13 @@ jobs:
           mode: gate
 ```
 
-The Action uses the PR base commit SHA for introduced and changed gates. Set `gate-base` to override it or to run on another event, for example with `gate-base: origin/main` on a feature branch. The checkout must contain the base commit and its history.
+The gates, their limits, and the project recipes they use [come from the base branch](/guides/gates#limits-come-from-the-base-branch), so a pull request can't raise its own limit. The first pull request that adds gates passes, and they count after its merge.
+
+The Action uses the PR base commit SHA. Set `gate-base` to override it or to run on another event, for example with `gate-base: origin/main` on a feature branch. The checkout must contain the base commit and its history.
 
 Gate mode writes SARIF to `codemap.sarif` by default and uploads findings to Code Scanning even when a gate fails. Use `upload-sarif: "false"` to keep the file on the runner when Code Scanning is unavailable.
+
+The report has the count and the limit of each failed gate, and the gates that the pull request changes. Set `pr-comment: "true"` to get them as a comment.
 
 Error-level violations fail the step by default. Set `fail-on: warning` to fail on warnings as well. Notes appear in SARIF and leave the step passing.
 
@@ -85,7 +89,7 @@ Error-level violations fail the step by default. Set `fail-on: warning` to fail 
 | `params`            | Multiline `key=value` for parametrised recipes (`mode: recipe`); lines starting with `#` are skipped |
 | `baseline`          | Saved baseline name → `query --baseline` (`mode: recipe`)              |
 | `audit-base`        | Git ref for `audit --base`; empty → `github.base_ref` on PRs           |
-| `gate-base`         | Git ref for `gate --base`. Defaults to the PR base SHA.                 |
+| `gate-base`         | Git ref for `gate --base`: gates and limits come from its merge base with `HEAD`. Defaults to the PR base SHA. |
 | `format`            | Default `sarif`; also `json`, `annotations`, …                         |
 | `output-path`       | Written artifact path (default `codemap.sarif`)                        |
 | `upload-sarif`      | Default `true` — needs Advanced Security on private repos              |

@@ -7,6 +7,7 @@ import { resolveCodemapConfig } from "../config";
 import * as dbModule from "../db";
 import { initCodemap } from "../runtime";
 import { runGates } from "./gate-engine";
+import { loadQueryRecipes } from "./query-recipes";
 
 const ENTRY = join(import.meta.dir, "..", "index.ts");
 let root: string | undefined;
@@ -28,15 +29,18 @@ it("reads gate rows and file hashes from one snapshot", async () => {
   expect(indexed.exitCode).toBe(0);
   initCodemap(resolveCodemapConfig(root, { autoIndex: false }));
 
-  const gates = [
-    {
-      name: "g",
-      sql: "SELECT name, file_path FROM symbols",
-      scope: "all" as const,
-      level: "error" as const,
-    },
-  ];
-  const before = await runGates(gates, root);
+  const limits = {
+    recipes: loadQueryRecipes(),
+    gates: [
+      {
+        name: "g",
+        sql: "SELECT name, file_path FROM symbols",
+        scope: "all" as const,
+        level: "error" as const,
+      },
+    ],
+  };
+  const before = await runGates(limits, root);
 
   const realOpen = dbModule.openReadonlyDb;
   let opened = 0;
@@ -50,7 +54,7 @@ it("reads gate rows and file hashes from one snapshot", async () => {
     return realOpen();
   });
   try {
-    const during = await runGates(gates, root);
+    const during = await runGates(limits, root);
     expect(during.gates[0]!.rows).toEqual(before.gates[0]!.rows);
     expect(opened).toBe(1);
   } finally {

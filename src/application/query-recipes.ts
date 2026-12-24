@@ -109,7 +109,7 @@ function resolveCurrentProjectRoot(): string | undefined {
   }
 }
 
-function loadRegistry(): LoadedRecipes {
+export function loadQueryRecipes(): LoadedRecipes {
   const root = resolveCurrentProjectRoot();
   const projectDir =
     root !== undefined ? resolveRecipesProjectDir(root) : undefined;
@@ -129,7 +129,7 @@ function loadRegistry(): LoadedRecipes {
 const reportedErrors = new Set<string>();
 
 function getRegistry(requestedId?: string): LoadedRecipe[] {
-  const { recipes, brokenProjectRecipes } = loadRegistry();
+  const { recipes, brokenProjectRecipes } = loadQueryRecipes();
   for (const [id, error] of brokenProjectRecipes) {
     const isAnswer = id === requestedId;
     if (isAnswer || reportedErrors.has(error)) continue;
@@ -144,7 +144,7 @@ function findRecipe(id: string): LoadedRecipe | undefined {
 }
 
 export function brokenRecipeError(id: string): string | undefined {
-  return loadRegistry().brokenProjectRecipes.get(id);
+  return loadQueryRecipes().brokenProjectRecipes.get(id);
 }
 
 export function _resetRecipesCacheForTests(): void {
@@ -255,17 +255,24 @@ export function getQueryRecipeActionsRendered(
   id: string,
   params: RecipeParamValues | undefined,
 ): RecipeAction[] | undefined {
-  const actions = getQueryRecipeActions(id);
+  const recipe = findRecipe(id);
+  return recipe === undefined ? undefined : renderRecipeActions(recipe, params);
+}
+
+export function renderRecipeActions(
+  { id, actions, params: declared }: LoadedRecipe,
+  params: RecipeParamValues | undefined,
+): RecipeAction[] | undefined {
   if (actions === undefined) return undefined;
   const resolved = resolveRecipeParams({
     recipeId: id,
-    declared: getQueryRecipeParams(id),
+    declared,
     provided: params,
   });
   if (!resolved.ok) return actions;
   return renderRecipeActionCommands(
     actions,
-    recipeParamValuesFromResolved(getQueryRecipeParams(id), resolved.values),
+    recipeParamValuesFromResolved(declared, resolved.values),
   );
 }
 

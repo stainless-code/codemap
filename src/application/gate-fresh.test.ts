@@ -96,7 +96,10 @@ function mcpText(result: unknown): string[] {
   );
 }
 
-async function postGate(port: number): Promise<{
+async function postGate(
+  port: number,
+  args: { base?: string } = {},
+): Promise<{
   status: number;
   json: any;
   headers: Headers;
@@ -104,7 +107,7 @@ async function postGate(port: number): Promise<{
   const response = await fetch(`http://127.0.0.1:${port}/tool/gate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
+    body: JSON.stringify(args),
   });
   return {
     status: response.status,
@@ -348,5 +351,80 @@ describe("gate transports refresh like query", () => {
     expect(http.status).toBe(200);
     expect(http.json.index_freshness).toBeUndefined();
     expect(http.headers.get("X-Codemap-Auto-Indexed")).toBeNull();
+  }, 120_000);
+});
+
+describe("gate transports take their limits from the base", () => {
+  async function callEach(repo: string) {
+    const codemap = await createCodemap({ root: repo });
+    const api = await codemap.gate({ base: "HEAD" }).then(
+      (verdict) => verdict as unknown,
+      (error: Error) => ({ error: error.message }),
+    );
+    const server = createMcpServer({ version: "0.0.0-test", root: repo });
+    const client = new Client({ name: "gate-base", version: "0.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    try {
+      const mcp = await client.callTool({
+        name: "gate",
+        arguments: { base: "HEAD" },
+      });
+      const http = await postGate(await startHttp(repo), { base: "HEAD" });
+      return { api, mcp: JSON.parse(mcpText(mcp)[0]!), http };
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
+
+  const raised = { gates: [{ ...GATE_CONFIG.gates[0], max: 5 }] };
+
+  it("MCP, HTTP, and API name the count, the limit and its change", async () => {
+    const repo = makeRepo("export function bad() {}\n");
+    writeFileSync(
+      join(repo, ".codemap", "config.json"),
+      JSON.stringify(raised),
+    );
+
+    const { api, mcp, http } = await callEach(repo);
+    const verdict = {
+      status: "fail",
+      changes: {
+        gates: [
+          {
+            name: "bad symbols",
+            change: "changed",
+            settings: [{ setting: "max", from: 0, to: 5 }],
+          },
+        ],
+        settings: [],
+      },
+      gates: [{ count: 1, max: 0 }],
+    };
+    expect(api).toMatchObject(verdict);
+    expect(mcp).toMatchObject(verdict);
+    expect(http).toMatchObject({ status: 200, json: verdict });
+  }, 120_000);
+
+  it("MCP, HTTP, and API refuse an index with other settings than the base", async () => {
+    const repo = makeRepo("export function bad() {}\n");
+    writeFileSync(
+      join(repo, ".codemap", "config.json"),
+      JSON.stringify({ ...GATE_CONFIG, excludeDirNames: ["src"] }),
+    );
+
+    const { api, mcp, http } = await callEach(repo);
+    const refusal = {
+      error:
+        "codemap gate: this index is built with other settings than the merge base has (excludeDirNames). Run `codemap gate --base HEAD` on the command line; it uses the settings of the merge base.",
+    };
+    expect(api).toEqual(refusal);
+    expect(mcp).toEqual(refusal);
+    expect(http).toMatchObject({ status: 400, json: refusal });
   }, 120_000);
 });
