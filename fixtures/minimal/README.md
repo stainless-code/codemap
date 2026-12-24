@@ -21,7 +21,7 @@ Stable tree exercising every codemap surface — used by `test:golden`, `test:ag
 | **`type_members`**                      | `ClientConfig`, `Transport`, `ProductCardProps`; homonym guard via `src/types/homonym-mammal.ts` (`Mammal` name collision)                                                                                                                              |
 | **`css_*`**                             | Variables, classes, keyframes, `@import`                                                                                                                                                                                                                |
 | **`test_suites`**                       | `src/__tests__/smoke.test.ts` — skip / only / todo / nested describe (vitest)                                                                                                                                                                           |
-| **`file_metrics` / complexity**         | `lib/complexity-fixture.ts` — `large-functions`, `high-cognitive-complexity`, `high-crap-score`, `catch_rethrows` heuristics                                                                                                                            |
+| **`file_metrics` / complexity**         | `lib/complexity-fixture.ts` — `large-functions`, `functions-by-cognitive-complexity`, `symbols-by-crap-score`, `catch_rethrows` heuristics                                                                                                              |
 | **`runtime_markers`**                   | `console.*`, `process.env` (`env.ts`), `throw` path in cache                                                                                                                                                                                            |
 | **`suppressions`**                      | `codemap-ignore-next-line` in `orphan.ts`                                                                                                                                                                                                               |
 | **`boundaries`**                        | `.codemap/config.json` — `ui-no-api` deny rule → `rule-violations` recipe                                                                                                                                                                               |
@@ -54,7 +54,7 @@ CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun run benchmark
 
 # Coverage ingest + killer recipes
 CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts ingest-coverage coverage/coverage-final.json
-CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts query --recipe untested-and-dead --json
+CODEMAP_ROOT="$(pwd)/fixtures/minimal" bun src/index.ts query --recipe exported-functions-without-callers --json
 ```
 
 **Editor / `tsc`:** run `bun install` here so `react` + `@types/react` resolve `react/jsx-runtime` for `.tsx` (`jsx: "react-jsx"` in `tsconfig.json`).

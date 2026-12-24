@@ -18,7 +18,7 @@ actions:
 
 Identifier uses with scope and write flags when surveying occurrences by name.
 
-Every identifier USE matching `name` — across the entire indexed codebase — with column-precise position, write flag, and enclosing scope. The substrate behind app-wide rename, dead-symbol detection, and "where is X used?" agent queries.
+Every identifier USE matching `name` — across the entire indexed codebase — with column-precise position, write flag, and enclosing scope. The substrate behind app-wide rename and "where is X used?" queries.
 
 ```bash
 codemap query --recipe find-references --params name=extractFileData

@@ -203,7 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           export CODEMAP_ROOT="$GITHUB_WORKSPACE/fixtures/minimal"
-          node dist/index.mjs query --json --recipe churn-complexity-hotspots
+          node dist/index.mjs query --json --recipe churn-complexity
 
   check-pack:
     name: 📦 Pack validation

@@ -33,11 +33,11 @@ describe("resolveBundledRecipesDir — published artifact path resolution", () =
   it("assigns every bundled recipe a catalog category", () => {
     const categories = [
       "Apply / migrate",
-      "CI / dead code / boundaries",
-      "Coverage & churn risk",
+      "CI & boundaries",
+      "Coverage & churn",
       "Graphs & types",
       "Index / ops",
-      "Smells & quality",
+      "Duplication, size & code shape",
       "Symbol & reference lookup",
     ];
     for (const recipe of listQueryRecipeCatalog()) {

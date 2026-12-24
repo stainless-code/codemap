@@ -23,11 +23,11 @@ async function indexFixtureMinimal() {
     .quiet();
 }
 
-describe("high-crap-score measured override", () => {
-  it("uses coverage_source measured when coverage row exists (ProductCard @ 100%)", async () => {
+describe("symbols-by-crap-score measured override", () => {
+  it("uses measured coverage when a coverage row exists (ProductCard @ 100%)", async () => {
     await indexFixtureMinimal();
     const result =
-      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
+      await $`bun src/index.ts query --recipe symbols-by-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(result.exitCode).toBe(0);
@@ -38,11 +38,10 @@ describe("high-crap-score measured override", () => {
         r.file_path === "src/components/shop/ProductCard.tsx",
     );
     expect(productCard).toBeDefined();
-    expect(productCard.coverage_source).toBe("measured");
-    expect(productCard.effective_coverage_pct).toBe(100);
+    expect(productCard.coverage_pct).toBe(100);
   });
 
-  it("measured 0% overrides graph estimated tier (labyrinth @ 85% without ingest)", async () => {
+  it("without ingest labyrinth is not listed; measured 0% lists it", async () => {
     await $`rm -f ${fixtureRoot}/.codemap/index.db ${fixtureRoot}/.codemap/index.db-shm ${fixtureRoot}/.codemap/index.db-wal`
       .cwd(REPO_ROOT)
       .quiet();
@@ -51,7 +50,7 @@ describe("high-crap-score measured override", () => {
       .quiet();
 
     const before =
-      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
+      await $`bun src/index.ts query --recipe symbols-by-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(before.exitCode).toBe(0);
@@ -61,9 +60,7 @@ describe("high-crap-score measured override", () => {
         r.name === "labyrinth" &&
         r.file_path === "src/lib/complexity-fixture.ts",
     );
-    expect(labBefore).toBeDefined();
-    expect(labBefore.coverage_source).toBe("estimated");
-    expect(labBefore.effective_coverage_pct).toBe(85);
+    expect(labBefore).toBeUndefined();
 
     const overlayPath = join(
       fixtureRoot,
@@ -89,7 +86,7 @@ describe("high-crap-score measured override", () => {
       .quiet();
 
     const after =
-      await $`bun src/index.ts query --recipe high-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
+      await $`bun src/index.ts query --recipe symbols-by-crap-score --json --params min_crap=1 --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(after.exitCode).toBe(0);
@@ -100,8 +97,7 @@ describe("high-crap-score measured override", () => {
         r.file_path === "src/lib/complexity-fixture.ts",
     );
     expect(labAfter).toBeDefined();
-    expect(labAfter.coverage_source).toBe("measured");
-    expect(labAfter.effective_coverage_pct).toBe(0);
+    expect(labAfter.coverage_pct).toBe(0);
 
     unlinkSync(overlayPath);
     await $`rm -f ${fixtureRoot}/.codemap/index.db ${fixtureRoot}/.codemap/index.db-shm ${fixtureRoot}/.codemap/index.db-wal`

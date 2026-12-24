@@ -79,13 +79,11 @@ function crapCoverage(root: string): Record<string, number> {
   const rows = JSON.parse(
     runCodemap(
       root,
-      ["query", "--recipe", "high-crap-score", "--json"],
+      ["query", "--recipe", "symbols-by-crap-score", "--json"],
       QUERY_LIMIT_MS,
     ),
-  ) as Array<{ file_path: string; effective_coverage_pct: number }>;
-  return Object.fromEntries(
-    rows.map((r) => [r.file_path, r.effective_coverage_pct]),
-  );
+  ) as Array<{ file_path: string; coverage_pct: number }>;
+  return Object.fromEntries(rows.map((r) => [r.file_path, r.coverage_pct]));
 }
 
 afterAll(() => {
@@ -121,12 +119,9 @@ describe("10 layers of 6 files, each importing the whole layer below", () => {
   );
 
   it(
-    "high-crap-score counts the bottom layer as reachable from the test",
+    "symbols-by-crap-score lists nothing without measured coverage",
     () => {
-      expect(crapCoverage(root)).toEqual({
-        "src/l0_0.ts": 40,
-        "src/alone.ts": 0,
-      });
+      expect(crapCoverage(root)).toEqual({});
     },
     TEST_LIMIT_MS,
   );
@@ -172,9 +167,9 @@ describe("12 files that all import each other", () => {
   );
 
   it(
-    "high-crap-score finishes",
+    "symbols-by-crap-score finishes and lists nothing without measured coverage",
     () => {
-      expect(crapCoverage(root)).toEqual({ "src/f11.ts": 40 });
+      expect(crapCoverage(root)).toEqual({});
     },
     TEST_LIMIT_MS,
   );
@@ -301,9 +296,9 @@ describe("a chain longer than 50 imports", () => {
   );
 
   it(
-    "high-crap-score stops at 50",
+    "symbols-by-crap-score lists nothing without measured coverage, whatever the chain",
     () => {
-      expect(crapCoverage(root)).toEqual({ "src/c50.ts": 40, "src/c51.ts": 0 });
+      expect(crapCoverage(root)).toEqual({});
     },
     TEST_LIMIT_MS,
   );

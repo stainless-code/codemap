@@ -9,8 +9,8 @@
     "churn_trend": "accelerating",
     "max_complexity": 19,
     "avg_complexity": 19,
-    "hotspot_score": 427.5,
-    "hotspot_score_normalized": 100
+    "churn_complexity_score": 427.5,
+    "churn_complexity_score_normalized": 100
   },
   {
     "file_path": "src/lib/complexity-fixture.ts",
@@ -22,8 +22,8 @@
     "churn_trend": "accelerating",
     "max_complexity": 5,
     "avg_complexity": 5,
-    "hotspot_score": 112.5,
-    "hotspot_score_normalized": 26.3
+    "churn_complexity_score": 112.5,
+    "churn_complexity_score_normalized": 26.3
   },
   {
     "file_path": "src/lib/complexity-fixture.ts",
@@ -35,8 +35,8 @@
     "churn_trend": "accelerating",
     "max_complexity": 2,
     "avg_complexity": 2,
-    "hotspot_score": 45,
-    "hotspot_score_normalized": 10.5
+    "churn_complexity_score": 45,
+    "churn_complexity_score_normalized": 10.5
   },
   {
     "file_path": "src/lib/complexity-fixture.ts",
@@ -48,8 +48,8 @@
     "churn_trend": "accelerating",
     "max_complexity": 2,
     "avg_complexity": 2,
-    "hotspot_score": 45,
-    "hotspot_score_normalized": 10.5
+    "churn_complexity_score": 45,
+    "churn_complexity_score_normalized": 10.5
   },
   {
     "file_path": "src/lib/complexity-fixture.ts",
@@ -61,8 +61,8 @@
     "churn_trend": "accelerating",
     "max_complexity": 1,
     "avg_complexity": 1,
-    "hotspot_score": 22.5,
-    "hotspot_score_normalized": 5.3
+    "churn_complexity_score": 22.5,
+    "churn_complexity_score_normalized": 5.3
   },
   {
     "file_path": "src/api/client.ts",
@@ -74,8 +74,8 @@
     "churn_trend": "cooling",
     "max_complexity": 2,
     "avg_complexity": 2,
-    "hotspot_score": 16,
-    "hotspot_score_normalized": 3.7
+    "churn_complexity_score": 16,
+    "churn_complexity_score_normalized": 3.7
   },
   {
     "file_path": "src/lib/cache.ts",
@@ -87,8 +87,8 @@
     "churn_trend": "stable",
     "max_complexity": 3,
     "avg_complexity": 3,
-    "hotspot_score": 12.6,
-    "hotspot_score_normalized": 2.9
+    "churn_complexity_score": 12.6,
+    "churn_complexity_score_normalized": 2.9
   },
   {
     "file_path": "src/lib/cache.ts",
@@ -100,8 +100,8 @@
     "churn_trend": "stable",
     "max_complexity": 3,
     "avg_complexity": 3,
-    "hotspot_score": 12.6,
-    "hotspot_score_normalized": 2.9
+    "churn_complexity_score": 12.6,
+    "churn_complexity_score_normalized": 2.9
   },
   {
     "file_path": "src/api/client.ts",
@@ -113,8 +113,8 @@
     "churn_trend": "cooling",
     "max_complexity": 1,
     "avg_complexity": 1,
-    "hotspot_score": 8,
-    "hotspot_score_normalized": 1.9
+    "churn_complexity_score": 8,
+    "churn_complexity_score_normalized": 1.9
   },
   {
     "file_path": "src/api/client.ts",
@@ -126,7 +126,7 @@
     "churn_trend": "cooling",
     "max_complexity": 1,
     "avg_complexity": 1,
-    "hotspot_score": 8,
-    "hotspot_score_normalized": 1.9
+    "churn_complexity_score": 8,
+    "churn_complexity_score_normalized": 1.9
   }
 ]

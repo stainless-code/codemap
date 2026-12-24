@@ -2,8 +2,8 @@
 anchor: global
 category: Symbol & reference lookup
 actions:
-  - type: review-test-coverage
-    description: "Test-file roll-up: describes / tests / skipped / .only / todos per file with detected framework. Cross-reference against coverage for files-without-tests audits."
+  - type: inspect-test-files
+    description: "Per test file: describes, tests, skipped, `.only` marks and todos, with the detected framework."
 ---
 
 Test counts and frameworks per file when reviewing test suite distribution.

@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Duplication, size & code shape
 params:
   - name: min_score
     type: number
@@ -12,23 +12,28 @@ params:
     required: false
     default: 0
     description: Minimum nesting depth (default 0)
+  - name: row_limit
+    type: number
+    required: false
+    default: 50
+    description: Maximum rows to return (default 50; -1 for all)
 actions:
-  - type: review-cognitive-complexity
+  - type: inspect-cognitive-complexity
     auto_fixable: false
-    description: "Function-shaped symbols with cognitive complexity ≥ min_score — nesting-heavy control flow ranked above flat branch chains. Prefer early returns and extracted helpers."
+    description: "Function-shaped symbols restricted by `min_score` and `min_nesting`, ranked by cognitive complexity, then complexity."
 ---
 
-Functions above a cognitive complexity threshold when prioritizing hard-to-follow control flow.
+Function-shaped symbols ordered by cognitive score, highest first, restricted by `min_score` and `min_nesting`, up to `row_limit` (default 50).
 
 Functions with **cognitive complexity** ≥ `min_score` (default **15**, Sonar rule threshold) and `nesting_depth` ≥ `min_nesting` (default **0**). Covers functions, named arrow/const functions, and class and object methods. Class fields such as `onClick = () => {}` have no score.
 
 ```bash
-codemap query --recipe high-cognitive-complexity
-codemap query --recipe high-cognitive-complexity --params min_score=20
-codemap query --recipe high-cognitive-complexity --params min_score=0,min_nesting=4
+codemap query --recipe functions-by-cognitive-complexity
+codemap query --recipe functions-by-cognitive-complexity --params min_score=20
+codemap query --recipe functions-by-cognitive-complexity --params min_score=0,min_nesting=4
 ```
 
-The last one lists up to 50 functions nested 4 levels or deeper, whatever their score.
+The last one lists functions nested 4 levels or deeper, whatever their score, up to `row_limit` (default 50).
 
 ## Cognitive complexity
 

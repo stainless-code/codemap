@@ -28,7 +28,7 @@ describe("isOutcomeAlias", () => {
   });
 
   it("returns false for the wrapped recipe ids and other tokens", () => {
-    expect(isOutcomeAlias("untested-and-dead")).toBe(false);
+    expect(isOutcomeAlias("deprecated-symbols")).toBe(false);
     expect(isOutcomeAlias("query")).toBe(false);
     expect(isOutcomeAlias("audit")).toBe(false);
     expect(isOutcomeAlias("")).toBe(false);
@@ -37,15 +37,13 @@ describe("isOutcomeAlias", () => {
 
 describe("resolveOutcomeAlias", () => {
   it("rewrites a bare alias to query --recipe <id>", () => {
-    expect(resolveOutcomeAlias(["dead-code"])).toEqual([
+    expect(resolveOutcomeAlias(["exported-functions-without-callers"])).toEqual(
+      ["query", "--recipe", "exported-functions-without-callers"],
+    );
+    expect(resolveOutcomeAlias(["exports-by-coverage"])).toEqual([
       "query",
       "--recipe",
-      "untested-and-dead",
-    ]);
-    expect(resolveOutcomeAlias(["coverage-gaps"])).toEqual([
-      "query",
-      "--recipe",
-      "worst-covered-exports",
+      "exports-by-coverage",
     ]);
   });
 

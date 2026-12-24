@@ -557,7 +557,10 @@ describe("MCP server — query_recipe tool", () => {
         blocks[0]!.slice("@codemap/actions\n".length),
       ) as Array<{ type: string }>;
       expect(actions.map((a) => a.type)).toEqual(
-        expect.arrayContaining(["flag-caller", "apply-migrate-deprecated"]),
+        expect.arrayContaining([
+          "inspect-deprecated-uses",
+          "apply-migrate-deprecated",
+        ]),
       );
     } finally {
       await server.close();
@@ -1389,7 +1392,10 @@ describe("MCP server — query baseline compare", () => {
       expect(json.added[0]).toHaveProperty("name", "oldFn");
       expect(json.added[0]).not.toHaveProperty("actions");
       expect(json.actions?.map((a) => a.type)).toEqual(
-        expect.arrayContaining(["flag-caller", "apply-migrate-deprecated"]),
+        expect.arrayContaining([
+          "inspect-deprecated-uses",
+          "apply-migrate-deprecated",
+        ]),
       );
     } finally {
       await server.close();

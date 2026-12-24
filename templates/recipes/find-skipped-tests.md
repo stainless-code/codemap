@@ -1,9 +1,9 @@
 ---
 anchor: global
-category: Smells & quality
+category: Duplication, size & code shape
 actions:
-  - type: review-test-status
-    description: "`only` is a red flag (it can stop the other tests from running). `skipped` and `todo` are tests that don't run. `conditional` runs or not, depending on the condition."
+  - type: inspect-test-status
+    description: "Test declarations that do not always run, by `status`: `only` (focused), `skipped`, `todo`, or `conditional` on the surrounding code."
 ---
 
 Skipped, focused, and todo test declarations when checking which tests will run.
@@ -21,12 +21,10 @@ The modifier can sit anywhere in the chain (`test.describe.skip`, `it.concurrent
 codemap query --recipe find-skipped-tests
 ```
 
-**`.only` is the alarm bell** — a single `it.only` left in a committed test silently disables every other test in its file. Filter for it specifically:
+`.only` focuses one test; the other tests in the file do not run. Filter for it specifically:
 
 ```sql
 SELECT * FROM test_suites WHERE is_only = 1;
 ```
 
 Not listed: a skip that a test makes while it runs, such as Playwright's `test.skip(condition, reason)` inside the test body, and the tests inside a skipped `describe` (the `describe` itself is listed).
-
-`skipped` and `todo` are usually intentional but accumulate as tech debt. Pair with git blame to find old skips that may be ready to revisit.

@@ -7,7 +7,8 @@ filtered AS (
   CROSS JOIN params p
   WHERE s.body_hash IS NOT NULL
     AND (p.path_prefix = '' OR s.file_path LIKE p.path_prefix || '%')
-    AND COALESCE(s.body_line_count, 0) >= p.min_body_lines
+    AND s.body_line_count IS NOT NULL
+    AND s.body_line_count >= p.min_body_lines
     AND (p.include_tests OR s.file_path NOT IN (SELECT path FROM test_files))
 ),
 grouped AS (

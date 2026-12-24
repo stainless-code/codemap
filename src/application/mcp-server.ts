@@ -33,7 +33,11 @@ import {
 } from "./mcp-tool-allowlist";
 import type { McpToolName } from "./mcp-tool-allowlist";
 import { withToolAnnotations } from "./mcp-tool-annotations";
-import { buildRecipeScope, listQueryRecipeCatalog } from "./query-recipes";
+import {
+  buildRecipeScope,
+  listQueryRecipeCatalog,
+  unknownRecipeRenameHint,
+} from "./query-recipes";
 import {
   decodeEscapes,
   readResource,
@@ -392,7 +396,7 @@ function registerIngestCoverageTool(server: McpServer, opts: ServerOpts): void {
     "ingest_coverage",
     withToolAnnotations("ingest_coverage", {
       description:
-        "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`worst-covered-exports`, `files-by-coverage`, `untested-and-dead`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
+        "Ingest a coverage artifact (Istanbul JSON, LCOV, or NODE_V8_COVERAGE directory with `runtime: true`) into the index `coverage` table. Same JSON envelope as `codemap ingest-coverage --json`. Enables coverage-aware recipes (`exports-by-coverage`, `files-by-coverage`, `exported-functions-without-callers`). Args: `path` (required, must resolve inside the project root), `runtime` (optional).",
       inputSchema: ingestCoverageArgsSchema,
     }),
     async (args) =>
@@ -409,7 +413,7 @@ function registerIngestChurnTool(server: McpServer, opts: ServerOpts): void {
     "ingest_churn",
     withToolAnnotations("ingest_churn", {
       description:
-        "Import precomputed git churn metrics into `file_churn` for non-git repos or CI fixtures. Same JSON envelope as `codemap ingest-churn` (no `--json` flag on MCP — payload is always JSON). Requires a prior index. Rows are preserved as manual churn and fill only paths no derived source covers (a Git/config row is never overridden); re-ingesting updates manual values immediately, and `shadowed` reports preserved rows a derived row currently covers. Rows for paths the index does not list are kept and apply once the path is indexed, and `dropped_paths` reports payload rows path normalization discarded. Enables `churn-complexity-hotspots`. Args: `path` (required, must resolve inside the project root).",
+        "Import precomputed git churn metrics into `file_churn` for non-git repos or CI fixtures. Same JSON envelope as `codemap ingest-churn` (no `--json` flag on MCP — payload is always JSON). Requires a prior index. Rows are preserved as manual churn and fill only paths no derived source covers (a Git/config row is never overridden); re-ingesting updates manual values immediately, and `shadowed` reports preserved rows a derived row currently covers. Rows for paths the index does not list are kept and apply once the path is indexed, and `dropped_paths` reports payload rows path normalization discarded. Enables `churn-complexity`. Args: `path` (required, must resolve inside the project root).",
       inputSchema: ingestChurnArgsSchema,
     }),
     async (args) =>
@@ -625,7 +629,7 @@ function registerResources(server: McpServer): void {
       const payload = readResource(`codemap://recipes/${id}`);
       if (payload === undefined) {
         throw new Error(
-          `codemap: unknown recipe "${id}". Read codemap://recipes for the catalog.`,
+          `codemap: unknown recipe "${id}".${unknownRecipeRenameHint(id)} Read codemap://recipes for the catalog.`,
         );
       }
       return {

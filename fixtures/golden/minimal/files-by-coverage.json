@@ -18,6 +18,12 @@
     "coverage_pct": 50
   },
   {
+    "file_path": "src/lib/complexity-fixture.ts",
+    "hit_statements": 4,
+    "total_statements": 7,
+    "coverage_pct": 57.14
+  },
+  {
     "file_path": "src/components/shop/ShopButton.tsx",
     "hit_statements": 2,
     "total_statements": 3,

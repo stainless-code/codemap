@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI / dead code / boundaries
+category: CI & boundaries
 params:
   - name: path_prefix
     type: string
@@ -13,35 +13,29 @@ params:
     default: 100
     description: Maximum rows to return (default 100; -1 for all)
 actions:
-  - type: review-for-deletion
+  - type: inspect-use-evidence
     auto_fixable: false
-    description: "Exported function without callers and without measured coverage. Check `confidence` first: `high` = measured 0% coverage, `medium` = no coverage data (run `codemap ingest-coverage`), `low` = a framework loads the file."
+    description: "Exported function with no found callers or bound reads, and no measured coverage above zero. `coverage_pct` is the measured value, or null when coverage was not measured for the function; `is_entry_file` = 1 when a framework loads the file by its place."
 ---
 
-Exported functions with no named callers and absent or zero coverage when investigating dead-code candidates.
+Exported functions with no found callers or bound reads, and no measured coverage above zero, highest coverage evidence first.
 
 Combines two evidence axes:
 
 1. **Structural**: The exported function has no matching AST call or bound value or JSX read. Calls match by resolved symbol ID or by callee spelling; a call of a library's function or a test framework's global (`calls.callee_resolution_kind = 'library'`) doesn't count by its spelling. Functions without a body, such as `declare function`, are left out.
-2. **Runtime**: no `coverage` row OR `coverage_pct = 0` (treats both as "untested" via `COALESCE(c.coverage_pct, 0) = 0`).
+2. **Runtime**: no `coverage` row OR `coverage_pct = 0`. The row's `coverage_pct` is null when no coverage was measured for the function, and `0` only when measured coverage is 0 — the two are not shown as the same value.
 
 Functions that a lazy import (`import("./module")`) can load are left out, also through a barrel.
 
-| `confidence` | When                                                                                      |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| `high`       | Coverage data says that the function never ran                                            |
-| `medium`     | There is no coverage data for the function                                                |
-| `low`        | The file is an entry file of a framework (`is_entry_file` = 1), so nothing has to call it |
-
-The surest rows come first. Without coverage data no row is `high`: run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner).
+Rows are ordered by their coverage evidence: measured `coverage_pct = 0` first, then no measured coverage (`coverage_pct` null), then entry files (`is_entry_file` = 1). Without coverage data nothing is measured 0: run `codemap ingest-coverage <coverage-final.json|lcov.info>` (Istanbul or LCOV from any test runner) to load it, and the answer's warning says when no coverage is loaded at all.
 
 If the list is cut at `row_limit`, a message names the total. Another message says that the list is unsafe when imports of the project's own packages can't be followed to their source, for example before an install (type-only imports aside): code that only these imports use can then be listed too. It also says so when the project has `.vue`, `.svelte`, `.astro` or `.mdx` files whose imports are not read. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`.
 
 Exports that a file sets with `module.exports` or `exports.name` are not known. If the project has such files, a message names them. A gate on this recipe fails when they outnumber the files with ES exports.
 
 ```bash
-codemap query --recipe untested-and-dead
-codemap query --recipe untested-and-dead --params path_prefix=apps/web/,row_limit=200
+codemap query --recipe exported-functions-without-callers
+codemap query --recipe exported-functions-without-callers --params path_prefix=apps/web/,row_limit=200
 ```
 
 ## Entry files

@@ -120,7 +120,7 @@ describe("codemap recipes", () => {
     const result = runCli("recipes");
     expect(result.exitCode).toBe(0);
     expect(result.out).toContain("Graphs & types\n");
-    expect(result.out).toMatch(/fan-in +Files ranked by dependent count/);
+    expect(result.out).toMatch(/fan-in +Files ordered by importer count/);
     expect(result.out).toMatch(
       /Project recipes\n +team-audit +Audit team naming rules\./,
     );
@@ -168,7 +168,7 @@ describe("codemap recipes", () => {
       expect(result.exitCode).toBe(1);
       expect(result.err).toContain("Did you mean `fan-out`");
       expect(result.err).toContain("codemap recipes <term>");
-      expect(result.err).not.toContain("worst-covered-exports");
+      expect(result.err).not.toContain("exports-by-coverage");
     }
   });
   it("shows the planner anchor in text and JSON for bundled recipes", () => {
@@ -176,7 +176,7 @@ describe("codemap recipes", () => {
     expect(text.exitCode).toBe(0);
     expect(text.out).toMatch(/find-references +[^\n]*\(anchor: symbol\)/);
     expect(text.out).toMatch(/duplicates +[^\n]*\(anchor: global\)/);
-    expect(text.out).toMatch(/stale-imports +[^\n]*\(anchor: file\)/);
+    expect(text.out).toMatch(/unused-imports +[^\n]*\(anchor: file\)/);
 
     const json = JSON.parse(runCli("recipes", "FIND-CALL-SITES", "--json").out);
     expect(json).toEqual([

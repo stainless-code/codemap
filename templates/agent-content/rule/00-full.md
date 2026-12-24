@@ -22,11 +22,11 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Evidence columns:** Some recipe rows (e.g. `rule-violations`, `unimported-exports`) add **`reason`** and **`evidence_json`** — factual detection path for agents, not pass/fail verdicts (`unimported-exports` includes `unresolved_import_blind_spot` when unresolved imports name the export).
 
-**Coverage columns:** `high-crap-score` rows add **`coverage_source`** (`measured` \| `estimated`) and **`effective_coverage_pct`** — measured when `ingest-coverage` has a symbol row; else graph tiers 85/40/0% from test reachability (heuristic, not execution).
+**Coverage columns:** `symbols-by-crap-score` rows add **`coverage_pct`** (measured only) and **`crap_score`** — both from ingested coverage; without a coverage row the symbol is not listed, never shown as 0%.
 
-**Churn / hotspot columns:** `churn-complexity-hotspots` rows add **`hotspot_score`**, **`hotspot_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`hotspots`** → `fan-in`. Non-git: `ingest_churn` / `ingest-churn` / `churn.file`.
+**Churn columns:** `churn-complexity` rows add **`churn_complexity_score`** (`weighted_commits × complexity`), **`churn_complexity_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`most-imported`** → `fan-in`. Non-git: `ingest_churn` / `ingest-churn` / `churn.file`.
 
-**Confidence columns:** `untested-and-dead` rows add **`confidence`** — `high` = ingested coverage says 0%, `medium` = no coverage data, `low` = entry file of a framework. Both dead-code recipes add a message when the list is cut or unsafe (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`). Read both before deletion.
+**No-caller columns:** `exported-functions-without-callers` rows carry **`coverage_pct`** (measured, or null when not measured) and **`is_entry_file`**. Both no-caller/no-importer recipes add a message when the list is cut or unsafe (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
 **Audit attribution:** `codemap audit --base <ref>` (and MCP/HTTP `audit` with `base`) tags each `added` row with **`attribution: introduced | inherited`** — branch-new vs pre-existing at merge base. Filter actionable PR deltas with `jq '.deltas.deprecated.added[] | select(.attribution == "introduced")'`.
 
@@ -53,30 +53,30 @@ If the question matches any of these, use the index instead of grepping:
 | "What fields does interface/type X have?"                    | `type_members`                                                                                                                                                           |
 | "What does X extend / implement?" / type hierarchy           | `type_heritage` / `--recipe type-ancestors` / `--recipe type-descendants`                                                                                                |
 | "Is X deprecated?" / "What's `@beta` / `@internal`?"         | `symbols.doc_comment` / `symbols.visibility`                                                                                                                             |
-| "Leftover `console.log` calls"                               | `--recipe find-leftover-console` (or `runtime_markers`)                                                                                                                  |
+| "Leftover `console.log` calls"                               | `--recipe find-console-calls` (or `runtime_markers`)                                                                                                                     |
 | "What `process.env.X` vars does this app read?"              | `--recipe env-var-audit`                                                                                                                                                 |
 | "Find `.skip` / `.only` / `.todo` tests"                     | `--recipe find-skipped-tests`                                                                                                                                            |
 | "Tests per file (counts + framework)"                        | `--recipe tests-by-file`                                                                                                                                                 |
 | "Are there import cycles?" / "Files in cycles"               | `--recipe circular-imports` / `module_cycles`                                                                                                                            |
 | "Where is X really defined behind the barrel files?"         | `--recipe find-export-sites` (`to_file` / `to_name`) / `re_export_chains`                                                                                                |
-| "Functions over 50 lines / deeply nested"                    | `--recipe large-functions` / `high-cognitive-complexity --params min_score=0,min_nesting=4`                                                                              |
+| "Functions over 50 lines / deeply nested"                    | `--recipe large-functions` / `functions-by-cognitive-complexity --params min_score=0,min_nesting=4`                                                                      |
 | "What's the cyclomatic / cognitive complexity of X?"         | `symbols.complexity` / `symbols.cognitive_complexity` (per function; class methods included)                                                                             |
 | "What's the nesting depth of X?"                             | `symbols.nesting_depth`                                                                                                                                                  |
 | "Is symbol X tested?" / "What's the coverage of file Y?"     | `coverage` (after `codemap ingest-coverage`)                                                                                                                             |
-| "What's structurally dead AND untested?"                     | `--recipe untested-and-dead`                                                                                                                                             |
-| "Worst-covered exported functions"                           | `--recipe worst-covered-exports`                                                                                                                                         |
+| "Which exported functions have no found callers?"            | `--recipe exported-functions-without-callers` (`coverage_pct` null when not measured)                                                                                    |
+| "Exported functions by measured coverage"                    | `--recipe exports-by-coverage` (lowest measured first; null when not measured)                                                                                           |
 | "What does this package or file export?"                     | `--recipe public-api --params entry=<file or package>`                                                                                                                   |
 | "Which libraries are used, and which names of one?"          | `--recipe package-usage` (`--params package=zod`)                                                                                                                        |
 | "Who imports this file, and which names?"                    | `--recipe importers-of-file --params target=<file>`                                                                                                                      |
 | "Where else is the code of this file?"                       | `--recipe copies-of-file --params target=<file>` (needs `codemap --with-clones` once)                                                                                    |
 | "Which exports has nobody imported?"                         | `--recipe unimported-exports`                                                                                                                                            |
 | "Which deprecated things are still used, and where?"         | `--recipe deprecated-symbols` (`--params places=true` for every use)                                                                                                     |
-| "What's risky to refactor right now?"                        | `--recipe fan-in --params without_barrels=true` (low `coverage_pct` is riskier)                                                                                          |
-| "What's high-complexity AND undertested?"                    | `--recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (estimated without `ingest-coverage`)                                                   |
-| "Complex + undertested without coverage ingest?"             | `--recipe high-crap-score` (graph-estimated tiers; `coverage_source: estimated`; gives an order only)                                                                    |
-| "What's cognitively complex (nesting-heavy)?"                | `--recipe high-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                                        |
-| "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; triage with `snippet` before refactor)                                                                            |
-| "What files churn often AND are complex?"                    | `--recipe churn-complexity-hotspots` (or `--params by_symbol=true`; non-git: `ingest_churn` / `ingest-churn` / `churn.file`; alias `hotspots` → `fan-in`)                |
+| "Which files have the most importers?"                       | `--recipe fan-in --params without_barrels=true` (with measured `coverage_pct`, null when not measured)                                                                   |
+| "Symbols by CRAP score (complexity × measured coverage)"     | `--recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50` (needs `ingest-coverage`; unmeasured symbols are not listed)                      |
+| "Symbols by CRAP score"                                      | `--recipe symbols-by-crap-score` (measured coverage only; empty with a warning when no coverage is loaded)                                                               |
+| "What's cognitively complex (nesting-heavy)?"                | `--recipe functions-by-cognitive-complexity` (default `min_score=15`; `--params min_score=20` to tighten)                                                                |
+| "Structurally duplicate function bodies?"                    | `--recipe duplicates` (rename-insensitive `body_hash`; open a body with `snippet`)                                                                                       |
+| "What files churn often AND are complex?"                    | `--recipe churn-complexity` (or `--params by_symbol=true`; non-git: `ingest_churn` / `ingest-churn` / `churn.file`; alias `most-imported` → `fan-in`)                    |
 
 ## Quick reference queries
 
@@ -95,7 +95,7 @@ If the question matches any of these, use the index instead of grepping:
 | TODOs in a file                    | `SELECT line_number, content FROM markers WHERE file_path LIKE '%...' AND kind = 'TODO'`                                                                                           |
 | Deprecated symbols                 | `SELECT name, kind, file_path FROM symbols WHERE doc_comment LIKE '%@deprecated%'`                                                                                                 |
 | Symbol coverage                    | `SELECT name, hit_statements, total_statements, coverage_pct FROM coverage WHERE file_path = '...'`                                                                                |
-| Untested + dead exports            | `codemap query --json --recipe untested-and-dead`                                                                                                                                  |
+| Untested + dead exports            | `codemap query --json --recipe exported-functions-without-callers`                                                                                                                 |
 
 ## When Grep / Read IS appropriate
 

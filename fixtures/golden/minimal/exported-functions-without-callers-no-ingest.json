@@ -3,192 +3,168 @@
     "name": "legacyClient",
     "file_path": "src/api/client.ts",
     "line_start": 46,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "unusedCallFixture",
     "file_path": "src/bench/call-attribution/exports.tsx",
     "line_start": 9,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "summariseOrders",
     "file_path": "src/bench/clone-block-a.ts",
     "line_start": 16,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "summariseOrdersWithAudit",
     "file_path": "src/bench/clone-block-b.ts",
     "line_start": 7,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "clampPercent",
     "file_path": "src/bench/clone-under-threshold.ts",
     "line_start": 5,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "describePercent",
     "file_path": "src/bench/clone-under-threshold.ts",
     "line_start": 10,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "duplicateAlpha",
     "file_path": "src/bench/duplicate-body-a.ts",
     "line_start": 1,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "duplicateBeta",
     "file_path": "src/bench/duplicate-body-b.ts",
     "line_start": 1,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "useHelperA",
     "file_path": "src/bench/homonym-consumer-a.ts",
     "line_start": 3,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "useHelperB",
     "file_path": "src/bench/homonym-consumer-b.ts",
     "line_start": 3,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "MemberHost",
     "file_path": "src/bench/jsx-member-gap.tsx",
     "line_start": 3,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "PageShell",
     "file_path": "src/bench/jsx-synthesis/PageShell.tsx",
     "line_start": 3,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "UiPanel",
     "file_path": "src/bench/jsx-ui-namespace.ts",
     "line_start": 1,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "dropMe",
     "file_path": "src/bench/stale-multi-helpers.ts",
     "line_start": 5,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "FormatPrice",
     "file_path": "src/components/shop/ShopButton.tsx",
     "line_start": 4,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "prefetch",
     "file_path": "src/consumer.ts",
     "line_start": 15,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "run",
     "file_path": "src/consumer.ts",
     "line_start": 22,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "catchInnerArrowRethrow",
     "file_path": "src/lib/complexity-fixture.ts",
     "line_start": 86,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "catchDirectRethrow",
     "file_path": "src/lib/complexity-fixture.ts",
     "line_start": 98,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "ignoredExport",
     "file_path": "src/orphan.ts",
     "line_start": 2,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "orphanHelper",
     "file_path": "src/orphan.ts",
     "line_start": 7,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "_epochSeconds",
     "file_path": "src/utils/date.ts",
     "line_start": 12,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "nanoseconds",
     "file_path": "src/utils/date.ts",
     "line_start": 19,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   },
   {
     "name": "_hiResEpoch",
     "file_path": "src/utils/date.ts",
     "line_start": 26,
-    "coverage_pct": 0,
-    "confidence": "medium",
+    "coverage_pct": null,
     "is_entry_file": 0
   }
 ]

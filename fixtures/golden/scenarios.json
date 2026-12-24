@@ -357,14 +357,14 @@
       "recipe": "large-functions"
     },
     {
-      "id": "high-cognitive-complexity",
+      "id": "functions-by-cognitive-complexity",
       "prompt": "Functions with cognitive complexity >= default threshold (15).",
-      "recipe": "high-cognitive-complexity"
+      "recipe": "functions-by-cognitive-complexity"
     },
     {
-      "id": "high-cognitive-complexity-min-nesting",
+      "id": "functions-by-cognitive-complexity-min-nesting",
       "prompt": "Every function nested 4 levels or deeper, whatever its cognitive score.",
-      "recipe": "high-cognitive-complexity",
+      "recipe": "functions-by-cognitive-complexity",
       "params": { "min_score": 0, "min_nesting": 4 }
     },
     {
@@ -402,31 +402,31 @@
       "recipe": "clones"
     },
     {
-      "id": "clone-hotspots",
+      "id": "files-by-duplicated-tokens",
       "prompt": "Which files carry the most duplicated code tokens?",
-      "recipe": "clone-hotspots"
+      "recipe": "files-by-duplicated-tokens"
     },
     {
-      "id": "churn-complexity-hotspots",
-      "prompt": "Files ranked by git churn × cyclomatic complexity (hotspot_score).",
-      "recipe": "churn-complexity-hotspots",
+      "id": "churn-complexity",
+      "prompt": "Files ranked by git churn × cyclomatic complexity (churn_complexity_score).",
+      "recipe": "churn-complexity",
       "preSetup": [
         { "kind": "seed-file-churn", "path": "file-churn-seed.json" }
       ]
     },
     {
-      "id": "churn-complexity-hotspots-by-symbol",
+      "id": "churn-complexity-by-symbol",
       "prompt": "Symbols ranked by file churn × per-symbol complexity.",
-      "recipe": "churn-complexity-hotspots",
+      "recipe": "churn-complexity",
       "params": { "by_symbol": true, "row_limit": 10 },
       "preSetup": [
         { "kind": "seed-file-churn", "path": "file-churn-seed.json" }
       ]
     },
     {
-      "id": "churn-complexity-hotspots-path-prefix",
-      "prompt": "Churn hotspots scoped to src/lib/ via path_prefix.",
-      "recipe": "churn-complexity-hotspots",
+      "id": "churn-complexity-path-prefix",
+      "prompt": "Churn × complexity scoped to src/lib/ via path_prefix.",
+      "recipe": "churn-complexity",
       "params": { "path_prefix": "src/lib/" },
       "preSetup": [
         { "kind": "seed-file-churn", "path": "file-churn-seed.json" }
@@ -464,9 +464,9 @@
       "params": { "type_text": "ClientConfig" }
     },
     {
-      "id": "find-leftover-console",
+      "id": "find-console-calls",
       "prompt": "Every console.* call site.",
-      "recipe": "find-leftover-console"
+      "recipe": "find-console-calls"
     },
     {
       "id": "env-var-audit",
@@ -510,19 +510,19 @@
       "sql": "SELECT c.caller_name, c.caller_scope, c.callee_name, s.name AS resolved_name, c.callee_resolution_kind, COALESCE(c.provenance, 'ast') AS provenance FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id WHERE c.file_path = 'src/bench/call-attribution/usage.tsx' ORDER BY c.line_start, c.column_start"
     },
     {
-      "id": "untested-and-dead",
-      "prompt": "Exported functions with no callers AND zero coverage (the killer recipe)",
-      "recipe": "untested-and-dead"
+      "id": "exported-functions-without-callers",
+      "prompt": "Exported functions with no found callers and no measured coverage above zero",
+      "recipe": "exported-functions-without-callers"
     },
     {
-      "id": "untested-and-dead-no-ingest",
-      "prompt": "Static dead exports — all confidence medium when coverage table empty",
-      "recipe": "untested-and-dead",
+      "id": "exported-functions-without-callers-no-ingest",
+      "prompt": "Exported functions with no found callers — coverage_pct null on every row when coverage table empty",
+      "recipe": "exported-functions-without-callers",
       "preSetup": [{ "kind": "clear-coverage" }],
       "match": {
         "kind": "everyRowFieldEquals",
-        "field": "confidence",
-        "value": "medium"
+        "field": "coverage_pct",
+        "value": null
       }
     },
     {
@@ -531,9 +531,9 @@
       "recipe": "files-by-coverage"
     },
     {
-      "id": "worst-covered-exports",
-      "prompt": "Top 20 worst-covered exported functions",
-      "recipe": "worst-covered-exports"
+      "id": "exports-by-coverage",
+      "prompt": "Exported functions ordered by measured coverage, lowest first",
+      "recipe": "exports-by-coverage"
     },
     {
       "id": "rule-violations-boundary",
@@ -567,15 +567,15 @@
       "recipe": "fan-out"
     },
     {
-      "id": "high-crap-score",
-      "prompt": "High CRAP score with graph-estimated coverage tiers (min_crap=15)",
-      "recipe": "high-crap-score",
+      "id": "symbols-by-crap-score",
+      "prompt": "Symbols by CRAP score over measured coverage (min_crap=15)",
+      "recipe": "symbols-by-crap-score",
       "params": { "min_crap": 15 }
     },
     {
-      "id": "high-crap-score-complex-untested",
+      "id": "symbols-by-crap-score-complex-untested",
       "prompt": "Cyclomatic complexity >= 5 and coverage at most 50 %, whatever the score.",
-      "recipe": "high-crap-score",
+      "recipe": "symbols-by-crap-score",
       "params": { "min_crap": 0, "min_complexity": 5, "max_coverage": 50 }
     },
     {
@@ -719,17 +719,17 @@
       }
     },
     {
-      "id": "stale-imports",
+      "id": "unused-imports",
       "prompt": "Unused sole-specifier import lines (import_specifiers vs references)",
-      "recipe": "stale-imports",
+      "recipe": "unused-imports",
       "params": {
         "in_file": "src/components/shop/ProductCard"
       }
     },
     {
-      "id": "stale-imports-multi-specifier",
+      "id": "unused-imports-multi-specifier",
       "prompt": "Strip one unused name from a multi-specifier import line",
-      "recipe": "stale-imports",
+      "recipe": "unused-imports",
       "params": {
         "in_file": "src/bench/stale-multi-import"
       }

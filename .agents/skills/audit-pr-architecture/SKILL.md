@@ -10,7 +10,7 @@ Mid-flight or post-merge structural review of a PR against the repo's own archit
 This skill exists because:
 
 - Lightweight STOP signals (new top-level src/ folder, new shared util with 3+ consumers, folder past ~15 files without `index.ts`, files moved across module boundaries) miss **content-driven** smells (twin wrappers, incomplete lifts, dead leftovers from a move) that show up only after the PR has been opened.
-- The audit recipe (codemap reindex → boundary queries → dead-code / complexity recipes → cross-check rules → write findings) is reusable but lived nowhere before this skill — every audit was rebuilding it from scratch.
+- The audit recipe (codemap reindex → boundary queries → no-caller / complexity recipes → cross-check rules → write findings) is reusable but lived nowhere before this skill — every audit was rebuilding it from scratch.
 
 ## When to fire
 
@@ -94,11 +94,11 @@ Use codemap's own queries — same substrate for boundary checks, dead code, com
 
 ```bash
 bun src/index.ts audit --base origin/main --json   # delta vs base ref
-bun src/index.ts query --json --recipe untested-and-dead
+bun src/index.ts query --json --recipe exported-functions-without-callers
 bun src/index.ts query --json --recipe unimported-exports
 bun src/index.ts query --json --recipe duplicates
 # complex + undertested: without ingested coverage the values are estimates
-bun src/index.ts query --json --recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50
+bun src/index.ts query --json --recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50
 ```
 
 Apply these verdicts to results:
@@ -107,8 +107,8 @@ Apply these verdicts to results:
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | Function size ≥60 LoC (`line_end - line_start` on `symbols`) in a wrapper / orchestrator | **Wrapper doing orchestration**, not adapter wiring.     |
 | `unimported-exports` row added by the PR                                                 | **Public-surface bloat** — drop the `export`.            |
-| `untested-and-dead` row co-located with files moved during the PR                        | **Dead leftover from the move** — delete.                |
-| `high-crap-score` row (params above) added by the PR                                     | **Untested orchestration** — split or test before merge. |
+| `exported-functions-without-callers` row co-located with files moved during the PR       | **Dead leftover from the move** — delete.                |
+| `symbols-by-crap-score` row (params above) added by the PR                               | **Untested orchestration** — split or test before merge. |
 | Unused dependency in `package.json`                                                      | Out of scope for this audit unless the PR added it.      |
 
 Duplication / structural-clone detection ships via `symbols.body_hash` and the `duplicates` recipe — see [glossary § body_hash](../../../docs/glossary.md#symbolsbody_hash--structural-duplicate-bodies). For diff review, eyeball clones or use ad-hoc text grep.

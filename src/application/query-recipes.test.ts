@@ -157,7 +157,7 @@ describe("query-recipes shim — catalog source / shadows / body fields (Tracer 
     const fanOut = listQueryRecipeCatalog().find((c) => c.id === "fan-out");
     expect(fanOut?.body).toBeDefined();
     expect(fanOut?.body).toContain(
-      "Files ranked by dependency count when looking for modules with broad coordination duties.",
+      "Files ranked by dependency count (`deps`), highest first",
     );
   });
 

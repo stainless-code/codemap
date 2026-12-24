@@ -11,7 +11,7 @@ const GOLDEN_DIR = join(REPO_ROOT, "fixtures/golden/minimal");
 const SUBSTRATE_SCENARIO_BY_TABLE = {
   parse_errors: "index-table-stats",
   file_metrics: "file-metrics-complexity-fixture",
-  file_churn: "churn-complexity-hotspots",
+  file_churn: "churn-complexity",
   scopes: "scopes-product-card",
   references: "references-product-card-perms",
   bindings: "bindings-createClient",

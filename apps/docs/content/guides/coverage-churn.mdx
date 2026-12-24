@@ -9,7 +9,7 @@ related:
   - /guides/config
 ---
 
-Structural dead-code guesses without runtime evidence are noisy. Load coverage (and optional churn) once, then rank with the [Coverage & churn recipes](/recipes#coverage--churn-risk).
+Absence of callers is structural evidence only; measured coverage is runtime evidence. Load coverage (and optional churn) once, then use the [Coverage & churn recipes](/recipes#coverage--churn).
 
 ## Ingest coverage
 
@@ -36,14 +36,14 @@ Config `churn.file` can replace git-derived churn. Manually ingested rows are pr
 
 | After ingest                         | Recipe ids                                                                 |
 | ------------------------------------ | -------------------------------------------------------------------------- |
-| Coverage                             | `worst-covered-exports`, `files-by-coverage`, `untested-and-dead` |
-| Coverage (improves / overrides)      | `high-crap-score`, `fan-in`                                 |
-| Churn (git default or ingest/config) | `churn-complexity-hotspots`                                                |
+| Coverage                             | `exports-by-coverage`, `files-by-coverage`, `exported-functions-without-callers` |
+| Coverage (improves / overrides)      | `symbols-by-crap-score`, `fan-in`                                 |
+| Churn (git default or ingest/config) | `churn-complexity`                                                |
 
 Empty `file_churn` → check `context` / `churn_hint`. Full catalog: [Recipes](/recipes).
 
-## high-crap-score caveat
+## symbols-by-crap-score caveat
 
-Without measured coverage, `high-crap-score` can still emit rows using **graph-estimated** coverage tiers (85% / 40% / 0%). Parse `coverage_source` on each row before CI gates — prefer `ingest-coverage` first so scores use measured data. An estimated score only gives an order.
+Without measured coverage, `symbols-by-crap-score` lists nothing: its `coverage_pct` and `crap_score` come from ingested coverage only, and the answer warns that no coverage is loaded. Run `ingest-coverage` so symbols get measured values.
 
-For complex code that is barely tested: `codemap query --recipe high-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.
+For complex code that is barely tested: `codemap query --recipe symbols-by-crap-score --params min_crap=0,min_complexity=10,max_coverage=50`.

@@ -16635,7 +16635,7 @@
         "is_exported": 1,
         "is_default_export": 0,
         "members": null,
-        "doc_comment": "Structural metrics fixtures — `large-functions`, `high-cognitive-complexity`,\nand `high-crap-score`.",
+        "doc_comment": "Structural metrics fixtures — `large-functions`, `functions-by-cognitive-complexity`,\nand `symbols-by-crap-score`.",
         "value": null,
         "parent_name": null,
         "visibility": null,

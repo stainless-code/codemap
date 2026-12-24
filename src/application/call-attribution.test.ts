@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-describe("untested-and-dead call attribution", () => {
+describe("exported-functions-without-callers call attribution", () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "codemap-calls-"));
   const cli = join(import.meta.dir, "../index.ts");
   let dead: string[];
@@ -47,7 +47,7 @@ NS.usedAfterShadowing();`,
     );
     expect(run("--full")).not.toContain("parse failures");
     const rows: { name: string }[] = JSON.parse(
-      run("query", "--recipe", "untested-and-dead", "--json"),
+      run("query", "--recipe", "exported-functions-without-callers", "--json"),
     );
     dead = rows.map(({ name }) => name);
     const symbols: { name: string }[] = JSON.parse(
@@ -149,7 +149,7 @@ describe("namespace calls through a star barrel", () => {
   });
 });
 
-describe("export declarations in dead-code recipes", () => {
+describe("export declarations in the no-caller recipes", () => {
   const root = mkdtempSync(
     join(realpathSync(tmpdir()), "codemap-export-uses-"),
   );
@@ -224,19 +224,14 @@ describe("export declarations in dead-code recipes", () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("reports only declaration-only exports in untested-and-dead", () => {
-    const rows: { name: string; confidence: string }[] = JSON.parse(
-      run("query", "--recipe", "untested-and-dead", "--json"),
+  it("reports only declaration-only exports in exported-functions-without-callers", () => {
+    const rows: { name: string; coverage_pct: number }[] = JSON.parse(
+      run("query", "--recipe", "exported-functions-without-callers", "--json"),
     );
     expect(rows.map(({ name }) => name)).toEqual(
       unused.map(([, name]) => name),
     );
-    expect(rows.map(({ confidence }) => confidence)).toEqual([
-      "high",
-      "high",
-      "high",
-      "high",
-    ]);
+    expect(rows.map(({ coverage_pct }) => coverage_pct)).toEqual([0, 0, 0, 0]);
   });
 
   it("binds a default import to the exported local function", () => {

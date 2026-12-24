@@ -65,12 +65,12 @@ describe("a query that needs a feature which is off", () => {
 
   it.each([
     [["--recipe", "clones"], CLONES_OFF],
-    [["--recipe", "clone-hotspots"], CLONES_OFF],
+    [["--recipe", "files-by-duplicated-tokens"], CLONES_OFF],
     [["SELECT COUNT(*) AS n FROM clone_groups"], CLONES_OFF],
     [[FTS_SQL], SEARCH_OFF],
     [["--recipe", "files-by-coverage"], NO_COVERAGE],
-    [["--recipe", "worst-covered-exports"], NO_COVERAGE],
-    [["--recipe", "churn-complexity-hotspots"], NO_HISTORY],
+    [["--recipe", "exports-by-coverage"], NO_COVERAGE],
+    [["--recipe", "churn-complexity"], NO_HISTORY],
   ])("%p says so on stderr and keeps the JSON", (args, message) => {
     const result = project.run("query", "--json", ...args);
     expect(result.status, result.stderr).toBe(0);
@@ -79,8 +79,11 @@ describe("a query that needs a feature which is off", () => {
   });
 
   it.each([
-    ["an answer that marks unmeasured code itself", "untested-and-dead"],
-    ["an answer that estimates coverage", "high-crap-score"],
+    [
+      "an answer that marks unmeasured code itself",
+      "exported-functions-without-callers",
+    ],
+    ["an answer that estimates coverage", "symbols-by-crap-score"],
     ["an unrelated recipe", "fan-in"],
   ])("says nothing about coverage for %s", (_case, recipe) => {
     const result = project.run("query", "--json", "--recipe", recipe);
@@ -176,7 +179,7 @@ describe("a gate on data that is missing", () => {
     [{ recipe: "clones" }, CLONES_OFF],
     [{ sql: FTS_SQL }, SEARCH_OFF],
     [{ recipe: "files-by-coverage" }, NO_COVERAGE],
-    [{ recipe: "churn-complexity-hotspots" }, NO_HISTORY],
+    [{ recipe: "churn-complexity" }, NO_HISTORY],
   ])("%p fails and names the reason", (query, message) => {
     for (const level of ["error", "warning"]) {
       project.configure(gate(query, { level }));
@@ -262,7 +265,7 @@ describe("a churn file that does not exist", () => {
       "query",
       "--json",
       "--recipe",
-      "churn-complexity-hotspots",
+      "churn-complexity",
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toContain("churn file");
@@ -296,10 +299,10 @@ describe("features that are on", () => {
 
   it.each([
     [{ recipe: "clones" }],
-    [{ recipe: "clone-hotspots" }],
+    [{ recipe: "files-by-duplicated-tokens" }],
     [{ sql: `${FTS_SQL} AND file_path = 'none'` }],
     [{ sql: "SELECT file_path FROM coverage WHERE coverage_pct < 50" }],
-    [{ recipe: "churn-complexity-hotspots", params: { min_complexity: 9 } }],
+    [{ recipe: "churn-complexity", params: { min_complexity: 9 } }],
     [{ recipe: "unimported-exports", params: { path_prefix: "none/" } }],
   ])("%p is empty without a message, and its gate passes", (query) => {
     project.configure({

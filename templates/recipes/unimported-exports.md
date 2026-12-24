@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI / dead code / boundaries
+category: CI & boundaries
 params:
   - name: path_prefix
     type: string
@@ -13,9 +13,9 @@ params:
     default: 50
     description: Maximum rows to return (default 50; -1 for all)
 actions:
-  - type: review-for-deletion
+  - type: inspect-use-evidence
     auto_fixable: false
-    description: "Export with no detectable importer. With `used_in_file` = 1, remove only the keyword `export`. With `is_entry_file` = 1, the framework may read this name. Review the reason and evidence before deleting."
+    description: "Export with no detectable importer. `used_in_file` = 1 when the same file uses the name outside its declaration; `is_entry_file` = 1 when a framework loads the file by its place. `evidence_json` lists the importer evidence the recipe found."
 ---
 
 Exports without a detectable importer, with evidence for reviewing candidates.

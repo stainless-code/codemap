@@ -12,9 +12,9 @@ params:
     default: 500
     description: Maximum rows to return (default 500; -1 for all)
 actions:
-  - type: review-public-api
+  - type: inspect-public-api
     auto_fixable: false
-    description: "Names that consumers can import. Check importers before renaming or removing one."
+    description: "Names a file or package exports, through every re-export, with the file each name is defined in."
 ---
 
 What a file or a package of the project exports, through every re-export.

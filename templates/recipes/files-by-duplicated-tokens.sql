@@ -3,7 +3,7 @@ params(min_tokens, path_prefix, row_limit, include_tests) AS (
   SELECT ?, ?, ?, ?
 ),
 -- With the tests left out, one place alone is no copy. A copy outside
--- path_prefix still makes a file inside it a hotspot.
+-- path_prefix still makes a file inside it counts here.
 copied_groups AS MATERIALIZED (
   SELECT i.group_id
   FROM clone_instances i

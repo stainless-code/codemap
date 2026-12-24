@@ -66,8 +66,8 @@ function parityPayload(): {
     { id: "recipe-index-summary", recipe: "index-summary" },
     { id: "recipe-deprecated-symbols", recipe: "deprecated-symbols" },
     {
-      id: "recipe-untested-and-dead",
-      recipe: "untested-and-dead",
+      id: "recipe-exported-functions-without-callers",
+      recipe: "exported-functions-without-callers",
       params: "row_limit=100",
     },
     { id: "recipe-circular-imports", recipe: "circular-imports" },

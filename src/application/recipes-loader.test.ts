@@ -378,13 +378,13 @@ describe("extractFrontmatterAndBody — YAML actions parser", () => {
   it("parses a single action with type only", () => {
     const md = `---
 actions:
-  - type: review-coupling
+  - type: inspect-fan-out
 ---
 Body line one
 Body line two
 `;
     const r = extractFrontmatterAndBody(md);
-    expect(r.actions).toEqual([{ type: "review-coupling" }]);
+    expect(r.actions).toEqual([{ type: "inspect-fan-out" }]);
     expect(r.body.startsWith("Body line one")).toBe(true);
   });
 
@@ -542,7 +542,7 @@ describe("readRecipesFromDir — frontmatter integration", () => {
       join(dir, "fan-out.md"),
       `---
 actions:
-  - type: review-coupling
+  - type: inspect-fan-out
     description: "High fan-out usually means orchestrator role."
 ---
 
@@ -553,7 +553,7 @@ Top 10 files by dependency fan-out (edge count)
     expect(r).toHaveLength(1);
     expect(r[0]!.actions).toEqual([
       {
-        type: "review-coupling",
+        type: "inspect-fan-out",
         description: "High fan-out usually means orchestrator role.",
       },
     ]);
@@ -865,7 +865,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       bundled.find((recipe) => recipe.id === id)?.anchor;
     expect(anchor("find-references")).toBe("symbol");
     expect(anchor("find-call-sites")).toBe("symbol");
-    expect(anchor("stale-imports")).toBe("file");
+    expect(anchor("unused-imports")).toBe("file");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
     expect(anchor("migrate-jsx-prop")).toBe("global");
@@ -915,7 +915,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       bundled.find((recipe) => recipe.id === id)?.plan;
     expect(plan("type-ancestors")?.scope).toBe("ancestors");
     expect(plan("type-descendants")?.scope).toBe("descendants");
-    expect(plan("stale-imports")).toEqual({
+    expect(plan("unused-imports")).toEqual({
       scope: "neighbours",
       prefixParams: ["in_file"],
     });

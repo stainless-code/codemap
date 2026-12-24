@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Duplication, size & code shape
 params:
   - name: target
     type: string
@@ -12,9 +12,9 @@ params:
     default: 30
     description: Maximum rows to return (default 30; -1 for all)
 actions:
-  - type: review-copies
+  - type: inspect-copies
     auto_fixable: false
-    description: "A change here may be needed in the copy too. Open both spans with snippet."
+    description: "Each row pairs a span of the target file with a span holding the same tokens; open both with `snippet`."
 ---
 
 Where else the code of a file is, such as before a fix.

@@ -228,13 +228,13 @@ describe.each([
   );
 
   it(
-    "don't hide an unused function from untested-and-dead",
+    "don't hide an unused function from exported-functions-without-callers",
     () => {
       const dead = json<{ name: string }[]>(
         "query",
         "--json",
         "-r",
-        "untested-and-dead",
+        "exported-functions-without-callers",
       );
       expect(dead.map((row) => row.name)).toContain("act");
     },

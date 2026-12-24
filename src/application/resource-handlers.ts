@@ -369,13 +369,13 @@ function buildFileRollupPayload(
 
   const measured = coverage.length;
   const measuredSymbols = coverage.filter((c) => c.name !== MODULE_ROW).length;
+  const pcts = coverage.flatMap((c) =>
+    c.coverage_pct === null ? [] : [c.coverage_pct],
+  );
   const avg =
-    measured === 0
+    pcts.length === 0
       ? null
-      : Math.round(
-          (coverage.reduce((a, c) => a + (c.coverage_pct ?? 0), 0) / measured) *
-            10,
-        ) / 10;
+      : Math.round((pcts.reduce((a, p) => a + p, 0) / pcts.length) * 10) / 10;
 
   const payload = {
     path: file.path,

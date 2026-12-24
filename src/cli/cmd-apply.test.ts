@@ -558,7 +558,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     });
   });
 
-  describe("stale-imports", () => {
+  describe("unused-imports", () => {
     beforeEach(async () => {
       writeFileSync(
         join(projectRoot, "src", "widget.ts"),
@@ -571,7 +571,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
 
     it("dry-run finds the sole-specifier import line", async () => {
       const r = await runCli(
-        ["apply", "stale-imports", "--dry-run", "--json"],
+        ["apply", "unused-imports", "--dry-run", "--json"],
         { CODEMAP_ROOT: projectRoot },
       );
       expect(r.exitCode).toBe(0);
@@ -581,7 +581,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
     });
 
     it("rejects --yes without --force when recipe is not auto_fixable", async () => {
-      const r = await runCli(["apply", "stale-imports", "--yes", "--json"], {
+      const r = await runCli(["apply", "unused-imports", "--yes", "--json"], {
         CODEMAP_ROOT: projectRoot,
       });
       expect(r.exitCode).toBe(1);
@@ -590,7 +590,7 @@ describe("codemap apply <recipe-id> — CLI integration", () => {
 
     it("removes the unused import line with --force --yes", async () => {
       const r = await runCli(
-        ["apply", "stale-imports", "--force", "--yes", "--json"],
+        ["apply", "unused-imports", "--force", "--yes", "--json"],
         { CODEMAP_ROOT: projectRoot },
       );
       expect(r.exitCode).toBe(0);
@@ -620,7 +620,7 @@ export function staleOne(): number { return 2; }
       const r = await runCli(
         [
           "apply",
-          "stale-imports",
+          "unused-imports",
           "--params",
           "in_file=src/multi",
           "--force",

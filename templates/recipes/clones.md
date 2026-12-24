@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Duplication, size & code shape
 params:
   - name: min_tokens
     type: number
@@ -28,9 +28,9 @@ params:
     default: 50
     description: Maximum groups to return (default 50; -1 for all)
 actions:
-  - type: review-clone-span
+  - type: inspect-clone-span
     auto_fixable: false
-    description: "Copy-pasted token run across files. Open each instance with snippet; extract a shared helper when the duplication is real rather than incidental."
+    description: "Token runs repeated across files, grouped by run length; open an instance with `snippet` at its `file_path` and `line_start`."
 ---
 
 Copy-pasted token spans grouped across files, so duplicated blocks surface even when they sit inside different larger functions.

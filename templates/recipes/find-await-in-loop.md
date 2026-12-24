@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Duplication, size & code shape
 params: []
 actions:
   - type: navigate-to-await-in-loop

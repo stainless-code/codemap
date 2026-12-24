@@ -53,7 +53,10 @@ function codeStream(n: number): string[] {
 
 function recipeSql(): string {
   return readFileSync(
-    new URL("../../templates/recipes/clone-hotspots.sql", import.meta.url),
+    new URL(
+      "../../templates/recipes/files-by-duplicated-tokens.sql",
+      import.meta.url,
+    ),
     "utf8",
   );
 }
@@ -174,7 +177,7 @@ function seedOverlap(db: CodemapDatabase): void {
   ]);
 }
 
-describe("clone-hotspots recipe SQL", () => {
+describe("files-by-duplicated-tokens recipe SQL", () => {
   it("counts overlapping spans once: union, not sum (hand count above)", () => {
     const { db } = recipeDb();
     try {

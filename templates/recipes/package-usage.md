@@ -13,9 +13,9 @@ params:
     default: 200
     description: Maximum rows to return (default 200; -1 for all)
 actions:
-  - type: review-package-usage
+  - type: inspect-package-usage
     auto_fixable: false
-    description: "Check these uses before upgrading or replacing the library."
+    description: "Imports of a library (or of every library): the imported name and the files that import it, by file count."
 ---
 
 Which libraries the project uses, or which names of one library, and in how many files.

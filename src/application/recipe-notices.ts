@@ -18,7 +18,7 @@ import { topSpecifiers } from "./resolution-coverage";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
-  "untested-and-dead",
+  "exported-functions-without-callers",
 ]);
 
 const CUT_RECIPES: ReadonlySet<string> = new Set([
@@ -177,7 +177,8 @@ function unfollowedImportsNotice(
   for (const own of packages.values()) {
     for (const entry of unfollowedImports(own)) {
       const { file, specifier, isTypeOnly } = entry;
-      if (isTypeOnly && recipeId === "untested-and-dead") continue;
+      if (isTypeOnly && recipeId === "exported-functions-without-callers")
+        continue;
       if (canUseCode(entry, graph)) {
         specifiers.set(`${file}\0${specifier}`, specifier);
       }

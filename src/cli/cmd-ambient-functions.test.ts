@@ -291,7 +291,10 @@ export function real() {}
     codemap("--full");
     codemap("ingest-coverage", "coverage.json");
 
-    for (const recipe of ["untested-and-dead", "worst-covered-exports"]) {
+    for (const recipe of [
+      "exported-functions-without-callers",
+      "exports-by-coverage",
+    ]) {
       const rows = JSON.parse(
         codemap("query", "--json", "--recipe", recipe),
       ) as { file_path: string }[];

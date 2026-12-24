@@ -1,0 +1,49 @@
+---
+anchor: global
+category: Coverage & churn
+actions:
+  - type: inspect-churn-complexity
+    auto_fixable: false
+    description: "File or symbol rows by `weighted_commits × complexity`, highest first. Distinct from the `most-imported` alias, which lists the `fan-in` recipe (import counts only)."
+params:
+  - name: row_limit
+    type: number
+    required: false
+    default: 20
+    description: Maximum rows to return (default 20)
+  - name: min_complexity
+    type: number
+    required: false
+    default: 1
+    description: Minimum cyclomatic complexity (default 1)
+  - name: by_symbol
+    type: boolean
+    required: false
+    default: false
+    description: When true, one row per symbol; default false ranks files (max complexity in-file)
+  - name: path_prefix
+    type: string
+    required: false
+    default: ""
+    description: Limit to files under this path prefix (e.g. src/lib/)
+---
+
+Files or symbols ranked by git churn times cyclomatic complexity, highest first, up to `row_limit` (default 20).
+
+Files or symbols ranked by **git churn × cyclomatic complexity**. Distinct from the outcome alias `codemap most-imported` (import **fan-in** via the `fan-in` recipe). Without `file_churn` rows the answer is empty and carries a warning.
+
+Default: git refresh every index (`churn.halfLifeDays`, `churn.since` / `--churn-since`). When config `churn.file` is set, that JSON loads on every index and **skips** git log (including in git repos). Manual twin: `codemap ingest-churn <file.json>` for non-git repos and CI fixtures.
+
+```bash
+codemap query --recipe churn-complexity
+codemap query --recipe churn-complexity --params min_complexity=10,row_limit=10
+codemap query --recipe churn-complexity --params by_symbol=true
+codemap query --recipe churn-complexity --params path_prefix=src/lib/
+codemap ingest-churn churn-metrics.json
+```
+
+`churn_complexity_score` = `weighted_commits × complexity`. `churn_complexity_score_normalized` is 0–100 against the highest score among the matching rows, computed before `row_limit` cuts the list.
+
+**Output columns:** shared — `file_path`, `weighted_commits`, `commit_count`, `churn_trend`, `churn_complexity_score`, `churn_complexity_score_normalized`. File grain (`by_symbol=false`, default) — `symbol_name`/`symbol_kind`/`line_start` null; `max_complexity`, `avg_complexity`. Symbol grain (`by_symbol=true`) — `symbol_name`, `symbol_kind`, `line_start`; `max_complexity` = symbol complexity. `churn_trend` is `accelerating`, `stable`, or `cooling` when enough history exists.
+
+**Ingest JSON** (`ingest-churn` / `ingest_churn` / `churn.file`): array of `{file_path, commit_count, weighted_commits, lines_added?, lines_removed?, last_commit_at?, churn_trend?, computed_at?}`. Manual ingest keeps rows for paths the index does not currently list (they apply once indexed); config `churn.file` applies to indexed paths only.

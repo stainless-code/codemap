@@ -15,11 +15,11 @@ async function indexAndSeedChurn() {
     .quiet();
 }
 
-describe("churn-complexity-hotspots path_prefix", () => {
+describe("churn-complexity path_prefix", () => {
   it("path_prefix excludes files outside the subtree", async () => {
     await indexAndSeedChurn();
     const result =
-      await $`bun src/index.ts query --recipe churn-complexity-hotspots --json --params path_prefix=src/lib/ --root ${fixtureRoot}`
+      await $`bun src/index.ts query --recipe churn-complexity --json --params path_prefix=src/lib/ --root ${fixtureRoot}`
         .cwd(REPO_ROOT)
         .quiet();
     expect(result.exitCode).toBe(0);

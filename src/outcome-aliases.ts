@@ -3,11 +3,11 @@
  * sync).
  */
 export const OUTCOME_ALIASES = Object.freeze({
-  "dead-code": ["untested-and-dead"],
+  "exported-functions-without-callers": ["exported-functions-without-callers"],
   deprecated: ["deprecated-symbols"],
   boundaries: ["rule-violations", "--params", "kind=boundary"],
-  hotspots: ["fan-in"],
-  "coverage-gaps": ["worst-covered-exports"],
+  "most-imported": ["fan-in"],
+  "exports-by-coverage": ["exports-by-coverage"],
 } as const satisfies Record<string, readonly [recipe: string, ...string[]]>);
 
 export type OutcomeAlias = keyof typeof OUTCOME_ALIASES;

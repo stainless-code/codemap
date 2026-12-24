@@ -231,7 +231,7 @@ describe("classifyIntent", () => {
   it("maps hotspot/churn intents to refactor-priority recipe cards", () => {
     const c = classifyIntent("which files churn often and are complex");
     expect(c.classified_as).toBe("refactor-priority");
-    expect(c.matched_recipes[0]).toBe("churn-complexity-hotspots");
+    expect(c.matched_recipes[0]).toBe("churn-complexity");
   });
 });
 
@@ -245,7 +245,7 @@ describe("composeStartHere", () => {
       );
       expect(start.classified_as).toBe("refactor");
       expect(start.recipes.map((r) => r.id)).toEqual([
-        "churn-complexity-hotspots",
+        "churn-complexity",
         "fan-in",
         "fan-out",
         "find-barrel-files",
@@ -273,7 +273,7 @@ describe("composeStartHere", () => {
       expect(start.index_summary.file_churn).toBe(0);
       expect(start.churn_hint).toContain("file_churn is empty");
       expect(start.churn_hint).toContain("ingest_churn");
-      expect(start.churn_hint).toContain("churn-complexity-hotspots");
+      expect(start.churn_hint).toContain("churn-complexity");
     });
   });
 
@@ -464,7 +464,7 @@ describe("buildCliEntryHints", () => {
     const mcp = hints.filter((h) => h.surface === "mcp");
     expect(cli).toHaveLength(Object.keys(OUTCOME_ALIASES).length);
     expect(mcp.map((h) => h.id)).toEqual([...SESSION_START_MCP_TOOLS]);
-    expect(cli.find((h) => h.id === "hotspots")?.maps_to).toBe(
+    expect(cli.find((h) => h.id === "most-imported")?.maps_to).toBe(
       "query --recipe fan-in",
     );
     expect(mcp.find((h) => h.id === "context")?.note).toContain("map_id");
@@ -674,7 +674,7 @@ describe("buildContextEnvelope", () => {
         });
         expect(envelope.start_here?.classified_as).toBe("refactor");
         expect(envelope.start_here?.recipes.map((r) => r.id)).toEqual([
-          "churn-complexity-hotspots",
+          "churn-complexity",
           "fan-in",
           "fan-out",
           "find-barrel-files",

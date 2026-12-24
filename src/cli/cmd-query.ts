@@ -810,7 +810,7 @@ Flags:
                           from source and git history; rows ingested out of band
                           (\`codemap ingest-churn\`, \`codemap ingest-coverage\`) are
                           absent, so coverage recipes report no measured
-                          coverage (e.g. \`worst-covered-exports\` lists
+                          coverage (e.g. \`exports-by-coverage\` lists
                           nothing).
                           Never reads the persistent index. A recipe that needs
                           only some files indexes just those; every other query
@@ -886,7 +886,7 @@ Flags:
                           Output: {baseline:{...}, current_row_count, added: [...], removed: [...]}
                           (with --json) or a two-section terminal dump. Set membership uses
                           JSON.stringify(row) — exact-match identity, no fuzzy "changed" category.
-                          stale-imports compares what the finding is, so moved
+                          unused-imports compares what the finding is, so moved
                           lines don't count; a baseline of it from 0.11 must be saved
                           again. The key actions, when the recipe has them, is for the added rows.
   --baselines             List saved baselines (name, recipe_id, row_count, git_ref, created_at).

@@ -139,13 +139,13 @@ describe("copied code", () => {
   });
 
   it("ranks source files first, unless tests are included", () => {
-    expect(files(recipe("clone-hotspots"))).toEqual([
+    expect(files(recipe("files-by-duplicated-tokens"))).toEqual([
       "src/one.ts",
       "src/two.ts",
     ]);
-    expect(files(recipe("clone-hotspots", "include_tests=true"))).toContain(
-      "src/a.test.ts",
-    );
+    expect(
+      files(recipe("files-by-duplicated-tokens", "include_tests=true")),
+    ).toContain("src/a.test.ts");
   });
 
   it("shows 20 groups of at most 10 places, with the real count", () => {

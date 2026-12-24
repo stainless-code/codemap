@@ -99,6 +99,7 @@ import {
   brokenRecipeError,
   getQueryRecipeSql,
   unknownQueryRecipeMessage,
+  unknownRecipeRenameHint,
 } from "./query-recipes";
 import { readAnswerNotices } from "./recipe-notices";
 import { resolveRecipeParams } from "./recipe-params";
@@ -1255,7 +1256,7 @@ export function handleSaveBaseline(
       if (recipeSql === undefined) {
         return err(
           brokenRecipeError(args.recipe) ??
-            `save_baseline: unknown recipe "${args.recipe}". List available recipes via the codemap://recipes resource.`,
+            `save_baseline: unknown recipe "${args.recipe}".${unknownRecipeRenameHint(args.recipe)} List available recipes via the codemap://recipes resource.`,
           404,
         );
       }

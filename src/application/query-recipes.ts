@@ -273,12 +273,36 @@ export function getQueryRecipeParams(id: string): RecipeParam[] | undefined {
   return findRecipe(id)?.params;
 }
 
+export const RENAMED_RECIPES: Readonly<Record<string, string>> = {
+  "churn-complexity-hotspots": "churn-complexity",
+  "clone-hotspots": "files-by-duplicated-tokens",
+  "find-leftover-console": "find-console-calls",
+  "high-cognitive-complexity": "functions-by-cognitive-complexity",
+  "high-crap-score": "symbols-by-crap-score",
+  "stale-imports": "unused-imports",
+  "untested-and-dead": "exported-functions-without-callers",
+  "worst-covered-exports": "exports-by-coverage",
+};
+
+export function renamedRecipe(id: string): string | undefined {
+  return RENAMED_RECIPES[id];
+}
+
+export function unknownRecipeRenameHint(id: string): string {
+  const renamed = renamedRecipe(id);
+  return renamed !== undefined ? ` It was renamed to "${renamed}".` : "";
+}
+
 export function unknownQueryRecipeMessage(
   id: string,
   command = "codemap",
 ): string {
   const broken = brokenRecipeError(id);
   if (broken !== undefined) return `${command}: ${broken}`;
+  const renamed = renamedRecipe(id);
+  if (renamed !== undefined) {
+    return `${command}: unknown recipe "${id}". It was renamed to "${renamed}"; use \`codemap recipes ${renamed}\` to see it.`;
+  }
   const matches = closestQueryNames(id, listQueryRecipeIds());
   const hint = matches.length
     ? ` Did you mean ${matches.map((name) => `\`${name}\``).join(", ")}?`

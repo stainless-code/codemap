@@ -6,8 +6,7 @@
     "line_start": 6,
     "line_end": 20,
     "complexity": 5,
-    "effective_coverage_pct": 40,
-    "coverage_source": "estimated",
+    "coverage_pct": 40,
     "crap_score": 10.4
   }
 ]

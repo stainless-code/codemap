@@ -30,7 +30,7 @@ welcome — open an issue first for anything below so we can agree on shape.
 ## Later
 
 - **Framework plugin layer** — declarative entry-point hints (globs + optional
-  AST parse of tool configs) so dead-code / unimported-export recipes respect
+  AST parse of tool configs) so the no-caller / unimported-export recipes respect
   Vite / Next / Vitest roots — no JS eval at index time.
 - **MCP shared daemon per project** — one watcher + one SQLite writer shared
   across concurrent agent sessions (long-running `mcp` / `serve` only; one-shot

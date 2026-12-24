@@ -66,7 +66,7 @@ function apply(recipe: string, params?: string) {
 }
 
 const unused = (file: string) =>
-  rows("stale-imports")
+  rows("unused-imports")
     .filter((row) => row.file_path === file)
     .flatMap((row) => JSON.parse(row.unused_names as string) as string[]);
 
@@ -79,7 +79,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("stale-imports over several lines", () => {
+describe("unused-imports over several lines", () => {
   const lib = `export const a = 1;
 export const b = 2;
 export const c = 3;
@@ -118,7 +118,7 @@ export const use = 1;
       "src/crlf.ts": `import {\r\n  a,\r\n  b,\r\n} from "./lib";\r\nexport const use = b;\r\n`,
     });
 
-    expect(apply("stale-imports").exitCode).toBe(0);
+    expect(apply("unused-imports").exitCode).toBe(0);
 
     expect(read("src/some.ts")).toBe(`import {
   a,
@@ -149,7 +149,7 @@ export const use = 1;
     expect(read("src/crlf.ts")).toBe(
       `import {\r\n\r\n  b,\r\n} from "./lib";\r\nexport const use = b;\r\n`,
     );
-    expect(rows("stale-imports")).toEqual([]);
+    expect(rows("unused-imports")).toEqual([]);
   });
 
   it("removes an unused default and keeps the named ones", () => {
@@ -162,7 +162,7 @@ export const use = a;
 `,
     });
 
-    expect(apply("stale-imports").exitCode).toBe(0);
+    expect(apply("unused-imports").exitCode).toBe(0);
 
     expect(read("src/a.ts")).toBe(`import {
   a,
@@ -190,11 +190,11 @@ function use(value: number) {}
       "src/beside.ts": beside,
     });
 
-    expect(rows("stale-imports")).toEqual([]);
+    expect(rows("unused-imports")).toEqual([]);
   });
 });
 
-describe("stale-imports and React", () => {
+describe("unused-imports and React", () => {
   const react = {
     "node_modules/react/package.json": `{"name":"react"}\n`,
   };
@@ -265,7 +265,7 @@ export const C = () => <div />;
   });
 });
 
-describe("stale-imports and {@link}", () => {
+describe("unused-imports and {@link}", () => {
   it("says which names only a doc comment uses, and keeps them", () => {
     const only = `import { Foo } from "./lib";
 /** Like {@link Foo}. */
@@ -285,7 +285,7 @@ export const x = Baz;
       "src/only.ts": only,
     });
 
-    const listed = rows("stale-imports").map((row) => [
+    const listed = rows("unused-imports").map((row) => [
       row.file_path,
       row.unused_names,
       row.link_only_names,
@@ -301,7 +301,7 @@ export const x = Baz;
       ["src/only.ts", `["Foo"]`, `["Foo"]`, undefined],
     ]);
 
-    expect(apply("stale-imports").exitCode).toBe(0);
+    expect(apply("unused-imports").exitCode).toBe(0);
     expect(read("src/only.ts")).toBe(only);
   });
 });

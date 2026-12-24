@@ -17,8 +17,8 @@ export const EXPORT_RECIPES: ReadonlySet<string> = new Set([
   "find-export-sites",
   "public-api",
   "unimported-exports",
-  "untested-and-dead",
-  "worst-covered-exports",
+  "exported-functions-without-callers",
+  "exports-by-coverage",
 ]);
 
 const SOURCES: readonly {

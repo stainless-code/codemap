@@ -161,7 +161,7 @@ async function recipeRows(
 }
 
 describe("recipe edit rows match source text", () => {
-  it("stale-imports rows match quotes, spacing, import type, and default + named", async () => {
+  it("unused-imports rows match quotes, spacing, import type, and default + named", async () => {
     const root = project("stale-rows");
     write(
       root,
@@ -223,7 +223,7 @@ describe("recipe edit rows match source text", () => {
 
     const rows = await recipeRows(
       root,
-      "stale-imports",
+      "unused-imports",
       "in_file=src/,include_type_only=1",
     );
     const byFile = new Map<string, Array<Record<string, any>>>();
@@ -262,7 +262,7 @@ describe("recipe edit rows match source text", () => {
 
     const dry = await runCli(root, [
       "apply",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "include_type_only=1",
       "--dry-run",
@@ -279,7 +279,7 @@ describe("recipe edit rows match source text", () => {
 
     const applied = await runCli(root, [
       "apply",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "include_type_only=1",
       "--force",
@@ -348,7 +348,7 @@ describe("recipe edit rows match source text", () => {
     try {
       const recipeResult = await client.callTool({
         name: "query_recipe",
-        arguments: { recipe: "stale-imports" },
+        arguments: { recipe: "unused-imports" },
       });
       const content = (recipeResult as { content: Array<{ text: string }> })
         .content[0]!.text;
@@ -394,7 +394,7 @@ describe("recipe edit rows match source text", () => {
 
     const before = await recipeRows(
       root,
-      "stale-imports",
+      "unused-imports",
       "in_file=src/mod.ts",
     );
     expect(before).toHaveLength(1);
@@ -409,7 +409,7 @@ describe("recipe edit rows match source text", () => {
       "--no-auto-index",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/mod.ts",
     ]);
@@ -419,7 +419,7 @@ describe("recipe edit rows match source text", () => {
     write(root, ".codemap/config.json", JSON.stringify({ autoIndex: false }));
     const apply = await runCli(root, [
       "apply",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/mod.ts",
       "--force",
@@ -440,7 +440,7 @@ describe("recipe edit rows match source text", () => {
       "--no-auto-index",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/mod.ts",
     ]);
@@ -448,7 +448,7 @@ describe("recipe edit rows match source text", () => {
     expect(parseJson(missing)).toEqual([]);
   }, 120_000);
 
-  it("stale-imports removes every unused name in one row and keeps unsafe lines", async () => {
+  it("unused-imports removes every unused name in one row and keeps unsafe lines", async () => {
     const root = project("stale-edges");
     write(
       root,
@@ -516,7 +516,7 @@ describe("recipe edit rows match source text", () => {
 
     const rows = await recipeRows(
       root,
-      "stale-imports",
+      "unused-imports",
       "in_file=src/,include_type_only=1",
     );
     const byFile = new Map<string, Array<Record<string, any>>>();
@@ -554,7 +554,7 @@ describe("recipe edit rows match source text", () => {
 
     const applied = await runCli(root, [
       "apply",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/,include_type_only=1",
       "--force",
@@ -640,7 +640,7 @@ describe("recipe edit rows match source text", () => {
       "--no-auto-index",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/",
     ]);
@@ -651,7 +651,7 @@ describe("recipe edit rows match source text", () => {
 
     const apply = await runCli(root, [
       "apply",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/",
       "--force",
@@ -725,14 +725,14 @@ describe("recipe edit rows match source text", () => {
 
     write(
       root,
-      ".codemap/recipes/stale-imports.sql",
+      ".codemap/recipes/unused-imports.sql",
       `SELECT '${sq(outsideRel)}' AS file_path, 1 AS line_start, 'line' AS edit_kind`,
     );
     const overridden = await runCli(root, [
       "query",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
     ]);
     expect(overridden.exitCode).toBe(0);
     expect(parseJson(overridden)).toEqual([
@@ -839,7 +839,7 @@ describe("recipe edit rows match source text", () => {
       gates: [
         {
           name: "stale imports",
-          recipe: "stale-imports",
+          recipe: "unused-imports",
           scope: "introduced",
           level: "error",
           max: 0,
@@ -862,7 +862,7 @@ describe("recipe edit rows match source text", () => {
     ]);
   }, 120_000);
 
-  it("stale-imports identity ignores used names and line moves, and catches unused name or source changes", async () => {
+  it("unused-imports identity ignores used names and line moves, and catches unused name or source changes", async () => {
     const root = project("edit-identity");
     initRepo(root);
     write(
@@ -889,7 +889,7 @@ describe("recipe edit rows match source text", () => {
         "--json",
         "--with-row-keys",
         "--recipe",
-        "stale-imports",
+        "unused-imports",
         "--params",
         "in_file=src/mod.ts",
       ]);
@@ -918,7 +918,7 @@ describe("recipe edit rows match source text", () => {
       "query",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/mod.ts",
       "--save-baseline=snap",
@@ -939,7 +939,7 @@ describe("recipe edit rows match source text", () => {
       gates: [
         {
           name: "stale imports",
-          recipe: "stale-imports",
+          recipe: "unused-imports",
           params: { in_file: "src/mod.ts" },
           scope: "introduced",
           level: "error",
@@ -961,7 +961,7 @@ describe("recipe edit rows match source text", () => {
         "query",
         "--json",
         "--recipe",
-        "stale-imports",
+        "unused-imports",
         "--params",
         "in_file=src/mod.ts",
         "--baseline=snap",
@@ -1014,7 +1014,7 @@ describe("recipe edit rows match source text", () => {
         "query",
         "--json",
         "--recipe",
-        "stale-imports",
+        "unused-imports",
         "--params",
         "in_file=src/mod.ts",
         "--baseline=snap",
@@ -1045,7 +1045,7 @@ describe("recipe edit rows match source text", () => {
         "query",
         "--json",
         "--recipe",
-        "stale-imports",
+        "unused-imports",
         "--params",
         "in_file=src/mod.ts",
         "--baseline=snap",
@@ -1083,7 +1083,7 @@ describe("recipe edit rows match source text", () => {
       gates: [
         {
           name: "stale imports",
-          recipe: "stale-imports",
+          recipe: "unused-imports",
           scope: "introduced",
           level: "error",
           max: 0,
@@ -1097,7 +1097,7 @@ describe("recipe edit rows match source text", () => {
       "query",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
       "--surface",
       surfacePath,
     ]);
@@ -1166,7 +1166,7 @@ describe("recipe edit rows match source text", () => {
     assertParses("src/new.ts", updated);
   }, 120_000);
 
-  it("stale-imports supports import attributes and keeps a line-1 BOM", async () => {
+  it("unused-imports supports import attributes and keeps a line-1 BOM", async () => {
     const root = project("edit-attrs-bom");
     write(
       root,
@@ -1195,7 +1195,7 @@ describe("recipe edit rows match source text", () => {
     );
     expect((await runCli(root, ["--full"])).exitCode).toBe(0);
 
-    const rows = await recipeRows(root, "stale-imports", "in_file=src/");
+    const rows = await recipeRows(root, "unused-imports", "in_file=src/");
     const byFile = new Map(rows.map((row) => [row.file_path, row]));
     expect(byFile.get("src/attr-all.ts")).toMatchObject({
       source: "./lib",
@@ -1215,7 +1215,7 @@ describe("recipe edit rows match source text", () => {
 
     const applied = await runCli(root, [
       "apply",
-      "stale-imports",
+      "unused-imports",
       "--params",
       "in_file=src/",
       "--force",
@@ -1282,13 +1282,13 @@ describe("recipe edit rows match source text", () => {
       "query",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
     ]);
     expect(rows.exitCode).toBe(0);
     expect(JSON.parse(rows.out)).toEqual([]);
   }, 120_000);
 
-  it("a project recipe overriding stale-imports with the same internal columns is not filled from disk", async () => {
+  it("a project recipe overriding unused-imports with the same internal columns is not filled from disk", async () => {
     const root = project("edit-override-columns");
     write(
       root,
@@ -1314,14 +1314,14 @@ describe("recipe edit rows match source text", () => {
     };
     write(
       root,
-      ".codemap/recipes/stale-imports.sql",
+      ".codemap/recipes/unused-imports.sql",
       `SELECT '${rawRow.file_path}' AS file_path, ${rawRow.line_start} AS line_start, ${rawRow.line_end} AS line_end, '${rawRow.source}' AS source, '${rawRow.unused_names}' AS unused_names, '${rawRow.edit_kind}' AS edit_kind, 'not-json' AS edit_payload, '${rawRow.location_kind}' AS location_kind, ${rawRow.chain_depth} AS chain_depth`,
     );
     const overridden = await runCli(root, [
       "query",
       "--json",
       "--recipe",
-      "stale-imports",
+      "unused-imports",
     ]);
     expect(overridden.exitCode).toBe(0);
     expect(parseJson(overridden)).toEqual([rawRow]);

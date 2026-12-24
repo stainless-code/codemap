@@ -23,5 +23,5 @@ WHERE NOT EXISTS (
     AND y.line_start <= x.line_start AND y.line_end >= x.line_end
     AND y.copy_line_start <= x.copy_line_start AND y.copy_line_end >= x.copy_line_end
 )
-ORDER BY token_length DESC, line_start, copy_file, copy_line_start
+ORDER BY token_length DESC, line_start, line_end, copy_file, copy_line_start, copy_line_end
 LIMIT (SELECT row_limit FROM params);

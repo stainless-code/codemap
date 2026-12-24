@@ -37,7 +37,7 @@ Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/sce
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `rename-preview`        | `rename-preview`, `rename-preview-product-card`, `rename-preview-jsx-member`, `rename-preview-homonym-scoped`, `rename-preview-homonym-unscoped` | dry-run, `--yes` disk apply, member JSX tag, homonym `define_in` scoped/unscoped |
 | `migrate-import-source` | `migrate-import-source`                                                                                                                          | dry-run; exact columns in `cmd-migrate.test.ts`                                  |
-| `stale-imports`         | `stale-imports`, `stale-imports-multi-specifier`                                                                                                 | dry-run + sole/multi `--force --yes` apply                                       |
+| `unused-imports`        | `unused-imports`, `unused-imports-multi-specifier`                                                                                               | dry-run + sole/multi `--force --yes` apply                                       |
 | `migrate-jsx-prop`      | `migrate-jsx-prop-product-card`                                                                                                                  | `--force --yes` disk apply; exact names in `cmd-migrate.test.ts`                 |
 | `migrate-deprecated`    | `migrate-deprecated`                                                                                                                             | dry-run + `--force --yes` disk apply; all shapes in `cmd-migrate.test.ts`        |
 
@@ -51,34 +51,34 @@ Every `templates/recipes/<id>.sql` has **≥1** scenario in `fixtures/golden/sce
 
 Recipe goldens prove query _behavior_; these scenarios pin **persisted rows** on the minimal corpus. Pin-down ids enforced in CI: `SUBSTRATE_SCENARIO_BY_TABLE` in `scripts/query-golden-coverage-matrix.test.mjs` (plus every bundled recipe id). `index-table-stats` and `index-summary` are additional aggregate scenarios on the same corpus.
 
-| Table                                 | Scenario id                                              |
-| ------------------------------------- | -------------------------------------------------------- |
-| Aggregate counts (all indexed tables) | `index-table-stats`                                      |
-| `meta`                                | `meta-fts5-enabled`                                      |
-| `source_fts`                          | `source-fts-row-count`                                   |
-| `clone_groups` / `clone_instances`    | `clones`, `clone-hotspots`                               |
-| `file_metrics`                        | `file-metrics-complexity-fixture`                        |
-| `file_churn`                          | `churn-complexity-hotspots` (seed via `seed-file-churn`) |
-| `scopes`                              | `scopes-product-card`                                    |
-| `references`                          | `references-product-card-perms`                          |
-| `bindings`                            | `bindings-createClient`                                  |
-| `import_specifiers`                   | `import-specifiers-consumer`                             |
-| `async_calls`                         | `async-calls-prefetch`                                   |
-| `decorators`                          | `decorators-sealed`                                      |
-| `dynamic_imports`                     | `dynamic-imports-prefetch`                               |
-| `module_cycles`                       | `module-cycles-cache-store`                              |
-| `re_export_chains`                    | `re-export-chains-product-card`                          |
-| `runtime_markers`                     | `runtime-markers-env`                                    |
-| `function_params`                     | `function-params-createClient`                           |
-| `boundary_rules`                      | `boundary-rules-ui-no-api`                               |
-| `banned_import_rules`                 | `rule-violations`                                        |
-| `banned_call_rules`                   | `rule-violations`                                        |
-| `unresolved_calls`                    | `unresolved-calls-rows`                                  |
-| `calls` (resolution)                  | `calls-createClient-resolved`                            |
-| `try_catch`                           | `try-catch-rethrow-heuristics`                           |
-| `jsdoc_tags`                          | `jsdoc-tags-createClient`                                |
-| `suppressions`                        | `suppressions-orphan`                                    |
-| `coverage`                            | `coverage-rows-after-ingest` (+ killer recipes)          |
+| Table                                 | Scenario id                                     |
+| ------------------------------------- | ----------------------------------------------- |
+| Aggregate counts (all indexed tables) | `index-table-stats`                             |
+| `meta`                                | `meta-fts5-enabled`                             |
+| `source_fts`                          | `source-fts-row-count`                          |
+| `clone_groups` / `clone_instances`    | `clones`, `files-by-duplicated-tokens`          |
+| `file_metrics`                        | `file-metrics-complexity-fixture`               |
+| `file_churn`                          | `churn-complexity` (seed via `seed-file-churn`) |
+| `scopes`                              | `scopes-product-card`                           |
+| `references`                          | `references-product-card-perms`                 |
+| `bindings`                            | `bindings-createClient`                         |
+| `import_specifiers`                   | `import-specifiers-consumer`                    |
+| `async_calls`                         | `async-calls-prefetch`                          |
+| `decorators`                          | `decorators-sealed`                             |
+| `dynamic_imports`                     | `dynamic-imports-prefetch`                      |
+| `module_cycles`                       | `module-cycles-cache-store`                     |
+| `re_export_chains`                    | `re-export-chains-product-card`                 |
+| `runtime_markers`                     | `runtime-markers-env`                           |
+| `function_params`                     | `function-params-createClient`                  |
+| `boundary_rules`                      | `boundary-rules-ui-no-api`                      |
+| `banned_import_rules`                 | `rule-violations`                               |
+| `banned_call_rules`                   | `rule-violations`                               |
+| `unresolved_calls`                    | `unresolved-calls-rows`                         |
+| `calls` (resolution)                  | `calls-createClient-resolved`                   |
+| `try_catch`                           | `try-catch-rethrow-heuristics`                  |
+| `jsdoc_tags`                          | `jsdoc-tags-createClient`                       |
+| `suppressions`                        | `suppressions-orphan`                           |
+| `coverage`                            | `coverage-rows-after-ingest` (+ killer recipes) |
 
 Core graph tables (`files`, `symbols`, `imports`, …) are covered by many existing SQL/recipe scenarios — see `fixtures/golden/scenarios.json`.
 

@@ -86,7 +86,7 @@ it("deprecated-symbols looks up unresolved imports by name", () => {
   });
 });
 
-it.each(["unimported-exports", "untested-and-dead"])(
+it.each(["unimported-exports", "exported-functions-without-callers"])(
   "%s looks up the files of a framework folder by path",
   (recipe) => {
     withSchema((db) => {

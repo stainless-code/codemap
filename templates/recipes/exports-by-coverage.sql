@@ -1,9 +1,13 @@
+WITH params(row_limit) AS (
+  SELECT ?
+)
 SELECT
   s.name,
   s.file_path,
   s.line_start,
-  COALESCE(c.coverage_pct, 0) AS coverage_pct
+  c.coverage_pct
 FROM symbols s
+CROSS JOIN params p
 LEFT JOIN coverage c
   ON  c.file_path  = s.file_path
   AND c.name       = s.name
@@ -16,5 +20,5 @@ WHERE s.is_exported = 1
   AND s.file_path NOT GLOB '*.test.*'
   AND s.file_path NOT GLOB '*.spec.*'
   AND '/' || s.file_path NOT GLOB '*/__tests__/*'
-ORDER BY coverage_pct ASC, s.file_path ASC, s.line_start ASC
-LIMIT 20
+ORDER BY c.coverage_pct ASC NULLS LAST, s.file_path ASC, s.line_start ASC, s.name ASC
+LIMIT (SELECT row_limit FROM params)

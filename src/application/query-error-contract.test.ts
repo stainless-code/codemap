@@ -80,8 +80,8 @@ const cases = [
   },
   {
     name: "unknown recipe",
-    recipe: "untested-and-dea",
-    hint: "untested-and-dead",
+    recipe: "exported-functions-without-caller",
+    hint: "exported-functions-without-callers",
     built: true,
   },
 ];

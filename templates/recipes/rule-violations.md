@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: CI / dead code / boundaries
+category: CI & boundaries
 params:
   - name: kind
     type: string
@@ -8,8 +8,8 @@ params:
     default: ""
     description: 'Only one kind of rule: boundary, banned-import or banned-call (default "", all of them)'
 actions:
-  - type: review-rule-violation
-    description: "Either change the import or call to satisfy the rule, narrow or remove the rule in config, or document the exception. Codemap never auto-fixes."
+  - type: inspect-rule-violation
+    description: "Imports and calls that break a rule from your config; the row names the rule, its kind and the matched import or call. The rule itself is in your config."
 ---
 
 Imports and calls that break a boundary or a rule of your config.

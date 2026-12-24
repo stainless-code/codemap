@@ -13,7 +13,7 @@ describe("assertApplyAutoFixable", () => {
 
   it("blocks recipes without auto_fixable actions", () => {
     const err = assertApplyAutoFixable({
-      recipeId: "find-leftover-console",
+      recipeId: "find-console-calls",
       force: false,
     });
     expect(err).toContain("not auto_fixable");
@@ -21,7 +21,7 @@ describe("assertApplyAutoFixable", () => {
 
   it("allows with force", () => {
     const err = assertApplyAutoFixable({
-      recipeId: "find-leftover-console",
+      recipeId: "find-console-calls",
       force: true,
     });
     expect(err).toBeUndefined();

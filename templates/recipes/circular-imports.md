@@ -10,9 +10,9 @@ params:
     default: false
     description: When true, also list cycles that exist only through type-only imports.
 actions:
-  - type: review-import-cycle
+  - type: inspect-import-cycle
     auto_fixable: false
-    description: "Follow `path` and remove one import on it, for example by moving what both files share to a third file."
+    description: "Files in an import cycle; `path` is the shortest way the file imports itself through other files. Open a file on the path with `snippet` to read its imports."
 ---
 
 Files grouped by import cycle when investigating circular dependencies.

@@ -1,13 +1,22 @@
 ---
 anchor: global
 category: Graphs & types
+params:
+  - name: row_limit
+    type: number
+    required: false
+    default: 10
+    description: Maximum rows to return (default 10; -1 for all)
 actions:
-  - type: review-coupling
-    description: "High fan-out usually means orchestrator role; consider extracting helpers or splitting responsibilities."
+  - type: inspect-fan-out
+    description: "Files by dependency count, highest first; `sample_targets` names the first five imported files, by path."
 ---
 
-Files ranked by dependency count when looking for modules with broad coordination duties.
+Files ranked by dependency count (`deps`), highest first, up to `row_limit` (default 10).
 
-`sample_targets` names the first five files, by path.
+`sample_targets` names the first five files, by path. The `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges, with provenance in `dependencies.kind`.
 
-Files at the top of this list act as orchestrators — they depend on many other files (the `dependencies` table aggregates static imports, `export … from` barrel re-exports, and resolved dynamic `import()` edges, with provenance in `dependencies.kind`). High fan-out usually means coordination logic that's a candidate for refactoring (extracting helpers, splitting responsibilities). Pair with `fan-in` to see hubs that are both depended-on AND depend-on-many.
+```bash
+codemap query --recipe fan-out
+codemap query --recipe fan-out --params row_limit=50
+```

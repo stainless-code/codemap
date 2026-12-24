@@ -12,9 +12,9 @@ params:
     default: 200
     description: Maximum rows to return (default 200; -1 for all)
 actions:
-  - type: review-importers
+  - type: inspect-importers
     auto_fixable: false
-    description: "Update these files when you move or split the target."
+    description: "Files that import the target, with the import kind, line and the names they take from it."
 ---
 
 Which files import a file, and which names they take.

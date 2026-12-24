@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Duplication, size & code shape
 identity:
   - file_path
 params:
@@ -25,9 +25,9 @@ params:
     default: false
     description: Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
 actions:
-  - type: review-clone-span
+  - type: inspect-clone-span
     auto_fixable: false
-    description: "Worst files by duplicated code tokens. Open the ranked clone spans (recipe `clones` for instances); extract a shared helper when the duplication is real rather than incidental."
+    description: "Files by duplicated code tokens, highest first. The `clones` recipe lists the instances behind each file."
 ---
 
 Files ranked by duplicated code tokens: where copied code is concentrated.
@@ -40,11 +40,11 @@ One row per file that contains duplicated code: `file_path`, `duplicated_tokens`
 - `path_prefix` and `min_tokens` narrow every column, except that `total_tokens` always covers the whole file.
 
 ```bash
-codemap query --recipe clone-hotspots
-codemap query --recipe clone-hotspots --params path_prefix=src/lib/
-codemap query --recipe clone-hotspots --params min_tokens=80,row_limit=10
+codemap query --recipe files-by-duplicated-tokens
+codemap query --recipe files-by-duplicated-tokens --params path_prefix=src/lib/
+codemap query --recipe files-by-duplicated-tokens --params min_tokens=80,row_limit=10
 ```
 
-**`clone-hotspots` vs `clones` vs `duplicates`:** `clone-hotspots` ranks files, `clones` lists each copied span, and `duplicates` compares whole function bodies without the opt-in.
+**`files-by-duplicated-tokens` vs `clones` vs `duplicates`:** `files-by-duplicated-tokens` ranks files, `clones` lists each copied span, and `duplicates` compares whole function bodies without the opt-in.
 
 Tests are left out unless `include_tests=true`. The index drops runs repeated more than 100 times as boilerplate, so a very repetitive project can hold more duplication than this shows.
