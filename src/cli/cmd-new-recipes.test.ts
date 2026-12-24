@@ -219,7 +219,11 @@ describe("a recipe without a file column", () => {
       ["copies-of-file", "--params", "target=src/first.ts"],
     ]) {
       const { out } = codemap(
-        ...["query", "--json", "--changed-since", "HEAD", "--recipe"],
+        "query",
+        "--json",
+        "--changed-since",
+        "HEAD",
+        "--recipe",
         ...flags,
       );
       expect(JSON.parse(out)).not.toEqual([]);

@@ -740,14 +740,13 @@ async function refreshIndexTables(
   }
 
   // Boundary rules and rule packs track the resolved config exactly. The
-  // reconciler runs in `finally` because a full rebuild calls `dropAll` inside
-  // `indexFiles`, which wipes both (config-derived); reconciling AFTER the index
-  // pipeline returns survives that drop on every code path.
+  // reconciler runs last, also after a failed run, because a full rebuild calls
+  // `dropAll` inside `indexFiles`, which wipes both (config-derived); reconciling
+  // AFTER the index pipeline returns survives that drop on every code path.
   let result: Omit<IndexRefresh, "resolution_coverage">;
   let churnMode: ChurnRefreshMode = "full";
   let churnChangedPaths: string[] | undefined;
   let deletedCount = 0;
-  let runFailed = false;
   let importsChanged = true;
   /** Rows of every table, when the run already counted them for its report. */
   let counted: IndexTableStats | undefined;
@@ -945,20 +944,18 @@ async function refreshIndexTables(
       }
     }
   } catch (error) {
-    runFailed = true;
-    throw error;
-  } finally {
     try {
       reconcileConfigDerivedRules(db, config);
     } catch (reconcileError) {
       // A failed reconcile must not replace the error that actually ended the
       // run; the index is the caller's problem, the rule tables are ours.
-      if (!runFailed) throw reconcileError;
       console.error(
         `[rules] reconcile failed after the run errored: ${reconcileError instanceof Error ? reconcileError.message : String(reconcileError)}`,
       );
     }
+    throw error;
   }
+  reconcileConfigDerivedRules(db, config);
 
   const churnChanged = previous?.churn !== fingerprint.churn;
   let churn = fingerprint.churn;

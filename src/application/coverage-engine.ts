@@ -571,11 +571,13 @@ export function ingestV8(opts: V8ParserOpts): IngestResult {
     }
 
     const lineOffsets = buildLineOffsets(source);
+    // oxlint-disable-next-line no-new-array -- one slot per line, set only where V8 reports a hit
     const lineHits: (number | undefined)[] = new Array(lineOffsets.length + 1);
 
     for (const script of urlScripts) {
       // Per-script innermost-wins, cross-script `Math.max` merge — a
       // process that didn't hit a line must NOT zero out another's count.
+      // oxlint-disable-next-line no-new-array -- one slot per line, set only where V8 reports a hit
       const scriptHits: (number | undefined)[] = new Array(
         lineOffsets.length + 1,
       );

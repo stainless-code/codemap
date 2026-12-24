@@ -30,7 +30,11 @@ const codemap = (state: string, ...args: string[]) =>
   run([
     process.execPath,
     join(src, "index.ts"),
-    ...["--root", root, "--state-dir", state, ...args],
+    "--root",
+    root,
+    "--state-dir",
+    state,
+    ...args,
   ]);
 
 const KILLED = "killed at the statement";
@@ -92,8 +96,13 @@ beforeAll(() => {
     ["init", "-q"],
     ["add", "-A"],
     [
-      ...["-c", "user.name=t", "-c", "user.email=t@example.com"],
-      ...["commit", "-qm", "init"],
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-qm",
+      "init",
     ],
   ]) {
     expect(run(["git", ...args]).exitCode).toBe(0);

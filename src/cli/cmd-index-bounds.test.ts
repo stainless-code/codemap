@@ -131,6 +131,7 @@ function json<T = any>(result: {
   } catch (error) {
     throw new Error(
       `expected JSON on stdout (rc ${result.exitCode}): ${result.out}\n${result.err}`,
+      { cause: error },
     );
   }
 }

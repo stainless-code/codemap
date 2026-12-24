@@ -618,7 +618,13 @@ describe("--define-in names one definition", () => {
   it("says which definitions fit instead of renaming all", async () => {
     await project.index(files);
     const run = await project.run([
-      ...["rename", "total", "sum", "--define-in", "a.ts", "--yes", "--json"],
+      "rename",
+      "total",
+      "sum",
+      "--define-in",
+      "a.ts",
+      "--yes",
+      "--json",
     ]);
     expect(run.exitCode).toBe(1);
     expect(run.out).toContain("a.ts:1 (const), a.ts:3 (const)");
@@ -668,23 +674,28 @@ describe("--define-in names one definition", () => {
   it("refuses a line without a definition, and a line without a file", async () => {
     await project.index(files);
     const wrong = await project.run([
-      ...[
-        "rename",
-        "total",
-        "sum",
-        "--define-in",
-        "a.ts",
-        "--define-line",
-        "2",
-      ],
-      ...["--yes", "--json"],
+      "rename",
+      "total",
+      "sum",
+      "--define-in",
+      "a.ts",
+      "--define-line",
+      "2",
+      "--yes",
+      "--json",
     ]);
     expect(wrong.exitCode).toBe(1);
     expect(JSON.parse(wrong.out).error).toContain(
       'no symbol named "total" in a.ts on line 2',
     );
     const alone = await project.run([
-      ...["rename", "total", "sum", "--define-line", "1", "--yes", "--json"],
+      "rename",
+      "total",
+      "sum",
+      "--define-line",
+      "1",
+      "--yes",
+      "--json",
     ]);
     expect(alone.exitCode).toBe(1);
     expect(alone.out).toContain("--define-in");
@@ -760,7 +771,13 @@ describe("--define-in tells variables of sibling blocks apart", () => {
   it("says which definitions fit", async () => {
     await project.index({ "a.ts": source });
     const run = await project.run([
-      ...["rename", "column", "col", "--define-in", "a.ts", "--yes", "--json"],
+      "rename",
+      "column",
+      "col",
+      "--define-in",
+      "a.ts",
+      "--yes",
+      "--json",
     ]);
     expect(run.exitCode).toBe(1);
     expect(run.out).toContain("a.ts:3 (const), a.ts:7 (const), a.ts:12 (let)");
@@ -953,7 +970,11 @@ describe("a file that only `export {}` makes a module", () => {
       "comp.vue": lines("<script>", "fn();", "</script>"),
     });
     const run = await project.run([
-      ...["rename", "fn", "go", "--dry-run", "--json"],
+      "rename",
+      "fn",
+      "go",
+      "--dry-run",
+      "--json",
     ]);
     expect(run.exitCode, run.out + run.err).toBe(0);
     expect(JSON.parse(run.out).skipped_uses ?? []).toEqual([]);

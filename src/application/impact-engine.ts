@@ -143,7 +143,7 @@ export function findImpact(
   const result = findWalkedImpact(db, opts);
   return {
     ...result,
-    matches: result.matches.map(({ symbolId: _, ...node }) => node),
+    matches: result.matches.map(({ symbolId: _symbolId, ...node }) => node),
   };
 }
 

@@ -316,8 +316,15 @@ describe("lookups in a server after an edit", () => {
     const server = spawn(
       process.execPath,
       [
-        ...[CLI, "--root", root, "--state-dir", state],
-        ...["serve", "--port", String(await freePort()), "--no-watch"],
+        CLI,
+        "--root",
+        root,
+        "--state-dir",
+        state,
+        "serve",
+        "--port",
+        String(await freePort()),
+        "--no-watch",
       ],
       { cwd: root, stdio: ["ignore", "ignore", "pipe"] },
     );
@@ -402,7 +409,10 @@ describe("`show` and `snippet` by exact name without an index", () => {
     const state = join(folder, "state");
     const { stdout, stderr } = codemap(
       state,
-      ...["show", "--query", "name:edited", "--json"],
+      "show",
+      "--query",
+      "name:edited",
+      "--json",
     );
     expect(stdout).toContain("src/edited.ts");
     expect(stderr).toContain("Auto-indexed (full)");

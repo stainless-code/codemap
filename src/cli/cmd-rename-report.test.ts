@@ -525,7 +525,12 @@ describe("codemap rename lists what it leaves alone", () => {
     );
     const run = await project.run([
       "rename",
-      ...["fn", "go", "--define-in", "a.ts", "--yes", "--json"],
+      "fn",
+      "go",
+      "--define-in",
+      "a.ts",
+      "--yes",
+      "--json",
     ]);
     expect(run.exitCode, run.out + run.err).toBe(0);
     expect(JSON.parse(run.out).skipped_uses).toEqual([

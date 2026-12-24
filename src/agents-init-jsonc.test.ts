@@ -624,7 +624,7 @@ describe("agents init MCP JSON prove-it (300 seeded files)", () => {
           string,
           Record<string, unknown>
         >;
-        const foreignBefore = { ...(parsedBefore[mapKey] ?? {}) };
+        const foreignBefore = { ...parsedBefore[mapKey] };
         delete foreignBefore.codemap;
 
         writeFileSync(path, original, "utf-8");
