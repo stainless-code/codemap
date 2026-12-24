@@ -21,6 +21,7 @@ import type {
   TestSuiteRow,
   DynamicImportRow,
 } from "./db";
+import type { PackedRows } from "./packed-rows";
 
 /**
  * One indexed file's extracted data; workers return arrays of these and
@@ -53,6 +54,9 @@ export interface ParsedFile {
   calls?: CallRow[];
   scopes?: ScopeRow[];
   references?: ReferenceRow[];
+  /** What a worker sends in place of `references` and `calls`. */
+  packedReferences?: PackedRows;
+  packedCalls?: PackedRows;
   fileMetrics?: FileMetricsRow;
   functionParams?: FunctionParamRow[];
   runtimeMarkers?: RuntimeMarkerRow[];

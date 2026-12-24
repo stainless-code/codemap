@@ -39,6 +39,8 @@ import {
   insertImportsWithSpecifiers,
   insertScopes,
   insertReferences,
+  insertPackedCalls,
+  insertPackedReferences,
   insertFileMetrics,
   insertFunctionParams,
   insertRuntimeMarkers,
@@ -1147,6 +1149,9 @@ function insertParsedResults(
         }
         if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
         if (parsed.references?.length) insertReferences(db, parsed.references);
+        if (parsed.packedReferences) {
+          insertPackedReferences(db, parsed.relPath, parsed.packedReferences);
+        }
         if (parsed.fileMetrics) insertFileMetrics(db, [parsed.fileMetrics]);
         if (parsed.functionParams?.length)
           insertFunctionParams(db, parsed.functionParams);
@@ -1185,14 +1190,16 @@ function insertParsedResults(
         if (parsed.typeHeritage?.length) {
           insertTypeHeritage(db, parsed.typeHeritage);
         }
-        if (parsed.calls?.length) {
-          insertCalls(
-            db,
-            parsed.calls,
+        const { calls = [], packedCalls } = parsed;
+        if (calls.length > 0 || packedCalls?.values.length) {
+          const symbolIds =
             typeof stored === "number"
               ? firstSymbolIdAfter(db, stored)
-              : stored.ids,
-          );
+              : stored.ids;
+          insertCalls(db, calls, symbolIds);
+          if (packedCalls) {
+            insertPackedCalls(db, parsed.relPath, packedCalls, symbolIds);
+          }
         }
         const dynamicRows = persistDynamicImports(
           db,

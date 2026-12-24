@@ -2,12 +2,15 @@ import { parentPort } from "node:worker_threads";
 
 import { CSS_PROCESS_READY } from "./css-process";
 import { lightningcss } from "./lazy-packages";
+import { packLargestTables } from "./packed-rows";
 import { parseWorkerInput } from "./parse-worker-core";
 import type { WorkerInput } from "./parse-worker-core";
 
 if (parentPort) {
   parentPort.on("message", (data: WorkerInput) => {
-    parentPort!.postMessage(parseWorkerInput(data));
+    const output = parseWorkerInput(data);
+    packLargestTables(output.results);
+    parentPort!.postMessage(output);
   });
 } else if (process.send) {
   process.on("disconnect", () => process.exit());

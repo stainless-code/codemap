@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 
 import type { ResolvedCodemapConfig, ResolvedRulePack } from "./config";
+import { pushCall, pushReference, setCaller } from "./packed-rows";
+import type { PackedRows, SymbolIds } from "./packed-rows";
 import { getCodemapConfig, getDatabasePath, isEphemeralMode } from "./runtime";
 import { openCodemapDatabase } from "./sqlite-db";
 import type { CodemapDatabase, BindValues } from "./sqlite-db";
@@ -1664,23 +1666,58 @@ function batchInsert<T>(
   extract: (item: T, out: BindValues) => void,
   sqlSuffix = "",
 ) {
-  if (items.length === 0) return;
+  batchInsertRows(
+    db,
+    items.length,
+    sqlPrefix,
+    one,
+    (index, out) => extract(items[index]!, out),
+    sqlSuffix,
+  );
+}
+
+function batchInsertRows(
+  db: CodemapDatabase,
+  count: number,
+  sqlPrefix: string,
+  one: string,
+  extract: (index: number, out: BindValues) => void,
+  sqlSuffix = "",
+) {
   // Per-table cap: narrow tables (4-col bindings) batch up to 5000 rows;
   // wide tables (24-col symbols) batch up to floor(32766/24) = 1365. Both
   // are much higher than the pre-2026-05 fixed 500 → fewer round-trips
   // through the bun:sqlite / better-sqlite3 binding boundary.
   const batchSize = batchSizeForTuple(one);
   let batchLen = 0;
-  for (let i = 0; i < items.length; i += batchLen) {
-    batchLen = Math.min(batchSize, statementRows(items.length - i));
+  for (let i = 0; i < count; i += batchLen) {
+    batchLen = Math.min(batchSize, statementRows(count - i));
     const end = i + batchLen;
     const placeholders = getPlaceholders(one, batchLen);
     const values: BindValues = [];
     for (let j = i; j < end; j++) {
-      extract(items[j], values);
+      extract(j, values);
     }
     db.run(`${sqlPrefix} VALUES ${placeholders}${sqlSuffix}`, values);
   }
+}
+
+function insertPackedRows(
+  db: CodemapDatabase,
+  filePath: string,
+  { width, values }: PackedRows,
+  sqlPrefix: string,
+  one: string,
+  /** Changes the last row of the values, before it is stored. */
+  adapt: (out: BindValues) => void = () => {},
+): void {
+  if (values.length === 0) return;
+  batchInsertRows(db, values.length / width, sqlPrefix, one, (index, out) => {
+    out.push(filePath);
+    const start = index * width;
+    for (let at = start; at < start + width; at++) out.push(values[at]!);
+    adapt(out);
+  });
 }
 
 /** Highest `symbols.id`, 0 when empty. Rows inserted later have higher ids. */
@@ -2237,41 +2274,30 @@ export interface CallRow {
   this_class?: { scopeId: number; isStatic: boolean } | undefined;
 }
 
-/** `firstSymbolId` is the row ID of the file's first symbol. */
+const INSERT_CALLS =
+  "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, this_class_scope_id, this_is_static, caller_symbol_id)";
+const CALL_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+
 export function insertCalls(
   db: CodemapDatabase,
   calls: CallRow[],
-  /** Of the file's `symbols[]`: the first one, when they follow each other. */
-  symbolIds?: number | readonly number[],
+  symbolIds?: SymbolIds,
 ) {
-  batchInsert(
-    db,
-    calls,
-    "INSERT INTO calls (file_path, caller_name, caller_scope, callee_name, line_start, column_start, column_end, args_count, is_method_call, is_constructor_call, is_optional_chain, is_optional_member, provenance, caller_symbol_id, this_class_scope_id, this_is_static)",
-    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    (c, v) =>
-      v.push(
-        c.file_path,
-        c.caller_name,
-        c.caller_scope,
-        c.callee_name,
-        c.line_start,
-        c.column_start,
-        c.column_end,
-        c.args_count ?? null,
-        c.is_method_call ?? 0,
-        c.is_constructor_call ?? 0,
-        c.is_optional_chain ?? 0,
-        c.is_optional_member ?? 0,
-        c.provenance ?? null,
-        symbolIds === undefined || c.caller_symbol_index === undefined
-          ? null
-          : typeof symbolIds === "number"
-            ? symbolIds + c.caller_symbol_index
-            : (symbolIds[c.caller_symbol_index] ?? null),
-        c.this_class?.scopeId ?? null,
-        c.this_class?.isStatic ? 1 : 0,
-      ),
+  batchInsert(db, calls, INSERT_CALLS, CALL_VALUES, (c, v) => {
+    v.push(c.file_path);
+    pushCall(c, v);
+    setCaller(v, symbolIds);
+  });
+}
+
+export function insertPackedCalls(
+  db: CodemapDatabase,
+  filePath: string,
+  rows: PackedRows,
+  symbolIds?: SymbolIds,
+): void {
+  insertPackedRows(db, filePath, rows, INSERT_CALLS, CALL_VALUES, (v) =>
+    setCaller(v, symbolIds),
   );
 }
 
@@ -2657,28 +2683,23 @@ export interface ReferenceRow {
   is_qualifier?: number;
 }
 
+const INSERT_REFERENCES =
+  'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier)';
+const REFERENCE_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?)";
+
 export function insertReferences(db: CodemapDatabase, rows: ReferenceRow[]) {
-  batchInsert(
-    db,
-    rows,
-    'INSERT INTO "references" (file_path, name, line_start, column_start, column_end, kind, scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, is_qualifier)',
-    "(?,?,?,?,?,?,?,?,?,?,?,?)",
-    (r, v) =>
-      v.push(
-        r.file_path,
-        r.name,
-        r.line_start,
-        r.column_start,
-        r.column_end,
-        r.kind,
-        r.scope_local_id,
-        r.is_write,
-        r.is_optional_member ?? 0,
-        r.is_shorthand ?? 0,
-        r.unindexed_scope_local_id ?? null,
-        r.is_qualifier ?? 0,
-      ),
-  );
+  batchInsert(db, rows, INSERT_REFERENCES, REFERENCE_VALUES, (r, v) => {
+    v.push(r.file_path);
+    pushReference(r, v);
+  });
+}
+
+export function insertPackedReferences(
+  db: CodemapDatabase,
+  filePath: string,
+  rows: PackedRows,
+): void {
+  insertPackedRows(db, filePath, rows, INSERT_REFERENCES, REFERENCE_VALUES);
 }
 
 /** Per-reference binding row per [R.12]. */
