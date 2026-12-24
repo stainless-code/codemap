@@ -257,14 +257,20 @@ function countFileChurn(db: CodemapDatabase): number {
   );
 }
 
-function resolveGitHead(projectRoot: string): string | null {
-  const r = spawnSync("git", ["rev-parse", "HEAD"], {
+const resolveGitHead = (projectRoot: string): string | null =>
+  revParse(projectRoot, "HEAD");
+
+const resolveCommit = (projectRoot: string, ref: string): string | null =>
+  revParse(projectRoot, "--verify", "--end-of-options", `${ref}^{commit}`);
+
+function revParse(projectRoot: string, ...args: string[]): string | null {
+  const r = spawnSync("git", ["rev-parse", ...args], {
     cwd: projectRoot,
     env: gitSpawnEnv(),
   });
   if (r.status !== 0) return null;
-  const head = r.stdout.toString().trim();
-  return head.length > 0 ? head : null;
+  const commit = r.stdout.toString().trim();
+  return commit.length > 0 ? commit : null;
 }
 
 export function churnConfigFingerprint(
@@ -349,7 +355,7 @@ function runGitNumstatLog(
   range: string,
   scopePaths?: string[],
   ignoresCase = false,
-): { ok: true; stdout: string } | { ok: false; stderr: string } {
+): GitLog {
   const pathspecs =
     scopePaths === undefined || scopePaths.length > MAX_SCOPED_LOG_PATHS
       ? [projectPathspec(projectPrefix)]
@@ -401,11 +407,9 @@ function gitLogInput(pathspecs: string[]): string {
 
 const MAX_LOG_BYTES = 64 * 1024 * 1024;
 
-function runGitLog(
-  cwd: string,
-  pathspecs: string[],
-  args: string[],
-): { ok: true; stdout: string } | { ok: false; stderr: string } {
+type GitLog = { ok: true; stdout: string } | { ok: false; stderr: string };
+
+function runGitLog(cwd: string, pathspecs: string[], args: string[]): GitLog {
   const log = spawnSync("git", gitLogArgs(args), {
     cwd,
     env: gitSpawnEnv(),
@@ -423,13 +427,15 @@ function runGitLog(
 export interface ChurnHistory {
   gitRoot: string;
   head: string;
+  /** The commit that `churn.since` named: a branch or a tag can move. */
   since: string | null;
-  stdout: string;
+  log: GitLog;
 }
 
 /**
  * Reads the history that a full refresh needs, while the caller indexes the
  * files. `undefined` when Git can't: the refresh then asks again and reports it.
+ * Only a history that is too long is not read twice.
  */
 export function readChurnHistoryAhead(options: {
   projectRoot: string;
@@ -438,9 +444,10 @@ export function readChurnHistoryAhead(options: {
 }): { result: Promise<ChurnHistory | undefined>; cancel: () => void } {
   const projectRoot = resolveRealPath(resolve(options.projectRoot));
   const { head } = options;
-  const since = options.since?.trim() || null;
+  const ref = options.since?.trim();
+  const since = ref ? resolveCommit(projectRoot, ref) : null;
   const probe = probeGitWorkTree(projectRoot);
-  if (probe.kind !== "worktree") {
+  if (probe.kind !== "worktree" || (ref && since === null)) {
     return { result: Promise.resolve(undefined), cancel: () => {} };
   }
   const gitRoot = probe.root;
@@ -455,8 +462,14 @@ export function readChurnHistoryAhead(options: {
         encoding: "utf-8",
         maxBuffer: MAX_LOG_BYTES,
       },
-      (error, stdout) =>
-        done(error ? undefined : { gitRoot, head, since, stdout }),
+      (error, stdout) => {
+        const log = error
+          ? // A log that is read at the end says the same.
+            ({ ok: false, stderr: "unknown" } as const)
+          : ({ ok: true, stdout } as const);
+        const isTooLong = error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+        done(log.ok || isTooLong ? { gitRoot, head, since, log } : undefined);
+      },
     );
     // Git that ends early closes its input, and its exit code tells the rest.
     log.stdin?.on("error", () => {});
@@ -622,9 +635,12 @@ export function ingestFileChurnFromGit(
   const head = options.head ?? resolveGitHead(projectRoot);
   const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
   const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
-  const isRead = !merge && history?.head === head && history?.since === since;
-  const log = isRead
-    ? ({ ok: true, stdout: history.stdout } as const)
+  const isCurrent =
+    !merge &&
+    history?.head === head &&
+    history?.since === (since ? resolveCommit(projectRoot, since) : null);
+  const log = isCurrent
+    ? history.log
     : runGitNumstatLog(
         gitRootRaw,
         projectPrefix,

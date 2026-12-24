@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { replaceGitLog } from "../test-helpers/git-shim";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 
 installCodemapTestTeardown();
@@ -633,33 +640,41 @@ describe("refreshFileChurn", () => {
       }
     });
 
+    const headOf = () =>
+      spawnSync("git", ["rev-parse", "HEAD"], {
+        cwd: projectRoot,
+        encoding: "utf-8",
+      }).stdout.trim();
+    const refreshOptions = () => ({
+      projectRoot,
+      churnFile: null,
+      halfLifeDays: 90,
+      since: null as string | null,
+      quiet: true,
+    });
+
     it("a history that was read ahead counts only for its commit", async () => {
-      const headOf = () =>
-        spawnSync("git", ["rev-parse", "HEAD"], {
-          cwd: projectRoot,
-          encoding: "utf-8",
-        }).stdout.trim();
       const ahead = await readChurnHistoryAhead({
         projectRoot,
         head: headOf(),
         since: null,
       }).result;
-      expect(ahead?.stdout).toContain("src/a.ts");
+      expect(ahead?.log).toMatchObject({
+        ok: true,
+        stdout: expect.stringContaining("src/a.ts"),
+      });
 
       const db = openIndex();
       const other = openIndex();
       try {
-        const options = {
-          projectRoot,
-          churnFile: null,
-          halfLifeDays: 90,
-          since: null,
-          quiet: true,
-        };
+        const options = refreshOptions();
         // Shows whether the refresh takes it or asks Git again.
         const history = {
           ...ahead!,
-          stdout: ahead!.stdout.replace("1\t0\t", "7\t0\t"),
+          log: {
+            ok: true as const,
+            stdout: `COMMIT ${headOf()} 1780000000\n7\t0\tsrc/a.ts\n`,
+          },
         };
         refreshFileChurn(db, { ...options, history });
         expect(counts(db)).toMatchObject([{ lines_added: 7 }]);
@@ -675,6 +690,58 @@ describe("refreshFileChurn", () => {
         closeDb(other);
       }
     });
+
+    it("a history that was read ahead doesn't count after its tag moved", async () => {
+      write("src/a.ts", "1;\n");
+      commitAll("one");
+      git(["tag", "start"]);
+      write("src/a.ts", "2;\n");
+      commitAll("two");
+      write("src/a.ts", "3;\n");
+      commitAll("three");
+      const options = { ...refreshOptions(), since: "start" };
+      const history = await readChurnHistoryAhead({
+        ...options,
+        head: headOf(),
+      }).result;
+      const db = openIndex();
+      try {
+        refreshFileChurn(db, { ...options, history });
+        expect(counts(db)).toMatchObject([{ commit_count: 2 }]);
+        git(["tag", "-f", "start", "HEAD~1"]);
+        refreshFileChurn(db, { ...options, history });
+        expect(counts(db)).toMatchObject([{ commit_count: 1 }]);
+      } finally {
+        closeDb(db);
+      }
+    });
+
+    it.skipIf(process.platform === "win32")(
+      "a history that is too long is read only once",
+      async () => {
+        const calls = join(projectRoot, "calls");
+        const restore = replaceGitLog(
+          `echo log >> '${calls}'; exec head -c 70000000 /dev/zero`,
+        );
+        const db = openIndex();
+        try {
+          const options = refreshOptions();
+          const history = await readChurnHistoryAhead({
+            ...options,
+            head: headOf(),
+          }).result;
+          const result = refreshFileChurn(db, { ...options, history });
+          expect(result).toMatchObject({
+            ok: false,
+            reason: "skipped: git log failed (unknown)",
+          });
+          expect(readFileSync(calls, "utf8")).toBe("log\n");
+        } finally {
+          restore();
+          closeDb(db);
+        }
+      },
+    );
 
     it("a refresh leaves out what no new commit touched", () => {
       write("src/a.ts", "1;\n");
