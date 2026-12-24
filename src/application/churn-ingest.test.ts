@@ -24,6 +24,7 @@ import { openCodemapDatabase } from "../sqlite-db";
 import {
   computeChurnTrend,
   ingestFileChurnFromGit,
+  readChurnHistoryAhead,
   refreshFileChurn,
 } from "./churn-ingest";
 import { ingestChurnFromJsonFile } from "./ingest-churn-run";
@@ -629,6 +630,49 @@ describe("refreshFileChurn", () => {
       } finally {
         closeDb(db);
         closeDb(full);
+      }
+    });
+
+    it("a history that was read ahead counts only for its commit", async () => {
+      const headOf = () =>
+        spawnSync("git", ["rev-parse", "HEAD"], {
+          cwd: projectRoot,
+          encoding: "utf-8",
+        }).stdout.trim();
+      const ahead = await readChurnHistoryAhead({
+        projectRoot,
+        head: headOf(),
+        since: null,
+      }).result;
+      expect(ahead?.stdout).toContain("src/a.ts");
+
+      const db = openIndex();
+      const other = openIndex();
+      try {
+        const options = {
+          projectRoot,
+          churnFile: null,
+          halfLifeDays: 90,
+          since: null,
+          quiet: true,
+        };
+        // Shows whether the refresh takes it or asks Git again.
+        const history = {
+          ...ahead!,
+          stdout: ahead!.stdout.replace("1\t0\t", "7\t0\t"),
+        };
+        refreshFileChurn(db, { ...options, history });
+        expect(counts(db)).toMatchObject([{ lines_added: 7 }]);
+
+        write("src/a.ts", "export const a = 1;\nexport const b = 2;\n");
+        commitAll("change");
+        refreshFileChurn(db, { ...options, history });
+        refreshFileChurn(other, options);
+        expect(counts(db)).toEqual(counts(other));
+        expect(counts(db)).toMatchObject([{ commit_count: 2, lines_added: 2 }]);
+      } finally {
+        closeDb(db);
+        closeDb(other);
       }
     });
 

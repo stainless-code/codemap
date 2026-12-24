@@ -19,7 +19,7 @@ import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
-import { refreshFileChurn } from "./churn-ingest";
+import { readChurnHistoryAhead, refreshFileChurn } from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { readGitTree } from "./git-tree";
 import {
@@ -742,6 +742,17 @@ async function refreshIndexTables(
   /** The left-out files of a run that looked at the whole tree. */
   let leftOut: string[] = [];
   let isWholeTree = false;
+  let history: ReturnType<typeof readChurnHistoryAhead> | undefined;
+  const startRebuild = () => {
+    if (head !== "" && config.churn.file === null) {
+      history = readChurnHistoryAhead({
+        projectRoot: config.root,
+        head,
+        since: config.churn.since,
+      });
+    }
+    beginIndexRebuild(db, config.ephemeral);
+  };
   try {
     if (mode === "full") {
       churnMode = "full";
@@ -764,7 +775,7 @@ async function refreshIndexTables(
         }
       }
       phases?.enter("other");
-      beginIndexRebuild(db, config.ephemeral);
+      startRebuild();
       const run = await indexFiles(
         db,
         files,
@@ -901,7 +912,7 @@ async function refreshIndexTables(
         phases?.enter("collect");
         const files = collectForRebuild(context, quiet, leftOut);
         phases?.enter("other");
-        beginIndexRebuild(db, config.ephemeral);
+        startRebuild();
         const run = await indexFiles(
           db,
           files,
@@ -924,6 +935,7 @@ async function refreshIndexTables(
     }
   } catch (error) {
     runFailed = true;
+    history?.cancel();
     throw error;
   } finally {
     try {
@@ -957,6 +969,7 @@ async function refreshIndexTables(
       halfLifeDays: config.churn.halfLifeDays,
       since: config.churn.since,
       churnFile: config.churn.file,
+      history: await history?.result,
     });
     const isCurrent = refresh.ok || (head === "" && config.churn.file === null);
     if (!isCurrent) churn = "";
