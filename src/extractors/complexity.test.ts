@@ -117,4 +117,10 @@ export const bind = function (n: number): number {
     const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
     expect(symbols[0]?.cognitive_complexity).toBe(2);
   });
+
+  it("does not nest what stands in the condition of a ternary", () => {
+    const src = "function f() { return (a ? b : c) ? 1 : 2; }";
+    const { symbols } = extractFileData("/proj/x.ts", src, "x.ts");
+    expect(symbols[0]?.cognitive_complexity).toBe(2);
+  });
 });

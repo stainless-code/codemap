@@ -32,4 +32,10 @@ describe("componentsExtractor", () => {
       }`),
     ).toContainEqual(["Outer", ["useOuter"]]);
   });
+
+  it("counts a component inside memo() once, with its own hooks", () => {
+    expect(
+      hooksOf("const C = memo(() => { useInner(); return <a />; });"),
+    ).toEqual([["C", ["useInner"]]]);
+  });
 });

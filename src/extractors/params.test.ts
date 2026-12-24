@@ -38,4 +38,13 @@ describe("function parameters", () => {
       ["b", "Log"],
     ]);
   });
+
+  it("of an unnamed class do not count for the class around it", () => {
+    const { functionParams } = parse(
+      "class Outer { make() { return class { constructor(private id: string) {} }; } }",
+    );
+    expect(functionParams.map((row) => [row.name, row.owner_name])).toEqual([
+      ["id", "constructor"],
+    ]);
+  });
 });
