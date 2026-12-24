@@ -40,6 +40,7 @@ import * as indexInspection from "./index-inspection";
 import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { MCP_TOOL_ANNOTATIONS } from "./mcp-tool-annotations";
+import { _resetRecipesCacheForTests } from "./query-recipes";
 import { createManagedWatchSession } from "./session-lifecycle";
 import type { ManagedWatchSession } from "./session-lifecycle";
 import { _resetWatchStateForTests, createPrimeIndex } from "./watcher";
@@ -1174,6 +1175,51 @@ describe("http-server — POST /tool/{other tools}", () => {
       sql: "WITH x AS (SELECT 1) DELETE FROM files",
     });
     expect(r.json.error).toStartWith("Ad-hoc SQL is read-only");
+  });
+
+  it("gives the error of a broken project recipe and names its file once on stderr", async () => {
+    const recipesDir = join(benchDir, ".codemap", "recipes");
+    mkdirSync(recipesDir, { recursive: true });
+    writeFileSync(join(recipesDir, "fan-out.sql"), "");
+    _resetRecipesCacheForTests();
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      serverHandle = await startServer();
+      const { port } = serverHandle;
+      for (let i = 0; i < 2; i++) {
+        const r = await fetch(`http://127.0.0.1:${port}/resources`);
+        const text = await r.text();
+        expect(text).toContain("codemap://recipes/fan-in");
+        expect(text).not.toContain("codemap://recipes/fan-out");
+      }
+      expect(stderr.mock.calls).toEqual([
+        [expect.stringContaining(join(recipesDir, "fan-out.sql"))],
+      ]);
+
+      const resource = await fetch(
+        `http://127.0.0.1:${port}/resources/${encodeURIComponent("codemap://recipes/fan-out")}`,
+      );
+      expect(((await resource.json()) as { error: string }).error).toContain(
+        "is empty",
+      );
+      for (const [tool, args] of [
+        ["query_recipe", { recipe: "fan-out" }],
+        ["save_baseline", { name: "x", recipe: "fan-out" }],
+        ["decision_surface", { recipe: "fan-out" }],
+        ["apply", { recipe: "fan-out", dry_run: true }],
+      ] as const) {
+        const r = await postTool(port, tool, args);
+        expect(r.status).not.toBe(200);
+        expect(r.json.error).toContain("is empty");
+      }
+      const good = await postTool(port, "query_recipe", {
+        recipe: "deprecated-symbols",
+      });
+      expect(good.status).toBe(200);
+    } finally {
+      stderr.mockRestore();
+      _resetRecipesCacheForTests();
+    }
   });
 
   it("save_baseline returns 404 for unknown recipe", async () => {
