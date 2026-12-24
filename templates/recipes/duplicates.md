@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Code shape
 params:
   - name: min_count
     type: number
@@ -30,10 +30,10 @@ params:
 actions:
   - type: review-duplicate-bodies
     auto_fixable: false
-    description: "Function bodies with identical structural body_hash — rename-insensitive (identifiers and literal values erased). Triage with snippet; extract shared helper when confirmed."
+    description: "These function bodies have the same structure; names and literal values may differ. Compare them with `codemap snippet`."
 ---
 
-Symbols with matching structural body hashes when looking for repeated implementations to consolidate.
+Functions whose bodies have the same structure, grouped, most repeated lines first; 20 groups by default.
 
 Symbols whose **`body_hash`** collides — structurally identical function bodies (top-level `function`, named arrow/const inits, class methods/getters/setters). Distinct from token-level copy-paste / suffix-array duplication engines.
 
@@ -44,4 +44,4 @@ codemap query --recipe duplicates --params min_body_lines=2
 codemap query --recipe duplicates --params include_tests=true
 ```
 
-False positives are possible when unrelated functions share the same control-flow skeleton, or when sync vs async / generator flags differ but the block body matches — use `codemap snippet` before refactoring. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.
+Unrelated functions can share a group when their control flow has the same shape, and so can a sync and an async function with the same body; `codemap snippet` shows the source. The groups with the most repeated lines come first (the lines of all copies but one). Results cap at `group_limit` groups (default 20) and 10 places per group; `duplicate_count` is the real number of places. If groups are cut, a message names the total. Tests are left out unless `include_tests=true`.

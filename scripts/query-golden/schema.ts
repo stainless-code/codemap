@@ -16,7 +16,7 @@ const matchEveryRowContainsSchema = z.object({
 const matchEveryRowFieldEqualsSchema = z.object({
   kind: z.literal("everyRowFieldEquals"),
   field: z.string(),
-  value: z.union([z.string(), z.number(), z.boolean()]),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
 });
 
 export const matchSchema = z.union([

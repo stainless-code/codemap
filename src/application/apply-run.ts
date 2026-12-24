@@ -37,6 +37,7 @@ import {
   getQueryRecipeCatalogEntry,
   getQueryRecipeParams,
   getQueryRecipeSql,
+  unknownQueryRecipeMessage,
 } from "./query-recipes";
 import { resolveRecipeParams } from "./recipe-params";
 import type {
@@ -97,7 +98,7 @@ export async function runApplyFromRecipe(
   const sql = getQueryRecipeSql(opts.recipeId);
   if (sql === undefined) {
     throw new ApplyRunError(
-      `codemap apply: unknown recipe "${opts.recipeId}".`,
+      unknownQueryRecipeMessage(opts.recipeId, "codemap apply"),
     );
   }
 

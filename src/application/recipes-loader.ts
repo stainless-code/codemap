@@ -7,7 +7,7 @@ import { join } from "node:path";
  * fills in. Ad-hoc SQL never carries actions.
  */
 export interface RecipeAction {
-  /** Stable kebab-case verb the agent can key off (`delete-file`, `flag-caller`, …). */
+  /** Stable kebab-case verb the agent can key off (`delete-file`, `review-copies`, …). */
   type: string;
   /** Defaults to `false` when omitted. */
   auto_fixable?: boolean;
@@ -106,6 +106,7 @@ export interface LoadedRecipe {
 export interface LoadRecipesOpts {
   bundledDir: string;
   projectDir: string | undefined;
+  ids?: ReadonlySet<string>;
 }
 
 export interface LoadedRecipes {
@@ -114,13 +115,16 @@ export interface LoadedRecipes {
 }
 
 export function loadAllRecipes(opts: LoadRecipesOpts): LoadedRecipes {
-  const bundled = readRecipesFromDir(opts.bundledDir, "bundled");
+  const bundled = readRecipesFromDir(opts.bundledDir, "bundled", {
+    ids: opts.ids,
+  });
   const errorsById = new Map<string, string>();
   const project =
     opts.projectDir !== undefined
-      ? readRecipesFromDir(opts.projectDir, "project", (id, error) =>
-          errorsById.set(id, error),
-        )
+      ? readRecipesFromDir(opts.projectDir, "project", {
+          ids: opts.ids,
+          onBroken: (id, error) => errorsById.set(id, error),
+        })
       : [];
   return {
     recipes: mergeRecipes(bundled, project).filter(
@@ -148,7 +152,13 @@ export function mergeRecipes(
 export function readRecipesFromDir(
   dir: string,
   source: "bundled" | "project",
-  onBroken?: (id: string, error: string) => void,
+  {
+    ids,
+    onBroken,
+  }: {
+    ids?: ReadonlySet<string> | undefined;
+    onBroken?: (id: string, error: string) => void;
+  } = {},
 ): LoadedRecipe[] {
   if (!existsSync(dir)) return [];
   const stat = statSync(dir);
@@ -160,7 +170,7 @@ export function readRecipesFromDir(
   for (const entry of entries) {
     if (!entry.endsWith(".sql")) continue;
     const id = entry.slice(0, -".sql".length);
-    if (id.length === 0) continue;
+    if (id.length === 0 || ids?.has(id) === false) continue;
     try {
       recipes.push(readRecipe(dir, id, source));
     } catch (error) {

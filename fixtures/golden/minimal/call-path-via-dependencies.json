@@ -3,7 +3,7 @@
     "file_path": "src/consumer.ts",
     "caller_name": "src/consumer.ts",
     "callee_name": "src/api/client.ts",
-    "line_start": 0,
+    "line_start": null,
     "hop": 1,
     "via": "dependencies"
   }

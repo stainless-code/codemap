@@ -1579,6 +1579,17 @@ describe("http-server — GET /resources", () => {
     );
     expect(r.status).toBe(404);
   });
+
+  it("GET /resources/{encoded uri} 404s on a renamed recipe id and names the new one", async () => {
+    serverHandle = await startServer();
+    const r = await fetch(
+      `http://127.0.0.1:${serverHandle.port}/resources/${encodeURIComponent("codemap://recipes/stale-imports")}`,
+    );
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({
+      error: '"stale-imports" is now called "unused-imports".',
+    });
+  });
 });
 
 describe("http-server — CSRF + DNS-rebinding guard", () => {

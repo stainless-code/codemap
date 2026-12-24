@@ -7,5 +7,5 @@ CROSS JOIN params p
 WHERE visibility IS NOT NULL
   AND (p.visibility_tag = '' OR visibility = p.visibility_tag)
   AND (p.path_prefix = '' OR substr(file_path, 1, length(p.path_prefix)) = p.path_prefix)
-ORDER BY file_path ASC, line_start ASC
-LIMIT 100
+ORDER BY file_path ASC, line_start ASC, name ASC
+LIMIT ?

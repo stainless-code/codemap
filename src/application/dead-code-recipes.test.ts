@@ -22,12 +22,15 @@ import { handleRequest } from "./http-server";
 import { createMcpServer } from "./mcp-server";
 
 const CLI = join(import.meta.dir, "../index.ts");
-const RECIPES = ["unimported-exports", "untested-and-dead"] as const;
+const RECIPES = [
+  "unimported-exports",
+  "exported-functions-without-callers",
+] as const;
 
 type Row = Record<string, unknown>;
 
 function createProject(files: Record<string, string>) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "codemap-dead-code-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "codemap-no-callers-"));
   for (const [file, source] of Object.entries(files)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), `${source}\n`);
@@ -52,7 +55,7 @@ const namesIn = (rows: Row[], file: string) =>
     .map((row) => row["name"])
     .sort();
 
-describe("lazy imports in the dead-code lists", () => {
+describe("lazy imports in the no-caller lists", () => {
   const project = createProject({
     "lazy.ts": `export function viaAwait() {}
 export function viaThen() {}
@@ -82,8 +85,8 @@ register(awaited, lazy(() => import("./panel")));`,
     expect(namesIn(rows, "behind.ts")).toEqual(["notInBarrel"]);
   });
 
-  it("untested-and-dead leaves out a lazy default export only", () => {
-    const { rows } = project.recipe("untested-and-dead");
+  it("exported-functions-without-callers leaves out a lazy default export only", () => {
+    const { rows } = project.recipe("exported-functions-without-callers");
     expect(namesIn(rows, "panel.tsx")).toEqual([]);
     expect(namesIn(rows, "unlisted.tsx")).toEqual(["Unlisted"]);
   });
@@ -183,12 +186,10 @@ export function named${name}() {}`;
     expect(filesWith(0)).toEqual(Object.keys(others).sort());
   });
 
-  it("untested-and-dead has low confidence in them", () => {
-    const { rows } = project.recipe("untested-and-dead");
+  it("exported-functions-without-callers leaves coverage_pct null in them", () => {
+    const { rows } = project.recipe("exported-functions-without-callers");
     for (const row of rows) {
-      expect(row["confidence"]).toBe(
-        row["is_entry_file"] === 1 ? "low" : "medium",
-      );
+      expect(row["coverage_pct"]).toBeNull();
     }
   });
 });
@@ -227,12 +228,12 @@ describe("path_prefix and row_limit", () => {
         project.run(
           "query",
           "--recipe",
-          "untested-and-dead",
+          "exported-functions-without-callers",
           "--params",
           "row_limit=1",
           ...shape,
         ).stderr,
-      ).toContain("untested-and-dead shows 1 of 4 rows");
+      ).toContain("exported-functions-without-callers shows 1 of 4 rows");
     }
   });
 
@@ -345,7 +346,9 @@ register(1 as Price);`,
 
   it("can hide the use of a type, not of a function", () => {
     expect(project.recipe("unimported-exports").stderr).toContain("unsafe");
-    expect(project.recipe("untested-and-dead").stderr).not.toContain("unsafe");
+    expect(
+      project.recipe("exported-functions-without-callers").stderr,
+    ).not.toContain("unsafe");
   });
 });
 
@@ -427,7 +430,10 @@ register(cost, z);`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ recipe: "untested-and-dead", format }),
+            body: JSON.stringify({
+              recipe: "exported-functions-without-callers",
+              format,
+            }),
           },
         );
         expect(response.status).toBe(200);
@@ -453,7 +459,7 @@ register(cost, z);`,
   });
 });
 
-describe("untested-and-dead confidence", () => {
+describe("exported-functions-without-callers coverage_pct", () => {
   const project = createProject({
     "work.ts": "export function measured() {}\nexport function unknown() {}",
     "lcov.info":
@@ -465,11 +471,40 @@ describe("untested-and-dead confidence", () => {
   });
   afterAll(() => rmSync(project.root, { recursive: true, force: true }));
 
-  it("is high only for measured zero coverage, which comes first", () => {
-    const { rows } = project.recipe("untested-and-dead");
-    expect(rows.map((row) => [row["name"], row["confidence"]])).toEqual([
-      ["measured", "high"],
-      ["unknown", "medium"],
+  it("shows measured zero as 0, not-measured as null, measured zero first", () => {
+    const { rows } = project.recipe("exported-functions-without-callers");
+    expect(rows.map((row) => [row["name"], row["coverage_pct"]])).toEqual([
+      ["measured", 0],
+      ["unknown", null],
     ]);
+  });
+});
+
+describe("ignore comments", () => {
+  const project = createProject({
+    "a.ts":
+      "// codemap-ignore-next-line untested-and-dead\nexport function old() {}",
+    "b.ts": `// codemap-ignore-file untested-and-dead
+// codemap-ignore-next-line exported-functions-without-callers
+export function ignored() {}
+export function other() {}`,
+  });
+  beforeAll(() => void project.run("--full"));
+  afterAll(() => rmSync(project.root, { recursive: true, force: true }));
+
+  it("with the old recipe name have no effect, and a message says so once", () => {
+    const { rows, stderr } = project.recipe(
+      "exported-functions-without-callers",
+    );
+    expect(rows.map((row) => row["name"])).toEqual(["old", "other"]);
+    expect(stderr.match(/Ignore comments[^\n]*/g)).toEqual([
+      'Ignore comments with the old name "untested-and-dead" have no effect. Write "exported-functions-without-callers" in a.ts and 1 more.',
+    ]);
+  });
+
+  it("with a name that was never renamed say nothing", () => {
+    expect(project.recipe("unimported-exports").stderr).not.toContain(
+      "Ignore comments",
+    );
   });
 });

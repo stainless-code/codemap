@@ -28,6 +28,20 @@
     "coverage_pct": 100
   },
   {
+    "file_path": "src/lib/complexity-fixture.ts",
+    "name": "deeplyNested",
+    "hit_statements": 2,
+    "total_statements": 5,
+    "coverage_pct": 40
+  },
+  {
+    "file_path": "src/lib/complexity-fixture.ts",
+    "name": "labyrinth",
+    "hit_statements": 2,
+    "total_statements": 2,
+    "coverage_pct": 100
+  },
+  {
     "file_path": "src/usePermissions.ts",
     "name": "usePermissions",
     "hit_statements": 1,

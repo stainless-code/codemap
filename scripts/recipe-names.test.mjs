@@ -6,34 +6,35 @@ const ROOT = join(import.meta.dir, "..");
 
 const CURRENT = [
   "call-path",
-  "churn-complexity-hotspots",
+  "churn-complexity",
   "circular-imports",
-  "clone-hotspots",
   "clones",
   "copies-of-file",
   "deprecated-symbols",
   "duplicates",
   "env-var-audit",
+  "exported-functions-without-callers",
+  "exports-by-coverage",
   "fan-in",
   "fan-out",
   "files-by-coverage",
+  "files-by-duplicated-tokens",
   "files-largest",
   "find-await-in-loop",
   "find-barrel-files",
   "find-by-param-type",
   "find-call-sites",
+  "find-console-calls",
   "find-decorator-usage",
   "find-dynamic-imports",
   "find-export-sites",
   "find-import-sites",
   "find-jsx-usages",
-  "find-leftover-console",
   "find-references",
   "find-skipped-tests",
   "find-swallowed-errors",
   "find-symbol-references",
-  "high-cognitive-complexity",
-  "high-crap-score",
+  "functions-by-cognitive-complexity",
   "importers-of-file",
   "index-summary",
   "large-functions",
@@ -44,14 +45,13 @@ const CURRENT = [
   "public-api",
   "rename-preview",
   "rule-violations",
-  "stale-imports",
+  "symbols-by-crap-score",
   "tests-by-file",
   "type-ancestors",
   "type-descendants",
   "unimported-exports",
-  "untested-and-dead",
+  "unused-imports",
   "visibility-tags",
-  "worst-covered-exports",
 ];
 
 const RETIRED = {
@@ -64,8 +64,8 @@ const RETIRED = {
   "calls-including-heuristic": "SQL on calls",
   "components-by-hooks": "SQL on components",
   "components-touching-deprecated": "codemap deprecated",
-  "coverage-confirmed-dead": "untested-and-dead",
-  "deeply-nested-functions": "high-cognitive-complexity",
+  "coverage-confirmed-dead": "exported-functions-without-callers",
+  "deeply-nested-functions": "functions-by-cognitive-complexity",
   "deprecated-usages": "edit the file",
   "fan-out-sample": "fan-out",
   "fan-out-sample-json": "fan-out",
@@ -78,7 +78,7 @@ const RETIRED = {
   "find-symbol-definitions": "codemap show",
   "find-throws-jsdoc": "SQL on jsdoc_tags",
   "find-write-sites": "find-references",
-  "high-complexity-untested": "high-crap-score",
+  "high-complexity-untested": "symbols-by-crap-score",
   "markers-by-kind": "SQL on markers",
   "refactor-risk-ranking": "fan-in",
   "replace-marker-kind": "edit the file",
@@ -86,6 +86,14 @@ const RETIRED = {
   "text-in-deprecated-functions": "codemap deprecated",
   "unresolved-call-sites": "SQL on unresolved_calls",
   "unused-type-members": "codemap query on references",
+  "churn-complexity-hotspots": "churn-complexity",
+  "clone-hotspots": "files-by-duplicated-tokens",
+  "find-leftover-console": "find-console-calls",
+  "high-cognitive-complexity": "functions-by-cognitive-complexity",
+  "high-crap-score": "symbols-by-crap-score",
+  "stale-imports": "unused-imports",
+  "untested-and-dead": "exported-functions-without-callers",
+  "worst-covered-exports": "exports-by-coverage",
 };
 
 const REFERENCES = [
@@ -149,7 +157,8 @@ describe("recipe names", () => {
       lines.forEach((line, at) => {
         const where = at === 0 ? path : `${path}:${at}`;
         const old = line.match(retired)?.[1];
-        if (old) found.push(`${where} ${old} → ${RETIRED[old]}`);
+        if (old && !line.includes(`"${RETIRED[old]}"`))
+          found.push(`${where} ${old} → ${RETIRED[old]}`);
         for (const reference of REFERENCES) {
           for (const [, id] of line.matchAll(reference)) {
             if (

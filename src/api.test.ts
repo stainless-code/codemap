@@ -168,13 +168,13 @@ describe("createCodemap", () => {
       input: "include",
       config: { include: ["source.ts", "target.ts"] },
       mode: "full",
-      sql: getQueryRecipeSql("files-largest"),
+      sql: "SELECT path, language FROM files ORDER BY path",
     },
     {
       input: "excludeDirNames",
       config: { excludeDirNames: ["nested"] },
       mode: "full",
-      sql: getQueryRecipeSql("files-largest"),
+      sql: "SELECT path, language FROM files ORDER BY path",
     },
     {
       input: "tsconfigPath",

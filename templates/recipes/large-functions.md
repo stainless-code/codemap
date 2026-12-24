@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Code shape
 params:
   - name: min_lines
     type: number
@@ -12,15 +12,18 @@ params:
     required: false
     default: ""
     description: Only files whose path starts with this text, such as src/lib/ (default all)
+  - name: row_limit
+    type: number
+    required: false
+    default: 50
+    description: Maximum rows to return (default 50; -1 for all)
 actions:
   - type: review-large-function
     auto_fixable: false
-    description: "Long functions ranked by length. Combine with `complexity` (cyclomatic) to find the ones that are both long AND branchy — those are the highest-priority refactor targets."
+    description: "The function has `body_line_count` lines. `complexity` and `nesting_depth` say how much it branches and nests."
 ---
 
-Functions ranked by body size with complexity metrics when looking for extraction candidates.
-
-Functions, arrows, and methods whose `body_line_count` is at least `min_lines` (default 50), ranked by size — top 50 returned (`LIMIT 50` in the SQL). Joins with `complexity` (already on the row) so you can spot the ones that are both long and branchy in a single scan.
+Functions and methods by length, longest first, with their complexity; from 50 lines up, top 50 by default.
 
 ```bash
 codemap query --recipe large-functions
@@ -28,5 +31,3 @@ codemap query --recipe large-functions --params min_lines=100,path_prefix=src/li
 ```
 
 Body line count = `line_end - line_start + 1` for function-shaped symbols. `param_count` is the function's parameter count. NULL for non-function symbols (consts, types, interfaces).
-
-For deeper refactor signals, combine with `fan-in`.

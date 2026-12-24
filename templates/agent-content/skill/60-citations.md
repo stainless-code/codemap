@@ -5,7 +5,7 @@ when: Read before you write a review, PR comment, or report from codemap results
 
 ## Citing findings
 
-Cite a codemap finding when your review, PR comment, or proposal relies on it — a dead export, a deprecated caller, a boundary violation, a gate failure. Put the token next to the claim and copy the id whole from the surface. Do not cite routine lookups (where a symbol is defined, what imports a file) or facts visible in the diff, and never invent, shorten, uppercase, or hand-edit an id. Cite only rows you rely on.
+Cite a codemap finding when your review, PR comment, or proposal relies on it — an exported function without found callers, a deprecated caller, a boundary violation, a gate failure. Put the token next to the claim and copy the id whole from the surface. Do not cite routine lookups (where a symbol is defined, what imports a file) or facts visible in the diff, and never invent, shorten, uppercase, or hand-edit an id. Cite only rows you rely on.
 
 Save the surface when you make the finding, then cite from that same surface file:
 

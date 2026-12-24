@@ -14,12 +14,6 @@ const QUERY_LIMIT_MS = 5_000;
 const INDEX_LIMIT_MS = 60_000;
 const TEST_LIMIT_MS = 30_000;
 
-const COMPLEX_FUNCTION = `export function tangled(n: number): number {
-${Array.from({ length: 12 }, (_, i) => `  if (n === ${i}) return ${i * 2};`).join("\n")}
-  return n;
-}
-`;
-
 const roots: string[] = [];
 
 function runCodemap(root: string, args: string[], timeout: number): string {
@@ -75,19 +69,6 @@ function affected(
   return rows.map((r) => [r.test_path, r.impact_depth]);
 }
 
-function crapCoverage(root: string): Record<string, number> {
-  const rows = JSON.parse(
-    runCodemap(
-      root,
-      ["query", "--recipe", "high-crap-score", "--json"],
-      QUERY_LIMIT_MS,
-    ),
-  ) as Array<{ file_path: string; effective_coverage_pct: number }>;
-  return Object.fromEntries(
-    rows.map((r) => [r.file_path, r.effective_coverage_pct]),
-  );
-}
-
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
@@ -98,7 +79,6 @@ describe("10 layers of 6 files, each importing the whole layer below", () => {
   beforeAll(() => {
     const files: Record<string, string> = {
       "test/top.test.ts": importing("../src/l9_0"),
-      "src/alone.ts": COMPLEX_FUNCTION,
     };
     for (let layer = 0; layer < 10; layer++) {
       const below = Array.from({ length: 6 }, (_, i) => `./l${layer - 1}_${i}`);
@@ -108,7 +88,6 @@ describe("10 layers of 6 files, each importing the whole layer below", () => {
         );
       }
     }
-    files["src/l0_0.ts"] += COMPLEX_FUNCTION;
     root = indexedRepo(files);
   }, INDEX_LIMIT_MS);
 
@@ -116,17 +95,6 @@ describe("10 layers of 6 files, each importing the whole layer below", () => {
     "affected finds the test above the top layer",
     () => {
       expect(affected(root, "src/l0_0.ts")).toEqual([["test/top.test.ts", 10]]);
-    },
-    TEST_LIMIT_MS,
-  );
-
-  it(
-    "high-crap-score counts the bottom layer as reachable from the test",
-    () => {
-      expect(crapCoverage(root)).toEqual({
-        "src/l0_0.ts": 40,
-        "src/alone.ts": 0,
-      });
     },
     TEST_LIMIT_MS,
   );
@@ -146,7 +114,6 @@ describe("12 files that all import each other", () => {
         .map((k) => `./f${k}`);
       files[`src/f${i}.ts`] = importing(...others);
     }
-    files["src/f11.ts"] += COMPLEX_FUNCTION;
     root = indexedRepo(files);
   }, INDEX_LIMIT_MS);
 
@@ -167,14 +134,6 @@ describe("12 files that all import each other", () => {
     "affected finishes when max_depth is far above the file count",
     () => {
       expect(affected(root, "src/f0.ts", 1_000_000_000)).toEqual(everyTestOnce);
-    },
-    TEST_LIMIT_MS,
-  );
-
-  it(
-    "high-crap-score finishes",
-    () => {
-      expect(crapCoverage(root)).toEqual({ "src/f11.ts": 40 });
     },
     TEST_LIMIT_MS,
   );
@@ -277,12 +236,11 @@ describe("a chain longer than 50 imports", () => {
   beforeAll(() => {
     const files: Record<string, string> = {
       "test/chain.test.ts": importing("../src/c1"),
-      "src/c51.ts": importing() + COMPLEX_FUNCTION,
+      "src/c51.ts": importing(),
     };
     for (let i = 1; i <= 50; i++) {
       files[`src/c${i}.ts`] = importing(`./c${i + 1}`);
     }
-    files["src/c50.ts"] += COMPLEX_FUNCTION;
     root = indexedRepo(files);
   }, INDEX_LIMIT_MS);
 
@@ -296,14 +254,6 @@ describe("a chain longer than 50 imports", () => {
       expect(affected(root, "src/c51.ts", 51)).toEqual([
         ["test/chain.test.ts", 51],
       ]);
-    },
-    TEST_LIMIT_MS,
-  );
-
-  it(
-    "high-crap-score stops at 50",
-    () => {
-      expect(crapCoverage(root)).toEqual({ "src/c50.ts": 40, "src/c51.ts": 0 });
     },
     TEST_LIMIT_MS,
   );

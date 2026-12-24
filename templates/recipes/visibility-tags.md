@@ -12,17 +12,20 @@ params:
     required: false
     default: ""
     description: Only files whose path starts with this text, such as src/lib/ (default all)
+  - name: row_limit
+    type: number
+    required: false
+    default: 100
+    description: Maximum rows to return (default 100; -1 for all)
 actions:
-  - type: flag-non-public
-    description: "Treat as not part of the public API unless visibility = 'public': don't import from package consumers; check the visibility tag before extending re-exports."
+  - type: review-visibility
+    description: "The JSDoc comment of this symbol has the tag in `visibility`, such as `internal` for `@internal`."
 ---
 
-Symbols with JSDoc API exposure annotations when checking API exposure before adding consumers.
+Symbols with a JSDoc tag that says who may use them, such as `@internal`, by file and line; 100 by default.
 
-Useful for agents to know what is _not_ part of the public API before suggesting imports or extending re-exports. The `visibility` column is structured (parsed at index time, not regex on `doc_comment`).
+The `visibility` column is structured (parsed at index time, not regex on `doc_comment`).
 
 ```bash
 codemap query --recipe visibility-tags --params visibility=internal,path_prefix=src/api/
 ```
-
-The first 100 rows by file and line. Narrow with the parameters when there are more.

@@ -115,7 +115,7 @@ SELECT DISTINCT callee_name FROM calls
 WHERE caller_name = 'processUser'
   AND (provenance IS NULL OR provenance = 'ast');
 
--- Most-called functions (import/call fan-in — not churn×complexity; use recipe churn-complexity-hotspots for that)
+-- Most-called functions (import/call fan-in — not churn×complexity; use recipe churn-complexity for that)
 SELECT callee_name, COUNT(DISTINCT file_path || ' ' || caller_scope) as fan_in FROM calls
 WHERE (provenance IS NULL OR provenance = 'ast')
   AND callee_resolution_kind IS NOT 'library'
@@ -158,7 +158,7 @@ SELECT DISTINCT from_path FROM dependencies WHERE to_path LIKE '%format-date%';
 -- Direct dependencies (what does this file import?)
 SELECT DISTINCT to_path FROM dependencies WHERE from_path LIKE '%OrderRow%';
 
--- Most-imported files (dependency fan-in — not churn×complexity; use recipe churn-complexity-hotspots for that)
+-- Most-imported files (dependency fan-in — not churn×complexity; use recipe churn-complexity for that)
 SELECT to_path, COUNT(*) as importers
 FROM dependencies GROUP BY to_path ORDER BY importers DESC LIMIT 15;
 

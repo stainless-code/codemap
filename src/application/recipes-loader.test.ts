@@ -865,7 +865,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       bundled.find((recipe) => recipe.id === id)?.anchor;
     expect(anchor("find-references")).toBe("symbol");
     expect(anchor("find-call-sites")).toBe("symbol");
-    expect(anchor("stale-imports")).toBe("file");
+    expect(anchor("unused-imports")).toBe("file");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
     expect(anchor("migrate-jsx-prop")).toBe("global");
@@ -915,7 +915,7 @@ describe("bundled recipes — every recipe declares an anchor", () => {
       bundled.find((recipe) => recipe.id === id)?.plan;
     expect(plan("type-ancestors")?.scope).toBe("ancestors");
     expect(plan("type-descendants")?.scope).toBe("descendants");
-    expect(plan("stale-imports")).toEqual({
+    expect(plan("unused-imports")).toEqual({
       scope: "neighbours",
       prefixParams: ["in_file"],
     });

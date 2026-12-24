@@ -15,7 +15,7 @@ params:
 actions:
   - type: review-package-usage
     auto_fixable: false
-    description: "Check these uses before upgrading or replacing the library."
+    description: "`files` files take this name from the library, or import the library when no `package` is given."
 ---
 
 Which libraries the project uses, or which names of one library, and in how many files.

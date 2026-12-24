@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Code shape
 params:
   - name: target
     type: string
@@ -14,7 +14,7 @@ params:
 actions:
   - type: review-copies
     auto_fixable: false
-    description: "A change here may be needed in the copy too. Open both spans with snippet."
+    description: "The same code is in `copy_file`. Open both spans with `codemap snippet`."
 ---
 
 Where else the code of a file is, such as before a fix.

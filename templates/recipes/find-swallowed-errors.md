@@ -1,6 +1,6 @@
 ---
 anchor: global
-category: Smells & quality
+category: Code shape
 params: []
 actions:
   - type: navigate-to-swallowed-errors

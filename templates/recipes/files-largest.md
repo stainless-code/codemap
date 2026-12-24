@@ -1,13 +1,17 @@
 ---
 anchor: global
-category: Smells & quality
+category: Code shape
+params:
+  - name: row_limit
+    type: number
+    required: false
+    default: 20
+    description: Maximum rows to return (default 20; -1 for all)
 actions:
-  - type: split-file
-    description: "Files this large are typical refactor candidates. Look for cohesive sub-modules to extract."
+  - type: review-file-size
+    description: "The file has `line_count` lines. The recipe `large-functions` lists its long functions (`path_prefix`)."
 ---
 
-Code files ranked by line count when looking for large modules to split.
-
-Files this large are typical refactor candidates. Look for cohesive sub-modules to extract — each split should reduce coupling, not just shuffle lines.
+Code files by line count, longest first; top 20 by default.
 
 Code means TypeScript, JavaScript, CSS and shell files. Docs, JSON, YAML, text files and Yarn's `.yarn/` folder are left out.

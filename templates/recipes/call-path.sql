@@ -379,7 +379,7 @@ SELECT
   dr.previous,
   dr.previous,
   dr.current,
-  0,
+  NULL,
   dr.hop,
   'dependencies'
 FROM dep_route dr

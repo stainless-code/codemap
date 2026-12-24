@@ -5,7 +5,6 @@ SELECT
   d.name,
   d.line,
   d.column_start,
-  d.target_symbol_id,
   s.name AS target_name,
   d.args_text
 FROM decorators d

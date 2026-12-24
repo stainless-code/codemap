@@ -183,7 +183,7 @@ export function getDefaultScenarios(db: CodemapDatabase): Scenario[] {
       indexed: () => {
         const sql = getQueryRecipeSql("fan-out");
         if (!sql) throw new Error("missing fan-out recipe");
-        return db.query(sql).all();
+        return db.query(sql).all(10);
       },
       traditional: traditionalFanoutImportLines,
     },

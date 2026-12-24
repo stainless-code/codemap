@@ -165,7 +165,10 @@ describe("renderSarifComment", () => {
                   id: "codemap.deprecated-symbols",
                   name: "deprecated-symbols",
                 },
-                { id: "codemap.untested-and-dead", name: "untested-and-dead" },
+                {
+                  id: "codemap.exported-functions-without-callers",
+                  name: "exported-functions-without-callers",
+                },
               ],
             },
           },
@@ -187,7 +190,7 @@ describe("renderSarifComment", () => {
               message: { text: "anotherFn is deprecated" },
             },
             {
-              ruleId: "codemap.untested-and-dead",
+              ruleId: "codemap.exported-functions-without-callers",
               message: { text: "deadFn never called" },
               locations: [
                 {
@@ -203,9 +206,13 @@ describe("renderSarifComment", () => {
     });
     expect(r.findings_count).toBe(3);
     expect(r.markdown).toContain("**codemap.deprecated-symbols**: 2");
-    expect(r.markdown).toContain("**codemap.untested-and-dead**: 1");
+    expect(r.markdown).toContain(
+      "**codemap.exported-functions-without-callers**: 1",
+    );
     expect(r.markdown).toContain("### codemap.deprecated-symbols (2)");
-    expect(r.markdown).toContain("### codemap.untested-and-dead (1)");
+    expect(r.markdown).toContain(
+      "### codemap.exported-functions-without-callers (1)",
+    );
     expect(r.markdown).toContain("`src/a.ts:12`");
     expect(r.markdown).toContain("`src/b.ts`");
     expect(r.markdown).toContain("anotherFn is deprecated");
@@ -298,6 +305,7 @@ describe("renderGateComment signal ids", () => {
         { file_path: "src/b.ts", line_start: 2, signal_id: ID },
         { from_path: "src/c.ts", to_path: "src/d.ts", signal_id: ID },
       ]).gates,
+      [],
     );
     expect(md).toContain(ID);
     expect(md.split(ID)).toHaveLength(4);
@@ -311,7 +319,7 @@ describe("renderGateComment signal ids", () => {
       line_start: 1,
       signal_id: `sig_${i.toString(16).padStart(32, "0")}`,
     }));
-    const md = renderGateComment("fail", gateWith(rows).gates);
+    const md = renderGateComment("fail", gateWith(rows).gates, []);
     expect(md).toContain("… and 25 more");
     expect(md).toContain(rows[0]!.signal_id);
     expect(md).toContain(rows[49]!.signal_id);

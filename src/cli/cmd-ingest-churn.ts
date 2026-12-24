@@ -22,7 +22,7 @@ row is never overridden, and the output reports how many rows are
 shadowed that way. Re-ingesting updates the values immediately and a
 smaller set removes only manual rows. Rows for paths the current index
 does not list are still preserved and apply once the path is indexed
-again. Enables \`churn-complexity-hotspots\`.
+again. Enables \`churn-complexity\`.
 \`file_path\` values are normalized to project-relative POSIX keys (an
 absolute path under the root, a \`./\` prefix, or Windows separators all
 work); paths resolving outside the root are dropped. A payload that

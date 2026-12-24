@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { resolveAgentsTemplateDir } from "../agents-template-path";
+import { RENAMED_RECIPES, renamedMessage } from "../renames";
 import { getProjectRoot, getStateDir } from "../runtime";
 import { renderRecipeActionCommands } from "./apply-command-template";
 import { closestQueryNames } from "./query-errors";
@@ -144,8 +145,13 @@ function findRecipe(id: string): LoadedRecipe | undefined {
 }
 
 export function brokenRecipeError(id: string): string | undefined {
-  return loadRegistry().brokenProjectRecipes.get(id);
+  return (
+    loadRegistry().brokenProjectRecipes.get(id) ??
+    renamedMessage(RENAMED_RECIPES, id)
+  );
 }
+
+export class RecipeError extends Error {}
 
 export function _resetRecipesCacheForTests(): void {
   reportedErrors.clear();
@@ -255,17 +261,24 @@ export function getQueryRecipeActionsRendered(
   id: string,
   params: RecipeParamValues | undefined,
 ): RecipeAction[] | undefined {
-  const actions = getQueryRecipeActions(id);
+  const recipe = findRecipe(id);
+  return recipe === undefined ? undefined : renderRecipeActions(recipe, params);
+}
+
+export function renderRecipeActions(
+  { id, actions, params: declared }: LoadedRecipe,
+  params: RecipeParamValues | undefined,
+): RecipeAction[] | undefined {
   if (actions === undefined) return undefined;
   const resolved = resolveRecipeParams({
     recipeId: id,
-    declared: getQueryRecipeParams(id),
+    declared,
     provided: params,
   });
   if (!resolved.ok) return actions;
   return renderRecipeActionCommands(
     actions,
-    recipeParamValuesFromResolved(getQueryRecipeParams(id), resolved.values),
+    recipeParamValuesFromResolved(declared, resolved.values),
   );
 }
 

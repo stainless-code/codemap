@@ -16,4 +16,4 @@ LEFT JOIN (
 LEFT JOIN files f ON f.path = i.to_path
 WHERE NOT (? AND COALESCE(f.is_barrel, 0) = 1)
 ORDER BY i.fan_in DESC, i.to_path ASC
-LIMIT 15
+LIMIT ?

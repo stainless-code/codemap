@@ -19,6 +19,7 @@ import {
   listQueryRecipeCatalog,
   listQueryRecipeIds,
   resolveProjectRecipesDir,
+  unknownQueryRecipeMessage,
 } from "./query-recipes";
 import { resolveStateDir } from "./state-dir";
 
@@ -33,6 +34,25 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(projectRoot, { recursive: true, force: true });
   _resetRecipesCacheForTests();
+});
+
+describe("a renamed recipe", () => {
+  it.each([
+    ["churn-complexity-hotspots", "churn-complexity"],
+    ["clone-hotspots", "files-by-duplicated-tokens"],
+    ["find-leftover-console", "find-console-calls"],
+    ["high-cognitive-complexity", "functions-by-cognitive-complexity"],
+    ["high-crap-score", "symbols-by-crap-score"],
+    ["stale-imports", "unused-imports"],
+    ["untested-and-dead", "exported-functions-without-callers"],
+    ["worst-covered-exports", "exports-by-coverage"],
+  ])("%s is no alias: the error names %s", (old, renamed) => {
+    expect(getQueryRecipeSql(old)).toBeUndefined();
+    expect(getQueryRecipeSql(renamed)).toBeDefined();
+    expect(unknownQueryRecipeMessage(old)).toBe(
+      `codemap: "${old}" is now called "${renamed}".`,
+    );
+  });
 });
 
 describe("resolveProjectRecipesDir", () => {
@@ -157,7 +177,7 @@ describe("query-recipes shim — catalog source / shadows / body fields (Tracer 
     const fanOut = listQueryRecipeCatalog().find((c) => c.id === "fan-out");
     expect(fanOut?.body).toBeDefined();
     expect(fanOut?.body).toContain(
-      "Files ranked by dependency count when looking for modules with broad coordination duties.",
+      "Files by how many files they import, highest first",
     );
   });
 

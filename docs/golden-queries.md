@@ -72,25 +72,25 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 ### Coverage columns (CRAP / enrichment recipes)
 
-`high-crap-score` adds **`coverage_source`** (`measured` \| `estimated`) and **`effective_coverage_pct`** on each row — measured when `coverage` has a matching symbol row after `ingest-coverage`; otherwise graph-estimated tiers from test reachability. Goldens assert `coverage_source` when the recipe ships coverage semantics (`high-crap-score`); measured override is covered by `scripts/high-crap-score-measured.test.mjs`.
+`symbols-by-crap-score` adds **`coverage_pct`** and **`crap_score`** on each row, both from ingested coverage: a symbol without measured coverage is not listed.
 
-### Confidence columns (deletion-confidence recipes)
+### Coverage columns (`exported-functions-without-callers`)
 
-`untested-and-dead` adds **`confidence`** on each row — **`high`** when static dead and ingested `coverage_pct = 0`; **`medium`** when static dead but the symbol has no ingested coverage row; **`low`** in an entry file of a framework (**`is_entry_file`**). Goldens: `untested-and-dead` (post-ingest mix) and `untested-and-dead-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `confidence: medium`). The entry-file rules stand in the SQL of both `untested-and-dead` and `unimported-exports`; `src/application/dead-code-recipes.test.ts` checks that they agree.
+`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`is_entry_file`** for files a framework loads by place. Rows order by coverage evidence: measured 0, then null, then entry files. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the SQL of both `exported-functions-without-callers` and `unimported-exports`; `src/application/dead-code-recipes.test.ts` checks that they agree.
 
 ### Notices
 
 [`recipe-notices.ts`](../src/application/recipe-notices.ts) adds what rows can't say. The CLI prints it to stderr, MCP adds an `@codemap/warning` block, HTTP sets `X-Codemap-Warning`.
 
-- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
+- **Missing data** ([`missing-data.ts`](../src/application/missing-data.ts)), for recipes and ad-hoc SQL: `clones` or `fts5` is off, no coverage, no churn, no rules of the asked kind in the config. The tables after `FROM` / `JOIN` decide what a query needs; a table that an outer join (`LEFT`, `RIGHT`, `FULL`) can leave out is optional: ad-hoc SQL gets no message then, a recipe gets one but doesn't count as blind. A recipe about exports belongs in `EXPORT_RECIPES`, so that it names files with `module.exports`.
 - **Dead-code recipes**: `row_limit` cut the list, or imports of own packages can't be followed.
 - **Copied code** (`clones`, `duplicates`): `group_limit` cut the list. The column that names a group is in `GROUP_COLUMNS`.
 
 A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
 
-### Churn / hotspot columns (`churn-complexity-hotspots` recipe)
+### Churn columns (`churn-complexity` recipe)
 
-`churn-complexity-hotspots` ranks indexed files or symbols by git churn × cyclomatic complexity. File grain (default): **`file_path`**, null **`symbol_name`** / **`symbol_kind`** / **`line_start`**, **`max_complexity`**, **`avg_complexity`**, churn fields, scores. Symbol grain (`by_symbol=true`): **`symbol_name`**, **`symbol_kind`**, **`line_start`**, **`max_complexity`**. Optional **`path_prefix`** scopes to a subtree. Goldens: `churn-complexity-hotspots`, `churn-complexity-hotspots-by-symbol`, `churn-complexity-hotspots-path-prefix` (fixture churn seeded via **`seed-file-churn`**).
+`churn-complexity` ranks indexed files or symbols by git churn × cyclomatic complexity. File grain (default): **`file_path`**, null **`symbol_name`** / **`symbol_kind`** / **`line_start`**, **`max_complexity`**, **`avg_complexity`**, churn fields, scores. Symbol grain (`by_symbol=true`): **`symbol_name`**, **`symbol_kind`**, **`line_start`**, **`max_complexity`**. Optional **`path_prefix`** scopes to a subtree. Goldens: `churn-complexity`, `churn-complexity-by-symbol`, `churn-complexity-path-prefix` (fixture churn seeded via **`seed-file-churn`**).
 
 ### Duplication columns (`duplicates` recipe)
 
@@ -100,7 +100,7 @@ A gate throws, and `query --ci` exits 1, when the answer is blind (`isBlind`).
 
 `clones` returns one row per **instance** of a token-level clone group: **`group_id`**, **`mode`**, **`token_length`**, **`instance_count`** (in-scope group size after `path_prefix`), **`file_path`**, **`line_start`**, **`line_end`**. Substrate tables **`clone_groups`** / **`clone_instances`** are populated only when **`clones.enabled`** is on (`--with-clones` at index time; `fixtures/minimal` opts in via `.codemap/config.json`) — off by default, empty otherwise. Every instance is a run of at least **`clones.minTokens`** code tokens (default 40) found by a suffix array over the cached token streams, so **spans under the threshold never appear** and the recipe's `min_tokens` param can only narrow further. Goldens: `clones` (includes the `src/bench/clone-block-{a,b}.ts` pair, where `b.ts` holds the same block inside a larger function — a span `duplicates` cannot see — plus `src/bench/clone-under-threshold.ts`, whose short repeats must not surface). Recipe caps at **50 groups** (`group_limit`).
 
-`clone-hotspots` ranks files by the same spans, one row per file: **`file_path`**, **`duplicated_tokens`** (distinct code tokens in the union of the file's instance code spans — overlapping spans count once, and for index data detection produces never exceed **`total_tokens`**, the file's total code tokens), **`total_tokens`**, **`clone_count`**, **`group_count`**, **`shared_with_files`**. Goldens: `clone-hotspots` (both `clone-block` files share the same duplicated tokens). Recipe keeps **20 files** (`row_limit`).
+`files-by-duplicated-tokens` ranks files by the same spans, one row per file: **`file_path`**, **`duplicated_tokens`** (distinct code tokens in the union of the file's instance code spans — overlapping spans count once, and for index data detection produces never exceed **`total_tokens`**, the file's total code tokens), **`total_tokens`**, **`clone_count`**, **`group_count`**, **`shared_with_files`**. Goldens: `files-by-duplicated-tokens` (both `clone-block` files share the same duplicated tokens). Recipe keeps **20 files** (`row_limit`).
 
 ---
 

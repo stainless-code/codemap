@@ -46,6 +46,13 @@ export type {
   IndexCoverage,
   IndexCoverageState,
 } from "./application/index-coverage";
+export type {
+  GateChange,
+  GateChanges,
+  GateSetting,
+  GateSettingChange,
+  GateTrial,
+} from "./application/gate-changes";
 export type { GateEnvelope, GateFormat } from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";
 export type { RunIndexOptions as IndexOptions } from "./application/run-index";
@@ -75,7 +82,7 @@ export interface CodemapInitOptions {
    * Rows ingested out of band are the exception: an ephemeral run neither reads
    * nor writes the persistent index, so rows written by `codemap ingest-churn` /
    * `codemap ingest-coverage` are absent, and coverage recipes report no
-   * measured coverage (for example, `worst-covered-exports` lists nothing).
+   * measured coverage (for example, `exports-by-coverage` lists nothing).
    *
    * Ephemeral is a process-wide mode chosen here: once enabled, every database
    * open in this process lands on the in-memory handle and the persistent index
@@ -113,9 +120,12 @@ export async function createCodemap(
         : process.cwd();
 
   const loaded = await loadUserConfig(root, options.configFile);
-  const merged = parseCodemapUserConfig({ ...loaded, ...options.config });
+  const overrides = options.config && parseCodemapUserConfig(options.config);
+  const merged = parseCodemapUserConfig({ ...loaded, ...overrides });
   const nextConfig = resolveCodemapConfig(root, merged, {
     ephemeral: options.ephemeral === true,
+    configFile: options.configFile,
+    overrides,
   });
   // Ephemeral state is one in-memory handle keyed to the config, so installing
   // a new config is what makes the next open replace that handle.
@@ -223,6 +233,10 @@ export class Codemap {
   /**
    * Evaluate configured gates. JSON returns the same verdict as `codemap gate --json`.
    * A failed gate is part of the verdict. Invalid inputs or queries throw.
+   *
+   * With `base`, the gates, limits and project recipes come from the merge base
+   * of that ref and `HEAD`, and `changes` says what the working tree does to
+   * them. Settings passed to {@link createCodemap} win over both versions.
    *
    * In persistent mode this builds or refreshes the index like
    * {@link queryAsync} before evaluating, unless config `autoIndex: false` or

@@ -6,6 +6,7 @@ import type { CodemapDatabase } from "../db";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { createOwnPackages, isDeclarationFile } from "../own-packages";
 import type { NamedImport, OwnPackage } from "../own-packages";
+import { RENAMED_RECIPES } from "../renames";
 import { isStylesheet } from "../resolver";
 import { getCodemapConfig } from "../runtime";
 import { collectFiles } from "./index-engine";
@@ -18,7 +19,7 @@ import { topSpecifiers } from "./resolution-coverage";
 
 const DEAD_CODE_RECIPES: ReadonlySet<string> = new Set([
   "unimported-exports",
-  "untested-and-dead",
+  "exported-functions-without-callers",
 ]);
 
 const CUT_RECIPES: ReadonlySet<string> = new Set([
@@ -64,6 +65,7 @@ export function readAnswerNotices(
         ...[
           isDeadCode ? unfollowedImportsNotice(db, root, recipeId) : undefined,
           isDeadCode ? unreadFilesNotice() : undefined,
+          isDeadCode ? oldIgnoreCommentsNotice(db, recipeId) : undefined,
           cutNotice(db, sql, recipeId, bindValues, changedFiles),
         ].filter((notice) => notice !== undefined),
       );
@@ -75,6 +77,23 @@ export function readAnswerNotices(
   } finally {
     closeDb(db, { readonly: true });
   }
+}
+
+function oldIgnoreCommentsNotice(
+  db: CodemapDatabase,
+  recipeId: string,
+): string | undefined {
+  const old = [...RENAMED_RECIPES].find(([, now]) => now === recipeId)?.[0];
+  if (old === undefined) return undefined;
+  const files = db
+    .query<{ file_path: string }>(
+      "SELECT DISTINCT file_path FROM suppressions WHERE recipe_id = ? ORDER BY 1",
+    )
+    .all(old);
+  const [first] = files;
+  if (first === undefined) return undefined;
+  const others = files.length > 1 ? ` and ${files.length - 1} more` : "";
+  return `Ignore comments with the old name "${old}" have no effect. Write "${recipeId}" in ${first.file_path}${others}.`;
 }
 
 const UNREAD_KINDS = ["astro", "mdx", "svelte", "vue"] as const;
@@ -177,7 +196,8 @@ function unfollowedImportsNotice(
   for (const own of packages.values()) {
     for (const entry of unfollowedImports(own)) {
       const { file, specifier, isTypeOnly } = entry;
-      if (isTypeOnly && recipeId === "untested-and-dead") continue;
+      if (isTypeOnly && recipeId === "exported-functions-without-callers")
+        continue;
       if (canUseCode(entry, graph)) {
         specifiers.set(`${file}\0${specifier}`, specifier);
       }

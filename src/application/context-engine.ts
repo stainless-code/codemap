@@ -8,12 +8,7 @@ import { pathEscapesProjectRoot } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 import { computeIndexFreshness } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
-import {
-  QUERY_RECIPES,
-  getQueryRecipeSql,
-  getQueryRecipeParams,
-} from "./query-recipes";
-import { resolveRecipeParams } from "./recipe-params";
+import { QUERY_RECIPES } from "./query-recipes";
 import type { ResolutionCoverage } from "./resolution-coverage";
 import { getIndexedContentHash, readSymbolSource } from "./show-engine";
 
@@ -262,33 +257,29 @@ export function classifyIntent(intent: string): {
     )
   ) {
     return {
-      classified_as: "refactor-priority",
-      matched_recipes: [
-        "churn-complexity-hotspots",
-        "high-crap-score",
-        "fan-in",
-      ],
-      hint: "churn-complexity-hotspots ranks files by git churn × complexity (distinct from `hotspots` alias → fan-in); pair with fan-in and snippet before large edits.",
+      classified_as: "churn",
+      matched_recipes: ["churn-complexity", "symbols-by-crap-score", "fan-in"],
+      hint: "churn-complexity ranks files by Git churn × complexity; the alias `most-imported` is fan-in, files by importer count.",
     };
   }
   if (/refactor|rename|restructur|extract|move\b/.test(t)) {
     return {
       classified_as: "refactor",
       matched_recipes: [
-        "churn-complexity-hotspots",
+        "churn-complexity",
         "fan-in",
         "fan-out",
         "find-barrel-files",
         "deprecated-symbols",
       ],
-      hint: "churn-complexity-hotspots surfaces high-churn × high-complexity files; inspect fan-in / fan-out before moving symbols.",
+      hint: "churn-complexity ranks files by Git churn × complexity; fan-in counts who imports a file, fan-out what it imports.",
     };
   }
   if (/bug|fix|debug|error|crash|broken|regress/.test(t)) {
     return {
       classified_as: "debug",
       matched_recipes: ["fan-in", "deprecated-symbols"],
-      hint: "`sample_markers` (TODO/FIXME) and deprecated-symbols often hint at known gotchas; fan-in shows the blast radius of a change.",
+      hint: "`sample_markers` has the TODO/FIXME notes and deprecated-symbols the deprecated code still in use; fan-in counts how many files a change can reach directly.",
     };
   }
   if (
@@ -298,15 +289,18 @@ export function classifyIntent(intent: string): {
   ) {
     return {
       classified_as: "cleanup",
-      matched_recipes: ["untested-and-dead", "unimported-exports"],
-      hint: "untested-and-dead marks rows high (ingested 0%), medium (unmeasured) or low (entry file of a framework); run ingest-coverage before treating rows as measurement-confirmed.",
+      matched_recipes: [
+        "exported-functions-without-callers",
+        "unimported-exports",
+      ],
+      hint: "exported-functions-without-callers: coverage_pct 0 means the measured tests never ran the function, null that it was not measured (load with ingest-coverage). unimported-exports: `reason` and `evidence_json` say what was looked at.",
     };
   }
   if (/test|coverage|spec|mock/.test(t)) {
     return {
       classified_as: "test",
-      matched_recipes: ["files-largest", "fan-in", "high-crap-score"],
-      hint: "fan-in and high-crap-score surface code worth testing first.",
+      matched_recipes: ["files-largest", "fan-in", "symbols-by-crap-score"],
+      hint: "fan-in counts importers per file; symbols-by-crap-score combines complexity with measured coverage (load it with ingest-coverage).",
     };
   }
   if (/add|implement|create|new feature|introduce|build/.test(t)) {
@@ -458,7 +452,7 @@ export function composeStartHere(
   };
   if (index_summary.file_churn === 0) {
     start.churn_hint =
-      "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity-hotspots`.";
+      "file_churn is empty — run `codemap` (git history) or `ingest_churn` / `codemap ingest-churn <json>` / config `churn.file` before `churn-complexity`.";
   }
   return start;
 }
@@ -472,37 +466,15 @@ export function readFanInHubs(
   db: CodemapDatabase,
   limit: number,
 ): FanInHubRow[] {
-  const base = getQueryRecipeSql("fan-in");
-  if (base === undefined) return [];
-  const defaults = resolveRecipeParams({
-    recipeId: "fan-in",
-    declared: getQueryRecipeParams("fan-in"),
-    provided: undefined,
-  });
-  if (!defaults.ok) return [];
-  const { sql, params } = capRecipeSqlLimit(base, limit);
-  return db.query(sql).all(...defaults.values, ...params) as FanInHubRow[];
-}
-
-export function capRecipeSqlLimit(
-  sql: string,
-  limit: number,
-): { sql: string; params: number[] } {
-  const trimmed = stripTrailingSqlLineComments(sql.trim()).replace(/;\s*$/, "");
-  if (/\bLIMIT\s+\d+\s*$/im.test(trimmed)) {
-    return {
-      sql: trimmed.replace(/\bLIMIT\s+\d+\s*$/im, "LIMIT ?"),
-      params: [limit],
-    };
-  }
-  return { sql: `${trimmed} LIMIT ?`, params: [limit] };
-}
-
-function stripTrailingSqlLineComments(sql: string): string {
-  return sql
-    .split("\n")
-    .map((line) => line.replace(/--[^\n]*$/, "").trimEnd())
-    .join("\n");
+  return db
+    .query<FanInHubRow>(
+      `SELECT to_path, COUNT(*) AS fan_in
+       FROM dependencies
+       GROUP BY to_path
+       ORDER BY fan_in DESC, to_path
+       LIMIT ?`,
+    )
+    .all(limit);
 }
 
 /** Only these counts: the `index-summary` recipe also walks every call. */

@@ -203,7 +203,8 @@ export function createTables(db: CodemapDatabase) {
       last_commit_at TEXT,
       churn_trend TEXT,
       computed_at TEXT NOT NULL,
-      source TEXT NOT NULL CHECK (source IN ('git', 'config', 'manual'))
+      source TEXT NOT NULL CHECK (source IN ('git', 'config', 'manual')),
+      commit_days TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS imports (
@@ -2342,6 +2343,7 @@ export interface FileChurnRow {
   last_commit_at: string | null;
   churn_trend: string | null;
   computed_at: string;
+  commit_days?: string;
 }
 
 export type ChurnSource = "git" | "config" | "manual";
@@ -2372,11 +2374,11 @@ export function insertFileChurn(
   batchInsert(
     db,
     rows,
-    `INSERT OR REPLACE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS})`,
-    "(?,?,?,?,?,?,?,?,?)",
+    `INSERT OR REPLACE INTO file_churn (${FILE_CHURN_PROVENANCE_COLUMNS}, commit_days)`,
+    "(?,?,?,?,?,?,?,?,?,?)",
     (r, v) => {
       pushFileChurnValues(r, v);
-      v.push(source);
+      v.push(source, r.commit_days ?? null);
     },
   );
 }
@@ -2420,6 +2422,7 @@ export function replaceFileChurn(
 }
 
 export const META_CHURN_INDEXED_COMMIT = "churn_indexed_commit";
+export const META_CHURN_INDEXED_DAY = "churn_indexed_day";
 export const META_CHURN_CONFIG_FINGERPRINT = "churn_config_fingerprint";
 
 export function mergeFileChurnForPaths(

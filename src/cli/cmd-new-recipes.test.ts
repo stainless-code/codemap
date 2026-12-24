@@ -296,12 +296,15 @@ describe("an import with a query", () => {
 });
 
 describe("files that codemap does not read", () => {
-  it("make every dead-code list say that it is unsafe", () => {
+  it("make every no-caller list say that it is unsafe", () => {
     write("src/App.vue", '<script setup>import "./orphan";</script>');
     write("docs/page.mdx", 'import { a } from "../src/a";', "# Page");
     write("docs/plain.mdx", "# No imports");
     try {
-      for (const id of ["unimported-exports", "untested-and-dead"]) {
+      for (const id of [
+        "unimported-exports",
+        "exported-functions-without-callers",
+      ]) {
         const { err } = recipe(id);
         expect(err).toContain("This list is unsafe");
         expect(err).toContain("1 .mdx file and 1 .vue file aren't read");

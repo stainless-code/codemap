@@ -14,6 +14,7 @@ import { withCompleteIndex } from "./index-guard";
 import { readFreshLookup, withQueryFreshness } from "./query-freshness";
 import {
   brokenRecipeError,
+  RecipeError,
   getQueryRecipeCatalogEntry,
   listQueryRecipeCatalog,
 } from "./query-recipes";
@@ -165,7 +166,7 @@ function readOneRecipe(id: string): ResourcePayload | undefined {
   const entry = getQueryRecipeCatalogEntry(id);
   if (entry === undefined) {
     const broken = brokenRecipeError(id);
-    if (broken !== undefined) throw new Error(broken);
+    if (broken !== undefined) throw new RecipeError(broken);
     return undefined;
   }
   const [enriched] = enrichWithRecency([entry]);
@@ -367,13 +368,15 @@ function buildFileRollupPayload(
     line_number: i.line_number,
   }));
 
-  const measured = coverage.length;
-  const measuredSymbols = coverage.filter((c) => c.name !== MODULE_ROW).length;
+  const measured = coverage.flatMap(({ name, coverage_pct }) =>
+    coverage_pct === null ? [] : [{ name, coverage_pct }],
+  );
+  const measuredSymbols = measured.filter((c) => c.name !== MODULE_ROW).length;
   const avg =
-    measured === 0
+    measured.length === 0
       ? null
       : Math.round(
-          (coverage.reduce((a, c) => a + (c.coverage_pct ?? 0), 0) / measured) *
+          (measured.reduce((a, c) => a + c.coverage_pct, 0) / measured.length) *
             10,
         ) / 10;
 
@@ -385,7 +388,7 @@ function buildFileRollupPayload(
     imports: importsParsed,
     exports,
     coverage:
-      measured === 0
+      coverage.length === 0
         ? null
         : {
             measured_symbols: measuredSymbols,

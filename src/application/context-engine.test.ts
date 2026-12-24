@@ -27,7 +27,6 @@ import {
   buildCliEntryHints,
   buildContextEnvelope,
   buildMcpInstructionsCodebaseMapAppendix,
-  capRecipeSqlLimit,
   classifyIntent,
   composeStartHere,
   computeMapId,
@@ -204,34 +203,11 @@ describe("resolveContextBudget", () => {
   });
 });
 
-describe("capRecipeSqlLimit", () => {
-  it("rewrites a trailing LIMIT clause", () => {
-    const capped = capRecipeSqlLimit("SELECT 1 LIMIT 15", 5);
-    expect(capped.sql).toBe("SELECT 1 LIMIT ?");
-    expect(capped.params).toEqual([5]);
-  });
-
-  it("appends LIMIT when the recipe SQL has none", () => {
-    const capped = capRecipeSqlLimit("SELECT 1", 3);
-    expect(capped.sql).toBe("SELECT 1 LIMIT ?");
-    expect(capped.params).toEqual([3]);
-  });
-
-  it("ignores trailing line comments before LIMIT", () => {
-    const capped = capRecipeSqlLimit(
-      "SELECT to_path FROM dependencies\nLIMIT 15 -- top hubs",
-      2,
-    );
-    expect(capped.sql).toContain("LIMIT ?");
-    expect(capped.params).toEqual([2]);
-  });
-});
-
 describe("classifyIntent", () => {
-  it("maps hotspot/churn intents to refactor-priority recipe cards", () => {
+  it("maps hotspot/churn intents to churn recipe cards", () => {
     const c = classifyIntent("which files churn often and are complex");
-    expect(c.classified_as).toBe("refactor-priority");
-    expect(c.matched_recipes[0]).toBe("churn-complexity-hotspots");
+    expect(c.classified_as).toBe("churn");
+    expect(c.matched_recipes[0]).toBe("churn-complexity");
   });
 });
 
@@ -245,7 +221,7 @@ describe("composeStartHere", () => {
       );
       expect(start.classified_as).toBe("refactor");
       expect(start.recipes.map((r) => r.id)).toEqual([
-        "churn-complexity-hotspots",
+        "churn-complexity",
         "fan-in",
         "fan-out",
         "find-barrel-files",
@@ -273,7 +249,7 @@ describe("composeStartHere", () => {
       expect(start.index_summary.file_churn).toBe(0);
       expect(start.churn_hint).toContain("file_churn is empty");
       expect(start.churn_hint).toContain("ingest_churn");
-      expect(start.churn_hint).toContain("churn-complexity-hotspots");
+      expect(start.churn_hint).toContain("churn-complexity");
     });
   });
 
@@ -464,7 +440,7 @@ describe("buildCliEntryHints", () => {
     const mcp = hints.filter((h) => h.surface === "mcp");
     expect(cli).toHaveLength(Object.keys(OUTCOME_ALIASES).length);
     expect(mcp.map((h) => h.id)).toEqual([...SESSION_START_MCP_TOOLS]);
-    expect(cli.find((h) => h.id === "hotspots")?.maps_to).toBe(
+    expect(cli.find((h) => h.id === "most-imported")?.maps_to).toBe(
       "query --recipe fan-in",
     );
     expect(mcp.find((h) => h.id === "context")?.note).toContain("map_id");
@@ -674,7 +650,7 @@ describe("buildContextEnvelope", () => {
         });
         expect(envelope.start_here?.classified_as).toBe("refactor");
         expect(envelope.start_here?.recipes.map((r) => r.id)).toEqual([
-          "churn-complexity-hotspots",
+          "churn-complexity",
           "fan-in",
           "fan-out",
           "find-barrel-files",

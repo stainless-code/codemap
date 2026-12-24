@@ -49,12 +49,16 @@ describe("extractSuppressions", () => {
   it("recognizes // codemap-ignore-next-line and points at the next line", () => {
     const src = [
       "const a = 1;",
-      "// codemap-ignore-next-line untested-and-dead",
+      "// codemap-ignore-next-line exported-functions-without-callers",
       "export function legacy() {}",
     ].join("\n");
     const s = extractSuppressions(src, "f.ts");
     expect(s).toEqual([
-      { file_path: "f.ts", line_number: 3, recipe_id: "untested-and-dead" },
+      {
+        file_path: "f.ts",
+        line_number: 3,
+        recipe_id: "exported-functions-without-callers",
+      },
     ]);
   });
 
