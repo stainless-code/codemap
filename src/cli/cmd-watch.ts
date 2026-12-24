@@ -111,8 +111,9 @@ Examples:
   codemap watch --debounce 500
   codemap watch --quiet                  # for IDE-launched background use
 
-What gets watched: the files \`include\` in your config matches, and
-project-local recipes under \`<state-dir>/recipes/\` (default
+What gets watched: the files \`include\` in your config matches, those that
+decide where imports lead (package.json, tsconfig.json and what it extends),
+and project-local recipes under \`<state-dir>/recipes/\` (default
 \`.codemap/recipes/\`). node_modules / .git / dist / build (and the
 configured excludeDirNames) are skipped, and so are files Git ignores.
 
