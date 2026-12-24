@@ -251,14 +251,7 @@ export function firstSqlKeyword(sql: string): string | undefined {
 }
 
 function stripSqlComments(sql: string): string {
-  const noBlock = sql.replace(/\/\*[\s\S]*?\*\//g, "");
-  return noBlock
-    .split("\n")
-    .map((line) => {
-      const idx = line.indexOf("--");
-      return idx === -1 ? line : line.slice(0, idx);
-    })
-    .join("\n");
+  return sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, "");
 }
 
 function isEffectivelyEmpty(sql: string): boolean {

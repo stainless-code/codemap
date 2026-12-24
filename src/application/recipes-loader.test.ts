@@ -312,6 +312,22 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
     ).toThrow(/read-only/);
   });
 
+  it.each([
+    "-- Files below src/*\nSELECT path FROM files WHERE path NOT GLOB '*/test/*'\n",
+    "-- /*\nSELECT 1 -- */\n",
+  ])("accepts a glob in a -- comment: %j", (sql) => {
+    expect(() => validateRecipeSql("ok", "/tmp/ok.sql", sql)).not.toThrow();
+  });
+
+  it.each(["", "\n", "-- nothing yet", "-- a\n/* b */ -- c\n"])(
+    "rejects %j as empty",
+    (sql) => {
+      expect(() => validateRecipeSql("blank", "/tmp/blank.sql", sql)).toThrow(
+        /is empty/,
+      );
+    },
+  );
+
   it("rejects pure-block-comment files as empty (no SQL after stripping)", () => {
     expect(() =>
       validateRecipeSql(
