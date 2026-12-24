@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -36,11 +36,13 @@ import { canCreateSymlinks } from "../test/symlink-capable";
 import { computeEvidenceHash } from "./decision-surface";
 import { handleRequest } from "./http-server";
 import { markFullCoverage } from "./index-coverage";
+import * as indexInspection from "./index-inspection";
 import { createMcpServer } from "./mcp-server";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
 import { MCP_TOOL_ANNOTATIONS } from "./mcp-tool-annotations";
 import { createManagedWatchSession } from "./session-lifecycle";
-import { _resetWatchStateForTests } from "./watcher";
+import type { ManagedWatchSession } from "./session-lifecycle";
+import { _resetWatchStateForTests, createPrimeIndex } from "./watcher";
 
 installCodemapTestTeardown();
 
@@ -86,6 +88,7 @@ afterEach(async () => {
 async function startServer(
   opts: {
     token?: string | undefined;
+    managedWatchSession?: ManagedWatchSession;
   } = {},
 ): Promise<{ port: number; close: () => Promise<void> }> {
   const serverRef: Server = createServer((req, res) => {
@@ -95,6 +98,7 @@ async function startServer(
       host: "127.0.0.1",
       port: 0,
       token: opts.token,
+      managedWatchSession: opts.managedWatchSession,
     }).catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       res.statusCode = 500;
@@ -262,6 +266,61 @@ describe("http-server — managed watch session", () => {
       await new Promise<void>((resolve) => {
         serverRef.close(() => resolve());
       });
+    }
+  });
+});
+
+describe("http-server — while the watcher gets ready", () => {
+  it("answers the first lookup from the watcher's first look, and checks for every later one", async () => {
+    initCodemap(resolveCodemapConfig(benchDir, {}));
+    configureResolver(benchDir, null);
+    const inspect = spyOn(indexInspection, "inspectIndex");
+    const session = createManagedWatchSession({
+      root: benchDir,
+      excludeDirNames: new Set(["node_modules", ".git", "dist"]),
+      recipesWatchPrefix: ".codemap/recipes/",
+      debounceMs: 0,
+      onPrime: createPrimeIndex({ quiet: true }),
+      onChange: () => {},
+      backend: {
+        start() {},
+        whenReady: () => new Promise(() => {}),
+        async stop() {},
+      },
+    });
+    serverHandle = await startServer({ managedWatchSession: session });
+    const { port } = serverHandle;
+    const filesOf = async (name: string): Promise<string[]> => {
+      const { json } = await postTool(port, "show", { name });
+      return json.matches.map(
+        (match: { file_path: string }) => match.file_path,
+      );
+    };
+    const looksFor = async (name: string) => {
+      const before = inspect.mock.calls.length;
+      return {
+        files: await filesOf(name),
+        looks: inspect.mock.calls.length - before,
+      };
+    };
+
+    try {
+      writeFileSync(join(benchDir, "src", "a.ts"), "export const early = 1;\n");
+      expect(await looksFor("early")).toEqual({
+        files: ["src/a.ts"],
+        looks: 1,
+      });
+
+      writeFileSync(
+        join(benchDir, "src", "a.ts"),
+        "export const later = 22;\n",
+      );
+      const later = await looksFor("later");
+      expect(later.files).toEqual(["src/a.ts"]);
+      expect(later.looks).toBeGreaterThan(0);
+    } finally {
+      inspect.mockRestore();
+      await session.forceStop();
     }
   });
 });

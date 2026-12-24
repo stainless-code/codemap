@@ -83,7 +83,7 @@
     "pack": "bun run build && npm pack",
     "perf:star-routes": "bun scripts/star-route-cache-memory.ts",
     "prepare": "husky || true",
-    "prepublishOnly": "bun run check && bun run check:pack",
+    "prepublishOnly": "(test -n \"$CODEMAP_PUBLISH_CHECKED\" || bun run check) && bun run check:pack",
     "qa:external": "bun scripts/qa-external-repo.ts",
     "release": "changeset publish",
     "test": "bun test --isolate --timeout 30000 ./src",

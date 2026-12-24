@@ -18,9 +18,14 @@ import { createNativeBackend } from "./native-watch-backend";
 import {
   rebuildOutdatedIndex,
   refreshStaleIndex,
+  refreshStaleIndexHere,
   runCodemapIndex,
 } from "./run-index";
-import { isServerIndexing, serverStopSignal } from "./server-indexing";
+import {
+  isBeforeFirstIndexRun,
+  isServerIndexing,
+  serverStopSignal,
+} from "./server-indexing";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
 /**
@@ -221,6 +226,7 @@ let watchAwaitBatch: (() => Promise<void>) | undefined;
 let watchHoldsChange: (() => boolean) | undefined;
 let watchReindexInFlight = false;
 let watchPrimeInFlight = false;
+let firstLookSucceeded = false;
 /** Batches chained on `inFlight` but not yet running or still running. */
 let watchReindexPendingBatches = 0;
 
@@ -281,6 +287,17 @@ export function isWatchActive(): boolean {
   return watchActive && !watchMissedChanges;
 }
 
+/**
+ * Whether the index has every change from before this call: the watcher is
+ * active, or its first look started after the call arrived.
+ */
+export function isIndexFreshForCall(): boolean {
+  return (
+    isWatchActive() ||
+    (isBeforeFirstIndexRun() && firstLookSucceeded && !watchMissedChanges)
+  );
+}
+
 /** Test-only escape hatch — drops the flag so a test that booted a fake watcher leaves a clean slate for siblings. */
 export function _resetWatchStateForTests(): void {
   watchActive = false;
@@ -290,6 +307,7 @@ export function _resetWatchStateForTests(): void {
   watchHoldsChange = undefined;
   watchReindexInFlight = false;
   watchPrimeInFlight = false;
+  firstLookSucceeded = false;
   watchReindexPendingBatches = 0;
 }
 
@@ -321,13 +339,13 @@ function serverMayNotBuild(coverage: "full" | "any"): boolean {
 export function createPrimeIndex(opts: {
   quiet: boolean;
   label?: string;
-}): () => Promise<void> {
+}): (isSecondLook?: boolean) => Promise<void> {
   const prefix = opts.label ?? "codemap watch";
-  return async () => {
+  return async (isSecondLook = false) => {
     if (serverMayNotBuild("full")) return;
     const t0 = performance.now();
-    await refreshStaleIndex();
-    if (!opts.quiet) {
+    await (isSecondLook ? refreshStaleIndexHere() : refreshStaleIndex());
+    if (!opts.quiet && !isSecondLook) {
       const ms = Math.round(performance.now() - t0);
       // eslint-disable-next-line no-console -- intentional prime-status log
       console.error(`${prefix}: prime catch-up indexed in ${ms}ms`);
@@ -474,10 +492,11 @@ export interface WatchLoopOpts {
    * `handleAudit` to skip its incremental-index prelude MUST supply
    * this (typically `() => runCodemapIndex({mode: 'incremental'})`),
    * otherwise the watcher is "running but not yet caught up" — see the
-   * `watchActive` JSDoc above. If undefined, the flag flips immediately
+   * `watchActive` JSDoc above. A backend that needs time to get ready gets a
+   * second look. If undefined, the flag flips immediately
    * (suitable for tests that don't care about audit prelude behavior).
    */
-  onPrime?: () => Promise<void>;
+  onPrime?: (isSecondLook?: boolean) => Promise<void>;
   /** Override the default debounce; use 0 for testing. */
   debounceMs?: number;
   /**
@@ -503,6 +522,11 @@ export interface WatchBackend {
     onError: (err: Error) => void;
   }): void;
   /**
+   * Resolves when every change from now on is emitted. A backend without it
+   * is ready after `start`.
+   */
+  whenReady?(): Promise<void>;
+  /**
    * Whether a change to such a path was seen, but not emitted yet. Leaves out
    * a file that is written all the time: waiting for it would never end.
    */
@@ -521,7 +545,10 @@ export interface WatchBackend {
  */
 export function runWatchLoop(opts: WatchLoopOpts): {
   stop: () => Promise<void>;
-  /** Resolves when optional `onPrime` finishes (immediate when absent). */
+  /**
+   * Resolves when the first `onPrime` finishes (immediate when absent). The
+   * watcher can become active later, see {@link WatchBackend.whenReady}.
+   */
   ready: Promise<void>;
 } {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
@@ -533,6 +560,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
 
   // `onPrime` checks the whole project.
   watchMissedChanges = false;
+  firstLookSucceeded = false;
 
   // Track in-flight onChange so stop() can drain. Serialise rather than
   // overlap — concurrent reindexes against the same DB are pointless and
@@ -631,6 +659,11 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   // commits). CodeRabbit raised the freshness race on PR #47.
   let stopped = false;
   let primingDone: Promise<void>;
+  let secondLook: Promise<void> | undefined;
+  const activate = (): void => {
+    if (!stopped && !failed) watchActive = true;
+  };
+  const backendReady = backend.whenReady?.();
   if (opts.onPrime === undefined) {
     watchActive = !failed;
     primingDone = Promise.resolve();
@@ -639,7 +672,8 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       watchPrimeInFlight = true;
       try {
         await opts.onPrime!();
-        if (!stopped && !failed) watchActive = true;
+        firstLookSucceeded = !stopped && !failed;
+        if (backendReady === undefined) activate();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // eslint-disable-next-line no-console -- intentional: prime errors must surface
@@ -653,6 +687,21 @@ export function runWatchLoop(opts: WatchLoopOpts): {
         watchPrimeInFlight = false;
       }
     })();
+    // A change between the first look and `whenReady` was never emitted.
+    const lookAgain = async (): Promise<void> => {
+      try {
+        await opts.onPrime!(true);
+        activate();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // eslint-disable-next-line no-console -- intentional: prime errors must surface
+        console.error(`codemap watch: prime failed — ${msg}`);
+      }
+    };
+    void Promise.all([primingDone, backendReady]).then(() => {
+      if (backendReady === undefined || stopped || failed) return;
+      secondLook = lookAgain();
+    });
   }
 
   watchHoldsChange = () =>
@@ -684,6 +733,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
       // Wait for the priming pass to finish (if still running) so we
       // don't tear down its DB connection out from under it.
       await primingDone;
+      await secondLook;
       // Force any pending debounced batch to fire one last time.
       debouncer.flushNow();
       // Drain in-flight onChange (the just-fired batch + any prior
@@ -725,6 +775,7 @@ function createChokidarBackend(
   isIgnored: (relPath: string) => boolean,
 ): WatchBackend {
   let watcher: FSWatcher | undefined;
+  let ready: Promise<void> | undefined;
   const heldSince = new Map<string, number>();
   const busyPaths = createBusyPaths();
   return {
@@ -742,6 +793,8 @@ function createChokidarBackend(
         },
         ignored: (path) => isIgnored(toRelativePosix(root, path)),
       });
+      const started = watcher;
+      ready = new Promise((resolve) => started.once("ready", resolve));
       watcher.on("add", (p) => onEvent("add", p));
       watcher.on("change", (p) => onEvent("change", p));
       watcher.on("unlink", (p) => onEvent("unlink", p));
@@ -757,6 +810,7 @@ function createChokidarBackend(
         heldSince.set(path, performance.now());
       });
     },
+    whenReady: () => ready ?? Promise.resolve(),
     holdsChange(isRelevant) {
       const emittedBefore =
         performance.now() - CHOKIDAR_STABLE_MS - 2 * CHOKIDAR_POLL_MS;

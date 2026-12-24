@@ -88,7 +88,7 @@ export interface ManagedWatchSessionOpts {
   include?: readonly string[];
   recipesWatchPrefix: string;
   debounceMs: number;
-  onPrime?: () => Promise<void>;
+  onPrime?: (isSecondLook?: boolean) => Promise<void>;
   onChange: (paths: ReadonlySet<string>) => void | Promise<void>;
   backend?: WatchBackend;
 }

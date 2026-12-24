@@ -42,6 +42,7 @@ interface ServerIndexing {
 let server: ServerIndexing | undefined;
 let firstRun: Promise<void> | undefined;
 const callDeadline = new AsyncLocalStorage<number>();
+const arrivedBeforeFirstRun = new AsyncLocalStorage<boolean>();
 
 /**
  * Switch this process to server behaviour: full rebuilds run in a child
@@ -75,6 +76,15 @@ export function setFirstIndexRun(run: Promise<void>): void {
     // eslint-disable-next-line no-console -- stdout belongs to the MCP protocol
     console.error(`codemap: the file watcher did not start: ${message}`);
   });
+}
+
+/** Marks `call` as one that arrived before the first index run started. */
+export function beforeFirstIndexRun<T>(call: () => T): T {
+  return arrivedBeforeFirstRun.run(true, call);
+}
+
+export function isBeforeFirstIndexRun(): boolean {
+  return arrivedBeforeFirstRun.getStore() === true;
 }
 
 /** Stop the running rebuild. The previous index stays as it was. */
