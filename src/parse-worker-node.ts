@@ -1,6 +1,7 @@
 import { parentPort } from "node:worker_threads";
 
 import { CSS_PROCESS_READY } from "./css-process";
+import { lightningcss } from "./lazy-packages";
 import { parseWorkerInput } from "./parse-worker-core";
 import type { WorkerInput } from "./parse-worker-core";
 
@@ -18,6 +19,9 @@ if (parentPort) {
       await new Promise(setImmediate);
     }
   });
+  // Before it is ready, so that a missing package doesn't look like a
+  // stylesheet that crashes the parser.
+  lightningcss();
   process.send(CSS_PROCESS_READY);
 } else {
   throw new Error("parse-worker-node must run in a worker or child process");

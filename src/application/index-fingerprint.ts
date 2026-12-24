@@ -16,6 +16,7 @@ import type { CodemapDatabase } from "../db";
 import { globSync } from "../glob-sync";
 import { discoverWorkspaceRoots, readPnpmPatterns } from "../group-by";
 import { hashContent } from "../hash";
+import { PackageLoadError } from "../lazy-packages";
 import {
   declaredDependencies,
   isInFolder,
@@ -26,7 +27,7 @@ import type { GitTree } from "./git-tree";
 
 const META_INDEX_FINGERPRINT = "index_fingerprint";
 
-interface IndexFingerprint {
+export interface IndexFingerprint {
   extraction: string;
   boundaries: string;
   rules: string;
@@ -171,12 +172,19 @@ function installedOwnPackages(
   fromNpm: ReadonlySet<string>,
 ): string[] {
   if (workspaces.size === 0) return [];
-  const workspaceOf = new Map<string, string>();
-  for (const workspace of workspaces) {
-    for (const member of discoverWorkspaceRoots(join(root, workspace))) {
-      workspaceOf.set(posix.join(workspace, member), workspace);
+  let members: Map<string, string> | undefined;
+  // Finding the members can take a walk, for nothing before an install.
+  const workspaceOf = (member: string): string | undefined => {
+    if (members === undefined) {
+      members = new Map();
+      for (const workspace of workspaces) {
+        for (const folder of discoverWorkspaceRoots(join(root, workspace))) {
+          members.set(posix.join(workspace, folder), workspace);
+        }
+      }
     }
-  }
+    return members.get(member);
+  };
   const owners = new Map<string, string[]>();
   for (const { folder, fields } of manifests) {
     if (typeof fields.name !== "string" || fields.name === "") continue;
@@ -203,7 +211,7 @@ function installedOwnPackages(
         const path = realPathOf(join(modules, name));
         const target = inputKey(realRoot, path);
         const [owner = "", ...others] = owners.get(name)!;
-        const workspace = workspaceOf.get(owner);
+        const workspace = workspaceOf(owner);
         const isLinkToMember =
           others.length === 0 &&
           !fromNpm.has(name) &&
@@ -267,7 +275,8 @@ function discoverManifestPaths(config: ResolvedCodemapConfig): {
       paths: globSync(["**/{package,tsconfig}.json"], root, { ignore }),
       readable: true,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof PackageLoadError) throw error;
     // A partially unreadable tree must not fail every query, but it must not
     // look like a project with no manifests either: the flag flips the
     // fingerprint so the next readable run rebuilds resolution.

@@ -1,6 +1,5 @@
 import { extname } from "node:path";
 
-import { parseSync, Visitor } from "oxc-parser";
 import type {
   Node,
   StaticImport,
@@ -59,6 +58,7 @@ import {
   thisClassExtractor,
 } from "./extractors/this-class";
 import type { ExtractContext, TierExtractor } from "./extractors/types";
+import { oxcParser } from "./lazy-packages";
 
 // Re-export for parser.test.ts compatibility — implementation in extractors/jsdoc.ts.
 export { extractVisibility };
@@ -189,10 +189,13 @@ export function extractFileData(
   // the "js" grammar rejects it, so retry as JSX. When both parses fail,
   // keep the one that gets further (later first error, then fewer errors),
   // so the diagnostic points at the real error, not the JSX tag.
-  let result = parseSync(filePath, source, { lang, preserveParens: false });
+  let result = oxcParser().parseSync(filePath, source, {
+    lang,
+    preserveParens: false,
+  });
   let usedJsx = lang === "jsx" || lang === "tsx";
   if (lang === "js" && result.errors.length > 0) {
-    const jsxResult = parseSync(filePath, source, {
+    const jsxResult = oxcParser().parseSync(filePath, source, {
       lang: "jsx",
       preserveParens: false,
     });
@@ -340,7 +343,7 @@ export function extractFileData(
     moduleHasSideEffects: false,
   };
 
-  const multiplexedVisitor = new Visitor(
+  const multiplexedVisitor = new (oxcParser().Visitor)(
     buildMultiplexedVisitor(EXTRACTORS, ctx),
   );
   multiplexedVisitor.visit(result.program);
@@ -371,7 +374,9 @@ export function extractFileData(
   let cloneTokens: CloneTokenStream | undefined;
   if (options.collectCloneTokens === true) {
     cloneTokens = { tokens: [], lines: [] };
-    new Visitor(cloneTokenVisitor(lineMap, cloneTokens)).visit(result.program);
+    new (oxcParser().Visitor)(cloneTokenVisitor(lineMap, cloneTokens)).visit(
+      result.program,
+    );
   }
 
   // `visibility` is a pure function of `doc_comment` — derived in one pass

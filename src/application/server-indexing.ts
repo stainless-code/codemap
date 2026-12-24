@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { CODEMAP_BUILD_OUTPUT_DIR } from "../build-output";
 import { getCodemapConfig } from "../runtime";
 import { indexLockPath, isStaleLock, readIndexLock } from "./index-lock";
-import type { IndexResult } from "./types";
+import type { IndexRefresh } from "./types";
 
 /**
  * MCP clients commonly give up on a call after 60 s. Answering at 20 s leaves
@@ -30,7 +30,7 @@ export class IndexBuildingError extends Error {
 }
 
 export type IndexChildReply =
-  | { ok: true; result: IndexResult | null }
+  | { ok: true; result: IndexRefresh | null }
   | { ok: false; error: string };
 
 interface ServerIndexing {
@@ -175,7 +175,7 @@ const CHILD_PATH = fileURLToPath(
 );
 
 /** Bring the index up to date in a child process that uses this configuration. */
-export function refreshIndexInChild(): Promise<IndexResult | null> {
+export function refreshIndexInChild(): Promise<IndexRefresh | null> {
   const current = server;
   if (current === undefined || current.stop.signal.aborted) {
     return Promise.reject(new Error("The server is shutting down."));

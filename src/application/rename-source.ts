@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import { parseSync } from "oxc-parser";
 import type { Comment, Program } from "oxc-parser";
 
 import { buildLineMap, offsetToLine } from "../extractors/offsets";
+import { oxcParser } from "../lazy-packages";
 
 export interface AstNode {
   type: string;
@@ -62,7 +62,7 @@ const PARSED_EXTENSIONS = /\.[cm]?[jt]sx?$/;
 function parseProgram(file: string, text: string) {
   const extension = extname(file).toLowerCase();
   const parseAs = (lang: "ts" | "tsx" | "js" | "jsx") =>
-    parseSync(file, text, { lang, preserveParens: false });
+    oxcParser().parseSync(file, text, { lang, preserveParens: false });
   if (extension === ".tsx") return parseAs("tsx");
   if (/^\.[cm]?ts$/.test(extension)) return parseAs("ts");
   if (extension === ".jsx") return parseAs("jsx");

@@ -35,12 +35,12 @@
   ],
   "type": "module",
   "sideEffects": false,
-  "main": "./dist/index.mjs",
-  "types": "./dist/index.d.mts",
+  "main": "./dist/library.mjs",
+  "types": "./dist/library.d.mts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.mts",
-      "import": "./dist/index.mjs"
+      "types": "./dist/library.d.mts",
+      "import": "./dist/library.mjs"
     }
   },
   "publishConfig": {

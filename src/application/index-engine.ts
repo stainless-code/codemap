@@ -23,6 +23,7 @@ import {
   dropAll,
   getMeta,
   setMeta,
+  clearFileData,
   deleteFileData,
   deleteSourceFtsBatch,
   insertFile,
@@ -32,6 +33,7 @@ import {
   firstSymbolIdAfter,
   insertSymbols,
   maxSymbolId,
+  replaceSymbols,
   insertImports,
   insertImportsWithSpecifiers,
   insertScopes,
@@ -74,6 +76,7 @@ import type { DiskSpelling } from "../disk-spelling";
 import { filterRowsByChangedFiles } from "../git-changed";
 import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
+import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
 import type { ParsedFile } from "../parse-worker";
 import {
@@ -93,8 +96,11 @@ import {
 import { ParseWorkers, parseFilesParallel } from "../worker-pool";
 import { answerActions, stderrNotes } from "./answer-notes";
 import { insertDecorators, insertJsdocTags } from "./behavioral-persist";
+import type { StoredSymbols } from "./behavioral-persist";
 import {
+  canHideNames,
   createBindingResolveScope,
+  filesImportingNames,
   persistBindings,
   persistReExportChains,
   rebuildBindings,
@@ -111,6 +117,8 @@ import { persistModuleCycles } from "./cycles-engine";
 import { hydrateEditRows } from "./edit-rows";
 import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
+import { planReplacement } from "./file-surface";
+import type { FileReplacement } from "./file-surface";
 import {
   GIT_PATH_BUFFER_BYTES,
   extensionMatcher,
@@ -237,7 +245,7 @@ function persistTierSubstrate(
     | "decorators"
     | "jsdocTags"
   >,
-  symbolIdFloor: number,
+  stored: number | StoredSymbols,
 ) {
   if (data.jsxElements?.length || data.jsxAttributes?.length) {
     persistJsxElementsAndAttributes(
@@ -250,9 +258,9 @@ function persistTierSubstrate(
   if (data.eventedCalls?.length) insertEventedCalls(db, data.eventedCalls);
   if (data.tryCatchRows?.length) insertTryCatchRows(db, data.tryCatchRows);
   if (data.decorators?.length)
-    insertDecorators(db, relPath, data.decorators, symbolIdFloor);
+    insertDecorators(db, relPath, data.decorators, stored);
   if (data.jsdocTags?.length)
-    insertJsdocTags(db, relPath, data.jsdocTags, symbolIdFloor);
+    insertJsdocTags(db, relPath, data.jsdocTags, stored);
 }
 
 /**
@@ -404,6 +412,74 @@ export const META_FILES_LISTED_AT = "files_listed_at";
 /** Some file systems store times in steps of two seconds. */
 const FOLDER_TIME_STEP_MS = 2_000;
 
+/** What the disk says about the indexed files. */
+export interface IndexedFilesLook {
+  /**
+   * `mtime` is `undefined` for a file that is gone or in an excluded folder.
+   * It says nothing about links on the way to the file.
+   */
+  files: { path: string; last_modified: number; mtime: number | undefined }[];
+  /** When a folder changed, `""` for the root; `undefined` when a link leads there. */
+  folderChangedAt(folder: string): number | undefined;
+}
+
+/**
+ * The time of every indexed file on disk. Every check pays for this, so it does
+ * not look at the folders: Git reports a file as deleted once a link leads to
+ * it, and {@link getChangedFiles} looks at those that Git doesn't watch.
+ */
+export function lookAtIndexedFiles(
+  db: CodemapDatabase,
+  { root, excludeDirNames }: ResolvedCodemapConfig,
+): IndexedFilesLook {
+  const safeDirs = new Set<string>();
+  const folders = new Map<string, number | undefined>();
+  const folderChangedAt = (folder: string): number | undefined => {
+    if (folders.has(folder)) return folders.get(folder);
+    const stat =
+      folder === ""
+        ? statSync(root, { throwIfNoEntry: false })
+        : indexablePathStat(root, folder, safeDirs);
+    const time = stat?.isDirectory()
+      ? Math.max(stat.ctimeMs, stat.mtimeMs)
+      : undefined;
+    folders.set(folder, time);
+    return time;
+  };
+  const excluded = new Map<string, boolean>();
+  const isExcluded = (path: string): boolean => {
+    const folder = folderOf(path);
+    let result = excluded.get(folder);
+    if (result === undefined) {
+      result = isPathExcluded(folder, excludeDirNames);
+      excluded.set(folder, result);
+    }
+    const name = folder === "" ? path : path.slice(folder.length + 1);
+    return result || excludeDirNames.has(name);
+  };
+  const timeOf = (path: string): number | undefined => {
+    if (isExcluded(path)) return undefined;
+    try {
+      const stat = lstatSync(`${root}/${path}`, { throwIfNoEntry: false });
+      return stat?.isFile() ? stat.mtimeMs : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const files = db
+    .query<{
+      path: string;
+      last_modified: number;
+    }>("SELECT path, last_modified FROM files")
+    .all()
+    .map(({ path, last_modified }) => ({
+      path,
+      last_modified,
+      mtime: timeOf(path),
+    }));
+  return { files, folderChangedAt };
+}
+
 /**
  * Git's files as the disk spells them. A folder is only read when its entries
  * changed since the last whole run, or for a path the index does not know.
@@ -411,18 +487,19 @@ const FOLDER_TIME_STEP_MS = 2_000;
 function spellGitFiles(
   files: Iterable<string>,
   spell: DiskSpelling,
-  { root, include }: ResolvedCodemapConfig,
-  indexed: ReadonlyMap<string, string>,
+  { include }: ResolvedCodemapConfig,
+  indexed: ReadonlySet<string>,
+  folderChangedAt: IndexedFilesLook["folderChangedAt"],
   listedAt: number,
 ): Set<string> {
   const unchanged = new Map<string, boolean>();
   const isUnchanged = (folder: string): boolean => {
     let result = unchanged.get(folder);
     if (result === undefined) {
-      const stat = lstatSync(join(root, folder), { throwIfNoEntry: false });
+      const time = folderChangedAt(folder);
       result =
-        stat !== undefined &&
-        Math.max(stat.ctimeMs, stat.mtimeMs) < listedAt - FOLDER_TIME_STEP_MS &&
+        time !== undefined &&
+        time < listedAt - FOLDER_TIME_STEP_MS &&
         (folder === "" || isUnchanged(folderOf(folder)));
       unchanged.set(folder, result);
     }
@@ -447,7 +524,7 @@ function folderOf(path: string): string {
 function findNewFiles(
   config: ResolvedCodemapConfig,
   tree: GitTree,
-  indexed: ReadonlyMap<string, string>,
+  indexed: ReadonlySet<string>,
   leftOut: string[],
 ): string[] {
   const { root, include, excludeDirNames } = config;
@@ -492,27 +569,30 @@ function persistDynamicImports(
   return rows;
 }
 
-// Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
-// history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
-// since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
-// Pass the `tree` a caller already read, so that one run asks Git once.
-// Filter to extensions we index and check for indexed paths that disappeared.
-export function getChangedFiles(
-  db: CodemapDatabase,
-  config?: ResolvedCodemapConfig,
-  tree?: GitTree,
-): {
+export interface ChangedFiles {
   changed: string[];
   deleted: string[];
   existingPaths: Set<string>;
   /** Source + hash for every entry in `changed[]`; reused by indexFiles to skip the second read+hash pass. */
   sourceCache: ChangedSourceCache;
-  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call. */
-  existingHashes: Map<string, string>;
+  /** Existing `files.content_hash` map (all indexed paths) — reused by indexFiles to skip its own getAllFileHashes call; read when first used, because a check that finds nothing needs none. */
+  readonly existingHashes: Map<string, string>;
   /** Files on disk that are not indexed because they are bundled or minified. */
   leftOut?: string[];
   unreadable?: UnreadableFile[];
-} | null {
+}
+
+// Incremental indexing: `last_indexed_commit` must still be an ancestor of HEAD (otherwise
+// history was rewritten — caller does a full rebuild). Union `git diff` (committed deltas
+// since that commit) with `git status --porcelain` (staged + unstaged not in the diff alone).
+// Pass the `tree` and `look` a caller already has, so that one run asks once.
+// Filter to extensions we index and check for indexed paths that disappeared.
+export function getChangedFiles(
+  db: CodemapDatabase,
+  config?: ResolvedCodemapConfig,
+  tree?: GitTree,
+  look?: IndexedFilesLook,
+): ChangedFiles | null {
   const lastCommit = getMeta(db, "last_indexed_commit");
   if (lastCommit === undefined) return null;
 
@@ -573,16 +653,10 @@ export function getChangedFiles(
       }
       diffFiles = diffFiles.concat(tree.dirty);
     }
-    const indexedFiles = db
-      .query<{
-        path: string;
-        content_hash: string;
-        last_modified: number;
-      }>("SELECT path, content_hash, last_modified FROM files")
-      .all();
-    const existingHashes = new Map(
-      indexedFiles.map((file) => [file.path, file.content_hash]),
-    );
+    look ??= lookAtIndexedFiles(db, resolved);
+    const indexed = new Set(look.files.map((file) => file.path));
+    let hashes: Map<string, string> | undefined;
+    const existingHashes = () => (hashes ??= getAllFileHashes(db));
     const spell = tree && createDiskSpelling(root);
     if (tree !== undefined && spell !== undefined) {
       const listedAt = Number(getMeta(db, META_FILES_LISTED_AT) ?? 0);
@@ -590,10 +664,11 @@ export function getChangedFiles(
         tree.files,
         spell,
         resolved,
-        existingHashes,
+        indexed,
+        look.folderChangedAt,
         listedAt,
       );
-      tree = { ...tree, files };
+      tree = { ...tree, files, unwatched: tree.unwatched?.map(spell) };
       diffFiles = diffFiles.map(spell);
     }
     const defaultIncludes = isDefaultInclude(resolved.include);
@@ -604,7 +679,7 @@ export function getChangedFiles(
         diffFiles.filter((path) => {
           if (isPathExcluded(path, excludeDirNames)) return false;
           return (
-            existingHashes.has(path) ||
+            indexed.has(path) ||
             (defaultIncludes && isIncluded?.(path) === true)
           );
         }),
@@ -617,15 +692,10 @@ export function getChangedFiles(
     if (tree !== undefined) {
       // Discover paths selected by the include globs, including custom extensions.
       // This also finds tracked files restored after their indexed deletion.
-      for (const path of findNewFiles(
-        resolved,
-        tree,
-        existingHashes,
-        leftOut,
-      )) {
+      for (const path of findNewFiles(resolved, tree, indexed, leftOut)) {
         candidates.add(path);
       }
-      for (const path of [...existingHashes.keys(), ...candidates]) {
+      for (const path of [...indexed, ...candidates]) {
         if (!tree.files.has(path)) ignored.add(path);
       }
     }
@@ -634,29 +704,26 @@ export function getChangedFiles(
     const deleted = new Set(diffDeletedFromCommit);
     const checkCleanPaths =
       snapshotPaths === undefined && getMeta(db, "indexed_at") !== undefined;
-    for (const { path, last_modified } of indexedFiles) {
+    // Without `unwatched`, Git was too old or could not read everything.
+    const unwatched = tree?.unwatched && new Set(tree.unwatched);
+    const isBehindLink = (path: string) =>
+      snapshotPaths === undefined &&
+      unwatched?.has(path) !== false &&
+      statSafe(path) === null;
+    for (const { path, last_modified, mtime } of look.files) {
       if (
-        (snapshotPaths !== undefined && !snapshotPaths.has(path)) ||
+        mtime === undefined ||
         ignored.has(path) ||
-        isPathExcluded(path, excludeDirNames)
+        snapshotPaths?.has(path) === false ||
+        isBehindLink(path)
       ) {
-        deleted.add(path);
-        continue;
-      }
-
-      const stat = (
-        snapshotPaths?.has(path) === true
-          ? statSync(join(root, path), { throwIfNoEntry: false })
-          : statSafe(path)
-      ) as Stats | null | undefined;
-      if (!stat || !stat.isFile()) {
         deleted.add(path);
         continue;
       }
 
       deleted.delete(path);
       // Git status drops a restored file even if the index captured its dirty contents.
-      if (checkCleanPaths && Math.floor(stat.mtimeMs) !== last_modified)
+      if (checkCleanPaths && Math.floor(mtime) !== last_modified)
         candidates.add(path);
     }
     const sourceCache: ChangedSourceCache = new Map();
@@ -683,7 +750,7 @@ export function getChangedFiles(
         continue;
       }
       const hash = hashContent(source);
-      if (existingHashes.get(f) !== hash) {
+      if (existingHashes().get(f) !== hash) {
         changed.push(f);
         sourceCache.set(f, { source, hash });
       }
@@ -692,10 +759,8 @@ export function getChangedFiles(
     // Only indexed paths can be deleted. `git status` keeps listing an
     // uncommitted deletion after an earlier run removed it (#369), and commits
     // can delete paths that were never indexed.
-    const deletedIndexed = [...deleted].filter((path) =>
-      existingHashes.has(path),
-    );
-    const existingPaths = new Set(existingHashes.keys());
+    const deletedIndexed = [...deleted].filter((path) => indexed.has(path));
+    const existingPaths = indexed;
     for (const path of deletedIndexed) existingPaths.delete(path);
 
     return {
@@ -703,7 +768,9 @@ export function getChangedFiles(
       deleted: deletedIndexed,
       existingPaths,
       sourceCache,
-      existingHashes,
+      get existingHashes() {
+        return existingHashes();
+      },
       leftOut,
       unreadable,
     };
@@ -951,6 +1018,8 @@ function insertParsedResults(
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
   progress = { done: 0, total: results.length },
+  /** Files that keep their row and some symbols, see `clearFileData`. */
+  replacements?: ReadonlyMap<string, FileReplacement>,
 ) {
   let indexed = 0;
   const unreadable: UnreadableFile[] = [];
@@ -985,7 +1054,8 @@ function insertParsedResults(
       parsed.fileRow.has_side_effects = parsed.hasSideEffects;
     }
 
-    insertFile(db, parsed.fileRow);
+    const replacement = replacements?.get(parsed.relPath);
+    insertFile(db, parsed.fileRow, replacement !== undefined);
     const diagnostics = parsed.parseErrors ?? [];
     if (diagnostics.length > 0) {
       reportParseError(
@@ -1051,8 +1121,15 @@ function insertParsedResults(
         }
       } else {
         const absPath = join(root, parsed.relPath);
-        const symbolIdFloor = maxSymbolId(db);
-        if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
+        let stored: number | StoredSymbols;
+        if (replacement !== undefined) {
+          const symbols = parsed.symbols ?? [];
+          const ids = replaceSymbols(db, symbols, replacement.keptIds);
+          stored = { symbols, ids };
+        } else {
+          stored = maxSymbolId(db);
+          if (parsed.symbols?.length) insertSymbols(db, parsed.symbols);
+        }
 
         const deps: DependencyRow[] = [];
         if (parsed.imports?.length || parsed.importSpecifiers?.length) {
@@ -1108,7 +1185,13 @@ function insertParsedResults(
           insertTypeHeritage(db, parsed.typeHeritage);
         }
         if (parsed.calls?.length) {
-          insertCalls(db, parsed.calls, firstSymbolIdAfter(db, symbolIdFloor));
+          insertCalls(
+            db,
+            parsed.calls,
+            typeof stored === "number"
+              ? firstSymbolIdAfter(db, stored)
+              : stored.ids,
+          );
         }
         const dynamicRows = persistDynamicImports(
           db,
@@ -1128,11 +1211,12 @@ function insertParsedResults(
           });
         }
         if (dynamicDeps.length) insertDependencies(db, dynamicDeps);
-        persistTierSubstrate(db, parsed.relPath, parsed, symbolIdFloor);
+        persistTierSubstrate(db, parsed.relPath, parsed, stored);
       }
       if (parsed.suppressions?.length)
         insertSuppressions(db, parsed.suppressions);
     } catch (err) {
+      if (err instanceof PackageLoadError) throw err;
       reportParseError(
         stateDir,
         parsed.relPath,
@@ -1180,6 +1264,33 @@ export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
   return row as IndexTableStats;
 }
 
+/** What has to be resolved again after a partial run. */
+interface UpdateScope {
+  /** Files with new rows. */
+  parsed: string[];
+  /** Files whose references are bound again. */
+  bindings: string[];
+  /** Files whose base classes are looked up again. */
+  heritage: string[];
+  /** Calls that went through one of these may lead elsewhere. */
+  calls: string[];
+  /** Files that import one of them, which `call_sources` leaves out. */
+  callers: string[];
+  packages: boolean;
+  cycles: boolean;
+  reExports: boolean;
+  /** Imports, or the files that they can lead to. */
+  imports: boolean;
+}
+
+/** What {@link indexFiles} tells the run around it. */
+export interface IndexFilesResult extends Omit<IndexRunStats, "stats"> {
+  /** Counted for the report only, because that takes a second in a large index. */
+  stats?: IndexTableStats | undefined;
+  /** `false` when all imports lead where they led before. */
+  importsChanged: boolean;
+}
+
 export async function indexFiles(
   db: CodemapDatabase,
   filePaths: string[],
@@ -1202,7 +1313,7 @@ export async function indexFiles(
     batchFiles?: number;
   },
   context = runtimeIndexContext(),
-): Promise<IndexRunStats> {
+): Promise<IndexFilesResult> {
   const { config, resolver } = context;
   const { root, fts5 } = config;
   const quiet = options?.quiet ?? false;
@@ -1246,8 +1357,8 @@ export async function indexFiles(
   let indexed = 0;
   let skipped = 0;
   let parseFailures = 0;
-  let heritageScopePaths: string[] | undefined;
-  let bindingScopePaths: string[] | undefined;
+  /** What a partial run has to resolve again; a rebuild resolves everything. */
+  let update: UpdateScope | undefined;
 
   if (fullRebuild) {
     // Inserting in path order keeps B-tree pages local (architecture.md §
@@ -1302,7 +1413,6 @@ export async function indexFiles(
     phases?.enter("other");
     if (indexed < total) dropEdgesToMissingFiles(db);
     warnUnreadableFiles(unreadable);
-    heritageScopePaths = undefined;
   } else {
     const existingHashes = options?.existingHashes ?? getAllFileHashes(db);
     const sourceCache = options?.sourceCache;
@@ -1383,10 +1493,31 @@ export async function indexFiles(
       ...(options?.deletedPaths ?? []),
       ...rejectedIndexedPaths,
     ];
+    const replacements = new Map<string, FileReplacement>();
+    for (const {
+      relPath,
+      error,
+      symbols,
+      scopes,
+      typeHeritage,
+    } of parsedResults) {
+      if (error || !existingHashes.has(relPath)) continue;
+      replacements.set(
+        relPath,
+        planReplacement(db, relPath, {
+          symbols: symbols ?? [],
+          scopes: scopes ?? [],
+          bases: typeHeritage ?? [],
+        }),
+      );
+    }
+    const comeOrGone = changedBindingPaths.filter(
+      (path) => !replacements.has(path),
+    );
     const bindingScope = changedBindingPaths.length
       ? createBindingResolveScope(db)
       : undefined;
-    const oldBindingPaths = bindingScope?.expand(changedBindingPaths) ?? [];
+    const oldBindingPaths = bindingScope?.expand(comeOrGone) ?? [];
     const transaction = db.transaction(() => {
       const deleted = [
         ...new Set([...(options?.deletedPaths ?? []), ...rejectedIndexedPaths]),
@@ -1397,8 +1528,16 @@ export async function indexFiles(
       for (const relPath of readFailed) {
         deleteFileData(db, relPath);
       }
-      for (const parsed of parsedResults) {
-        deleteFileData(db, parsed.relPath);
+      for (const { relPath } of parsedResults) {
+        const kept = replacements.get(relPath)?.keptIds;
+        if (kept === undefined) deleteFileData(db, relPath);
+        else {
+          clearFileData(
+            db,
+            relPath,
+            kept.filter((id) => id !== undefined),
+          );
+        }
       }
       phases?.enter("insert");
       const inserted = insertParsedResults(
@@ -1406,6 +1545,8 @@ export async function indexFiles(
         parsedResults,
         indexedPaths,
         context,
+        undefined,
+        replacements,
       );
       phases?.enter("other");
       indexed += inserted.indexed;
@@ -1430,21 +1571,53 @@ export async function indexFiles(
       ...refreshedModulePaths,
     ];
     bindingScope?.refresh(changedModulePaths);
-    bindingScopePaths = [
-      ...new Set([
-        ...oldBindingPaths,
-        ...(bindingScope?.expand(changedModulePaths) ?? []),
-      ]),
-    ];
-    heritageScopePaths = [
-      ...new Set([
-        ...safeFilePaths,
-        ...rejectedIndexedPaths,
-        ...refreshedModulePaths,
-        ...parsedResults.map((p) => p.relPath),
-        ...(options?.deletedPaths ?? []),
-      ]),
-    ];
+    const changes = [...replacements].map(([path, { compare }]) => ({
+      path,
+      ...compare(),
+    }));
+    const filesMoved =
+      fileSetChanged ||
+      comeOrGone.length > 0 ||
+      refreshedModulePaths.length > 0;
+    const seenByAll = [...comeOrGone, ...refreshedModulePaths];
+    const seenByName = new Map<string, ReadonlySet<string>>();
+    const seenByCalls: string[] = [];
+    for (const { path, names, movedNames, typesChanged } of changes) {
+      // The callback edges are matched by name across files.
+      if (names === "all" || config.synthesis.heuristicCalls) {
+        seenByAll.push(path);
+        continue;
+      }
+      seenByName.set(path, names);
+      if (typesChanged || canHideNames(db, path, movedNames)) {
+        seenByCalls.push(path);
+      }
+    }
+    const expand = (paths: readonly string[]): string[] =>
+      bindingScope?.expand(paths) ?? [];
+    const own = [...changedModulePaths, ...filesImportingNames(db, seenByName)];
+    update = {
+      parsed: [...parsedPaths],
+      bindings: [
+        ...new Set([...oldBindingPaths, ...own, ...expand(seenByAll)]),
+      ],
+      heritage: [
+        ...new Set([...own, ...expandHeritageResolveScope(db, seenByAll)]),
+      ],
+      calls: [...seenByAll, ...seenByCalls],
+      callers: seenByCalls.length > 0 ? expand(seenByCalls) : [],
+      packages:
+        filesMoved ||
+        changedModulePaths.some(
+          (path) => posix.basename(path) === "package.json",
+        ),
+      cycles: filesMoved || changes.some(({ edgesChanged }) => edgesChanged),
+      reExports:
+        filesMoved || changes.some(({ movedNames }) => movedNames.size > 0),
+      imports:
+        filesMoved ||
+        changes.some(({ specifiersChanged }) => specifiersChanged),
+    };
   }
 
   if (fullRebuild) {
@@ -1466,43 +1639,41 @@ export async function indexFiles(
   setMeta(db, "file_count", String(fileCount));
   setMeta(db, "project_root", root);
 
-  persistFileBarrelFlags(db);
-  persistPackageEntries(db, root);
+  persistFileBarrelFlags(db, update?.parsed);
+  if (update?.packages !== false) persistPackageEntries(db, root);
 
-  // Refresh both old and new consumers after replacing the source rows.
-  if (fullRebuild || (bindingScopePaths && bindingScopePaths.length > 0)) {
+  if (update === undefined) {
     phases?.enter("bindings");
-    if (bindingScopePaths === undefined) rebuildBindings(db);
-    else {
-      persistBindings(
-        db,
-        resolveBindings(db, bindingScopePaths),
-        bindingScopePaths,
-      );
-    }
-
+    rebuildBindings(db);
+  } else if (update.bindings.length > 0) {
+    phases?.enter("bindings");
+    persistBindings(db, resolveBindings(db, update.bindings), update.bindings);
+  }
+  if (update?.cycles !== false) {
     phases?.enter("module_cycles");
     persistModuleCycles(db);
-
+  }
+  if (update?.reExports !== false) {
     phases?.enter("re_export_chains");
     persistReExportChains(db);
   }
 
   let callResolveScope: string[] | undefined;
-  if (fullRebuild) {
+  if (update === undefined) {
     phases?.enter("heritage");
-    const heritageRows = resolveTypeHeritage(db);
-    persistTypeHeritageResolution(db, heritageRows);
-  } else if (heritageScopePaths && heritageScopePaths.length > 0) {
+    persistTypeHeritageResolution(db, resolveTypeHeritage(db));
+  } else if (update.heritage.length > 0) {
     phases?.enter("heritage");
-    const scope = expandHeritageResolveScope(db, heritageScopePaths);
-    const heritageRows = resolveTypeHeritage(db, scope);
-    persistTypeHeritageResolution(db, heritageRows);
+    const { bindings, heritage, calls, callers } = update;
+    persistTypeHeritageResolution(db, resolveTypeHeritage(db, heritage));
     callResolveScope = [
       ...new Set([
-        ...scope,
-        ...(bindingScopePaths ?? []),
-        ...filesWithCallsThrough(db, [...withBarrels(db, heritageScopePaths)]),
+        ...heritage,
+        ...bindings,
+        ...callers,
+        ...(calls.length > 0
+          ? filesWithCallsThrough(db, [...withBarrels(db, calls)])
+          : []),
       ]),
     ];
   }
@@ -1536,7 +1707,7 @@ export async function indexFiles(
 
   const elapsed = Math.round(performance.now() - startTime);
   phases?.enter("stats");
-  const stats = fetchTableStats(db);
+  const stats = quiet ? undefined : fetchTableStats(db);
   phases?.enter("other");
   const parseErrorFiles = countParseErrorFiles(db);
   if (parseErrorFiles > 0) {
@@ -1560,7 +1731,7 @@ export async function indexFiles(
     }
   }
 
-  if (!quiet) {
+  if (stats) {
     console.log(
       `\n  Codemap ${fullRebuild ? "(full rebuild)" : "(incremental)"}`,
     );
@@ -1580,6 +1751,7 @@ export async function indexFiles(
     elapsedMs: elapsed,
     fullRebuild,
     stats,
+    importsChanged: update?.imports !== false,
   };
 }
 

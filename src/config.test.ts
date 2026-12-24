@@ -13,12 +13,11 @@ import { basename, join } from "node:path";
 import {
   DEFAULT_EXCLUDE_DIR_NAMES,
   DEFAULT_INCLUDE_PATTERNS,
-  defineConfig,
   loadUserConfig,
-  parseCodemapUserConfig,
   resolveCodemapConfig,
 } from "./config";
-import type { CodemapUserConfig } from "./config";
+import { defineConfig, parseCodemapUserConfig } from "./config-schema";
+import type { CodemapUserConfig } from "./config-schema";
 import { canCreateSymlinks } from "./test/symlink-capable";
 
 describe("parseCodemapUserConfig / defineConfig", () => {
@@ -213,7 +212,7 @@ describe("resolveCodemapConfig", () => {
 
   it("rejects unknown keys under synthesis", () => {
     expect(() =>
-      resolveCodemapConfig(dir, {
+      parseCodemapUserConfig({
         synthesis: { heuristicCalls: true, extra: true } as {
           heuristicCalls: boolean;
           extra: boolean;
@@ -224,7 +223,7 @@ describe("resolveCodemapConfig", () => {
 
   it("rejects unknown action values", () => {
     expect(() =>
-      resolveCodemapConfig(dir, {
+      parseCodemapUserConfig({
         boundaries: [
           {
             name: "x",
@@ -279,7 +278,7 @@ describe("resolveCodemapConfig", () => {
 
   it("rejects rules with an unknown kind", () => {
     expect(() =>
-      resolveCodemapConfig(dir, {
+      parseCodemapUserConfig({
         rules: [
           {
             kind: "banned-file",
@@ -293,7 +292,7 @@ describe("resolveCodemapConfig", () => {
 
   it("rejects a banned-import rule without a source", () => {
     expect(() =>
-      resolveCodemapConfig(dir, {
+      parseCodemapUserConfig({
         rules: [
           {
             kind: "banned-import",
@@ -306,7 +305,7 @@ describe("resolveCodemapConfig", () => {
 
   it("rejects unknown keys on a rule", () => {
     expect(() =>
-      resolveCodemapConfig(dir, {
+      parseCodemapUserConfig({
         rules: [
           {
             kind: "banned-call",
@@ -321,7 +320,7 @@ describe("resolveCodemapConfig", () => {
 
   it("rejects two rules of one kind sharing a name, naming the entry", () => {
     expect(() =>
-      resolveCodemapConfig(dir, {
+      parseCodemapUserConfig({
         rules: [
           { kind: "banned-import", name: "no-lodash", source: "lodash" },
           { kind: "banned-import", name: "no-lodash", source: "lodash/fp" },

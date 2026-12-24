@@ -66,9 +66,9 @@
  * (clones-off) run pays nothing.
  */
 
-import { visitorKeys } from "oxc-parser";
 import type { Node, VisitorObject } from "oxc-parser";
 
+import { oxcParser } from "../lazy-packages";
 import { offsetToLine } from "./offsets";
 
 /**
@@ -806,6 +806,7 @@ export function cloneTokenVisitor(
   lineMap: number[],
   out: CloneTokenStream,
 ): VisitorObject {
+  const { visitorKeys } = oxcParser();
   const push = (token: string, start: number) => {
     out.tokens.push(token);
     out.lines.push(offsetToLine(lineMap, start));

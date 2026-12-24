@@ -16,9 +16,8 @@ export {
   defineConfig,
   parseCodemapUserConfig,
   type CodemapUserConfig,
-  type ResolvedCodemapConfig,
-  type ResolvedRulePack,
-} from "./config";
+} from "./config-schema";
+export type { ResolvedCodemapConfig, ResolvedRulePack } from "./config";
 export type {
   ResolutionCoverage,
   UnresolvedSpecifier,

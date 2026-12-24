@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { gitSpawnEnv } from "../application/audit-worktree";
-import { codemapUserConfigSchema } from "../config";
+import { codemapUserConfigSchema } from "../config-schema";
 
 const repo = resolve(import.meta.dir, "../..");
 const page = readFileSync(

@@ -54,9 +54,9 @@ export interface IndexPerformanceReport {
   index_create_ms: number;
   /** `resolveBindings` + `persistBindings` wall; scoped to affected files on incremental runs. */
   bindings_ms: number;
-  /** `persistModuleCycles` wall; recomputes cycles on full rebuilds and changed incremental runs. */
+  /** `persistModuleCycles` wall; recomputes cycles on full rebuilds and when an update changed an import. */
   module_cycles_ms: number;
-  /** `persistReExportChains` wall; recomputes chains on full rebuilds and changed incremental runs. */
+  /** `persistReExportChains` wall; recomputes chains on full rebuilds and when an update changed an export. */
   re_export_chains_ms: number;
   /** `resolveTypeHeritage` + persist wall. */
   heritage_ms: number;
@@ -129,3 +129,6 @@ export interface IndexResult {
   /** Set when no file bodies were indexed (already fresh, empty `files` list, or deletions-only pass). */
   idle?: boolean;
 }
+
+/** An update that ran before an answer: nothing there shows the row counts. */
+export type IndexRefresh = Omit<IndexResult, "stats">;

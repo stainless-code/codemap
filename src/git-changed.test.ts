@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -148,6 +155,24 @@ describe("getFilesChangedSince", () => {
       const r = getFilesChangedSince(base, projectRoot);
       expect(r.ok).toBe(true);
       if (r.ok) expect(r.files.has("src/my module.ts")).toBe(true);
+    });
+
+    it("does not write the index of Git, also when its file times are old", () => {
+      writeFileSync(join(projectRoot, "a.ts"), "export const a = 1;\n");
+      commitAll("add a");
+      const readIndex = () =>
+        readFileSync(join(projectRoot, ".git/index")).toString("hex");
+      // Touched but unchanged: `git status` would store the new time.
+      utimesSync(join(projectRoot, "a.ts"), 1_000_000_000, 1_000_000_000);
+      const before = readIndex();
+      expect(getFilesChangedSince("HEAD", projectRoot, fixtureEnv())).toEqual({
+        ok: true,
+        files: new Set(),
+      });
+      expect(readIndex()).toBe(before);
+      // The same call without the setting does write it.
+      git(["status", "--porcelain"]);
+      expect(readIndex()).not.toBe(before);
     });
   });
 });

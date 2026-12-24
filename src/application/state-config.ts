@@ -1,9 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { codemapUserConfigSchema } from "../config";
-import type { CodemapUserConfig } from "../config";
-import { STATE_CONFIG_BASENAMES } from "./state-dir";
+import type { CodemapUserConfig } from "../config-schema";
+import { STATE_CONFIG_BASENAMES, writeToStateDir } from "./state-dir";
 
 export interface EnsureStateConfigResult {
   /** Found basename (e.g. `config.json`) or undefined when no config file exists. */
@@ -27,7 +26,9 @@ export interface EnsureStateConfigResult {
  * **TS/JS path** — validate-only at load time (handled by `loadUserConfig`);
  * never rewritten. User code is sacred.
  */
-export function ensureStateConfig(stateDir: string): EnsureStateConfigResult {
+export async function ensureStateConfig(
+  stateDir: string,
+): Promise<EnsureStateConfigResult> {
   for (const basename of STATE_CONFIG_BASENAMES) {
     const path = join(stateDir, basename);
     if (!existsSync(path)) continue;
@@ -52,6 +53,7 @@ export function ensureStateConfig(stateDir: string): EnsureStateConfigResult {
 
     // Passthrough so we can prune unknown keys; strict rejection lives
     // in `parseCodemapUserConfig` (config.ts), authoritative for runtime.
+    const { codemapUserConfigSchema } = await import("../config-schema");
     const result = codemapUserConfigSchema.passthrough().safeParse(parsed);
     if (!result.success) {
       for (const issue of result.error.issues) {
@@ -63,7 +65,10 @@ export function ensureStateConfig(stateDir: string): EnsureStateConfigResult {
       return { found: basename, written: false, warnings };
     }
 
-    const known: CodemapUserConfig = pickKnown(result.data);
+    const known = pickKnown(
+      result.data,
+      new Set(Object.keys(codemapUserConfigSchema.shape)),
+    );
     const droppedKeys = Object.keys(result.data).filter((k) => !(k in known));
     for (const k of droppedKeys) {
       warnings.push(`${path}: unknown key "${k}" pruned`);
@@ -74,14 +79,16 @@ export function ensureStateConfig(stateDir: string): EnsureStateConfigResult {
       return { found: basename, written: false, warnings };
     }
     for (const w of warnings) console.warn(w);
-    writeFileSync(path, next, "utf-8");
+    writeToStateDir(stateDir, () => writeFileSync(path, next, "utf-8"));
     return { found: basename, written: true, warnings };
   }
   return { found: undefined, written: false, warnings: [] };
 }
 
-function pickKnown(obj: Record<string, unknown>): CodemapUserConfig {
-  const known = new Set(Object.keys(codemapUserConfigSchema.shape));
+function pickKnown(
+  obj: Record<string, unknown>,
+  known: ReadonlySet<string>,
+): CodemapUserConfig {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
     if (known.has(k)) out[k] = v;

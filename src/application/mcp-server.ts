@@ -40,6 +40,7 @@ import {
   readResourceGuarded,
 } from "./resource-handlers";
 import type { ResourcePayload } from "./resource-handlers";
+import { readsChurn } from "./scoped-index";
 import {
   startServerIndexing,
   serverStopSignal,
@@ -274,7 +275,11 @@ function registerQueryTool(server: McpServer, opts: ServerOpts): void {
     }),
     async (args) =>
       wrapToolResult(
-        await withPreparedQuery(() => handleQuery(args, opts.root)),
+        await withPreparedQuery(
+          () => handleQuery(args, opts.root),
+          undefined,
+          readsChurn(args),
+        ),
       ),
   );
 }
@@ -809,7 +814,7 @@ export async function resolveMcpInitializeInstructions(
     const db = openDb();
     try {
       return assembleMcpInstructions(
-        buildMcpInstructionsCodebaseMapAppendix(db, getProjectRoot()),
+        buildMcpInstructionsCodebaseMapAppendix(db),
       );
     } finally {
       closeDb(db, { readonly: true });
