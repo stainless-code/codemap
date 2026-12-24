@@ -26,6 +26,6 @@ codemap query --recipe large-functions --position --base main --changed-since ma
 - `base_value` is `null` when the thing wasn't there. Recipes that read coverage or Git history refuse `--base`.
 - MCP and HTTP: `position: true` and `base: "<ref>"` on `query_recipe`.
 - `codemap query --print-sql <id> --position` prints the calculation, ready to run.
-- Your own recipes get both with a `measure:` block in their Markdown file.
+- Your own recipes get both with a `measure:` block in their Markdown file. Each parameter then says `no_limit: <value>` or `changes_value: true`; without one of them the recipe doesn't load.
 
 It works for `churn-complexity`, `exports-by-coverage`, `fan-in`, `fan-out`, `files-by-coverage`, `files-by-duplicated-tokens`, `files-largest`, `functions-by-cognitive-complexity`, `large-functions` and `symbols-by-crap-score`. Without the flags, nothing changes.

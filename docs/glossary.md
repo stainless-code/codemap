@@ -479,7 +479,7 @@ Code that turns source bytes into structured rows. Three implementations: `parse
 
 ### position / base value (`position_pct`, `base_value`)
 
-The two columns that `query --position` and `query --base <ref>` add to a recipe with a `measure:` block (its **measured column**, plus the columns that name the thing). Position: things with a smaller value ÷ all things compared × 100, rounded down to one decimal; tests and other code apart; null below 20 things. Base value: the same recipe's value at the merge base. MCP/HTTP: `position`, `base` on `query_recipe`. Definition for users: [Numbers with context](../apps/docs/content/recipes/index.mdx).
+The two columns that `query --position` and `query --base <ref>` add to a recipe with a `measure:` block (its **measured column**, plus the columns that name the thing). Position: things with a smaller value ÷ all things compared × 100, rounded down to one decimal; tests and other code apart; null below 20 things and for a value that was not measured. Each param of such a recipe declares `no_limit` or `changes_value`. Base value: the same recipe's value at the merge base. MCP/HTTP: `position`, `base` on `query_recipe`. Definition for users: [Numbers with context](../apps/docs/content/recipes/index.mdx).
 
 ### plan
 

@@ -3,7 +3,7 @@ anchor: global
 category: Coverage & churn
 measure:
   column: churn_complexity_score
-  things: files (functions with by_symbol=true)
+  things: files
   path: file_path
   name: symbol_name
 actions:
@@ -27,6 +27,8 @@ params:
     type: boolean
     required: false
     default: false
+    changes_value: true
+    things: functions
     description: When true, one row per symbol; default false ranks files (max complexity in-file)
   - name: path_prefix
     type: string

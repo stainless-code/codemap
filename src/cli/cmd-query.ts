@@ -954,16 +954,17 @@ Flags:
                           Rows with no path column pass through (pair with --summary if a count matters).
   --position              For a recipe that measures something (size, complexity, imports, coverage, …):
                           add to each row where its number stands in this project.
-                            measured       The column that is meant.
+                            measured       The name of the measured column.
                             position_pct   Things with a smaller value / all compared x 100, rounded
                                            down. Equal values share a position. null with fewer than
                                            20 things, and for a value that wasn't measured.
-                            compared_with  What was compared, e.g. "2431 functions outside tests".
+                            compared_with  What was compared, e.g. "2431 functions outside tests",
+                                           or "functions in tests: 7, a position needs 20".
                           Tests and other code are compared apart. --params that shorten the list
                           don't change what is compared.
   --base <ref>            For the same recipes: add base_value, the number at the merge base of <ref>
-                          and HEAD. null when the thing wasn't there under that path and name, or the
-                          file has two of that name. Indexes the base commit once. Not for recipes
+                          and HEAD. null when the thing wasn't there under that path and name, wasn't
+                          measured there, or the file has two of that name, now or there. Indexes the base commit once. Not for recipes
                           that read coverage or Git history.
   --group-by <mode>       Partition result rows by mode = owner | directory | package and print as
                           {"group_by": "<mode>", "groups": [{key, count, rows}]} (with --json) or a

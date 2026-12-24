@@ -25,6 +25,8 @@ export interface RecipeParam {
   required?: boolean;
   default?: string | number | boolean;
   no_limit?: string | number | boolean;
+  changes_value?: boolean;
+  things?: string;
   description?: string;
 }
 
@@ -372,7 +374,7 @@ export function extractFrontmatterAndBody(
     anchor,
     plan: parsePlanHintsFromFrontmatter(fmText, params, anchor, source),
     measure: scanFrontmatterBlock(fmText, "measure", (lines, start) => [
-      parseMeasure(lines, start, source),
+      parseMeasure(lines, start, params, source),
     ])?.[0],
     body,
   };
@@ -550,6 +552,7 @@ function parseIdentityList(
 function parseMeasure(
   lines: string[],
   startIdx: number,
+  params: readonly RecipeParam[] | undefined,
   source: RecipeFile | undefined,
 ): RecipeMeasure {
   const found = new Map<string, string>();
@@ -564,6 +567,15 @@ function parseMeasure(
   if (!column || !things || !path || Object.keys(unknown).length > 0) {
     throw new Error(
       `${errorPrefix(source)}measure needs the keys column, things and path, and may have name.`,
+    );
+  }
+  const unclear = params?.find(
+    ({ no_limit, changes_value }) =>
+      (no_limit !== undefined) === (changes_value === true),
+  );
+  if (unclear !== undefined) {
+    throw new Error(
+      `${errorPrefix(source)}param "${unclear.name}" needs either no_limit (the value with which it leaves no row out) or changes_value: true (it changes ${column}), because the recipe has a measure.`,
     );
   }
   return { column, things, path, ...(name !== undefined && { name }) };
@@ -626,6 +638,8 @@ function pushParam(out: RecipeParam[], param: Partial<RecipeParam>): void {
     ...(param.required !== undefined ? { required: param.required } : {}),
     ...(param.default !== undefined ? { default: param.default } : {}),
     ...(param.no_limit !== undefined ? { no_limit: param.no_limit } : {}),
+    ...(param.changes_value === true ? { changes_value: true } : {}),
+    ...(param.things !== undefined ? { things: param.things } : {}),
     ...(param.description !== undefined
       ? { description: param.description }
       : {}),
@@ -705,6 +719,9 @@ function applyParamKey(
     next.required = value;
   else if (key === "default") next.default = value;
   else if (key === "no_limit") next.no_limit = value;
+  else if (key === "changes_value" && typeof value === "boolean")
+    next.changes_value = value;
+  else if (key === "things" && typeof value === "string") next.things = value;
   else if (key === "description" && typeof value === "string")
     next.description = value;
   return next;

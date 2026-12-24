@@ -636,7 +636,7 @@ body
 describe("measure", () => {
   it("reads what a recipe measures, and the value that lifts a limit", () => {
     const r = extractFrontmatterAndBody(
-      `---\nmeasure:\n  column: size # the value\n  things: "big things"\n  path: file_path\n  name: name\nparams:\n  - name: row_limit\n    type: number\n    default: 5\n    no_limit: -1\n---\nbody\n`,
+      `---\nmeasure:\n  column: size # the value\n  things: "big things"\n  path: file_path\n  name: name\nparams:\n  - name: row_limit\n    type: number\n    default: 5\n    no_limit: -1\n  - name: by_symbol\n    type: boolean\n    changes_value: true\n    things: functions\n---\nbody\n`,
     );
     expect(r.measure).toEqual({
       column: "size",
@@ -646,7 +646,33 @@ describe("measure", () => {
     });
     expect(r.params).toEqual([
       { name: "row_limit", type: "number", default: 5, no_limit: -1 },
+      {
+        name: "by_symbol",
+        type: "boolean",
+        changes_value: true,
+        things: "functions",
+      },
     ]);
+  });
+
+  it("rejects a param that says neither or both of what it does to the list and the value", () => {
+    const load = (measure: string, keys: string) =>
+      extractFrontmatterAndBody(
+        `---\n${measure}params:\n  - name: top\n    type: number\n${keys}---\nbody\n`,
+        { id: "mine", path: "mine.md" },
+      );
+    const measure =
+      "measure:\n  column: size\n  things: things\n  path: file_path\n";
+    for (const keys of [
+      "",
+      "    changes_value: false\n",
+      "    no_limit: -1\n    changes_value: true\n",
+    ]) {
+      expect(() => load(measure, keys)).toThrow(
+        'Recipe "mine" at mine.md: param "top" needs either no_limit',
+      );
+    }
+    expect(load("", "").params).toHaveLength(1);
   });
 
   it("rejects a measure with a missing or an unknown key", () => {

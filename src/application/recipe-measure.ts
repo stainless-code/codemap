@@ -1,7 +1,9 @@
 import { openCodemapDatabase } from "../sqlite-db";
+import type { CodemapDatabase } from "../sqlite-db";
 import { resolveMergeBase, withWorktreeSnapshot } from "./audit-cache";
 import { makeWorktreeReindex } from "./audit-engine";
 import { findMissingData } from "./missing-data";
+import { enrichQueryError, measureAlias } from "./query-errors";
 import {
   getQueryRecipeCatalogEntry,
   listQueryRecipeCatalog,
@@ -26,6 +28,7 @@ interface MeasuringRecipe {
   id: string;
   measure: RecipeMeasure;
   sql: string;
+  things: string;
   listed: string;
   everything: string;
 }
@@ -69,20 +72,28 @@ function readMeasuringRecipe(
       no_limit === undefined ? [] : [[name, no_limit]],
     ),
   );
+  const values = boundValues(entry, params, root);
+  const otherThings = entry.params?.find(
+    ({ things }, index) => things !== undefined && values[index] === 1,
+  )?.things;
   return {
     id,
     measure: entry.measure,
     sql: entry.sql,
-    listed: boundSql(entry, params, root),
-    everything: boundSql(entry, { ...params, ...noLimits }, root),
+    things: otherThings ?? entry.measure.things,
+    listed: withLiterals(entry.sql, values),
+    everything: withLiterals(
+      entry.sql,
+      boundValues(entry, { ...params, ...noLimits }, root),
+    ),
   };
 }
 
-function boundSql(
-  { id, sql, params }: QueryRecipeCatalogEntry,
+function boundValues(
+  { id, params }: QueryRecipeCatalogEntry,
   provided: RecipeParamValues | undefined,
   root: string,
-): string {
+): ResolvedRecipeParamValue[] {
   const resolved = resolveRecipeParams({
     recipeId: id,
     declared: params,
@@ -90,6 +101,13 @@ function boundSql(
     projectRoot: root,
   });
   if (!resolved.ok) throw new Error(resolved.error);
+  return resolved.values;
+}
+
+function withLiterals(
+  sql: string,
+  values: readonly ResolvedRecipeParamValue[],
+): string {
   let last = 0;
   return sql.replace(
     /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|;|\?(\d*)/g,
@@ -97,7 +115,7 @@ function boundSql(
       if (token === ";") return "";
       if (number === undefined) return token;
       last = number === "" ? last + 1 : Number(number);
-      return `(${literal(resolved.values[last - 1] ?? null)})`;
+      return `(${literal(values[last - 1] ?? null)})`;
     },
   );
 }
@@ -107,14 +125,16 @@ function literal(value: ResolvedRecipeParamValue): string {
   return typeof value === "number" ? String(value) : quoteText(value);
 }
 
+const quoteName = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+
 const quoteText = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 function measureSql(
-  { measure, listed, everything }: MeasuringRecipe,
+  { id, measure, things, listed, everything }: MeasuringRecipe,
   { position, base }: { position: boolean; base: boolean },
 ): string {
   const thing = thingSql("listed", measure);
-  const each = thingSql("everything", measure);
+  const each = thingSql(measureAlias(id), measure);
   const tables = [
     `listed AS (
 SELECT * FROM (
@@ -124,24 +144,27 @@ ${listed}
 SELECT ${each.path} AS path, ${each.name} AS name, ${each.value} AS value, ${each.inTests} AS in_tests
 FROM (
 ${everything}
-) AS everything)`,
+) AS ${quoteName(measureAlias(id))})`,
   ];
   const columns = ["listed.*", `${quoteText(measure.column)} AS measured`];
   const joins: string[] = [];
   if (position) {
+    const thingsInGroup = `${quoteText(things)} || CASE WHEN groups.in_tests THEN ' in tests' ELSE ' outside tests' END`;
     tables.push(`positions AS (
 SELECT in_tests, value,
-  SUM(COUNT(*)) OVER (PARTITION BY in_tests ORDER BY value) - COUNT(*) AS smaller,
-  SUM(COUNT(*)) OVER (PARTITION BY in_tests) AS compared
-FROM measured WHERE value IS NOT NULL GROUP BY in_tests, value)`);
+  SUM(COUNT(*)) OVER (PARTITION BY in_tests ORDER BY value) - COUNT(*) AS smaller
+FROM measured WHERE value IS NOT NULL GROUP BY in_tests, value),
+groups AS (
+SELECT in_tests, COUNT(value) AS compared FROM measured GROUP BY in_tests)`);
     columns.push(
       `CASE WHEN compared >= ${MIN_COMPARED} THEN 1000 * smaller / compared / 10.0 END AS position_pct`,
-      `compared || ${quoteText(` ${measure.things} `)}
-    || CASE WHEN positions.in_tests THEN 'in tests' ELSE 'outside tests' END
-    || CASE WHEN compared < ${MIN_COMPARED} THEN ', a position needs ${MIN_COMPARED}' ELSE '' END AS compared_with`,
+      `CASE WHEN compared >= ${MIN_COMPARED}
+    THEN compared || ' ' || ${thingsInGroup}
+    ELSE ${thingsInGroup} || ': ' || compared || ', a position needs ${MIN_COMPARED}' END AS compared_with`,
     );
     joins.push(
-      `LEFT JOIN positions ON positions.value = ${thing.value} AND positions.in_tests = (${thing.inTests})`,
+      `LEFT JOIN groups ON groups.in_tests = (${thing.inTests})`,
+      `LEFT JOIN positions ON positions.value = ${thing.value} AND positions.in_tests = groups.in_tests`,
     );
   }
   if (base) {
@@ -162,7 +185,7 @@ ${joins.join("\n")}`;
 }
 
 function thingSql(rows: string, { column, path, name }: RecipeMeasure) {
-  const of = (name: string) => `${rows}."${name.replaceAll('"', '""')}"`;
+  const of = (name: string) => `${quoteName(rows)}.${quoteName(name)}`;
   return {
     value: of(column),
     path: of(path),
@@ -209,15 +232,7 @@ async function readBaseValues(
             `codemap: no base value: the index of ${ref} follows the config of that commit. ${blind.message}`,
           );
         }
-        const { path, name, value } = thingSql("everything", recipe.measure);
-        return db
-          .query<{ path: string; name: string; value: number | null }>(
-            `SELECT ${path} AS path, ${name} AS name, ${value} AS value FROM (
-${recipe.everything}
-) AS everything GROUP BY 1, 2 HAVING COUNT(*) = 1`,
-          )
-          .all()
-          .map((row) => [row.path, row.name, row.value]);
+        return readValues(db, recipe);
       } finally {
         db.close();
       }
@@ -225,6 +240,25 @@ ${recipe.everything}
   );
   if ("error" in values) throw baseError(values.error);
   return values;
+}
+
+function readValues(
+  db: CodemapDatabase,
+  { id, measure, everything }: MeasuringRecipe,
+): unknown[][] {
+  const { path, name, value } = thingSql(measureAlias(id), measure);
+  const sql = `SELECT ${path} AS path, ${name} AS name, ${value} AS value FROM (
+${everything}
+) AS ${quoteName(measureAlias(id))} GROUP BY 1, 2 HAVING COUNT(*) = 1`;
+  try {
+    return db
+      .query<{ path: string; name: string; value: number | null }>(sql)
+      .all()
+      .map((row) => [row.path, row.name, row.value]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(enrichQueryError(message, db, sql));
+  }
 }
 
 const baseError = (message: string): Error =>

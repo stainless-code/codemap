@@ -446,14 +446,14 @@ export const queryRecipeArgsSchema = {
     .boolean()
     .optional()
     .describe(
-      "Add to each row its position in the project: the share of comparable things with a smaller value.",
+      "For recipes that measure something. Adds `measured` (the name of the measured column), `position_pct` (things in this project with a smaller value / all compared x 100, rounded down; equal values share it) and `compared_with` (what was compared). Tests and other code are compared apart; params that only shorten the list don't change what is compared. `position_pct` is null with fewer than 20 things to compare, and for a value that wasn't measured.",
     ),
   base: z
     .string()
     .min(1)
     .optional()
     .describe(
-      "Git ref. Add to each row the value at the merge base of this ref and HEAD.",
+      "Git ref, for recipes that measure something. Adds `measured` and `base_value`, the value at the merge base of this ref and HEAD. `base_value` is null when the thing is new, moved or renamed, wasn't measured there, or when the file has two of that name, now or there. Recipes that read coverage or Git history refuse it.",
     ),
 };
 

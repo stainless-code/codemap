@@ -12,6 +12,7 @@ params:
     type: number
     required: false
     default: 40
+    changes_value: true
     description: Minimum repeated run length in code tokens (default 40; structure markers do not count, and the index never stores anything shorter than its configured clones.minTokens)
   - name: path_prefix
     type: string
@@ -29,6 +30,7 @@ params:
     type: boolean
     required: false
     default: false
+    changes_value: true
     description: Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders)
 actions:
   - type: review-clone-span

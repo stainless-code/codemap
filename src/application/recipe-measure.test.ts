@@ -66,7 +66,12 @@ const testFile = (inOuter2: string): string =>
     "function twiceThenOnce() {}\n",
   ].join("");
 
-function valuesRecipe(id: string, rows: string[], end: string): void {
+function valuesRecipe(
+  id: string,
+  rows: string[],
+  end: string,
+  column = "size",
+): void {
   writeProjectRecipe(
     root,
     id,
@@ -75,7 +80,7 @@ WITH things(name, file_path, size) AS (VALUES ${rows.join(", ")})
 SELECT name, file_path, size, '?;' AS mark FROM things WHERE size IS NULL OR size-?1 >= 0 ${end}`,
     `---
 measure:
-  column: size
+  column: ${column}
   things: things
   path: file_path
   name: name
@@ -128,6 +133,8 @@ beforeAll(async () => {
     [...things(20), "('unmeasured', 'src/a.ts', NULL)"],
     "ORDER BY size DESC",
   );
+  valuesRecipe("wrong-column", things(20), "ORDER BY name", "sizee");
+  valuesRecipe("all-unmeasured", ["('one', 'src/a.ts', NULL)"], "");
   const cm = await createCodemap({ root });
   await cm.index({ mode: "full", quiet: true });
 
@@ -213,7 +220,7 @@ describe("position", () => {
       position: true,
     });
     expect(pick(rows, ["test14"], "position_pct", "compared_with")).toEqual([
-      ["test14", null, "19 functions in tests, a position needs 20"],
+      ["test14", null, "functions in tests: 19, a position needs 20"],
     ]);
   });
 
@@ -242,8 +249,30 @@ describe("position", () => {
       pick(rows, ["n19", "unmeasured"], "position_pct", "compared_with"),
     ).toEqual([
       ["n19", 95, "20 things outside tests"],
-      ["unmeasured", null, null],
+      ["unmeasured", null, "20 things outside tests"],
     ]);
+  });
+
+  it("names the things of the group also when nothing in it was measured", async () => {
+    const rows = await ask({ recipe: "all-unmeasured", position: true });
+    expect(pick(rows, ["one"], "position_pct", "compared_with")).toEqual([
+      ["one", null, "things outside tests: 0, a position needs 20"],
+    ]);
+  });
+
+  it("says files or functions, whichever the parameters list", async () => {
+    const compared = async (by_symbol: boolean) =>
+      (
+        await ask({
+          recipe: "churn-complexity",
+          params: { by_symbol, path_prefix: "src/sizes.ts" },
+          position: true,
+        })
+      )[0]!["compared_with"];
+    expect(await compared(true)).toBe("30 functions outside tests");
+    expect(await compared(false)).toBe(
+      "files outside tests: 1, a position needs 20",
+    );
   });
 });
 
@@ -300,6 +329,13 @@ describe("refusals", () => {
       { recipe: "env-var-audit", position: true },
       '"env-var-audit" measures nothing',
     ],
+    ...[{ position: true }, { base: "main" }].map(
+      (what): [string, QueryRecipeArgs, string] => [
+        `a measured column that the recipe doesn't have (${Object.keys(what)[0]})`,
+        { recipe: "wrong-column", ...what },
+        'Recipe "wrong-column" has no column "sizee", but its `measure:` names it.',
+      ],
+    ),
     [
       "a base for coverage",
       { recipe: "files-by-coverage", base: "main" },
@@ -346,16 +382,6 @@ describe("bundled recipes that measure", () => {
     listQueryRecipeCatalog().filter(
       ({ measure, source }) => measure !== undefined && source === "bundled",
     );
-
-  it("name the value that lifts each limit", () => {
-    const limits = measuring().flatMap(({ id, params }) =>
-      (params ?? [])
-        .filter(({ name }) => /^(?:min|max)_|_limit$|_prefix$/.test(name))
-        .filter(({ no_limit }) => no_limit === undefined)
-        .map(({ name }) => `${id}.${name}`),
-    );
-    expect(limits).toEqual(["files-by-duplicated-tokens.min_tokens"]);
-  });
 
   it("add the same columns and change nothing else", async () => {
     writeProjectFiles(root, {

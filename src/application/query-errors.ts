@@ -61,6 +61,18 @@ export function assertSingleQueryStatement(sql: string): void {
   }
 }
 
+const MEASURE_ALIAS = "measure of ";
+
+export const measureAlias = (recipeId: string): string =>
+  `${MEASURE_ALIAS}${recipeId}`;
+
+function unknownMeasureColumn(message: string): string | undefined {
+  const start = `no such column: ${MEASURE_ALIAS}`;
+  if (!message.startsWith(start)) return undefined;
+  const end = message.lastIndexOf(".");
+  return `Recipe "${message.slice(start.length, end)}" has no column "${message.slice(end + 1)}", but its \`measure:\` names it.`;
+}
+
 const READ_ONLY_HINT =
   "Ad-hoc SQL is read-only: this statement would write to the index. Use a SELECT, WITH ... SELECT, VALUES, EXPLAIN or a read-only PRAGMA instead.";
 
@@ -79,6 +91,8 @@ export function enrichQueryError(
   }
   if (/more than one statement/i.test(message))
     return `${message}. ${batchHint}`;
+  const measure = unknownMeasureColumn(message);
+  if (measure !== undefined) return measure;
   const missing = /^no such (table|column):\s*(.+)$/i.exec(message);
   if (!missing || !db) return message;
   try {
