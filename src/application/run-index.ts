@@ -216,6 +216,7 @@ export interface RunIndexOptions {
 
 let indexRunChain: Promise<unknown> = Promise.resolve();
 
+/** @internal */
 export function runCodemapIndex(
   db: CodemapDatabase,
   options: RunIndexOptions,
