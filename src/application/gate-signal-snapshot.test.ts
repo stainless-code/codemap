@@ -7,7 +7,7 @@ import { resolveCodemapConfig } from "../config";
 import * as dbModule from "../db";
 import { initCodemap } from "../runtime";
 import { runGates } from "./gate-engine";
-import { loadQueryRecipes } from "./query-recipes";
+import { loadGateRecipes } from "./gate-source";
 
 const ENTRY = join(import.meta.dir, "..", "index.ts");
 let root: string | undefined;
@@ -30,7 +30,7 @@ it("reads gate rows and file hashes from one snapshot", async () => {
   initCodemap(resolveCodemapConfig(root, { autoIndex: false }));
 
   const limits = {
-    recipes: loadQueryRecipes(),
+    recipes: loadGateRecipes([], root),
     gates: [
       {
         name: "g",

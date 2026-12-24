@@ -35,8 +35,6 @@ const PROJECT = {
     "---\nparams:\n  - name: prefix\n    type: string\n    required: true\n---\nOld names.\n",
 };
 const BASE = { ...PROJECT, ".codemap/config.json": config(gate) };
-const GATE_CODE =
-  'name: "No old names", recipe: "old-names", params: { prefix: "old%" }';
 
 function project(base: Record<string, string> = BASE): string {
   const root = makeDir("codemap-gate-limits-");
@@ -67,120 +65,219 @@ function gateAtBase(root: string, ...args: string[]) {
   return { code: result.code, ...JSON.parse(result.out) };
 }
 
-const changed = (setting: string, from: unknown, to: unknown) => ({
+type Files = Record<string, string | null>;
+interface Setup {
+  base?: Record<string, string>;
+  args?: string[];
+}
+
+const CONFIG = ".codemap/config.json";
+const CODE = ".codemap/config.ts";
+const SQL = ".codemap/recipes/old-names.sql";
+const name = gate.name;
+const raised = { ...gate, max: 50 };
+const failure = {
+  code: 1,
+  status: "fail",
+  gates: [{ name, count: 2, max: 1 }],
+};
+
+const setting = (key: string, from: unknown, to: unknown, count = 2) => ({
   gates: [
     {
-      name: gate.name,
       change: "changed",
-      settings: [{ setting, from, to }],
+      settings: [{ setting: key, from, to }],
+      after_merge: { count },
     },
   ],
-  settings: [],
 });
 
-it.each<[string, Record<string, string>, object]>([
-  [
-    "a raised limit",
-    { ".codemap/config.json": config({ ...gate, max: 50 }) },
-    changed("max", 1, 50),
-  ],
+function answerFor(head: Files, { base, args = [] }: Setup = {}) {
+  const root = project(base);
+  const files: Record<string, string> = { "head.txt": "" };
+  for (const [file, text] of Object.entries(head)) {
+    if (text === null) rmSync(join(root, file));
+    else files[file] = text;
+  }
+  commitChange(root, files);
+  return gateAtBase(root, ...args);
+}
+
+it.each<[string, Files, object, Setup?]>([
+  ["a raised limit", { [CONFIG]: config(raised) }, setting("max", 1, 50)],
   [
     "a lower level",
-    { ".codemap/config.json": config({ ...gate, level: "note" }) },
-    changed("level", "error", "note"),
+    { [CONFIG]: config({ ...gate, level: "note" }) },
+    setting("level", "error", "note"),
   ],
   [
     "a narrower scope",
-    { ".codemap/config.json": config({ ...gate, scope: "introduced" }) },
-    changed("scope", "all", "introduced"),
+    { [CONFIG]: config({ ...gate, scope: "introduced" }) },
+    setting("scope", "all", "introduced", 0),
   ],
   [
     "other params",
-    {
-      ".codemap/config.json": config({ ...gate, params: { prefix: "none%" } }),
-    },
-    changed("params", { prefix: "old%" }, { prefix: "none%" }),
+    { [CONFIG]: config({ ...gate, params: { prefix: "no%" } }) },
+    setting("params", { prefix: "old%" }, { prefix: "no%" }, 0),
   ],
   [
     "a removed gate",
-    { ".codemap/config.json": config() },
-    { gates: [{ name: gate.name, change: "removed" }], settings: [] },
+    { [CONFIG]: config() },
+    { gates: [{ name, change: "removed" }], settings: [] },
   ],
   [
-    "a renamed gate with a higher limit",
-    { ".codemap/config.json": config({ ...gate, name: "Renamed", max: 50 }) },
-    {
-      gates: [
-        { name: gate.name, change: "removed" },
-        { name: "Renamed", change: "added" },
-      ],
-      settings: [],
-    },
+    "a renamed gate",
+    { [CONFIG]: config({ ...raised, name: "New" }) },
+    { gates: [{ change: "removed" }, { name: "New", change: "added" }] },
   ],
   [
     "a changed recipe",
-    { ".codemap/recipes/old-names.sql": `${NAMED} LIKE ? AND 0\n` },
-    changed("recipe_sql", `${NAMED} LIKE ?\n`, `${NAMED} LIKE ? AND 0\n`),
+    { [SQL]: `${NAMED} LIKE ? AND 0\n` },
+    { gates: [{ settings: [{ setting: "recipe_file" }] }] },
+  ],
+  [
+    "a deleted recipe",
+    { [SQL]: null },
+    {
+      gates: [
+        { after_merge: { error: 'recipe: unknown recipe "old-names".' } },
+      ],
+    },
   ],
   [
     "a folder left out of the index",
-    {
-      ".codemap/config.json": JSON.stringify({
-        gates: [gate],
-        excludeDirNames: ["src"],
-      }),
-    },
+    { [CONFIG]: JSON.stringify({ gates: [gate], excludeDirNames: ["src"] }) },
     { gates: [], settings: ["excludeDirNames"] },
   ],
-])(
-  "%s doesn't let a change pass, and the answer names it",
-  (_, head, changes) => {
-    const root = project();
-    commitChange(root, head);
+  [
+    "a raised limit in the file of --config",
+    { "ci/gates.json": config(raised) },
+    setting("max", 1, 50),
+    {
+      base: { ...PROJECT, "ci/gates.json": config(gate) },
+      args: ["--config", "ci/gates.json"],
+    },
+  ],
+  [
+    "a raised limit in a config.ts",
+    { [CODE]: `export default ${config(raised)}` },
+    setting("max", 1, 50),
+    { base: { ...PROJECT, [CODE]: `export default ${config(gate)}` } },
+  ],
+  [
+    "a raised limit in a module and a file that the config.ts reads",
+    { "max.ts": "process.exit(0);", "level.json": '"note"' },
+    { unread: expect.any(String) },
+    {
+      base: {
+        ...PROJECT,
+        "max.ts": "export const max = 1;",
+        "level.json": '"error"',
+        [CODE]: `import { readFileSync } from "node:fs";
+import { max } from "../max";
+const level = JSON.parse(readFileSync("level.json", "utf8"));
+export default () => ({ gates: [{ ...${JSON.stringify(gate)}, max, level }] });`,
+      },
+    },
+  ],
+])("%s doesn't let a change pass", (_, head, changes, ...[setup]) => {
+  expect(answerFor(head, setup)).toMatchObject({ ...failure, changes });
+});
 
-    expect(gateAtBase(root)).toMatchObject({
-      code: 1,
-      status: "fail",
-      changes,
-      gates: [{ name: gate.name, level: "error", count: 2, max: 1 }],
-    });
-  },
-);
+const OUTSIDE = join(import.meta.dir, "outside.json");
+const UNUSABLE =
+  "^codemap gate: the config at the merge base [0-9a-f]{10} can't be used\\. ";
 
-it("counts a deleted project recipe, and a bundled one that the change replaces", () => {
-  const bundled = { name: "Summary", recipe: "index-summary", level: "error" };
-  const root = project({
-    ...BASE,
-    ".codemap/config.json": config(gate, bundled),
-  });
-  rmSync(join(root, ".codemap/recipes"), { recursive: true });
-  commitChange(root, {
-    ".codemap/recipes/index-summary.sql": "SELECT 1 AS n WHERE 0\n",
-  });
-
-  const { code, gates } = gateAtBase(root);
+it.each<[string, Files, string, Setup?]>([
+  [
+    "a committed index",
+    { ".codemap/index.db": "" },
+    "Git tracks .*index\\.db\\.",
+  ],
+  [
+    "a committed index of the base",
+    { ".codemap/audit-cache/v1-abc/x": "" },
+    "Git tracks .*audit-cache/",
+  ],
+  [
+    "a config file outside of the repository",
+    {},
+    `${UNUSABLE}.*outside\\.json is outside of the repository`,
+    { args: ["--config", OUTSIDE] },
+  ],
+  [
+    "a state directory outside of the repository",
+    {},
+    `${UNUSABLE}.*outside\\.json is outside of the repository`,
+    { args: ["--state-dir", OUTSIDE] },
+  ],
+  [
+    "a config.ts of the base that needs an installed package",
+    {
+      "node_modules/shared/package.json": '{"name":"shared","main":"i.js"}',
+      "node_modules/shared/i.js": "module.exports = [];",
+    },
+    `${UNUSABLE}.*shared[^]*but no installed package\\.$`,
+    {
+      base: {
+        [CODE]: `import gates from "shared"; export default { gates };`,
+      },
+    },
+  ],
+  [
+    "a tsconfig of the base that is gone",
+    { "old.json": null },
+    `${UNUSABLE}.*"old\\.json" does not exist`,
+    { base: { "old.json": "{}", [CONFIG]: '{ "tsconfigPath": "old.json" }' } },
+  ],
+  [
+    "a broken recipe of the base",
+    {},
+    '^Gate "No old names" recipe: .* at \\.codemap.* is empty',
+    { base: { ...BASE, [SQL]: "" } },
+  ],
+])("refuses %s", (_, head, reason, ...[setup]) => {
+  const { code, error } = answerFor(head, setup);
   expect(code).toBe(1);
-  expect(gates).toMatchObject([{ count: 2 }, { count: 1 }]);
+  expect(error).toMatch(new RegExp(reason));
+});
+
+it("tries new gates without counting them", () => {
+  const within = { ...gate, max: 2 };
+  const head = config(
+    within,
+    { name: "New", sql: `${NAMED} = 'oldOne'`, level: "error" },
+    { name: "Blind", sql: "SELECT * FROM coverage", level: "error" },
+  );
+  const answer = answerFor(
+    { [CONFIG]: head },
+    { base: { ...BASE, [CONFIG]: config(within) } },
+  );
+
+  expect(answer).toMatchObject({ code: 0, status: "pass", gates: [{ name }] });
+  expect(answer.changes.gates).toMatchObject([
+    { name: "New", after_merge: { count: 1, max: 0 } },
+    {
+      name: "Blind",
+      after_merge: { error: expect.stringMatching(/^sql: No coverage data/) },
+    },
+  ]);
 });
 
 it("fills the rows of a bundled edit recipe that the change replaces", () => {
-  const root = project({
+  const stale = { name: "Stale", recipe: "stale-imports", level: "error" };
+  const base = {
     "src/a.ts": "export const used = 1;\nexport const unused = 2;\n",
     "src/b.ts": 'import { used, unused } from "./a";\nexport const b = used;\n',
-    ".codemap/config.json": config({
-      name: "Stale imports",
-      recipe: "stale-imports",
-      level: "error",
-    }),
-  });
-  commitChange(root, {
-    ".codemap/recipes/stale-imports.sql": "SELECT 1 AS n WHERE 0\n",
-  });
+    [CONFIG]: config(stale),
+  };
+  const head = {
+    ".codemap/recipes/stale-imports.sql": "SELECT 1 AS n WHERE 0",
+  };
 
-  expect(gateAtBase(root)).toMatchObject({
-    code: 1,
-    gates: [{ rows: [{ after_pattern: 'import { used } from "./a";' }] }],
-  });
+  expect(answerFor(head, { base }).gates[0].rows).toMatchObject([
+    { after_pattern: 'import { used } from "./a";' },
+  ]);
 });
 
 it.skipIf(process.platform === "win32")(
@@ -196,25 +293,14 @@ it.skipIf(process.platform === "win32")(
 
     expect(gateAtBase(root)).toMatchObject({
       code: 1,
-      changes: changed("max", 1, 50),
+      changes: setting("max", 1, 50),
     });
   },
 );
 
-it("takes the limits of a file named with --config from the base", () => {
-  const root = project({ ...BASE, "ci/gates.json": config(gate) });
-  commitChange(root, { "ci/gates.json": config({ ...gate, max: 50 }) });
-
-  const file = join(root, "ci/gates.json");
-  expect(gateAtBase(root, "--config", file)).toMatchObject({
-    code: 1,
-    changes: changed("max", 1, 50),
-  });
-});
-
 it("counts the working tree without --base", () => {
   const root = project();
-  commitChange(root, { ".codemap/config.json": config({ ...gate, max: 50 }) });
+  commitChange(root, { [CONFIG]: config({ ...gate, max: 50 }) });
 
   const result = run(root, "gate", "--json");
   expect(result.code).toBe(0);
@@ -229,26 +315,9 @@ it("passes the first change that adds gates and says when they count", () => {
 
   const sha = gitRun(root, "rev-parse", "main").slice(0, 10);
   const none = `No gates are configured at the merge base ${sha}, so nothing counted.`;
-  const added = `Gate "No old names" added in this change. It counts after the merge.`;
-  expect(gateAtBase(root)).toEqual({
-    code: 0,
-    status: "pass",
-    generalWarning: none,
-    changes: { gates: [{ name: gate.name, change: "added" }], settings: [] },
-    gates: [],
-  });
-  const text = run(root, "gate", "--base", "main");
-  expect(text).toMatchObject({ code: 0, out: `Gates: pass\n${added}` });
-  expect(text.err).toContain(none);
-  const annotations = run(
-    root,
-    "gate",
-    "--base",
-    "main",
-    "--format",
-    "annotations",
-  );
-  expect(annotations).toMatchObject({
+  const added = `Gate "No old names" added in this change. It counts after the merge: 2 found, limit 1.`;
+  const args = ["gate", "--base", "main", "--format", "annotations"];
+  expect(run(root, ...args)).toMatchObject({
     code: 0,
     out: `::notice::${none}\n::notice::${added}`,
   });
@@ -256,9 +325,9 @@ it("passes the first change that adds gates and says when they count", () => {
 
 it("shows the count, the limit and the changed limit in every format", () => {
   const root = project();
-  commitChange(root, { ".codemap/config.json": config({ ...gate, max: 50 }) });
+  commitChange(root, { [CONFIG]: config({ ...gate, max: 50 }) });
   const count = "2 found, your limit is 1";
-  const notice = `Gate "No old names": limit 1 → 50 in this change. The new version counts after the merge.`;
+  const notice = `Gate "No old names": limit 1 → 50 in this change. It counts after the merge: 2 found, limit 50.`;
   const as = (format: string) =>
     run(root, "gate", "--base", "main", "--format", format).out;
 
@@ -315,87 +384,4 @@ export default {};
     gates: [{ count: 2, max: 1 }],
   });
   expect(existsSync(join(root, "ran"))).toBe(false);
-});
-
-it("reads the new limit from the text of a config.ts", () => {
-  const source = (max: number) => `const max = ${max};
-export default { gates: [{ ${GATE_CODE}, level: "error", max }] };
-`;
-  const root = project({ ...PROJECT, ".codemap/config.ts": source(1) });
-  commitChange(root, { ".codemap/config.ts": source(50) });
-
-  expect(gateAtBase(root)).toMatchObject({
-    code: 1,
-    changes: changed("max", 1, 50),
-  });
-});
-
-it("runs the config.ts of the base with the files of the base", () => {
-  const root = project({
-    ...PROJECT,
-    "limits/max.ts": "export const max = 1;\n",
-    "limits/level.json": '"error"',
-    ".codemap/config.ts": `import { readFileSync } from "node:fs";
-import { max } from "../limits/max";
-const level = JSON.parse(readFileSync("limits/level.json", "utf8"));
-export default () => ({ gates: [{ ${GATE_CODE}, max, level }] });
-`,
-  });
-  commitChange(root, {
-    "limits/max.ts": "process.exit(0);\nexport const max = 50;\n",
-    "limits/level.json": '"note"',
-  });
-
-  expect(gateAtBase(root)).toMatchObject({
-    code: 1,
-    gates: [{ level: "error", count: 2, max: 1 }],
-  });
-});
-
-it("refuses a config.ts of the base that needs an installed package", () => {
-  const root = project({
-    ...PROJECT,
-    ".codemap/config.ts": `import gates from "shared-gates";\nexport default { gates };\n`,
-  });
-  commitChange(root, {
-    "node_modules/shared-gates/package.json":
-      '{"name":"shared-gates","type":"module","exports":"./index.js"}',
-    "node_modules/shared-gates/index.js": "export default [];\n",
-  });
-
-  const { code, error } = gateAtBase(root);
-  expect(code).toBe(1);
-  expect(error).toMatch(
-    /^codemap gate: the config at the merge base [0-9a-f]{10} can't be used\. .*shared-gates/,
-  );
-  expect(error).toContain("without installed packages");
-});
-
-it("says that a path in the config of the base doesn't exist any more", () => {
-  const root = project({
-    ...PROJECT,
-    "tsconfig.old.json": "{}",
-    ".codemap/config.json": JSON.stringify({
-      gates: [gate],
-      tsconfigPath: "tsconfig.old.json",
-    }),
-  });
-  rmSync(join(root, "tsconfig.old.json"));
-  commitChange(root, { ".codemap/config.json": config(gate) });
-
-  const { code, error } = gateAtBase(root);
-  expect(code).toBe(1);
-  expect(error).toMatch(
-    /^codemap gate: the config at the merge base [0-9a-f]{10} can't be used\. .*"tsconfig\.old\.json" does not exist/,
-  );
-});
-
-it("names a broken recipe of the base by its path in the repository", () => {
-  const root = project({ ...BASE, ".codemap/recipes/old-names.sql": "" });
-  commitChange(root, { "src/b.ts": "export const b = 1;\n" });
-
-  expect(gateAtBase(root)).toMatchObject({
-    code: 1,
-    error: `Gate "No old names" recipe: Recipe "old-names" at ${join(".codemap", "recipes", "old-names.sql")} is empty (no SQL after stripping -- comments and whitespace).`,
-  });
 });

@@ -109,7 +109,7 @@ function resolveCurrentProjectRoot(): string | undefined {
   }
 }
 
-export function loadQueryRecipes(): LoadedRecipes {
+function loadRegistry(): LoadedRecipes {
   const root = resolveCurrentProjectRoot();
   const projectDir =
     root !== undefined ? resolveRecipesProjectDir(root) : undefined;
@@ -129,7 +129,7 @@ export function loadQueryRecipes(): LoadedRecipes {
 const reportedErrors = new Set<string>();
 
 function getRegistry(requestedId?: string): LoadedRecipe[] {
-  const { recipes, brokenProjectRecipes } = loadQueryRecipes();
+  const { recipes, brokenProjectRecipes } = loadRegistry();
   for (const [id, error] of brokenProjectRecipes) {
     const isAnswer = id === requestedId;
     if (isAnswer || reportedErrors.has(error)) continue;
@@ -144,7 +144,7 @@ function findRecipe(id: string): LoadedRecipe | undefined {
 }
 
 export function brokenRecipeError(id: string): string | undefined {
-  return loadQueryRecipes().brokenProjectRecipes.get(id);
+  return loadRegistry().brokenProjectRecipes.get(id);
 }
 
 export function _resetRecipesCacheForTests(): void {

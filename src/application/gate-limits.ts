@@ -1,65 +1,46 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
-import { findConfigFile } from "../config";
 import type {
   CodemapUserConfig,
-  ConfigLocation,
   GateConfig,
   ResolvedCodemapConfig,
 } from "../config";
-import { resolveMergeBase } from "./audit-cache";
-import {
-  createBaseCopy,
-  readBaseConfig,
-  readWithoutRunning,
-} from "./base-config";
-import { changedSettings, compareGates } from "./gate-changes";
-import type { GateChanges, GateSource } from "./gate-changes";
-import { loadQueryRecipes, resolveBundledRecipesDir } from "./query-recipes";
-import { loadAllRecipes } from "./recipes-loader";
+import { gitSpawnEnv } from "../git-env";
+import { canonicalFsPath, isWithinProjectRoot } from "../path-containment";
+import { findGitTop } from "../repo-paths";
+import { auditCacheDir, resolveMergeBase } from "./audit-cache";
+import { changedSettings, compareGates, newGates } from "./gate-changes";
+import type { GateChanges } from "./gate-changes";
+import { loadGateRecipes, readBaseSource, readHeadSource } from "./gate-source";
+import type { GateSourceLocation } from "./gate-source";
 import type { LoadedRecipes } from "./recipes-loader";
 
-export interface GateLimits {
+interface GateSet {
   gates: readonly GateConfig[];
   recipes: LoadedRecipes;
+}
+
+export interface GateLimits extends GateSet {
   base?: {
     sha: string;
     config: CodemapUserConfig;
     changes: GateChanges;
+    afterMerge: GateSet;
   };
-}
-
-export interface GateLimitsLocation extends ConfigLocation {
-  root: string;
-  overrides?: CodemapUserConfig | undefined;
 }
 
 export class GatePreflightError extends Error {}
 
-export function readWorkingTreeLimits(
-  config: ResolvedCodemapConfig,
-): GateLimits {
-  const { gates } = config;
-  return {
-    gates,
-    recipes: nameRecipes(gates) ? loadQueryRecipes() : NO_RECIPES,
-  };
-}
-
-const NO_RECIPES: LoadedRecipes = {
-  recipes: [],
-  brokenProjectRecipes: new Map(),
-};
-
-function nameRecipes(gates: readonly GateConfig[] = []): boolean {
-  return gates.some(({ recipe }) => recipe !== undefined);
+export function readWorkingTreeLimits({
+  gates,
+  stateDir,
+}: ResolvedCodemapConfig): GateLimits {
+  return { gates, recipes: loadGateRecipes(gates, stateDir) };
 }
 
 export async function readBaseLimits(
   ref: string,
-  location: GateLimitsLocation,
+  location: GateSourceLocation,
 ): Promise<Required<GateLimits>> {
   const resolved = resolveMergeBase(ref, location.root);
   if ("error" in resolved) {
@@ -68,15 +49,28 @@ export async function readBaseLimits(
     );
   }
   const { sha } = resolved;
-  const base = await readBaseSource(sha, location);
+  const base = await readBaseSource(sha, location).catch((error: unknown) => {
+    throw baseConfigError(sha, error);
+  });
   const head = await readHeadSource(location);
+  const changes: GateChanges =
+    head === undefined
+      ? {
+          unread:
+            "Codemap can't tell whether this change alters a gate: it would have to run the config file for that. The version at the merge base counts until the merge.",
+        }
+      : compareGates(base, head);
   return {
     gates: base.config.gates ?? [],
     recipes: base.recipes,
     base: {
       sha,
       config: base.config,
-      changes: "unread" in head ? head : compareGates(base, head),
+      changes,
+      afterMerge: {
+        gates: newGates(changes, head?.config.gates),
+        recipes: (head ?? base).recipes,
+      },
     },
   };
 }
@@ -108,66 +102,27 @@ export function baseConfigError(sha: string, error: unknown): Error {
   );
 }
 
-function loadRecipesOf(
-  { gates }: CodemapUserConfig,
-  stateDir: string,
-): LoadedRecipes {
-  if (!nameRecipes(gates)) return NO_RECIPES;
-  return loadAllRecipes({
-    bundledDir: resolveBundledRecipesDir(),
-    projectDir: join(stateDir, "recipes"),
-  });
-}
-
-async function readHeadSource(
-  location: GateLimitsLocation,
-): Promise<GateSource | { unread: string }> {
-  const file = findConfigFile(location);
-  const fromFile = file === undefined ? {} : await readWithoutRunning(file);
-  if (fromFile === undefined) {
-    return {
-      unread:
-        "Codemap can't tell whether this change alters a gate: it would have to run the config file for that. The version at the merge base counts until the merge.",
-    };
+export function refuseCommittedIndex({
+  root,
+  databasePath,
+}: ResolvedCodemapConfig): void {
+  const top = findGitTop(root) ?? root;
+  const paths = [databasePath, `${databasePath}-wal`, auditCacheDir(root)]
+    .flatMap((path) => [path, canonicalFsPath(path)])
+    .filter((path) => isWithinProjectRoot(top, path));
+  const { status, stdout, stderr } = spawnSync(
+    "git",
+    ["ls-files", "-z", "--", ...paths.map((path) => `:(literal,icase)${path}`)],
+    { cwd: top, encoding: "utf8", env: gitSpawnEnv(top) },
+  );
+  if (status !== 0) {
+    throw new GatePreflightError(
+      `codemap gate: git ls-files failed: ${stderr.trim()}`,
+    );
   }
-  const config = { ...fromFile, ...location.overrides };
-  return { config, recipes: loadRecipesOf(config, location.stateDir) };
-}
-
-async function readBaseSource(
-  sha: string,
-  location: GateLimitsLocation,
-): Promise<GateSource> {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "codemap-base-")));
-  const copy = createBaseCopy(sha, location.root, scratch);
-  try {
-    copy.extractConfig(location);
-    const stateDir = copy.pathOf(location.stateDir);
-    const file = findConfigFile({
-      stateDir,
-      configFile: location.configFile && copy.pathOf(location.configFile),
-    });
-    const config = {
-      ...(file && (await readBaseConfig(file, location.root, copy))),
-      ...location.overrides,
-    };
-    const { recipes, brokenProjectRecipes } = loadRecipesOf(config, stateDir);
-    return {
-      config,
-      recipes: {
-        recipes,
-        brokenProjectRecipes: new Map(
-          [...brokenProjectRecipes].map(([id, error]) => [
-            id,
-            copy.withoutCopyPath(error),
-          ]),
-        ),
-      },
-    };
-  } catch (error) {
-    const { message } = baseConfigError(sha, error);
-    throw new GatePreflightError(copy.withoutCopyPath(message));
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  const [file] = stdout.split("\0");
+  if (!file) return;
+  throw new GatePreflightError(
+    `codemap gate: Git tracks ${file}. Codemap writes this file itself, and a committed one can hold any answer. Remove it with \`git rm --cached\`, and commit that.`,
+  );
 }

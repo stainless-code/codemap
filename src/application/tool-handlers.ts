@@ -57,6 +57,8 @@ import {
   assertBaseSnapshotGateAllowed,
   findScopedGate,
   formatGateResult,
+  gatesToRun,
+  noGatesAtBase,
   GATE_FORMATS,
   requireGateBase,
   requiresBaseSnapshot,
@@ -67,6 +69,7 @@ import {
   GatePreflightError,
   readBaseLimitsForLoadedConfig,
   readWorkingTreeLimits,
+  refuseCommittedIndex,
 } from "./gate-limits";
 import type { GateLimits } from "./gate-limits";
 import { findImpact } from "./impact-engine";
@@ -968,16 +971,18 @@ export async function runPreparedGate(
     (args.base === undefined
       ? readWorkingTreeLimits(config)
       : await readBaseLimitsForLoadedConfig(args.base, config));
-  const { gates, base } = limits;
+  const { base } = limits;
   const { root } = config;
+  const gates = gatesToRun(limits);
+  if (base !== undefined && !config.ephemeral) refuseCommittedIndex(config);
   if (gates.length === 0) {
     const envelope: GateEnvelope = {
       status: "pass",
       generalWarning:
         base === undefined
           ? `No gates are configured (looked in ${STATE_CONFIG_BASENAMES.map((basename) => join(config.stateDir, basename)).join(", ")}).`
-          : `No gates are configured at the merge base ${base.sha.slice(0, 10)}, so nothing counted.`,
-      ...(base === undefined ? {} : { changes: base.changes }),
+          : noGatesAtBase(base.sha),
+      ...(base && { changes: base.changes }),
       gates: [],
     };
     if (isEphemeralMode()) return { envelope, freshness: null };

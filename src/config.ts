@@ -17,7 +17,9 @@ import { isReadableTsconfig } from "./tsconfig";
 export type { CodemapUserConfig, GateConfig } from "./config-schema";
 
 /** Without a config file nobody needs the schema, and zod takes a while to load. */
-async function validate(config: unknown): Promise<CodemapUserConfig> {
+export async function validateUserConfig(
+  config: unknown,
+): Promise<CodemapUserConfig> {
   const { parseCodemapUserConfig } = await import("./config-schema");
   return parseCodemapUserConfig(config);
 }
@@ -457,7 +459,8 @@ export async function loadUserConfig(
 }
 
 export async function loadConfigFile(file: string): Promise<CodemapUserConfig> {
-  if (file.endsWith(".json")) return validate(await readJsonFile(file));
+  if (file.endsWith(".json"))
+    return validateUserConfig(await readJsonFile(file));
   const { default: exported } = await import(pathToFileURL(file).href);
   return validateExportedConfig(
     file,
@@ -474,5 +477,5 @@ export function validateExportedConfig(
       `Codemap config: ${file} has no default export. Add one, for example: export default { include: ["src/**/*.ts"] };`,
     );
   }
-  return validate(config);
+  return validateUserConfig(config);
 }

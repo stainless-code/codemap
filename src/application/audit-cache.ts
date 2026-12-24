@@ -33,6 +33,10 @@ const CACHE_DIR_NAME = ".codemap/audit-cache";
 const MAX_CACHE_ENTRIES = 5;
 const MAX_CACHE_BYTES = 500 * 1024 * 1024;
 
+export function auditCacheDir(projectRoot: string): string {
+  return join(projectRoot, CACHE_DIR_NAME);
+}
+
 export interface WorktreeCacheOpts {
   projectRoot: string;
 }
@@ -48,8 +52,7 @@ function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
       ? ""
       : `-${createHash("sha256").update(prefix).digest("hex").slice(0, 16)}`;
   return join(
-    opts.projectRoot,
-    CACHE_DIR_NAME,
+    auditCacheDir(opts.projectRoot),
     `${entryNamePrefix()}${sha}${suffix}`,
   );
 }
@@ -194,7 +197,7 @@ async function populateWorktreeAndUse<T>(
   use: (entry: PopulatedCacheEntry) => T,
 ): Promise<T | WorktreeError> {
   if (isEphemeralMode()) return ephemeralCacheRefusal();
-  const cacheRoot = join(opts.projectRoot, CACHE_DIR_NAME);
+  const cacheRoot = auditCacheDir(opts.projectRoot);
   mkdirSync(cacheRoot, { recursive: true });
 
   // randomUUID() suffix on top of (sha, pid, ms) — defensive against
@@ -320,7 +323,7 @@ interface CacheEntryInfo {
 }
 
 function evictIfOverLimits(projectRoot: string, protectPath?: string): void {
-  const cacheRoot = join(projectRoot, CACHE_DIR_NAME);
+  const cacheRoot = auditCacheDir(projectRoot);
   if (!existsSync(cacheRoot)) return;
 
   const now = Date.now();
@@ -386,7 +389,7 @@ function dirSizeBytes(path: string): number {
 }
 
 export function _wipeCacheForTests(projectRoot: string): void {
-  const cacheRoot = join(projectRoot, CACHE_DIR_NAME);
+  const cacheRoot = auditCacheDir(projectRoot);
   if (!existsSync(cacheRoot)) return;
   for (const name of readdirSync(cacheRoot)) {
     removeTreeBestEffort(join(cacheRoot, name));

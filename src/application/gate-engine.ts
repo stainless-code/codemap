@@ -19,7 +19,7 @@ import {
 } from "./decision-surface";
 import { hydrateEditRows } from "./edit-rows";
 import { describeGateChanges } from "./gate-changes";
-import type { GateChanges } from "./gate-changes";
+import type { GateChanges, GateTrial } from "./gate-changes";
 import type { GateLimits } from "./gate-limits";
 import { withQueryRows } from "./index-engine";
 import { findMissingData } from "./missing-data";
@@ -258,21 +258,59 @@ function evaluateGate(
   };
 }
 
+export function noGatesAtBase(sha: string): string {
+  return `No gates are configured at the merge base ${sha.slice(0, 10)}, so nothing counted.`;
+}
+
+export function gatesToRun({ gates, base }: GateLimits): GateConfig[] {
+  return [...gates, ...(base?.afterMerge.gates ?? [])];
+}
+
+function tryNewGates(
+  { changes, afterMerge }: NonNullable<GateLimits["base"]>,
+  run: (
+    gate: GateConfig,
+    recipes: LoadedRecipes,
+  ) => GateEnvelope["gates"][number],
+): GateChanges {
+  if ("unread" in changes) return changes;
+  const tryGate = (gate: GateConfig): GateTrial => {
+    try {
+      const { count, max } = run(gate, afterMerge.recipes);
+      return { count, max };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { error: reason.replace(`Gate "${gate.name}" `, "") };
+    }
+  };
+  return {
+    ...changes,
+    gates: changes.gates.map((change) => {
+      const gate = afterMerge.gates.find(({ name }) => name === change.name);
+      return gate === undefined
+        ? change
+        : { ...change, after_merge: tryGate(gate) };
+    }),
+  };
+}
+
 export type GateReadLock = <T>(read: () => T | Promise<T>) => Promise<T>;
 
 export async function runGates(
-  { gates: config, recipes, base }: GateLimits,
+  limits: GateLimits,
   root: string,
   lock?: GateReadLock,
 ): Promise<GateEnvelope> {
+  const { gates: counted, recipes, base } = limits;
+  const config = gatesToRun(limits);
   const introduced = config.find((gate) => gate.scope === "introduced");
   const changed = config.find((gate) => gate.scope === "changed");
   const scoped = findScopedGate(config);
   let changedFiles: Set<string> | undefined;
   function evaluate(baseDb?: CodemapDatabase): GateEnvelope {
-    const gates = config.map((gate) =>
-      evaluateGate(gate, recipes, baseDb, changedFiles, root),
-    );
+    const run = (gate: GateConfig, from = recipes) =>
+      evaluateGate(gate, from, baseDb, changedFiles, root);
+    const gates = counted.map((gate) => run(gate));
     const failed = gates.filter((gate) => gate.status === "fail");
     const status = failed.some((gate) => gate.level === "error")
       ? "fail"
@@ -281,7 +319,9 @@ export async function runGates(
         : "pass";
     return {
       status,
-      ...(base === undefined ? {} : { changes: base.changes }),
+      ...(base &&
+        counted.length === 0 && { generalWarning: noGatesAtBase(base.sha) }),
+      ...(base && { changes: tryNewGates(base, run) }),
       gates,
     };
   }

@@ -1,79 +1,47 @@
-import { readFileSync } from "node:fs";
-
-import { validateExportedConfig } from "../config";
+import { validateExportedConfig, validateUserConfig } from "../config";
 import type { CodemapUserConfig } from "../config";
 import { isAstNode, parseSource } from "./rename-source";
 import type { AstNode } from "./rename-source";
 
-const PACKAGE = "@stainless-code/codemap";
-
 class NeedsRunning extends Error {}
-
-interface Scope {
-  constants: Map<string, unknown>;
-  defineConfig: Set<string>;
-}
 
 export async function readConfigText(
   file: string,
+  text: string,
 ): Promise<CodemapUserConfig | undefined> {
-  const source = parseSource(file, readFileSync(file, "utf8"));
+  if (file.endsWith(".json")) return validateUserConfig(JSON.parse(text));
+  const source = parseSource(file, text);
   if (source === undefined || source.hasErrors) return undefined;
-  const scope: Scope = { constants: new Map(), defineConfig: new Set() };
-  let config: unknown;
+  const statements = nodesOf(source.program.body);
+  const exported = statements.find(
+    ({ type }) => type === "ExportDefaultDeclaration",
+  );
+  const others = statements.filter((statement) => statement !== exported);
+  if (!others.every(importsCodemap)) return undefined;
   try {
-    for (const statement of nodesOf(source.program.body)) {
-      if (statement.type === "ExportDefaultDeclaration") {
-        config = valueOf(statement.declaration, scope);
-      } else {
-        readStatement(statement, scope);
-      }
-    }
+    return await validateExportedConfig(file, valueOf(exported?.declaration));
   } catch (error) {
     if (error instanceof NeedsRunning) return undefined;
     throw error;
   }
-  return validateExportedConfig(file, config);
 }
 
 function nodesOf(value: unknown): AstNode[] {
   return Array.isArray(value) ? value.filter(isAstNode) : [];
 }
 
-function readStatement(statement: AstNode, scope: Scope): void {
-  if (
-    statement.type === "TSTypeAliasDeclaration" ||
-    statement.type === "TSInterfaceDeclaration"
-  ) {
-    return;
-  }
-  if (statement.type === "ImportDeclaration") {
-    const { source } = statement;
-    if (!isAstNode(source) || source.value !== PACKAGE) return;
-    for (const { imported, local } of nodesOf(statement.specifiers)) {
-      if (!isAstNode(imported) || !isAstNode(local)) continue;
-      if (imported.name === "defineConfig") {
-        scope.defineConfig.add(String(local.name));
-      }
-    }
-    return;
-  }
-  if (statement.type === "VariableDeclaration" && statement.kind === "const") {
-    for (const { id, init } of nodesOf(statement.declarations)) {
-      if (!isAstNode(id) || id.type !== "Identifier") throw new NeedsRunning();
-      scope.constants.set(String(id.name), valueOf(init, scope));
-    }
-    return;
-  }
-  throw new NeedsRunning();
+function importsCodemap({ type, source }: AstNode): boolean {
+  return (
+    type === "ImportDeclaration" &&
+    isAstNode(source) &&
+    source.value === "@stainless-code/codemap"
+  );
 }
 
-function valueOf(node: unknown, scope: Scope): unknown {
+function valueOf(node: unknown): unknown {
   if (!isAstNode(node)) throw new NeedsRunning();
   switch (node.type) {
     case "Literal": {
-      if (node.value !== null && typeof node.value === "object") break;
-      if (typeof node.value === "bigint") break;
       return node.value;
     }
     case "TemplateLiteral": {
@@ -82,43 +50,31 @@ function valueOf(node: unknown, scope: Scope): unknown {
       return (text.value as { cooked: string }).cooked;
     }
     case "UnaryExpression": {
-      const operand = valueOf(node.argument, scope);
+      const operand = valueOf(node.argument);
       if (node.operator !== "-" || typeof operand !== "number") break;
       return -operand;
     }
     case "ArrayExpression": {
-      return (node.elements as unknown[]).map((item) => valueOf(item, scope));
+      return (node.elements as unknown[]).map(valueOf);
     }
     case "ObjectExpression": {
-      return Object.fromEntries(
-        nodesOf(node.properties).map((property) => entryOf(property, scope)),
-      );
-    }
-    case "Identifier": {
-      const name = String(node.name);
-      if (!scope.constants.has(name)) break;
-      return scope.constants.get(name);
+      return Object.fromEntries(nodesOf(node.properties).map(entryOf));
     }
     case "CallExpression": {
       const { callee, arguments: args } = node;
-      if (!isAstNode(callee) || !scope.defineConfig.has(String(callee.name))) {
-        break;
-      }
-      return valueOf(nodesOf(args)[0], scope);
+      if (!isAstNode(callee) || callee.name !== "defineConfig") break;
+      return valueOf(nodesOf(args)[0]);
     }
-    case "TSAsExpression":
     case "TSSatisfiesExpression": {
-      return valueOf(node.expression, scope);
+      return valueOf(node.expression);
     }
   }
   throw new NeedsRunning();
 }
 
-function entryOf(property: AstNode, scope: Scope): [string, unknown] {
-  const { type, key, value, computed, kind } = property;
-  if (type !== "Property" || kind !== "init" || computed === true) {
+function entryOf({ type, key, value, computed }: AstNode): [string, unknown] {
+  if (type !== "Property" || computed === true || !isAstNode(key)) {
     throw new NeedsRunning();
   }
-  if (!isAstNode(key)) throw new NeedsRunning();
-  return [String(key.name ?? key.value), valueOf(value, scope)];
+  return [String(key.name ?? key.value), valueOf(value)];
 }

@@ -5,8 +5,12 @@ import {
   describeGateCount,
 } from "../application/gate-changes";
 import { formatGateResult, GATE_FORMATS } from "../application/gate-engine";
-import { baseConfigError, readBaseLimits } from "../application/gate-limits";
-import type { GateLimitsLocation } from "../application/gate-limits";
+import {
+  baseConfigError,
+  readBaseLimits,
+  readWorkingTreeLimits,
+} from "../application/gate-limits";
+import type { GateLimits } from "../application/gate-limits";
 import { reportQueryFreshness } from "../application/query-freshness";
 import { resolveStateDir } from "../application/state-dir";
 import { runPreparedGate } from "../application/tool-handlers";
@@ -16,17 +20,27 @@ import type { BootstrapCodemapOpts } from "./bootstrap-codemap";
 import { bootstrapCodemap } from "./bootstrap-codemap";
 import { emitJsonError, emitJsonPayload } from "./emit-tool-result";
 
-function locateConfig({
-  root,
-  stateDir,
-  configFile,
-}: BootstrapCodemapOpts): GateLimitsLocation {
-  const realRoot = canonicalFsPath(root);
-  return {
-    root: realRoot,
-    stateDir: resolveStateDir({ root: realRoot, cliFlag: stateDir }),
-    configFile,
-  };
+async function bootstrapWithLimits(
+  opts: BootstrapCodemapOpts,
+  ref: string | undefined,
+): Promise<GateLimits> {
+  if (ref === undefined) {
+    await bootstrapCodemap(opts);
+    return readWorkingTreeLimits(getCodemapConfig());
+  }
+  const root = canonicalFsPath(opts.root);
+  const limits = await readBaseLimits(ref, {
+    root,
+    stateDir: resolveStateDir({ root, cliFlag: opts.stateDir }),
+    configFile: opts.configFile,
+  });
+  const { sha, config } = limits.base;
+  await bootstrapCodemap({ ...opts, userConfig: config }).catch(
+    (error: unknown) => {
+      throw baseConfigError(sha, error);
+    },
+  );
+  return limits;
 }
 
 export async function runGateCmd(
@@ -82,21 +96,10 @@ An error-level gate exits 1 when its row count exceeds its max.`);
     if (format !== undefined && (json || list))
       throw new Error("--format cannot be combined with --json or --list.");
 
-    const limits =
-      values.base === undefined
-        ? undefined
-        : await readBaseLimits(values.base, locateConfig(opts));
-    await bootstrapCodemap({ ...opts, userConfig: limits?.base.config }).catch(
-      (error: unknown) => {
-        throw limits === undefined
-          ? error
-          : baseConfigError(limits.base.sha, error);
-      },
-    );
-    const { gates } = getCodemapConfig();
+    const limits = await bootstrapWithLimits(opts, values.base);
 
     if (list) {
-      const entries = gates.map(({ name, recipe, sql }) =>
+      const entries = limits.gates.map(({ name, recipe, sql }) =>
         recipe !== undefined ? { name, recipe } : { name, sql },
       );
       if (json) emitJsonPayload(entries);
@@ -140,7 +143,7 @@ An error-level gate exits 1 when its row count exceeds its max.`);
         console.log(
           `${gate.status}  ${gate.name} (${gate.level})  ${describeGateCount(gate)}`,
         );
-        const message = gates[index]?.message;
+        const message = limits.gates[index]?.message;
         if (gate.status === "fail" && message !== undefined)
           console.log(`  ${message}`);
       }

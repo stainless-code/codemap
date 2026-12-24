@@ -4,7 +4,7 @@ import type { CodemapUserConfig, GateConfig } from "../config";
 import type { GateEnvelope } from "./gate-engine";
 import type { LoadedRecipes } from "./recipes-loader";
 
-/** A setting of a gate, or a part of the project recipe behind it. */
+/** A setting of a gate. `recipe_file` is the project recipe behind it. */
 export type GateSetting =
   | "level"
   | "scope"
@@ -13,21 +13,29 @@ export type GateSetting =
   | "params"
   | "sql"
   | "message"
-  | "recipe_sql"
-  | "recipe_params"
-  | "recipe_identity";
+  | "recipe_file";
 
+/** Without `from` and `to` for text and SQL: the diff shows these better. */
 export interface GateSettingChange {
   setting: GateSetting;
   /** At the merge base. `null` when it isn't set there. */
-  from: unknown;
+  from?: unknown;
   /** In this change. `null` when it isn't set there. */
-  to: unknown;
+  to?: unknown;
 }
 
+/** The new version, tried on the code of this change. It doesn't count yet. */
+export type GateTrial = { count: number; max: number } | { error: string };
+
 export type GateChange =
-  | { name: string; change: "added" | "removed" }
-  | { name: string; change: "changed"; settings: GateSettingChange[] };
+  | { name: string; change: "removed" }
+  | { name: string; change: "added"; after_merge?: GateTrial }
+  | {
+      name: string;
+      change: "changed";
+      settings: GateSettingChange[];
+      after_merge?: GateTrial;
+    };
 
 /**
  * What a change does to the gates and to the other settings that decide what
@@ -86,10 +94,19 @@ export function compareGates(base: GateSource, head: GateSource): GateChanges {
   return { gates, settings: changedSettings(base.config, head.config) };
 }
 
+export function newGates(
+  changes: GateChanges,
+  gates: readonly GateConfig[] = [],
+): GateConfig[] {
+  if ("unread" in changes) return [];
+  const names = new Set(changes.gates.map(({ name }) => name));
+  return gates.filter(({ name }) => names.has(name));
+}
+
 function settingsOf(
   gate: GateConfig,
   { recipes }: LoadedRecipes,
-): Record<GateSetting | Exclude<keyof GateConfig, "name">, unknown> {
+): Record<GateSetting, unknown> {
   const recipe = recipes.find(({ id }) => id === gate.recipe);
   return {
     level: gate.level,
@@ -99,25 +116,37 @@ function settingsOf(
     params: gate.params,
     sql: gate.sql,
     message: gate.message,
-    recipe_sql: recipe?.sql.replaceAll("\r\n", "\n"),
-    recipe_params: recipe?.params,
-    recipe_identity: recipe?.identity,
+    recipe_file: recipe && [
+      recipe.sql.replaceAll("\r\n", "\n"),
+      recipe.params,
+      recipe.identity,
+    ],
   };
 }
+
+const TEXT_SETTINGS: Partial<Record<GateSetting, string>> = {
+  sql: "SQL",
+  message: "message",
+  recipe_file: "recipe file",
+};
 
 function compareSettings(
   before: Record<GateSetting, unknown>,
   after: Record<GateSetting, unknown>,
 ): GateSettingChange[] {
-  const isOtherRecipe = before.recipe !== after.recipe;
+  const isSameRecipe = before.recipe === after.recipe;
   return (Object.keys(before) as GateSetting[])
-    .filter((setting) => !(isOtherRecipe && setting.startsWith("recipe_")))
+    .filter((setting) => isSameRecipe || setting !== "recipe_file")
     .filter((setting) => !isDeepStrictEqual(before[setting], after[setting]))
-    .map((setting) => ({
-      setting,
-      from: before[setting] ?? null,
-      to: after[setting] ?? null,
-    }));
+    .map((setting) =>
+      setting in TEXT_SETTINGS
+        ? { setting }
+        : {
+            setting,
+            from: before[setting] ?? null,
+            to: after[setting] ?? null,
+          },
+    );
 }
 
 export function describeGateCount({
@@ -127,38 +156,20 @@ export function describeGateCount({
   return `${count} found, your limit is ${max}`;
 }
 
-const LONG_SETTINGS: Partial<Record<GateSetting, string>> = {
-  sql: "SQL",
-  message: "message",
-  recipe_sql: "SQL of the recipe",
-  recipe_params: "params of the recipe",
-  recipe_identity: "identity of the recipe",
-};
-
 function describeSetting({ setting, from, to }: GateSettingChange): string {
-  const long = LONG_SETTINGS[setting];
-  if (long !== undefined) return `${long} changed`;
+  const text = TEXT_SETTINGS[setting];
+  if (text !== undefined) return `${text} changed`;
   const show = (value: unknown) =>
-    value === null
-      ? "none"
-      : typeof value === "object"
-        ? JSON.stringify(value)
-        : String(value);
+    typeof value === "string" ? value : JSON.stringify(value);
   return `${setting === "max" ? "limit" : setting} ${show(from)} → ${show(to)}`;
 }
 
-function describeGateChange(gate: GateChange): string {
-  switch (gate.change) {
-    case "added": {
-      return `Gate "${gate.name}" added in this change. It counts after the merge.`;
-    }
-    case "removed": {
-      return `Gate "${gate.name}" removed in this change. It counts until the merge.`;
-    }
-    case "changed": {
-      return `Gate "${gate.name}": ${gate.settings.map(describeSetting).join(", ")} in this change. The new version counts after the merge.`;
-    }
-  }
+function describeTrial(trial: GateTrial | undefined, hasOldSettings: boolean) {
+  const how = hasOldSettings ? " (tried with the old settings)" : "";
+  if (trial === undefined) return "It counts after the merge.";
+  return "error" in trial
+    ? `It can't run${how}: ${trial.error}`
+    : `It counts after the merge${how}: ${trial.count} found, limit ${trial.max}.`;
 }
 
 export function describeGateChanges(
@@ -166,11 +177,22 @@ export function describeGateChanges(
 ): string[] {
   if (changes === undefined) return [];
   if ("unread" in changes) return [changes.unread];
-  const settings =
-    changes.settings.length === 0
-      ? []
-      : [
-          `This change alters ${changes.settings.join(", ")} in the config. The new version counts after the merge.`,
-        ];
-  return [...changes.gates.map(describeGateChange), ...settings];
+  const { gates, settings } = changes;
+  const lines = gates.map((gate) => {
+    if (gate.change === "removed") {
+      return `Gate "${gate.name}" removed in this change. It counts until the merge.`;
+    }
+    const what =
+      gate.change === "added"
+        ? " added"
+        : `: ${gate.settings.map(describeSetting).join(", ")}`;
+    const trial = describeTrial(gate.after_merge, settings.length > 0);
+    return `Gate "${gate.name}"${what} in this change. ${trial}`;
+  });
+  if (settings.length > 0) {
+    lines.push(
+      `This change alters ${settings.join(", ")} in the config. The new version counts after the merge.`,
+    );
+  }
+  return lines;
 }

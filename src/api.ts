@@ -51,6 +51,7 @@ export type {
   GateChanges,
   GateSetting,
   GateSettingChange,
+  GateTrial,
 } from "./application/gate-changes";
 export type { GateEnvelope, GateFormat } from "./application/gate-engine";
 export type { GateArgs } from "./application/tool-handlers";

@@ -45,7 +45,7 @@ it.each(presets)(
       mkdirSync(stateDir, { recursive: true });
       writeFileSync(join(stateDir, "config.json"), JSON.stringify(preset));
       command(["git", "init"]);
-      command(["git", "add", "-f", "."]);
+      command(["git", "add", "."]);
       command([
         "git",
         "-c",
