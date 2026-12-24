@@ -1160,7 +1160,7 @@ function insertParsedResults(
 
 export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
   const row = db
-    .query<Record<string, number>>(
+    .query<IndexTableStats>(
       `SELECT
         (SELECT COUNT(*) FROM files) as files,
         (SELECT COUNT(*) FROM symbols) as symbols,
@@ -1189,7 +1189,7 @@ export function fetchTableStats(db: CodemapDatabase): IndexTableStats {
         (SELECT COUNT(*) FROM file_churn) as file_churn`,
     )
     .get()!;
-  return row as IndexTableStats;
+  return row;
 }
 
 interface UpdateScope {

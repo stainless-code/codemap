@@ -221,7 +221,7 @@ function parseGitNumstatLog(
   return byFile;
 }
 
-function countFileChurn(db: CodemapDatabase): number {
+export function countFileChurn(db: CodemapDatabase): number {
   return (
     db.query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn").get()?.n ??
     0

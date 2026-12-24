@@ -201,8 +201,13 @@ export function createOwnPackages(
     for (const directory of foldersUpFrom(folder)) {
       const manifest = manifestIn(directory);
       if (typeof manifest === "object") {
-        if (isNearest && manifest.name === name && manifest.exports) {
-          return { ownPackage: manifest as OwnPackage, isInstalled: false };
+        if (
+          isNearest &&
+          isNamed(manifest) &&
+          manifest.name === name &&
+          manifest.exports
+        ) {
+          return { ownPackage: manifest, isInstalled: false };
         }
         isNearest = false;
         if (Object.hasOwn(manifest.dependencies, name)) declaredBy ??= manifest;

@@ -19,7 +19,11 @@ import type { CodemapDatabase } from "../db";
 import { PackageLoadError } from "../lazy-packages";
 import { beginJoinedTransaction, endJoinedTransaction } from "../sqlite-db";
 import { isBundledFile } from "./bundled-files";
-import { readChurnHistoryAhead, refreshFileChurn } from "./churn-ingest";
+import {
+  countFileChurn,
+  readChurnHistoryAhead,
+  refreshFileChurn,
+} from "./churn-ingest";
 import type { ChurnRefreshMode } from "./churn-ingest";
 import { readGitTree } from "./git-tree";
 import {
@@ -76,36 +80,22 @@ import {
 } from "./server-indexing";
 import type { IndexRefresh, IndexResult, IndexTableStats } from "./types";
 
-function detectFts5ToggleChange(
+function detectToggleChange(
   db: CodemapDatabase,
+  key: string,
+  label: string,
   wantEnabled: boolean,
+  covered: string,
 ): boolean {
-  const lastValue = getMeta(db, META_FTS5_ENABLED_KEY);
+  const lastValue = getMeta(db, key);
   if (lastValue === undefined) {
-    setMeta(db, META_FTS5_ENABLED_KEY, wantEnabled ? "1" : "0");
+    setMeta(db, key, wantEnabled ? "1" : "0");
     return false;
   }
   const lastEnabled = lastValue === "1";
   if (lastEnabled === wantEnabled) return false;
   console.error(
-    `[fts5] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so source_fts is consistently populated.`,
-  );
-  return true;
-}
-
-function detectClonesToggleChange(
-  db: CodemapDatabase,
-  wantEnabled: boolean,
-): boolean {
-  const lastValue = getMeta(db, META_CLONES_ENABLED_KEY);
-  if (lastValue === undefined) {
-    setMeta(db, META_CLONES_ENABLED_KEY, wantEnabled ? "1" : "0");
-    return false;
-  }
-  const lastEnabled = lastValue === "1";
-  if (lastEnabled === wantEnabled) return false;
-  console.error(
-    `[clones] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so clone_token_streams covers every file.`,
+    `[${label}] toggle change detected (${lastEnabled} → ${wantEnabled}); upgrading this run to a full rebuild so ${covered}.`,
   );
   return true;
 }
@@ -543,11 +533,6 @@ function endIndexRebuild(
   db.run("PRAGMA foreign_keys = ON");
 }
 
-function countFileChurn(db: CodemapDatabase): number {
-  return db.query<{ n: number }>("SELECT COUNT(*) AS n FROM file_churn").get()!
-    .n;
-}
-
 type IndexRun = IndexRefresh & { stats?: IndexTableStats };
 
 interface IndexBodyOptions extends RunIndexOptions {
@@ -643,8 +628,26 @@ async function refreshIndexTables(
   } else if (mode !== "full") {
     createSchema(db);
     previous = readIndexFingerprint(db);
-    if (detectFts5ToggleChange(db, config.fts5)) mode = "full";
-    if (detectClonesToggleChange(db, config.clones.enabled)) mode = "full";
+    if (
+      detectToggleChange(
+        db,
+        META_FTS5_ENABLED_KEY,
+        "fts5",
+        config.fts5,
+        "source_fts is consistently populated",
+      )
+    )
+      mode = "full";
+    if (
+      detectToggleChange(
+        db,
+        META_CLONES_ENABLED_KEY,
+        "clones",
+        config.clones.enabled,
+        "clone_token_streams covers every file",
+      )
+    )
+      mode = "full";
     // Only whole-tree incremental runs: a scoped (`files`) run declares partial
     // coverage and re-derives the clone pass anyway, so it must not promote.
     if (mode === "incremental" && haveClonesSettingsChanged(db, config)) {
