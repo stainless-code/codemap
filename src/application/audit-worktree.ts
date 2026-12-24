@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -8,7 +8,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { SCHEMA_VERSION } from "../db";
 import { isEphemeralMode } from "../runtime";
@@ -34,7 +34,16 @@ export interface WorktreeCacheOpts {
 }
 
 function cacheEntryPath(sha: string, opts: WorktreeCacheOpts): string {
-  return join(opts.projectRoot, CACHE_DIR_NAME, `v${SCHEMA_VERSION}-${sha}`);
+  const segments = projectPrefixSegments(opts.projectRoot);
+  const suffix =
+    segments.length === 0
+      ? ""
+      : `-${createHash("sha256").update(segments.join("/")).digest("hex").slice(0, 16)}`;
+  return join(
+    opts.projectRoot,
+    CACHE_DIR_NAME,
+    `v${SCHEMA_VERSION}-${sha}${suffix}`,
+  );
 }
 
 export interface PopulatedCacheEntry {
@@ -112,8 +121,23 @@ export function resolveMergeBase(
   return { sha: result.stdout.toString().trim() };
 }
 
+function findGitTop(projectRoot: string): string | undefined {
+  for (let dir = projectRoot; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
 export function isGitRepo(projectRoot: string): boolean {
-  return existsSync(join(projectRoot, ".git"));
+  return findGitTop(projectRoot) !== undefined;
+}
+
+function projectPrefixSegments(projectRoot: string): string[] {
+  const top = findGitTop(projectRoot);
+  if (top === undefined || top === projectRoot) return [];
+  return relative(top, projectRoot)
+    .split(/[\\/]/)
+    .filter((segment) => segment !== "" && segment !== ".");
 }
 
 const CACHE_ENTRY_DB_REL = ".codemap/index.db";
@@ -126,7 +150,10 @@ export function lookupCacheEntry(
   sha: string,
   opts: WorktreeCacheOpts,
 ): PopulatedCacheEntry | undefined {
-  const worktreePath = cacheEntryPath(sha, opts);
+  const worktreePath = join(
+    cacheEntryPath(sha, opts),
+    ...projectPrefixSegments(opts.projectRoot),
+  );
   const dbPath = worktreeDatabasePath(worktreePath);
   if (!existsSync(dbPath)) return undefined;
   return {
@@ -184,43 +211,21 @@ async function populateWorktreeAndUse<T>(
   const tmpPath = join(cacheRoot, tmpName);
   const finalPath = cacheEntryPath(opts.sha, opts);
 
+  const segments = projectPrefixSegments(opts.projectRoot);
   let cleanup = true;
   try {
     mkdirSync(tmpPath, { recursive: true });
-    // `spawnSync`'s default `maxBuffer` (1 MiB) silently truncates real-sized
-    // monorepo tarballs; 1 GiB is the working cap.
-    const archive = spawnSync("git", ["archive", "--format=tar", opts.sha], {
-      cwd: opts.projectRoot,
-      env: gitSpawnEnv(),
-      maxBuffer: 1024 * 1024 * 1024,
-    });
-    if (archive.status !== 0) {
-      const stderr = archive.stderr.toString().trim();
-      // `worktree-add-failed` code retained for API stability — external
-      // consumers discriminate on `code`, not the underlying primitive.
-      return {
-        code: "worktree-add-failed",
-        error: `codemap audit: git archive failed for sha ${opts.sha}${
-          stderr ? ` (${stderr})` : ""
-        }.`,
-      };
+    const extracted = extractArchive(opts, segments, tmpPath);
+    if (extracted !== null) return extracted;
+
+    const reindexPath = join(tmpPath, ...segments);
+    if (existsSync(reindexPath) && !statSync(reindexPath).isDirectory()) {
+      rmSync(reindexPath, { force: true });
     }
-    const extract = spawnSync("tar", ["-xf", "-"], {
-      cwd: tmpPath,
-      input: archive.stdout,
-    });
-    if (extract.status !== 0) {
-      const stderr = extract.stderr.toString().trim();
-      return {
-        code: "worktree-add-failed",
-        error: `codemap audit: tar extract failed for sha ${opts.sha}${
-          stderr ? ` (${stderr})` : ""
-        }.`,
-      };
-    }
+    mkdirSync(reindexPath, { recursive: true });
 
     try {
-      await opts.reindex(tmpPath, opts.sha);
+      await opts.reindex(reindexPath, opts.sha);
     } catch (err) {
       return {
         code: "reindex-failed",
@@ -249,12 +254,89 @@ async function populateWorktreeAndUse<T>(
 
   evictIfOverLimits(opts.projectRoot, finalPath);
 
+  const worktreePath = join(finalPath, ...segments);
   return use({
-    worktreePath: finalPath,
-    dbPath: worktreeDatabasePath(finalPath),
+    worktreePath,
+    dbPath: worktreeDatabasePath(worktreePath),
     sha: opts.sha,
     indexedAt: Date.now(),
   });
+}
+
+function extractArchive(
+  opts: PopulateOpts,
+  segments: string[],
+  tmpPath: string,
+): WorktreeError | null {
+  // `spawnSync`'s default `maxBuffer` (1 MiB) silently truncates real-sized
+  // monorepo tarballs; 1 GiB is the working cap.
+  const maxBuffer = 1024 * 1024 * 1024;
+  const archiveError = (stderr: string): WorktreeError => ({
+    // `worktree-add-failed` code retained for API stability — external
+    // consumers discriminate on `code`, not the underlying primitive.
+    code: "worktree-add-failed",
+    error: `codemap audit: git archive failed for sha ${opts.sha}${
+      stderr ? ` (${stderr})` : ""
+    }.`,
+  });
+  const archiveCwd =
+    segments.length === 0
+      ? opts.projectRoot
+      : (findGitTop(opts.projectRoot) ?? opts.projectRoot);
+  const runArchive = (args: string[]) =>
+    spawnSync("git", args, {
+      cwd: archiveCwd,
+      env: gitSpawnEnv(),
+      maxBuffer,
+    });
+  const extract = (stdout: Buffer): WorktreeError | null => {
+    const result = spawnSync("tar", ["-xf", "-"], {
+      cwd: tmpPath,
+      input: stdout,
+    });
+    if (result.status === 0) return null;
+    const stderr = result.stderr.toString().trim();
+    return {
+      code: "worktree-add-failed",
+      error: `codemap audit: tar extract failed for sha ${opts.sha}${
+        stderr ? ` (${stderr})` : ""
+      }.`,
+    };
+  };
+
+  if (segments.length === 0) {
+    const archive = runArchive(["archive", "--format=tar", opts.sha]);
+    if (archive.status !== 0) {
+      return archiveError(archive.stderr.toString().trim());
+    }
+    return extract(archive.stdout);
+  }
+
+  const literal = `:(top,literal)${segments.join("/")}`;
+  const probe = spawnSync("git", ["ls-tree", opts.sha, "--", literal], {
+    cwd: archiveCwd,
+    env: gitSpawnEnv(),
+  });
+  if (probe.status !== 0) {
+    return archiveError(probe.stderr.toString().trim());
+  }
+  if (probe.stdout.toString().trim() === "") return null;
+
+  let archive = runArchive([
+    "archive",
+    "--format=tar",
+    opts.sha,
+    "--",
+    literal,
+    ":(glob)**/*.json",
+  ]);
+  if (archive.status !== 0) {
+    archive = runArchive(["archive", "--format=tar", opts.sha, "--", literal]);
+  }
+  if (archive.status !== 0) {
+    return archiveError(archive.stderr.toString().trim());
+  }
+  return extract(archive.stdout);
 }
 
 function removeWorktree(worktreePath: string): void {

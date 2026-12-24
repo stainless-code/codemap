@@ -321,6 +321,198 @@ it.each(["introduced", "changed"])(
   },
 );
 
+function runAt(dir: string, ...args: string[]) {
+  const entry = join(import.meta.dir, "..", "index.ts");
+  const result = Bun.spawnSync(
+    [process.execPath, entry, "--root", dir, ...args],
+    { env: { ...process.env } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+function gitAt(dir: string, ...args: string[]) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const result = Bun.spawnSync(["git", ...args], { cwd: dir, env });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+function commitAt(dir: string, message: string, paths: string[]) {
+  gitAt(dir, "add", "-A", "--", ...paths);
+  gitAt(
+    dir,
+    "-c",
+    "user.name=Gate Test",
+    "-c",
+    "user.email=gate@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-q",
+    "-m",
+    message,
+  );
+  return gitAt(dir, "rev-parse", "HEAD");
+}
+
+function subfolderHistory(
+  headEntry: string | undefined,
+  outsideChanged = false,
+) {
+  const project = join(root, "packages", "app");
+  mkdirSync(join(project, ".codemap"), { recursive: true });
+  gitAt(root, "init", "-q", "-b", "main");
+  gitAt(root, "config", "user.email", "gate@example.com");
+  gitAt(root, "config", "user.name", "Gate Test");
+  gitAt(root, "config", "commit.gpgsign", "false");
+  writeFileSync(join(project, "entry.ts"), "export function findingA() {}\n");
+  writeFileSync(join(root, "outside.ts"), "export const outside = 1;\n");
+  const tracked = ["packages", "outside.ts"];
+  const base = commitAt(root, "base", tracked);
+  if (headEntry !== undefined)
+    writeFileSync(join(project, "entry.ts"), headEntry);
+  if (outsideChanged)
+    writeFileSync(join(root, "outside.ts"), "export const outside = 2;\n");
+  commitAt(root, "head", tracked);
+  expect(runAt(project, "--full").code).toBe(0);
+  return { project, base };
+}
+
+function scopedGateInProject(
+  project: string,
+  scope: string,
+  base: string,
+  sql: string = findingsSql,
+) {
+  writeFileSync(
+    join(project, ".codemap", "config.json"),
+    JSON.stringify({
+      gates: [{ name: "findings", sql, level: "error", scope }],
+    }),
+  );
+  const result = runAt(project, "gate", "--json", "--base", base);
+  const payload = JSON.parse(result.out);
+  expect(payload.error).toBeUndefined();
+  return { code: result.code, status: payload.status, ...payload.gates[0] };
+}
+
+it("passes introduced scope in a subfolder project for findings already at the base", () => {
+  const { project, base } = subfolderHistory(
+    "export function findingA() { return 1; }\n",
+  );
+  expect(scopedGateInProject(project, "introduced", base)).toMatchObject({
+    code: 0,
+    status: "pass",
+    count: 0,
+    rows: [],
+  });
+});
+
+it("fails introduced scope in a subfolder project for a finding added at head", () => {
+  const { project, base } = subfolderHistory(
+    "export function findingA() {}\nexport function findingC() {}\n",
+  );
+  expect(scopedGateInProject(project, "introduced", base)).toMatchObject({
+    code: 1,
+    status: "fail",
+    count: 1,
+    rows: [{ path: "entry.ts", name: "findingC" }],
+  });
+});
+
+it("fails changed scope in a subfolder project for a finding in a changed file", () => {
+  const { project, base } = subfolderHistory(
+    "\nexport function findingA() {}\n",
+  );
+  expect(scopedGateInProject(project, "changed", base)).toMatchObject({
+    code: 1,
+    count: 1,
+    rows: [{ path: "entry.ts", name: "findingA", line_start: 2 }],
+  });
+});
+
+function aliasHistory(extraImport: boolean) {
+  const project = join(root, "packages", "app");
+  mkdirSync(join(project, ".codemap"), { recursive: true });
+  gitAt(root, "init", "-q", "-b", "main");
+  gitAt(root, "config", "user.email", "gate@example.com");
+  gitAt(root, "config", "user.name", "Gate Test");
+  gitAt(root, "config", "commit.gpgsign", "false");
+  writeFileSync(
+    join(root, "tsconfig.base.json"),
+    JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { "@app/*": ["packages/app/src/*"] },
+      },
+    }),
+  );
+  writeFileSync(
+    join(project, "tsconfig.json"),
+    '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+  );
+  mkdirSync(join(project, "src"), { recursive: true });
+  writeFileSync(join(project, "src", "b.ts"), "export const b = 1;\n");
+  writeFileSync(
+    join(project, "src", "a.ts"),
+    'import { b } from "@app/b";\nexport const a = b;\n',
+  );
+  const base = commitAt(root, "base", ["packages", "tsconfig.base.json"]);
+  if (extraImport) {
+    writeFileSync(join(project, "src", "c.ts"), "export const c = 1;\n");
+    writeFileSync(
+      join(project, "src", "a.ts"),
+      'import { b } from "@app/b";\nimport { c } from "@app/c";\nexport const a = b + c;\n',
+    );
+    commitAt(root, "head", ["packages"]);
+  }
+  expect(runAt(project, "--full").code).toBe(0);
+  return { project, base };
+}
+
+const depsSql =
+  "SELECT from_path AS path, to_path FROM dependencies ORDER BY to_path";
+
+it("passes introduced scope when an alias import already existed at the base", () => {
+  const { project, base } = aliasHistory(false);
+  expect(
+    scopedGateInProject(project, "introduced", base, depsSql),
+  ).toMatchObject({
+    code: 0,
+    status: "pass",
+    count: 0,
+    rows: [],
+  });
+});
+
+it("fails introduced scope for an alias import added at head", () => {
+  const { project, base } = aliasHistory(true);
+  expect(
+    scopedGateInProject(project, "introduced", base, depsSql),
+  ).toMatchObject({
+    code: 1,
+    status: "fail",
+    count: 1,
+    rows: [{ path: "src/a.ts", to_path: "src/c.ts" }],
+  });
+});
+
+it("passes changed scope in a subfolder project when only a file outside it changed", () => {
+  const { project, base } = subfolderHistory(undefined, true);
+  expect(scopedGateInProject(project, "changed", base)).toMatchObject({
+    code: 0,
+    status: "pass",
+    count: 0,
+    rows: [],
+  });
+});
+
 it("excludes rows without a recognized path in changed scope", () => {
   const base = history("\nexport function findingA() {}\n");
   expect(scopedGate("changed", base, "SELECT name FROM symbols")).toMatchObject(

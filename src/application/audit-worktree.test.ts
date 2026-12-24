@@ -4,6 +4,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  renameSync,
   rmSync,
   truncateSync,
   utimesSync,
@@ -293,6 +295,23 @@ describe("populateWorktree + lookupCacheEntry", () => {
     const hit = lookupCacheEntry(baseSha, { projectRoot });
     expect(hit).toMatchObject({ sha: baseSha });
     expect(hit?.dbPath).toBe((populated as { dbPath: string }).dbPath);
+  });
+
+  it("keys a root project's entry by schema and sha alone", async () => {
+    const populated = await populateWorktree({
+      projectRoot,
+      sha: baseSha,
+      reindex: async (worktreePath) => {
+        const db = openCodemapDatabase(
+          join(worktreePath, ".codemap", "index.db"),
+        );
+        createTables(db);
+        db.close();
+      },
+    });
+    expect(populated).toMatchObject({ sha: baseSha });
+    const worktreePath = (populated as { worktreePath: string }).worktreePath;
+    expect(worktreePath.split(/[\\/]/).at(-1)).toMatch(/^v\d+-[0-9a-f]{40}$/);
   });
 
   it("doesn't reuse a base that another index version cached", async () => {
@@ -773,3 +792,480 @@ describe("runAuditFromRef — deprecated attribution", () => {
     expect(second.deltas.files!.added).toEqual(first.deltas.files!.added);
   });
 });
+
+describe("project in a subfolder of its repository", () => {
+  let repoRoot: string;
+  let pkgRoot: string;
+  let emptyBaseSha: string;
+  let pkgBaseSha: string;
+  let liveDb: CodemapDatabase | undefined;
+
+  function insertDeprecated(
+    db: CodemapDatabase,
+    name: string,
+    filePath: string,
+  ): void {
+    db.run(
+      `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, doc_comment)
+       VALUES (?, ?, 'function', 1, 1, ?, '@deprecated')`,
+      [filePath, name, `function ${name}()`],
+    );
+  }
+
+  async function fakeReindex(worktreePath: string): Promise<void> {
+    const dbPath = join(worktreePath, ".codemap", "index.db");
+    const db = openCodemapDatabase(dbPath);
+    try {
+      createTables(db);
+      const { readdirSync } = await import("node:fs");
+      const srcDir = join(worktreePath, "src");
+      if (existsSync(srcDir)) {
+        for (const f of readdirSync(srcDir)) {
+          if (f.endsWith(".ts")) {
+            db.run(
+              `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+               VALUES (?, 'h', 0, 1, 'ts', 0, 0)`,
+              [`src/${f}`],
+            );
+          }
+        }
+      }
+      if (existsSync(join(worktreePath, "src", "a.ts"))) {
+        insertDeprecated(db, "legacyFn", "src/a.ts");
+      }
+    } finally {
+      db.close();
+    }
+  }
+
+  function db(): CodemapDatabase {
+    if (!liveDb) throw new Error("liveDb not initialized");
+    return liveDb;
+  }
+
+  beforeEach(() => {
+    repoRoot = mkdtempSync(join(tmpdir(), "audit-subfolder-"));
+    projectRoot = repoRoot;
+    pkgRoot = join(repoRoot, "packages", "app");
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    git(["config", "commit.gpgsign", "false"]);
+
+    emptyBaseSha = commitFiles("root only", { "other.txt": "other\n" });
+    pkgBaseSha = commitFiles("base", {
+      "tsconfig.base.json": '{"compilerOptions":{}}\n',
+      "packages/app/tsconfig.json":
+        '{"extends":"../../tsconfig.base.json","compilerOptions":{}}\n',
+      "packages/app/src/a.ts": "export const a = 1;\n",
+      "packages/app/src/c.ts": "export const c = 3;\n",
+    });
+    rmSync(join(pkgRoot, "src", "c.ts"));
+    headSha = commitFiles("head", {
+      "packages/app/src/b.ts": "export const b = 2;\n",
+    });
+
+    liveDb = openCodemapDatabase(":memory:");
+    createTables(liveDb);
+    liveDb.run(
+      `INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at)
+       VALUES ('src/a.ts', 'h', 0, 1, 'ts', 0, 0), ('src/b.ts', 'h', 0, 1, 'ts', 0, 0)`,
+    );
+    insertDeprecated(liveDb, "legacyFn", "src/a.ts");
+    insertDeprecated(liveDb, "legacyFn", "src/a.ts");
+    insertDeprecated(liveDb, "newFn", "src/b.ts");
+  });
+
+  afterEach(() => {
+    liveDb?.close();
+    liveDb = undefined;
+    _wipeCacheForTests(pkgRoot);
+    rmSync(repoRoot, { recursive: true, force: true });
+  });
+
+  it("resolves refs and the merge base from the subfolder", () => {
+    expect(isGitRepo(pkgRoot)).toBe(true);
+    expect(isGitRepo(join(pkgRoot, "src"))).toBe(true);
+    expect(resolveSha("HEAD~1", pkgRoot)).toEqual({ sha: pkgBaseSha });
+    expect(resolveMergeBase("HEAD~1", pkgRoot)).toEqual({ sha: pkgBaseSha });
+    expect(resolveSha("HEAD", join(pkgRoot, "src"))).toEqual({ sha: headSha });
+  });
+
+  it("packs only the project folder, with paths relative to it", async () => {
+    const seen: Record<string, boolean> = {};
+    const populated = await populateWorktree({
+      projectRoot: pkgRoot,
+      sha: pkgBaseSha,
+      reindex: async (worktreePath) => {
+        seen.hasA = existsSync(join(worktreePath, "src", "a.ts"));
+        seen.hasOther = existsSync(join(worktreePath, "other.txt"));
+        seen.hasPackagesPrefix = existsSync(join(worktreePath, "packages"));
+        await fakeReindex(worktreePath);
+      },
+    });
+    expect(populated).toMatchObject({ sha: pkgBaseSha });
+    expect(seen).toEqual({
+      hasA: true,
+      hasOther: false,
+      hasPackagesPrefix: false,
+    });
+    const worktreePath = (populated as { worktreePath: string }).worktreePath;
+    expect(worktreePath.endsWith(join("packages", "app"))).toBe(true);
+    const entryRoot = join(worktreePath, "..", "..");
+    expect(existsSync(join(entryRoot, "tsconfig.base.json"))).toBe(true);
+    expect(existsSync(join(entryRoot, "other.txt"))).toBe(false);
+    expect(
+      existsSync(join(worktreePath, "..", "..", "tsconfig.base.json")),
+    ).toBe(true);
+    expect(
+      lookupCacheEntry(pkgBaseSha, { projectRoot: pkgRoot }),
+    ).toMatchObject({
+      sha: pkgBaseSha,
+    });
+    expect(existsSync(join(repoRoot, ".codemap", "audit-cache"))).toBe(false);
+  });
+
+  it("treats a base where the project folder did not exist yet as empty", async () => {
+    const env = await runAuditFromRef({
+      db: db(),
+      ref: emptyBaseSha,
+      projectRoot: pkgRoot,
+      reindex: fakeReindex,
+    });
+    expect("error" in env).toBe(false);
+    if ("error" in env) return;
+    expect(env.deltas.files!.base).toMatchObject({
+      source: "ref",
+      sha: emptyBaseSha,
+    });
+    expect(env.deltas.files!.removed).toEqual([]);
+    expect(env.deltas.files!.added).toHaveLength(2);
+    for (const row of env.deltas.files!.added) {
+      expect(row).toMatchObject({ attribution: "introduced" });
+    }
+    expect(env.deltas.deprecated!.added).toHaveLength(3);
+    for (const row of env.deltas.deprecated!.added) {
+      expect(row).toMatchObject({ attribution: "introduced" });
+    }
+  });
+
+  it("diffs with project-relative paths and attribution at the base", async () => {
+    const env = await runAuditFromRef({
+      db: db(),
+      ref: "HEAD~1",
+      projectRoot: pkgRoot,
+      reindex: fakeReindex,
+    });
+    expect("error" in env).toBe(false);
+    if ("error" in env) return;
+    expect(env.deltas.files!.base).toMatchObject({
+      source: "ref",
+      ref: "HEAD~1",
+      sha: pkgBaseSha,
+    });
+    expect(env.deltas.files!.added).toEqual([
+      { path: "src/b.ts", attribution: "introduced" },
+    ]);
+    expect(env.deltas.files!.removed).toEqual([{ path: "src/c.ts" }]);
+    expect(env.deltas.deprecated!.added).toHaveLength(2);
+    expect(env.deltas.deprecated!.added).toEqual(
+      expect.arrayContaining([
+        {
+          name: "legacyFn",
+          kind: "function",
+          file_path: "src/a.ts",
+          attribution: "inherited",
+        },
+        {
+          name: "newFn",
+          kind: "function",
+          file_path: "src/b.ts",
+          attribution: "introduced",
+        },
+      ]),
+    );
+    expect(
+      lookupCacheEntry(pkgBaseSha, { projectRoot: pkgRoot }),
+    ).toMatchObject({
+      sha: pkgBaseSha,
+    });
+  });
+
+  it("still audits a cached commit after the project folder is renamed", async () => {
+    const first = await populateWorktree({
+      projectRoot: pkgRoot,
+      sha: pkgBaseSha,
+      reindex: fakeReindex,
+    });
+    expect(first).toMatchObject({ sha: pkgBaseSha });
+    const cacheRoot = join(pkgRoot, ".codemap", "audit-cache");
+    expect(readdirSync(cacheRoot)).toHaveLength(1);
+    expect(readdirSync(cacheRoot)[0]).toMatch(
+      /^v\d+-[0-9a-f]{40}-[0-9a-f]{16}$/,
+    );
+
+    const renamed = join(repoRoot, "packages", "web");
+    renameSync(pkgRoot, renamed);
+    const env = await runAuditFromRef({
+      db: db(),
+      ref: pkgBaseSha,
+      projectRoot: renamed,
+      reindex: fakeReindex,
+    });
+    expect("error" in env).toBe(false);
+    if ("error" in env) return;
+    expect(env.deltas.files!.added).toEqual([
+      { path: "src/a.ts", attribution: "introduced" },
+      { path: "src/b.ts", attribution: "introduced" },
+    ]);
+    expect(env.deltas.files!.removed).toEqual([]);
+    expect(
+      lookupCacheEntry(pkgBaseSha, { projectRoot: renamed }),
+    ).toMatchObject({ sha: pkgBaseSha });
+    expect(readdirSync(join(renamed, ".codemap", "audit-cache"))).toHaveLength(
+      2,
+    );
+  });
+
+  it("hits the cache on a second run in a subfolder", async () => {
+    let reindexCalls = 0;
+    const countingReindex = async (wp: string) => {
+      reindexCalls += 1;
+      await fakeReindex(wp);
+    };
+    await runAuditFromRef({
+      db: db(),
+      ref: "HEAD~1",
+      projectRoot: pkgRoot,
+      reindex: countingReindex,
+    });
+    await runAuditFromRef({
+      db: db(),
+      ref: "HEAD~1",
+      projectRoot: pkgRoot,
+      reindex: countingReindex,
+    });
+    expect(reindexCalls).toBe(1);
+  });
+});
+
+describe("subfolder archive edge cases", () => {
+  function buildRepo(
+    files: Record<string, string>,
+    pkgRel: string,
+  ): {
+    repo: string;
+    project: string;
+    sha: string;
+  } {
+    const repo = mkdtempSync(join(tmpdir(), "audit-edge-"));
+    projectRoot = repo;
+    git(["init", "-q", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    git(["config", "commit.gpgsign", "false"]);
+    const sha = commitFiles("base", files);
+    return { repo, project: join(repo, pkgRel), sha };
+  }
+
+  async function fakeReindex(worktreePath: string): Promise<void> {
+    const dbPath = join(worktreePath, ".codemap", "index.db");
+    const db = openCodemapDatabase(dbPath);
+    try {
+      createTables(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  it("packs a prefix with spaces, brackets and non-ASCII letters", async () => {
+    const pkg = join("packages", "app [id] ünïcode");
+    const { repo, project, sha } = buildRepo(
+      {
+        "tsconfig.base.json": '{"compilerOptions":{}}\n',
+        [join(pkg, "src", "a.ts")]: "export const a = 1;\n",
+        "other.txt": "other\n",
+      },
+      pkg,
+    );
+    try {
+      const seen: Record<string, boolean> = {};
+      const populated = await populateWorktree({
+        projectRoot: project,
+        sha,
+        reindex: async (worktreePath) => {
+          seen.hasA = existsSync(join(worktreePath, "src", "a.ts"));
+          await fakeReindex(worktreePath);
+        },
+      });
+      expect(populated).toMatchObject({ sha });
+      expect(seen.hasA).toBe(true);
+      const worktreePath = (populated as { worktreePath: string }).worktreePath;
+      expect(worktreePath.endsWith(pkg)).toBe(true);
+      expect(
+        existsSync(join(worktreePath, "..", "..", "tsconfig.base.json")),
+      ).toBe(true);
+      expect(existsSync(join(worktreePath, "..", "..", "other.txt"))).toBe(
+        false,
+      );
+    } finally {
+      _wipeCacheForTests(project);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("works in a subfolder repository with no JSON files at all", async () => {
+    const { repo, project, sha } = buildRepo(
+      {
+        "packages/app/src/a.ts": "export const a = 1;\n",
+        "packages/app/src/b.ts": "export const b = 2;\n",
+      },
+      join("packages", "app"),
+    );
+    try {
+      const seen: Record<string, boolean> = {};
+      const populated = await populateWorktree({
+        projectRoot: project,
+        sha,
+        reindex: async (worktreePath) => {
+          seen.hasA = existsSync(join(worktreePath, "src", "a.ts"));
+          seen.hasB = existsSync(join(worktreePath, "src", "b.ts"));
+          await fakeReindex(worktreePath);
+        },
+      });
+      expect(populated).toMatchObject({ sha });
+      expect(seen).toEqual({ hasA: true, hasB: true });
+    } finally {
+      _wipeCacheForTests(project);
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("isGitRepo in worktrees, submodules and inherited GIT_DIR", () => {
+  it("finds a linked worktree from a subfolder of it", () => {
+    const wtParent = mkdtempSync(join(tmpdir(), "audit-wt-"));
+    const wtRoot = join(wtParent, "wt");
+    try {
+      git(["worktree", "add", "-q", wtRoot, "HEAD"]);
+      const deep = join(wtRoot, "src");
+      expect(isGitRepo(deep)).toBe(true);
+      expect(resolveSha("HEAD", deep)).toEqual({ sha: headSha });
+    } finally {
+      rmSync(wtParent, { recursive: true, force: true });
+    }
+  });
+
+  it("finds a submodule from a subfolder of it", () => {
+    const sourceRepo = mkdtempSync(join(tmpdir(), "audit-sub-src-"));
+    try {
+      const run = (cwd: string, args: string[]) => {
+        const r = spawnSync("git", args, { cwd, env: fixtureEnv() });
+        if (r.status !== 0)
+          throw new Error(
+            `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+          );
+        return r.stdout.toString().trim();
+      };
+      run(sourceRepo, ["init", "-q", "-b", "main"]);
+      run(sourceRepo, ["config", "user.email", "test@example.com"]);
+      run(sourceRepo, ["config", "user.name", "Test"]);
+      run(sourceRepo, ["config", "commit.gpgsign", "false"]);
+      mkdirSync(join(sourceRepo, "src"), { recursive: true });
+      writeFileSync(join(sourceRepo, "src", "s.ts"), "export const s = 1;\n");
+      run(sourceRepo, ["add", "."]);
+      run(sourceRepo, ["commit", "-q", "-m", "sub base", "--no-gpg-sign"]);
+      const subSha = run(sourceRepo, ["rev-parse", "HEAD"]);
+
+      git([
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        sourceRepo,
+        join("vendor", "sub"),
+      ]);
+      const inner = join(projectRoot, "vendor", "sub", "src");
+      expect(existsSync(join(projectRoot, "vendor", "sub", ".git"))).toBe(true);
+      expect(isGitRepo(inner)).toBe(true);
+      expect(resolveSha("HEAD", inner)).toEqual({ sha: subSha });
+    } finally {
+      rmSync(sourceRepo, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores a GIT_DIR inherited from an outer git operation", () => {
+    const decoy = mkdtempSync(join(tmpdir(), "audit-decoy-"));
+    const saved = process.env.GIT_DIR;
+    try {
+      const run = (cwd: string, args: string[]) => {
+        const r = spawnSync("git", args, { cwd, env: fixtureEnv() });
+        if (r.status !== 0)
+          throw new Error(
+            `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+          );
+        return r.stdout.toString().trim();
+      };
+      run(decoy, ["init", "-q", "-b", "main"]);
+      run(decoy, ["config", "user.email", "test@example.com"]);
+      run(decoy, ["config", "user.name", "Test"]);
+      run(decoy, ["config", "commit.gpgsign", "false"]);
+      commitFilesDecoy(decoy);
+      const decoySha = run(decoy, ["rev-parse", "HEAD"]);
+
+      process.env.GIT_DIR = join(decoy, ".git");
+      const inner = join(projectRoot, "src");
+      expect(isGitRepo(inner)).toBe(true);
+      expect(resolveSha("HEAD", inner)).toEqual({ sha: headSha });
+      expect(resolveSha("HEAD", inner)).not.toEqual({ sha: decoySha });
+
+      const plain = mkdtempSync(join(tmpdir(), "audit-plain-"));
+      try {
+        expect(isGitRepo(plain)).toBe(false);
+        expect(resolveSha("HEAD", plain)).toMatchObject({
+          code: "not-git-repo",
+        });
+      } finally {
+        rmSync(plain, { recursive: true, force: true });
+      }
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved;
+      rmSync(decoy, { recursive: true, force: true });
+    }
+  });
+
+  it("reports an unborn HEAD, not a missing repository, when nothing is committed yet", () => {
+    const fresh = mkdtempSync(join(tmpdir(), "audit-unborn-"));
+    try {
+      const r = spawnSync("git", ["init", "-q", "-b", "main"], {
+        cwd: fresh,
+        env: fixtureEnv(),
+      });
+      expect(r.status).toBe(0);
+      expect(isGitRepo(fresh)).toBe(true);
+      const resolved = resolveSha("HEAD", fresh);
+      expect(resolved).toMatchObject({ code: "ref-unresolved" });
+      if ("error" in resolved) {
+        expect(resolved.error).toContain(`cannot resolve "HEAD"`);
+        expect(resolved.error).not.toContain("requires a git repository");
+      }
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+});
+
+function commitFilesDecoy(decoy: string): void {
+  writeFileSync(join(decoy, "d.ts"), "export const d = 1;\n");
+  const run = (args: string[]) => {
+    const r = spawnSync("git", args, { cwd: decoy, env: fixtureEnv() });
+    if (r.status !== 0)
+      throw new Error(
+        `git ${args.join(" ")} failed: ${r.stderr.toString().trim()}`,
+      );
+  };
+  run(["add", "."]);
+  run(["commit", "-q", "-m", "decoy", "--no-gpg-sign"]);
+}
