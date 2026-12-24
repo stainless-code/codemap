@@ -1,8 +1,3 @@
-/**
- * TS ↔ mjs resolver parity — catches drift between `src/codemap-invocation.ts`
- * and `scripts/codemap-invocation.mjs`.
- */
-
 import { describe, expect, it, beforeAll, afterAll } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

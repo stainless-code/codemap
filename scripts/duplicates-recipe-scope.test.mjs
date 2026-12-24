@@ -1,10 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
 
-/**
- * Locks scoped duplicate_count semantics (filtered CTE before GROUP BY).
- * Run via `bun run test:scripts`.
- */
 import { $ } from "bun";
 
 import { isolatedMinimalFixture } from "../src/test-helpers/minimal-fixture.ts";

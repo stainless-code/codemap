@@ -3,10 +3,6 @@ import path from "node:path";
 
 const TEMP_TSCONFIG = "tsconfig.lint-staged.json";
 
-/**
- * Generates a temporary tsconfig that extends the real one but only includes
- * staged TypeScript files under `src/`, so tsgo typechecks only what's being committed.
- */
 function typecheckStagedFiles(filenames) {
   const tsFiles = filenames.filter((f) => {
     const rel = path.relative(process.cwd(), f).replace(/\\/g, "/");
@@ -29,7 +25,6 @@ function toPosixRel(file) {
   return path.relative(process.cwd(), file).replace(/\\/g, "/");
 }
 
-/** Staged `src/` source `.ts` / `.tsx` (not `*.test.*`). */
 function isSourceTsFile(file) {
   const rel = toPosixRel(file);
   if (!rel.startsWith("src/")) return false;
@@ -37,16 +32,11 @@ function isSourceTsFile(file) {
   return /\.tsx?$/.test(rel);
 }
 
-/** Co-located pair: `foo.ts` → `foo.test.ts`, `foo.tsx` → `foo.test.tsx`. */
 function pairedTestPath(file) {
   const rel = toPosixRel(file);
   return rel.replace(/\.tsx$/, ".test.tsx").replace(/\.ts$/, ".test.ts");
 }
 
-/**
- * Run paired unit tests when a source file is staged without its test file.
- * Skips pairs already in the staged set (the `*.test.{ts,tsx}` globs run those).
- */
 function relatedTests(filenames) {
   const staged = new Set(filenames.map(toPosixRel));
   const tests = [

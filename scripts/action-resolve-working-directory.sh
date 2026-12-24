@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Resolve Action working-directory under GITHUB_WORKSPACE (mirrors action.yml detect-pm step).
 set -euo pipefail
 GITHUB_WORKSPACE="${1:?GITHUB_WORKSPACE required}"
 WORK_DIR="${2:-}"

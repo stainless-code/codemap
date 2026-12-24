@@ -257,7 +257,6 @@ async function main(): Promise<void> {
       console.log(`  ok ${s.id} (${match.kind})`);
     }
 
-    // preSetup mutations (e.g. clear-coverage) persist — restore global setup.
     if (hadPreSetup && setup.length > 0) {
       runGoldenSetup(setup, fixtureRoot);
     }

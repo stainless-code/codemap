@@ -1,11 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Compares stdout size and line count for `codemap query` (console.table) vs `codemap query --json`
- * against the current project's index (default `.codemap/index.db`). Run from the repo root after indexing:
- *
- *   bun src/index.ts
- *   bun scripts/benchmark-query-output.ts
- */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

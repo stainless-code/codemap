@@ -193,7 +193,6 @@ exit 1
 `,
       { mode: 0o755 },
     );
-    // A CI runner has no git identity to fall back on.
     const home = join(dir, "home");
     mkdirSync(home);
     writeFileSync(join(home, ".gitconfig"), "[user]\n\tuseConfigOnly = true\n");

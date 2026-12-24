@@ -1,14 +1,9 @@
 import { describe, expect, it } from "bun:test";
-/**
- * Guardrail: nothing names a recipe that doesn't exist.
- * Run via `bun run test:scripts` (included in `bun run check`).
- */
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-/** Removing a recipe moves its id to {@link RETIRED}. */
 const CURRENT = [
   "call-path",
   "churn-complexity-hotspots",
@@ -59,7 +54,6 @@ const CURRENT = [
   "worst-covered-exports",
 ];
 
-/** Removed ids, with what to use now. No file may name one. */
 const RETIRED = {
   "add-jsdoc-deprecated": "edit the file",
   "affected-tests": "codemap affected",
@@ -94,7 +88,6 @@ const RETIRED = {
   "unused-type-members": "codemap query on references",
 };
 
-/** How text refers to a recipe by id. */
 const REFERENCES = [
   /(?:--recipe|\bquery -r)[ =]+["']?([a-z][a-z0-9-]*)/g,
   /\brecipe["']?:\s*["'`]([a-z][a-z0-9-]*)["'`]/g,
@@ -159,7 +152,6 @@ describe("recipe names", () => {
         if (old) found.push(`${where} ${old} → ${RETIRED[old]}`);
         for (const reference of REFERENCES) {
           for (const [, id] of line.matchAll(reference)) {
-            // A plain word after a flag is prose, not an id.
             if (
               id.includes("-") &&
               !known.has(id) &&
@@ -185,7 +177,6 @@ describe("recipe names", () => {
       ]
         .flatMap((form) => [...text.matchAll(form)])
         .map(([, id]) => id);
-      // In a table of removed recipes, the second column says what to use.
       for (const [, use] of text.matchAll(/^\| `[^|]*\|([^|]*)\|/gm)) {
         advice.push(
           ...[...use.matchAll(/`([a-z][a-z0-9-]*)/g)].map(([, id]) => id),

@@ -2,23 +2,6 @@
 /**
  * Star-route cache probe (#381): wall time and peak heap for the re-export pass.
  *
- * Two corpora:
- *
- * - `overlap` (default) materialises the corpus from the issue — two leaves
- *   that each export the same 4,000 names, 500 relays that each star both
- *   leaves, and a root that stars every relay. Every name in it is ambiguous,
- *   so the pass emits no chains and the peak isolates the route cache.
- * - `wide` keeps the route memory just above the cache ceiling with wide
- *   reaches and *non*-ambiguous names: leaves export disjoint names, each relay
- *   stars every leaf, and a root stars every relay. Every name has one binding,
- *   so the pass emits a chain per (barrel, name) and both a reworked reach scan
- *   and the retained tables show up in the timing.
- *
- * `wall_ms` is the re-export pass alone. Heap is reported twice and labelled by
- * what was measured: `uncollected_growth_mib` samples `heapUsed` at every walk
- * callback (garbage included), while `live_growth_mib` only samples right after
- * a forced collection, so it is a live-set bound and nothing else.
- *
  * Usage:
  *   bun scripts/star-route-cache-memory.ts [--shape overlap|wide]
  *     [--relays <n>] [--names <n>] [--leaves <n>] [--repeats <n>]
@@ -49,9 +32,7 @@ const OVERLAP_RELAYS = 500;
 const OVERLAP_NAMES = 4_000;
 const OVERLAP_LEAVES = 2;
 /**
- * Wide corpus: non-ambiguous names just past the retention ceiling. Each relay's
- * table is `leaves × names` branch references — wider than one barrel may hold —
- * and the whole graph is `(relays + 1) × leaves × names`.
+ * Wide corpus: non-ambiguous names just past the retention ceiling.
  */
 const WIDE_RELAYS = 4;
 const WIDE_NAMES = 1_000;
@@ -139,8 +120,7 @@ function writeOverlapCorpus(): void {
 /**
  * Wide reaches, unambiguous names: each leaf exports its own names, every relay
  * stars all leaves (so a relay's reach is `leaves + 1` files), and the root
- * stars every relay. Route memory is `(relays + 1) × leaves × names` branch
- * references, which is just past the ceiling, and every name has one binding.
+ * stars every relay.
  */
 function writeWideCorpus(): void {
   for (let leaf = 0; leaf < leaves; leaf++) {
@@ -172,13 +152,9 @@ interface PassResult {
   chains: number;
   steps: number;
   wall_ms: number;
-  /** Peak heap growth over sparse `heapUsed` samples (garbage included). */
   uncollected_growth_mib?: number;
-  /** Sparse samples behind `uncollected_growth_mib`. */
   uncollected_samples?: number;
-  /** Peak heap growth over post-collection samples only. */
   live_growth_mib?: number;
-  /** Post-collection samples behind `live_growth_mib`. */
   live_samples?: number;
   retained_after_pass_mib: number;
   route_cache: StarRouteCacheStats | null;

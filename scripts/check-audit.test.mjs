@@ -48,7 +48,6 @@ describe("check-audit", () => {
     expect(failures.join(" ")).toContain("GHSA-mrhx-c7xc-m3w5");
     expect(failures.join(" ")).toContain("runtime");
     expect(warnings.length).toBe(0);
-    // Also test with plain Set runtime (name only)
     const { failures: f2 } = checkAudit(
       audit,
       allowlist,
@@ -56,6 +55,26 @@ describe("check-audit", () => {
       TODAY,
     );
     expect(f2.join(" ")).toContain("runtime");
+  });
+
+  it("runtime package with unknown version still fails", () => {
+    const audit = {
+      zod: [
+        {
+          url: "https://github.com/advisories/GHSA-mrhx-c7xc-m3w5",
+          severity: "high",
+          vulnerable_versions: "<4.6.6",
+          title: "Zod can exhaust memory",
+        },
+      ],
+    };
+    const { failures } = checkAudit(
+      audit,
+      [allowlistEntry("GHSA-mrhx-c7xc-m3w5", "zod")],
+      { packages: new Set(["zod"]), versions: new Map() },
+      TODAY,
+    );
+    expect(failures.join(" ")).toContain("runtime");
   });
 
   it("expired entry fails", () => {
@@ -98,7 +117,6 @@ describe("check-audit", () => {
     const allowlist = [allowlistEntry("GHSA-qhr7-859c-m2p7")];
     const runtime = new Set([]);
     const { failures, warnings } = checkAudit(audit, allowlist, runtime, TODAY);
-    // The known id matches, so no failure and no warning for it
     expect(failures.length).toBe(0);
     expect(warnings.length).toBe(0);
 
@@ -181,7 +199,6 @@ describe("check-audit", () => {
     expect(satisfies("4.2.3", "*")).toBe(true);
   });
 
-  // Round-1 fail-closed tests (issue #290): each fails on the old script.
   const GHSA = "GHSA-aaaa-bbbb-cccc";
   const allowFor = (pkg) => [
     { id: GHSA, reason: "docs only", expires: "2027-03-02", package: pkg },
@@ -297,6 +314,21 @@ describe("check-audit", () => {
     expect(f2.length).toBeGreaterThan(0);
   });
 
+  it("missing root peer dependency fails closed", () => {
+    const lock = {
+      workspaces: {
+        "": {
+          dependencies: { a: "^1" },
+          peerDependencies: { p: "^1" },
+        },
+      },
+      packages: {
+        a: ["a@1.0.0", "", {}],
+      },
+    };
+    expect(() => computeRuntime(lock)).toThrow();
+  });
+
   it("aliased dependency uses the real package name", () => {
     const lock = lockOf({ ali: "npm:real@1" }, { ali: ["real@1.0.0", "", {}] });
     const r = computeRuntime(lock);
@@ -330,14 +362,12 @@ describe("check-audit", () => {
 
   it("missing required lock entry fails, optional missing does not", () => {
     expect(() => computeRuntime(lockOf({ a: "^1" }, {}))).toThrow();
-    // optional dependency not in lockfile is allowed
     const lock = lockOf(
       { a: "^1" },
       { a: ["a@1.0.0", "", { optionalDependencies: { b: "^1" } }] },
     );
     expect(() => computeRuntime(lock)).not.toThrow();
     expect(computeRuntime(lock).packages.has("b")).toBe(false);
-    // optional peer not installed is allowed
     const lock2 = lockOf(
       { a: "^1" },
       {
@@ -352,7 +382,6 @@ describe("check-audit", () => {
       },
     );
     expect(() => computeRuntime(lock2)).not.toThrow();
-    // non-optional peer not installed fails
     const lock3 = lockOf(
       { a: "^1" },
       {
@@ -454,7 +483,6 @@ describe("check-audit", () => {
       TODAY,
     );
     expect(failures.length).toBe(0);
-    // safe runtime b does not cover vulnerable docs d; but b safe with its own allowlist passes
     const r = computeRuntime(lock);
     const { failures: f2 } = checkAudit(
       { b: [adv("<2.0.0")] },
@@ -462,7 +490,6 @@ describe("check-audit", () => {
       r,
       TODAY,
     );
-    // b@2.5.0 is outside <2.0.0, so no runtime failure; allowlisted advisory passes
     expect(f2.length).toBe(0);
   });
 

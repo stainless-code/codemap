@@ -1,14 +1,3 @@
-/**
- * Executes the composite Action's real `run:` scripts (parsed out of
- * `action.yml`) against a stub `EXEC` that records its argv.
- *
- * Guards two regressions:
- * - inputs must reach scripts through `env:`, never via `${{ ... }}` in script
- *   text (script injection);
- * - values must reach codemap as argv entries — no word-splitting, glob
- *   expansion, or shell evaluation of `params` / `--state-dir` / etc.
- */
-
 import { describe, expect, it, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -37,12 +26,10 @@ const STEPS = ACTION.runs.steps;
 const CI = Bun.YAML.parse(readFileSync(CI_YML, "utf8"));
 const RUN_STEP = STEPS.find((step) => step.name === "Run codemap");
 
-/** The job's invocation of this repo's own Action (`uses: ./`). */
 const SMOKE_STEP = CI.jobs["action-smoke"].steps.find(
   (step) => step.uses === "./",
 );
 
-/** Action input name → env var consumed by the run step. */
 const INPUT_TO_ENV = {
   mode: "MODE",
   recipe: "RECIPE",
@@ -59,8 +46,6 @@ const INPUT_TO_ENV = {
 };
 
 /**
- * Env the run step would see under the `action-smoke` job: action defaults
- * overlaid with the job's `with:` block.
  * @returns {Record<string, string>}
  */
 function smokeEnv() {
@@ -96,7 +81,6 @@ afterAll(() => {
 });
 
 /**
- * Run the `Run codemap` step's script with a stub EXEC.
  * @param {Record<string, string>} env
  * @returns {{ status: number | null; stderr: string; stdout: string; argv: string[]; sideEffects: string[] }}
  */
@@ -110,7 +94,6 @@ function runCodemapStep(env) {
   const execPath = join(dir, "stub-exec");
   writeFileSync(execPath, STUB_EXEC);
   chmodSync(execPath, 0o755);
-  // A file the shell would glob to if globbing were left enabled.
   writeFileSync(join(dir, "glob-target"), "");
 
   const argvOut = join(dir, "argv.bin");
@@ -214,7 +197,6 @@ describe("action.yml `Run codemap` step", () => {
       "--group-by",
       "directory",
     ]);
-    // Nothing was executed and nothing was glob-expanded.
     expect(result.sideEffects).toEqual(["glob-target"]);
   });
 
@@ -278,7 +260,6 @@ describe("action.yml `Run codemap` step", () => {
       MODE: "audit",
       FORMAT: "json",
       BASE_REF: "main",
-      // Stub EXEC is not a codemap CLI; forcing a missing stub fails the run.
       EXEC: join(workRoot, "missing-exec"),
       FAIL_ON: "any",
     });
@@ -287,7 +268,6 @@ describe("action.yml `Run codemap` step", () => {
   });
 
   it("fails when the CLI fails under the action-smoke job settings", () => {
-    // `fail-on: never` made the smoke job green even when codemap exited
     // non-zero; derive the settings from ci.yml so that regression fails here.
     const result = runCodemapStep({
       ...smokeEnv(),

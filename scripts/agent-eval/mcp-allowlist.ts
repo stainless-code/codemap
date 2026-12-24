@@ -5,7 +5,6 @@ import {
 import type { McpToolName } from "../../src/application/mcp-tool-allowlist";
 import type { GoldenScenario } from "../query-golden/schema";
 
-/** Minimal MCP tools for live eval arms (benchmark § Agent eval harness). */
 export const LIVE_EVAL_MCP_TOOLS = ["query", "query_recipe"] as const;
 
 export type LiveEvalMcpTool = (typeof LIVE_EVAL_MCP_TOOLS)[number];
@@ -14,7 +13,6 @@ export function defaultLiveEvalMcpToolsEnv(): string {
   return LIVE_EVAL_MCP_TOOLS.join(",");
 }
 
-/** Apply eval subset when CODEMAP_MCP_TOOLS is unset or blank. */
 export function ensureLiveEvalMcpToolsEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): void {

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-/** Keep in sync with `src/codemap-invocation.ts`. */
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -37,7 +36,6 @@ const LOCKFILES = [
 ];
 
 /**
- * MCP JSON: `bunx`, not `bun` + `x`.
  * @param {string} command
  * @param {string[]} args
  * @returns {{ command: string; args: string[] }}
@@ -176,7 +174,6 @@ function readProjectPin(pinPath) {
   return pin;
 }
 
-/** `package-manager-detector` reports Berry as `{ agent: "yarn", version: "berry" }`. */
 /** @param {{ agent?: string; version?: string } | null | undefined} detected @returns {string} */
 function normalizeDetectedAgent(detected) {
   const agent = detected?.agent ?? "npm";
@@ -295,7 +292,7 @@ export function buildCodemapMcpSpawn(invocation, includeWorkspaceRoot) {
   };
 }
 
-/** Action `GITHUB_OUTPUT`. @param {CodemapInvocationPrefix} invocation @returns {string} */
+/** @param {CodemapInvocationPrefix} invocation @returns {string} */
 export function formatCodemapExec(invocation) {
   return [invocation.command, ...invocation.args].join(" ");
 }

@@ -10,12 +10,6 @@ import { closeDb, openDb, replaceFileChurn } from "../../src/db";
 import type { FileChurnRow } from "../../src/db";
 import type { GoldenSetupStep } from "./schema";
 
-/**
- * Run one-time setup steps after the corpus is indexed and before the first
- * scenario. Today: `ingest-coverage` (Istanbul / LCOV — auto-detected by
- * extension, mirrors the CLI verb). Extend the dispatch as more one-shot
- * ingest verbs land.
- */
 export function runGoldenSetup(
   steps: GoldenSetupStep[],
   fixtureRoot: string,

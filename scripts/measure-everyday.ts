@@ -8,17 +8,12 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { failureReason, highest, watchMemory } from "./measure-process";
 import type { Cost } from "./measure-process";
 
-/** Answers for the pinned commit that were found without codemap. */
 export interface KnownAnswers {
-  /** A function or class with one definition, in `file` at `line`. */
   symbol: string;
   file: string;
   line: number;
-  /** One of the most imported files, and how many files import it. */
   imported: { file: string; by: number };
-  /** Folder whose files are edited. */
   edits: string;
-  /** Fetch the whole Git history for these jobs. */
   full_history?: boolean;
 }
 
@@ -64,10 +59,6 @@ function rowsOf(answer: unknown): Record<string, unknown>[] {
   return Array.isArray(rows) ? rows : [];
 }
 
-/**
- * Runs the everyday jobs once, in the order of a working day, on a clean clone.
- * Stops at the first job that fails or answers wrong.
- */
 export function everydayJobs(options: {
   entry: string;
   folder: string;

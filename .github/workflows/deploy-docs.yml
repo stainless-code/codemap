@@ -64,7 +64,6 @@ jobs:
           fi
 
       - name: Setup Bun
-        # Same gate as upload: no release, no work (still green).
         if: steps.gate.outputs.release != 'false'
         uses: ./.github/actions/setup
 
@@ -101,7 +100,6 @@ jobs:
 
       # FTP account root is already /codemap — server-dir ./ is correct (not ./codemap/).
       - name: Upload to /codemap via FTP
-        # Gate runs on workflow_run only; skipped (empty) elsewhere, so upload proceeds.
         if: steps.gate.outputs.release != 'false'
         uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
         with:

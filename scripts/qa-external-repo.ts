@@ -85,7 +85,6 @@ async function main(): Promise<void> {
 
   let failed = 0;
 
-  // --- Files: paths in DB exist on disk ---
   const fileRows = cm.query("SELECT path FROM files ORDER BY path") as {
     path: string;
   }[];
@@ -107,7 +106,6 @@ async function main(): Promise<void> {
     `  Files on disk: checked ${checked}/${totalFiles} sampled paths (step ${step}) — ${failed === 0 ? "ok" : `${failed} missing`}`,
   );
 
-  // --- Symbols: declaration line contains the symbol name ---
   const symRows = cm.query(
     `SELECT name, file_path, line_start FROM symbols
      WHERE line_start IS NOT NULL AND length(name) >= 2
@@ -158,7 +156,6 @@ async function main(): Promise<void> {
     `  Symbol lines: checked ${symChecked} rows — ${failed === 0 ? "ok" : "see errors above"}`,
   );
 
-  // --- Informative samples (manual cross-check with chat / Read tool) ---
   console.log(
     "\n  --- Sample queries (compare with repo by hand or agent) ---\n",
   );

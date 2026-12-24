@@ -32,31 +32,21 @@ export type AgentEvalMode = "probe" | "live";
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(EVAL_DIR, "../..");
 
-/** Per-arm metrics for one probe run (MCP-on query or MCP-off glob/read/grep). */
 export interface ArmRunMetrics {
-  /** Elapsed wall time for the arm, in milliseconds. */
   wallMs: number;
-  /** Ordered tool names invoked (e.g. `["query"]` or `["glob","read","grep"]`). */
   toolSequence: string[];
-  /** Length of `toolSequence`. */
   toolCallCount: number;
-  /** Rows or grep hits returned (non-empty ⇒ `success`). */
   resultCount: number;
-  /** Estimated tokens: `(prompt + payload) chars / 4`, rounded up. */
   estTokens: number;
-  /** True when `resultCount > 0`. */
   success: boolean;
-  /** Live MCP handler error when `success` is false and the handler returned `ok: false`. */
   error?: string;
 }
 
-/** One probe scenario: both arms plus deltas (`mcpOff − mcpOn`). */
 export interface ScenarioComparison {
   id: string;
   prompt: string;
   mcpOn: ArmRunMetrics;
   mcpOff: ArmRunMetrics;
-  /** Both arms returned at least one row. */
   scenarioSuccess: boolean;
   delta: {
     toolCallCount: number;
@@ -65,20 +55,13 @@ export interface ScenarioComparison {
   };
 }
 
-/** Full comparison report written to local JSON (dev/CI only). */
 export interface AgentEvalComparison {
-  /** ISO-8601 timestamp when the report was generated. */
   generatedAt: string;
-  /** `probe` = queryRows; `live` = transport-agnostic MCP handlers. */
   mode: AgentEvalMode;
-  /** Eval allowlist subset when `mode` is `live` (not full MCP server registration). */
   mcpTools?: readonly string[];
-  /** Indexed corpus root passed to `--fixture-root`. */
   fixtureRoot: string;
-  /** Repeat count per probe (`--runs` / `AGENT_EVAL_RUNS`). */
   runs: number;
   scenarios: ScenarioComparison[];
-  /** Per-arm sums across scenarios (`successCount` counts `scenarioSuccess`). */
   summary: {
     mcpOnTotalToolCalls: number;
     mcpOffTotalToolCalls: number;

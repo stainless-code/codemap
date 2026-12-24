@@ -1,7 +1,6 @@
 import type { ToolResult } from "../../src/application/tool-handlers";
 import { jsonCharLength } from "./metrics";
 
-/** Row count from a query / query_recipe JSON envelope. */
 export function resultCountFromToolPayload(payload: unknown): number {
   if (Array.isArray(payload)) return payload.length;
   if (payload !== null && typeof payload === "object") {

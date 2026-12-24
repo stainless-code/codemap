@@ -1,8 +1,3 @@
-/**
- * Tests `scripts/action-resolve-working-directory.sh` — same logic as action.yml
- * detect-pm WORKING_DIRECTORY resolution.
- */
-
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync } from "node:fs";

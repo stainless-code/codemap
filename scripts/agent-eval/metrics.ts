@@ -1,4 +1,3 @@
-/** Chars / 4 token estimate (benchmark § Agent eval harness). */
 export function estimateTokens(chars: number): number {
   return Math.ceil(chars / 4);
 }

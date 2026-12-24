@@ -1,8 +1,4 @@
 import { describe, expect, it } from "bun:test";
-/**
- * Guardrail: golden scenarios stay aligned with bundled recipes and substrate tables.
- * Run via `bun run test:scripts` (included in `bun run check`).
- */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,7 +8,6 @@ const SCENARIOS_PATH = join(REPO_ROOT, "fixtures/golden/scenarios.json");
 const RECIPES_DIR = join(REPO_ROOT, "templates/recipes");
 const GOLDEN_DIR = join(REPO_ROOT, "fixtures/golden/minimal");
 
-/** Tables that must have a dedicated SQL pin-down scenario (not recipe-only). */
 const SUBSTRATE_SCENARIO_BY_TABLE = {
   parse_errors: "index-table-stats",
   file_metrics: "file-metrics-complexity-fixture",

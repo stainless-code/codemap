@@ -29,7 +29,6 @@ if (!Number.isInteger(RUNS) || RUNS < 1) {
   console.error(`CODEMAP_PERF_RUNS must be a positive integer (got ${RUNS})`);
   process.exit(2);
 }
-// 25% threshold + 10ms noise floor gate real regressions, not jitter; docs/benchmark.md § Perf baseline.
 const LIMITS = {
   regressionPct: setting("CODEMAP_PERF_REGRESSION_PCT", 25),
   noiseFloorMs: setting("CODEMAP_PERF_NOISE_FLOOR_MS", 10),

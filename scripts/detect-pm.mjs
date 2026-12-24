@@ -1,17 +1,7 @@
 #!/usr/bin/env node
 /**
- * Action pre-step. Resolves package manager + codemap CLI invocation;
+ * Resolves package manager + codemap CLI invocation;
  * writes to `$GITHUB_OUTPUT` (`::set-output` deprecated 2022-10).
- *
- * Env contract:
- *   PACKAGE_MANAGER     Override autodetect (npm|pnpm|yarn|yarn@berry|bun).
- *   VERSION             Pin codemap CLI version; empty → project pin → project-installed → package.json version → dlx-latest.
- *   WORKING_DIRECTORY   Lockfile + package.json + pin walk root (default cwd).
- *   STATE_DIR           State directory override used to locate the project version pin.
- *
- * Outputs: `agent` / `exec` (shell-ready) / `install_method` (debug breadcrumb).
- *
- * Q2 + Q3 of docs/plans/github-marketplace-action.md.
  */
 
 import { appendFileSync } from "node:fs";

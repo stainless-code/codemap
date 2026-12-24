@@ -128,7 +128,6 @@ function pathMentionsSymbol(path: string, symbols: string[]): boolean {
   return symbols.some((s) => s.length >= 2 && path.includes(s));
 }
 
-/** Paths to request on the second `bun pm diff` (patches only). */
 export function selectPatchPaths(
   files: BunPmDiffFile[],
   importedSymbols: string[] = [],
@@ -265,7 +264,6 @@ export function classifyNote(
   ) {
     return "security";
   }
-  // New `fs`/`net` imports are called out in notes; bare "fs" in a dep name is not.
   if (/\b(fs|net|http)\b/.test(note) && /import/i.test(note)) return "security";
   if (/breaking/i.test(note)) return "breaking";
   if (/(engine|peer|dependenc)/i.test(note)) return "peerEngine";

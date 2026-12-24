@@ -6,7 +6,6 @@ branding:
   color: "blue"
 
 inputs:
-  # WHERE TO RUN
   working-directory:
     description: "Subdirectory to run codemap in (for monorepos). Defaults to the repository root."
     required: false
@@ -24,7 +23,6 @@ inputs:
     required: false
     default: ""
 
-  # WHAT TO RUN — high-level (mutually exclusive; precedence: command > mode > defaults)
   mode:
     description: "Run shape: 'audit' | 'gate' | 'recipe' | 'aggregate' | 'command'. Default: 'audit' on pull_request events. Default audit skips on other events without a base. 'aggregate' is reserved and currently rejected."
     required: false
@@ -62,7 +60,6 @@ inputs:
     required: false
     default: ""
 
-  # WHAT TO DO WITH OUTPUT
   format:
     description: "Output format: 'sarif' | 'json' | 'annotations' | 'mermaid' | 'diff' (per-mode availability varies; audit supports text/json/sarif). Default: 'sarif' (SARIF 2.1.0 → Code Scanning)."
     required: false
@@ -210,8 +207,6 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         EXEC: ${{ steps.detect-pm.outputs.exec }}
-        # The Action already chose the version (input, pin, or local); tell
-        # the started launcher not to re-read the pin and switch/download again.
         CODEMAP_PIN_RESOLVED: "1"
         MODE: ${{ inputs.mode }}
         RECIPE: ${{ inputs.recipe }}
@@ -231,8 +226,6 @@ runs:
       run: |
         set +e
 
-        # Build argv as a bash array: every value stays literal (spaces, globs,
-        # `$(...)`) and is never word-split, glob-expanded, or shell-evaluated.
         read -ra EXEC_CMD <<< "$EXEC"
         if [ "${#EXEC_CMD[@]}" -eq 0 ]; then
           echo "::error::codemap action: resolved codemap invocation is empty."
@@ -243,8 +236,6 @@ runs:
         [ -n "$STATE_DIR" ] && ARGS+=(--state-dir "$STATE_DIR")
 
         if [ -n "$COMMAND" ]; then
-          # Escape hatch: raw CLI args, whitespace-split like before. Not run
-          # through a shell — no quoting, substitution, or glob expansion.
           COMMAND_ONELINE="${COMMAND//$'\n'/ }"
           read -ra COMMAND_ARGS <<< "$COMMAND_ONELINE"
           ARGS+=("${COMMAND_ARGS[@]}")
@@ -274,7 +265,6 @@ runs:
             exit 1
           fi
 
-          # Gate queries the head index and builds its own base snapshot as needed.
           "${EXEC_CMD[@]}" "${ARGS[@]}" || exit "$?"
           ARGS+=(gate --base "$BASE_SHA" --format sarif)
         elif [ "$MODE" = "recipe" ]; then
@@ -317,8 +307,6 @@ runs:
 
         echo "exit_code=$EXIT" >> "$GITHUB_OUTPUT"
 
-        # `fail-on` policy. v1.0 supports 'any' (default) and 'never'. Other
-        # values fall back to passing the underlying exit code through.
         case "$FAIL_ON" in
           never) exit 0 ;;
           any | *) exit "$EXIT" ;;
@@ -342,9 +330,6 @@ runs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         GH_TOKEN: ${{ inputs.token != '' && inputs.token || github.token }}
       run: |
-        # Render the markdown body via `codemap pr-comment`, then post via
-        # `gh pr comment`. The same binary that produced the SARIF / JSON
-        # output renders the comment — keeps the version stream coherent.
         read -ra EXEC_CMD <<< "$EXEC"
         BODY=$("${EXEC_CMD[@]}" pr-comment "$OUTPUT_PATH" 2>/dev/null) || {
           echo "::warning::codemap action: pr-comment renderer failed; skipping PR comment."
