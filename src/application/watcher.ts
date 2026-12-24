@@ -10,7 +10,7 @@ import type { CodemapDatabase } from "../db";
 import { chokidar } from "../lazy-packages";
 import { getCodemapConfig, getProjectRoot, getStateDir } from "../runtime";
 import { createBusyPaths } from "./busy-paths";
-import { findOuterIgnoreFiles, includeExtensionMatcher } from "./git-tree";
+import { findOuterIgnoreFiles, includeMatcher } from "./git-tree";
 import { hasIndexTables } from "./index-coverage";
 import { keepIncludedFiles } from "./index-engine";
 import { hasUsableIndex } from "./index-guard";
@@ -28,7 +28,18 @@ import {
 } from "./server-indexing";
 import { STATE_DIR_DEFAULT } from "./state-dir";
 
-const matchesDefaultInclude = includeExtensionMatcher(DEFAULT_INCLUDE_PATTERNS);
+function includeMatcherForAnyFolder(
+  include: readonly string[],
+): (path: string) => boolean {
+  const names = include
+    .filter((pattern) => !pattern.startsWith("!"))
+    .map((pattern) => `**/${posix.basename(pattern)}`);
+  return includeMatcher(names) ?? (() => true);
+}
+
+const matchesDefaultInclude = includeMatcherForAnyFolder(
+  DEFAULT_INCLUDE_PATTERNS,
+);
 
 export const DEFAULT_RECIPES_WATCH_PREFIX = `${STATE_DIR_DEFAULT}/recipes/`;
 
@@ -385,7 +396,7 @@ export function runWatchLoop(opts: WatchLoopOpts): {
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const recipesPrefix = opts.recipesWatchPrefix ?? DEFAULT_RECIPES_WATCH_PREFIX;
   const isIgnored = createWatchIgnore(opts.excludeDirNames, recipesPrefix);
-  const mayBeIncluded = includeExtensionMatcher(
+  const mayBeIncluded = includeMatcherForAnyFolder(
     opts.include ?? DEFAULT_INCLUDE_PATTERNS,
   );
 

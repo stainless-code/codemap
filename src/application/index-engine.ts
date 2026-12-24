@@ -124,11 +124,7 @@ import { appendIndexError } from "./error-log";
 import { persistFileBarrelFlags } from "./file-graph-flags";
 import { planReplacement } from "./file-surface";
 import type { FileReplacement } from "./file-surface";
-import {
-  GIT_PATH_BUFFER_BYTES,
-  extensionMatcher,
-  readGitTree,
-} from "./git-tree";
+import { GIT_PATH_BUFFER_BYTES, includeMatcher, readGitTree } from "./git-tree";
 import type { GitTree } from "./git-tree";
 import {
   persistTypeHeritageResolution,
@@ -309,11 +305,13 @@ export function collectFiles({
   config,
   fromArchive,
   bundled,
+  treeFiles,
 }: Pick<IndexContext, "config" | "fromArchive"> & {
   bundled?: string[];
+  treeFiles?: ReadonlySet<string>;
 }): string[] {
   const { root, include, excludeDirNames } = config;
-  const gitFiles = fromArchive ? undefined : listGitFiles(root);
+  const gitFiles = fromArchive ? undefined : (treeFiles ?? listGitFiles(root));
   // Route excludeDirNames into the glob layer as `**/<name>/**` ignores —
   // tinyglobby prunes those subtrees up-front instead of walking + post-
   // filtering.
@@ -357,7 +355,7 @@ export function keepIncludedFiles(
   paths: readonly string[],
 ): string[] {
   const { root, include } = config;
-  const isIncluded = extensionMatcher(include);
+  const isIncluded = includeMatcher(include);
   if (isIncluded !== undefined) {
     return keepGitFiles(
       root,
@@ -471,12 +469,12 @@ function spellGitFiles(
     }
     return result;
   };
-  const isIncluded = extensionMatcher(include) ?? (() => true);
+  const isIncluded = includeMatcher(include, true) ?? (() => true);
   const result = new Set<string>();
   for (const path of files) {
     const keep = indexed.has(path)
       ? isUnchanged(folderOf(path))
-      : !isIncluded(path.toLowerCase());
+      : !isIncluded(path);
     result.add(keep ? path : spell(path));
   }
   return result;
@@ -494,11 +492,13 @@ function findNewFiles(
 ): string[] {
   const { root, include, excludeDirNames } = config;
   const safeDirs = new Set<string>();
-  const isIncluded = extensionMatcher(include);
+  const isIncluded = includeMatcher(include);
   if (isIncluded === undefined) {
-    return collectFiles({ config, bundled: leftOut }).filter(
-      (path) => !indexed.has(path),
-    );
+    return collectFiles({
+      config,
+      bundled: leftOut,
+      treeFiles: tree.files,
+    }).filter((path) => !indexed.has(path));
   }
   return [...tree.files].filter((path) => {
     const isNew =
@@ -628,17 +628,13 @@ export function getChangedFiles(
       tree = { ...tree, files, unwatched: tree.unwatched?.map(spell) };
       diffFiles = diffFiles.map(spell);
     }
-    const defaultIncludes = isDefaultInclude(resolved.include);
-    const isIncluded = extensionMatcher(resolved.include);
+    const isIncluded = includeMatcher(resolved.include);
     const candidates =
       snapshotPaths ??
       new Set(
         diffFiles.filter((path) => {
           if (isPathExcluded(path, excludeDirNames)) return false;
-          return (
-            indexed.has(path) ||
-            (defaultIncludes && isIncluded?.(path) === true)
-          );
+          return indexed.has(path) || isIncluded?.(path) === true;
         }),
       );
 
