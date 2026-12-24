@@ -1,3 +1,4 @@
+import { packLargestTables } from "./packed-rows";
 import { parseWorkerInput } from "./parse-worker-core";
 import type { WorkerInput } from "./parse-worker-core";
 
@@ -10,5 +11,7 @@ export type {
 declare var self: Worker;
 
 self.onmessage = (event: MessageEvent<WorkerInput>) => {
-  self.postMessage(parseWorkerInput(event.data));
+  const output = parseWorkerInput(event.data);
+  packLargestTables(output.results);
+  self.postMessage(output);
 };

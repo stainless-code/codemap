@@ -14,7 +14,7 @@ import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
-import { closeDb, openDb } from "../db";
+import { closeDb, createIndexes, openDb } from "../db";
 import type { CodemapDatabase } from "../db";
 import { configureResolver } from "../resolver";
 import {
@@ -159,8 +159,26 @@ describe("a full rebuild in batches", () => {
     }
   }, 60_000);
 
-  it("never holds more than two batches", async () => {
-    for (let i = 0; i < 30; i++)
+  it("leaves no index out", async () => {
+    write("src/a.ts", "export const a = 1;\n");
+    init();
+    const db = openDb();
+    const indexes = () =>
+      db
+        .query("SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY 1")
+        .all();
+    try {
+      await rebuild(db, 1000);
+      const rebuilt = indexes();
+      createIndexes(db);
+      expect(rebuilt).toEqual(indexes());
+    } finally {
+      closeDb(db);
+    }
+  });
+
+  it("never holds more than three batches", async () => {
+    for (let i = 0; i < 50; i++)
       write(`src/f${i}.ts`, `export const n = ${i};\n`);
     init();
     const stderr = spyOn(console, "error").mockImplementation(() => {});
@@ -178,7 +196,7 @@ describe("a full rebuild in batches", () => {
     );
     try {
       await rebuild(db, 10);
-      expect(inserted).toEqual([0, 0, 10]);
+      expect(inserted).toEqual([0, 0, 0, 10, 20]);
     } finally {
       parse.mockRestore();
       closeDb(db);

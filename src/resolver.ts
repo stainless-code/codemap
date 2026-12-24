@@ -4,6 +4,7 @@ import type { ResolverFactory } from "oxc-resolver";
 
 import { NEAREST_TSCONFIG } from "./constants";
 import type { ImportKind, ImportRow, DependencyRow } from "./db";
+import { DiskAnswers } from "./disk-answers";
 import { createDiskSpelling } from "./disk-spelling";
 import type { DiskSpelling } from "./disk-spelling";
 import { oxcResolver } from "./lazy-packages";
@@ -130,6 +131,7 @@ const unconfiguredModuleResolver: ModuleResolver = {
   createLocalModuleResolver: unconfiguredResolver,
   refreshModuleResolution: () => {},
   syncResolverInputs: () => {},
+  keepAnswers: () => () => {},
 };
 
 export function getRuntimeModuleResolver(): ModuleResolver {
@@ -208,13 +210,20 @@ export function createModuleResolver(
   let ownPackages: OwnPackages | undefined;
   const tsconfigReader = (): TsconfigReader =>
     (tsconfigs ??= createTsconfigReader(tsconfigPath));
-  const { isBuilt, sourceOf } = createSourceFinder(root, tsconfigReader);
+  const answers = new DiskAnswers();
+  const { isBuilt, sourceOf } = createSourceFinder(
+    root,
+    tsconfigReader,
+    answers,
+  );
+  /** Goes up when an own package that was a link is a copy now, or not there. */
+  let installChanges = 0;
 
   function ownPackageOf(file: string, source: string): OwnPackage | undefined {
     if (!isPackageSpecifier(source)) return undefined;
     const path = projectRelativePathFromResolved(root, file);
     if (path === null) return undefined;
-    ownPackages ??= createOwnPackages(root);
+    ownPackages ??= createOwnPackages(root, answers, () => installChanges++);
     return ownPackages.packageOfImport(path, source);
   }
 
@@ -230,6 +239,7 @@ export function createModuleResolver(
   /** A lookup with its own caches; `modules` replaces `node_modules`. */
   function createLookup(modules?: string[]) {
     const factories = new Map<string, ResolverFactory>();
+    let knownInstallChanges = installChanges;
 
     function find(
       { file, importKind, conditions, onlyDeclarations }: Query,
@@ -358,6 +368,12 @@ export function createModuleResolver(
       if (isStylesheet(file)) {
         return isCssFileSpecifier(source) ? findInProject(query, source) : null;
       }
+      const ownPackage = ownPackageOf(file, source);
+      if (knownInstallChanges !== installChanges) {
+        knownInstallChanges = installChanges;
+        // They remember where the links lead.
+        factories.clear();
+      }
       const conditions = /^\.\.?(?:\/|$)/.test(source)
         ? []
         : tsconfigReader().conditionsFor(file);
@@ -367,7 +383,6 @@ export function createModuleResolver(
           : null) ??
         // A package can name a source for a condition and not contain it.
         findInProject(query, source);
-      const ownPackage = ownPackageOf(file, source);
       return (
         (ownPackage === undefined
           ? found
@@ -432,6 +447,7 @@ export function createModuleResolver(
     diskSpelling = undefined;
     tsconfigs = undefined;
     ownPackages = undefined;
+    answers.refresh();
     lookup = createLookup();
   }
 
@@ -451,6 +467,15 @@ export function createModuleResolver(
     if (inputsFingerprint === fingerprint) return;
     inputsFingerprint = fingerprint;
     refreshModuleResolution();
+  }
+
+  /**
+   * Keeps what an index run finds on disk about own packages, until the
+   * returned function is called. The queries of a server resolve between runs.
+   */
+  function keepAnswers(): () => void {
+    answers.keep();
+    return () => answers.forget();
   }
 
   /**
@@ -482,6 +507,7 @@ export function createModuleResolver(
     conditionsFor,
     refreshModuleResolution,
     syncResolverInputs,
+    keepAnswers,
     createLocalModuleResolver,
   };
 }

@@ -19,7 +19,8 @@ import {
   closeDb,
   createSchema,
   createTables,
-  createIndexes,
+  createBaseIndexes,
+  createResolutionIndexes,
   dropAll,
   getMeta,
   setMeta,
@@ -38,6 +39,8 @@ import {
   insertImportsWithSpecifiers,
   insertScopes,
   insertReferences,
+  insertPackedCalls,
+  insertPackedReferences,
   insertFileMetrics,
   insertFunctionParams,
   insertRuntimeMarkers,
@@ -78,6 +81,7 @@ import { globSync } from "../glob-sync";
 import { hashContent } from "../hash";
 import { PackageLoadError } from "../lazy-packages";
 import { createOwnPackages, packageNameOfSpecifier } from "../own-packages";
+import type { PackedFile } from "../packed-rows";
 import type { ParsedFile } from "../parse-worker";
 import {
   canonicalFsPath,
@@ -992,7 +996,13 @@ function resolveIndexedReExport(
 const PROGRESS_EVERY_FILES = 250;
 
 /** Files a full rebuild parses and inserts before it frees them. */
-const REBUILD_BATCH_FILES = 1000;
+const REBUILD_BATCH_FILES = 100;
+
+/**
+ * Batches that wait for the workers or for their turn to be inserted. With one,
+ * the workers stand still whenever an insert takes longer than the parsing.
+ */
+const MAX_PARSING_BATCHES = 2;
 
 /**
  * Edges are written before every file has been read, so an importer can point at
@@ -1014,7 +1024,7 @@ function dropEdgesToMissingFiles(db: CodemapDatabase): void {
  */
 function insertParsedResults(
   db: CodemapDatabase,
-  results: ParsedFile[],
+  results: PackedFile[],
   indexedPaths: Set<string>,
   { config: { root, stateDir, clones }, resolver }: IndexContext,
   progress = { done: 0, total: results.length },
@@ -1146,6 +1156,9 @@ function insertParsedResults(
         }
         if (parsed.scopes?.length) insertScopes(db, parsed.scopes);
         if (parsed.references?.length) insertReferences(db, parsed.references);
+        if (parsed.packedReferences) {
+          insertPackedReferences(db, parsed.relPath, parsed.packedReferences);
+        }
         if (parsed.fileMetrics) insertFileMetrics(db, [parsed.fileMetrics]);
         if (parsed.functionParams?.length)
           insertFunctionParams(db, parsed.functionParams);
@@ -1184,14 +1197,16 @@ function insertParsedResults(
         if (parsed.typeHeritage?.length) {
           insertTypeHeritage(db, parsed.typeHeritage);
         }
-        if (parsed.calls?.length) {
-          insertCalls(
-            db,
-            parsed.calls,
+        const { calls = [], packedCalls } = parsed;
+        if (calls.length > 0 || packedCalls?.values.length) {
+          const symbolIds =
             typeof stored === "number"
               ? firstSymbolIdAfter(db, stored)
-              : stored.ids,
-          );
+              : stored.ids;
+          insertCalls(db, calls, symbolIds);
+          if (packedCalls) {
+            insertPackedCalls(db, parsed.relPath, packedCalls, symbolIds);
+          }
         }
         const dynamicRows = persistDynamicImports(
           db,
@@ -1382,15 +1397,20 @@ export async function indexFiles(
     const unreadable: UnreadableFile[] = [];
     reportIndexProgress(config.stateDir, { done: 0, total });
     try {
-      // The workers parse the next batch while this one is inserted, so at most
-      // two batches are in memory.
-      let parsing = parseBatch(0);
+      // The workers parse the next batches while this one is inserted.
+      const parsing: Promise<PackedFile[]>[] = [];
+      let nextStart = 0;
+      const parseAhead = () => {
+        while (parsing.length < MAX_PARSING_BATCHES && nextStart < total) {
+          parsing.push(parseBatch(nextStart));
+          nextStart += batchFiles;
+        }
+      };
+      parseAhead();
       for (let start = 0; start < total; start += batchFiles) {
         phases?.enter("parse");
-        const results = await parsing;
-        if (start + batchFiles < total) {
-          parsing = parseBatch(start + batchFiles);
-        }
+        const results = await parsing.shift()!;
+        parseAhead();
         phases?.enter("other");
         results.sort((a, b) =>
           a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0,
@@ -1622,7 +1642,7 @@ export async function indexFiles(
 
   if (fullRebuild) {
     phases?.enter("index_create");
-    createIndexes(db);
+    createBaseIndexes(db);
     phases?.enter("other");
     // The caller keeps PRAGMAs OFF through the bindings / cycles / re-exports
     // phase below — those steps insert another N rows per ref (~243k on a
@@ -1687,6 +1707,12 @@ export async function indexFiles(
       callScopePaths,
       config.synthesis.heuristicCalls,
     );
+  }
+
+  if (fullRebuild) {
+    phases?.enter("index_create");
+    createResolutionIndexes(db);
+    phases?.enter("other");
   }
 
   // Derived clone pass — recomputed from the token-stream cache on every run

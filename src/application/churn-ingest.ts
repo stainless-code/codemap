@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
@@ -119,6 +119,8 @@ export interface ChurnRefreshOptions {
    * Only with it can a refresh leave out what no new commit touched.
    */
   changedPaths?: string[];
+  /** What {@link readChurnHistoryAhead} read for this refresh. */
+  history?: ChurnHistory | undefined;
 }
 
 export interface ChurnIngestResult {
@@ -255,14 +257,20 @@ function countFileChurn(db: CodemapDatabase): number {
   );
 }
 
-function resolveGitHead(projectRoot: string): string | null {
-  const r = spawnSync("git", ["rev-parse", "HEAD"], {
+const resolveGitHead = (projectRoot: string): string | null =>
+  revParse(projectRoot, "HEAD");
+
+const resolveCommit = (projectRoot: string, ref: string): string | null =>
+  revParse(projectRoot, "--verify", "--end-of-options", `${ref}^{commit}`);
+
+function revParse(projectRoot: string, ...args: string[]): string | null {
+  const r = spawnSync("git", ["rev-parse", ...args], {
     cwd: projectRoot,
     env: gitSpawnEnv(),
   });
   if (r.status !== 0) return null;
-  const head = r.stdout.toString().trim();
-  return head.length > 0 ? head : null;
+  const commit = r.stdout.toString().trim();
+  return commit.length > 0 ? commit : null;
 }
 
 export function churnConfigFingerprint(
@@ -338,17 +346,16 @@ const MAX_SCOPED_LOG_PATHS = 500;
 const MAX_CHURN_AGE_MS = 7 * 86_400_000;
 
 /**
- * `git log --numstat` over the project pathspec (or `scopePaths`), limited to
- * `<since>..HEAD` when `since` is set. With many `scopePaths` it also returns
+ * `git log --numstat` over the project pathspec (or `scopePaths`). With many `scopePaths` it also returns
  * other files.
  */
 function runGitNumstatLog(
   gitRootRaw: string,
   projectPrefix: string,
-  since: string | null,
+  range: string,
   scopePaths?: string[],
   ignoresCase = false,
-): { ok: true; stdout: string } | { ok: false; stderr: string } {
+): GitLog {
   const pathspecs =
     scopePaths === undefined || scopePaths.length > MAX_SCOPED_LOG_PATHS
       ? [projectPathspec(projectPrefix)]
@@ -363,49 +370,119 @@ function runGitNumstatLog(
           ]);
           return [...forms].map((form) => `:(icase,literal)${form}`);
         });
-  return runGitLog(gitRootRaw, pathspecs, [
-    "--numstat",
-    "--format=COMMIT %H %ct",
-    since ? `${since}..HEAD` : "HEAD",
-  ]);
+  return runGitLog(gitRootRaw, pathspecs, numstatArgs(range));
+}
+
+function numstatArgs(range: string): string[] {
+  return ["--numstat", "--format=COMMIT %H %ct", range];
+}
+
+function churnRange(since: string | null, head: string): string {
+  return since ? `${since}..${head}` : head;
 }
 
 function projectPathspec(projectPrefix: string): string {
   return projectPrefix === "" ? "." : `:(literal)${projectPrefix}`;
 }
 
-function runGitLog(
-  cwd: string,
-  pathspecs: string[],
-  args: string[],
-): { ok: true; stdout: string } | { ok: false; stderr: string } {
-  const log = spawnSync(
-    "git",
-    [
-      "-c",
-      "core.quotepath=off",
-      "log",
-      // A log of a few paths can't tell a rename from a new file. All logs have
-      // to count it the same way.
-      "--no-renames",
-      // Without it Git skips the side of a merge that ended with the same files.
-      "--full-history",
-      ...args,
-      // Windows allows 32,767 characters in a command.
-      "--stdin",
-    ],
-    {
-      cwd,
-      env: gitSpawnEnv(),
-      encoding: "utf-8",
-      input: ["--", ...pathspecs, ""].join("\n"),
-      maxBuffer: 64 * 1024 * 1024,
-    },
-  );
+function gitLogArgs(args: string[]): string[] {
+  return [
+    "-c",
+    "core.quotepath=off",
+    "log",
+    // A log of a few paths can't tell a rename from a new file. All logs have
+    // to count it the same way.
+    "--no-renames",
+    // Without it Git skips the side of a merge that ended with the same files.
+    "--full-history",
+    ...args,
+    // Windows allows 32,767 characters in a command.
+    "--stdin",
+  ];
+}
+
+function gitLogInput(pathspecs: string[]): string {
+  return ["--", ...pathspecs, ""].join("\n");
+}
+
+const MAX_LOG_BYTES = 64 * 1024 * 1024;
+
+type GitLog = { ok: true; stdout: string } | { ok: false; stderr: string };
+
+function runGitLog(cwd: string, pathspecs: string[], args: string[]): GitLog {
+  const log = spawnSync("git", gitLogArgs(args), {
+    cwd,
+    env: gitSpawnEnv(),
+    encoding: "utf-8",
+    input: gitLogInput(pathspecs),
+    maxBuffer: MAX_LOG_BYTES,
+  });
   if (log.status !== 0) {
     return { ok: false, stderr: log.stderr?.toString().trim() || "unknown" };
   }
   return { ok: true, stdout: log.stdout };
+}
+
+/** The whole history of the project's files, up to one commit. */
+export interface ChurnHistory {
+  gitRoot: string;
+  head: string;
+  /** The commit that `churn.since` named: a branch or a tag can move. */
+  since: string | null;
+  log: GitLog;
+}
+
+/**
+ * Reads the history that a full refresh needs, while the caller indexes the
+ * files. `undefined` when Git can't: the refresh then asks again and reports it.
+ * Only a history that is too long is not read twice.
+ */
+export function readChurnHistoryAhead(options: {
+  projectRoot: string;
+  head: string;
+  since: string | null;
+}): { result: Promise<ChurnHistory | undefined>; cancel: () => void } {
+  const projectRoot = resolveRealPath(resolve(options.projectRoot));
+  const { head } = options;
+  const ref = options.since?.trim();
+  const since = ref ? resolveCommit(projectRoot, ref) : null;
+  const probe = probeGitWorkTree(projectRoot);
+  if (probe.kind !== "worktree" || (ref && since === null)) {
+    return { result: Promise.resolve(undefined), cancel: () => {} };
+  }
+  const gitRoot = probe.root;
+  let cancel = () => {};
+  const result = new Promise<ChurnHistory | undefined>((done) => {
+    const log = execFile(
+      "git",
+      gitLogArgs(numstatArgs(churnRange(since, head))),
+      {
+        cwd: gitRoot,
+        env: gitSpawnEnv(),
+        encoding: "utf-8",
+        maxBuffer: MAX_LOG_BYTES,
+      },
+      (error, stdout) => {
+        const log = error
+          ? // A log that is read at the end says the same.
+            ({ ok: false, stderr: "unknown" } as const)
+          : ({ ok: true, stdout } as const);
+        const isTooLong = error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+        done(log.ok || isTooLong ? { gitRoot, head, since, log } : undefined);
+      },
+    );
+    // Git that ends early closes its input, and its exit code tells the rest.
+    log.stdin?.on("error", () => {});
+    log.stdin?.end(
+      gitLogInput([projectPathspec(projectPrefixIn(gitRoot, projectRoot))]),
+    );
+    cancel = () => log.kill();
+  });
+  return { result, cancel };
+}
+
+function projectPrefixIn(gitRoot: string, projectRoot: string): string {
+  return toPosix(relative(resolveRealPath(gitRoot), projectRoot));
 }
 
 /**
@@ -433,8 +510,9 @@ function pathsOfNewCommits(
 
   const probe = probeGitWorkTree(projectRoot);
   if (probe.kind !== "worktree") return undefined;
-  const projectPrefix = toPosix(
-    relative(resolveRealPath(probe.root), resolveRealPath(projectRoot)),
+  const projectPrefix = projectPrefixIn(
+    probe.root,
+    resolveRealPath(projectRoot),
   );
   const log = runGitLog(
     probe.root,
@@ -479,6 +557,7 @@ export function ingestFileChurnFromGit(
      * Defaults to `full` for direct callers.
      */
     mode?: ChurnRefreshMode;
+    history?: ChurnHistory | undefined;
   },
 ): ChurnIngestResult {
   const t0 = performance.now();
@@ -501,7 +580,10 @@ export function ingestFileChurnFromGit(
     elapsedMs: Math.round(performance.now() - t0),
   });
 
-  const probe = probeGitWorkTree(projectRoot);
+  const { history } = options;
+  const probe: GitWorkTreeProbe = history
+    ? { kind: "worktree", root: history.gitRoot }
+    : probeGitWorkTree(projectRoot);
   if (probe.kind !== "worktree") {
     const reason =
       probe.kind === "not-a-repository"
@@ -548,19 +630,24 @@ export function ingestFileChurnFromGit(
     return finish({ ok: true, rowCount: countFileChurn(db) });
   }
 
-  const gitRoot = resolveRealPath(gitRootRaw);
-  const projectPrefix = toPosix(relative(gitRoot, projectRoot));
+  const projectPrefix = projectPrefixIn(gitRootRaw, projectRoot);
 
   const head = options.head ?? resolveGitHead(projectRoot);
   const scopeFilter = merge && scopePaths ? new Set(scopePaths) : undefined;
   const ignoresCase = createDiskSpelling(projectRoot) !== undefined;
-  const log = runGitNumstatLog(
-    gitRootRaw,
-    projectPrefix,
-    since,
-    merge ? scopePaths : undefined,
-    ignoresCase,
-  );
+  const isCurrent =
+    !merge &&
+    history?.head === head &&
+    history?.since === (since ? resolveCommit(projectRoot, since) : null);
+  const log = isCurrent
+    ? history.log
+    : runGitNumstatLog(
+        gitRootRaw,
+        projectPrefix,
+        churnRange(since, "HEAD"),
+        merge ? scopePaths : undefined,
+        ignoresCase,
+      );
   if (!log.ok) {
     const reason = `skipped: git log failed (${log.stderr})`;
     if (!quiet) console.error(`[churn] ${reason}`);
@@ -722,6 +809,7 @@ export function refreshFileChurn(
     quiet,
     mode,
     head,
+    history: options?.history,
   };
 
   if (
