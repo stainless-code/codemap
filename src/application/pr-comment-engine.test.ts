@@ -67,17 +67,12 @@ describe("renderAuditComment", () => {
       },
     });
     expect(r.findings_count).toBe(3);
-    // Summary line surfaces non-zero deltas.
     expect(r.markdown).toContain("**files**: +1 / -0");
     expect(r.markdown).toContain("**dependencies**: +2 / -0");
-    // Sections per delta.
     expect(r.markdown).toContain("### files");
     expect(r.markdown).toContain("### dependencies");
-    // File-added row → location-only formatting.
     expect(r.markdown).toContain("`src/new.ts`");
-    // Dependency-added row → from → to formatting.
     expect(r.markdown).toContain("`src/a.ts` → `src/b.ts`");
-    // Baseline metadata visible.
     expect(r.markdown).toContain("origin/main");
     expect(r.markdown).toContain("base-dependencies");
   });
@@ -130,6 +125,33 @@ describe("renderSarifComment", () => {
     expect(r.markdown).toContain("✅");
   });
 
+  it("keeps a SARIF path with a lone % whole", () => {
+    const r = renderSarifComment({
+      version: "2.1.0",
+      runs: [
+        {
+          tool: { driver: { name: "codemap", rules: [] } },
+          results: [
+            {
+              ruleId: "codemap.deprecated-symbols",
+              message: { text: "oldFn is deprecated" },
+              locations: [
+                {
+                  physicalLocation: {
+                    artifactLocation: { uri: "src/100%.ts" },
+                    region: { startLine: 3 },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(r.findings_count).toBe(1);
+    expect(r.markdown).toContain("src/100%.ts");
+  });
+
   it("groups results by ruleId in summary + sections", () => {
     const r = renderSarifComment({
       version: "2.1.0",
@@ -180,16 +202,12 @@ describe("renderSarifComment", () => {
       ],
     });
     expect(r.findings_count).toBe(3);
-    // Summary line.
     expect(r.markdown).toContain("**codemap.deprecated-symbols**: 2");
     expect(r.markdown).toContain("**codemap.untested-and-dead**: 1");
-    // Per-rule sections.
     expect(r.markdown).toContain("### codemap.deprecated-symbols (2)");
     expect(r.markdown).toContain("### codemap.untested-and-dead (1)");
-    // Result lines with location.
     expect(r.markdown).toContain("`src/a.ts:12`");
     expect(r.markdown).toContain("`src/b.ts`");
-    // Result without location still renders the message.
     expect(r.markdown).toContain("anotherFn is deprecated");
   });
 
@@ -220,8 +238,6 @@ describe("renderSarifComment", () => {
   });
 
   it("aggregates results across multi-run SARIF docs (not just runs[0])", () => {
-    // SARIF spec allows multiple runs (merged / multi-tool); aggregator
-    // shouldn't drop entries from runs[1+].
     const r = renderSarifComment({
       version: "2.1.0",
       runs: [
@@ -284,7 +300,6 @@ describe("renderGateComment signal ids", () => {
       ]).gates,
     );
     expect(md).toContain(ID);
-    // Three listed lines, each with the whole id.
     expect(md.split(ID)).toHaveLength(4);
     expect(md).not.toMatch(/sig_[0-9a-f]{1,31}[^0-9a-f]/);
   });
@@ -298,7 +313,6 @@ describe("renderGateComment signal ids", () => {
     }));
     const md = renderGateComment("fail", gateWith(rows).gates);
     expect(md).toContain("… and 25 more");
-    // Only the first 50 ids appear, each whole; the omitted 25 appear nowhere.
     expect(md).toContain(rows[0]!.signal_id);
     expect(md).toContain(rows[49]!.signal_id);
     expect(md).not.toContain(rows[50]!.signal_id);

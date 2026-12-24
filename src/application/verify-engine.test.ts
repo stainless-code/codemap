@@ -9,6 +9,7 @@ import {
   classifyCitations,
   collectCitations,
   collectInlineCitations,
+  describeVersion,
   parseCitationIds,
   parseCitationTokens,
   resolveSurfaceBinds,
@@ -72,10 +73,10 @@ describe("parseCitationIds", () => {
 
   it("ignores ids that are not exactly 32 lowercase hex chars", () => {
     const text = [
-      `sig_${"A".repeat(32)}`, // uppercase
-      `sig_${"a".repeat(31)}`, // short
-      `sig_${"a".repeat(33)}`, // long
-      "sig_", // prefix only
+      `sig_${"A".repeat(32)}`,
+      `sig_${"a".repeat(31)}`,
+      `sig_${"a".repeat(33)}`,
+      "sig_",
     ].join("\n");
     expect(parseCitationIds(text)).toEqual([]);
   });
@@ -289,9 +290,6 @@ describe("classifyCitations", () => {
     });
   });
 
-  // Rows that differ only outside the identity columns share a `signal_id`
-  // but keep distinct evidence hashes. A replay that returns them in another
-  // order must not report the unchanged citation stale.
   function sharedIdSurface(): DecisionSurfaceDocument {
     return makeSurface({
       identity: ["name"],
@@ -317,7 +315,6 @@ describe("classifyCitations", () => {
     const [first, second] = surface.rows;
     expect(first!.signal_id).toBe(second!.signal_id);
     expect(first!.evidence_hash).not.toBe(second!.evidence_hash);
-    // Deliberately unsorted: comparison owns the ordering, not the caller.
     const current = new Map<string, readonly string[]>([
       [first!.signal_id, [second!.evidence_hash, first!.evidence_hash]],
     ]);
@@ -500,9 +497,6 @@ describe("resolveSurfaceBinds", () => {
     });
   });
 
-  // The replay binds the *recorded* SQL, so bind order must follow the order
-  // the surface recorded (`param_order`), not the recipe's current
-  // declaration order. Two-parameter recipe: declares [name, file_path].
   function multiParamSurface(param_order?: string[]): DecisionSurfaceDocument {
     return makeSurface({
       recipeId: "find-symbol-references",
@@ -512,8 +506,6 @@ describe("resolveSurfaceBinds", () => {
   }
 
   it("refuses a multi-param surface with no recorded parameter order", () => {
-    // A surface written before `param_order` existed — or hand-cut — carries
-    // no field at all; with 2+ params its placeholder order is unknowable.
     const surface = multiParamSurface();
     delete (surface as { param_order?: string[] }).param_order;
     const resolved = resolveSurfaceBinds(surface);
@@ -545,5 +537,16 @@ describe("resolveSurfaceBinds", () => {
     const resolved = resolveSurfaceBinds(surface);
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) expect(resolved.error).toContain("parameter order");
+  });
+});
+
+describe("describeVersion", () => {
+  it("does not call String() on an object version", () => {
+    const version = {
+      [Symbol.toPrimitive]() {
+        throw new Error("boom");
+      },
+    };
+    expect(describeVersion(version)).toBe("(not a number)");
   });
 });

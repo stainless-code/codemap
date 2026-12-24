@@ -1,9 +1,5 @@
 import { getQueryRecipeActions } from "./query-recipes";
 
-/**
- * Step 4 — `auto_fixable` gates writes unless `--force`.
- * Recipes with no `actions` block require `--force` (no implicit opt-in).
- */
 export function assertApplyAutoFixable(opts: {
   recipeId: string;
   force: boolean;
@@ -20,13 +16,11 @@ export function assertApplyAutoFixable(opts: {
   return undefined;
 }
 
-/** Step 12 — when `apply.autoApplyRecipes` is set, `--yes` alone is insufficient. */
 export function assertApplyAllowlist(opts: {
   recipeId: string;
   yes: boolean;
   force: boolean;
   allowlist: readonly string[] | undefined;
-  /** CLI TTY Proceed? counts as interactive confirm for unlisted recipes. */
   ttyConfirmed?: boolean;
 }): string | undefined {
   const list = opts.allowlist;

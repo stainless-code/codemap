@@ -1,6 +1,6 @@
 /**
  * SQL tokens in lexical order, without comments. Line comments end only at LF
- * (as in SQLite); `$name(...)` style parameter tokens may contain `;`.
+ * (as in SQLite).
  */
 export function sqlTokens(sql: string): string[] {
   const tokens =
@@ -13,21 +13,16 @@ export function sqlTokens(sql: string): string[] {
 }
 
 export interface SqlSource {
-  /** Lower case, without quotes and schema. */
   table: string;
-  /** An outer join keeps rows without this table. */
   isOptional: boolean;
 }
 
-/** What stands between two parentheses, or outside of all. */
 interface Level {
   sources: SqlSource[];
-  /** Where the sources of the current FROM clause start. */
   clauseStart: number;
   isInFrom: boolean;
   expectsSource: boolean;
   isNextOptional: boolean;
-  /** Belongs to a source that is optional itself. */
   isOptional: boolean;
 }
 
@@ -55,7 +50,6 @@ const FROM_ENDS = new Set([
   "INTERSECT",
 ]);
 
-/** The tables after FROM and JOIN. Names of `WITH name AS (…)` are no tables. */
 export function sqlSources(sql: string): SqlSource[] {
   const tokens = sqlTokens(sql);
   const words = tokens.map((token) => token.toUpperCase());
@@ -131,7 +125,6 @@ function joinWords(words: readonly string[], join: number): Set<string> {
   return kinds;
 }
 
-/** `name AS (`, `name(a, b) AS (`, `name AS NOT MATERIALIZED (`. */
 function cteNames(
   tokens: readonly string[],
   words: readonly string[],

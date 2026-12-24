@@ -53,6 +53,44 @@ describe("gitCommitAfterApplyIfEligible", () => {
     expect(err).toContain("cap");
   });
 
+  test("ignores GIT_DIR from the environment when committing", () => {
+    const root = mkdtempSync(join(tmpdir(), "codemap-apply-commit-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    try {
+      git("init", "--quiet", "--template=");
+      git("config", "user.name", "Codemap Test");
+      git("config", "user.email", "test@codemap.test");
+      git("config", "commit.gpgsign", "false");
+      mkdirSync(join(root, "src"));
+      writeFileSync(join(root, "src", "a.ts"), "export const value = 1;\n");
+      git("add", "--", "src/a.ts");
+      git("commit", "-m", "initial");
+      writeFileSync(join(root, "src", "a.ts"), "export const value = 2;\n");
+
+      const previousGitDir = process.env.GIT_DIR;
+      process.env.GIT_DIR = join(root, "does-not-exist");
+      try {
+        expect(
+          gitCommitAfterApplyIfEligible({
+            projectRoot: root,
+            message: "apply edits",
+            payload: payload(),
+          }),
+        ).toBeUndefined();
+      } finally {
+        if (previousGitDir === undefined) {
+          delete process.env.GIT_DIR;
+        } else {
+          process.env.GIT_DIR = previousGitDir;
+        }
+      }
+      expect(git("show", "HEAD:src/a.ts")).toBe("export const value = 2;");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("allows single-pass apply without terminated_by", () => {
     expect(
       gitCommitAfterApplyIfEligible({

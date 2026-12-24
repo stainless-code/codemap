@@ -10,21 +10,12 @@ import { ResolutionCache } from "./query-planner";
 import type { ScannedImport, SpecifierIndex } from "./query-planner";
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
-/**
- * Anything that can be a test call, comments and `(test)?.skip<T>` included.
- * Parsing decides; this only spares files without one.
- */
 const TEST_CALL = new RegExp(
   String.raw`(?<![\w$]|(?<!\.\.)\.)(?:describe|it|test|suite|context)\b` +
     String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\r\n]*(?![^\r\n])|[)!?.]|\b(?:skip|only|todo|each)\b)*` +
     "[(<`]",
 );
 
-/**
- * The graph of the files on disk, for a partial index. `specifiers` can hold
- * text that only looks like an import, so each importer is parsed before it
- * counts. That takes a fraction of the time that indexing it does.
- */
 export function scannedGraph(
   root: string,
   specifiers: SpecifierIndex,
@@ -129,7 +120,6 @@ function readSource(root: string, file: string): string {
   }
 }
 
-/** The imports that indexing the file would store. */
 function parseImports(file: string, source: string): ScannedImport[] {
   const asImport = (specifier: string): ScannedImport => ({
     specifier,

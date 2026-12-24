@@ -1,12 +1,3 @@
-/**
- * Detect strongly-connected components in the import dependency graph
- * via Tarjan's SCC. Files in an SCC of size >= 2 form a cycle. Other SCCs are
- * filtered out — the table only contains cyclic files.
- *
- * Runs after each changed index pass and writes to `module_cycles`. Finding the
- * components is O(V + E); each file in one adds a breadth-first search within it.
- */
-
 import type { CodemapDatabase, ModuleCycleRow } from "../db";
 import { insertModuleCycles } from "../db";
 
@@ -14,7 +5,6 @@ const STATIC = 0;
 const LAZY = 1;
 const TYPE = 2;
 
-/** By rank: from the strongest link to the weakest. */
 const LINKS = [
   { kind: "static", arrow: "->" },
   { kind: "lazy", arrow: "-lazy->" },
@@ -26,7 +16,7 @@ interface Edge {
   rank: number;
 }
 
-export function computeModuleCycles(db: CodemapDatabase): ModuleCycleRow[] {
+function computeModuleCycles(db: CodemapDatabase): ModuleCycleRow[] {
   const graph = readImportGraph(db);
   const { files } = graph;
   const edges = keepEdgesInCycles(graph.edges);
@@ -57,7 +47,6 @@ export function computeModuleCycles(db: CodemapDatabase): ModuleCycleRow[] {
   return rows;
 }
 
-/** The edges of `dependencies` with the strongest link of each, in a stable order. */
 function readImportGraph(db: CodemapDatabase): {
   files: string[];
   edges: Edge[][];
@@ -153,7 +142,6 @@ function findComponents(edges: Edge[][], maxRank: number): number[][] {
     return { node, iter: edges[node]![Symbol.iterator]() };
   };
 
-  // Iterative DFS with a worklist of (node, iter) frames.
   for (const startNode of edges.keys()) {
     if (idx.has(startNode)) continue;
     const work = [enter(startNode)];
@@ -162,7 +150,6 @@ function findComponents(edges: Edge[][], maxRank: number): number[][] {
       const frame = work[work.length - 1]!;
       const step = frame.iter.next();
       if (step.done) {
-        // All successors visited — assign SCC if root.
         if (lowlink.get(frame.node) === idx.get(frame.node)) {
           const scc: number[] = [];
           let popped: number;
@@ -176,7 +163,6 @@ function findComponents(edges: Edge[][], maxRank: number): number[][] {
         work.pop();
         const parent = work[work.length - 1];
         if (parent) {
-          // Propagate lowlink up.
           const childLow = lowlink.get(frame.node)!;
           const parentLow = lowlink.get(parent.node)!;
           if (childLow < parentLow) lowlink.set(parent.node, childLow);
@@ -197,7 +183,6 @@ function findComponents(edges: Edge[][], maxRank: number): number[][] {
   return sccs;
 }
 
-/** The steps of the shortest way from a file back to itself. */
 function shortestCycle(
   edges: Edge[][],
   start: number,

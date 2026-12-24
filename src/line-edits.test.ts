@@ -65,16 +65,11 @@ describe("claimLineEdit", () => {
   });
 
   it("conflicts when the explicit column no longer holds the pattern", () => {
-    // R1: a row with column_start claims only at that exact column. A stale
-    // column is `line content drifted`, never a scan to another occurrence —
-    // the scan would edit a different occurrence (wrong edit > no edit).
     const outcome = claim("a.fn() + b.fn();", "fn", "next", [], 4);
     expect(outcome).toEqual({ kind: "not-found" });
   });
 
   it("conflicts on a stale column even when another occurrence exists", () => {
-    // `bar(); bar()` → `baz(); bar()`: a row for column 0 must not silently
-    // rename the second call.
     expect(claim("baz(); bar();", "bar", "qux", [], 0)).toEqual({
       kind: "not-found",
     });
@@ -105,7 +100,6 @@ describe("claimLineEdit", () => {
   });
 
   it("refuses a span that overlaps an earlier claim from a different pattern", () => {
-    // `foo` at 0..3 vs `oo` at 1..3 — truly overlapping, not a duplicate row.
     const claims: LineEditClaim[] = [
       { column_start: 0, column_end: 3, after_pattern: "bar" },
     ];
@@ -118,8 +112,6 @@ describe("claimLineEdit", () => {
     expect(claim("const foo = 1;", "", "x")).toEqual({ kind: "not-found" });
   });
 
-  // Reviewer finding 1: every candidate start must be searched, so an
-  // occurrence that overlaps an earlier exact occurrence can still win.
   it("finds overlapping start columns of the pattern", () => {
     expect(occurrenceColumns("ababa", "aba")).toEqual([0, 2]);
   });
@@ -145,8 +137,6 @@ describe("claimLineEdit", () => {
     });
   });
 
-  // Reviewer finding 3 (was refuted): a successful claim is pushed onto the
-  // caller's claims array, so the next row on the same line sees it.
   it("adds the winning claim to the caller's claims array", () => {
     const claims: LineEditClaim[] = [];
     expect(claim("foo foo", "foo", "x", claims)).toEqual({

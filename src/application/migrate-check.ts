@@ -12,7 +12,6 @@ export interface Refusal {
   refusal: string;
 }
 
-/** Why a run must not start, or the places it leaves alone. */
 export type ApplyCheck = Refusal | SkippedUseRow[];
 
 interface CheckContext {
@@ -124,7 +123,6 @@ function findDeprecated(
     : `${place(top[0] ?? first)} is not exported.`;
 }
 
-/** Uses of a declaration that still carry the old name, or an alias of it. */
 function findUses(
   db: CodemapDatabase,
   symbol: string,
@@ -152,7 +150,6 @@ function findUses(
     .all(target.id, symbol);
 }
 
-/** Barrels that pass the old name on, but not the replacement. */
 function findBarrels(
   db: CodemapDatabase,
   symbol: string,
@@ -172,7 +169,6 @@ function findBarrels(
     .filter((barrel) => publishes(barrel.target));
 }
 
-/** An edit that would take the new name from a module that doesn't export it. */
 function findMissingExport(
   db: CodemapDatabase,
   rows: readonly ApplyInputRow[],
@@ -224,7 +220,6 @@ function checkMigrateDeprecated(context: CheckContext): ApplyCheck {
   const edited = new Set(
     rows.map((row) => place(row.file_path, row.line_start, row.column_start)),
   );
-  // After `import { clock as n }` every `n` is right already.
   const editedAliases = new Set(
     db
       .query<Place & { name: string }>(
@@ -310,7 +305,6 @@ function checkMigrateImportSource({ db, values }: CheckContext): ApplyCheck {
   return sortedLines(dynamicLoads, inFile);
 }
 
-/** Checks that run before a bundled recipe writes, by recipe id. */
 export const MIGRATE_CHECKS: Readonly<
   Record<string, ((context: CheckContext) => ApplyCheck) | undefined>
 > = {

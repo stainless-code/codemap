@@ -61,6 +61,32 @@ describe("compareQueryBaseline", () => {
     expect(payload.removed).toEqual([{ name: "bar" }]);
   });
 
+  it("shows a changed value as added and removed for a non-edit recipe", () => {
+    const db = openDb();
+    try {
+      upsertQueryBaseline(db, {
+        name: "changed",
+        recipe_id: null,
+        sql: "SELECT name, line_start FROM symbols ORDER BY name",
+        rows_json: JSON.stringify([{ name: "foo", line_start: 999 }]),
+        row_count: 1,
+        git_ref: null,
+        created_at: 1,
+      });
+    } finally {
+      closeDb(db);
+    }
+    const payload = compareQueryBaseline({
+      baselineName: "changed",
+      sql: "SELECT name, line_start FROM symbols ORDER BY name",
+      recipeId: "public-api",
+    });
+    expect("error" in payload).toBe(false);
+    if ("error" in payload) return;
+    expect(payload.added).toEqual([{ name: "foo", line_start: 1 }]);
+    expect(payload.removed).toEqual([{ name: "foo", line_start: 999 }]);
+  });
+
   it("summary mode returns counts only", () => {
     const payload = compareQueryBaseline({
       baselineName: "symbols",

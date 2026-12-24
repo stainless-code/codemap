@@ -73,7 +73,6 @@ function newNameProblem({ oldName, newName }: RenameRequest) {
   return undefined;
 }
 
-/** Signature of the namespace or module block a symbol `s` in scope `sc` sits in. */
 const MODULE_SIGNATURE_SQL = `(SELECT m.signature FROM symbols m
   WHERE m.file_path = s.file_path AND m.kind = 'namespace'
     AND m.name = sc.owner_symbol_name AND m.line_start = sc.line_start)`;
@@ -108,10 +107,6 @@ function findTargets(
     );
 }
 
-/**
- * Everything the recipe renames: `kind` and `--define-line` pick one
- * declaration, and the others of its scope and block go with it.
- */
 function withNeighbours(
   db: CodemapDatabase,
   request: RenameRequest,
@@ -128,7 +123,6 @@ function withNeighbours(
         (name) =>
           name.file_path === target.file_path &&
           name.scope_local_id === target.scope_local_id &&
-          // Without --define-in the recipe renames every block's declaration.
           (request.defineIn === null ||
             blockStart(name) === blockStart(target)),
       ),
@@ -177,15 +171,10 @@ function missingTargetProblem(
 }
 
 interface Meant {
-  /** A `let`, `const`, class or function of a block: nothing else sees it. */
   isBlockLocal: boolean;
   isMeant: (row: RenameRow) => boolean;
 }
 
-/**
- * `--define-in` means one definition: declarations of one scope and block share
- * it. Returns why that is not clear, or which rows belong to it.
- */
 function meantDefinition(
   db: CodemapDatabase,
   request: RenameRequest,
@@ -212,7 +201,6 @@ function meantDefinition(
   const block = blockOf(first);
   const isInside = (inner: TextRange) =>
     !block || (block.start < inner.start && inner.end <= block.end);
-  /** Blocks further in that declare the name again: their uses are their own. */
   const shadowed = findTargets(db, { ...request, defineLine: null }, null)
     .filter((t) => t.scope_local_id === first.scope_local_id)
     .flatMap((t) => {
@@ -255,7 +243,6 @@ function foreignModuleProblem(
   return undefined;
 }
 
-/** Symbols whose uses codemap can't follow, so a rename would be incomplete. */
 function unsupportedTargetProblem(
   targets: readonly TargetSymbol[],
   sourceOf: (file: string) => RenameSource | undefined,
@@ -294,7 +281,6 @@ function unsupportedTargetProblem(
   return undefined;
 }
 
-/** Every declaration of a merged interface or class must use the same type parameters. */
 function mergedTypeParameterProblem(
   db: CodemapDatabase,
   targets: readonly TargetSymbol[],
@@ -330,7 +316,6 @@ interface ScopedName {
   kind: string;
 }
 
-/** Whether a symbol or a reference of this kind names a value, a type or both. */
 function spacesOf(kind: string): readonly ("value" | "type")[] {
   if (["class", "enum", "namespace"].includes(kind)) return ["value", "type"];
   return ["interface", "type", "type-param"].includes(kind)
@@ -341,7 +326,6 @@ function spacesOf(kind: string): readonly ("value" | "type")[] {
 interface CollisionContext {
   db: CodemapDatabase;
   request: RenameRequest;
-  /** Whether something of this kind can clash with the renamed symbol. */
   clashes: (named: { kind: string }) => boolean;
 }
 
@@ -349,7 +333,6 @@ const DECLARATIONS_SQL = `SELECT name_line AS line_start, scope_local_id, kind, 
   FROM symbols WHERE file_path = ? AND name = ?
     AND kind NOT IN ('method', 'property', 'getter', 'setter')`;
 
-/** Where `newName` already means something else for one of the edited names. */
 function collisionProblem(
   { db, request: { oldName, newName }, clashes }: CollisionContext,
   targets: readonly TargetSymbol[],
@@ -394,7 +377,6 @@ function collisionProblem(
       ? importsOld.get(file, oldName)
       : undefined;
     if (edited) homes.add(0);
-    // A plain import takes the name for values too, even when it is a type.
     const inTheWay = edited?.is_type_only === 0 ? () => true : clashes;
     if (homes.size === 0) continue;
 
@@ -470,7 +452,6 @@ function exportCollision(
   const declarations = db.query<ScopedName & { name_column_start: number }>(
     DECLARATIONS_SQL,
   );
-  /** `export const total` beside `export type sum`: one name can be both. */
   const isOtherSpace = (file: string, line: number, column: number) => {
     const isDeclaration = (at: ScopedName & { name_column_start: number }) =>
       at.line_start === line && at.name_column_start === column;
@@ -506,7 +487,6 @@ function exportCollision(
   return undefined;
 }
 
-/** TypeScript files without imports and exports share one global scope. */
 function scriptCollision({
   db,
   request: { newName },
@@ -539,7 +519,6 @@ function scriptCollision({
   return taken && place(taken);
 }
 
-/** Refuse a rename that would break code or that codemap can't follow. */
 export function checkRename(
   db: CodemapDatabase,
   request: RenameRequest,

@@ -4,16 +4,13 @@ import type { ModuleLookup, ModuleValue } from "./rename-modules";
 interface ExportFact {
   name: string;
   source_name: string | null;
-  /** Specifier of a re-export. */
   source: string | null;
-  /** Path the specifier resolves to. */
   path: string | null;
   is_re_export: number;
   line_start: number;
   column_start: number;
 }
 
-/** A fact with the module behind its re-export. */
 interface ExportEntry extends ExportFact {
   module: ModuleValue | undefined;
 }
@@ -24,7 +21,6 @@ export interface ExportPlace {
   column_start: number;
 }
 
-/** What each file exports, asked per file while a rename is checked. */
 export function loadRenameExports(
   db: CodemapDatabase,
   symbol: string,
@@ -96,7 +92,6 @@ export function loadRenameExports(
     offers(module);
 
   const packages = new Map<string, boolean>();
-  /** Whether some file of a package exports the symbol. */
   const packageOffers = (directory: string): boolean => {
     const known = packages.get(directory);
     if (known !== undefined) return known;
@@ -116,7 +111,6 @@ export function loadRenameExports(
     return result;
   };
 
-  /** Whether the symbol can be read from this module by its name. */
   const offers = ({ file, packageDirectory }: ModuleValue): boolean => {
     if (file !== null && publishes(file)) return true;
     return packageDirectory === undefined
@@ -124,7 +118,6 @@ export function loadRenameExports(
       : packageOffers(packageDirectory);
   };
 
-  /** File behind an export that is a whole module, like `export * as core`. */
   const namespaceTarget = (
     file: string,
     name: string,
@@ -155,7 +148,6 @@ export function loadRenameExports(
     return null;
   };
 
-  /** The export of `name` that importers of `file` see. */
   const exportOf = (
     file: string,
     name: string,
@@ -172,7 +164,6 @@ export function loadRenameExports(
     return undefined;
   };
 
-  /** Whether the module object of `file` leads to the symbol, also through `export * as`. */
   const holds = (file: string, seen = new Set<string>()): boolean => {
     if (seen.has(file)) return false;
     seen.add(file);
@@ -186,7 +177,6 @@ export function loadRenameExports(
     );
   };
 
-  /** Same for a module object that may go on to places we can't see. */
   const leads = ({ file, packageDirectory }: ModuleValue): boolean =>
     (file !== null && holds(file)) ||
     (packageDirectory !== undefined && packageOffers(packageDirectory));

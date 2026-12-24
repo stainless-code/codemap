@@ -1,12 +1,3 @@
-/**
- * Markdown PR-summary renderer for `codemap audit --json` or
- * `codemap query --format sarif` output. Targets the surfaces SARIF →
- * Code-Scanning doesn't cover (private repos without GHAS, aggregate
- * audit deltas, bot-context seeding). v1.0 ships (b) summary-comment
- * shape; (c) inline reviews deferred per Q4. Plan:
- * `docs/plans/github-marketplace-action.md`.
- */
-
 import type { GateEnvelope } from "./gate-engine";
 import { signalIdSuffix } from "./output-formatters";
 
@@ -49,14 +40,12 @@ interface AuditEnvelope {
   deltas: Record<string, AuditDelta>;
 }
 
-/** `findings_count` lets callers skip posting on clean PRs. */
 export interface RenderedComment {
   markdown: string;
   findings_count: number;
   kind: "audit" | "sarif" | "empty";
 }
 
-/** SARIF → `runs[]`; audit → `deltas`; `{}` → `empty` for explicit no-data handling. */
 export function detectCommentInputShape(
   obj: unknown,
 ): "audit" | "sarif" | "empty" | "unknown" {
@@ -68,7 +57,6 @@ export function detectCommentInputShape(
   return "unknown";
 }
 
-/** Removed rows render in the same delta section — losing a dep / deprecation is signal too. */
 export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
   const lines: string[] = [];
   lines.push("## codemap audit");
@@ -145,13 +133,11 @@ export function renderAuditComment(envelope: AuditEnvelope): RenderedComment {
   };
 }
 
-/** Grouped by ruleId so consumers see "5 deprecated · 12 untested-and-dead", not a flat list. */
 export function renderSarifComment(doc: SarifDocument): RenderedComment {
   const lines: string[] = [];
   lines.push("## codemap findings");
   lines.push("");
 
-  // SARIF supports multi-run docs (merged / multi-tool); flatten so we don't under-report.
   const results = (doc.runs ?? []).flatMap((run) => run.results ?? []);
   if (results.length === 0) {
     lines.push("✅ No findings.");
@@ -169,7 +155,6 @@ export function renderSarifComment(doc: SarifDocument): RenderedComment {
     byRule.set(r.ruleId, list);
   }
 
-  // Header summary line.
   const summaryParts: string[] = [];
   for (const [ruleId, ruleResults] of byRule) {
     summaryParts.push(`**${ruleId}**: ${ruleResults.length}`);
@@ -221,7 +206,6 @@ function formatRowLine(row: Record<string, unknown>, isGate = false): string {
   const name = row["name"] as string | undefined;
   const kind = row["kind"] as string | undefined;
   const lineStart = row["line_start"];
-  // `verify --doc` finds the whole id in each listed gate finding.
   const suffix = isGate ? signalIdSuffix(row) : "";
   if (fromPath !== undefined && path !== undefined) {
     return `\`${fromPath}\` → \`${path}\`${suffix}`;
@@ -287,7 +271,6 @@ export function renderGateComment(
   return lines.join("\n");
 }
 
-/** The path behind a SARIF `uri`. Other tools may write a plain path with a lone `%`. */
 function sarifPath(uri: string | undefined): string | undefined {
   if (uri === undefined) return undefined;
   try {

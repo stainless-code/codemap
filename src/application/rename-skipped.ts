@@ -56,7 +56,6 @@ interface BoundName {
   scope: number | null;
 }
 
-/** What the index knows about each name in a file: which declaration it means. */
 function loadBoundNames(db: CodemapDatabase, file: string, oldName: string) {
   const byPlace = new Map<string, BoundName>();
   const rows = [
@@ -83,7 +82,6 @@ function loadBoundNames(db: CodemapDatabase, file: string, oldName: string) {
   }
   return {
     at: (line: number, column: number) => byPlace.get(`${line}:${column}`),
-    /** Uses of a local declared in `scope`, or of an import with `null`. */
     usesOfOldName: (scope: number | null) =>
       rows.filter(
         (row) =>
@@ -97,11 +95,9 @@ function loadBoundNames(db: CodemapDatabase, file: string, oldName: string) {
 
 interface ModuleUse {
   start: number;
-  /** `fn` in `const { fn } = await import("./lib")`: a rename keeps the key. */
   isKey: boolean;
 }
 
-/** Places in one file where the old name is read from a module object. */
 function moduleUses(
   file: string,
   source: RenameSource,
@@ -121,7 +117,6 @@ function moduleUses(
     const line = source.lineOf(at.start);
     return names.at(line, at.start - source.offsetOf(line, 0));
   };
-  /** Declaring scope and name, so two locals named alike stay apart. */
   const localKey = (at: AstNode | undefined): string | undefined => {
     const bound = at && boundName(at);
     return bound && bound.scope !== null
@@ -208,7 +203,6 @@ function moduleUses(
     }
   }
 
-  /** `{ m: L }`, `[L]`, `api.m = L`: later reads through it can't be followed. */
   function reportStored(value: unknown) {
     let at = node(value);
     while (at && TRANSPARENT.has(at.type))
@@ -227,7 +221,6 @@ function moduleUses(
     }
   }
 
-  /** `const load = () => import("./lib")` returns a module object. */
   function bindLoader(id: unknown, value: unknown) {
     const fn = node(value);
     const key = localKey(node(id));
@@ -256,7 +249,6 @@ function moduleUses(
     }
   }
 
-  /** The later uses belong to the listed line: `{ fn }` names both. */
   function keepLocalUses(use: ModuleUse, property: AstNode) {
     const value = node(property.value);
     const target = value?.type === "AssignmentPattern" ? value.left : value;
@@ -343,7 +335,6 @@ function moduleUses(
         if (name === "then") {
           bind(nodes(args[0]?.params)[0], evaluate(callee?.object));
         }
-        // `vi.spyOn(L, "fn")`: the string names a member of the module object.
         const named = args.find(
           (arg) => arg.type === "Literal" && arg.value === oldName,
         );
@@ -430,7 +421,6 @@ function moduleUses(
   for (const statement of nodes(source.program.body)) {
     if (statement.source) bindImports(statement);
   }
-  // Twice, so a helper that is declared further down is known.
   for (const statement of nodes(source.program.body)) visit(statement);
   for (const statement of nodes(source.program.body)) visit(statement);
   // `[L].map((lib) => lib.fn())`: the module object went somewhere unknown.
@@ -448,7 +438,6 @@ function moduleUses(
   return [...found.values()];
 }
 
-/** Uses of a script's global: a file without imports and exports shares its names. */
 function globalUses(
   db: CodemapDatabase,
   oldName: string,
@@ -471,7 +460,6 @@ function globalUses(
     .all(oldName);
 }
 
-/** Whether a module object may leave a file that never spells the renamed name. */
 function passesModuleOn(
   text: string,
   namespaceNames: ReadonlySet<string>,
@@ -512,7 +500,6 @@ function jsDocLines(
   });
 }
 
-/** Files with a syntax error that contain the name. */
 export function brokenFilesWithName(
   db: CodemapDatabase,
   oldName: string,
@@ -538,12 +525,10 @@ function escapeName(name: string): string {
   return name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 }
 
-/** Possible uses that a `rename-preview` run leaves alone. Call it before the edits are written. */
 export function findSkippedRenameUses(
   context: SkippedContext & {
     rows: readonly ApplyInputRow[];
     brokenFiles: readonly string[];
-    /** `.vue`, `.svelte`, `.mdx`: they can import, and codemap reads none of them. */
     unreadFiles: readonly string[];
   },
 ): SkippedUseRow[] {
@@ -566,7 +551,6 @@ export function findSkippedRenameUses(
   const indexedLines = db.query<{ line_start: number }>(
     'SELECT line_start FROM "references" WHERE file_path = ? AND name = ?',
   );
-  /** For a file that can't be checked: each line with the name. */
   const addUnchecked = (file: string) => {
     const text = reader.textOf(file);
     const known = indexedLines.all(file, oldName).map((row) => row.line_start);

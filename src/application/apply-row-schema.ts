@@ -1,13 +1,5 @@
 import { z } from "zod";
 
-/**
- * One apply row. Unknown keys pass through: a flattened decision-surface row
- * carries its extra recipe columns (`name`, …) at the top level, and those
- * are part of its evidence hash (`checkEvidence` recomputes over them). A
- * non-passthrough schema would strip them on the MCP/HTTP transports and a
- * sound row would be refused `evidence stale` — a false refusal the CLI,
- * which reads `--rows` JSON directly, never sees.
- */
 export const applyRowSchema = z
   .object({
     file_path: z.string().min(1),
@@ -35,7 +27,7 @@ export const applyRowSchema = z
 
 export const applyRowsArraySchema = z.array(applyRowSchema).min(1);
 
-export const anchoredRowSchema = z
+const anchoredRowSchema = z
   .object({
     row: applyRowSchema,
     signal_id: z.string().optional(),
@@ -55,7 +47,6 @@ export const anchoredRowSchema = z
     }
   });
 
-/** Return a field-naming validation error for CLI `--rows`, or `undefined`. */
 export function applyRowsError(rows: unknown): string | undefined {
   if (!Array.isArray(rows)) return "rows: expected an array";
   if (rows.length === 0) return "rows: expected a non-empty array";

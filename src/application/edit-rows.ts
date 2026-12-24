@@ -40,7 +40,6 @@ const REQUIRED_COLUMNS: Record<EditRecipe, readonly string[]> = {
 
 const STALE_BEFORE = "\u0000codemap-stale-row";
 
-/** Whether the rows of this recipe are filled from the files on disk. */
 export function isEditRecipe(recipeId: string | null | undefined): boolean {
   return editRecipe(recipeId) !== undefined;
 }
@@ -361,11 +360,6 @@ function staleImportsAfter(
   return after === line ? null : after;
 }
 
-/**
- * The rows of one import statement. A name that only a `{@link}` uses stays in
- * the statement; with nothing else to remove, the row reports it and has no
- * edit, so apply passes it by.
- */
 function staleImportRows(
   row: Record<string, unknown>,
   lineStart: number,
@@ -437,7 +431,6 @@ interface SourcePlace {
   column: number;
 }
 
-/** Module names of `import`, `export … from` and `require`, by statement line. */
 function findImportSources(
   filePath: string,
   text: string,
@@ -475,7 +468,6 @@ function findImportSources(
   return places;
 }
 
-/** Where a stylesheet's `@import` on this line names the file, when it is clear. */
 function findStylesheetSource(
   text: string,
   line: number,
@@ -493,7 +485,6 @@ function findStylesheetSource(
     : undefined;
 }
 
-/** Fill hydrated edit rows from indexed files and current disk source, keyed by recipe. */
 export function hydrateEditRows<T>(
   rows: T[],
   db: CodemapDatabase,
@@ -580,7 +571,6 @@ export function hydrateEditRows<T>(
       }
       const name = String(row.before_pattern);
       const found = sources.get(`${lineStart}:${name}`);
-      // Statements on one line share their `export … from` row.
       const places =
         row.location_kind === "export_source"
           ? (found?.splice(0) ?? [])
