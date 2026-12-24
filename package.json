@@ -51,7 +51,7 @@
     "audit:check": "bun scripts/check-audit.mjs",
     "benchmark": "bun src/benchmark.ts",
     "benchmark:query": "bun scripts/benchmark-query-output.ts",
-    "build": "tsdown",
+    "build": "tsdown && bun scripts/write-third-party-licences.ts",
     "changeset": "changeset",
     "check": "bun run build && bun run --parallel format:check lint:ci test test:scripts typecheck dedupe:check && bun run test:golden && bun run test:agent-eval",
     "check-updates": "bun update -i --latest",
