@@ -483,6 +483,36 @@ describe("scoped indexing — file-anchored recipes", () => {
     expect(second).toEqual([]);
   });
 
+  it("declines an empty scoped write so the full path drops a deleted file's rows", async () => {
+    writeTwoChains();
+    await affectedScoped([CHAIN_A]);
+    expect(
+      withDb((db) =>
+        db
+          .query<{ path: string }>("SELECT path FROM files WHERE path = ?")
+          .get(CHAIN_A),
+      ),
+    ).toMatchObject({ path: CHAIN_A });
+
+    rmSync(join(root, CHAIN_A));
+    const result = await readPreparedQuery(() => "ran", {
+      scope: {
+        anchor: "file",
+        params: { file_prefix: "src/lib/base" },
+        sql: "SELECT path FROM files",
+        plan: { scope: "neighbours", prefixParams: ["file_prefix"] },
+      },
+    });
+    expect(result).toBe("ran");
+    expect(
+      withDb((db) =>
+        db
+          .query<{ path: string }>("SELECT path FROM files WHERE path = ?")
+          .get(CHAIN_A),
+      ),
+    ).toBeNull();
+  });
+
   it("does not create a database file when probing a missing index path", () => {
     const missing = join(root, "state", "index.db");
     expect(hasIndexAt(missing)).toBe(false);
