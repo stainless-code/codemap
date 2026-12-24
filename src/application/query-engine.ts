@@ -9,11 +9,9 @@ import {
 } from "../group-by";
 import type { Bucketizer, GroupByMode } from "../group-by";
 import type { CodemapDatabase } from "../sqlite-db";
-import { answerActions } from "./answer-notes";
 import { hydrateEditRows } from "./edit-rows";
 import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import { assertAdHocSqlAllowed } from "./recipes-loader";
-import type { RecipeAction } from "./recipes-loader";
 
 export type QueryBindValue = string | number | bigint | null;
 
@@ -22,8 +20,6 @@ export interface ExecuteQueryOpts {
   summary?: boolean;
   changedFiles?: Set<string> | undefined;
   groupBy?: GroupByMode | undefined;
-  /** For a grouped answer. Next to a plain list they are the caller's to send. */
-  recipeActions?: readonly RecipeAction[] | undefined;
   recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
   adHoc?: boolean;
@@ -35,7 +31,6 @@ export type QueryResultPayload =
   | { count: number }
   | {
       group_by: GroupByMode;
-      actions?: readonly RecipeAction[];
       groups: unknown[];
     }
   | {
@@ -101,7 +96,6 @@ function executeQueryOnDb(
       }
       return {
         group_by: opts.groupBy,
-        ...answerActions(rows, opts.recipeActions),
         groups: grouped,
       };
     }

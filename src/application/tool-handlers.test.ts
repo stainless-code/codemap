@@ -692,12 +692,8 @@ describe("handleApply", () => {
   });
 
   it("returns the dry-run envelope shape on a parametrised recipe", async () => {
-    // Realpath the project root so oxc-resolver's symlink-derefed
-    // resolved_path aligns with the indexed file paths (mirrors the
-    // CLI integration test).
+    // External: oxc-resolver dereferences symlinks in resolved_path, so realpath aligns the root with indexed paths.
     const realRoot = realpathSync(projectRoot);
-    // Write the actual source file the indexed symbol points at so
-    // phase-1 can read it when the recipe row resolves.
     writeFileSync(
       join(realRoot, "src", "query.ts"),
       "export function runQuery() {}\n",
@@ -720,7 +716,6 @@ describe("handleApply", () => {
         rows: 1,
         rows_applied: 0,
       });
-      // Disk untouched.
       expect(readFileSync(join(realRoot, "src", "query.ts"), "utf8")).toBe(
         "export function runQuery() {}\n",
       );
@@ -1052,12 +1047,10 @@ describe("handleApplyRows", () => {
       }),
     };
 
-    // Against the index the surface was written from, the row is applicable.
     expect(
       await handleApplyRows({ rows: [anchored], dry_run: true }, projectRoot),
     ).toMatchObject({ ok: true, payload: { applied: false, conflicts: [] } });
 
-    // Edit + reindex: disk and index agree again, the surface's hash does not.
     writeFileSync(path, edited);
     const db = openDb();
     try {
@@ -1109,7 +1102,6 @@ describe("handleApplyRows", () => {
         fileHashes: new Map([["src/query.ts", hashContent(source)]]),
       }),
     };
-    // Exactly what http-server.validate does before handleApplyRows.
     const parsed = z.object(applyRowsArgsSchema).parse({
       rows: [anchored],
       dry_run: true,
@@ -1329,7 +1321,6 @@ it("returns an error when a recipe query outlasts the watcher wait", async () =>
 });
 
 describe("partial-index refusals", () => {
-  /** Mark the index as covering `covered` only. */
   function markPartial(covered: string[]): void {
     const db = openDb();
     try {
@@ -1341,8 +1332,6 @@ describe("partial-index refusals", () => {
   }
 
   it("maps the prepared-query refusal to a 400, not a 500", async () => {
-    // Auto-index off, so the prepared-query path refuses a partial index whose
-    // coverage does not include this run's plan.
     writeFileSync(
       join(projectRoot, "src/other.ts"),
       "export const other = 1;\n",

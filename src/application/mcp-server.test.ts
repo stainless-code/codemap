@@ -409,7 +409,6 @@ describe("MCP server — query_batch tool", () => {
         name: "query_batch",
         arguments: {
           statements: [
-            // ref that doesn't exist anywhere — git lookup should fail
             {
               sql: "SELECT path FROM files",
               changed_since: "definitely-not-a-real-ref-xyz123",
@@ -421,7 +420,6 @@ describe("MCP server — query_batch tool", () => {
       const json = readJson(r);
       expect(json).toHaveLength(2);
       expect(json[0]).toMatchObject({ error: expect.any(String) });
-      // Sibling statement still ran despite slot 0's git failure.
       expect(json[1]).toEqual([{ path: "docs/c.md" }]);
     } finally {
       await server.close();
@@ -479,7 +477,6 @@ describe("MCP server — query_recipe tool", () => {
   });
 
   it("sends the recipe actions once, in a block after the rows", async () => {
-    // Seed a deprecated symbol so deprecated-symbols recipe returns it.
     const db = openDb();
     try {
       db.run(
@@ -523,7 +520,6 @@ describe("MCP server — query_recipe tool", () => {
   it("composes summary flag with recipe", async () => {
     const { client, server } = await makeClient();
     try {
-      // No deprecated symbols seeded for this test instance — should yield {count: 0}.
       const r = await client.callTool({
         name: "query_recipe",
         arguments: { recipe: "deprecated-symbols", summary: true },
@@ -743,21 +739,15 @@ describe("MCP server — audit / context / validate tools", () => {
   });
 
   it("audit skips its incremental-index prelude when watcher is active (Tracer 4)", async () => {
-    // Driver: set the watcher-active flag manually so handleAudit treats
-    // the index as fresh. With prelude skipped, audit must NOT throw the
-    // 'no last_indexed_commit' error a prelude would have surfaced on a
-    // freshly-created DB without git history. Confirms the skip.
     const { _markWatchActiveForTests, _resetWatchStateForTests } =
       await import("./watcher");
     let server: Awaited<ReturnType<typeof makeClient>>["server"] | undefined;
     try {
       // Mark + makeClient + everything else INSIDE the guard so a
       // throw doesn't leak the singleton flag into sibling tests
-      // (caught by CodeRabbit on PR #47).
       _markWatchActiveForTests();
       const made = await makeClient();
       server = made.server;
-      // Seed a baseline so audit has something to diff against.
       const db = openDb();
       try {
         upsertQueryBaseline(db, {
@@ -776,7 +766,6 @@ describe("MCP server — audit / context / validate tools", () => {
         name: "audit",
         arguments: { baseline_prefix: "watch-skip" },
       });
-      // No isError — prelude was skipped, audit ran against the live DB.
       expect((r as { isError?: boolean }).isError).toBeUndefined();
       const json = readJson(r);
       expect(json.deltas).toBeDefined();
@@ -832,7 +821,6 @@ describe("MCP server — audit / context / validate tools", () => {
         head: unknown;
         deltas: Record<string, { added: unknown[]; removed: unknown[] }>;
       };
-      // No source change → no drift on files delta.
       const filesDelta = json.deltas.files;
       expect(filesDelta).toBeDefined();
       expect(filesDelta.added).toEqual([]);
@@ -862,7 +850,6 @@ describe("MCP server — audit / context / validate tools", () => {
   });
 
   it("audit returns the {error: ...} envelope when --base used in non-git project", async () => {
-    // benchDir is mkdtemp'd without `git init`, so isGitRepo() returns false.
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
@@ -885,8 +872,6 @@ describe("MCP server — audit / context / validate tools", () => {
         arguments: {},
       });
       const json = readJson(r);
-      // The context envelope's exact shape lives in cmd-context.ts; smoke-check
-      // a couple of fields that should always be present.
       expect(json).toMatchObject({
         codemap: { schema_version: expect.any(Number) },
         project: { root: expect.any(String), file_count: expect.any(Number) },
@@ -1233,8 +1218,6 @@ describe("MCP server — ingest_churn tool", () => {
         shadowed: 0,
         dropped_paths: 0,
       });
-      // `manual: true` is what makes the row outlive a rebuild: it lands in the
-      // preserved set, not only in `file_churn`.
       const db = openDb();
       try {
         expect(
@@ -1379,7 +1362,6 @@ describe("MCP server — resources", () => {
     try {
       const list = await client.listResources();
       const uris = list.resources.map((r) => r.uri);
-      // Static resources surface in resources/list directly.
       expect(uris).toContain("codemap://recipes");
       expect(uris).toContain("codemap://schema");
       expect(uris).toContain("codemap://skill");
@@ -1388,8 +1370,6 @@ describe("MCP server — resources", () => {
       expect(uris).toContain("codemap://skill/query-patterns");
       expect(uris).toContain("codemap://rule");
       expect(uris).toContain("codemap://mcp-instructions");
-      // The recipe-by-id resource is a template — surfaced via list-template
-      // callback as one entry per recipe id.
       const recipeUris = uris.filter((u) => u.startsWith("codemap://recipes/"));
       expect(recipeUris.length).toBeGreaterThan(0);
 
@@ -1949,9 +1929,6 @@ describe("MCP server — show + snippet tools", () => {
   });
 
   it("snippet returns source text from disk + stale: false on fresh file", async () => {
-    // Write a real file matching the seeded `files` row in the bench setup
-    // (src/a.ts already exists with hash 'h1' but content "export const A = 1;\n").
-    // Seed a symbol pointing at line 1.
     seedSymbol({
       file: "src/a.ts",
       name: "A",
@@ -1959,8 +1936,6 @@ describe("MCP server — show + snippet tools", () => {
       lineStart: 1,
       lineEnd: 1,
     });
-    // The bench uses content_hash = 'h1' which DOES NOT match hashContent("export const A = 1;\n"),
-    // so the engine will report stale: true. To test stale: false we'd need to update the row's hash.
     const db = openDb();
     try {
       const realHash = (
@@ -1990,7 +1965,6 @@ describe("MCP server — show + snippet tools", () => {
   });
 
   it("snippet flags stale: true when on-disk content drifts from indexed hash", async () => {
-    // Bench file content is "export const A = 1;\n" but indexed hash is 'h1' (mismatch).
     seedSymbol({ file: "src/a.ts", name: "A", lineStart: 1, lineEnd: 1 });
     const { client, server } = await makeClient();
     try {
@@ -2000,7 +1974,6 @@ describe("MCP server — show + snippet tools", () => {
       });
       const json = readJson(r);
       expect(json.matches[0].stale).toBe(true);
-      // Source is still returned per Q-6 settled.
       expect(json.matches[0].source).toBe("export const A = 1;");
     } finally {
       await server.close();
@@ -2009,7 +1982,6 @@ describe("MCP server — show + snippet tools", () => {
 
   it("snippet flags missing: true when file is gone on disk", async () => {
     seedSymbol({ file: "src/b.ts", name: "B", lineStart: 1, lineEnd: 1 });
-    // src/b.ts is in the indexed `files` but no actual file on disk in bench setup.
     const { client, server } = await makeClient();
     try {
       const r = await client.callTool({
@@ -2106,10 +2078,6 @@ describe("MCP server — impact tool", () => {
         arguments: { target: "a", direction: "down", summary: true },
       });
       const json = readJson(r);
-      // Summary mode trims `matches` (transport bandwidth saver) but the
-      // `summary.nodes` count still reports what was actually found —
-      // otherwise CI gates lose the data they care about. Matches that
-      // would have been returned: 1 (b).
       expect(json.matches).toEqual([]);
       expect(json.summary.nodes).toBe(1);
     } finally {

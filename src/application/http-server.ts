@@ -21,6 +21,7 @@ import {
 } from "./index-freshness";
 import type { IndexFreshness } from "./index-freshness";
 import { MCP_TOOL_NAMES } from "./mcp-tool-allowlist";
+import type { McpToolName } from "./mcp-tool-allowlist";
 import { buildHttpToolCatalogEntry } from "./mcp-tool-annotations";
 import { withQueryFreshness } from "./query-freshness";
 import { buildRecipeScope } from "./query-recipes";
@@ -101,18 +102,6 @@ import {
   resolveRecipesWatchPrefix,
 } from "./watcher";
 
-/**
- * HTTP server engine — same tool taxonomy as `application/mcp-server.ts`,
- * exposed over `POST /tool/{name}` for non-MCP consumers (CI scripts, IDE
- * plugins that don't speak MCP). Tool bodies live in `tool-handlers.ts`
- * — both transports dispatch the same pure handlers.
- *
- * Loopback default (`127.0.0.1:7878`). Bare `node:http` (no Express /
- * Fastify) keeps the dep surface minimal and runs on Bun + Node alike.
- *
- * See [`docs/architecture.md` § HTTP wiring](../../docs/architecture.md#cli-usage).
- */
-
 export interface HttpServerOpts {
   version: string;
   root: string;
@@ -120,26 +109,12 @@ export interface HttpServerOpts {
   stateDir?: string | undefined;
   host: string;
   port: number;
-  /** Bearer token; if undefined the server skips auth. */
   token: string | undefined;
-  /**
-   * If true, boot an in-process file watcher (chokidar via
-   * `runWatchLoop`) so the server's tools always read live data. Drains
-   * pending events on shutdown. See [`docs/architecture.md` § Watch wiring](../../docs/architecture.md#cli-usage).
-   */
   watch?: boolean;
-  /** Coalesce burst events into one reindex after `debounceMs` of quiet. Only meaningful when `watch: true`. */
   debounceMs?: number;
-  /** Injected by `runHttpServer` or tests. */
   managedWatchSession?: ManagedWatchSession;
 }
 
-/**
- * Bootstrap codemap once at server boot, then attach a long-running HTTP
- * listener. Resolves on SIGINT / SIGTERM (drains in-flight + closes
- * listener). Errors thrown during boot propagate; per-request errors map
- * to JSON `{"error": "..."}` with appropriate status codes.
- */
 export async function runHttpServer(opts: HttpServerOpts): Promise<void> {
   const bindHost = normalizeServeBindHost(opts.host);
   assertServeBindRequiresToken(bindHost, opts.token);
@@ -233,27 +208,11 @@ async function bootstrapForServe(opts: HttpServerOpts): Promise<void> {
   configureResolver(getProjectRoot(), getTsconfigPath());
 }
 
-/**
- * Top-level request dispatch. Routes:
- *
- * - `GET  /health`               → 200 `{ok: true, version}` (auth-exempt)
- * - `GET  /tools`                → 200 `{tools: [...]}` (catalog)
- * - `POST /tool/{name}`          → tool handler (Tracer 3+)
- * - `GET  /resources/{uri}`      → MCP resource mirror (Tracer 6)
- * - any other                    → 404 `{error}`
- */
-/**
- * Top-level request dispatcher. Exported so tests can attach it to their
- * own `createServer(...)` without going through the SIGINT-awaiting
- * `runHttpServer`. Production code calls `runHttpServer` instead.
- */
 export async function handleRequest(
   req: IncomingMessage,
   res: ServerResponse,
   opts: HttpServerOpts,
 ): Promise<void> {
-  // IPv6 literals (`::1`, `::`) must be bracketed in URLs per RFC 3986;
-  // `new URL("/", "http://::1:7878")` throws otherwise.
   const baseHost =
     opts.host.includes(":") && !opts.host.startsWith("[")
       ? `[${opts.host}]`
@@ -262,12 +221,6 @@ export async function handleRequest(
   const method = req.method ?? "GET";
   const path = url.pathname;
 
-  // CSRF + DNS-rebinding guard — runs BEFORE every other check (including
-  // the auth-exempt /health) so a malicious local webpage can't even probe
-  // for liveness. See `csrfCheck` for the threat model.
-  // Use the socket's actual local port (not opts.port) — when bound to
-  // port 0 the OS picks one, and the configured opts.port stays 0. The
-  // request socket always knows the real port it accepted on.
   const actualPort = req.socket.localPort ?? opts.port;
   const csrfReason = csrfCheck(req, opts.host, actualPort);
   if (csrfReason !== undefined) {
@@ -279,7 +232,6 @@ export async function handleRequest(
     );
   }
 
-  // Liveness probe — auth-exempt; no watch client (a probe must not start chokidar).
   if (method === "GET" && path === "/health") {
     const freshness = readCheapIndexFreshness();
     applyIndexFreshnessHeaders(res, freshness);
@@ -295,7 +247,6 @@ export async function handleRequest(
     );
   }
 
-  // Auth (Tracer 5 will enforce; here we plumb the check shape).
   if (opts.token !== undefined) {
     const auth = req.headers["authorization"];
     if (auth !== `Bearer ${opts.token}`) {
@@ -311,8 +262,6 @@ export async function handleRequest(
     }
   }
 
-  // One client for the life of the server: closing the watcher between requests
-  // blocked every request for 40 s on a 6,000-file project.
   const session = opts.managedWatchSession;
   if (session !== undefined && session.clientCount() === 0) {
     setFirstIndexRun(session.acquireClient());
@@ -344,9 +293,6 @@ async function dispatchRequest(
   }
 
   if (method === "GET" && path.startsWith("/resources/")) {
-    // URI is percent-encoded after /resources/ — decode then dispatch.
-    // Single decodeURIComponent: tests pass the slash-bearing form
-    // (e.g. /resources/codemap%3A%2F%2Frecipes%2Ffan-out → codemap://recipes/fan-out).
     const encoded = path.slice("/resources/".length);
     let uri: string;
     try {
@@ -401,7 +347,7 @@ async function dispatchRequest(
         opts.version,
       );
     }
-    return dispatchTool(req, res, name, opts);
+    return dispatchTool(req, res, name as McpToolName, opts);
   }
 
   return writeJson(
@@ -412,33 +358,19 @@ async function dispatchRequest(
   );
 }
 
-/**
- * Request-body caps. `verify` carries a whole inline surface — about 2,700
- * rows clear the default 1 MiB cap — so it gets its own fixed 16 MiB cap.
- * Every other route keeps 1 MiB. Real payloads (recipes, baselines) are
- * otherwise well under 100 KiB.
- */
 export const DEFAULT_BODY_MAX_BYTES = 1024 * 1024;
 export const VERIFY_BODY_MAX_BYTES = 16 * 1024 * 1024;
 
-/**
- * Read the full request body (JSON-encoded) and parse it. Returns the
- * parsed object on success, or an error envelope on parse failure /
- * empty body. Caller decides whether empty body is OK (some tools take
- * `{}` legitimately — `list_baselines`). The cap counts bytes as chunks
- * arrive — before any buffering is parsed — so it bites equally with or
- * without a `Content-Length` (chunked bodies included).
- */
 async function readJsonBody(
   req: IncomingMessage,
   maxBytes: number = DEFAULT_BODY_MAX_BYTES,
 ): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
   const chunks: Buffer[] = [];
-  let total = 0;
+  let receivedBytes = 0;
   for await (const chunk of req) {
     const buf = chunk as Buffer;
-    total += buf.length;
-    if (total > maxBytes) {
+    receivedBytes += buf.length;
+    if (receivedBytes > maxBytes) {
       req.resume();
       return {
         ok: false,
@@ -457,13 +389,6 @@ async function readJsonBody(
   }
 }
 
-/**
- * Translate a tool's {@link PreparedToolResult} into an HTTP response. JSON
- * payloads serialize as `application/json`; sarif payloads use
- * `application/sarif+json`; annotations use `text/plain`. Errors map to
- * 4xx / 5xx with `{"error": "..."}` (same shape `codemap query --json`
- * prints on failure — agents and CLI consumers unwrap identically).
- */
 function applyIndexFreshnessHeaders(
   res: ServerResponse,
   freshness: IndexFreshness | null,
@@ -544,16 +469,10 @@ function writeToolResult(
   res.end(result.payload);
 }
 
-/**
- * Dispatch a `POST /tool/{name}` request to the matching pure handler.
- * Validates the body is JSON; tool-specific schema validation lives in
- * the handler (mirrors MCP — Zod-validated at the SDK layer there, by
- * the wrapper here).
- */
 async function dispatchTool(
   req: IncomingMessage,
   res: ServerResponse,
-  name: string,
+  name: McpToolName,
   opts: HttpServerOpts,
 ): Promise<void> {
   const body = await readJsonBody(
@@ -563,12 +482,6 @@ async function dispatchTool(
   if (!body.ok) return writeJson(res, 400, { error: body.error }, opts.version);
   const args = body.value as Record<string, unknown>;
 
-  // Per-tool dispatch. Each branch validates the body against the
-  // tool's exported Zod schema (same schema MCP uses via inputSchema)
-  // and short-circuits to 400 on validation failure — HTTP boundary
-  // matches MCP's contract instead of letting handlers fail deep with
-  // generic errors. Schemas are `ZodRawShape` (record of Zod fields),
-  // so wrap with `z.object(...)` before `.safeParse(...)`.
   let result: PreparedToolResult;
   switch (name) {
     case "query": {
@@ -738,13 +651,12 @@ async function dispatchTool(
       break;
     }
     default: {
-      // Reachable only if MCP_TOOL_NAMES gains an entry without a switch arm —
-      // the route guard above catches user-typed unknown names.
+      const unreachable: never = name;
       return writeJson(
         res,
         500,
         {
-          error: `codemap serve: internal — tool "${name}" not dispatched.`,
+          error: `codemap serve: internal — tool "${String(unreachable)}" not dispatched.`,
         },
         opts.version,
       );
@@ -753,13 +665,6 @@ async function dispatchTool(
   return writeToolResult(res, result, opts.version);
 }
 
-/**
- * Wrap a tool's `ZodRawShape` (record of `key: ZodType`) with `z.object`
- * and parse the request body. On failure, format every Zod issue as
- * `<path>: <message>` joined with `; ` for a single-line error suitable
- * for the `{"error": "..."}` HTTP response. Same format `mcp-server.ts`
- * gets for free via the SDK's `inputSchema` validation.
- */
 function validate<T extends ZodRawShape>(
   shape: T,
   value: unknown,
@@ -776,43 +681,6 @@ function validate<T extends ZodRawShape>(
   };
 }
 
-/**
- * Reject requests likely to be browser-driven CSRF or DNS-rebinding
- * attempts. Defense-in-depth — runs before every route, including the
- * auth-exempt `/health`, so a malicious local webpage can't even probe.
- *
- * **Threat model.** A developer runs `codemap serve` on `127.0.0.1:7878`.
- * While the developer's browser is on `evil.com`, JS on that page can
- * issue `fetch('http://127.0.0.1:7878/tool/save_baseline', {method: 'POST', body: '{...}'})`.
- * The browser sends the request (CORS only blocks the *response* from
- * being read by JS — the request itself reaches us and any side effect
- * executes). For state-changing tools (`save_baseline`, `drop_baseline`,
- * `ingest_coverage`, `ingest_churn`) this lets a malicious page mutate the developer's
- * `.codemap/index.db`.
- *
- * DNS rebinding extends the same attack: `evil.com` resolves to
- * `127.0.0.1` after page load; the browser sends `Host: evil.com:7878`
- * to our loopback listener.
- *
- * **Defenses (in order):**
- *
- * 1. **`Sec-Fetch-Site`** — modern browsers always send this on every
- *    request. Reject `cross-site` / `same-site` (would-be CSRF).
- *    Non-browser clients (curl, fetch from Node, MCP hosts, CI scripts)
- *    don't send it, so they pass.
- * 2. **`Host` header** — when bound to loopback, only accept the literal
- *    loopback names (`127.0.0.1` / `localhost` / `[::1]` + the configured
- *    port). Defends DNS rebinding. Skipped when the user explicitly opted
- *    in to a non-loopback bind via `--host 0.0.0.0` / a real IP — the
- *    Host header could legitimately be any hostname that resolves to
- *    that interface.
- * 3. **`Origin`** — fallback for older browsers that don't send
- *    `Sec-Fetch-Site`. Browsers send `Origin` on every non-GET request
- *    (and most GETs); non-browser clients don't. Reject if present,
- *    including the opaque value `null` (file://, sandboxed contexts).
- *
- * Returns a reason string (becomes the 403 body) or `undefined` to allow.
- */
 function csrfCheck(
   req: IncomingMessage,
   host: string,
@@ -846,11 +714,6 @@ function csrfCheck(
   return undefined;
 }
 
-/**
- * Write a JSON response with the standard `Content-Type` + version header.
- * Centralised so every response (success, error, 404, etc.) shapes the
- * same way.
- */
 function writeJson(
   res: ServerResponse,
   status: number,

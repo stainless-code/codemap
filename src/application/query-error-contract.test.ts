@@ -8,7 +8,7 @@ import { closeDb, createTables, openDb } from "../db";
 import { initCodemap } from "../runtime";
 import { installCodemapTestTeardown } from "../test-helpers/runtime-reset";
 import { markFullCoverage } from "./index-coverage";
-import { enrichQueryError } from "./query-errors";
+import { assertSingleQueryStatement, enrichQueryError } from "./query-errors";
 import {
   handleQuery,
   handleQueryRecipe,
@@ -122,7 +122,6 @@ for (const c of cases) {
       c.recipe
         ? handleQueryRecipe({ recipe: c.recipe }, root)
         : handleQuery({ sql: c.sql! }, root);
-    // Without an index the refusal comes before the handler, as in a server.
     if (!c.built) {
       initCodemap(resolveCodemapConfig(root, { autoIndex: false }));
     }
@@ -136,8 +135,6 @@ it("sends an index built before rule packs to `codemap` instead of `codemap sche
   const db = openDb();
   createTables(db);
   markFullCoverage(db);
-  // Same SCHEMA_VERSION, no rule-pack tables: `schemaNeedsRebuild` says the
-  // index is current, so `--no-auto-index` reads it as-is.
   db.run("DROP TABLE banned_import_rules");
   db.run("DROP TABLE banned_call_rules");
   closeDb(db);
@@ -204,6 +201,26 @@ for (const sql of [
     const result = handleQuery({ sql }, root);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("query_batch");
+  });
+}
+
+for (const sql of ["; SELECT 1", ";;"]) {
+  it(`allows leading semicolons: ${sql}`, () => {
+    expect(() => assertSingleQueryStatement(sql)).not.toThrow();
+  });
+}
+
+for (const table of ["banned_import_rules", "banned_call_rules"]) {
+  it(`sends a missing ${table} to a rebuild, not to schema`, () => {
+    const db = openDb();
+    try {
+      createTables(db);
+      const message = enrichQueryError(`no such table: ${table}`, db);
+      expect(message).toContain("Run `codemap` to rebuild the index");
+      expect(message).not.toContain("codemap schema");
+    } finally {
+      closeDb(db);
+    }
   });
 }
 

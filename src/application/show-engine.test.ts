@@ -20,7 +20,6 @@ let db: CodemapDatabase;
 beforeEach(() => {
   db = openCodemapDatabase(":memory:");
   createTables(db);
-  // Seed a `files` row first so `symbols.file_path` foreign keys resolve.
   db.run(
     "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)",
     [
@@ -47,7 +46,6 @@ beforeEach(() => {
       1,
     ],
   );
-  // Three symbols named `foo` across two files + a kind variation.
   db.run(
     `INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature, is_exported, is_default_export)
      VALUES
@@ -98,7 +96,6 @@ describe("findSymbolsByName", () => {
   it("returns all matches for an ambiguous name (deterministic order)", () => {
     const r = findSymbolsByName(db, { name: "foo" });
     expect(r).toHaveLength(3);
-    // Ordered by file_path ASC, line_start ASC.
     expect(r.map((m) => m.file_path)).toEqual([
       "src/cli/cmd-show.ts",
       "src/legacy/foo.ts",
@@ -176,8 +173,6 @@ describe("findSymbolsByName", () => {
   });
 
   it("inPath with `_` matches the literal directory, not via LIKE wildcard", () => {
-    // Seed two files: real `__tests__` directory + a same-shape `aatestsZZ`
-    // that would over-match if `_` were treated as a SQL LIKE wildcard.
     db.run(
       "INSERT INTO files (path, content_hash, size, line_count, language, last_modified, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)",
       [
@@ -306,7 +301,6 @@ describe("readSymbolSource — line slicing + stale detection (Q-6)", () => {
       indexedContentHash: oldHash,
     });
     expect(r.stale).toBe(true);
-    // Source still returned (Q-6 settled — read + flag).
     expect(r.source).toBe("modified");
   });
 
@@ -316,7 +310,7 @@ describe("readSymbolSource — line slicing + stale detection (Q-6)", () => {
       match: makeMatch("src/x.ts", 1, 999),
       projectRoot,
     });
-    expect(r.source).toBe("only line\n"); // includes the trailing newline split
+    expect(r.source).toBe("only line\n");
   });
 
   it("indexedContentHash undefined → never marks stale", () => {

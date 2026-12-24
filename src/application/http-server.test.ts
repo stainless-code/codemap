@@ -80,12 +80,6 @@ afterEach(async () => {
   rmSync(benchDir, { recursive: true, force: true });
 });
 
-/**
- * Boot a test HTTP server. Calls the exported `handleRequest` directly
- * (skipping `runHttpServer`'s SIGINT-awaiting outer loop, which the test
- * runner can't drive). Port 0 → OS picks a free one — avoids collisions
- * across parallel test files.
- */
 async function startServer(
   opts: {
     token?: string | undefined;
@@ -784,7 +778,6 @@ describe("http-server — POST /tool/{other tools}", () => {
     expect(summary.coverage.coverage).toBe("partial");
     expect(summary.warnings).toHaveLength(2);
     expect(summary.warnings[0]).toContain("test/missing.test.ts");
-    // testReads warnings ride the general warning header, not the graph one.
     expect(r.headers.get("x-codemap-warning") ?? "").toContain("testReads");
     expect(r.headers.get("x-codemap-warning") ?? "").toContain(
       "test/missing.test.ts",
@@ -1111,8 +1104,6 @@ describe("http-server — POST /tool/{other tools}", () => {
       shadowed: 0,
       dropped_paths: 0,
     });
-    // `manual: true` is what makes the row outlive a rebuild: it lands in the
-    // preserved set, not only in `file_churn`.
     const db = openDb();
     try {
       expect(db.query("SELECT file_path FROM file_churn_ingest").all()).toEqual(
@@ -1233,21 +1224,14 @@ describe("http-server — POST /tool/{other tools}", () => {
 });
 
 describe("http-server — IPv6 host bracketing", () => {
-  // Regression test for CodeRabbit finding: opts.host like '::1' was
-  // interpolated raw into `http://${host}:${port}`, throwing in
-  // new URL(). The fix wraps IPv6 literals in brackets per RFC 3986.
   it("does not throw for IPv6 host in opts (the URL parse path)", async () => {
-    // We don't actually bind to ::1 in test (CI loopback config varies);
-    // this just exercises the URL-construction path with an IPv6-looking
-    // opts.host value to confirm new URL() doesn't throw.
-    // The real bind-and-serve smoke would need a CI matrix with IPv6.
     const { createServer } = await import("node:http");
     const { handleRequest } = await import("./http-server");
     const server = createServer((req, res) => {
       void handleRequest(req, res, {
         version: "0.0.0-test",
         root: benchDir,
-        host: "::1", // would have thrown before the fix
+        host: "::1",
         port: 7879,
         token: undefined,
       }).catch((err: unknown) => {
@@ -1270,10 +1254,6 @@ describe("http-server — IPv6 host bracketing", () => {
 });
 
 describe("http-server — Zod input validation at HTTP boundary", () => {
-  // CodeRabbit caught: HTTP path was casting to `any` and forwarding
-  // unvalidated bodies to handlers. These tests lock the per-tool
-  // safeParse step that now runs before each dispatch.
-
   it("query without sql → 400 with structured error", async () => {
     serverHandle = await startServer();
     const r = await postTool(serverHandle.port, "query", {});
@@ -1336,8 +1316,6 @@ describe("http-server — Zod input validation at HTTP boundary", () => {
       baseline_prefix: "v1",
       no_index: true,
     });
-    // ToolResult error → 400 by default; mutual-exclusion error has no
-    // dedicated status, so it falls through to 400.
     expect(r.status).toBe(400);
     expect(r.json.error).toContain("mutually exclusive");
   });
@@ -1535,11 +1513,6 @@ describe("http-server — GET /resources", () => {
 });
 
 describe("http-server — CSRF + DNS-rebinding guard", () => {
-  // Threat model documented on csrfCheck() in http-server.ts. The test
-  // matrix covers every headers-set combination a malicious local webpage
-  // could produce vs every legitimate non-browser client (curl, fetch
-  // from Node, MCP hosts, CI scripts).
-
   it("rejects POST with Sec-Fetch-Site: cross-site (modern-browser CSRF)", async () => {
     serverHandle = await startServer();
     const r = await fetch(`http://127.0.0.1:${serverHandle.port}/tool/query`, {
@@ -1653,9 +1626,6 @@ describe("http-server — CSRF + DNS-rebinding guard", () => {
 
   it("allows localhost Host header on loopback bind", async () => {
     serverHandle = await startServer();
-    // Host is set automatically by fetch when targeting 127.0.0.1; this test
-    // confirms that 127.0.0.1:<port> in the Host header passes (the default
-    // for any client that targets the loopback IP literally).
     const r = await fetch(`http://127.0.0.1:${serverHandle.port}/tool/query`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

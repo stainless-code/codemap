@@ -78,6 +78,22 @@ describe("readResource — codemap://files/{path}", () => {
     expect(payload.coverage).toBeNull();
   });
 
+  it("returns empty specifiers for malformed imports.specifiers JSON", () => {
+    const db = openDb();
+    try {
+      db.run(
+        `INSERT INTO imports (file_path, source, resolved_path, specifiers, is_type_only, line_number)
+         VALUES ('src/foo.ts', './baz', 'src/baz.ts', 'not json', 0, 2)`,
+      );
+    } finally {
+      closeDb(db);
+    }
+    const r = readResource("codemap://files/src/foo.ts");
+    const payload = JSON.parse(r!.text);
+    expect(payload.imports).toHaveLength(2);
+    expect(payload.imports[1].specifiers).toEqual([]);
+  });
+
   it("returns undefined when path not in the index", () => {
     expect(readResource("codemap://files/no-such-file.ts")).toBeUndefined();
   });
@@ -163,14 +179,12 @@ describe("readResource — codemap://recipes (recency inline)", () => {
   });
 
   it("populates real recency for recipes that have been run", () => {
-    // Fresh timestamp — `loadRecipeRecency` lazily prunes anything older
-    // than 90 days, so a fixed past `ts` would race-delete on slow runs.
-    const ts = Date.now();
+    const freshTimestamp = Date.now();
     const db = openDb();
     try {
       db.run(
         "INSERT INTO recipe_recency (recipe_id, last_run_at, run_count) VALUES (?, ?, ?)",
-        ["fan-out", ts, 7],
+        ["fan-out", freshTimestamp, 7],
       );
     } finally {
       closeDb(db);
@@ -184,9 +198,8 @@ describe("readResource — codemap://recipes (recency inline)", () => {
     }>;
     const fanOut = entries.find((e) => e.id === "fan-out");
     expect(fanOut).toBeDefined();
-    expect(fanOut!.last_run_at).toBe(ts);
+    expect(fanOut!.last_run_at).toBe(freshTimestamp);
     expect(fanOut!.run_count).toBe(7);
-    // Untouched recipes still null/0.
     const largest = entries.find((e) => e.id === "files-largest");
     expect(largest?.last_run_at).toBeNull();
     expect(largest?.run_count).toBe(0);

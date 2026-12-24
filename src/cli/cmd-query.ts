@@ -17,14 +17,8 @@ import {
 import type { IndexFreshness } from "../application/index-freshness";
 import type { BadgeStyle } from "../application/output-formatters";
 import {
-  formatAnnotations,
-  formatBadge,
-  formatBadgeJson,
-  formatCodeClimate,
-  formatDiff,
-  formatDiffJson,
-  formatMermaid,
-  formatSarif,
+  formatQueryRows,
+  formattedOutputIncompatibility,
   noLocatableFindingsWarning,
 } from "../application/output-formatters";
 import { compareQueryBaseline } from "../application/query-baseline";
@@ -39,7 +33,6 @@ import type { PreparedQueryOptions } from "../application/query-freshness";
 import {
   buildRecipeScope,
   getQueryRecipeActionsRendered,
-  getQueryRecipeCatalogEntry,
   getQueryRecipeIdentity,
   getQueryRecipeParams,
   getQueryRecipeSql,
@@ -779,8 +772,7 @@ function formatIncompatibility(
   if (opts.groupBy !== undefined) offenders.push("--group-by");
   if (opts.saveBaseline !== undefined) offenders.push("--save-baseline");
   if (opts.baseline !== undefined) offenders.push("--baseline");
-  if (offenders.length === 0) return undefined;
-  return `codemap: --format ${fmt} cannot be combined with ${offenders.join(", ")} (different output shapes — formatted outputs only support flat row lists).`;
+  return formattedOutputIncompatibility(`codemap: --format ${fmt}`, offenders);
 }
 
 export function printRecipeSqlToStdout(id: string): boolean {
@@ -1376,65 +1368,27 @@ function printFormattedQuery(
     });
     if (locWarning !== undefined) console.error(locWarning);
 
-    const catalog =
-      opts.recipeId !== undefined
-        ? getQueryRecipeCatalogEntry(opts.recipeId)
-        : undefined;
-
-    if (opts.format === "sarif") {
-      const out = formatSarif({
-        rows,
-        recipeId: opts.recipeId,
-        recipeDescription: catalog?.description,
-        recipeBody: catalog?.body,
-      });
-      console.log(out);
-      return {
-        ok: true,
-        ciGateExitCode: opts.ci === true && rows.length > 0 ? 1 : 0,
-      };
+    const formatted = formatQueryRows({
+      rows,
+      format: opts.format,
+      recipeId: opts.recipeId,
+      badgeStyle: opts.badgeStyle,
+      projectRoot: getProjectRoot(),
+    });
+    if (!formatted.ok) {
+      console.log(JSON.stringify({ error: formatted.error }));
+      return { ok: false };
     }
-
-    if (opts.format === "mermaid") {
-      console.log(formatMermaid({ rows, recipeId: opts.recipeId }));
+    if (opts.format === "annotations") {
+      if (formatted.text.length > 0) console.log(formatted.text);
       return { ok: true, ciGateExitCode: 0 };
     }
-
-    if (opts.format === "diff") {
-      console.log(formatDiff({ rows, projectRoot: getProjectRoot() }));
-      return { ok: true, ciGateExitCode: 0 };
-    }
-
-    if (opts.format === "diff-json") {
-      console.log(formatDiffJson({ rows, projectRoot: getProjectRoot() }));
-      return { ok: true, ciGateExitCode: 0 };
-    }
-
-    if (opts.format === "codeclimate") {
-      const formatOpts = {
-        rows,
-        recipeId: opts.recipeId,
-      };
-      console.log(formatCodeClimate(formatOpts));
-      return { ok: true, ciGateExitCode: 0 };
-    }
-
-    if (opts.format === "badge") {
-      const formatOpts = {
-        rows,
-        recipeId: opts.recipeId,
-      };
-      const out =
-        opts.badgeStyle === "json"
-          ? formatBadgeJson(formatOpts)
-          : formatBadge(formatOpts);
-      console.log(out);
-      return { ok: true, ciGateExitCode: 0 };
-    }
-
-    const annotations = formatAnnotations({ rows, recipeId: opts.recipeId });
-    if (annotations.length > 0) console.log(annotations);
-    return { ok: true, ciGateExitCode: 0 };
+    console.log(formatted.text);
+    return {
+      ok: true,
+      ciGateExitCode:
+        opts.format === "sarif" && opts.ci === true && rows.length > 0 ? 1 : 0,
+    };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.log(JSON.stringify({ error: msg }));
