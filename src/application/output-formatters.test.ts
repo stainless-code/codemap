@@ -25,6 +25,7 @@ import {
   formatDiff,
   formatDiffJson,
   formatAnnotations,
+  formatGateAnnotations,
   formatGateSarif,
   formatMermaid,
   formatSarif,
@@ -407,13 +408,13 @@ describe("formatCodeClimate", () => {
     expect(issues[0].location.lines.begin).toBe(1);
   });
 
-  it("buildCodeClimateFingerprint uses adhoc when recipeId omitted", () => {
+  it("keeps the fingerprints that GitLab stored for earlier releases", () => {
     expect(
       buildCodeClimateFingerprint(undefined, "a.ts", 1, "adhoc", "msg"),
-    ).toHaveLength(16);
+    ).toBe("669fa5962a27fd54");
     expect(
-      buildCodeClimateFingerprint(undefined, "a.ts", 1, "adhoc", "msg"),
-    ).toBe(buildCodeClimateFingerprint(undefined, "a.ts", 1, "adhoc", "msg"));
+      buildCodeClimateFingerprint("fan-in", "a.ts", 7, "fan-in", "msg"),
+    ).toBe("9e713ac844c87a3d");
   });
 
   it("fingerprints differ for same-file boundary rows without line_start", () => {
@@ -1124,6 +1125,28 @@ describe("formatDiff / formatDiffJson", () => {
     expect(payload.warnings).toEqual([]);
   });
 
+  it("reports skipped rows in row order, not in claim order", () => {
+    writeFileSync(join(workDir, "src/a.ts"), "const a = 1;\n");
+    const row = {
+      file_path: "src/a.ts",
+      line_start: 1,
+      after_pattern: "x",
+    };
+    const out = JSON.parse(
+      formatDiffJson({
+        rows: [
+          { ...row, line_start: 9, before_pattern: "gone" },
+          { ...row, before_pattern: "gone", column_start: 0 },
+        ],
+        projectRoot: workDir,
+      }),
+    );
+    expect(out.warnings).toEqual([
+      "src/a.ts:9: stale line range",
+      "src/a.ts:1: stale line range",
+    ]);
+  });
+
   it("marks missing rows when source file is gone", () => {
     const payload = JSON.parse(
       formatDiffJson({
@@ -1182,7 +1205,7 @@ describe("formatAuditSarif", () => {
     ).toBe("src/x.ts");
   });
 
-  it("emits empty results array when all deltas are empty", () => {
+  it("keeps every rule registered when all deltas are empty", () => {
     const sarif = JSON.parse(
       formatAuditSarif([
         { key: "files", added: [] },
@@ -1190,7 +1213,6 @@ describe("formatAuditSarif", () => {
       ]),
     );
     expect(sarif.runs[0].results).toEqual([]);
-    // Code Scanning expects rule registration to be stable across runs.
     expect(sarif.runs[0].tool.driver.rules).toHaveLength(2);
   });
 
@@ -1323,6 +1345,14 @@ describe("gate signal ids in output formatters", () => {
       ]),
     );
     expect(plainDoc.runs[0].results[0].partialFingerprints).toBeUndefined();
+  });
+
+  it("annotates a gate finding that has no file", () => {
+    const rows = [{ name: "foo" }];
+    expect(
+      formatGateAnnotations([{ name: "block", level: "error", rows }]),
+    ).toBe("::error::block: foo");
+    expect(formatAnnotations({ rows, recipeId: undefined })).toBe("");
   });
 
   it("appends the whole id in annotations and keeps percent escaping", () => {

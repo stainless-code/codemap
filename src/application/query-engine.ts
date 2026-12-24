@@ -24,7 +24,6 @@ export interface ExecuteQueryOpts {
   groupBy?: GroupByMode | undefined;
   /** For a grouped answer. Next to a plain list they are the caller's to send. */
   recipeActions?: readonly RecipeAction[] | undefined;
-  /** Present only for recipe runs; ties edit-row hydration to the recipe that ran. */
   recipeId?: string | null | undefined;
   bindValues?: QueryBindValue[] | undefined;
   adHoc?: boolean;
@@ -51,7 +50,6 @@ export interface ExecuteQueryError {
 export function executeQuery(
   opts: ExecuteQueryOpts,
 ): QueryResultPayload | ExecuteQueryError {
-  // Validate before opening, so a rejected statement touches nothing on disk.
   try {
     assertAdHocSqlAllowed(opts.sql);
   } catch (err) {
@@ -67,7 +65,6 @@ export function executeQuery(
   }
 }
 
-// try/catch preserves the `{error}` envelope per call so siblings keep running.
 function executeQueryOnDb(
   db: CodemapDatabase,
   opts: ExecuteQueryOpts,
@@ -129,7 +126,6 @@ export function executeQueryBatch(opts: {
   statements: BatchStatementResolved[];
   root: string;
 }): Array<QueryResultPayload | ExecuteQueryError> {
-  // A batch whose statements are all rejected never opens the index.
   const rejected = opts.statements.map((s) => {
     try {
       assertAdHocSqlAllowed(s.sql);

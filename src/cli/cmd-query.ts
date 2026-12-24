@@ -446,7 +446,6 @@ export function parseQueryRest(rest: string[]):
     return { kind: "error", message: EPHEMERAL_NO_AUTO_INDEX_MESSAGE };
   }
 
-  // `--surface` only composes with flags that leave the row set alone.
   if (surface !== undefined) {
     const offenders: string[] = [];
     if (ephemeral) offenders.push("--ephemeral");
@@ -485,8 +484,6 @@ export function parseQueryRest(rest: string[]):
       groupBy !== undefined ||
       ci ||
       format !== undefined ||
-      // Both are accepted by the parser for a run; a plan writes no index and renders
-      // no output format, so honouring them here would be a silent no-op.
       noAutoIndex !== undefined ||
       badgeStyle !== "markdown" ||
       withRowKeys
@@ -752,7 +749,6 @@ export function parseQueryRest(rest: string[]):
   };
 }
 
-// `--format` > `--json` > default `text`.
 function resolveFormat(
   explicit: OutputFormat | undefined,
   json: boolean,
@@ -1004,29 +1000,20 @@ export async function runQueryCmd(opts: {
   const effectiveFormat: OutputFormat =
     opts.format ?? (opts.json === true ? "json" : "text");
   const isJson = effectiveFormat === "json";
-  // Every non-text format expects a structured `{"error":"..."}` envelope.
-  const structuredErrors = effectiveFormat !== "text";
-  // Don't use process.exitCode: --ci sets it to 1 on findings (success, not
-  // failure); exitCode also poisons across calls when this helper runs multiple
-  // times per process.
+  const errorsAsJson = effectiveFormat !== "text";
   let querySucceeded = false;
-  // The mode is known before the bootstrap when the caller passes the flag, and
-  // after it when the process was already booted ephemeral.
   const ephemeralRun = opts.ephemeral === true || isEphemeralMode();
-  // Only a handle that did not exist when this call started is this call's to discard.
   const ownsEphemeralHandle = ephemeralRun && peekEphemeralDatabase() === null;
   try {
-    // The parser refuses these for `--ephemeral`; a programmatic caller reaches this helper without passing through the parser,
-    // so the same refusals live here.
     if (ephemeralRun && opts.noAutoIndex === true) {
-      emitErrorMaybeJson(EPHEMERAL_NO_AUTO_INDEX_MESSAGE, structuredErrors);
+      emitErrorMaybeJson(EPHEMERAL_NO_AUTO_INDEX_MESSAGE, errorsAsJson);
       return;
     }
     if (
       ephemeralRun &&
       (opts.saveBaseline !== undefined || opts.baseline !== undefined)
     ) {
-      emitErrorMaybeJson(EPHEMERAL_BASELINE_MESSAGE, structuredErrors);
+      emitErrorMaybeJson(EPHEMERAL_BASELINE_MESSAGE, errorsAsJson);
       return;
     }
     if (opts.surface !== undefined) {
@@ -1037,25 +1024,22 @@ export async function runQueryCmd(opts: {
       if (opts.saveBaseline !== undefined) offenders.push("--save-baseline");
       if (opts.baseline !== undefined) offenders.push("--baseline");
       if (offenders.length > 0) {
-        emitErrorMaybeJson(surfaceRefusalMessage(offenders), structuredErrors);
+        emitErrorMaybeJson(surfaceRefusalMessage(offenders), errorsAsJson);
         return;
       }
     }
     if (ephemeralRun) {
-      // Refuse a non-read statement before paying for a full in-memory build.
       assertAdHocSqlAllowed(opts.sql);
       assertSingleQueryStatement(opts.sql);
     }
 
     await bootstrapCodemap(opts);
 
-    // Validate every argument before indexing: an invalid `--changed-since` ref or
-    // bad `--params` must not pay a full in-memory index first.
     let changedFiles: Set<string> | undefined;
     if (opts.changedSince !== undefined) {
       const result = getFilesChangedSince(opts.changedSince, getProjectRoot());
       if (!result.ok) {
-        emitErrorMaybeJson(result.error, structuredErrors);
+        emitErrorMaybeJson(result.error, errorsAsJson);
         return;
       }
       changedFiles = result.files;
@@ -1068,7 +1052,7 @@ export async function runQueryCmd(opts: {
     const bindValues = resolveRecipeBindValues({
       recipeId: opts.recipeId,
       params: opts.recipeParams,
-      json: structuredErrors,
+      json: errorsAsJson,
     });
     if ("error" in bindValues) return;
 
@@ -1112,7 +1096,9 @@ export async function runQueryCmd(opts: {
         });
         if (result.ok) {
           querySucceeded = true;
-          if (result.exitCode !== 0) process.exitCode = result.exitCode;
+          if (result.ciGateExitCode !== 0) {
+            process.exitCode = result.ciGateExitCode;
+          }
         } else {
           process.exitCode = 1;
         }
@@ -1156,9 +1142,6 @@ export async function runQueryCmd(opts: {
     };
 
     const printAnswer = (): void => {
-      // `--surface` reads the query exactly once and feeds both the artifact and
-      // stdout from those rows. A second execution could see a refreshed index, or
-      // return different rows for a non-deterministic statement.
       if (opts.surface !== undefined) {
         const written = writeDecisionSurfaceForQuery({
           path: opts.surface,
@@ -1179,7 +1162,7 @@ export async function runQueryCmd(opts: {
           commit: tryGetGitRef() ?? "",
         });
         if (!written.ok) {
-          emitErrorMaybeJson(written.error, structuredErrors);
+          emitErrorMaybeJson(written.error, errorsAsJson);
           return;
         }
         console.error(
@@ -1248,8 +1231,6 @@ export async function runQueryCmd(opts: {
       printRows(undefined);
     };
 
-    // Ephemeral: the build and the read are one queued operation, so no other ephemeral caller
-    // in this process can mutate the in-memory index between them.
     const preparedQuery: PreparedQueryOptions = {
       noAutoIndex: opts.noAutoIndex,
       scope:
@@ -1260,8 +1241,6 @@ export async function runQueryCmd(opts: {
     };
     const runRead = async (): Promise<void> => {
       if (isEphemeralMode()) {
-        // Reports go to stderr, because index progress must never reach stdout. Keyed on
-        // the mode, not on `opts.ephemeral`.
         const { scope } = preparedQuery;
         if (
           scope !== undefined &&
@@ -1289,12 +1268,11 @@ export async function runQueryCmd(opts: {
     else await runRead();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    emitErrorMaybeJson(msg, structuredErrors);
+    emitErrorMaybeJson(msg, errorsAsJson);
   } finally {
     if (opts.recipeId !== undefined && querySucceeded && !isEphemeralMode()) {
       tryRecordRecipeRun(opts.recipeId);
     }
-    // Discard the in-memory database this run created: an ephemeral run leaves nothing behind, including memory held past the answer.
     if (ownsEphemeralHandle) await closeEphemeral();
   }
 }
@@ -1383,9 +1361,7 @@ export async function runDropBaselineCmd(opts: {
   }
 }
 
-// Disambiguates a CI-gating exit (recipe SUCCEEDED, `--ci` wants exit 1 to flag
-// findings) from a real failure.
-type FormattedQueryResult = { ok: true; exitCode: 0 | 1 } | { ok: false };
+type FormattedQueryResult = { ok: true; ciGateExitCode: 0 | 1 } | { ok: false };
 
 function printFormattedQuery(
   sql: string,
@@ -1431,23 +1407,23 @@ function printFormattedQuery(
       console.log(out);
       return {
         ok: true,
-        exitCode: opts.ci === true && rows.length > 0 ? 1 : 0,
+        ciGateExitCode: opts.ci === true && rows.length > 0 ? 1 : 0,
       };
     }
 
     if (opts.format === "mermaid") {
       console.log(formatMermaid({ rows, recipeId: opts.recipeId }));
-      return { ok: true, exitCode: 0 };
+      return { ok: true, ciGateExitCode: 0 };
     }
 
     if (opts.format === "diff") {
       console.log(formatDiff({ rows, projectRoot: getProjectRoot() }));
-      return { ok: true, exitCode: 0 };
+      return { ok: true, ciGateExitCode: 0 };
     }
 
     if (opts.format === "diff-json") {
       console.log(formatDiffJson({ rows, projectRoot: getProjectRoot() }));
-      return { ok: true, exitCode: 0 };
+      return { ok: true, ciGateExitCode: 0 };
     }
 
     if (opts.format === "codeclimate") {
@@ -1456,7 +1432,7 @@ function printFormattedQuery(
         recipeId: opts.recipeId,
       };
       console.log(formatCodeClimate(formatOpts));
-      return { ok: true, exitCode: 0 };
+      return { ok: true, ciGateExitCode: 0 };
     }
 
     if (opts.format === "badge") {
@@ -1469,12 +1445,12 @@ function printFormattedQuery(
           ? formatBadgeJson(formatOpts)
           : formatBadge(formatOpts);
       console.log(out);
-      return { ok: true, exitCode: 0 };
+      return { ok: true, ciGateExitCode: 0 };
     }
 
     const annotations = formatAnnotations({ rows, recipeId: opts.recipeId });
     if (annotations.length > 0) console.log(annotations);
-    return { ok: true, exitCode: 0 };
+    return { ok: true, ciGateExitCode: 0 };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.log(JSON.stringify({ error: msg }));
@@ -1571,7 +1547,6 @@ function runGroupedQuery(opts: {
   console.table(grouped.map((g) => ({ key: g.key, count: g.count })));
 }
 
-// `git rev-parse HEAD` may legitimately fail (no git, detached worktree, etc.).
 function tryGetGitRef(): string | null {
   try {
     const sha = getCurrentCommit();

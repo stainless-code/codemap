@@ -125,3 +125,18 @@ describe("runQueryCmd — formatted output DML guard", () => {
     },
   );
 });
+
+it("prints a failure before the query as JSON for a formatted output", async () => {
+  const query = ["query", "--changed-since", "no-such-ref"];
+  const env = { CODEMAP_ROOT: projectRoot };
+  const sarif = await runCli([...query, "--format", "sarif", "SELECT 1"], env);
+  expect(sarif.exitCode).toBe(1);
+  expect(JSON.parse(sarif.out)).toEqual({
+    error: expect.stringContaining("no-such-ref"),
+  });
+
+  const text = await runCli([...query, "SELECT 1"], env);
+  expect(text.exitCode).toBe(1);
+  expect(text.out).toBe("");
+  expect(text.err).toContain("no-such-ref");
+});

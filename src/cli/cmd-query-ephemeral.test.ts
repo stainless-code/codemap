@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { createCodemap } from "../api";
 import * as churnIngest from "../application/churn-ingest";
+import { ensureEphemeralIndex, runExclusive } from "../application/ephemeral";
 import * as indexCoverage from "../application/index-coverage";
 import { queryRows } from "../application/index-engine";
 import {
@@ -107,6 +108,11 @@ function parityPayload(): {
     if (!resolved.ok) throw new Error(resolved.error);
     return { id: c.id, sql, bindValues: resolved.values };
   });
+}
+
+function restoreExitCode(original: typeof process.exitCode): void {
+  // External: Bun ignores `process.exitCode = undefined`.
+  process.exitCode = original ?? 0;
 }
 
 async function runCli(
@@ -213,7 +219,6 @@ describe("--ephemeral parity and no writes", () => {
     const afterPersistent = snapshotTree(stateDir);
     expect(Object.keys(afterPersistent)).toContain("index.db");
 
-    // The mode cannot change inside one: reset the runtime between them.
     resetCodemapForTest();
     const ephemeral = await createCodemap({ root, ephemeral: true });
     expect(ephemeral.databasePath).toBe(":memory:");
@@ -478,50 +483,86 @@ describe("--ephemeral argument validation order", () => {
     } finally {
       console.log = originalLog;
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
-      // or this run's failure leaks into the test process.
-      process.exitCode = originalExitCode ?? 0;
+      restoreExitCode(originalExitCode);
     }
     const rows = JSON.parse(stdout.join("\n")) as { n: number }[];
     expect(exitCode ?? 0).toBe(0);
     expect(rows[0]?.n).toBeGreaterThan(0);
     expect(stderr.join("\n")).toContain("in memory; nothing written");
+    expect(peekEphemeralDatabase()).toBeNull();
+    rmSync(root, { recursive: true, force: true });
+  }, 120_000);
+
+  test("waits for a queued operation and leaves an index it did not open", async () => {
+    const root = fixtureCopy();
+    await bootstrapCodemap({ root, configFile: undefined, ephemeral: true });
+    await ensureEphemeralIndex();
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const queued = Promise.withResolvers<void>();
+      const operation = runExclusive(() => queued.promise);
+      const run = runQueryCmd({
+        root,
+        configFile: undefined,
+        sql: "SELECT COUNT(*) AS n FROM files",
+        json: true,
+      });
+      await Promise.race([run, Bun.sleep(300)]);
+      expect(log).not.toHaveBeenCalled();
+      queued.resolve();
+      await Promise.all([operation, run]);
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+    expect(peekEphemeralDatabase()).not.toBeNull();
     closeEphemeralDatabase();
     rmSync(root, { recursive: true, force: true });
   }, 120_000);
 
-  test("an invalid --changed-since fails before the in-memory index is built", async () => {
-    const root = fixtureCopy();
-    const stderr: string[] = [];
-    const originalError = console.error;
-    const originalExitCode = process.exitCode;
-    let exitCode: typeof process.exitCode;
-    console.error = (...args: unknown[]) => {
-      stderr.push(args.map((arg) => String(arg)).join(" "));
-    };
-    try {
-      process.exitCode = 0;
-      await runQueryCmd({
-        root,
-        configFile: undefined,
-        sql: "SELECT COUNT(*) AS n FROM files",
-        ephemeral: true,
-        changedSince: "no-such-ref",
-      });
-      exitCode = process.exitCode;
-    } finally {
-      console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
-      // or this run's failure leaks into the test process.
-      process.exitCode = originalExitCode ?? 0;
-    }
-    const err = stderr.join("\n");
-    expect(exitCode).toBe(1);
-    expect(err).toContain("no-such-ref");
-    expect(err).not.toContain("in memory; nothing written");
-    closeEphemeralDatabase();
-    rmSync(root, { recursive: true, force: true });
-  }, 120_000);
+  test.each([
+    { invalid: "no-such-ref", args: { changedSince: "no-such-ref" } },
+    {
+      invalid: "no-such-param",
+      args: {
+        recipeId: "fan-out",
+        recipeParams: { "no-such-param": "1" },
+      },
+    },
+  ])(
+    "$invalid fails before the in-memory index is built",
+    async ({ invalid, args }) => {
+      const root = fixtureCopy();
+      const stderr: string[] = [];
+      const originalError = console.error;
+      const originalExitCode = process.exitCode;
+      let exitCode: typeof process.exitCode;
+      console.error = (...args: unknown[]) => {
+        stderr.push(args.map((arg) => String(arg)).join(" "));
+      };
+      try {
+        process.exitCode = 0;
+        await runQueryCmd({
+          root,
+          configFile: undefined,
+          sql: "SELECT COUNT(*) AS n FROM files",
+          ephemeral: true,
+          ...args,
+        });
+        exitCode = process.exitCode;
+      } finally {
+        console.error = originalError;
+        restoreExitCode(originalExitCode);
+      }
+      const err = stderr.join("\n");
+      expect(exitCode).toBe(1);
+      expect(err).toContain(invalid);
+      expect(err).not.toContain("in memory; nothing written");
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    },
+    120_000,
+  );
 
   test("refuses non-read SQL before the in-memory index is built", async () => {
     const root = fixtureCopy();
@@ -541,36 +582,41 @@ describe("--ephemeral argument validation order", () => {
     }
   }, 180_000);
 
-  test("validates the statement before opening the in-memory handle", async () => {
-    const root = fixtureCopy();
-    const stderr: string[] = [];
-    const originalError = console.error;
-    const originalExitCode = process.exitCode;
-    let exitCode: typeof process.exitCode;
-    console.error = (...args: unknown[]) => {
-      stderr.push(args.map((arg) => String(arg)).join(" "));
-    };
-    try {
-      await runQueryCmd({
-        root,
-        configFile: undefined,
-        sql: "DROP TABLE symbols",
-        ephemeral: true,
-      });
-      exitCode = process.exitCode;
-    } finally {
-      console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
-      // or this run's failure leaks into the test process.
-      process.exitCode = originalExitCode ?? 0;
-    }
-    expect(exitCode).toBe(1);
-    expect(stderr.join("\n")).toContain("not allowed in queries");
-    expect(stderr.join("\n")).not.toContain("in memory; nothing written");
-    expect(peekEphemeralDatabase()).toBeNull();
-    closeEphemeralDatabase();
-    rmSync(root, { recursive: true, force: true });
-  }, 120_000);
+  test.each([
+    ["DROP TABLE symbols", "not allowed in queries"],
+    ["SELECT 1; SELECT 2", "multiple statements"],
+  ])(
+    "refuses %p before opening the in-memory handle",
+    async (sql, message) => {
+      const root = fixtureCopy();
+      const stderr: string[] = [];
+      const originalError = console.error;
+      const originalExitCode = process.exitCode;
+      let exitCode: typeof process.exitCode;
+      console.error = (...args: unknown[]) => {
+        stderr.push(args.map((arg) => String(arg)).join(" "));
+      };
+      try {
+        await runQueryCmd({
+          root,
+          configFile: undefined,
+          sql,
+          ephemeral: true,
+        });
+        exitCode = process.exitCode;
+      } finally {
+        console.error = originalError;
+        restoreExitCode(originalExitCode);
+      }
+      expect(exitCode).toBe(1);
+      expect(stderr.join("\n")).toContain(message);
+      expect(stderr.join("\n")).not.toContain("in memory; nothing written");
+      expect(peekEphemeralDatabase()).toBeNull();
+      closeEphemeralDatabase();
+      rmSync(root, { recursive: true, force: true });
+    },
+    120_000,
+  );
 
   test("refuses --no-auto-index and the baseline flags in ephemeral mode", async () => {
     const root = fixtureCopy();
@@ -601,9 +647,7 @@ describe("--ephemeral argument validation order", () => {
       }
     } finally {
       console.error = originalError;
-      // Bun ignores `process.exitCode = undefined`, so restore an absent value as 0
-      // or this run's failure leaks into the test process.
-      process.exitCode = originalExitCode ?? 0;
+      restoreExitCode(originalExitCode);
       closeEphemeralDatabase();
       rmSync(root, { recursive: true, force: true });
     }

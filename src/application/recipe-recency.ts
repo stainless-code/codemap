@@ -5,9 +5,6 @@ import type { CodemapDatabase } from "../db";
 import { getRecipeRecencyEnabled, isEphemeralMode } from "../runtime";
 import { resolveStateDir } from "./state-dir";
 
-// Write-path imports (`tryRecordRecipeRun` / `recordRecipeRun`) are restricted to
-// `tool-handlers.ts` + `cli/cmd-query.ts` + `cli/cmd-affected.ts`. Re-runnable forbidden-edge query lives at
-// [`docs/architecture.md` § Boundary verification](../../docs/architecture.md#boundary-verification--recipe_recency-write-path).
 export interface RecipeRecencyRow {
   recipe_id: string;
   last_run_at: number;
@@ -22,7 +19,6 @@ interface RecordRunOpts {
   now?: number;
 }
 
-// Prune lives on the write path so catalog reads stay side-effect free.
 export function recordRecipeRun(opts: RecordRunOpts): void {
   const { db, recipeId } = opts;
   const now = opts.now ?? Date.now();
@@ -42,21 +38,21 @@ export function recordRecipeRun(opts: RecordRunOpts): void {
   tx();
 }
 
-// Opens its own DB because `executeQuery` runs with `PRAGMA query_only = 1` and
-// can't double as the writer. Swallows every error — recency-write failures NEVER
-// block the recipe response. Caller contract: only call AFTER recipe execution returns successfully.
+function closeQuietly(db: CodemapDatabase, opts?: { readonly: boolean }): void {
+  try {
+    closeDb(db, opts);
+  } catch {}
+}
+
 export function tryRecordRecipeRun(
   recipeId: string,
   opts?: { quiet?: boolean; _openDb?: () => CodemapDatabase },
 ): void {
-  // Bail on uninitialised-runtime (the toggle-getter throws).
   try {
     if (!getRecipeRecencyEnabled()) return;
   } catch {
     return;
   }
-  // Ephemeral runs discard their database, so a recency row would be written into
-  // a memory table nobody can read again.
   if (isEphemeralMode()) return;
   let db: CodemapDatabase | undefined;
   try {
@@ -68,13 +64,7 @@ export function tryRecordRecipeRun(
       console.warn(`[recency] write failed: ${msg}`);
     }
   } finally {
-    if (db !== undefined) {
-      try {
-        closeDb(db);
-      } catch {
-        // Already in error path; nothing useful to do.
-      }
-    }
+    if (db !== undefined) closeQuietly(db);
   }
 }
 
@@ -119,8 +109,6 @@ export interface RecipeRecencyFields {
   run_count: number;
 }
 
-// Resolve without mutating the runtime singleton — `recipes --json` runs before
-// `initCodemap()` and must stay zero-side-effect.
 export function resolveRecencyDbPath(opts: {
   root: string;
   stateDir: string | undefined;
@@ -133,8 +121,6 @@ export function resolveRecencyDbPath(opts: {
   return resolve(dir, "index.db");
 }
 
-// Live every call — caching at this layer would freeze recency at first-read for
-// the lifetime of `codemap mcp` / `codemap serve`.
 export function enrichWithRecency<T extends { id: string }>(
   entries: ReadonlyArray<T>,
   opts?: { openDb?: () => CodemapDatabase },
@@ -145,16 +131,9 @@ export function enrichWithRecency<T extends { id: string }>(
     db = (opts?.openDb ?? openDb)();
     map = loadRecipeRecency({ db });
   } catch {
-    // Recency errors NEVER block the catalog.
     map = undefined;
   } finally {
-    if (db !== undefined) {
-      try {
-        closeDb(db, { readonly: true });
-      } catch {
-        // Already in error path; nothing useful to do.
-      }
-    }
+    if (db !== undefined) closeQuietly(db, { readonly: true });
   }
   return entries.map((entry) => {
     const hit = map?.get(entry.id);

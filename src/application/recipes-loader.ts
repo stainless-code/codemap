@@ -73,8 +73,6 @@ export interface RecipePlanHints {
   prefixParams: readonly string[];
 }
 
-// Undeclared recipes fall back to `global` — a partial index must never answer a whole-repo question.
-// Symbol params win over file params.
 export function deriveRecipeAnchor(
   params: readonly RecipeParam[] | undefined,
 ): RecipeAnchor {
@@ -189,8 +187,6 @@ export function readRecipesFromDir(
   return recipes.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-// The runtime `PRAGMA query_only=1` backstop in `executeQuery` stays as the
-// safety net for anything this lexical scan can't catch.
 export function validateRecipeSql(
   id: string,
   sqlPath: string,
@@ -224,18 +220,11 @@ const DML_DDL_DENY = new Set([
   "PRAGMA",
 ]);
 
-/**
- * Ad-hoc SQL (CLI, MCP, HTTP) must start with a read statement. An allow-list
- * fails closed: statements that touch the filesystem even on a read-only,
- * `query_only` connection (ATTACH, DETACH, `VACUUM INTO`) are rejected, and so
- * is anything the keyword scanner cannot classify.
- */
 const AD_HOC_READ_KEYWORDS = new Set([
   "SELECT",
   "WITH",
   "VALUES",
   "EXPLAIN",
-  // Writing pragmas reach execution and fail on the read-only connection.
   "PRAGMA",
 ]);
 
@@ -248,12 +237,9 @@ export function assertAdHocSqlAllowed(sql: string): void {
   }
 }
 
-// Scans in lexical order the way SQLite does, so a `/*` inside a `--` line
-// comment cannot hide the statement that follows it.
 export function firstSqlKeyword(sql: string): string | undefined {
   let i = 0;
   while (i < sql.length) {
-    // `;` separates statements; a leading empty statement still runs the next one.
     if (/\s/.test(sql[i]!) || sql[i] === ";") {
       i++;
     } else if (sql.startsWith("--", i)) {
@@ -272,8 +258,7 @@ export function firstSqlKeyword(sql: string): string | undefined {
   return undefined;
 }
 
-function stripLineComments(sql: string): string {
-  // Strip block comments first so that pure-comment recipes trip the empty-recipe check.
+function stripSqlComments(sql: string): string {
   const noBlock = sql.replace(/\/\*[\s\S]*?\*\//g, "");
   return noBlock
     .split("\n")
@@ -285,7 +270,7 @@ function stripLineComments(sql: string): string {
 }
 
 function isEffectivelyEmpty(sql: string): boolean {
-  return stripLineComments(sql).trim().length === 0;
+  return stripSqlComments(sql).trim().length === 0;
 }
 
 function firstNonEmptyLine(text: string): string | undefined {
@@ -405,12 +390,8 @@ function parsePlanHintsFromFrontmatter(
     }
   }
   const resolvedScope = scope ?? "neighbours";
-  // Check against the effective anchor, declared or derived, so a recipe that
-  // anchors by param still cannot declare a walk its anchor cannot start.
   const effectiveAnchor = anchor ?? deriveRecipeAnchor(params);
   assertPlanScopeMatchesAnchor(resolvedScope, effectiveAnchor, where);
-  // A hint the planner cannot honour under-covers silently: `plan_prefix` is only
-  // expanded for file anchors, and a depth cap only bounds a multi-hop walk.
   if (prefixParam !== undefined && effectiveAnchor !== "file") {
     throw new Error(
       `${where}plan_prefix ${JSON.stringify(prefixParam)} is only planned for a file anchor, but this recipe is anchored on ${JSON.stringify(effectiveAnchor)}.`,
@@ -609,8 +590,6 @@ function pushParam(out: RecipeParam[], param: Partial<RecipeParam>): void {
 }
 
 function parseScalar(raw: string): string | boolean | number {
-  // No comment stripping here: a `#` belongs to the value, so
-  // `description: Fix #123` keeps its text.
   const trimmed = raw.trim();
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
@@ -630,7 +609,6 @@ export function stripSurroundingQuotes(value: string): string {
   return value;
 }
 
-// A quoted scalar is cut at its closing quote first, so `#` inside quotes survives.
 function stripYamlComment(raw: string): string {
   const text = raw.trim();
   const quote = text[0];
@@ -665,7 +643,6 @@ function applyKey(
   else if (key === "description" && typeof value === "string")
     next.description = value;
   else if (key === "command" && typeof value === "string") next.command = value;
-  // Unknown keys silently ignored (forward-compat).
   return next;
 }
 

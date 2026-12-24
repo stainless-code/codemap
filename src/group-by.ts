@@ -69,7 +69,6 @@ interface OwnerRule {
   owners: string[];
 }
 
-// Searches `.github/CODEOWNERS`, `CODEOWNERS`, then `docs/CODEOWNERS`.
 export function loadCodeowners(root: string): Bucketizer | null {
   const candidates = [
     join(root, ".github", "CODEOWNERS"),
@@ -86,14 +85,8 @@ export function loadCodeowners(root: string): Bucketizer | null {
   if (body === undefined) return null;
 
   const rules = parseCodeowners(body);
-  return (path: string) => {
-    // GitHub semantics: last matching rule wins.
-    for (let i = rules.length - 1; i >= 0; i--) {
-      const r = rules[i]!;
-      if (r.regex.test(path)) return r.owners[0];
-    }
-    return undefined;
-  };
+  return (path: string) =>
+    rules.findLast((rule) => rule.regex.test(path))?.owners[0];
 }
 
 function parseCodeowners(body: string): OwnerRule[] {
@@ -119,8 +112,6 @@ export function codeownersGlobToRegex(pattern: string): RegExp {
   const dirMatch = p.endsWith("/");
   if (dirMatch) p = p.slice(0, -1);
 
-  // Sentinel-swap order: handle multi-char tokens before single `*` so the
-  // single-`*` pass doesn't double-replace inside `**`.
   const re = p
     .replace(/[.+^$()|{}[\]\\?]/g, (c) => `\\${c}`)
     .replace(/\*\*\//g, "::DSTAR_SLASH::")
@@ -171,7 +162,7 @@ function readManifestPatterns(root: string): string[] {
 
 export function readPnpmPatterns(root: string): string[] {
   try {
-    return parsePnpmPackages(
+    return parsePnpmPackagesBlockList(
       readFileSync(join(root, "pnpm-workspace.yaml"), "utf-8"),
     );
   } catch {
@@ -179,7 +170,6 @@ export function readPnpmPatterns(root: string): string[] {
   }
 }
 
-// Handles `- "pkg/*"` and `- pkg/*` shapes only; that's the documented pnpm format.
 function stripInlineYamlComment(line: string): string {
   let quote: '"' | "'" | null = null;
   for (let i = 0; i < line.length; i++) {
@@ -197,7 +187,7 @@ function stripInlineYamlComment(line: string): string {
   return line;
 }
 
-function parsePnpmPackages(body: string): string[] {
+function parsePnpmPackagesBlockList(body: string): string[] {
   const out: string[] = [];
   let inPackages = false;
   for (const raw of body.split("\n")) {
@@ -218,10 +208,10 @@ function parsePnpmPackages(body: string): string[] {
   return out;
 }
 
-// Wildcards elsewhere than in a trailing `/*` only find folders with a manifest.
 function expandWorkspaceGlob(root: string, text: string): string[] {
   const pattern = text.replace(/^\.\//, "").replace(/\/+$/, "");
-  if (/[*?[{]/.test(pattern.replace(/\/\*$/, ""))) {
+  const hasInnerWildcard = /[*?[{]/.test(pattern.replace(/\/\*$/, ""));
+  if (hasInnerWildcard) {
     return globSync(`${pattern}/package.json`, root, {
       ignore: ["**/node_modules/**"],
     }).map((path) => posix.dirname(path));
@@ -248,7 +238,6 @@ function expandWorkspaceGlob(root: string, text: string): string[] {
   return existsSync(join(root, pattern)) ? [pattern] : [];
 }
 
-// Bucketize a path to its workspace dir (longest matching prefix).
 export function makePackageBucketizer(workspaceRoots: string[]): Bucketizer {
   const roots = [...workspaceRoots].sort((a, b) => b.length - a.length);
   return (path: string) => {

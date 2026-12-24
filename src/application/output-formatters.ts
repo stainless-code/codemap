@@ -16,7 +16,6 @@ import {
 } from "../path-containment";
 import { CODEMAP_VERSION } from "../version";
 
-// Priority-ordered column names.
 const LOCATION_COLUMNS = ["file_path", "path", "to_path", "from_path"] as const;
 
 export function partialFingerprintsForRow(
@@ -86,8 +85,6 @@ export function buildMessageText(
       out.push(name);
     }
   }
-  // Gates add the two anchor columns and show the id elsewhere. Any other row
-  // with a column of that name got it from its own query.
   const skip = new Set<string>([
     ...LOCATION_COLUMNS,
     "name",
@@ -109,7 +106,6 @@ export function buildMessageText(
   return out.join(": ");
 }
 
-/** SARIF wants a URI: `app/[slug]/page.tsx` and `my dir/a#b.ts` are not valid as they stand. */
 function sarifUri(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
 }
@@ -184,7 +180,6 @@ export function countLocatableFindings(
   return rows.filter((row) => detectLocationColumn(row) !== null).length;
 }
 
-// Stable GitLab Code Quality fingerprint.
 export function buildCodeClimateFingerprint(
   recipeId: string | undefined,
   filePath: string,
@@ -323,8 +318,6 @@ function formatFindingSarif(groups: SarifFindingGroup[]): string {
     ({ id, level, rows, fallback, messagePrefix }) =>
       rows.map((row) => {
         const locCol = detectLocationColumn(row);
-        // Files-added rows have only `path` (in the skip-set), so buildMessageText
-        // returns "(no message)".
         const isGate = messagePrefix !== undefined;
         const builtText = buildMessageText(row, { isGate });
         const messageText =
@@ -413,7 +406,6 @@ export function formatGateAnnotations(gates: GateFindingGroup[]): string {
 }
 
 export interface AnnotationsOpts {
-  /** Prefix each message and allow annotations without a file location. */
   messagePrefix?: string;
   rows: Record<string, unknown>[];
   /** `recipeId` not currently rendered (annotation lines don't carry rule id). */
@@ -453,7 +445,6 @@ export interface DiffHunk {
   new_start: number;
   new_count: number;
   lines: DiffLine[];
-  /** Occurrences of `before_pattern` on the line that no row claimed. */
   ambiguity_count: number;
 }
 
@@ -525,8 +516,6 @@ export function formatMermaid(opts: MermaidOpts): string {
   return lines.join("\n");
 }
 
-// Rows are resolved through the same `src/line-edits.ts` column arithmetic `apply`
-// executes. Preview and execution stay in lockstep.
 export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
   const files = new Map<string, DiffFile>();
   const warnings: string[] = [];
@@ -608,7 +597,6 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
       }
       return { lineStart, edit, line };
     });
-    // Claim in `apply`'s order, then report in input-row order.
     const outcomes = new Map(
       orderForClaim(entries, (entry) => entry.edit.column_start).map(
         (entry) => [
@@ -635,7 +623,6 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
         continue;
       }
       if (outcome.kind === "already-claimed") {
-        // Mirror `apply`: that conflict aborts the run, so the file is not clean.
         markSkipped(
           file,
           warnings,
@@ -655,14 +642,12 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
       for (const before of patterns) {
         const columns = occurrenceColumns(actual, before);
         occurrenceTotal += columns.length;
-        // Unaddressed: no row's span (whatever its pattern) touches it.
-        ambiguityCount += columns.filter(
-          (start) =>
-            !claims.some(
-              (c) =>
-                start < c.column_end && c.column_start < start + before.length,
-            ),
-        ).length;
+        const isEdited = (start: number) =>
+          claims.some(
+            (c) =>
+              start < c.column_end && c.column_start < start + before.length,
+          );
+        ambiguityCount += columns.filter((start) => !isEdited(start)).length;
       }
       if (ambiguityCount > 0) {
         warnings.push(
@@ -710,11 +695,10 @@ export function buildDiffJson(opts: DiffOpts): DiffJsonPayload {
   };
 }
 
-// Stale rows are surfaced as comments at the top of the output (legal in unified
-// diff and tolerated by `git apply`).
 export function formatDiff(opts: DiffOpts): string {
   const payload = buildDiffJson(opts);
   const lines: string[] = [];
+  // External: git apply skips lines before the first file header.
   for (const warning of payload.warnings) {
     lines.push(`# WARNING: ${warning}`);
   }
@@ -776,7 +760,6 @@ function readDiffColumnStart(row: Record<string, unknown>): number | undefined {
   return typeof value === "number" ? value : Number.NaN;
 }
 
-/** `after_pattern` may be `""` for deletions. */
 function readDiffAfterPattern(
   row: Record<string, unknown>,
   key: string,
@@ -824,15 +807,12 @@ export function formatAnnotations(opts: AnnotationsOpts): string {
       params.push(`file=${escapeAnnotationProperty(row[locCol] as string)}`);
       if (lineN !== undefined) params.push(`line=${lineN}`);
     }
-    // Collapse internal whitespace runs into a single space so the message is one
-    // logical line; THEN escape.
     const isGate = opts.messagePrefix !== undefined;
     const rowMessage = buildMessageText(row, { isGate });
     const base =
       opts.messagePrefix === undefined
         ? rowMessage
         : `${opts.messagePrefix}: ${rowMessage}`;
-    // `verify --doc` finds the whole id in the annotation text.
     const text = isGate ? `${base}${signalIdSuffix(row)}` : base;
     const message = escapeAnnotationData(text.replace(/\s+/g, " ").trim());
     const properties = params.length === 0 ? "" : ` ${params.join(",")}`;

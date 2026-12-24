@@ -7,6 +7,7 @@ import {
   FILE_ANCHOR_PARAMS,
   RECIPE_ANCHORS,
   SYMBOL_ANCHOR_PARAMS,
+  assertAdHocSqlAllowed,
   deriveRecipeAnchor,
   extractFrontmatterAndBody,
   loadAllRecipes,
@@ -322,6 +323,22 @@ describe("validateRecipeSql — load-time DML/DDL deny-list", () => {
   });
 });
 
+describe("assertAdHocSqlAllowed", () => {
+  it.each(["ATTACH DATABASE 'x.db' AS e", "DETACH e", "VACUUM INTO 'x.db'"])(
+    "rejects %s, which SQLite runs even on a read-only connection",
+    (sql) => {
+      expect(() => assertAdHocSqlAllowed(sql)).toThrow("is not allowed");
+    },
+  );
+
+  it.each(["", "-- only a comment", "(SELECT 1)", "/* unclosed SELECT 1"])(
+    "rejects %p, whose first keyword it cannot tell",
+    (sql) => {
+      expect(() => assertAdHocSqlAllowed(sql)).toThrow("is not allowed");
+    },
+  );
+});
+
 describe("extractFrontmatterAndBody — YAML actions parser", () => {
   it("returns body as full text when no frontmatter delimiter present", () => {
     const md = "Just some plain markdown.\n";
@@ -419,6 +436,23 @@ body
     expect(r.actions).toBeUndefined();
     expect(r.params).toBeUndefined();
     expect(r.body.startsWith("body")).toBe(true);
+  });
+
+  it("ignores keys that a newer version may add", () => {
+    const r = extractFrontmatterAndBody(`---
+later: true
+actions:
+  - type: review
+    later: 1
+params:
+  - name: old
+    type: string
+    later: x
+---
+body
+`);
+    expect(r.actions).toEqual([{ type: "review" }]);
+    expect(r.params).toEqual([{ name: "old", type: "string" }]);
   });
 
   it("treats malformed frontmatter (no closing ---) as no frontmatter", () => {
@@ -552,6 +586,9 @@ body
 `);
     expect(r.anchor).toBe("file");
     expect(r.category).toBe("a # b");
+    expect(() =>
+      extractFrontmatterAndBody(`---\nanchor: "a # b"\n---\nbody\n`),
+    ).toThrow('anchor "a # b" is not valid');
   });
 
   it("names the recipe and file when an anchor is invalid", () => {
@@ -637,6 +674,21 @@ describe("extractFrontmatterAndBody — planner hints", () => {
         `---\nanchor: file\nplan_scope: calls\nparams:\n  - name: file_path\n    type: string\n---\nbody\n`,
       ),
     ).toThrow(/needs a symbol anchor/);
+  });
+
+  it("checks the scope against the anchor derived from params when none is declared", () => {
+    const planFor = (param: string, scope: string) =>
+      extractFrontmatterAndBody(
+        `---\nplan_scope: ${scope}\nparams:\n  - name: ${param}\n    type: string\n---\nbody\n`,
+      ).plan;
+    expect(planFor("file_path", "importers")?.scope).toBe("importers");
+    expect(planFor("name", "calls")?.scope).toBe("calls");
+    expect(() => planFor("file_path", "calls")).toThrow(
+      /needs a symbol anchor, but this recipe is anchored on "file"/,
+    );
+    expect(() => planFor("name", "importers")).toThrow(
+      /needs a file anchor, but this recipe is anchored on "symbol"/,
+    );
   });
 
   it("rejects plan_prefix when the effective anchor is not file", () => {
@@ -789,8 +841,6 @@ describe("bundled recipes — every recipe declares an anchor", () => {
     expect(anchor("stale-imports")).toBe("file");
     expect(anchor("duplicates")).toBe("global");
     expect(anchor("circular-imports")).toBe("global");
-    // Scans `jsx_attributes` repo-wide and none of its params is a symbol,
-    // so a symbol plan would scope it to zero files.
     expect(anchor("migrate-jsx-prop")).toBe("global");
   });
 

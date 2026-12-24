@@ -43,8 +43,6 @@ export interface QueryRecipeCatalogEntry {
   shadows?: boolean;
 }
 
-// `resolveAgentsTemplateDir()` already handles the source-vs-dist depth
-// difference — the bundler flattens every chunk into `dist/`.
 export function resolveBundledRecipesDir(): string {
   return join(resolveAgentsTemplateDir(), "..", "recipes");
 }
@@ -63,15 +61,11 @@ export function resolveProjectRecipesDir(
   return dir;
 }
 
-// Cache key includes `projectDir` so that a process running against multiple
-// roots re-resolves when the root changes.
 let cachedRegistry: LoadedRecipe[] | undefined;
 let cachedRegistryProjectDir: string | undefined;
 let projectRootOverride: string | undefined;
 let stateDirOverride: string | undefined;
 
-// The CLI parser validates BEFORE `bootstrapCodemap` runs, so `getProjectRoot()`
-// throws and the loader silently falls back to bundled-only.
 export function setQueryRecipesProjectRoot(
   root: string | undefined,
   stateDir?: string | undefined,
@@ -247,7 +241,6 @@ export function getQueryRecipeActionsRendered(
   );
 }
 
-// Returns the declared parameter list for a recipe id (in bind order).
 export function getQueryRecipeParams(id: string): RecipeParam[] | undefined {
   return getRegistry().find((r) => r.id === id)?.params;
 }
@@ -263,8 +256,6 @@ export function unknownQueryRecipeMessage(
   return `${command}: unknown recipe "${id}".${hint} Run \`codemap recipes <term>\` to search the catalog.`;
 }
 
-// `undefined` for an unknown recipe or invalid params — the run itself reports
-// those; the scope is only an indexing hint.
 export function buildRecipeScope(
   id: string,
   provided: RecipeParamValues | undefined,
@@ -287,13 +278,6 @@ export function buildRecipeScope(
   };
 }
 
-/**
- * Bundled recipes whose rows each come from parsing one file, matched by
- * `<name> = ?`. No import, alias or re-export in another file can change them.
- * A recipe that reads `bindings`, `dependencies`, `type_heritage` or
- * `imports.resolved_path`, or that walks calls, does not belong here, unless it
- * reads them only for a param in {@link CROSS_FILE_PARAMS}.
- */
 const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-call-sites",
   "find-import-sites",
@@ -301,12 +285,10 @@ const MENTIONS_ONLY_RECIPES: ReadonlySet<string> = new Set([
   "find-references",
 ]);
 
-/** The param that makes a recipe listed above follow imports to other files. */
-const CROSS_FILE_PARAMS: Readonly<Record<string, string>> = {
+const PARAM_THAT_FOLLOWS_IMPORTS: Readonly<Record<string, string>> = {
   "find-import-sites": "module",
 };
 
-/** A project recipe has its own SQL, also when it reuses a bundled id. */
 export function isMentionsOnlyRecipe(
   entry: Pick<QueryRecipeCatalogEntry, "id" | "source">,
   params: RecipeParamValues | undefined,
@@ -314,7 +296,7 @@ export function isMentionsOnlyRecipe(
   if (entry.source !== "bundled" || !MENTIONS_ONLY_RECIPES.has(entry.id)) {
     return false;
   }
-  const crossFile = CROSS_FILE_PARAMS[entry.id];
+  const crossFile = PARAM_THAT_FOLLOWS_IMPORTS[entry.id];
   return crossFile === undefined || !params?.[crossFile];
 }
 

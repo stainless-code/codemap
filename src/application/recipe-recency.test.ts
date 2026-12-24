@@ -9,12 +9,13 @@ installCodemapTestTeardown();
 
 import { resolveCodemapConfig } from "../config";
 import { closeDb, createTables, openDb } from "../db";
-import { initCodemap } from "../runtime";
+import { initCodemap, resetCodemapForTest } from "../runtime";
 import {
   loadRecipeRecency,
   pruneRecipeRecency,
   RECENCY_WINDOW_MS,
   recordRecipeRun,
+  resolveRecencyDbPath,
   tryRecordRecipeRun,
 } from "./recipe-recency";
 
@@ -214,7 +215,6 @@ describe("loadRecipeRecency", () => {
       const now = 100 * 24 * 60 * 60 * 1000;
       const tooOld = now - RECENCY_WINDOW_MS - 1;
       const justInside = now - RECENCY_WINDOW_MS + 1;
-      // Raw INSERT — `recordRecipeRun` would eager-prune the ancient row.
       db.run(
         "INSERT INTO recipe_recency (recipe_id, last_run_at, run_count) VALUES (?, ?, 1)",
         ["ancient", tooOld],
@@ -235,6 +235,15 @@ describe("loadRecipeRecency", () => {
     } finally {
       closeDb(db);
     }
+  });
+});
+
+describe("resolveRecencyDbPath", () => {
+  it("works before the runtime is initialised", () => {
+    resetCodemapForTest();
+    expect(resolveRecencyDbPath({ root: projectRoot, stateDir: ".cm" })).toBe(
+      join(projectRoot, ".cm", "index.db"),
+    );
   });
 });
 
@@ -285,6 +294,30 @@ describe("tryRecordRecipeRun — failure isolation", () => {
           w.includes("simulated openDb failure"),
       ),
     ).toBe(true);
+  });
+
+  it.each([
+    ["the runtime is not initialised", resetCodemapForTest],
+    [
+      "the run is ephemeral and its database is discarded",
+      () => {
+        resetCodemapForTest();
+        initCodemap(
+          resolveCodemapConfig(projectRoot, undefined, { ephemeral: true }),
+        );
+      },
+    ],
+  ])("opens no database when %s", (_when, enter) => {
+    enter();
+    let opened = false;
+    tryRecordRecipeRun("any-recipe", {
+      quiet: true,
+      _openDb: () => {
+        opened = true;
+        throw new Error("must not open");
+      },
+    });
+    expect(opened).toBe(false);
   });
 
   it("respects quiet flag — no stderr warning emitted", () => {
